@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.delay
 import us.projectplanner.android.data.SheetDeadlineEdit
 import us.projectplanner.android.data.SheetDeadlineRow
+import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.components.ServerWaitNote
 import us.projectplanner.android.ui.components.ServerWaitState
 import androidx.compose.foundation.layout.heightIn
@@ -711,9 +712,9 @@ private fun LazyListScope.payRunsPage(settings: OrganisationSettings, edit: OrgE
             // A weekly run's rows are picked from the rulebook's weekdays.
             val rows = deadlines?.value.orEmpty().takeUnless { weekly && choices == null }.orEmpty()
             if (rows.isEmpty()) {
-                Text(
+                ReasonOrRetry(
                     stringResource(if ((deadlines != null && deadlines.value == null) || (weekly && choices == null)) R.string.engine_failed else R.string.org_edit_deadline_empty),
-                    style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(16.dp).testTag("$tag.deadlines.empty"),
+                    "$tag.deadlines.empty", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium,
                 )
             }
             rows.forEachIndexed { index, row ->

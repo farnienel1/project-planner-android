@@ -12,10 +12,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -40,6 +42,7 @@ import us.projectplanner.android.data.UploadCheckResult
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.qualificationsFiltered
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canManageOrganisationQualifications
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
@@ -184,14 +187,17 @@ class QualificationsEditorViewModel @Inject constructor(
             val hint = shared.engine.uploadAllowedHint(QUALIFICATION_CERTIFICATE_UPLOAD_KIND)
             working.update { it.copy(hint = hint) }
         }
+        val asked = shared.listener.retryAsks
         viewModelScope.launch {
-            when (shared.engine.canManageOrganisationQualifications(session.userDocument)) {
-                true -> editor.online.collect { val keeper = libraryKeeper(editor.gate(QUALIFICATIONS_LIBRARY_ACTION), context.getString(R.string.engine_failed)); working.update { it.copy(keeper = keeper) } }
-                null -> working.update { it.copy(keeper = LibraryKeeperUi(message = context.getString(R.string.engine_failed))) }
-                false -> Unit
+            flow { emit(shared.engine.canManageOrganisationQualifications(session.userDocument)) }.startedAgain(asked) { it == null }.collectLatest { keeps ->
+                when (keeps) {
+                    true -> editor.gates(QUALIFICATIONS_LIBRARY_ACTION, asked).collect { gate -> val keeper = libraryKeeper(gate, context.getString(R.string.engine_failed)); working.update { it.copy(keeper = keeper) } }
+                    null -> working.update { it.copy(keeper = LibraryKeeperUi(message = context.getString(R.string.engine_failed))) }
+                    false -> working.update { it.copy(keeper = LibraryKeeperUi()) }
+                }
             }
         }
-        viewModelScope.launch { editor.online.collect { val gate = editor.gate(QUALIFICATIONS_SAVE_ACTION); working.update { it.copy(gate = gate) } } }
+        viewModelScope.launch { editor.gates(QUALIFICATIONS_SAVE_ACTION, asked).collect { gate -> working.update { it.copy(gate = gate) } } }
         viewModelScope.launch(Dispatchers.IO) {
             // Copies a crash or a killed process left behind.
             val cutoff = System.currentTimeMillis() - PICK_COPY_MAX_AGE_MS

@@ -66,6 +66,7 @@ import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSwitch
+import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.session.SessionDataViewModel
 
 /**
@@ -192,9 +193,9 @@ internal fun LazyListScope.timesheetExportMessage(export: TimesheetExportActions
 internal fun LazyListScope.exportHeld(gate: ActionGate) {
     if (gate == ActionGate.Enabled) return
     item(key = "export.held") {
-        Text(
-            (gate as? ActionGate.Disabled)?.message ?: stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp).testTag("pay.users.export.held"),
+        ReasonOrRetry(
+            (gate as? ActionGate.Disabled)?.message ?: stringResource(R.string.engine_failed), "pay.users.export.held",
+            Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall,
         )
     }
 }

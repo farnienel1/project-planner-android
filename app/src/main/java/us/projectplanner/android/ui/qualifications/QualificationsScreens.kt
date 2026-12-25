@@ -46,9 +46,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -64,6 +66,7 @@ import us.projectplanner.android.data.QualificationLibraryData
 import us.projectplanner.android.data.ReadState
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.canManageOrganisationQualifications
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.IconTile
@@ -73,6 +76,7 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.materials.SearchField
 import us.projectplanner.android.ui.nav.StartsAgain
@@ -179,11 +183,12 @@ class QualificationLibraryViewModel @Inject constructor(
         if (data.value != null) return
         this.session = session
         data.value = QualificationLibraryData(shared.engine, shared.listener, session, viewModelScope)
+        val asked = shared.listener.retryAsks
         viewModelScope.launch {
-            val allowed = shared.engine.canManageOrganisationQualifications(session.userDocument)
-            keeper.value = if (allowed == null) PageState.RulesUnavailable else PageState.Ready(allowed)
-            if (allowed != true) return@launch
-            editor.online.collect { keeping.value = libraryKeeper(editor.gate(QUALIFICATIONS_LIBRARY_ACTION), context.getString(R.string.engine_failed)) }
+            flow { emit(shared.engine.canManageOrganisationQualifications(session.userDocument)) }.startedAgain(asked) { it == null }.collectLatest { allowed ->
+                keeper.value = if (allowed == null) PageState.RulesUnavailable else PageState.Ready(allowed)
+                if (allowed == true) editor.gates(QUALIFICATIONS_LIBRARY_ACTION, asked).collect { keeping.value = libraryKeeper(it, context.getString(R.string.engine_failed)) }
+            }
         }
     }
 
@@ -287,10 +292,10 @@ internal fun QualificationLibraryContent(
                         }
                     }
                 }
-                keeper.message?.let { item { QualificationsNote(it, "qualifications.message", PPInk.RedText) } }
+                keeper.message?.let { item { QualificationsReason(it, "qualifications.message", PPInk.RedText) } }
                 return@stateItems
             }
-            keeper.message?.let { item { QualificationsNote(it, "qualifications.message", PPInk.RedText) } }
+            keeper.message?.let { item { QualificationsReason(it, "qualifications.message", PPInk.RedText) } }
             libraryBrowser(lib, query, "qualifications", onSearch, onChip) { row ->
                 PPCard(tag = "qualifications.card.${row.key}") {
                     Row(
@@ -320,6 +325,11 @@ internal fun LibraryRowText(row: LibraryRowUi, modifier: Modifier) {
 internal fun QualificationsNote(text: String, tag: String, color: Color = PPInk.Ink2) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = color, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).testTag(tag))
 }
+
+/** [QualificationsNote] for why nothing can be pressed now: with no answer from the rulebook it has a Try again. */
+@Composable
+internal fun QualificationsReason(text: String, tag: String, color: Color = PPInk.Ink2) =
+    ReasonOrRetry(text, tag, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), color, MaterialTheme.typography.bodySmall)
 
 /** iOS `QualificationLibraryBrowser`: the search, the section chips and the rows, for the library page and the picker. */
 internal fun LazyListScope.libraryBrowser(

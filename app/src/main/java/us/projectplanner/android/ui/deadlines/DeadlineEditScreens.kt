@@ -78,6 +78,7 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PPSwitch
+import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StartTitleStyle
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
@@ -127,7 +128,7 @@ internal fun DeadlineBottomBar(modifier: Modifier = Modifier, content: @Composab
 @Composable
 private fun ColumnScope.SaveButton(text: String, hold: DeadlineSave?, overtaken: DeadlineSave?, busy: Boolean, tag: String, onRefresh: (() -> Unit)?, onClick: () -> Unit) {
     val stop = overtaken ?: hold
-    stop?.let { Text(it.words(), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().testTag("$tag.hold")) }
+    stop?.let { ReasonOrRetry(it.words(), "$tag.hold", Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall.copy(textAlign = TextAlign.Center)) }
     // Somebody else saved it since: Reschedule opens again on what is stored now; the form asks again how to keep what was typed.
     if (overtaken != null && onRefresh != null) TextButton(onClick = onRefresh, modifier = Modifier.align(Alignment.CenterHorizontally).testTag("$tag.refresh")) { Text(stringResource(R.string.home_refresh), fontWeight = FontWeight.SemiBold) }
     Button(onClick = onClick, enabled = stop == null && !busy, shape = CircleShape, modifier = Modifier.fillMaxWidth().testTag(tag)) {

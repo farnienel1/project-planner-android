@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -186,12 +187,16 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
         .mapLatest { (start, end) -> engine?.jobDurationText(start, end).orEmpty() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, "")
 
-    /** `jobFormRequiredProgress` of the form as it stands, asked again on every change. */
+    /** Try again ([us.projectplanner.android.data.PlannedListener.retryAsks]), once the form is open. */
+    private val retryAsks = MutableStateFlow<Flow<Unit>?>(null)
+
+    /** `jobFormRequiredProgress` of the form as it stands, asked again on every change, and on a Try again while it had no answer. */
     private val required: StateFlow<RequiredCheck> = combine(state, input) { s, form -> (s as? JobFormState.Ready)?.context to form }
-        .mapLatest { (context, form) ->
+        .mapLatest<_, RequiredCheck> { (context, form) ->
             if (context == null || form == null) RequiredCheck.Asking
             else editor.progress(context, form)?.let { RequiredCheck.Answer(it) } ?: RequiredCheck.NoAnswer
         }
+        .startedAgain(retryAsks.flatMapLatest { it ?: emptyFlow() }) { it == RequiredCheck.NoAnswer }
         .stateIn(viewModelScope, SharingStarted.Eagerly, RequiredCheck.Asking)
 
     private val creating = MutableStateFlow(true)
@@ -233,6 +238,7 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
 
     /** Reads [states] for as long as [pageOpen] is true; a New client left open on a form that closed goes with it. */
     internal fun readWhile(pageOpen: Flow<Boolean>, states: Flow<JobFormState>, engine: RulebookEngine, asked: Flow<Unit>? = null) {
+        retryAsks.value = asked
         viewModelScope.launch {
             pageOpen.collectLatest { open -> if (open) read(states, engine, asked) else _clientEditor.value?.cancel() }
         }

@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.offline
 
+import androidx.compose.material3.LocalContentColor
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +32,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.rulebook.OfflineSyncResultRow
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.settings.SettingsText
@@ -86,10 +88,7 @@ fun NotSyncedPage(
                 NotSyncedUi.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
-                NotSyncedUi.NoRules -> Text(
-                    stringResource(R.string.engine_failed),
-                    modifier = Modifier.padding(24.dp).testTag("notSynced.rulesUnavailable"),
-                )
+                NotSyncedUi.NoRules -> RulesUnavailableRow("notSynced", modifier = Modifier.padding(24.dp), color = LocalContentColor.current)
                 is NotSyncedUi.Ready -> LazyColumn(
                     Modifier.fillMaxSize().testTag("notSynced.list"),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),

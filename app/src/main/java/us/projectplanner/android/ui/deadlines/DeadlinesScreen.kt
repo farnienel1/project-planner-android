@@ -102,6 +102,7 @@ import us.projectplanner.android.rulebook.DeadlineListChoices
 import us.projectplanner.android.ui.components.AttachedRow
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.IosRowChevron
+import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StartTitleStyle
 import us.projectplanner.android.ui.components.TitleTileIcon
@@ -623,7 +624,7 @@ private fun DetailBar(can: DeadlineDetailActions, done: Boolean, reopenLabel: St
             is DeadlineSave.OnlineOnly -> blocked.message
             DeadlineSave.RulesUnavailable -> stringResource(R.string.engine_failed)
             else -> null
-        }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("deadline.actions.blocked")) }
+        }?.let { ReasonOrRetry(it, "deadline.actions.blocked", style = MaterialTheme.typography.bodySmall) }
         // Side by side as the iPhone's; one under the other when the phone's text is large, so neither word is cut.
         val move: @Composable (Modifier) -> Unit = { width ->
             // iOS `HSGhostButton(tint: HS.amber)`.

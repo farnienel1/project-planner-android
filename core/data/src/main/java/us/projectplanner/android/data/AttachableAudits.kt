@@ -72,7 +72,7 @@ fun attachableAudits(
                 is ViewerState.Ready -> engine.attachable(rows.documents, session.timeZone, who.viewer.viewer)?.let { AttachableAudits.Ready(it) } ?: AttachableAudits.RulesUnavailable
             },
         )
-    }.distinctUntilChanged()
+    }.startedAgain(listener.retryAsks) { it == AttachableAudits.RulesUnavailable }.distinctUntilChanged()
 
 /** [viewer] is [ReadViewer.viewer]: its `role` (`taskViewerRole`) and every id the person goes by. */
 private suspend fun RulebookEngine.attachable(documents: List<StoredDocument>, timeZone: String, viewer: JsonObject): List<AttachableAudit>? {

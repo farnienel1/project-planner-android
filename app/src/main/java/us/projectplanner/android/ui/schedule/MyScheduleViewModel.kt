@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.schedule
 
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.feedback.withFeedback
 import androidx.lifecycle.ViewModel
@@ -213,6 +214,8 @@ class MyScheduleViewModel @Inject constructor(
                     Mode.Unanswered -> flowOf(MyScheduleUi.RulesUnavailable)
                     Mode.Locked -> flowOf(MyScheduleUi.Locked)
                     else -> if (d == null || s == null) flowOf(MyScheduleUi.Loading) else combine(d.week(s, connectivity.isOnline), queued) { week, q -> present(d, week, s, m == Mode.Operative, q) }
+                        // The words on "Add to Calendar", while the rest of the page stands.
+                        .startedAgain(retryAsks) { it is MyScheduleUi.Ready && it.calendarButton == null }
                 }
             }
             .combine(multiDays) { page, picked -> if (page is MyScheduleUi.Ready && !page.operative) page.copy(multiDays = picked) else page },

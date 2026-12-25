@@ -4,9 +4,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.Timestamp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
@@ -20,6 +24,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SettingsHeaderText
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.StoredDocument
@@ -242,4 +248,35 @@ class AccountDataTest {
         assertEquals("day", profile.rateBasis)
         assertTrue("a rate from the pay profile", profile.rate != null)
     }
+
+    /** Known issue #792: the working hours history (A72) that had no answer is asked for again on a Try again. */
+    @Test fun tryAgainAsksForTheHoursHistoryAgain() = runTest(timeout = 120.seconds) {
+        val (data, session) = account("ada")
+        val silent = MutableStateFlow(true)
+        val real = engine
+        val quiet = object : RulebookEngine by real {
+            override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
+                if (silent.value && function == HISTORY) RuleAnswer.NoAnswer("silent") else real.call(function, args, memo)
+            override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> =
+                if (silent.value && calls.any { it.function == HISTORY }) calls.map { RuleAnswer.NoAnswer("silent") } else real.batch(calls)
+        }
+        val retries = ReadRetries()
+        withContext(Dispatchers.Default) {
+            val scope = CoroutineScope(Dispatchers.Default)
+            try {
+                val shown = OrganisationSettingsData(quiet, data.organizationDocument, session, now, asked = retries.asked).state.stateIn(scope, SharingStarted.Eagerly, AccountLoad.Loading)
+                val before = ready(shown.first { it is AccountLoad.Ready })
+                assertEquals(null, before.hours.history)
+                silent.value = false
+                // The page may still be on its way to listening for the tap.
+                while ((shown.value as? AccountLoad.Ready)?.value?.hours?.history == null) { retries.askAndWait(); delay(100) }
+                assertEquals("the rest of the page is as it was", before.name, ready(shown.value).name)
+            } finally {
+                scope.cancel()
+            }
+        }
+    }
 }
+
+/** The rule behind the working hours history. */
+private const val HISTORY = "payrollPolicyHistoryRows"

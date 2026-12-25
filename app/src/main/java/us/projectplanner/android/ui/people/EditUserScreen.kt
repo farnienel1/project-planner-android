@@ -1086,7 +1086,8 @@ internal fun ChevronRow(icon: ImageVector, tint: Color, background: Color, label
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(label, fontSize = 11.sp, color = PPInk.Ink2)
-            Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = if (enabled) PPInk.Ink else PPInk.Ink2)
+            // No answer: the words and their Try again are under the row, never an empty line here.
+            if (value.isNotEmpty()) Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = if (enabled) PPInk.Ink else PPInk.Ink2)
         }
         if (enabled) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = PPInk.Ink3)
     }

@@ -8,6 +8,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import us.projectplanner.android.ui.components.LocalAskingAgain
 import us.projectplanner.android.ui.jobedit.QuickCreateViewModel
 import us.projectplanner.android.ui.leave.AnnualLeaveViewModel
 import us.projectplanner.android.ui.leave.LeaveDecisionsViewModel
@@ -335,7 +336,8 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
     val place = rememberOpenPlace(session, access)
     // "Couldn't load the rules — try again" on any page or sheet under here has this to tap.
     val askAgain: ConnectionRefreshViewModel = hiltViewModel(key = "page.askAgain")
-    CompositionLocalProvider(LocalOrganizationCalendar provides orgCalendar, LocalAskAgain provides { askAgain.refresh() }) {
+    val askNow = remember(askAgain) { { askAgain.refresh() } }
+    CompositionLocalProvider(LocalOrganizationCalendar provides orgCalendar, LocalAskAgain provides askNow, LocalAskingAgain provides askAgain.refreshing) {
         // Tab view models belong to this person in this organisation and are cleared when the session ends.
         SessionViewModelScope(key = sessionScopeKey(session, access)) {
             var tab by place::tab

@@ -1697,7 +1697,8 @@ internal fun PayCustomRangeContent(
                     )
                 }
             }
-            if (rulesMissing) item { Note(stringResource(R.string.engine_failed), "pay.custom.rulesUnavailable") }
+            // The button above asked for these days: Try again asks the same.
+            if (rulesMissing) item { RulesUnavailableRow("pay.custom", onRetry = onView, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
         }
     }
     picking?.let { which ->

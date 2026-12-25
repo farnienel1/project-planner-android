@@ -87,6 +87,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.home.CalendarStub
 import us.projectplanner.android.ui.booking.BookingEditNotice
 import us.projectplanner.android.ui.booking.BookingEditRouting
@@ -560,10 +561,7 @@ private fun LazyListScope.managerDay(ui: MyScheduleUi.Ready, actions: RowActions
 private fun AddToCalendarButton(ui: MyScheduleUi.Ready, modifier: Modifier, onClick: (String) -> Unit) {
     val label = ui.calendarButton
     if (label == null) {
-        Text(
-            stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, textAlign = TextAlign.Center,
-            modifier = modifier.fillMaxWidth().testTag("schedule.addToCalendar.unavailable"),
-        )
+        RulesUnavailableRow("schedule.addToCalendar", modifier = modifier, style = MaterialTheme.typography.bodySmall, wordsTag = "schedule.addToCalendar.unavailable")
         return
     }
     Row(

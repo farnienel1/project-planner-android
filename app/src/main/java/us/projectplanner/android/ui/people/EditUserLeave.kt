@@ -54,6 +54,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.leaveDaysText
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSwitch
+import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import java.text.DateFormatSymbols
 import java.util.Locale
@@ -204,7 +205,10 @@ internal fun LeaveEntitlementFields(ui: LeaveEntitlementUi, remaining: LeaveRema
         if (remaining != LeaveRemaining.None) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 FieldTitle(stringResource(R.string.edit_user_leave_remaining))
-                Text(remainingText(remaining), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("$tag.remainingLeave"))
+                ReasonOrRetry(
+                    remainingText(remaining), "$tag.remainingLeave", color = PPInk.Ink,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                )
                 Text(stringResource(R.string.edit_user_leave_remaining_note), style = body, color = PPInk.Ink2)
             }
         }

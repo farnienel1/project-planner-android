@@ -21,12 +21,14 @@ import kotlinx.coroutines.launch
 import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.OwnAccountWriter
+import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineSyncControl
 import us.projectplanner.android.data.offline.OfflineSyncResultRecord
 import us.projectplanner.android.data.offline.OutboxEntry
 import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.data.offline.RefusedReplay
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.OfflineSyncResultRow
 import us.projectplanner.android.rulebook.OfflineSyncResultTexts
@@ -141,6 +143,7 @@ class OfflineSyncViewModel @Inject constructor(
     private val engine: RulebookEngine,
     private val opener: NotSyncedOpener,
     lateRefusals: LateRefusals,
+    retries: ReadRetries,
 ) : ViewModel() {
     private val account = MutableStateFlow<NotSyncedAccount?>(null)
 
@@ -158,6 +161,7 @@ class OfflineSyncViewModel @Inject constructor(
     /** The page's words, asked each time the engine is ready; null without an answer (nothing is guessed). */
     private val texts: StateFlow<OfflineSyncResultTexts?> = engine.state.filterIsInstance<EngineState.Ready>()
         .map { engine.offlineSyncResultTexts() }
+        .startedAgain(retries.asked) { it == null }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /**
@@ -194,7 +198,7 @@ class OfflineSyncViewModel @Inject constructor(
     val notSynced: StateFlow<NotSyncedUi> = combine(control.notSynced, account, texts, engine.state) { records, who, words, _ ->
         // The engine's state is heard too, so rows that had no answer are asked again after "Try again".
         notSyncedPage(records, who, words)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, NotSyncedUi.Loading)
+    }.startedAgain(retries.asked) { it == NotSyncedUi.NoRules }.stateIn(viewModelScope, SharingStarted.Eagerly, NotSyncedUi.Loading)
 
     private suspend fun notSyncedPage(
         records: List<OfflineSyncResultRecord>,

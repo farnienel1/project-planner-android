@@ -35,6 +35,7 @@ import us.projectplanner.android.data.DeadlinesState
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.StoredUpload
 import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.DeadlineCopy
 import us.projectplanner.android.rulebook.DeadlineDependants
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -272,6 +273,8 @@ class DeadlineEditController(
     private val nowMs: () -> Long = System::currentTimeMillis,
     /** Null: nothing can be attached here (tests of the rest of the form). */
     private val attaching: DeadlineAttaching? = null,
+    /** Somebody pressed Try again ([us.projectplanner.android.data.PlannedListener.retryAsks]): what had no answer is asked again. */
+    asked: Flow<Unit>? = null,
 ) {
     /** The job's site audits to attach, read while the choice is open; null: not offered. */
     val audits: StateFlow<AttachableAudits>? = attaching?.audits?.stateIn(scope, SharingStarted.WhileSubscribed(5_000), AttachableAudits.Loading)
@@ -292,8 +295,20 @@ class DeadlineEditController(
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy
 
-    /** Null until the rulebook has said whether changes can be made; asked again whenever the connection changes. */
-    val gate: StateFlow<DeadlineGate?> = editing.connection.map { DeadlineGate(editing.blocked(session)) }.stateIn(scope, SharingStarted.Eagerly, null)
+    /** Null until the rulebook has said whether changes can be made; asked again whenever the connection changes, and on a Try again while it had no answer. */
+    val gate: StateFlow<DeadlineGate?> = editing.connection.map { DeadlineGate(editing.blocked(session)) }
+        .startedAgain(asked) { it.blocked == DeadlineSave.RulesUnavailable }
+        .stateIn(scope, SharingStarted.Eagerly, null)
+
+    init {
+        // What Save would say, under the open form's or Reschedule's button, while it had no answer.
+        if (asked != null) scope.launch {
+            asked.collect {
+                _form.value?.takeIf { it.hold == DeadlineSave.RulesUnavailable }?.let { change(it.fields) }
+                _reschedule.value?.takeIf { it.hold == DeadlineSave.RulesUnavailable }?.let { move -> check(move) }
+            }
+        }
+    }
 
     private var checking: Job? = null
     private var saving: Job? = null

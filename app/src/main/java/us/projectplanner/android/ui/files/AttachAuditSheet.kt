@@ -35,6 +35,7 @@ import us.projectplanner.android.data.AttachableAudits
 import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 
 /** "Attach site audit" (iOS `DLSiteAuditAttachSheet`): the job's site audits, one of them chosen. [note]: "One per deadline". */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -56,7 +57,7 @@ internal fun AttachAuditContent(audits: AttachableAudits, chosen: String?, note:
             when (audits) {
                 AttachableAudits.Loading -> LoadingRow("attachAudit")
                 AttachableAudits.NotLoaded -> Text(stringResource(R.string.attach_audit_not_loaded), color = PPInk.Ink2, modifier = Modifier.padding(24.dp).testTag("attachAudit.notLoaded"))
-                AttachableAudits.RulesUnavailable -> Text(stringResource(R.string.engine_failed), color = PPInk.Ink2, modifier = Modifier.padding(24.dp).testTag("attachAudit.rulesUnavailable"))
+                AttachableAudits.RulesUnavailable -> RulesUnavailableRow("attachAudit", modifier = Modifier.padding(24.dp))
                 is AttachableAudits.Ready -> if (audits.audits.isEmpty()) {
                     Column(Modifier.fillMaxWidth().padding(24.dp).testTag("attachAudit.empty"), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(stringResource(R.string.attach_audit_empty), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center)

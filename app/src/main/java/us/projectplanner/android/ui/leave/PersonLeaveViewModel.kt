@@ -36,6 +36,7 @@ import us.projectplanner.android.data.LeaveRecordWords
 import us.projectplanner.android.data.PersonLeaveBookResult
 import us.projectplanner.android.data.PersonLeaveBooker
 import us.projectplanner.android.data.PersonLeaveData
+import us.projectplanner.android.data.PersonLeaveReads
 import us.projectplanner.android.data.PersonLeaveState
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.startedAgain
@@ -282,7 +283,7 @@ class PersonLeaveViewModel @Inject constructor(
     private val adjuster: AnnualLeaveAdjuster,
     private val booker: PersonLeaveBooker,
 ) : ViewModel() {
-    private val source = MutableStateFlow<Pair<PersonLeaveData, String>?>(null)
+    private val source = MutableStateFlow<Pair<PersonLeaveReads, String>?>(null)
     private val monthOffset = MutableStateFlow(0)
     private val draft = MutableStateFlow(AdjustDraft())
     private val doneState = MutableStateFlow<AdjustDone?>(null)
@@ -294,14 +295,16 @@ class PersonLeaveViewModel @Inject constructor(
     /** The "Success" alert after a save, until [doneShown]. */
     val done: StateFlow<AdjustDone?> = doneState.asStateFlow()
 
+    /** Try again, for the answers this page asks for itself. */
+    private val asked: Flow<Unit> = source.flatMapLatest { it?.first?.asked ?: emptyFlow() }
+
     private val state: StateFlow<PersonLeaveState> = combine(source, monthOffset) { s, m -> s to m }
-        .flatMapLatest { (s, m) -> s?.first?.state(s.second, m) ?: flowOf(PersonLeaveState.Loading) }
+        .flatMapLatest<_, PersonLeaveState> { (s, m) -> s?.first?.state(s.second, m) ?: flowOf(PersonLeaveState.Loading) }
+        // The balance's own words, while the rest of the page stands: a figure its answer lacked.
+        .startedAgain(asked) { it is PersonLeaveState.Ready && AnnualLeaveViewModel.balance(it.balance) == BalanceUi.RulesUnavailable }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PersonLeaveState.Loading)
 
     private val basis: Flow<LeaveAdjustBasis?> = state.map { (it as? PersonLeaveState.Ready)?.adjust }.distinctUntilChanged()
-
-    /** Try again, for the answers this page asks for itself. */
-    private val asked: Flow<Unit> = source.flatMapLatest { it?.first?.asked ?: emptyFlow() }
 
     /** The label and "Remaining becomes" for the signed days, asked again as they or the balance change. */
     private val preview: Flow<AdjustPreview> = combine(basis, draft.map { it.signedDays }.distinctUntilChanged()) { b, d -> b to d }
@@ -367,9 +370,16 @@ class PersonLeaveViewModel @Inject constructor(
         // The organisation region's bank holidays (`bankHolidaysForRegion`), as Annual leave's: the page shows at once
         // and is counted again as they arrive (iOS `OperativeAnnualLeaveCalendarView`). `platformConfig/app` gives the
         // `privatePay` switch for the balance's pay record, as My leave reads it.
-        source.value = PersonLeaveData(
-            shared.engine, shared.organization(session), shared.listener, session, shared.bankHolidays, shared.platformConfigSnapshots, viewModelScope,
-        ) to personId
+        open(
+            PersonLeaveData(
+                shared.engine, shared.organization(session), shared.listener, session, shared.bankHolidays, shared.platformConfigSnapshots, viewModelScope,
+            ),
+            personId,
+        )
+    }
+
+    internal fun open(reads: PersonLeaveReads, personId: String) {
+        source.value = reads to personId
     }
 
     fun moveMonth(by: Int) {

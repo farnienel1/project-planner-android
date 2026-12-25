@@ -739,7 +739,7 @@ internal fun MaterialCatalogueContent(
 @Composable
 private fun CatalogueFigures(counts: MaterialCatalogueCounts?) {
     if (counts == null) {
-        RulesUnavailableRow("catalogue.stats", modifier = Modifier.padding(top = 16.dp), color = Color.White, style = MaterialTheme.typography.bodyMedium)
+        RulesUnavailableRow("catalogue.stats", modifier = Modifier.padding(top = 16.dp), onNavy = true, style = MaterialTheme.typography.bodyMedium)
         return
     }
     NavyStats(

@@ -1,14 +1,19 @@
 package us.projectplanner.android.data.offline
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
@@ -18,6 +23,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
  * The gate's plumbing with canned answers copied from web lib/canonical/offlinePolicy.ts. The real rulebook is
  * tested on the emulator (core/rulebook OfflineRulesTest).
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class OfflineGateTest {
     private class Canned(val answers: Map<String, (JsonArray) -> JsonElement>) : RulebookEngine {
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
@@ -78,5 +84,22 @@ class OfflineGateTest {
             ActionGate.RulesUnavailable,
             OfflineGate(Canned(rules - "OFFLINE_ONLINE_ONLY_MESSAGE")).gate("users.pay_rate", online = false),
         )
+    }
+
+    /** Known issue #792: a held button's Try again asks the table again while it had no answer, and never once it has. */
+    @Test fun tryAgainAsksTheTableAgainWhileItHadNoAnswer() = runTest(UnconfinedTestDispatcher()) {
+        val retries = ReadRetries()
+        val asks = mutableListOf<String>()
+        var answers = false
+        val engine = Canned(rules + ("offlineAvailability" to { a: JsonArray -> asks += a[0].jsonPrimitive.content; if (answers) JsonPrimitive("onlineOnly") else JsonNull }))
+        val seen = mutableListOf<ActionGate>()
+        backgroundScope.launch { OfflineGate(engine).watch("users.pay_rate", MutableStateFlow(false), retries.asked).collect { seen += it } }
+        assertEquals(listOf<ActionGate>(ActionGate.RulesUnavailable), seen)
+        answers = true
+        retries.askAndWait()
+        assertEquals(ActionGate.Disabled("Connect to the internet to change this"), seen.last())
+        val asked = asks.size
+        retries.askAndWait()
+        assertEquals("it has its answer", asked, asks.size)
     }
 }

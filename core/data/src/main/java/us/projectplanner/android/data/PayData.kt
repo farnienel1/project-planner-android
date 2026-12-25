@@ -1569,8 +1569,8 @@ class PayData(
                     ),
                 )
             }
-        if (reviewing) ReviewSheetLeaveReads(engine, org.leave, org.readsEveryLeave, zone, bankHolidays, offlineWaitMs).with(page, b.organization, b.operatives)
-        else if (!own) page else OwnSheetCardReads(engine, org.leave, underEveryId("settings", (listOf(session.uid) + myIds).distinct()), session, bankHolidays, offlineWaitMs)
+        if (reviewing) ReviewSheetLeaveReads(engine, org.leave, org.readsEveryLeave, zone, bankHolidays, offlineWaitMs, asked).with(page, b.organization, b.operatives)
+        else if (!own) page else OwnSheetCardReads(engine, org.leave, underEveryId("settings", (listOf(session.uid) + myIds).distinct()), session, bankHolidays, offlineWaitMs, asked)
             .with(page, myIds, b.organization, b.users, b.operatives)
     }.distinctUntilChanged()
 

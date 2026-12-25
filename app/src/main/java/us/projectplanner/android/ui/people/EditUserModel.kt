@@ -34,6 +34,7 @@ import us.projectplanner.android.data.UserDeleteReads
 import us.projectplanner.android.data.UserDeleter
 import us.projectplanner.android.data.UserEditor
 import us.projectplanner.android.data.offline.Connectivity
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.nav.whileOpen
 import us.projectplanner.android.ui.profile.PhotoTarget
@@ -145,6 +146,6 @@ class EditUserViewModel @Inject constructor(
         )
         leave.value = PersonLeaveData(
             shared.engine, shared.organization(session), shared.listener, session, shared.bankHolidays, shared.platformConfigSnapshots, viewModelScope, beyondTeam = true,
-        ).state(id, monthOffset = 0).mapLatest { LeaveRemaining.of(shared.engine, it) }
+        ).state(id, monthOffset = 0).mapLatest { LeaveRemaining.of(shared.engine, it) }.startedAgain(shared.listener.retryAsks) { it == LeaveRemaining.RulesUnavailable }
     }
 }

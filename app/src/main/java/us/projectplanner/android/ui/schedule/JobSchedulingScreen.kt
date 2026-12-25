@@ -71,6 +71,7 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.stateItems
@@ -179,7 +180,7 @@ internal fun JobSchedulingContent(
             JobSchedulingUi.NotFound -> item { EmptyCard(stringResource(R.string.jobgrid_not_found), "jobgrid.notFound") }
             else -> stateItems(state, "jobgrid") { r ->
                 if (r.mayBookPeople || r.mayBookSub) item(key = "bookingActions") { BookingActionCards(r.mayBookPeople, onBookPeople, r.mayBookSub, onBookSub) }
-                if (r.bookingUnanswered) item(key = "bookingUnanswered") { EmptyCard(stringResource(R.string.engine_failed), "jobgrid.bookingRulesUnavailable") }
+                if (r.bookingUnanswered) item(key = "bookingUnanswered") { RulesUnavailableRow("jobgrid.booking", wordsTag = "jobgrid.bookingRulesUnavailable") }
                 item { WeekCard(r, onTile) }
                 item { Legend(r.legend) }
                 if (r.holidaysMissing) item {

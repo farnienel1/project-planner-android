@@ -331,6 +331,8 @@ internal class OwnSheetCardReads(
     /** The region's bank holidays; null (no source given) counts none, as iOS does until they have loaded. */
     private val bankHolidays: BankHolidays?,
     private val offlineWaitMs: Long,
+    /** Somebody pressed Try again ([PlannedListener.retryAsks]): cards with no answer are asked for again, never the page. */
+    private val asked: Flow<Unit>? = null,
 ) {
     fun with(
         page: Flow<PayLoad<SheetDetail>>, ids: List<String>, organization: JsonObject, users: List<JsonObject>, operatives: List<JsonObject>,
@@ -363,13 +365,15 @@ internal class OwnSheetCardReads(
                 ))
             }
         }
-        return combine(sheet, reads.distinctUntilChanged().onStart { emit(null) }) { shown, read -> shown to read }.mapLatest { (shown, read) ->
+        return combine(sheet, reads.distinctUntilChanged().onStart { emit(null) }) { shown, read -> shown to read }.mapLatestAgain(asked, ::cardsMissing) { (shown, read) ->
             val input = (shown as? PayLoad.Ready)?.value?.cardsInput
-            if (shown !is PayLoad.Ready || input == null || read == null) return@mapLatest shown
+            if (shown !is PayLoad.Ready || input == null || read == null) return@mapLatestAgain shown
             val cards = (read as? Reads.Ready)?.let { builder.build(input, it.reads) } ?: OwnSheetCards(rulesUnavailable = true)
             shown.copy(value = shown.value.copy(cards = cards))
         }
     }
+
+    private fun cardsMissing(load: PayLoad<SheetDetail>): Boolean = (load as? PayLoad.Ready)?.value?.cards?.rulesUnavailable == true
 
     private sealed interface Reads {
         data object RulesUnavailable : Reads
@@ -401,6 +405,8 @@ internal class ReviewSheetLeaveReads(
     /** The region's bank holidays; null (no source given) counts none, as iOS does until they have loaded. */
     private val bankHolidays: BankHolidays?,
     private val offlineWaitMs: Long,
+    /** Somebody pressed Try again ([PlannedListener.retryAsks]): leave with no answer is asked for again, never the page. */
+    private val asked: Flow<Unit>? = null,
 ) {
     fun with(page: Flow<PayLoad<SheetDetail>>, organization: JsonObject, operatives: List<JsonObject>): Flow<PayLoad<SheetDetail>> {
         val years = MutableStateFlow<Set<Int>>(emptySet())
@@ -411,9 +417,9 @@ internal class ReviewSheetLeaveReads(
             if ((!leaveLoaded(leave) || every == null) && leave !is Live.RulesUnavailable && !late) null
             else Read(leave, notLoaded = every != false && !(leaveLoaded(leave) && every == true), days)
         }
-        return combine(sheet, reads.distinctUntilChanged().onStart { emit(null) }) { shown, read -> shown to read }.mapLatest { (shown, read) ->
+        return combine(sheet, reads.distinctUntilChanged().onStart { emit(null) }) { shown, read -> shown to read }.mapLatestAgain(asked, ::leaveMissing) { (shown, read) ->
             val request = (shown as? PayLoad.Ready)?.value?.manager?.request
-            if (shown !is PayLoad.Ready || request == null || read == null) return@mapLatest shown
+            if (shown !is PayLoad.Ready || request == null || read == null) return@mapLatestAgain shown
             val lines = if (read.leave is Live.RulesUnavailable) null else sheetLeaveLines(
                 engine, timeZone, (read.leave as? Live.Rows)?.items.orEmpty(), reviewedAccount(request), operatives, organization,
                 request.startDayKey, request.endDayKey, read.nonWorkingDayKeys,
@@ -421,6 +427,8 @@ internal class ReviewSheetLeaveReads(
             shown.copy(value = shown.value.copy(reviewLeave = if (lines == null) ReviewLeave(rulesUnavailable = true) else ReviewLeave(lines, notLoaded = read.notLoaded)))
         }
     }
+
+    private fun leaveMissing(load: PayLoad<SheetDetail>): Boolean = (load as? PayLoad.Ready)?.value?.reviewLeave?.rulesUnavailable == true
 
     private data class Read(val leave: Live?, val notLoaded: Boolean, val nonWorkingDayKeys: List<String>)
 }

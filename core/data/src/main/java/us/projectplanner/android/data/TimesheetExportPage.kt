@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.offline.watch
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canViewSensitiveProfile
 import us.projectplanner.android.rulebook.textConstant
@@ -38,7 +39,7 @@ class TimesheetExportPage(
     private val online: Flow<Boolean>,
 ) {
     val options: Flow<ExportOptions> =
-        combine(online.distinctUntilChanged().map { gate.gate(TimesheetExporter.ACTION, it) }, taxIdsLabel(), ownSheetNotice(), ::ExportOptions)
+        combine(gate.watch(TimesheetExporter.ACTION, online.distinctUntilChanged(), pay.asked), taxIdsLabel(), ownSheetNotice(), ::ExportOptions)
             .distinctUntilChanged()
 
     private fun taxIdsLabel(): Flow<String?> = pay.base.map { load ->

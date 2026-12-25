@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.people
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -454,12 +455,7 @@ class EditUserController(
 
     init {
         // The Change user type sheet's rows, while they had no answer.
-        if (asked != null) scope.launch {
-            asked.collect {
-                val loaded = latest.value as? EditUserState.Ready
-                sheet.value?.let { open -> if (loaded != null && open.rows == null) chooseKind(loaded, open.storedKind, open.kind) }
-            }
-        }
+        if (asked != null) scope.launch { asked.collect { askRowsAgain() } }
     }
 
     private data class Quad(val state: EditUserState, val draft: EditUserDraft, val chrome: Chrome, val online: Boolean, val delete: DeleteChrome)
@@ -872,15 +868,38 @@ class EditUserController(
         chooseKind(loaded, current.storedKind, kind)
     }
 
+    /** The question for the sheet's rows under way: only the last one counts, and none once the sheet has closed. */
+    private var rowsJob: Job? = null
+
     private fun chooseKind(loaded: EditUserState.Ready, storedKind: String, kind: String) {
-        scope.launch {
+        rowsJob?.cancel()
+        rowsJob = scope.launch {
             val rows = rules.typeRows(kind, loaded.stored, loaded.isSelf)
+            ensureActive()
             sheet.value = TypeSheet(storedKind = storedKind, kind = kind, rows = rows)
         }
     }
 
+    /**
+     * Try again on the open sheet while it has no rows: asked for the type it shows, and written only while it still shows that
+     * type without rows. A question already under way (another type was just picked, or a second tap) is left to answer.
+     */
+    private fun askRowsAgain() {
+        val loaded = latest.value as? EditUserState.Ready ?: return
+        val open = sheet.value?.takeIf { it.rows == null } ?: return
+        if (rowsJob?.isActive == true) return
+        rowsJob = scope.launch {
+            val rows = rules.typeRows(open.kind, loaded.stored, loaded.isSelf)
+            ensureActive()
+            sheet.update { if (it != null && it.kind == open.kind && it.rows == null) it.copy(rows = rows) else it }
+        }
+    }
+
     override fun setTypeToggle(field: String, on: Boolean) = sheet.update { it?.copy(toggles = it.toggles + (field to on), message = null) }
-    override fun closeTypeSheet() { sheet.value = null }
+    override fun closeTypeSheet() {
+        rowsJob?.cancel()
+        sheet.value = null
+    }
     override fun cancelPromote() = sheet.update { it?.copy(confirmPromote = false) }
 
     /** Apply: an administrator promotion asks first ("Make this user an administrator?"). */

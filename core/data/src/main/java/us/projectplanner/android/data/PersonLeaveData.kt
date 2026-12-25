@@ -162,6 +162,13 @@ internal data class PersonBalanceAccess(
     }
 }
 
+/** What a person's leave page reads: [PersonLeaveData], or a stand-in in its tests. */
+interface PersonLeaveReads {
+    /** Somebody pressed Try again ([PlannedListener.retryAsks]), for what the page itself asks the rulebook. */
+    val asked: Flow<Unit>?
+    fun state(personId: String, monthOffset: Int): Flow<PersonLeaveState>
+}
+
 /**
  * A Team person's leave calendar (iOS `OperativeAnnualLeaveCalendarView`), read only: the person's records under every id
  * they go by (`leaveRecordsForAccount`, as iOS `holidayStore.myBookings(account:)`), and the month's `leaveDayKind`.
@@ -211,7 +218,7 @@ class PersonLeaveData(
      * the viewer see their leave history. Without that the leave read may be short, so nothing is shown for them.
      */
     private val beyondTeam: Boolean = false,
-) {
+) : PersonLeaveReads {
     private val reads = LeavePayRecords(engine, listener, session.organizationId, platformConfig, scope, waitMs)
 
     private val midnight: Flow<Long> = organizationMidnights(engine, session.timeZone, nowMs)
@@ -288,8 +295,7 @@ class PersonLeaveData(
         return PersonBalanceAccess.of(engine, team.viewer, session.user, person, account, users.items)?.let(Access::Open) ?: Access.RulesUnavailable
     }
 
-    /** Somebody pressed Try again ([PlannedListener.retryAsks]), for what the page itself asks the rulebook. */
-    val asked: Flow<Unit>? get() = org.asked
+    override val asked: Flow<Unit>? get() = org.asked
 
     /** The calendar years whose bank holidays the page has asked for (the months shown and the person's records). */
     private val holidayYears = MutableStateFlow<Set<Int>>(emptySet())
@@ -299,7 +305,7 @@ class PersonLeaveData(
         .watch(organizationDocument, holidayYears)
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), BankHolidayYears())
 
-    fun state(personId: String, monthOffset: Int): Flow<PersonLeaveState> {
+    override fun state(personId: String, monthOffset: Int): Flow<PersonLeaveState> {
         val balance = balanceReads(personId)
         val sources: List<Flow<Any?>> = listOf(
             org.viewer, org.users, org.operatives, org.leave, holidays, midnight,

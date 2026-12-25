@@ -509,7 +509,7 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.balanceItems(
         BalanceUi.HolidaysMissing -> item { Notice(stringResource(wording.holidaysHidden), "$tag.balance.holidaysMissing") }
         BalanceUi.AdjustmentsFailed -> item { Notice(stringResource(R.string.holidays_adjustments_failed), "$tag.balance.adjustmentsFailed") }
         BalanceUi.PayRecordUnavailable -> item { Notice(stringResource(wording.payUnavailable), "$tag.balance.payUnavailable") }
-        BalanceUi.RulesUnavailable -> item { Notice(stringResource(R.string.engine_failed), "$tag.balance.rulesUnavailable") }
+        BalanceUi.RulesUnavailable -> item { NoticeWithRetry("$tag.balance") }
         BalanceUi.Loading -> item {
             Box(Modifier.fillMaxWidth().padding(16.dp).testTag("$tag.balance.loading"), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp, color = LeavePalette.Leave)

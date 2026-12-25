@@ -243,8 +243,12 @@ class OrganisationSettingsData(
         organizationMidnights(engine, session.timeZone, nowMs),
     ) { doc, now -> doc to now }
         .mapLatest { (doc, now) -> if (doc is Live.Rows) build(doc, now) else AccountLoad.RulesUnavailable }
-        .startedAgain(asked) { it == AccountLoad.RulesUnavailable || (it is AccountLoad.Ready && it.value.hours.history == null) }
+        .startedAgain(asked) { it == AccountLoad.RulesUnavailable || (it is AccountLoad.Ready && unanswered(it.value)) }
         .distinctUntilChanged()
+
+    /** What a page says "Couldn't load the rules — try again" for while the rest of it stands: the past hours, or an editor's starting values. */
+    private fun unanswered(settings: OrganisationSettings): Boolean =
+        settings.hours.history == null || settings.edit.let { it == null || it.payRuns == null || it.warnings == null || it.leave == null }
 
     private fun JsonObject.obj(name: String): JsonObject? = this[name] as? JsonObject
 

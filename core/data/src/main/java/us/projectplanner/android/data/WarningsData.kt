@@ -3,7 +3,6 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -491,11 +490,7 @@ class WarningsData(
             .flatMapLatest { built -> withMaterialRows(built, direction) }
             .distinctUntilChanged()
             .mapLatest { state -> withCounts(engine, state) }
-            // The cards and their Dismiss with no answer are asked for again on a Try again, not the whole scan.
-            .mapLatestAgain(listener.retryAsks, { it is WarningsState.Ready && cards && it.cards.copy == null }) { state ->
-                // Off the main thread: a payment run of a large organisation can list a thousand unbooked rows.
-                if (cards && state is WarningsState.Ready) state.copy(cards = withContext(Dispatchers.Default) { WarningCards.of(engine, state.active) }) else state
-            }
+            .let { if (cards) WarningCards.with(engine, it, listener.retryAsks) else it }
             .distinctUntilChanged()
         return waitForServer(scan, online)
     }
