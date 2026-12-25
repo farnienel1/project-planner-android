@@ -78,6 +78,7 @@ import us.projectplanner.android.ui.dates.DayPickerBounds
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.schedule.ScheduleFormat
 import us.projectplanner.android.ui.tabs.MainTab
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
@@ -115,6 +116,8 @@ private fun OpenDailyOverview(viewModel: DailyOverviewViewModel, onClose: () -> 
     val notice by viewModel.notice.collectAsStateWithLifecycle()
     val dateOverview by viewModel.dateOverview.collectAsStateWithLifecycle()
     val historic by viewModel.historic.collectAsStateWithLifecycle()
+    val selectedDay by viewModel.selectedDay.collectAsStateWithLifecycle()
+    val historicDay by viewModel.historicDay.collectAsStateWithLifecycle()
     val siteSurvey = stringResource(R.string.overview_site_survey)
     val nav = LocalNavigator.current
     // "Open project →" / "Open small works →" (iOS `openCataloguePage`): Daily Overview closes and the job opens on its
@@ -125,6 +128,8 @@ private fun OpenDailyOverview(viewModel: DailyOverviewViewModel, onClose: () -> 
         val tab = if (collection == SMALL_WORKS) MainTab.SmallWorks else MainTab.Projects
         nav.showTab(tab.name, Page(Routes.JOB, mapOf("id" to id, "kind" to collection)))
     }
+    // iOS `showingBookLabour`: Book labour on the day shown (`BookLabourFlowView(bookDate: overviewDate)`).
+    val bookLabour: (String) -> Unit = { day -> nav.open(Routes.BOOK_LABOUR, "dayKey" to day) }
     Box(Modifier.fillMaxSize()) {
         // While Edit booking or Date Overview is open the day underneath is hidden from TalkBack (they take every touch).
         val covered = editor != null || dateOverview != null
@@ -141,8 +146,8 @@ private fun OpenDailyOverview(viewModel: DailyOverviewViewModel, onClose: () -> 
                 onNoticeShown = viewModel::noticeShown,
                 onViewByDate = viewModel::openDateOverview,
                 onOpenJob = openJob,
-                // iOS `showingBookLabour`: Book labour on the day shown (`BookLabourFlowView(bookDate: overviewDate)`).
-                onBookLabour = { day -> nav.open(Routes.BOOK_LABOUR, "dayKey" to day) },
+                onBookLabour = bookLabour,
+                dayKey = selectedDay,
             )
         }
         // Date Overview over the day (iOS presents `HistoricDailyOverviewView` as a sheet); Back or Done closes it.
@@ -157,6 +162,8 @@ private fun OpenDailyOverview(viewModel: DailyOverviewViewModel, onClose: () -> 
                     onOpenJob = openJob,
                     notice = notice,
                     onNoticeShown = viewModel::noticeShown,
+                    onBookLabour = bookLabour,
+                    dayKey = historicDay,
                 )
             }
         }
@@ -184,6 +191,8 @@ internal fun DailyOverviewContent(
     onOpenJob: (String, String) -> Unit = { _, _ -> },
     /** "Book labour" on the Unbooked labour and Half-day unbooked cards: the day shown. */
     onBookLabour: (String) -> Unit = {},
+    /** The day the screen is on, for its name while [ui] has none yet ([dayName]). */
+    dayKey: String? = null,
 ) {
     Box(Modifier.fillMaxSize()) {
     Column(
@@ -225,7 +234,7 @@ internal fun DailyOverviewContent(
                 ViewByDatePill(onViewByDate)
             }
             Spacer(Modifier.height(12.dp))
-            DayNavigator(ui, onBack = onBack, onNext = onNext, onPick = onViewByDate)
+            DayNavigator(ui, dayKey, onBack = onBack, onNext = onNext, onPick = onViewByDate)
             when (val state = ui) {
                 is OverviewUi.Ready -> GlanceCard(state.view, Modifier.padding(top = 18.dp))
                 else -> Unit
@@ -254,8 +263,14 @@ internal fun DailyOverviewContent(
     }
 }
 
+/**
+ * The day's name: the rulebook's once the day is in, until then (loading, or no answer) the same day written the same
+ * way, as the iPhone's header always names the day it is on. Blank only before any day is known.
+ */
+private fun dayName(view: OverviewView?, dayKey: String?): String = view?.dayLabel ?: dayKey?.let(ScheduleFormat::completeDay).orEmpty()
+
 @Composable
-private fun DayNavigator(ui: OverviewUi, onBack: () -> Unit, onNext: () -> Unit, onPick: () -> Unit) {
+private fun DayNavigator(ui: OverviewUi, dayKey: String?, onBack: () -> Unit, onNext: () -> Unit, onPick: () -> Unit) {
     val view = (ui as? OverviewUi.Ready)?.view
     Row(verticalAlignment = Alignment.CenterVertically) {
         NavyCircleButton(R.drawable.ic_chevron_left, stringResource(R.string.overview_previous_day), "dailyOverview.back", onBack)
@@ -274,7 +289,7 @@ private fun DayNavigator(ui: OverviewUi, onBack: () -> Unit, onNext: () -> Unit,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    view?.dayLabel.orEmpty(),
+                    dayName(view, dayKey),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     // iOS: `.title2` rounded bold (DailyOverviewView.swift:362–364), one line that shrinks
@@ -456,6 +471,10 @@ internal fun DateOverviewContent(
     onOpenJob: (String, String) -> Unit = { _, _ -> },
     notice: BookingEditRouting.Notice? = null,
     onNoticeShown: (Long) -> Unit = {},
+    /** "Book labour" on the Unbooked labour and Half-day unbooked cards, as on the day screen: the day shown. */
+    onBookLabour: (String) -> Unit = {},
+    /** The day picked, for its name while [ui] has none yet ([dayName]). */
+    dayKey: String? = null,
 ) {
     BackHandler(onBack = onDone)
     Box(
@@ -519,7 +538,7 @@ internal fun DateOverviewContent(
                         letterSpacing = 1.1.sp,
                     )
                     Text(
-                        view?.dayLabel.orEmpty(),
+                        dayName(view, dayKey),
                         style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.Bold,
                         // iOS `PPNavyPageTitle` (DailyOverviewView.swift:342): `.largeTitle` rounded bold on one line that
@@ -542,7 +561,7 @@ internal fun DateOverviewContent(
                             Text(stringResource(R.string.overview_loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         OverviewUi.RulesUnavailable -> RulesUnavailableRow("dateOverview", modifier = Modifier.padding(top = 24.dp))
-                        is OverviewUi.Ready -> OverviewBody(ui.view, onEditRow, onOpenJob)
+                        is OverviewUi.Ready -> OverviewBody(ui.view, onEditRow, onOpenJob, onBookLabour = { onBookLabour(ui.view.dayKey) })
                     }
                 }
             }

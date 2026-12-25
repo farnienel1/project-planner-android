@@ -455,8 +455,9 @@ class HomeOverviewData(
 /**
  * Home's warnings count from the Warnings page's scan. While the scan waits for the server it is "Scanning…"
  * ([WarningsData.untilServerAnswers] gives [WarningsState.Loading]). When nothing is active and some checks could not
- * run (unbooked labour or annual leave whose leave records or bank holidays couldn't be read included), or (offline)
- * the list is only this phone's cache ([WarningsState.Ready.cacheOnly]), the count is unknown ("–"), never "All clear"
+ * run (unbooked labour or annual leave whose leave records or bank holidays couldn't be read included), a list the scan
+ * needs (bookings, people, jobs) could not be read in full ([WarningsState.Ready.failedSources]), or (offline) the list
+ * is only this phone's cache ([WarningsState.Ready.cacheOnly]), the count is unknown ("–"), never "All clear"
  * or 0 on a guess (owner report 21 Dec: "the warnings count said 0 when there are many"). Every family is listed since
  * rulebook 1.148.0 (annual leave, P166), so with every check run the figure is the real one, 0 included. While a
  * family still loads its own inputs ([WarningsState.Ready.waiting]) it is "Scanning…", no figure. With rows active
@@ -471,7 +472,7 @@ internal fun homeWarningsCountOf(state: WarningsState): HomeWarningsCount = when
     is WarningsState.Ready -> {
         val total = state.counts?.total ?: state.active.size
         if (state.waiting.isNotEmpty()) HomeWarningsCount.Scanning
-        else if (total == 0 && (state.skipped.isNotEmpty() || state.cacheOnly)) HomeWarningsCount.Unavailable
+        else if (total == 0 && (state.skipped.isNotEmpty() || state.cacheOnly || state.failedSources > 0)) HomeWarningsCount.Unavailable
         else HomeWarningsCount.Count(total)
     }
 }
