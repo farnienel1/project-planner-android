@@ -77,7 +77,7 @@ class JobFormViewModelTest {
 
     private fun present(required: RequiredCheck, job: JsonObject? = null, input: JobFormInput = full, baseline: JobFormInput? = null, offline: String? = null) =
         JobFormViewModel.present(
-            JobFormState.Ready(context(job)), input, 14, "0 months, 14 days", required, offline, busy = false, error = null, baseline = baseline,
+            JobFormState.Ready(context(job)), input, 14, "0 months, 14 days", required, offline, busy = false, refusals = JobFormRefusals(), baseline = baseline,
         ) as JobFormUi.Ready
 
     @Test fun theCountAndMessageAreTheRulebooks() {
@@ -177,6 +177,17 @@ class JobFormViewModelTest {
         assertFalse(saving.busy.value)
         assertEquals(JobSaveOutcome.PendingSync(null), saving.once { JobSaveOutcome.PendingSync(null) })
         assertTrue(saving.closed.value)
+    }
+
+    /** The page goes to the reason at each refusal, so the same reason twice has to be told apart. */
+    @Test fun theSameRefusalTwiceIsTwoRefusals() {
+        val changed = JobSaveOutcome.Refused("Somebody else changed this job.")
+        val once = JobFormRefusals().after(changed)
+        assertEquals(JobFormRefusals(JobFormError.Message("Somebody else changed this job."), 1), once)
+        assertEquals("saving again takes the reason away", JobFormRefusals(null, 1), once.cleared())
+        assertEquals(once.copy(count = 2), once.cleared().after(changed))
+        assertEquals(JobFormRefusals(JobFormError.Failed(null), 2), once.cleared().after(JobSaveOutcome.Failed(null)))
+        assertEquals("a save is no refusal", once.cleared(), once.cleared().after(JobSaveOutcome.Saved))
     }
 
     @Test fun aSaveThatBreaksOffCanBePressedAgain() = runTest {

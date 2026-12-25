@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import us.projectplanner.android.data.BookingSaver
+import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.ScheduleBookingData
 import us.projectplanner.android.data.ScheduleSources
 import us.projectplanner.android.data.Session
@@ -41,6 +42,7 @@ class ScheduleBookingViewModel @Inject constructor(
     private val saver: BookingSaver,
     private val connectivity: Connectivity,
     private val outbox: OutboxStore,
+    private val lateRefusals: LateRefusals,
 ) : ViewModel() {
     private val visits = PageVisit(viewModelScope)
     private val _model = MutableStateFlow<ScheduleBookingModel?>(null)
@@ -90,6 +92,7 @@ class ScheduleBookingViewModel @Inject constructor(
             online = connectivity.isOnline,
             scope = scope,
             asked = shared.listener.retryAsks,
+            refusedAfterLeaving = { lateRefusals.refusedFor(session.uid) },
             onClose = { days -> _closed.value = days },
         )
         model.start()

@@ -545,17 +545,20 @@ private fun GreenButton(label: String, enabled: Boolean, tag: String, onClick: (
 internal fun ManagerReviewSheets(state: PageState<SheetDetail>, ui: SheetReviewUi, actions: ManagerReviewActions) {
     val sheet = (state as? PageState.Ready)?.value
     val managed = sheet?.manager
-    managed?.lateExtras?.firstOrNull { it.reviewable && lateKey(it.entry) == actions.editing }?.let { late ->
+    // The ⚙ box and the amount typed in it stay while the sheet is read again, as [ReviewAmountEdit]'s.
+    val boxed = keptWhileLoading("pay.sheet.late", state == PageState.Loading, sheet)
+    val boxedFor = boxed?.manager
+    boxedFor?.lateExtras?.firstOrNull { it.reviewable && lateKey(it.entry) == actions.editing }?.let { late ->
         val key = lateKey(late.entry)
-        OpenedOn(key, managed.request.shown, managed.request.readAtMs, late.entry, onChanged = { actions.onEditing(null) }) { shown, entry ->
+        OpenedOn(key, boxedFor.request.shown, boxedFor.request.readAtMs, late.entry, onChanged = { actions.onEditing(null) }) { shown, entry ->
             AmountEditSheet(
                 entry = entry,
-                currencySymbol = sheet.currencySymbol,
+                currencySymbol = boxed.currencySymbol,
                 message = ui.message?.takeIf { ui.entryKey == key },
-                saving = ui.busy == key,
+                saving = sheet == null || ui.busy == key,
                 onCancel = { actions.onEditing(null) },
                 onSave = { text ->
-                    actions.onSave(managed.request.copy(shown = shown), key, ManagerAction.Amount(TimesheetAmountEditLists.LATE_EXTRAS, entry.id, text))
+                    actions.onSave(boxedFor.request.copy(shown = shown), key, ManagerAction.Amount(TimesheetAmountEditLists.LATE_EXTRAS, entry.id, text))
                 },
             )
         }

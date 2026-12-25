@@ -5,11 +5,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -116,6 +120,8 @@ open class ScheduleBookingModelTest {
         val state = MutableStateFlow<ScheduleBookingState>(ScheduleBookingState.Ready(snapshot()))
         val inputs = mutableListOf<Pair<ScheduleBookingSelection, Map<String, String>>>()
         var existing: List<BookingSaveExisting> = emptyList()
+        /** The bookings stored in a snapshot; [existing] in all of them unless a test tells them apart. */
+        var storedIn: (ScheduleBookingSnapshot) -> List<BookingSaveExisting> = { existing }
         var answers = true
         /** Whether the bookings reach the days: true, ready; false, still downloading; null, no answer. */
         var coverage: Boolean? = true
@@ -150,8 +156,11 @@ open class ScheduleBookingModelTest {
                 else -> ScheduleHoursPrefill("none", "07:30", "16:00")
             },
         )
+        /** The page takes a while to be worked out: when set, it waits for this. */
+        var slow: CompletableDeferred<Unit>? = null
         override suspend fun covered(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Boolean? {
             coverageAsked += dayKeys
+            slow?.await()
             return coverage
         }
         override suspend fun input(snapshot: ScheduleBookingSnapshot, session: Session, selection: ScheduleBookingSelection, decisions: Map<String, String>, saver: BookingSaving): BookingSaveInput? {
@@ -168,7 +177,7 @@ open class ScheduleBookingModelTest {
                         )
                     }
                 },
-                existing = existing,
+                existing = storedIn(snapshot),
                 decisions = decisions,
                 booker = session.user,
             )
@@ -180,12 +189,16 @@ open class ScheduleBookingModelTest {
         val saved = mutableListOf<BookingSaveInput>()
         /** A slow connection: when set, a save waits for it. */
         var hold: CompletableDeferred<Unit>? = null
+        /** How long a save goes on once it has written everything (virtual time). */
+        var endsAfter = 0L
+        private val oneSave = Mutex()
+        override suspend fun waitForEarlierSaves() = oneSave.withLock { }
         override suspend fun plan(input: BookingSaveInput, timeZone: String, newGroupId: String?) = plan(input)
         override suspend fun existing(collection: String, id: String, stored: JsonObject, mayDelete: Boolean, timeZone: String): Answered<BookingSaveExisting>? = null
-        override suspend fun save(session: Session, input: BookingSaveInput): BookingSaveReport {
+        override suspend fun save(session: Session, input: BookingSaveInput): BookingSaveReport = oneSave.withLock {
             hold?.await()
             saved += input
-            return report(input)
+            report(input).also { if (endsAfter > 0) delay(endsAfter) }
         }
     }
 
@@ -214,7 +227,7 @@ open class ScheduleBookingModelTest {
 
     private class Harness(val model: ScheduleBookingModel, val closed: MutableList<List<String>>)
 
-    private fun CoroutineScope.harness(source: Source, saver: Saver, online: Boolean = true, engine: RulebookEngine = engine(), calendarRules: RulebookEngine = engine(), asked: Flow<Unit>? = null): Harness {
+    private fun CoroutineScope.harness(source: Source, saver: Saver, online: Boolean = true, engine: RulebookEngine = engine(), calendarRules: RulebookEngine = engine(), asked: Flow<Unit>? = null, refusedAfterLeaving: () -> Unit = {}): Harness {
         val closed = mutableListOf<List<String>>()
         val model = ScheduleBookingModel(
             engine = engine,
@@ -225,6 +238,7 @@ open class ScheduleBookingModelTest {
             online = MutableStateFlow(online),
             scope = this,
             asked = asked,
+            refusedAfterLeaving = refusedAfterLeaving,
             onClose = { closed += it },
         )
         model.start()
@@ -312,6 +326,91 @@ open class ScheduleBookingModelTest {
         assertEquals("the booking is made", 1, saver.saved.size)
         assertNull("nothing is said to the page opened since", h.model.confirmed.value)
         assertTrue(h.closed.isEmpty())
+    }
+
+    /** One visit of the page: [cancel] it as opening the page again does (`PageVisit`). */
+    private fun CoroutineScope.visit() = CoroutineScope(coroutineContext + Job(coroutineContext[Job]))
+
+    /** Confirm, Back while "Booking...", the page opened again and the same days confirmed: they are booked once. */
+    @Test
+    fun aConfirmWhileTheSaveBeforeItIsStillWritingPlansOnWhatItWrote() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source()
+        // The stored bookings hold the first save's days once it has written them (`now` 1).
+        source.storedIn = { snap ->
+            if (snap.now == 0L) emptyList()
+            else listOf(MONDAY, TUESDAY).map { BookingSaveExisting("B-$it", "bookings", "OP-1", it, "FULL DAY", null, null, locationId = "job-1", mayDelete = true) }
+        }
+        val saver = noClash().apply { hold = CompletableDeferred(); endsAfter = 5 }
+        saver.report = {
+            source.state.value = ScheduleBookingState.Ready(snapshot().copy(now = 1L))
+            BookingSaveReport(CONFIRMED)
+        }
+        val left = backgroundScope.visit()
+        val first = left.harness(source, saver)
+        choose(first, listOf(MONDAY, TUESDAY), listOf(ann))
+        assertNull(first.model.ready().blocked)
+        first.model.confirm()
+        advanceUntilIdle()
+        left.cancel()
+        val second = backgroundScope.harness(source, saver)
+        choose(second, listOf(MONDAY, TUESDAY), listOf(ann))
+        assertNull(second.model.ready().blocked)
+        second.model.confirm()
+        advanceUntilIdle()
+        assertTrue("both wait for the server", saver.saved.isEmpty())
+        saver.hold!!.complete(Unit)
+        advanceTimeBy(100)
+        runCurrent()
+        assertEquals(2, saver.saved.size)
+        // What each save writes: the days asked for that its plan does not find stored already.
+        val written = saver.saved.flatMap { input -> input.requests.map { it.dayKey } - input.existing.map { it.dayKey }.toSet() }
+        assertEquals("no day is booked twice", listOf(MONDAY, TUESDAY), written)
+    }
+
+    /** Left while it was still waiting its turn: its bookings are no longer kept up to date, so nothing is saved, and it is said. */
+    @Test
+    fun aConfirmLeftWhileItWaitsForTheSaveBeforeItSavesNothingAndSaysSo() = runTest(UnconfinedTestDispatcher()) {
+        var refusals = 0
+        val saver = noClash().apply { hold = CompletableDeferred() }
+        val first = backgroundScope.harness(Source(), saver)
+        choose(first, listOf(MONDAY), listOf(ann))
+        first.model.ready()
+        first.model.confirm()
+        val left = backgroundScope.visit()
+        val second = left.harness(Source(), saver, refusedAfterLeaving = { refusals++ })
+        choose(second, listOf(MONDAY), listOf(ann))
+        second.model.ready()
+        second.model.confirm()
+        advanceUntilIdle()
+        left.cancel()
+        assertEquals(0, refusals)
+        saver.hold!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("only the first is saved", 1, saver.saved.size)
+        assertEquals(1, refusals)
+    }
+
+    @Test
+    fun aSaveRefusedAfterThePageWasLeftIsSaidOverTheApp() = runTest(UnconfinedTestDispatcher()) {
+        var refusals = 0
+        val refused = BookingSaveOutcome.Finished(
+            BookingSaveOutcomeText(BookingSaveOutcomeText.NOT_SAVED, "Booking not saved", "This booking could not be saved.", clearsSelection = false, closesScreen = false),
+        )
+        for (outcome in listOf(refused, CONFIRMED)) {
+            val saver = Saver(plan = { plan(it) }, report = { BookingSaveReport(outcome) }).apply { hold = CompletableDeferred() }
+            val left = backgroundScope.visit()
+            val h = left.harness(Source(), saver, refusedAfterLeaving = { refusals++ })
+            choose(h, listOf(MONDAY), listOf(ann))
+            h.model.ready()
+            h.model.confirm()
+            advanceUntilIdle()
+            left.cancel()
+            saver.hold!!.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(1, saver.saved.size)
+            assertNull(h.model.alert.value)
+        }
+        assertEquals("the refusal, not the booking made", 1, refusals)
     }
 
     @Test
@@ -700,6 +799,94 @@ open class ScheduleBookingModelTest {
         assertNull(h.model.ready().blocked)
     }
 
+    /** Back keeps whoever is ticked, also with a clash that has no answer yet: the booking page asks, and books nothing until then. */
+    @Test
+    fun backWithAClashStillOpenIsAskedAboutBeforeConfirm() = runTest(UnconfinedTestDispatcher()) {
+        val saver = Saver(
+            plan = { input -> plan(input, rows = input.requests.filter { it.personId == "OP-1" }.map { clash(input, it.dayKey) }) },
+            report = { BookingSaveReport(CONFIRMED) },
+        )
+        val h = backgroundScope.harness(Source().apply { existing = listOf(b9) }, saver)
+        h.model.ready()
+        h.model.toggleDay(MONDAY)
+        advanceUntilIdle()
+        h.model.openPicker()
+        h.model.togglePicked(ann.key)
+        advanceUntilIdle()
+        assertFalse(h.model.picker.value!!.canSave)
+        h.model.closePicker()
+        advanceUntilIdle()
+        assertEquals(listOf("Ann Ay"), h.model.ready().people.map { it.name })
+        assertEquals(ConfirmBlocked.ACKNOWLEDGE, h.model.ready().blocked)
+        h.model.confirm()
+        advanceUntilIdle()
+        assertTrue(saver.saved.isEmpty())
+        h.model.decide(ScheduleBookingModel.requestId(ann.key, MONDAY), BookingConflictDecision.CONFIRM)
+        advanceUntilIdle()
+        assertNull(h.model.ready().blocked)
+    }
+
+    /** The same for two people of whom one is already booked that day: they have to be taken off first. */
+    @Test
+    fun backWithSomeoneAlreadyBookedWaitsUntilTheyAreRemoved() = runTest(UnconfinedTestDispatcher()) {
+        val saver = Saver(
+            plan = { input ->
+                val both = input.requests.map { it.personId }.distinct().size > 1
+                plan(input, blocks = if (both) listOf(MultiPersonBookingBlock(ann.key, "Ann Ay", listOf(MONDAY), "Already booked")) else emptyList())
+            },
+            report = { BookingSaveReport(CONFIRMED) },
+        )
+        val h = backgroundScope.harness(Source(), saver)
+        h.model.ready()
+        h.model.toggleDay(MONDAY)
+        advanceUntilIdle()
+        h.model.openPicker()
+        h.model.togglePicked(ann.key)
+        h.model.togglePicked(max.key)
+        advanceUntilIdle()
+        assertFalse(h.model.picker.value!!.canSave)
+        h.model.closePicker()
+        advanceUntilIdle()
+        assertEquals(ConfirmBlocked.REMOVE_BOOKED, h.model.ready().blocked)
+        h.model.confirm()
+        advanceUntilIdle()
+        assertTrue(saver.saved.isEmpty())
+        h.model.removePerson(ann.key)
+        advanceUntilIdle()
+        assertNull(h.model.ready().blocked)
+    }
+
+    /** Confirm tapped while the page still shows the booking as it was: whoever or whatever day it does not show yet is not booked unseen. */
+    @Test
+    fun confirmBooksOnlyWhoAndWhenThePageShows() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source()
+        val saver = noClash()
+        val h = backgroundScope.harness(source, saver)
+        choose(h, listOf(MONDAY), listOf(ann))
+        for (change in listOf(
+            { h.model.openPicker(); h.model.togglePicked(max.key); h.model.closePicker() },
+            { h.model.toggleDay(TUESDAY) },
+        )) {
+            val before = h.model.ready()
+            assertNull(before.blocked)
+            val slow = CompletableDeferred<Unit>()
+            source.slow = slow
+            change()
+            advanceUntilIdle()
+            assertEquals("the page has not followed yet", before, h.model.ready())
+            h.model.confirm()
+            advanceUntilIdle()
+            assertTrue(saver.saved.isEmpty())
+            slow.complete(Unit)
+            advanceUntilIdle()
+        }
+        assertEquals(listOf("Ann Ay", "Max Mo"), h.model.ready().people.map { it.name })
+        h.model.confirm()
+        advanceUntilIdle()
+        assertEquals(listOf(MONDAY, TUESDAY), saver.saved.single().requests.map { it.dayKey }.distinct())
+        assertEquals(listOf("OP-1", "U-2"), saver.saved.single().requests.map { it.personId }.distinct())
+    }
+
     @Test
     fun aDroppedDayLeavesThatPersonsShiftOut() = runTest(UnconfinedTestDispatcher()) {
         val saver = Saver(
@@ -767,8 +954,14 @@ open class ScheduleBookingModelTest {
         val picker = h.model.picker.value!!
         assertTrue(picker.planUnavailable)
         assertFalse(picker.canSave)
-        // Back keeps Ann ticked: the booking page has no answer for her either.
+        // Back keeps Ann ticked. The booking page asks for itself: with an answer it can be confirmed, and when the next one
+        // does not come, not any more.
         h.model.closePicker()
+        saver.plan = { input -> plan(input) }
+        h.model.toggleDay(TUESDAY)
+        advanceUntilIdle()
+        assertNull(h.model.ready().blocked)
+        saver.plan = { null }
         h.model.toggleDay(TUESDAY)
         advanceUntilIdle()
         val ui = h.model.ready()

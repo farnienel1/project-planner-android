@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.ScheduleSources
 import us.projectplanner.android.data.ScheduleSubcontractorData
 import us.projectplanner.android.data.Session
@@ -27,6 +28,7 @@ class ScheduleSubcontractorViewModel @Inject constructor(
     private val saver: SubcontractorBookingSaver,
     private val gate: OfflineGate,
     private val connectivity: Connectivity,
+    private val lateRefusals: LateRefusals,
 ) : ViewModel() {
     private val visits = PageVisit(viewModelScope)
     private val _model = MutableStateFlow<ScheduleSubcontractorModel?>(null)
@@ -62,6 +64,7 @@ class ScheduleSubcontractorViewModel @Inject constructor(
             scope = scope,
             gate = gate,
             asked = shared.listener.retryAsks,
+            refusedAfterLeaving = { lateRefusals.refusedFor(session.uid) },
             onClose = { days -> _closed.value = days },
         )
         model.start()

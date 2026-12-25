@@ -1,16 +1,25 @@
 package us.projectplanner.android.ui.startup
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.WindowInsets
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -18,9 +27,13 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,6 +41,7 @@ import us.projectplanner.android.data.SessionGate
 import us.projectplanner.android.data.SignedInUser
 import us.projectplanner.android.ui.OpeningAccount
 import us.projectplanner.android.ui.SmallPhoneLargeFont
+import us.projectplanner.android.ui.SmallPhoneSize
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.scrollIntoReach
 import us.projectplanner.android.ui.session.SessionUi
@@ -156,6 +170,31 @@ class StartupScreensTest {
         rule.onNodeWithText("Open the Play Store").scrollIntoReach().assertIsDisplayed().assertHasClickAction()
         rule.onNodeWithText("Try again").scrollIntoReach().assertIsDisplayed().performClick()
         assertEquals(1, retries)
+    }
+
+    /**
+     * The app draws under the phone's clock and buttons, so the page makes the room itself. Failed before: scrolled to the end,
+     * "Try again" stood partly under Android's three buttons, which take 48.
+     */
+    @Test fun atTwiceTheFontSizeOnASmallPhoneTheMessageStandsClearOfTheThreeButtonsAndTheClock() {
+        rule.setContent {
+            val insets = with(LocalDensity.current) {
+                WindowInsetsCompat.Builder()
+                    .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 24.dp.roundToPx(), 0, 0))
+                    .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48.dp.roundToPx()))
+                    .build()
+            }
+            DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(insets)) {
+                Box(Modifier.size(SmallPhoneSize).testTag("phone")) {
+                    DeviceConfigurationOverride(DeviceConfigurationOverride.FontScale(2f)) { UnsupportedPhoneScreen(onRetry = {}) }
+                }
+            }
+        }
+        val phone = rule.onNodeWithTag("phone").getUnclippedBoundsInRoot()
+        val button = rule.onNodeWithText("Try again").scrollIntoReach().assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("the button ends at ${button.bottom}, the phone at ${phone.bottom}", button.bottom <= phone.bottom - 47.dp)
+        val title = rule.onNodeWithText("This phone needs an update").scrollIntoReach().assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("the title starts at ${title.top}, the phone at ${phone.top}", title.top >= phone.top + 23.dp)
     }
 
     private fun hasRole(role: Role) = SemanticsMatcher.expectValue(SemanticsProperties.Role, role)

@@ -577,7 +577,6 @@ internal fun ExcludedUsersPicker(
                 }
             }
         }
-        item { Spacer(Modifier.padding(bottom = 24.dp)) }
     }
 }
 

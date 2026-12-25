@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -130,7 +129,6 @@ private fun EditorPage(
         if (save.rulesUnavailable) item { RulesRetry(tag, onRetry) }
         save.serverWait?.let { item { ServerWaitNote(it, tag, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) } }
         content()
-        item { Spacer(Modifier.height(24.dp)) }
     }
 }
 

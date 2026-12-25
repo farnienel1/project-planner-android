@@ -1,8 +1,8 @@
 # What is not finished on Android (25 December 2026)
 
 For the owner. It replaces `NOT_FINISHED_24DEC.md`. Part 1 is every difference a user would notice, page by page. Part 2 is the questions only
-you can answer. Read from the code of the app (batch 24), the website and the iPhone app; nothing here was tried on a phone.
-"Waits for" is as of website version 1.179.0, which came this morning after batch 24 was built.
+you can answer. Read from the code of the app (up to batch 26), the website and the iPhone app; nothing here was tried on a phone.
+"Waits for" is as of website version 1.179.0, which came this morning and is built here.
 
 A number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Left out: small differences in looks, and faults only the iPhone or
 the website has.
@@ -12,29 +12,30 @@ the website has.
 | | Screens |
 |---|---|
 | All screens on the list | 82 |
-| ✅ Match the iPhone | **68** (83%) |
-| 🟡 Partly done | **14** |
+| ✅ Match the iPhone | **69** (84%) |
+| 🟡 Partly done | **13** |
 
 ✅ means built, tested by the computer and compared with the iPhone. **You have not tried any of them on a real phone yet.**
 
-**What the 14 wait for.** Website version 1.178.0 brought the rules for ten screens this morning (25 December). My Schedule, Payment runs, and
-Managers and Operatives are finished with it; the other seven have everything it allows. That new work still has to go through its tests.
+**What the 13 wait for.** Website versions 1.178.0 and 1.179.0 came this morning (25 December). My Schedule, Payment runs, Managers and
+Operatives, and Manage users are finished with them; the 13 below have everything the two allow.
 
 | Waits for | How many | Which |
 |---|---|---|
 | An answer from you | 1 | Qualifications |
-| The website's rules only | 4 | Variations (version 1.181.0); Site audits (1.181.0 and a later version); Notifications; Manage users |
+| The website's rules only | 3 | Variations (version 1.181.0); Site audits (1.181.0 and a later version); Notifications |
 | The website's rules **and** an answer from you | 8 | My Timesheets; Edit user; Review Timesheet; Tasks; Deadlines; Insurance and accreditations; Health & Safety; Company details |
 | A step only you can do | 1 | Error reports (switch on Crashlytics in Firebase) |
 
-Two more website versions bring parts of these:
-- **1.179.0** is on the website since this morning and is built here in the next batch: parts of Tasks, Deadlines, Materials, My Timesheets and Edit user.
+Three more website versions are planned for these. What is in them may still change:
 - **1.181.0** is being made: nine of the eleven things you have answered, listed at the start of part 2. It should have the last rule
-  Variations waits for, and one of the three Site audits waits for. The other two come with a later website version.
+  Variations waits for, and one of the three Site audits waits for.
+- **The version after it** brings the other two for Site audits, once you have published its Firestore rules.
+- **The one after that** should bring share links (Insurance and accreditations), sending a RAMS to be signed (Health & Safety), another
+  person's email (Edit user) and the middle of the map (Company details). Questions 3, 4 and 5 in part 2 come first.
 
 **In the tables below, "Waits for" says**
-- **Claude**: nothing is in the way; it still has to be built here. "Claude, 1.179.0": the website has the rule since this morning, and the next batch
-  brings it.
+- **Claude**: nothing is in the way; it still has to be built here.
 - **Website**: the rule must be on the website first. A version (1.181.0) means the website chat is making it; a P number is a request without a version yet.
   "A later version": you have answered it, and it comes after 1.181.0.
 - **You, question 5**: your answer in part 2. **You, a step**: something only you can do. **You: the website chat asks**: the website and the iPhone
@@ -89,9 +90,7 @@ Two more website versions bring parts of these:
 
 | Page | What is missing or different | What to do meanwhile | Waits for |
 |---|---|---|---|
-| Tasks | An operative doesn't see their own "Qualification reminders" there (A42) | Look in My Qualifications | Claude, 1.179.0 |
 | Tasks | "Annual leave approvals" are in no clear order (843) | Look through all of them | You, question 6 |
-| Tasks | A remembered filter for a job or person that is gone stays on, so the list can look empty (88) | Clear the filters | Claude, 1.179.0 |
 | Tasks | Nothing can be added or changed without a signal; the iPhone sends it later (154) | Wait for a signal | Nobody: the rule |
 | Tasks | "New task" only on a job's own Tasks page, as on the iPhone; the website has it on both (154) | Open the job | Nobody |
 | New or Edit task | No box for a note under a checklist line; notes already there are shown (888) | Use the iPhone | Website (no request written yet) |
@@ -105,7 +104,6 @@ Two more website versions bring parts of these:
 | New or Edit deadline | People are one list by name; no "people on this job first" or "Select all live users" (600) | Search for the name | Website, 1.181.0 |
 | New or Edit deadline | Somebody lent from another company can't be picked (600, 10) | Use the iPhone or website | Website, P18 |
 | New or Edit deadline | A due date before the start date is refused; the iPhone takes it (600) | Put the dates right | You, question 7 |
-| Edit deadline | Two people putting a different file on one deadline: the last one stays without a word; the website says so first since 1.179.0 (601) | Look at the file after saving | Claude, 1.179.0 |
 | Tasks, deadlines, variations and personal site audits | A photo over 10 MB is refused, not made smaller (669, 756, 78) | Use a smaller one | A personal site audit: you, the website chat asks. The others: website, P92 and P263 |
 | Notifications of a deadline | After a deadline moves or is finished, a line already written can still come on the old day; the same on the iPhone (852) | Look at the deadline itself | Nobody: the rule |
 
@@ -116,12 +114,6 @@ Two more website versions bring parts of these:
 | New or Edit job | No "Create manager" inside the form (781) | Use Add user first, as on the website | Nobody |
 | Site map, and a job's Location | A job whose address has no postcode isn't on the map until it has a pin (689) | On the Site map press "See which", then "Set pin" | Nobody: the iPhone uses Apple's address search |
 | Job types | A deleted job type comes back while a job uses it, or when it is a standard one; the same everywhere (633) | Leave it | Nobody: the rule |
-
-## Materials
-
-| Page | What is missing or different | What to do meanwhile | Waits for |
-|---|---|---|---|
-| A job's Materials | A very old material saved without a day isn't listed, though it counts as not sent (820) | Open the job's materials on the iPhone | Claude, 1.179.0 |
 
 ## Variations
 
@@ -179,8 +171,8 @@ Two more website versions bring parts of these:
 | Edit user | Somebody's email can't be changed (150) | Use the iPhone or website | Website, P776 |
 | Edit user | A new pay rate starts today when the employment type changes in the same save (150) | Save one, then the other | You, question 8 |
 | Edit user | A manager can't set a person's start date (740) | An admin does it, or the website | You, question 14 |
-| Edit user | Somebody whose main company is another one: pay can't be changed here (877) | Their own company's admin does it | Claude, 1.179.0, for a company with private pay on; with it off, nobody: the rule |
-| Edit user | Somebody whose main company is another one: the photo and mobile number can't be changed, there is no Delete, and nothing says why (877) | Their own company's admin does it | Nobody: the rule since 1.179.0. Its words ("Change this in Sam's own company."): Claude, 1.179.0 |
+| Edit user | Somebody whose main company is another one: their pay isn't shown and can't be changed here (877) | Use the website or iPhone while private pay is on; with it off, their own company's admin does it | Website, 1.181.0; changing it with private pay off, nobody: the rule |
+| Edit user | Somebody whose main company is another one: the photo and mobile number can't be changed, and there is no Delete (877). A change is answered with "Change this in Sam's own company." | Their own company's admin does it | Nobody: the rule since 1.179.0 |
 | Edit user | Somebody whose main company is another one: VAT and UTR are not there; on the website and the iPhone they are, but the server refuses them (877) | Their own company's admin does it | You: the website chat asks, after launch |
 
 ## Qualifications
@@ -247,7 +239,8 @@ Question 26 is gone: when bank holidays can't be loaded, My Schedule and a perso
 
 ### Each of these holds up a screen
 
-After your answer each of these still needs a website rule, and none of those has a version yet.
+After your answer each of these still needs a website rule. Those for 3, 4 and 5 are planned together, two website versions after 1.181.0; the others
+have no version yet.
 
 | # | Question | Website | iPhone | Android now | I recommend |
 |---|---|---|---|---|---|

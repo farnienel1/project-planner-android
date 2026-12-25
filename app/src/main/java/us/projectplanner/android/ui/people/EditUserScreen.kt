@@ -454,7 +454,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
     ui.note?.let { note ->
         item { Text(note, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 22.dp, vertical = 4.dp).testTag("$tag.note")) }
     }
-    item { Spacer(Modifier.heightIn(min = 32.dp)) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

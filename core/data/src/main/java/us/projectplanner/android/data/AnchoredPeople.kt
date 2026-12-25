@@ -132,21 +132,23 @@ internal suspend fun RulebookEngine.personHere(
 /** The people on a company's roster whom its own list does not give: [roles] is their `members` entry by id. */
 internal data class UnlistedPeople(val roles: Map<String, String?>, val creatorUserId: String?)
 
+/** All that [unlistedPeople] looks at: of the people listed ([rosterFields]) and of the company's document. */
+internal data class UnlistedAsk(val listed: List<JsonObject>, val members: JsonObject?, val creatorUserId: String?)
+
+internal fun unlistedAsk(listed: List<StoredDocument>, organization: JsonObject) = UnlistedAsk(
+    listed.map { rosterFields(JsonObject(it.data + ("id" to JsonPrimitive(it.id)))) },
+    organization["members"] as? JsonObject,
+    organization.text("creatorUserId"),
+)
+
 /**
  * `rosterMembersForOrganization`'s `unreadIds`: everyone the company's `members` lists and its creator, less those
- * [listed]. Null: no answer. Nobody is asked about while [organization] names no one.
+ * listed. Null: no answer. Nobody is asked about while the company's document names no one.
  */
-internal suspend fun RulebookEngine.unlistedPeople(
-    organizationId: String,
-    listed: List<StoredDocument>,
-    organization: JsonObject,
-    signedInUserId: String?,
-): UnlistedPeople? {
-    val members = organization["members"] as? JsonObject
-    val creator = organization.text("creatorUserId")
+internal suspend fun RulebookEngine.unlistedPeople(organizationId: String, ask: UnlistedAsk, signedInUserId: String?): UnlistedPeople? {
+    val (listed, members, creator) = ask
     if (members.isNullOrEmpty() && creator.isNullOrBlank()) return UnlistedPeople(emptyMap(), null)
-    val people = listed.map { rosterFields(JsonObject(it.data + ("id" to JsonPrimitive(it.id)))) }
-    val anchors = rosterAnchors(organizationId, people, members, creator, signedInUserId, emptyList()) ?: return null
+    val anchors = rosterAnchors(organizationId, listed, members, creator, signedInUserId, emptyList()) ?: return null
     // An id that cannot be a document's is nobody's.
     return UnlistedPeople(anchors.unreadIds.filterNot { '/' in it }.associateWith { members?.text(it) }, creator)
 }

@@ -34,6 +34,7 @@ import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.organizationSessionUser
 import us.projectplanner.android.rulebook.text
 import java.time.Instant
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.seconds
 
@@ -76,17 +77,21 @@ class PeopleDataTest {
 
     /**
      * [failing] collections and document paths whose reads fail (a refused or offline read: no documents, one failed
-     * source); [held] single documents that answer only once their gate opens; [retryAsks] says when somebody asks again.
+     * source); [held] single documents that answer only once their gate opens; [retryAsks] says when somebody asks again;
+     * [read] gets the name of each collection asked for.
      */
     private class Listener(
         private val stored: Map<String, List<StoredDocument>>,
         private val failing: Set<String> = emptySet(),
         private val held: Map<String, CompletableDeferred<Unit>> = emptyMap(),
         override val retryAsks: Flow<Unit>? = null,
+        private val read: MutableList<String>? = null,
     ) : PlannedListener {
-        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
-            if (queries.any { it.collection in failing }) flowOf(PlannedRows(emptyList(), false, 1))
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
+            read?.addAll(queries.map { it.collection })
+            return if (queries.any { it.collection in failing }) flowOf(PlannedRows(emptyList(), false, 1))
             else flowOf(PlannedRows(queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id }, false, 0))
+        }
         override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), false, 0))
         override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), false, 0))
         override fun listenDocument(path: String) = flow {
@@ -108,6 +113,7 @@ class PeopleDataTest {
         otherCompany: OrganizationSessionInputs? = null,
         rules: RulebookEngine = engine,
         asks: Flow<Unit>? = null,
+        read: MutableList<String>? = null,
     ): Pair<PeopleData, EditUserData> {
         val account = (docs.getValue("users") + docs["users/$uid"].orEmpty()).first { it.id == uid }.data
         // In a second company the session has the rulebook's copy of them, as the app's own.
@@ -119,7 +125,7 @@ class PeopleDataTest {
         ))) as RuleAnswer.Value).json as JsonObject
         val level = (engine.call("permissionLevelOf", JsonArray(listOf(raw))) as RuleAnswer.Value).json.let { (it as JsonPrimitive).content }
         val session = Session(uid, person.text("email"), "orgA", "Acme Build", zone, level, person, raw, otherCompany = otherCompany)
-        val listener = Listener(docs, failing, held, asks)
+        val listener = Listener(docs, failing, held, asks, read)
         val scope = CoroutineScope(Dispatchers.Default)
         val org = OrganizationData(rules, listener, session, flowOf(config), flowOf(emptyList()), scope, nowMs = now)
         val people = PeopleData(rules, org, listener, session, flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)), scope, nowMs = now)
@@ -748,5 +754,26 @@ class PeopleDataTest {
         val withProfile = findable() + ("payProfiles" to listOf(doc("ollie", "payBasis" to "day", "dayRate" to 180)))
         assertEquals(emptyList<String>(), answer("ada", rate, withProfile, privatePay).second.ids())
         assertEquals(listOf("ollie"), answer("ada", rate.copy(text = "180"), withProfile, privatePay).second.ids())
+    }
+
+    /** Somebody `members` names is asked for on their own and answers last: their account is gone, and nobody else changed. */
+    @Test fun nobodysPayIsReadAgainOnceEverybodyHasBeenAskedFor() = runTest(timeout = 120.seconds) {
+        val members = withMembers(mapOf("ada" to "admin", "mia" to "manager", "ollie" to "operative", "gus" to "operative", "gone" to "operative"))
+        val docs = findable() + ("organization" to members.getValue("organization")) + ("payProfiles" to listOf(doc("ollie", "payBasis" to "day", "dayRate" to 180)))
+        val gate = CompletableDeferred<Unit>()
+        val read = CopyOnWriteArrayList<String>()
+        val people = pages("ada", docs, privatePay, held = mapOf("users/gone" to gate), read = read).first
+        val shown = MutableStateFlow<PeopleAnswer?>(null)
+        val page = CoroutineScope(Dispatchers.Default)
+        page.launch { people.roster(flowOf(PeopleAsk("operatives", "active", search = "", field = "dayRate", text = "180"))).collect { shown.value = it } }
+        shown.first { it?.found is FoundPeople.Ready }
+        withContext(Dispatchers.Default) { delay(1_000) }
+        val before = read.count { it == "payProfiles" }
+        assertTrue("the filter reads the pay", before > 0)
+        gate.complete(Unit)
+        withContext(Dispatchers.Default) { delay(1_000) }
+        assertEquals("the pay read again", before, read.count { it == "payProfiles" })
+        assertEquals(listOf("ollie"), (shown.value?.found as FoundPeople.Ready).ids())
+        page.cancel()
     }
 }

@@ -186,6 +186,8 @@ class ScheduleSubcontractorModel(
     private val gate: OfflineGate = OfflineGate(engine),
     /** Somebody pressed Try again ([us.projectplanner.android.data.PlannedListener.retryAsks]). */
     private val asked: Flow<Unit>? = null,
+    /** Something was not saved and the person has left the page (it was opened again since): the app-wide "Change not saved". */
+    private val refusedAfterLeaving: () -> Unit = {},
     /** The screen closes; [bookedDays] are the days kept (the job's week moves to the first), or empty. */
     private val onClose: (bookedDays: List<String>) -> Unit = {},
 ) {
@@ -508,8 +510,9 @@ class ScheduleSubcontractorModel(
             // Once started, every day is saved even if Back is pressed and the page opened again meanwhile, as Book labour.
             val report = withContext(NonCancellable) { saver.save(session, request) }
             Feedback.play(FeedbackDecision.bookingSave(report.outcome))
-            // This visit is over: the page opened since is left alone (its own days stay, and it does not close).
-            if (isActive) finished(report)
+            // This visit is over: the page opened since is left alone (its own days stay, and it does not close), and
+            // what was not saved is said over the app.
+            if (isActive) finished(report) else if (report.outcome.leavesSomethingUnsaved) refusedAfterLeaving()
         }
     }
 

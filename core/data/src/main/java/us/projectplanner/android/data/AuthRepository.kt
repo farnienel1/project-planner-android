@@ -38,7 +38,7 @@ sealed interface PasswordChangeResult {
 
     /**
      * The session is no longer valid (iOS `isSessionExpiredOrInvalidCredential`: invalid or expired token, or a recent
-     * sign-in needed): the person has been signed out and is told [message] (iOS `sessionExpiredMessage`).
+     * sign-in needed): the page signs the person out, who is told [message] (iOS `sessionExpiredMessage`).
      */
     data class SessionExpired(val message: String) : PasswordChangeResult
 
@@ -90,7 +90,8 @@ class AuthRepository(
      * Change password (parity A21), as iOS `FirebaseBackend.changePassword`: reauthenticate with the email and the
      * current password, then Firebase Auth `updatePassword`. Online only (`account.password`): the page asks first.
      * The new password's length is the rulebook's (`passwordPolicyError`), checked by the page before this is called;
-     * anything else is whatever Firebase Auth enforces, and its sentence is shown. An expired session signs out.
+     * anything else is whatever Firebase Auth enforces, and its sentence is shown. An expired session is said, and the page
+     * signs out.
      */
     suspend fun changePassword(currentPassword: String, newPassword: String): PasswordChangeResult {
         val user = auth.currentUser ?: return PasswordChangeResult.Failed(NOT_SIGNED_IN)
@@ -105,7 +106,6 @@ class AuthRepository(
             PasswordChangeResult.Offline
         } catch (e: Exception) {
             if (isSessionExpired(e)) {
-                signOut()
                 PasswordChangeResult.SessionExpired(SESSION_EXPIRED)
             } else {
                 PasswordChangeResult.Failed(e.localizedMessage?.trim()?.ifEmpty { null } ?: CHANGE_PASSWORD_FAILED)

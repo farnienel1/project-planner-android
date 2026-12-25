@@ -141,6 +141,8 @@ internal fun TaskFormContent(
     onDelete: () -> Unit = {},
     /** The task is being deleted: neither Save nor Delete can be tapped. */
     deleting: Boolean = false,
+    /** The phone's keyboard is open (tests pass their own). */
+    keyboardOpen: Boolean = WindowInsets.isImeVisible,
 ) {
     val draft = ui.draft
     var picking by rememberSaveable { mutableStateOf(false) }
@@ -165,12 +167,14 @@ internal fun TaskFormContent(
         val shown = snapshotFlow { list.layoutInfo }.first { it.visibleItemsInfo.isNotEmpty() }
         if (shown.visibleItemsInfo.none { it.index == next && it.offset >= clear }) list.animateScrollToItem(next, -shown.viewportSize.height / 2)
     }
-    // Tasks need the internet (RULEBOOK §2): said at the top, before anything is typed.
+    // Tasks need the internet (RULEBOOK §2): said before anything is typed, over New task's button, which stays in sight, and at
+    // the top of Edit, whose Save is there.
     val offline = onlineOnlyReason(TaskEditor.OFFLINE_ACTION)
     val saveOff = ui.busy || uploading || deleting || offline != null
     val saveWord = if (ui.busy) stringResource(R.string.task_edit_saving) else ui.word(if (creating) "create" else "save")
-    PageWithBar(bar = {
+    PageWithBar(bar = { room ->
         if (creating) FixedBar("taskForm.bar") {
+            offline?.takeUnless { tight(keyboardOpen, room) }?.let { OfflineNote(it, "taskForm.offline") }
             EqualOrStacked(0.dp, Modifier.fillMaxWidth()) { BarButton(saveWord, Icons.Rounded.Add, main = true, enabled = !saveOff, tag = "taskForm.save", onClick = onSave) }
         }
     }) { PPPage(
@@ -193,7 +197,7 @@ internal fun TaskFormContent(
         if (creating) item { NewTaskHero() }
         // In the title's own row: the page scrolls to what is missing by counting rows.
         item { Column {
-            offline?.let { TopNote(it, "taskForm.offline") }
+            offline?.takeUnless { creating }?.let { Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp)) { OfflineNote(it, "taskForm.offline") } }
             SectionTitle(ui.word("titleLabel"))
         } }
         item { Column {
@@ -308,7 +312,6 @@ internal fun TaskFormContent(
                 }
             }
         }
-        item { Spacer(Modifier.height(32.dp)) }
     } }
     if (picking) {
         OrganizationDayPickerDialog(
@@ -360,9 +363,8 @@ internal fun TaskCompleteContent(
 ) {
     val word = { key: String -> ui.copy[key].orEmpty() }
     val offline = onlineOnlyReason(TaskEditor.OFFLINE_ACTION)
-    PageWithBar(bar = { room -> TaskCompleteBar(ui, uploading || offline != null, keyboardOpen && room < 360.dp, onSaveProgress, onComplete) }) { PPPage(plainBar = true, title = word("title"), tag = "taskComplete", onBack = onBack, inlineTitle = true) {
+    PageWithBar(bar = { room -> TaskCompleteBar(ui, uploading, offline, tight(keyboardOpen, room), onSaveProgress, onComplete) }) { PPPage(plainBar = true, title = word("title"), tag = "taskComplete", onBack = onBack, inlineTitle = true) {
         hero?.let { (title, job) -> item { CompleteHero(title, job) } }
-        offline?.let { item { TopNote(it, "taskComplete.offline") } }
         if (ui.step.showChecklist) {
             item { ChecklistHeader(stringResource(R.string.task_edit_checklist_count, ui.step.done, ui.step.total), "taskComplete.checklist.header", PPInk.Ink2, required = true) }
             item {
@@ -409,17 +411,15 @@ internal fun TaskCompleteContent(
                 FormField(ui.notes, word("notesPlaceholder"), ui.notesMax, "taskComplete.notes", singleLine = false, onChange = onNotes)
             }
         }
-        item { Spacer(Modifier.height(24.dp)) }
     } }
 }
 
-/** The complete step's fixed buttons (iOS `bottomBar`): Save progress and Complete task side by side, one above the other where a word would split, then what is left to tick. */
+/** The complete step's fixed buttons (iOS `bottomBar`): Save progress and Complete task side by side, one above the other where a word would split, then what is left to tick. [held]: why neither can be sent now, said over them. */
 @Composable
-private fun TaskCompleteBar(ui: TaskCompleteUi, held: Boolean, short: Boolean, onSaveProgress: () -> Unit, onComplete: () -> Unit) {
-    val free = !ui.busy && !held
-    // [short]: the keyboard is open on a small phone. At the largest text the hint then gives its room to what is being typed.
-    val tight = short && LocalDensity.current.fontScale > 1.3f
+private fun TaskCompleteBar(ui: TaskCompleteUi, uploading: Boolean, held: String?, tight: Boolean, onSaveProgress: () -> Unit, onComplete: () -> Unit) {
+    val free = !ui.busy && !uploading && held == null
     FixedBar("taskComplete.bar") {
+        held?.takeUnless { tight }?.let { OfflineNote(it, "taskComplete.offline") }
         EqualOrStacked(10.dp, Modifier.fillMaxWidth()) {
             BarButton(ui.copy["saveProgress"].orEmpty(), null, main = false, enabled = free && ui.step.saveProgressEnabled, tag = "taskComplete.saveProgress", onClick = onSaveProgress)
             BarButton(ui.copy["confirm"].orEmpty(), Icons.Rounded.CheckCircle, main = true, enabled = free && ui.step.completeEnabled, tag = "taskComplete.confirm", onClick = onComplete)
@@ -448,6 +448,10 @@ private fun FixedBar(tag: String, content: @Composable ColumnScope.() -> Unit) {
         Column(Modifier.navigationBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
 }
+
+/** The keyboard is open on a small phone at the largest text: a [FixedBar]'s small words then give their room to what is being typed. */
+@Composable
+private fun tight(keyboardOpen: Boolean, room: Dp): Boolean = keyboardOpen && room < 360.dp && LocalDensity.current.fontScale > 1.3f
 
 /** One of a [FixedBar]'s buttons (iOS 15 semibold, corners of 14): the [main] one white on blue, grey while it is off; the other blue on the card colour with a border. */
 @Composable
@@ -716,12 +720,6 @@ private fun FormField(value: String, placeholder: String, max: Int?, tag: String
         colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp).testTag(tag),
     )
-}
-
-/** Why nothing on the page can be saved now, at its top. */
-@Composable
-private fun TopNote(text: String, tag: String) {
-    Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp)) { OfflineNote(text, tag) }
 }
 
 @Composable

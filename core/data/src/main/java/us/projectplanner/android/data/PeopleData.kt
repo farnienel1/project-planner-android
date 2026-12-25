@@ -319,17 +319,18 @@ class PeopleData(
             .mapLatestAgain(org.asked, { it == FilterFacts.RulesUnavailable }) { (users, operatives) -> finder.staffRecords(needed.people, users, operatives) }
             .onStart { emit(FilterFacts.Loading) }
             .distinctUntilChanged()
-        FactsNeeded.Kind.Rates -> combine(org.users, organizationDocument, storedDocuments) { users, live, stored -> Triple(users, live, stored) }
+        // Of the roster the people alone, so that nobody's pay is read again only because somebody visiting has been asked for.
+        FactsNeeded.Kind.Rates -> combine(org.users, organizationDocument, storedDocuments) { users, live, stored -> Triple((users as? Live.Rows)?.items, live, stored) }
             .distinctUntilChanged()
-            .flatMapLatest { (users, live, stored) -> rates(needed.people, users, live, stored) }
+            .flatMapLatest { (roster, live, stored) -> rates(needed.people, roster, live, stored) }
             .startedAgain(org.asked) { it == FilterFacts.RulesUnavailable }
             .onStart { emit(FilterFacts.Loading) }
             .distinctUntilChanged()
     }
 
-    /** The rates of those of [people] whose pay the viewer may see here. With nobody left no pay is read at all. */
-    private fun rates(people: List<JsonObject>, users: Live, live: Live, stored: List<StoredDocument>): Flow<FilterFacts> = flow {
-        val roster = (users as? Live.Rows)?.items ?: run { emit(FilterFacts.RulesUnavailable); return@flow }
+    /** The rates of those of [people] whose pay the viewer may see here; no [roster]: no answer. With nobody left no pay is read at all. */
+    private fun rates(people: List<JsonObject>, roster: List<JsonObject>?, live: Live, stored: List<StoredDocument>): Flow<FilterFacts> = flow {
+        if (roster == null) { emit(FilterFacts.RulesUnavailable); return@flow }
         val shown = finder.payShown(people, roster) ?: run { emit(FilterFacts.RulesUnavailable); return@flow }
         if (shown.isEmpty()) { emit(FilterFacts.Read(emptyMap())); return@flow }
         val organization = (live as? Live.Rows)?.items?.firstOrNull() ?: JsonObject(emptyMap())

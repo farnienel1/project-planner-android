@@ -186,7 +186,6 @@ internal fun MaterialLineEditorContent(
             )
         }
         ui.serverWait?.let { item { ServerWaitNote(it, "materialLine", Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) } }
-        item { Spacer(Modifier.height(24.dp)) }
     }
     if (picking) {
         OrganizationDayPickerDialog(

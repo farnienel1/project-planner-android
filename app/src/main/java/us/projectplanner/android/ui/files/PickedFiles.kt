@@ -83,8 +83,11 @@ internal suspend fun <T : Any> unlessItHangs(
                 limit = quietMs
             } else if (more == null) {
                 quiet += step
-                // Frozen in this last step, the app hears the limit first when it goes on: the finished copy may be there already.
-                if (quiet >= limit) if (signs.tryReceive().isClosed) break else return null
+                // Frozen in this last step, the app hears the limit first when it goes on: the finished copy, or a sign, may be there already.
+                if (quiet >= limit) {
+                    if (signs.tryReceive().isClosed) break
+                    if (came.get() == counted) return null
+                }
             }
         }
         return apart.await()

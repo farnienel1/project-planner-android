@@ -303,7 +303,6 @@ internal fun CatalogueEditorContent(
                 }
             }
         }
-        item { Spacer(Modifier.height(24.dp)) }
     }
 }
 

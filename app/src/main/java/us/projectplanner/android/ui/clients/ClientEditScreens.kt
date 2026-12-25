@@ -3,9 +3,7 @@ package us.projectplanner.android.ui.clients
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -118,7 +116,6 @@ internal fun ClientEditorContent(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().heightIn(min = 52.dp).testTag("clientEditor.delete"),
             ) { Text(stringResource(R.string.client_delete), fontWeight = FontWeight.SemiBold) }
         }
-        item { Spacer(Modifier.height(24.dp)) }
     }
 }
 

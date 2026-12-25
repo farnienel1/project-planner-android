@@ -29,7 +29,7 @@ class SignOutFlowTest {
             MutableStateFlow(2),
             syncFirst = { left().also { done += "synced" } },
             waitUntilIdle = { idle(); done += "idle" },
-            out = OneSignOut(backgroundScope, signOut = signOut),
+            out = OneSignOut(backgroundScope) { signOut() },
         )
         backgroundScope.launch { flow.askAgain.collect { asks++ } }
         return flow

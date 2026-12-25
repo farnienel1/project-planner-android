@@ -176,6 +176,45 @@ class OrganizationVisitorsTest {
         assertEquals("one refused is asked for no more", listOf(1 to true, 2 to false), seen)
     }
 
+    /**
+     * Sam opens his other company, so his document names that one and the users list no longer has him; later Kim is added to
+     * the company. Until each has been asked for the list says that somebody may still come. Failed before: from the change until
+     * their own document had answered it said that nobody was missing.
+     */
+    @Test fun theListSaysSoAgainWhenSomebodyLeavesItOrTheCompanyNamesSomebodyMore() = runTest {
+        val seen = mutableListOf<Pair<Int, Boolean>>()
+        val org = organization()
+        backgroundScope.launch { org.users.collect { live -> (live as Live.Rows).let { seen += it.items.size to it.moreToCome } } }
+        val whole = seen(org.wholeRoster)
+        val samHere = StoredDocument("sam", obj("organizationId" to "org-1", "role" to "operative"))
+        listener.users.value = rows(ann, samHere)
+        listener.lineManagers.value = rows()
+        listener.organization.value = company("ann" to "admin", "sam" to "operative")
+        runCurrent()
+        assertEquals("both are listed", 2 to false, seen.last())
+        // Sam's own photo changes: nobody is missing for that.
+        seen.clear()
+        listener.users.value = rows(ann, StoredDocument("sam", obj("organizationId" to "org-1", "role" to "operative", "photo" to "new")))
+        runCurrent()
+        assertEquals("nobody left", emptyList<Pair<Int, Boolean>>(), seen.filter { it.second })
+
+        listener.users.value = rows(ann)
+        runCurrent()
+        assertEquals("Sam has not been asked for", listOf(1 to true), seen.filter { it.first == 1 })
+        listener.person("sam").value = rows(sam)
+        runCurrent()
+        assertEquals(2 to false, seen.last())
+
+        seen.clear()
+        listener.organization.value = company("ann" to "admin", "sam" to "operative", "kim" to "operative")
+        runCurrent()
+        assertEquals("nor has Kim", listOf(2 to true), seen)
+        listener.person("kim").value = rows()
+        runCurrent()
+        assertEquals("Kim's account is gone", listOf(2 to true, 2 to false), seen)
+        assertEquals("who a notice goes to is never worked out without Sam", emptyList<Any?>(), whole.filter { (it as List<*>).size == 1 })
+    }
+
     @Test fun withNobodyVisitingNobodyIsStillToCome() = runTest {
         val seen = mutableListOf<Boolean>()
         val org = organization()

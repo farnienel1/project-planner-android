@@ -62,6 +62,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -209,15 +210,16 @@ internal fun JobFormContent(ui: JobFormUi, creating: Boolean, smallWorks: Boolea
     // iOS `addressFieldsExpanded`: setting a pin folds a new job's address away behind a row that shows it again.
     var addressOpen by rememberSaveable { mutableStateOf(true) }
     // Why a save was refused stands under the form's last box, as on the iPhone (`EditProjectView.swift` :170,
-    // `CreateProjectView.swift` :172), often out of sight of Save and Create: the page goes there, once for each refusal and not
-    // again when the phone is turned.
+    // `CreateProjectView.swift` :172), often out of sight of Save and Create: the page goes there, once for each refusal, the
+    // same reason twice too, and not again when the phone is turned.
     val list = rememberLazyListState()
-    val refused = ready?.error
-    var refusalShown by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(refused) {
-        val news = refused != null && !refusalShown
-        refusalShown = refused != null
-        if (!news) return@LaunchedEffect
+    val refusals = ready?.refusals
+    var refusalsShown by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(refusals) {
+        // Fewer than were shown: Android closed the app meanwhile, and the form counts from 0 again.
+        if (refusals == null || refusals == refusalsShown) return@LaunchedEffect
+        refusalsShown = refusals
+        if (ready?.error == null) return@LaunchedEffect
         val last = snapshotFlow { list.layoutInfo.totalItemsCount }.first { it > 0 } - 1
         list.animateScrollToItem(last)
     }
@@ -375,7 +377,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.createBody(
         ) { v -> actions.onEdit { it.copy(description = v) } }
     }
     ui.error?.let { item { ErrorText(it, ui.smallWorks) } }
-    item { Spacer(Modifier.height(24.dp)) }
 }
 
 @Composable
@@ -831,7 +832,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editBody(
         RulesUnavailableRow("jobForm.error", modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = PPInk.RedText, style = MaterialTheme.typography.bodySmall, wordsTag = "jobForm.error")
     }
     ui.error?.let { item { ErrorText(it, ui.smallWorks) } }
-    item { Spacer(Modifier.height(28.dp)) }
 }
 
 @Composable

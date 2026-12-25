@@ -2,7 +2,10 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -89,17 +92,19 @@ class BookingSaverTest {
         followedUpCopies += replaced.map { it.stored }
     }
     private var openOrganization: String? = "o1"
+    private var signedIn: String? = "u1"
 
     private fun TestScope.saver(
         engine: CannedEngine,
         store: OutboxStore = OutboxStore(engine, MemoryOutboxFile(), Dispatchers.Unconfined),
         sheets: BookedPersonSheets? = null,
+        newIds: List<String> = listOf("G-NEW", "ID-2", "ID-3", "ID-4"),
     ): Pair<BookingSaver, OutboxStore> {
-        val ids = ArrayDeque(listOf("G-NEW", "ID-2", "ID-3", "ID-4"))
+        val ids = ArrayDeque(newIds)
         return BookingSaver(
             engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 15_000), store, notices, online,
             scope = backgroundScope, signedSheets = sheets, replaceFollowUps = followUps, openOrganizationId = { openOrganization },
-            now = { 1_765_700_000_000L }, newId = { ids.removeFirst() },
+            now = { 1_765_700_000_000L }, newId = { ids.removeFirst() }, signedInUid = { signedIn },
         ) to store
     }
 
@@ -440,6 +445,43 @@ class BookingSaverTest {
         val second = again.save(session, input("TWO_PEOPLE"))
         assertOutcome(SAVED_WITH_PROBLEM, second.outcome, constant("BOOKING_ORGANIZATION_CHANGED_MESSAGE"))
         assertEquals(1, sink.sets.size)
+    }
+
+    @Test fun anotherAccountSignedInWhileSavingSavesNothingMoreInTheFirstsName() = runTest {
+        sink.onUpdate = { signedIn = "u2" }
+        val (saver, store) = saver(engine())
+        val report = saver.save(session, input("TWO_PEOPLE"))
+        assertOutcome(SAVED_WITH_PROBLEM, report.outcome, "This booking could not be saved.")
+        assertEquals(listOf("organizations/o1/bookings/ID-2"), sink.sets.map { it.first })
+        assertTrue(store.entries.value.isEmpty())
+    }
+
+    // MARK: - One save at a time
+
+    /** A page left while it was saving, and another booking confirmed: the second writes nothing until the first has ended. */
+    @Test fun twoSavesAreMadeOneAfterTheOther() = runTest {
+        sink.answerAtOnce = null
+        val (saver, _) = saver(engine(), newIds = listOf("G-NEW", "ID-2", "ID-3", "G-NEW", "ID-2", "ID-3"))
+        val first = launch { saver.save(session, input("TWO_PEOPLE")) }
+        val second = launch { saver.save(session, input("TWO_PEOPLE")) }
+        runCurrent()
+        assertEquals("only the first is writing", 1, sink.sets.size)
+        joinAll(first, second)
+        assertEquals(listOf("ID-2", "ID-3", "ID-2", "ID-3"), sink.sets.map { it.first.substringAfterLast('/') })
+    }
+
+    /** What a page asks before it reads the stored bookings: an earlier save's are all there by then. */
+    @Test fun waitingForEarlierSavesEndsOnceTheyHaveWrittenEverything() = runTest {
+        val (saver, _) = saver(engine())
+        saver.waitForEarlierSaves()
+        assertEquals("nothing on its way: at once", 0L, testScheduler.currentTime)
+        sink.answerAtOnce = null
+        launch { saver.save(session, input("TWO_PEOPLE")) }
+        runCurrent()
+        assertEquals(1, sink.sets.size)
+        saver.waitForEarlierSaves()
+        assertEquals(2, sink.sets.size)
+        assertEquals(3_000L, testScheduler.currentTime)
     }
 
     // MARK: - Not yet, nothing to do

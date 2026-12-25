@@ -106,6 +106,7 @@ import us.projectplanner.android.ui.components.TrackerStep
 import us.projectplanner.android.ui.components.nameInitials
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.components.JobHeaderBlock
+import us.projectplanner.android.ui.schedule.WhenClosed
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPFamily
@@ -146,11 +147,8 @@ fun ScheduleBookingScreen(
     LaunchedEffect(session, jobId, visit) { viewModel.open(session, shared, jobId, kind, visit) }
     val shown by viewModel.visit.collectAsStateWithLifecycle()
     val model by viewModel.model.collectAsStateWithLifecycle()
-    val closed by viewModel.closed.collectAsStateWithLifecycle()
     viewModel.asking.collectAsStateWithLifecycle()
-    LaunchedEffect(closed) {
-        val days = closed ?: return@LaunchedEffect
-        viewModel.closeHandled()
+    WhenClosed(viewModel.closed, viewModel::closeHandled) { days ->
         if (days.isNotEmpty()) onBooked(days)
         onClose()
     }
@@ -284,7 +282,8 @@ internal fun ScheduleBookingContent(ui: ScheduleBookingUi, actions: ScheduleBook
     val ready = ui as? ScheduleBookingUi.Ready
     var expanded by rememberSaveable { mutableStateOf(ArrayList<String>()) }
     // iOS `reconcileMainConflictExpansion`: whoever has a clash or leave to answer opens to those days by themselves, when they are
-    // added and when new days or hours cause it. Folded by hand, they stay folded until there is something new to answer.
+    // added and when new days or hours cause it. The iPhone opens them again at any change of days, hours or people; here, folded
+    // by hand, they stay folded until there is something new to answer.
     var seen by rememberSaveable { mutableStateOf(ArrayList<String>()) }
     val marks = ready?.people?.map { it.key to clashMarks(it.rows) }
     LaunchedEffect(marks) {
@@ -327,7 +326,6 @@ internal fun ScheduleBookingContent(ui: ScheduleBookingUi, actions: ScheduleBook
                             expanded = ArrayList(if (key in expanded) expanded - key else expanded + key)
                         })
                     }
-                    item { Spacer(Modifier.padding(bottom = 24.dp)) }
                 }
             }
         }

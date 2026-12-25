@@ -18,14 +18,12 @@ import us.projectplanner.android.data.SessionAccessWatch
 import us.projectplanner.android.data.SessionGate
 import us.projectplanner.android.data.SessionRepository
 import us.projectplanner.android.data.SignedInUser
-import us.projectplanner.android.data.offline.OfflineSyncControl
 import us.projectplanner.android.data.reminders.LocalReminderSchedule
 import us.projectplanner.android.ui.applock.AppLockService
 import us.projectplanner.android.ui.auth.SignedOutNotice
 import us.projectplanner.android.ui.push.AppIconNumber
 import us.projectplanner.android.ui.push.PushTapInbox
 import us.projectplanner.android.ui.reminders.endsReminders
-import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 sealed interface SessionUi {
@@ -48,7 +46,6 @@ sealed interface SessionUi {
 class SessionViewModel @Inject constructor(
     private val auth: AuthRepository,
     private val sessions: SessionRepository,
-    private val offlineSync: OfflineSyncControl,
     private val switcher: OrganizationSwitcher,
     private val pushTaps: PushTapInbox,
     private val appLock: AppLockService,
@@ -115,8 +112,7 @@ class SessionViewModel @Inject constructor(
                         if (pending != null && (gate is SessionGate.Open || gate is SessionGate.LegalTerms)) settled = pending
                         if (gate.endsReminders()) reminders.clear()
                         if (gate is SessionGate.TrialBlocked) {
-                            // Launched: signing out ends this flow.
-                            viewModelScope.launch { signOutBlocked(gate, signedOutNotice, offlineSync, ::leave) }
+                            signOutBlocked(gate, signedOutNotice, oneSignOut)
                         } else {
                             emit(SessionUi.SignedIn(user, gate, count))
                         }
@@ -139,22 +135,16 @@ class SessionViewModel @Inject constructor(
      */
     fun signOut() = oneSignOut.start()
 
-    /** From "Sign Out", wherever it was pressed, until it is done: the page is covered (`SigningOutCover`). */
+    /** While somebody is signed out, whoever asked for it, until it is done: the page is covered (`SigningOutCover`). */
     val signingOut: StateFlow<Boolean> = oneSignOut.running
-
-    private suspend fun leave() {
-        auth.signOut()
-        // iOS `AppSignOut.perform`: the lock lets go at once (the auth listener above does it again).
-        appLock.deactivate()
-    }
 }
 
 /**
  * iOS `rejectTrialBlockedOrganizationIfNeeded`: the person is signed out and the sign-in page says why. They did not choose
- * it, so their site audit drafts stay on this phone for when they are back (RULEBOOK §29).
+ * it, so their site audit drafts stay on this phone for when they are back (RULEBOOK §29). Not waited for: signing out ends
+ * the session that asks.
  */
-internal suspend fun signOutBlocked(gate: SessionGate.TrialBlocked, notice: SignedOutNotice, offlineSync: OfflineSyncControl, leave: suspend () -> Unit) {
+internal fun signOutBlocked(gate: SessionGate.TrialBlocked, notice: SignedOutNotice, out: OneSignOut) {
     notice.say(gate.message)
-    offlineSync.clearOnSignOut(chosen = false)
-    leave()
+    out.start(chosen = false)
 }

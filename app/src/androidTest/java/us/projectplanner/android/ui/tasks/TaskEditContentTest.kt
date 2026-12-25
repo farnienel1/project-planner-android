@@ -4,7 +4,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
@@ -45,6 +47,8 @@ import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.dates.pressBackInDialog
 import us.projectplanner.android.ui.offline.NEEDS_INTERNET
 import us.projectplanner.android.ui.offline.WithSignal
+import us.projectplanner.android.ui.offline.assertStandsOver
+import us.projectplanner.android.ui.offline.assertTypingOutlastsTheSignal
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.theme.PPColor
@@ -132,7 +136,7 @@ class TaskEditContentTest {
         assertEquals(listOf("false:op1"), toggled)
     }
 
-    /** Tasks are online only (`offlineAvailability("tasks.save")`): said at the top before anything is typed, and nothing can be sent. */
+    /** Tasks are online only (`offlineAvailability("tasks.save")`): said over the buttons, which stay in sight, before anything is typed, and nothing can be sent. */
     @Test fun withoutASignalTheFormAndCompletingSaySoAtOnceAndSaveNothing() {
         val online = mutableStateOf(false)
         val completing = mutableStateOf(false)
@@ -145,7 +149,10 @@ class TaskEditContentTest {
             rule.runOnIdle { online.value = false }
             rule.onNodeWithTag(note).assertUsable()
             rule.onNodeWithText(NEEDS_INTERNET).assertExists()
-            for (button in buttons) rule.onNodeWithTag(button).assertIsNotEnabled()
+            for (button in buttons) {
+                rule.onNodeWithTag(button).assertIsNotEnabled()
+                rule.assertStandsOver(note, button)
+            }
             rule.runOnIdle { online.value = true }
             rule.onNodeWithTag(note).assertDoesNotExist()
             for (button in buttons) rule.onNodeWithTag(button).assertIsEnabled()
@@ -153,6 +160,57 @@ class TaskEditContentTest {
         check("taskForm.offline", "taskForm.save")
         rule.runOnIdle { completing.value = true }
         check("taskComplete.offline", "taskComplete.saveProgress", "taskComplete.confirm")
+    }
+
+    /** Edit's Save is in the bar at the top, and so are the words. */
+    @Test fun withoutASignalEditSaysSoAtItsTop() {
+        rule.setContent { WithSignal(false) { TaskFormContent(form(editing = true), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) } }
+        rule.onNodeWithTag("taskForm.offline").assertUsable()
+        rule.onNodeWithTag("taskForm.save").assertIsNotEnabled()
+        rule.assertStandsOver("taskForm.offline", "taskForm.name")
+    }
+
+    @Test fun theSignalGoingAndComingNeverTakesTheKeyboardFromATask() {
+        var online by mutableStateOf(true)
+        var shown by mutableStateOf(form())
+        var notes by mutableStateOf<TaskCompleteUi?>(null)
+        rule.setContent {
+            WithSignal(online) {
+                val completing = notes
+                if (completing != null) TaskCompleteContent(completing, {}, {}, { notes = completing.copy(notes = it) }, {}, {})
+                else TaskFormContent(shown, {}, {}, { shown = shown.copy(draft = it) }, { _, _ -> }, {}, { _, _ -> }, {}, {})
+            }
+        }
+        for (editing in listOf(false, true)) {
+            rule.runOnIdle { shown = form(editing = editing); online = true }
+            rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.name"))
+            rule.assertTypingOutlastsTheSignal("taskForm.name") { online = it }
+        }
+        rule.runOnIdle { notes = complete(2); online = true }
+        rule.onNodeWithTag("taskComplete.page").performScrollToNode(hasTestTag("taskComplete.notes"))
+        rule.assertTypingOutlastsTheSignal("taskComplete.notes") { online = it }
+    }
+
+    /** At the largest text with the keyboard open the words over the buttons give their room to what is being typed, as the hint. */
+    @Test fun theWordsOverTheButtonsMakeRoomForTheKeyboardAtTheLargestText() {
+        val completing = mutableStateOf(false)
+        val keyboard = mutableStateOf(true)
+        rule.showUnderEachCondition(content = {
+            WithSignal(false) {
+                Box { Box(Modifier.height(300.dp)) {
+                    if (completing.value) TaskCompleteContent(complete(2), {}, {}, {}, {}, {}, keyboardOpen = keyboard.value)
+                    else TaskFormContent(form(), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}, keyboardOpen = keyboard.value)
+                } }
+            }
+        }) { condition ->
+            for ((second, note) in listOf(false to "taskForm.offline", true to "taskComplete.offline")) {
+                rule.runOnIdle { completing.value = second }
+                if (condition.fontScale > 1f) rule.onNodeWithTag(note).assertDoesNotExist() else rule.onNodeWithTag(note).assertIsDisplayed()
+                rule.runOnIdle { keyboard.value = false }
+                rule.onNodeWithTag(note).assertExists()
+                rule.runOnIdle { keyboard.value = true }
+            }
+        }
     }
 
     /** iOS `TaskPeoplePickerSheet`: the search box and the Trade menu narrow the people; whoever is on the task stays. */

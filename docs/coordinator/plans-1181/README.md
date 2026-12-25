@@ -94,7 +94,8 @@ currency sign is taken out.
    `amount` on alone** (step 3).
 2. UI`/people/AddUserController.kt` :616 `rate(text)`: goes. :571 (`inviteOf`, only where the person may set pay) and :584 (`ghostOf`)
    ask the wrapper; a refusal stops Create and stands under the rate in red, where `payRateRequiredError` stands (`rateFieldError`
-   :108; the three boxes are in UI`/people/AddUserScreen.kt` :462, :502, :504). **`derive` asks `ghostOf` at every key** (:336): while a
+   :108). UI`/people/AddUserScreen.kt`: the invitation's box (:462) has that red line (:465); **a ghost's two boxes (`GhostPay`, :502 and
+   :504) have none, so put it there too.** **`derive` asks `ghostOf` at every key** (:336): while a
    refused text stands there the page must say neither "Couldn't load the rules" nor that the rate is missing.
 3. UI`/people/EditUserController.kt` :599 `rateChange` (called at :589): today a text that is no number becomes `Answered(null)`, which
    **takes the person's rate away**. Only `Nothing` may do that; a refused text stops Save through `refuseRate` (:751). `setRate` (:664,
@@ -122,7 +123,7 @@ JVM`/people/EditUserPayTest.kt` :453 `onlyARateCanBeTyped` goes; new: "1,250" sa
 old rate**, a cleared box still clears it, no answer = "Couldn't load the rules — try again". JVM`/people/AddUserControllerTest.kt`: the
 same for an invitation and for a person without app access, and a refused text while typing (step 2). RULETEST`/TimesheetAmountEditRulesTest.kt`
 :100 follows the rule. The sentence under each box, under each phone condition: UITEST`/people/AddUserContentTest.kt`,
-`/people/EditUserPayContentTest.kt`, `/pay/ReviewAmountEditContentTest.kt`.
+`/people/EditUserPayContentTest.kt`, `/pay/ReviewAmountEditContentTest.kt`: all three are there (`ready-1181`), only the ghost's two boxes are missing.
 
 Rows: #408 closed; #150, its point 7; P497. The sentences on P778 in #152 and A67 go to F, the one in A56 to G.
 
@@ -178,8 +179,8 @@ the bottom left), called at :34 and `Views/SiteAuditView.swift` :2138. Web: `lib
 bottom, the same bar Android draws on claims. **Where it goes** (bar or box) should be in the rule; if not, the bar.
 
 1. RULES`/SiteAuditPhotoStampRules.kt` (new): the wrapper.
-2. UI`/pay/claims/ClaimEvidencePhotoDrawing.kt` :25 `claimStampLayout` and :57 `stamped` (drawing the bar): lift the part that draws a
-   stamp on a bitmap into one `internal fun`, used by both. Do not copy it. Claims must look as before.
+2. UI`/pay/claims/ClaimEvidencePhotoDrawing.kt` :25 `claimStampLayout` and :57 `stamped` (drawing the bar): the part that draws
+   the bar is `drawPhotoStamp` on `ready-1181`, already used by claims: use it, do not copy it. Claims must look as before.
 3. UI`/site/SiteAuditPhotoRedraw.kt` :17: takes `stamp: String` and draws it after the photo is turned upright and made smaller,
    before `compress` (:27). The bitmap must be one that can be drawn on (`Bitmap.copy(ARGB_8888, true)` if `isMutable` is false).
 4. UI`/site/SiteAuditCreateController.kt` :163 `redraw`: one more argument. In `keep()` (:565): ask for the text of `taken` (:566) with
@@ -225,7 +226,7 @@ member of the company may read `userEmails` (`firestore.rules` :980).
    so a default).
 5. UI`/deadlines/DeadlineEditController.kt` :334 and :352 ask it; :364 to :371: people already on the deadline who are not in the answer
    stay added at the end, as today.
-6. UI`/deadlines/DeadlineEditScreens.kt` :205 to :235: two groups with the iPhone's words and "Select all live users" / "Clear live"; the
+6. UI`/deadlines/DeadlineEditScreens.kt` :205 to :235 (one person's row is `PersonLine` since `ready-1181`: use it in both): two groups with the iPhone's words and "Select all live users" / "Clear live"; the
    search is over the second group only. New words in `strings_deadline_edit.xml`; "No people available to assign yet." is there.
 
 Tests: RULETEST`/DeadlinePeopleRulesTest.kt` (new; on the job by booking, by manager booking, by task, invited and not joined, the
@@ -251,8 +252,8 @@ iPhone: its own sentences, `Views/ManageUsersView.swift` :211 to :230 and :1491 
 1. Check that the rule still needs only the first name and surname (:195 sends those).
 2. UI`/people/DeleteQuestionDialog.kt` :23: if title and message are now one sentence, an empty title must not leave a gap.
 
-Tests: RULETEST`/UserDeleteRulesTest.kt` :71 follows the contract by itself. New: UITEST`/people/DeleteQuestionDialogTest.kt`, the new sentence
-under each phone condition, as it is longer. The sentences in `PeopleContentTest.kt` and `EditUserContentTest.kt` are samples: leave them.
+Tests: RULETEST`/UserDeleteRulesTest.kt` :71 follows the contract by itself. A longer question under each phone
+condition is on `ready-1181` (`aLongDeleteQuestionStaysUsableUnderEachCondition`). The sentences in `PeopleContentTest.kt` and `EditUserContentTest.kt` are samples: leave them.
 
 Rows: #384, #460, P483, #910.
 
@@ -267,7 +268,11 @@ iPhone: `Core/NotificationService.swift` :1521, :1540 and :1477 `notifyLineManag
 2. DATA`/TimesheetSignedNotices.kt` :82, :83: the switch goes. :86: the filter on `type` goes, every row is written; :76 (`type`) goes with
    it. The comment :48 to :50 is rewritten.
 3. The tap: `notificationDestination` decides (UI`/notifications/NotificationsInboxScreen.kt` :141, DATA`/PushTapResolver.kt`). Check with one
-   test that a `line_manager_peer_update` row that names a sheet opens Review timesheet, and one of a leave decision still opens leave.
+   test that a `line_manager_peer_update` row that names a sheet opens Review timesheet: written on `ready-1181` (`AccountWrappersTest`).
+   **One about a leave decision does not open leave today**, here or on the iPhone; the website does open it. Its row names nobody, and
+   Android passes the row's own `userId` instead, the line manager it was sent to (RULES`/AccountRules.kt` :352; iPhone
+   `Navigation/NotificationDeepLink.swift` :31), so the rule opens the signed timesheets. Known issue #1320, web proposal P830. **Leave
+   that line alone until P830 is in the rulebook:** a timesheet signed on an iPhone opens the right list only because of it.
 
 Tests: DATATEST`/TimesheetSignedNotifierTest.kt` :66 `theOtherLineManagersRowsAreNotWrittenYet` becomes "each is told once, and the row names
 the sheet"; :71 `nobodyIsToldWhenTheRuleHasNoRowForThePerson`: they signed it themself, so only the others are told.

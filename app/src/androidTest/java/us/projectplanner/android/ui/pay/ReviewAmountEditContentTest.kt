@@ -168,6 +168,26 @@ class ReviewAmountEditContentTest {
     }
 
     /**
+     * The app was left for a minute with an amount typed: the sheet is read again when it is back, and the box stays with it,
+     * without Save until then. Failed before: the box closed and opened again with the old amount (known issue #1240).
+     */
+    @Test fun theBoxAndWhatIsTypedStayWhileTheSheetIsReadAgain() {
+        var state by mutableStateOf<PageState<SheetDetail>>(PageState.Ready(page(wall, "100")))
+        val saved = mutableListOf<String>()
+        rule.setContent {
+            SheetContent(state, onBack = {}, review = SheetReviewActions(editing = "priceWork:p1", onEditAmount = { _, _, text -> saved += text }))
+        }
+        rule.onNodeWithTag("pay.review.amountEdit.amount").performTextReplacement("65.5")
+        state = PageState.Loading
+        rule.onNodeWithTag("pay.review.amountEdit.amount").assertTextContains("65.5")
+        rule.onNodeWithTag("pay.review.amountEdit.save").assertIsNotEnabled()
+        state = PageState.Ready(page(wall, "100"))
+        rule.onNodeWithTag("pay.review.amountEdit.amount").assertTextContains("65.5")
+        rule.onNodeWithTag("pay.review.amountEdit.save").assertIsEnabled().performClick()
+        assertEquals(listOf("65.5"), saved)
+    }
+
+    /**
      * A rotation keeps the box while the page still shows the sheet it opened with. If Ollie changed that sheet meanwhile the
      * box closes. Failed before: the amount was saved over the new £300, so the rule could not say that it had changed.
      */
@@ -315,5 +335,17 @@ class ReviewAmountEditContentTest {
             if (condition.dark) rule.onNode(hasText("Edit price work"), useUnmergedTree = true).assertStandsOutInDark()
         }
         assertEquals(List(PhoneCondition.entries.size) { "80.00" }, saved)
+    }
+
+    /** Why the amount was refused, in the box. */
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Test fun aRefusedAmountIsReadUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            Surface(color = BottomSheetDefaults.ContainerColor) { AmountEditBody(wall, "£", onCancel = {}, onSave = {}, message = "Enter an amount of 0 or more.") }
+        }) { condition ->
+            rule.onNodeWithTag("pay.review.amountEdit.message").assertUsable().assertTextNotCut()
+            if (condition.dark) rule.onNodeWithTag("pay.review.amountEdit.message").assertStandsOutInDark()
+            rule.onNodeWithTag("pay.review.amountEdit.save").assertUsable()
+        }
     }
 }

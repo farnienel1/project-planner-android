@@ -551,7 +551,6 @@ class ScheduleBookingContentTest {
         assertEquals(0, saved)
     }
 
-    /** The iPhone's bar stays: somebody ticked at the end of a long list, and Save is still there. */
     /** iOS `toggleSelection`: Save waits for an answer to each clash, so whoever is ticked with one opens at once. */
     @Test fun whoeverIsTickedWithAClashOpensAtOnce() {
         fun people(ticked: Boolean) = picker(selectedAnn = ticked).let { p -> p.copy(rows = p.rows.map { if (it.person.key == ann.key) it.copy(rows = listOf(clashRow)) else it }) }
@@ -570,6 +569,31 @@ class ScheduleBookingContentTest {
         days().assertDoesNotExist()
     }
 
+    /** Ticked already, but the bookings are still downloading when the page opens: their days open as soon as they are here, once. */
+    @Test fun whoeverIsTickedAlreadyOpensOnceTheBookingsAreHere() {
+        fun people(loading: Boolean) = picker(selectedAnn = true).let { p ->
+            p.copy(loading = loading, rows = p.rows.map { if (it.person.key == ann.key) it.copy(rows = if (loading) emptyList() else listOf(clashRow)) else it })
+        }
+        var ui by mutableStateOf(people(loading = true))
+        rule.setContent {
+            SelectPeopleContent(
+                ui, check, "Remove",
+                onBack = {}, onSave = {}, onSearch = {}, onFilter = {}, onToggle = {}, onRemove = {}, onDecide = { _, _ -> },
+            )
+        }
+        fun days() = rule.onNodeWithTag("checkDays.row.${clashRow.requestId}", useUnmergedTree = true)
+        days().assertDoesNotExist()
+        rule.runOnIdle { ui = people(loading = false) }
+        days().assertExists()
+        // Folded by hand: another download does not open them again.
+        on("selectOperatives.row.ann@x.test").let { rule.onNodeWithTag("selectOperatives.row.ann@x.test.expand", useUnmergedTree = true) }.performClick()
+        days().assertDoesNotExist()
+        rule.runOnIdle { ui = people(loading = true) }
+        rule.runOnIdle { ui = people(loading = false) }
+        days().assertDoesNotExist()
+    }
+
+    /** The iPhone's bar stays: somebody ticked at the end of a long list, and Save is still there. */
     @Test fun saveStaysInSightDownTheListOfPeople() {
         var saved = 0
         rule.setContent {

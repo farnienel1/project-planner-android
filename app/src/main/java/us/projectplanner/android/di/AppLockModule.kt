@@ -31,14 +31,15 @@ object AppLockModule {
         AppLockService(SharedPreferencesAppLockStore(context), device) { SystemClock.elapsedRealtime() }
 
     /**
-     * The one sign-out a person asks for (iOS `AppSignOut.perform`), whichever button it was: the phone's queue goes first, so
-     * nothing replays as the next account, then Firebase signs out, and the lock lets go at once. It lives as long as the app,
-     * so the lock's page, the page under it and a turned phone all know that it is on its way.
+     * The one sign-out (iOS `AppSignOut.perform`, and `signOutRemovingPushToken` for one the app makes by itself), whoever asked
+     * for it: the phone's queue goes first, so nothing replays as the next account, then Firebase signs out, and the lock lets
+     * go at once. It lives as long as the app, so the lock's page, the page under it and a turned phone all know that it is on
+     * its way.
      */
     @Provides @Singleton
     fun provideOneSignOut(offlineSync: OfflineSyncControl, auth: AuthRepository, appLock: AppLockService): OneSignOut =
-        OneSignOut(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), onFailed = { logAfterwards("A sign-out failed", it) }) {
-            offlineSync.clearOnSignOut()
+        OneSignOut(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), onFailed = { logAfterwards("A sign-out failed", it) }) { chosen ->
+            offlineSync.clearOnSignOut(chosen)
             auth.signOut()
             appLock.deactivate()
         }

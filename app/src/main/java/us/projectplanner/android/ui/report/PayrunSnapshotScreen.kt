@@ -150,7 +150,6 @@ internal fun PayrunSnapshotContent(
                         item(key = row.row.personId) { PersonCard(row, ui.columns, onOpen) }
                     }
                 }
-                item { Spacer(Modifier.height(24.dp)) }
             }
         }
     }
