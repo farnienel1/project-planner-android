@@ -383,10 +383,11 @@ class ManagerReviewContentTest {
     }
 
     @Test fun theCorrectionCardHoldsUnderEachPhoneCondition() {
-        val shown = signedOff.copy(cancelChanges = cancelling.cancelChanges)
+        val shown = signedOff.copy(cancelChanges = cancelling.cancelChanges, cards = cards)
         rule.showUnderEachCondition(content = { SheetContent(PageState.Ready(sheet(shown.making(shown.correction!!.signedOff), managerSigned = true)), onBack = {}) }) { condition ->
             onSheet("pay.manager.line.op-b1-normal.edit").assertUsable()
             onSheet("pay.manager.correct.active")
+            rule.onNode(hasTestTag("pay.manager.correct") and hasAnyAncestor(hasTestTag("pay.sheet.topCard")), useUnmergedTree = true).assertExists()
             rule.assertTextsNotCut("pay.manager.correct")
             onSheet("pay.manager.correct.stop").assertUsable()
             onSheet("pay.manager.cancelChanges").assertUsable()
