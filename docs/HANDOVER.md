@@ -8,7 +8,7 @@ The coordinator runs the Android work: it starts builders, has every pull reques
 merges what is green and reviewed. Its tools are in `docs/coordinator/` (start with its `README.md`). "Still in force from 23 Dec 2026"
 below still counts; everything after it is history.
 
-**Where it stands.** Before batch 23: 63 of the 82 screens ✅. With batch 23: 65 (A1 and A70). With batch 24: **67 of 82** (82%; A58, A76). The other 15 are
+**Where it stands.** Before batch 23: 63 of the 82 screens ✅. With batch 23: 65 (A1 and A70). With batch 24: **68 of 82** (83%; A27, A58, A76). The other 14 are
 built apart from named parts, each written in its row of `ANDROID_PARITY_CHECKLIST.md`. Rulebook **1.178.0** has been on web's main since
 25 Dec, 07:59, and most of those parts need it: batch 24 builds them. **The owner has tried none of it on a real phone yet.** Launch stays
 1 January. What a user would miss is the newest `docs/reports/NOT_FINISHED_*.md`, the owner's own list; his morning page is

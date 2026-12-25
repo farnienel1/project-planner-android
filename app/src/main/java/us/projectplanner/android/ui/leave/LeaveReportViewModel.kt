@@ -44,7 +44,7 @@ sealed interface LeaveReportPage {
         /** The year's total in the rulebook's words, "3 days" (`leaveDaysText`). */
         val totalText: String,
         val rows: List<ReportRow>,
-        /** Some bank holidays of the year could not be loaded, so the days were counted without them: a notice. */
+        /** Some bank holidays of the year could not be loaded, so the days were counted without them. The page says nothing of it (#95). */
         val holidaysMissing: Boolean = false,
     ) : LeaveReportPage
 }

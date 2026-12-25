@@ -12,17 +12,17 @@ the website has.
 | | Screens |
 |---|---|
 | All screens on the list | 82 |
-| ✅ Match the iPhone | **67** (82%) |
-| 🟡 Partly done | **15** |
+| ✅ Match the iPhone | **68** (83%) |
+| 🟡 Partly done | **14** |
 
 ✅ means built, tested by the computer and compared with the iPhone. **You have not tried any of them on a real phone yet.**
 
-**What the 15 wait for.** Website version 1.178.0 brought the rules for ten screens this morning (25 December). Payment runs, and Managers and
-Operatives, are finished with it; the other eight have everything it allows. That new work still has to go through its tests.
+**What the 14 wait for.** Website version 1.178.0 brought the rules for ten screens this morning (25 December). My Schedule, Payment runs, and
+Managers and Operatives are finished with it; the other seven have everything it allows. That new work still has to go through its tests.
 
 | Waits for | How many | Which |
 |---|---|---|
-| An answer from you | 4 | My Schedule; Qualifications; Variations; Site audits |
+| An answer from you | 3 | Qualifications; Variations; Site audits |
 | The website's rules only | 2 | Notifications; Manage users (version 1.179.0) |
 | The website's rules **and** an answer from you | 8 | My Timesheets; Edit user; Review Timesheet; Tasks; Deadlines; Insurance and accreditations; Health & Safety; Company details |
 | A step only you can do | 1 | Error reports (switch on Crashlytics in Firebase) |
@@ -215,6 +215,7 @@ about a changed payday; what is asked before a person is deleted; how small a pe
 search finds none of your jobs. **Answered
 already:** leave booked back to back stays one row for each booking (you, 23 December). Question 18 is gone: the rulebook lets somebody be deleted
 from the Operatives list, so Android has it there now, with a long press and a question first.
+Question 26 is gone: when bank holidays can't be loaded, My Schedule and a person's leave pages say nothing of it: done as the website and the iPhone.
 
 ### Each of these holds up a screen
 
@@ -235,8 +236,8 @@ rules that have no version yet.
 
 ### A user would notice these too
 
-Three screens stay "partly done" until these are answered, because Android doesn't do there what the iPhone does: Qualifications (12 and 13),
-My Timesheets (10) and My Schedule (26). The others hold up no screen.
+Two screens stay "partly done" until these are answered, because Android doesn't do there what the iPhone does: Qualifications (12 and 13)
+and My Timesheets (10). The others hold up no screen.
 
 | # | Question | Website | iPhone | Android now | I recommend |
 |---|---|---|---|---|---|
@@ -255,4 +256,3 @@ My Timesheets (10) and My Schedule (26). The others hold up no screen.
 | 23 | Book labour on a day that is all paid at a higher rate: does it start with the unpaid break taken off? | Not checked | No: it starts with "No break" | Yes, as the rulebook has it | As the rulebook |
 | 24 | Two clashing nights in one run of night work: one warning or two? | Two | One | One in the number at the top, two in the list | One |
 | 25 | Is light or dark mode kept for the phone, or for each person and company? | For the browser | For each person and company | For the phone | For the phone |
-| 26 | When bank holidays can't be loaded, do My Schedule and the leave pages say so? | My Schedule: no. Leave pages: not checked | My Schedule: no. The annual leave page: yes, in red | Yes, with a notice | Yes |

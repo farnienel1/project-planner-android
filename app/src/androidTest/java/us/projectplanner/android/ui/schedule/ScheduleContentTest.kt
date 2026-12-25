@@ -318,18 +318,22 @@ class ScheduleContentTest {
         rule.onNodeWithTag("schedule.rulesUnavailable").assertIsDisplayed()
     }
 
-    /** Q149: bank holidays that could not be loaded show the notice, in both views; loaded, no notice. */
-    @Test fun missingBankHolidaysShowTheNotice() {
+    /** Q149, as the website and the iPhone: with bank holidays that could not be loaded the page works, and says nothing of it. */
+    @Test fun missingBankHolidaysLeaveThePageUsable() {
         var ui by mutableStateOf<MyScheduleUi>(ready(operative = false).copy(holidaysMissing = true))
-        rule.setContent { MyScheduleContent(ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}) }
-        rule.onNodeWithTag("schedule.holidaysMissing").assertIsDisplayed()
-        rule.onNodeWithText("Bank holidays could not be loaded, so a day off over one may be counted as leave. Check your connection, then reopen this page.").assertIsDisplayed()
+        rule.setContent { MyScheduleContent(ui, onClose = {}, onShift = { shifts += it }, onSelect = { picked += it }, onOpenWarnings = {}) }
+        rule.onNodeWithTag("schedule.booking.m1").assertIsDisplayed()
+        rule.onNodeWithText("Bank holidays could not be loaded", substring = true).assertDoesNotExist()
+        rule.onNodeWithTag("schedule.strip.2026-12-10").performClick()
+        assertEquals(listOf("2026-12-10"), picked)
         ui = ready(operative = true).copy(holidaysMissing = true)
         rule.waitForIdle()
-        rule.onNodeWithTag("schedule.holidaysMissing").assertIsDisplayed()
-        ui = ready(operative = true)
-        rule.waitForIdle()
-        rule.onNodeWithTag("schedule.holidaysMissing").assertDoesNotExist()
+        rule.onNodeWithTag("schedule.weekRange").assertIsDisplayed()
+        rule.onNodeWithText("Bank holidays could not be loaded", substring = true).assertDoesNotExist()
+        rule.onNodeWithTag("schedule.nextWeek").performClick()
+        assertEquals(1, shifts.size)
+        rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.leave.2026-12-11"))
+        rule.onNodeWithTag("schedule.leave.2026-12-11").assertIsDisplayed()
     }
 
     private fun tile(day: String, tone: String?, headline: String?) = GridTileUi(day, tone, headline, null, null, null, null, false)

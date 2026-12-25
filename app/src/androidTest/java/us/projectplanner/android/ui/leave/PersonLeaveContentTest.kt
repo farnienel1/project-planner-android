@@ -248,14 +248,19 @@ class PersonLeaveContentTest {
         show(PageState.Ready(shown.copy(days = withHoliday)))
         rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.day.2026-12-25"))
         rule.onNodeWithTag("personLeave.day.2026-12-25.bankHoliday", useUnmergedTree = true).assertExists()
-        rule.onNodeWithTag("personLeave.holidaysMissing").assertDoesNotExist()
     }
 
-    @Test fun missingBankHolidaysOnThePersonsCalendarSaySo() {
+    /** Q149, as the website and the iPhone: the page works, and says nothing between the calendar and the lists. */
+    @Test fun missingBankHolidaysOnThePersonsCalendarLeaveThePageUsable() {
         val shown = person().value
         show(PageState.Ready(shown.copy(holidaysMissing = true)))
-        rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.holidaysMissing"))
-        rule.onNodeWithText("Bank holidays could not be loaded, so a day off over one may be counted as leave. Check your connection, then reopen this page.").assertIsDisplayed()
+        for (tag in listOf("personLeave.day.2026-12-25", "personLeave.upcoming.h1", "personLeave.record.h1")) {
+            rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag(tag))
+            rule.onNodeWithText("Bank holidays could not be loaded", substring = true).assertDoesNotExist()
+        }
+        rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.report"))
+        rule.onNodeWithTag("personLeave.report").performClick()
+        assertEquals(1, reports.size)
     }
 
     @Test fun someoneOffTheTeamIsNotShown() {
@@ -307,9 +312,10 @@ class PersonLeaveContentTest {
         rule.onNodeWithText("1 day").assertIsDisplayed()
     }
 
-    @Test fun missingBankHolidaysOnTheReportSaySo() {
+    /** Q149, as the website and the iPhone: the report counts without them and says nothing of it. */
+    @Test fun missingBankHolidaysOnTheReportStillGiveTheTotal() {
         showReport(PageState.Ready(report().value.copy(holidaysMissing = true)))
-        rule.onNodeWithTag("leaveReport.holidaysMissing").assertIsDisplayed()
+        rule.onNodeWithText("Bank holidays could not be loaded", substring = true).assertDoesNotExist()
         rule.onNodeWithText("3 days approved in 2026").assertIsDisplayed()
     }
 
