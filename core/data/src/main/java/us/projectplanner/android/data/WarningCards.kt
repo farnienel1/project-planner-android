@@ -68,7 +68,7 @@ data class NoticeCards(
     val byRow: Map<String, NoticeCard> = emptyMap(),
     /** `WARNING_DISMISS_COPY`; null without an answer: nothing can then be dismissed (it could not be asked about), and the cards say so. */
     val copy: WarningDismissCopy? = null,
-    /** The words on the cards' other buttons (`WARNING_CARD_ACTION_LABELS`); null without an answer: those buttons are not there. */
+    /** The words on the cards' other buttons (`WARNING_CARD_ACTION_LABELS`); null without an answer: those buttons are not there, and the cards say so. */
     val labels: WarningActionLabels? = null,
     /** Each clash's drawing of the day by [ClashCard.cardId]; none without an answer. */
     val timelines: Map<String, ClashTimeline> = emptyMap(),
