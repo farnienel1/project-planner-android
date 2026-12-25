@@ -15,6 +15,8 @@
     <!-- iOS OrganizationSwitchError -->
     <string name="switch_org_not_found">That organisation could not be found.</string>
     <string name="switch_org_not_a_member">You are not a member of that organisation.</string>
+    <!-- iOS ProjectPlannerRootView, the alert when a tapped notice's company does not open -->
+    <string name="switch_org_failed_title">Couldn\'t switch organisation</string>
     <!-- iOS AppLaunchSplashView -->
     <string name="switch_org_loading_jobs">Loading your jobs</string>
     <!-- Gate account actions (iOS GateAccountActions) -->

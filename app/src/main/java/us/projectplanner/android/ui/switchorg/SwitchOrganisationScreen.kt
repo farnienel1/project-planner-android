@@ -22,7 +22,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,18 +51,27 @@ import us.projectplanner.android.ui.settings.SettingsCard
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.ppDynamic
+import java.util.UUID
 
 /**
  * iOS `SwitchOrganisationView`: navy bar "Switch organisation", the "Work across teams" card, YOUR ORGANISATIONS (the
  * open one marked Active), the note that new organisations are set up by an administrator, and the error line. From
- * Settings it is a pushed page ([onBack]); from a gate it is a sheet with "Close" ([onClose]).
+ * Settings it is a pushed page ([onBack]); from a gate it is a sheet with "Close" ([onClose]). [uid], [activeId],
+ * [activeName] and [excludedId]: see [SwitchOrganisationViewModel.open].
  */
 @Composable
 fun SwitchOrganisationScreen(
     viewModel: SwitchOrganisationViewModel,
+    uid: String,
+    activeId: String?,
+    activeName: String?,
+    excludedId: String? = null,
     onBack: (() -> Unit)? = null,
     onClose: (() -> Unit)? = null,
 ) {
+    // Forgotten when the page closes; kept while the phone turns.
+    val visit = rememberSaveable { UUID.randomUUID().toString() }
+    LaunchedEffect(viewModel, visit) { viewModel.open(visit, uid, activeId, activeName, excludedId) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     SwitchOrganisationContent(ui, onChoose = viewModel::choose, onRefresh = viewModel::refresh, onBack = onBack, onClose = onClose)
 }

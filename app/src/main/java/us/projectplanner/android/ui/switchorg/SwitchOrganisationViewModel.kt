@@ -67,16 +67,25 @@ class SwitchOrganisationViewModel internal constructor(
     private var openName: String? = null
     private var excluded: String? = null
     private var loading: Job? = null
+    private var visit: String? = null
+
+    /** The switch being asked about ([choose]). */
+    private var asking: Job? = null
     private var online = true
 
     /**
      * Starts the page. [activeOrganizationId] / [activeName]: the organisation open now (or the gate's).
      * [excludedOrganizationId]: left off the list (iOS `excludedOrganizationId`, the deactivated gate's company).
+     * [visit]: kept by the page while it is open, so a turned phone changes nothing: a refusal stays to be read, and the
+     * row being switched to keeps its spinner.
      */
-    fun open(uid: String, activeOrganizationId: String?, activeName: String?, excludedOrganizationId: String? = null) {
+    fun open(visit: String, uid: String, activeOrganizationId: String?, activeName: String?, excludedOrganizationId: String? = null) {
+        if (this.visit == visit) return
+        this.visit = visit
         // Shown again (a gate's sheet reopened): read the list again, as iOS `.task` does on every appearance.
         if (this.uid != null) {
-            state.value = state.value.copy(switchingId = null, error = null, refusal = null)
+            // One switch at a time, as iOS (`isSwitchingOrganization`): one still being asked about keeps its row.
+            state.value = state.value.copy(switchingId = state.value.switchingId.takeIf { asking?.isActive == true }, error = null, refusal = null)
             return reload(paintKnown = false)
         }
         this.uid = uid
@@ -144,7 +153,7 @@ class SwitchOrganisationViewModel internal constructor(
         val s = state.value
         if (s.switchingId != null || s.offlineMessage != null || !online || !row.canBeChosen()) return
         state.value = s.copy(switchingId = row.id, error = null, refusal = null)
-        viewModelScope.launch {
+        asking = viewModelScope.launch {
             val check = request(uid, row.id)
             state.value = state.value.copy(
                 // Allowed: the app root reopens the session and this page leaves the screen; the spinner stays.

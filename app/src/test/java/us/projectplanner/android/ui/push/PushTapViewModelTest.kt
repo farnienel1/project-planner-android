@@ -1,0 +1,58 @@
+package us.projectplanner.android.ui.push
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import us.projectplanner.android.data.PushTapResolver.Outcome
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SessionRepository.SwitchCheck
+
+/** A tapped notice of another of the person's companies, whose company does not open or takes a while to answer. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class PushTapViewModelTest {
+    private val session = Session("u1", null, "org1", "Test Org", "Europe/London", "operative", JsonObject(emptyMap()), JsonObject(emptyMap()))
+    private val tap = mapOf("type" to "booked_onto_job", "organizationId" to "org2")
+    private val inbox = PushTapInbox()
+
+    private fun model(request: suspend (String, String) -> SwitchCheck) = PushTapViewModel(inbox, { _, _ -> Outcome.OtherCompany("org2") }, request)
+
+    /** Fails without the fix: the person was left on the page they were on, with nothing said (iOS "Couldn't switch organisation"). */
+    @Test fun aCompanyThatDoesNotOpenSaysWhyOnce() = runTest(UnconfinedTestDispatcher()) {
+        for (check in listOf(SwitchCheck.Refused("This company is locked."), SwitchCheck.Unreadable, SwitchCheck.NotAMember)) {
+            val model = model { _, _ -> check }
+            inbox.offer(tap)
+            val routes = mutableListOf<PushRoute>()
+            val following = launch { model.routes(session).toList(routes) }
+            assertEquals(check, model.notOpened.value)
+            assertEquals("$check opened a page", emptyList<PushRoute>(), routes)
+            assertNull("$check kept the tap", inbox.taps.value ?: inbox.takeAfterSwitch("u1"))
+            model.dismissNotOpened()
+            assertNull(model.notOpened.value)
+            following.cancelAndJoin()
+        }
+    }
+
+    /** Fails without the fix: the phone turned while the other company was asked, and the tap was gone. */
+    @Test fun aTurnWhileTheOtherCompanyIsAskedKeepsTheTap() = runTest(UnconfinedTestDispatcher()) {
+        val answer = CompletableDeferred<SwitchCheck>()
+        var asked = 0
+        val model = model { _, _ -> asked++; answer.await() }
+        inbox.offer(tap)
+        launch { model.routes(session).collect {} }.cancelAndJoin()
+        val afterTheTurn = launch { model.routes(session).collect {} }
+        assertEquals("asked again after the turn", 2, asked)
+        answer.complete(SwitchCheck.Allowed("org2"))
+        assertNull(model.notOpened.value)
+        assertNull("still waiting in the company that closes", inbox.taps.value)
+        assertEquals("for the company that opens", tap, inbox.takeAfterSwitch("u1"))
+        afterTheTurn.cancelAndJoin()
+    }
+}

@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.switchorg
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +23,7 @@ import us.projectplanner.android.data.DocumentReader
 import us.projectplanner.android.data.MembershipQueries
 import us.projectplanner.android.data.OrganizationMemberships
 import us.projectplanner.android.data.QueryRead
+import us.projectplanner.android.data.SessionRepository.SwitchCheck
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.rulebook.EngineState
@@ -73,15 +75,19 @@ class SwitchOrganisationViewModelTest {
         override suspend fun memberships(uid: String): QueryRead = QueryRead.Found(emptyList())
     }
 
-    private fun page(vararg silent: String, check: TestScope.(SwitchOrganisationViewModel, Engine) -> Unit) = runTest(UnconfinedTestDispatcher()) {
+    private fun page(
+        vararg silent: String,
+        request: suspend (String, String) -> SwitchCheck = { _, _ -> error("nobody switches here") },
+        check: TestScope.(SwitchOrganisationViewModel, Engine) -> Unit,
+    ) = runTest(UnconfinedTestDispatcher()) {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         val engine = Engine(mutableSetOf(*silent))
         val model = SwitchOrganisationViewModel(
-            OrganizationMemberships(engine, NoDocuments, NoDocuments, { null }) { 0L }, { _, _ -> error("nobody switches here") }, OfflineGate(engine),
+            OrganizationMemberships(engine, NoDocuments, NoDocuments, { null }) { 0L }, request, OfflineGate(engine),
             object : Connectivity { override val isOnline = MutableStateFlow(true) },
         )
         try {
-            model.open("u1", "orgA", "Acme")
+            model.open("first", "u1", "orgA", "Acme")
             check(model, engine)
         } finally {
             endAll(listOf(model))
@@ -113,5 +119,29 @@ class SwitchOrganisationViewModelTest {
         model.refresh()
         runCurrent()
         assertEquals(false to listOf("Acme"), model.shown())
+    }
+
+    /**
+     * Fails without the fix: the phone turned, and the spinner on the company being asked about was gone (another could be
+     * chosen as well), as were the words when it was refused. Opened anew, the page starts clean.
+     */
+    @Test fun aTurnedPhoneKeepsTheSwitchAndItsRefusal() {
+        val answer = CompletableDeferred<SwitchCheck>()
+        val asked = mutableListOf<String>()
+        page(request = { _, id -> asked += id; answer.await() }) { model, _ ->
+            val other = model.ui.value.rows!!.single().copy(id = "orgB", isOpen = false)
+            model.choose(other)
+            model.open("first", "u1", "orgA", "Acme")
+            assertEquals("orgB", model.ui.value.switchingId)
+            model.open("second", "u1", "orgA", "Acme")
+            model.choose(other.copy(id = "orgC"))
+            assertEquals(listOf("orgB"), asked)
+            answer.complete(SwitchCheck.Refused("This company is locked."))
+            runCurrent()
+            model.open("second", "u1", "orgA", "Acme")
+            assertEquals(null to "This company is locked.", model.ui.value.let { it.switchingId to it.refusal })
+            model.open("third", "u1", "orgA", "Acme")
+            assertEquals(null, model.ui.value.refusal)
+        }
     }
 }
