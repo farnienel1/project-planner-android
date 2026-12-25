@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.OrganisationHubPeople
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.settings.InitialsAvatar
 import us.projectplanner.android.ui.theme.PPColor
@@ -62,12 +63,12 @@ internal fun OrgOwnerLine(people: OrganisationHubPeople) {
             .padding(horizontal = 12.dp, vertical = 10.dp).testTag("organisationSettingsHub.owner"),
         horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        if (owner != AccountLoad.Loading) {
+        if (owner == AccountLoad.RulesUnavailable) Column {
+            OwnerLabel()
+            RulesUnavailableRow("organisationSettingsHub.owner", modifier = Modifier, onNavy = true, style = MaterialTheme.typography.bodyMedium, wordsTag = "organisationSettingsHub.ownerName")
+        } else if (owner != AccountLoad.Loading) {
             val line = (owner as? AccountLoad.Ready)?.value
-            val name = when {
-                owner == AccountLoad.RulesUnavailable -> stringResource(R.string.engine_failed)
-                else -> line?.name ?: "—"
-            }
+            val name = line?.name ?: "—"
             Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
                 // iOS draws the circle for "—" too, when nobody on the roster is the owner.
                 if (owner is AccountLoad.Ready) {
@@ -75,7 +76,7 @@ internal fun OrgOwnerLine(people: OrganisationHubPeople) {
                     Spacer(Modifier.width(10.dp))
                 }
                 Column(Modifier.weight(1f, fill = false)) {
-                    Text(stringResource(R.string.org_owner_label), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, letterSpacing = 1.1.sp, color = PPColor.OnNavySecondary)
+                    OwnerLabel()
                     val shown = if (line?.isYou == true) stringResource(R.string.org_owner_you, name) else name
                     // Full size over as many lines as it needs, and smaller only when a surname is wider than the line, so no
                     // name is split mid-word (known issue #471 (6)).
@@ -101,11 +102,19 @@ internal fun OrgOwnerLine(people: OrganisationHubPeople) {
     }
 }
 
+@Composable
+private fun OwnerLabel() =
+    Text(stringResource(R.string.org_owner_label), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, letterSpacing = 1.1.sp, color = PPColor.OnNavySecondary)
+
 /** Under "Schedule options": iOS `scheduleOptionsSubtitle`, counting `enabledScheduleLocations`. */
 @Composable
 internal fun scheduleOptionsSubtitle(locations: List<String>): String = pluralStringResource(R.plurals.org_schedule_options_count, locations.size, locations.size)
 
-/** Under "Roles & permissions": iOS `roleCountsSubtitle`. Nothing while the roster is still loading. */
+/**
+ * Under "Roles & permissions": iOS `roleCountsSubtitle`. Nothing while the roster is still loading. The whole row is a button to
+ * Manage users, so "Couldn't load the rules — try again" has none of its own here: Manage users has it, and it is asked for
+ * again with the owner's line.
+ */
 @Composable
 internal fun roleCountsSubtitle(people: OrganisationHubPeople): String? = when (val counts = people.roleCounts) {
     AccountLoad.Loading -> null

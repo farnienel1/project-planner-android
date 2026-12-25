@@ -51,6 +51,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -93,6 +94,7 @@ import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
@@ -737,7 +739,7 @@ private fun CreateBar(ui: JobFormUi.Ready, onCreate: () -> Unit) {
         }
         if (hint != null) {
             Spacer(Modifier.height(8.dp))
-            Text(hint, fontSize = 11.sp, color = PPInk.Ink2, modifier = Modifier.testTag("jobForm.createHint"))
+            ReasonOrRetry(hint, "jobForm.createHint", style = LocalTextStyle.current.copy(fontSize = 11.sp))
         }
     }
 }
@@ -795,7 +797,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editBody(
     }
     item { SectionHeader(stringResource(R.string.job_form_description_optional)) }
     item { DescriptionCard(input.description, stringResource(R.string.job_form_description_hint_edit)) { v -> actions.onEdit { it.copy(description = v) } } }
-    if (ui.rulesUnanswered && ui.error == null) item { ErrorText(JobFormError.RulesUnavailable, ui.smallWorks) }
+    if (ui.rulesUnanswered && ui.error == null) item {
+        RulesUnavailableRow("jobForm.error", modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = PPInk.RedText, style = MaterialTheme.typography.bodySmall, wordsTag = "jobForm.error")
+    }
     ui.error?.let { item { ErrorText(it, ui.smallWorks) } }
     item { Spacer(Modifier.height(28.dp)) }
 }

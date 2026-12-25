@@ -344,6 +344,16 @@ private const val SPOKEN_DAY_STYLE = "dayMonthYear"
 /** `englishDayKeyText`'s style for the Team calendar's opened day: "Mon 8 Dec" (iOS `AnnualLeaveDateFormat.singleDay`). */
 private const val TEAM_DAY_STYLE = "shortWeekdayDayShortMonth"
 
+/** What the Annual leave screen's model reads: [AnnualLeaveData], or a stand-in in its tests. */
+interface AnnualLeaveReads {
+    /** Somebody pressed Try again ([PlannedListener.retryAsks]), for what the screen itself asks the rulebook. */
+    val asked: Flow<Unit>?
+    fun state(monthOffset: Int, teamMonthOffset: Int = 0): Flow<AnnualLeaveState>
+    suspend fun teamListing(people: List<TeamListPerson>, query: TeamListQuery): TeamListing?
+    fun teamFigures(basis: Flow<TeamLeaveBasis?>): Flow<TeamFigures>
+    fun askBankHolidaysAgain()
+}
+
 /**
  * Annual leave (RULEBOOK §9), read only: the person's own leave, a month of the leave calendar, and the Team list.
  * iOS: `HolidayView` through `CanonicalBusinessEngine.leaveDayAnswer`, `leaveRecordsForAccount`, `annualLeaveTeamPeople`,
@@ -379,7 +389,7 @@ class AnnualLeaveData(
      * offline show as "Pending sync" until they are sent (iOS `HolidayStore.queueCreate` keeps them on screen).
      */
     private val queue: Flow<List<OutboxEntry>> = flowOf(emptyList()),
-) {
+) : AnnualLeaveReads {
     private val queueJson = Json { ignoreUnknownKeys = true }
     private val sharing = SharingStarted.WhileSubscribed(5_000)
 
@@ -419,7 +429,7 @@ class AnnualLeaveData(
      * Pull to refresh (iOS `HolidayView` `.refreshable`: `reloadBankHolidays(forceRefresh: true)`): the bank holiday
      * years that could not be had are asked for again. Loaded years and the live leave listeners are kept.
      */
-    fun askBankHolidaysAgain() {
+    override fun askBankHolidaysAgain() {
         holidayAsks.update { it + 1 }
     }
 
@@ -434,11 +444,10 @@ class AnnualLeaveData(
     private val midnight: Flow<Long> = organizationMidnights(engine, session.timeZone, nowMs)
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
-    /** Somebody pressed Try again ([PlannedListener.retryAsks]), for what the screen itself asks the rulebook. */
-    val asked: Flow<Unit>? get() = org.asked
+    override val asked: Flow<Unit>? get() = org.asked
 
     /** The screen, with the month [monthOffset] months from the organisation's today answered by `leaveDayKind`. */
-    fun state(monthOffset: Int, teamMonthOffset: Int = 0): Flow<AnnualLeaveState> {
+    override fun state(monthOffset: Int, teamMonthOffset: Int): Flow<AnnualLeaveState> {
         val sources: List<Flow<Any?>> = listOf(
             org.viewer, organizationDocument, org.users, org.operatives, org.leave, payRecord, adjustments, midnight, holidays,
             queue.map { entries -> entries.filter { it.operation == OutboxOperation.LEAVE_CREATE } }.distinctUntilChanged(),
@@ -669,7 +678,7 @@ class AnnualLeaveData(
     }
 
     /** The Team list for what was typed and chosen. Null when the engine had no answer. */
-    suspend fun teamListing(people: List<TeamListPerson>, query: TeamListQuery): TeamListing? {
+    override suspend fun teamListing(people: List<TeamListPerson>, query: TeamListQuery): TeamListing? {
         val rows = people.map { it.row.asInput(it.id) }
         val listed = engine.annualLeaveTeamFilter(rows, query.search, query.trade, query.sort) ?: return null
         return TeamListing(listed.map { it.text("id") ?: return null }, engine.annualLeaveTeamTrades(rows) ?: return null)
@@ -680,7 +689,7 @@ class AnnualLeaveData(
      * `remainingAfterNote`), for the page [basis] gives. Reads everybody's pay record and adjustments only while it is
      * collected (the Team page is open), in two listeners. The page itself never waits for it.
      */
-    fun teamFigures(basis: Flow<TeamLeaveBasis?>): Flow<TeamFigures> {
+    override fun teamFigures(basis: Flow<TeamLeaveBasis?>): Flow<TeamFigures> {
         // Whose figures: asked again only when the list or the roster changes, so the listeners are kept.
         val subjects: Flow<List<TeamBalanceSubject>?> = basis.filterNotNull()
             .map { b -> TeamAsk(b.viewer, b.people.map { it.id }, b.users) }

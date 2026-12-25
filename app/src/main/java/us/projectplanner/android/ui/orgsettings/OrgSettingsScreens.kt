@@ -106,6 +106,7 @@ import us.projectplanner.android.ui.settings.ReadOnlySwitchRow
 import us.projectplanner.android.ui.settings.RemotePhoto
 import us.projectplanner.android.ui.settings.SettingsCard
 import us.projectplanner.android.ui.settings.SettingsFooter
+import us.projectplanner.android.ui.settings.SettingsText
 import us.projectplanner.android.ui.settings.ValueRow
 import us.projectplanner.android.ui.settings.accountData
 import us.projectplanner.android.ui.settings.asPageState
@@ -188,11 +189,11 @@ class OrgSettingsViewModel @Inject constructor(
         users.value = shared.organization(session).users
         hubData.value = OrganisationHubData(
             shared.engine, account.organizationDocument, shared.organization(session).users, session,
-            claimedEmails = claimedEmailsOf(shared.listener, session.organizationId),
+            claimedEmails = claimedEmailsOf(shared.listener, session.organizationId), asked = shared.listener.retryAsks,
         )
         complianceData.value = ComplianceData(shared.engine, shared.listener, session, viewModelScope)
         editor.open(session)
-        // Try again under the working hours: what they come to is asked again while it had no answer.
+        // Try again on an editing page: each of its answers is asked again while it had none.
         viewModelScope.launch { shared.listener.retryAsks?.collect { editor.askAgain() } }
         // Logo picks left by a page closed mid-way, or a crash (as Insurance & accreditations): anything older than a
         // day, never the pick this page holds.
@@ -528,7 +529,7 @@ internal fun OrgSettingsPageContent(
         stateItems(settings.asPageState(), tag) { s ->
             // An admin sees this page only when its editor's starting values have no rulebook answer: why nothing can be pressed.
             if (mayEdit == true && !editable(section, s, OrgEditState(mayEdit = true))) {
-                item { SettingsFooter(stringResource(R.string.engine_failed), "$tag.editUnavailable") }
+                item { RulesUnavailableRow(tag, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp), style = SettingsText.Footnote, wordsTag = "$tag.editUnavailable") }
             }
             when (section) {
                 OrgSection.Company -> item {

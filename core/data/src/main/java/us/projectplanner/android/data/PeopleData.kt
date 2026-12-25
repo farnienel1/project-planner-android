@@ -330,11 +330,15 @@ class PeopleData(
     }.onStart { emit(Notices(MembersRead.Unread, RosterPayProfiles.Loading, emptyList(), null, null)) }
 
     val people: Flow<PeopleState> = combine(lists, notices) { state, n -> state to n }
-        .mapLatest { (state, n) ->
+        .mapLatestAgain(org.asked, ::noticeMissing) { (state, n) ->
             if (state is PeopleState.Ready) state.copy(accountTypeSync = accountTypeSyncNotice.notice(state, n.members, n.roster), payRate = payRate(state, n)) else state
         }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
+
+    /** The Manage users notices say "Couldn't load the rules — try again" by themselves, over lists that stand. */
+    private fun noticeMissing(state: PeopleState): Boolean =
+        state is PeopleState.Ready && (state.accountTypeSync == AccountTypeSyncNotice.RulesUnavailable || state.payRate == PayRateNotice.RulesUnavailable)
 
     /** The active people on the lists, in list order (as iOS `rosterListed(organizationUsers, segment: .active)`). */
     private fun activePeople(ready: PeopleState.Ready): List<JsonObject> =

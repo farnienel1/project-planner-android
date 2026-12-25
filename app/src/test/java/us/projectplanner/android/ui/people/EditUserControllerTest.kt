@@ -96,10 +96,13 @@ class EditUserControllerTest {
         /** Null: no answer. */
         var managers: String? = "Mia Manager"
         var typesAnswer = true
+        /** Held until completed, when set: the rulebook still answering. */
+        var typesHold: CompletableDeferred<Unit>? = null
         override suspend fun lineManagerLabel(person: JsonObject, roster: List<JsonObject>): String? = managers
         override suspend fun lineManagerRequired(person: JsonObject, roster: List<JsonObject>): Answered<String>? = required
         override suspend fun typeRows(kind: String, stored: JsonObject, isSelf: Boolean): List<PermissionToggleRow>? {
             typeKinds += kind
+            typesHold?.await()
             if (!typesAnswer) return null
             return if (kind == "admin") listOf(PermissionToggleRow("annualLeaveSelfBook", "Annual Leave Management", "", true, true, false, null))
             else listOf(PermissionToggleRow("materials", "Materials", "", true, true, true, null))
@@ -698,5 +701,86 @@ class EditUserControllerTest {
         retries.askAndWait()
         runCurrent()
         assertEquals(asked, run.rules.typeKinds.size)
+    }
+
+    /** A Try again's answer that comes after Close must not open the sheet again. */
+    @Test
+    fun tryAgainAnsweredAfterCloseLeavesTheSheetClosed() = runTest {
+        val retries = ReadRetries()
+        val run = start(rules = FakeRules().apply { typesAnswer = false }, retries = retries)
+        run.controller.openTypeSheet()
+        runCurrent()
+        run.rules.typesAnswer = true
+        val answer = CompletableDeferred<Unit>().also { run.rules.typesHold = it }
+        retries.askAndWait()
+        runCurrent()
+        assertEquals("it was asked", 2, run.rules.typeKinds.size)
+        run.controller.closeTypeSheet()
+        answer.complete(Unit)
+        runCurrent()
+        assertNull(run.ui.typeSheet)
+    }
+
+    /** A type picked before Try again's answer stays picked: Apply would else save the old one. */
+    @Test
+    fun aTypePickedBeforeTryAgainsAnswerStaysPicked() = runTest {
+        val retries = ReadRetries()
+        val run = start(rules = FakeRules().apply { typesAnswer = false }, retries = retries)
+        run.controller.openTypeSheet()
+        runCurrent()
+        run.rules.typesAnswer = true
+        val answer = CompletableDeferred<Unit>().also { run.rules.typesHold = it }
+        retries.askAndWait()
+        runCurrent()
+        run.rules.typesHold = null
+        run.controller.chooseKind("manager")
+        runCurrent()
+        answer.complete(Unit)
+        runCurrent()
+        assertEquals("manager", run.ui.typeSheet!!.kind)
+        assertEquals(listOf("materials"), run.ui.typeSheet!!.rows!!.map { it.field })
+    }
+
+    /** The other way round: Try again while the pick is still being answered asks for nothing of its own. */
+    @Test
+    fun tryAgainWhileAPickIsAnsweredKeepsThePick() = runTest {
+        val retries = ReadRetries()
+        val run = start(rules = FakeRules().apply { typesAnswer = false }, retries = retries)
+        run.controller.openTypeSheet()
+        runCurrent()
+        run.rules.typesAnswer = true
+        val answer = CompletableDeferred<Unit>().also { run.rules.typesHold = it }
+        run.controller.chooseKind("manager")
+        runCurrent()
+        retries.askAndWait()
+        runCurrent()
+        answer.complete(Unit)
+        runCurrent()
+        assertEquals("manager", run.ui.typeSheet!!.kind)
+        assertEquals("manager", run.rules.typeKinds.last())
+        assertEquals("the sheet, then the pick", 2, run.rules.typeKinds.size)
+    }
+
+    /** Two taps ask once, so no second answer comes to replace what was switched since. */
+    @Test
+    fun twoTapsOnTryAgainAskOnce() = runTest {
+        val retries = ReadRetries()
+        val run = start(rules = FakeRules().apply { typesAnswer = false }, retries = retries)
+        run.controller.openTypeSheet()
+        runCurrent()
+        run.rules.typesAnswer = true
+        val answer = CompletableDeferred<Unit>().also { run.rules.typesHold = it }
+        retries.askAndWait()
+        runCurrent()
+        retries.askAndWait()
+        runCurrent()
+        answer.complete(Unit)
+        runCurrent()
+        assertEquals(2, run.rules.typeKinds.size)
+        run.controller.setTypeToggle("materials", false)
+        retries.askAndWait()
+        runCurrent()
+        assertEquals(mapOf("materials" to false), run.ui.typeSheet!!.toggles)
+        assertEquals(2, run.rules.typeKinds.size)
     }
 }

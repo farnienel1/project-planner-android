@@ -74,6 +74,7 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.site.SignaturePadState
 import us.projectplanner.android.ui.site.SignaturePng
@@ -328,7 +329,7 @@ internal fun SignTimesheetContent(
             item { Text(message, color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("pay.sign.message")) }
         }
         held?.let { reason ->
-            item { Text(reason, color = PPInk.Ink2, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("pay.sign.held")) }
+            item { ReasonOrRetry(reason, "pay.sign.held", Modifier.padding(horizontal = 20.dp, vertical = 6.dp), style = MaterialTheme.typography.bodyMedium) }
         }
         item {
             Button(

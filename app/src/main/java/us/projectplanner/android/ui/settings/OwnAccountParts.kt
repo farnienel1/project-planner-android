@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.nav.LocalDraftSlot
 
 /*
@@ -64,7 +65,7 @@ fun StickySaveBar(
 ) {
     Column(Modifier.fillMaxWidth().background(PPInk.Card).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
         blockedMessage?.let {
-            Text(it, style = SettingsText.Footnote, color = PPInk.Ink2, modifier = Modifier.padding(bottom = 6.dp).testTag("$tag.offline"))
+            ReasonOrRetry(it, "$tag.offline", Modifier.padding(bottom = 6.dp), style = SettingsText.Footnote)
         }
         Button(
             onClick = onSave,

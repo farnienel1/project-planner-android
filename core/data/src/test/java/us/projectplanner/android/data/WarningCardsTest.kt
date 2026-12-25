@@ -1,15 +1,23 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -173,5 +181,27 @@ class WarningCardsTest {
         assertEquals("Book labour for this day", day.bookLabel)
         assertEquals(listOf("u-ada", "u-bob", "op-bob"), day.personIds)
         assertEquals(listOf("op1"), WarningCards.of(CannedEngine(answers), listOf(expired)).byRow.getValue(expired.key).personIds)
+    }
+
+    /** Known issue #792: Try again asks for the cards again while a row has none, and never starts the scan again. */
+    @Test fun tryAgainAsksForTheCardsAgainNotTheScan() = runTest {
+        for (missing in listOf("WARNING_DISMISS_COPY", "warningCard")) {
+            val answering = MutableStateFlow(false)
+            val engine = CannedEngine(answers + (missing to { a: JsonArray -> if (answering.value) answers.getValue(missing)(a) else JsonNull }))
+            var scans = 0
+            val scan = flow<WarningsState> { scans++; emit(WarningsState.Ready(active = listOf(leave), approved = emptyList(), fallbackNotice = null, fromCache = false, failedSources = 0)); awaitCancellation() }
+            val asked = MutableSharedFlow<Unit>()
+            val seen = MutableStateFlow<WarningsState?>(null)
+            val reading = backgroundScope.launch { WarningCards.with(engine, scan, asked).collect { seen.value = it } }
+            fun answered(state: WarningsState?) = (state as? WarningsState.Ready)?.cards?.let { it.copy != null && leave.key in it.byRow } == true
+            seen.first { it != null }
+            assertFalse(missing, answered(seen.value))
+            answering.value = true
+            asked.subscriptionCount.first { it > 0 }
+            asked.emit(Unit)
+            seen.first { answered(it) }
+            assertEquals(missing, 1, scans)
+            reading.cancel()
+        }
     }
 }

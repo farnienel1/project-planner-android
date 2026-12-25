@@ -51,6 +51,8 @@ class OrganisationHubData(
     users: Flow<Live>,
     private val session: Session,
     claimedEmails: Flow<List<String>?>,
+    /** Somebody pressed Try again ([PlannedListener.retryAsks]). */
+    asked: Flow<Unit>? = null,
 ) {
     private val roleCounts: Flow<AccountLoad<String>> = combine(users, claimedEmails) { roster, claims -> roster to claims }
         .mapLatest { (roster, claims) -> roleCounts(roster, claims) }
@@ -67,6 +69,7 @@ class OrganisationHubData(
                 roleCounts = counts,
             )
         }
+        .startedAgain(asked) { it.owner == AccountLoad.RulesUnavailable || it.roleCounts == AccountLoad.RulesUnavailable }
         .distinctUntilChanged()
 
     /** Null: the people have not been read from the server. */

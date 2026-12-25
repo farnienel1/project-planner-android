@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.compliance
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -28,6 +29,7 @@ import us.projectplanner.android.data.DocumentRead
 import us.projectplanner.android.data.DocumentReader
 import us.projectplanner.android.data.DownloadAnswer
 import us.projectplanner.android.data.ObjectStore
+import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.StorageUploader
 import us.projectplanner.android.data.UploadSource
@@ -44,6 +46,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.pay.claims.LocationStrip
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.test.runCurrent
 
 /**
  * The Insurance & accreditations page's controller (parity A47) against hand-canned rulebook answers: the form opens
@@ -121,8 +124,11 @@ class ComplianceControllerTest {
     private var validation: String? = null
     private val zipped = mutableListOf<String>()
 
+    /** False: the offline table has no answer. */
+    private var tableAnswers = true
+
     private fun answers(availability: String): Map<String, (JsonArray) -> JsonElement> = mapOf(
-        "offlineAvailability" to { _ -> JsonPrimitive(availability) },
+        "offlineAvailability" to { _ -> if (tableAnswers) JsonPrimitive(availability) else JsonNull },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
         "syncWriteAllowed" to { _ -> JsonPrimitive(true) },
         "writeMetadataFields" to { a -> obj("updatedBy" to a[0], "updatedFrom" to a[1]) },
@@ -490,5 +496,20 @@ class ComplianceControllerTest {
         without.controller.reopen(kept, gone)
         advanceUntilIdle()
         assertEquals(r.controller.ui.value.form!!.copy(file = null, problem = gone), without.controller.ui.value.form)
+    }
+
+    /** Known issue #792: whether the page may save, asked again on a Try again while the rulebook had no answer. */
+    @Test
+    fun tryAgainAsksWhetherItMaySaveAgain() = runTest {
+        val retries = ReadRetries()
+        val r = rig()
+        tableAnswers = false
+        backgroundScope.launch { r.controller.watchGate(MutableStateFlow(true), retries.asked) }
+        runCurrent()
+        assertTrue(r.controller.ui.value.gateUnavailable)
+        tableAnswers = true
+        retries.askAndWait()
+        runCurrent()
+        assertFalse(r.controller.ui.value.gateUnavailable)
     }
 }

@@ -81,6 +81,9 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import us.projectplanner.android.BuildConfig
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.filereport.FileReportMenuState
@@ -643,27 +646,43 @@ private fun StartTitle(style: StartTitleStyle, title: String, subtitle: String?,
  */
 val LocalAskAgain = staticCompositionLocalOf<(() -> Unit)?> { null }
 
+/** True while [LocalAskAgain]'s last tap is being answered: another one would be dropped, so its buttons are greyed. */
+val LocalAskingAgain = staticCompositionLocalOf<StateFlow<Boolean>> { MutableStateFlow(false) }
+
 /**
  * "Couldn't load the rules — try again" with a Try again to tap; none while [onRetry] is null (it can't be used).
- * [color], [style] and [wordsTag]: a part of a page keeps the look and the tag its words had.
+ * [color], [style] and [wordsTag]: a part of a page keeps the look and the tag its words had. [onNavy]: words and button white.
  */
 @Composable
 internal fun RulesUnavailableRow(
     tag: String,
     onRetry: (() -> Unit)? = LocalAskAgain.current,
     modifier: Modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-    color: Color = PPInk.Ink2,
+    onNavy: Boolean = false,
+    color: Color = if (onNavy) Color.White else PPInk.Ink2,
     style: TextStyle = LocalTextStyle.current,
     wordsTag: String = "$tag.rulesUnavailable",
 ) {
     Column(modifier.fillMaxWidth()) {
         Text(stringResource(R.string.engine_failed), style = style, color = color, modifier = Modifier.testTag(wordsTag))
         onRetry?.let {
-            // White words stand on a navy header: the button too.
-            val colors = if (color == Color.White) ButtonDefaults.textButtonColors(contentColor = Color.White) else ButtonDefaults.textButtonColors()
-            TextButton(onClick = it, colors = colors, modifier = Modifier.testTag("$tag.retry")) { Text(stringResource(R.string.try_again)) }
+            val colors = if (onNavy) ButtonDefaults.textButtonColors(contentColor = Color.White, disabledContentColor = PPColor.OnNavySecondary) else ButtonDefaults.textButtonColors()
+            val asking by LocalAskingAgain.current.collectAsStateWithLifecycle()
+            TextButton(onClick = it, enabled = !(asking && it === LocalAskAgain.current), colors = colors, modifier = Modifier.testTag("$tag.retry")) {
+                Text(stringResource(R.string.try_again))
+            }
         }
     }
+}
+
+/**
+ * Why something waits, as words the page was given: "Couldn't load the rules — try again" among them has its Try again
+ * ([RulesUnavailableRow]); any other reason is only words.
+ */
+@Composable
+internal fun ReasonOrRetry(reason: String, tag: String, modifier: Modifier = Modifier, color: Color = PPInk.Ink2, style: TextStyle = LocalTextStyle.current, wordsTag: String = tag) {
+    if (reason == stringResource(R.string.engine_failed)) RulesUnavailableRow(tag, modifier = modifier, color = color, style = style, wordsTag = wordsTag)
+    else Text(reason, style = style, color = color, modifier = modifier.testTag(wordsTag))
 }
 
 /**

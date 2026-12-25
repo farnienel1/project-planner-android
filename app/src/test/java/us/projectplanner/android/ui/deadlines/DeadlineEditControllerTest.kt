@@ -34,6 +34,7 @@ import us.projectplanner.android.data.DeadlineJob
 import us.projectplanner.android.data.DeadlinePerson
 import us.projectplanner.android.data.DeadlineSave
 import us.projectplanner.android.data.DeadlinesState
+import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.StoredUpload
 import us.projectplanner.android.data.UploadCheckResult
@@ -979,5 +980,33 @@ class DeadlineEditControllerTest {
         overtaken.closeReschedule()
         assertNull(overtaken.kept())
         assertEquals(engine.missed.toString(), 0, engine.missed.size)
+    }
+
+    /** Known issue #792: Try again asks whether changes can be made, and what Save would say, while they had no answer. */
+    @Test fun tryAgainAsksForTheHeldButtonsAgain() = runTest {
+        val retries = ReadRetries()
+        editing.stop = DeadlineSave.RulesUnavailable
+        editing.hold = { DeadlineSave.RulesUnavailable }
+        val c = DeadlineEditController(
+            engine, editing, CoroutineScope(backgroundScope.coroutineContext), session, current = { shown }, formChoices = { choices }, newId = { "NEW-1" }, nowMs = { page.nowMs + 123 },
+            asked = retries.asked,
+        )
+        runCurrent()
+        assertEquals(DeadlineGate(DeadlineSave.RulesUnavailable), c.gate.value)
+        editing.stop = null
+        retries.askAndWait()
+        runCurrent()
+        assertEquals(DeadlineGate(null), c.gate.value)
+        c.openEdit("D-1")
+        runCurrent()
+        val before = c.form.value!!
+        c.change(before.fields)
+        runCurrent()
+        assertEquals(DeadlineSave.RulesUnavailable, c.form.value!!.hold)
+        editing.hold = { null }
+        retries.askAndWait()
+        runCurrent()
+        assertNull(c.form.value!!.hold)
+        assertEquals("what was typed stays", before.fields, c.form.value!!.fields)
     }
 }

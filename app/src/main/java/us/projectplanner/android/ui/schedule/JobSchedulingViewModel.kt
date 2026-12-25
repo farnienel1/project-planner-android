@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.schedule
 
 import kotlinx.coroutines.flow.Flow
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.formatPostcodeForDisplay
 import us.projectplanner.android.rulebook.jobTypeDisplay
 import us.projectplanner.android.data.BookingEditResult
@@ -250,6 +251,7 @@ class JobSchedulingViewModel @Inject constructor(
                         // Quick Add's snapshot; while it loads (or has no answer) no tile opens Quick Add.
                         val quick = d.quick.state().map { (it as? ScheduleBookingState.Ready)?.snapshot }.onStart { emit(null) }
                         combine(d.grid.week(jobId, w, collection), pending, quick) { state, marks, snap -> present(state, marks, snap) }
+                            .startedAgain(retryAsks) { it is JobSchedulingUi.Ready && it.bookingUnanswered }
                     }
                 }
             },

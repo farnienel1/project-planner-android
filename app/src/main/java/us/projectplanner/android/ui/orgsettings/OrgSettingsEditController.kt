@@ -209,22 +209,33 @@ class OrgSettingsEditController(
     fun open(session: Session) {
         if (this.session != null) return
         this.session = session
+        askChoices(session)
+        // "At a glance" needs the organisation's zone: asked again once the session is known.
+        refreshReminder()
+        gateJob = scope.launch { saves.online.collect { online -> askGates(online) } }
+    }
+
+    /** Who may edit and the choices offered; an answer already here stays. */
+    private fun askChoices(session: Session) {
         scope.launch {
             val may = saves.mayEdit(session)
             val currencies = saves.currencyChoices()
             val payChoices = saves.payRunChoices()
             val logoHint = saves.logoHint()
             val cutOffTimes = saves.cutOffTimes()
-            mutable.update { it.copy(mayEdit = may, currencies = currencies, payChoices = payChoices, logoHint = logoHint, cutOffTimes = cutOffTimes) }
-        }
-        // "At a glance" needs the organisation's zone: asked again once the session is known.
-        refreshReminder()
-        gateJob = scope.launch {
-            saves.online.collect { online ->
-                val gates = OrgSettingsSave.entries.associateWith { saves.saveGate(it, online) }
-                mutable.update { it.copy(gates = gates) }
+            mutable.update {
+                it.copy(
+                    mayEdit = may ?: it.mayEdit, currencies = currencies ?: it.currencies, payChoices = payChoices ?: it.payChoices,
+                    logoHint = logoHint ?: it.logoHint, cutOffTimes = cutOffTimes ?: it.cutOffTimes,
+                )
             }
         }
+    }
+
+    private suspend fun askGates(online: Boolean) {
+        val gates = OrgSettingsSave.entries.associateWith { saves.saveGate(it, online) }
+        // The connection changed meanwhile: its own question answers.
+        if (saves.online.value == online) mutable.update { it.copy(gates = gates) }
     }
 
     /** The server's values changed ([OrganisationSettings.edit]). Clean pages follow them, and so does what a draft left as it was ([DraftFollower]). */
@@ -512,9 +523,14 @@ class OrgSettingsEditController(
 
     fun hoursFrom(text: String) = mutable.update { it.copy(hoursFrom = text, notes = it.notes - OrgSettingsSave.Hours) }
 
-    /** Try again: the working hours' preview, while it had no answer ([OrgEditState.hoursUnanswered]). */
+    /** Try again: what had no answer on the page shown is asked again, and only that. */
     fun askAgain() {
-        if (mutable.value.hoursUnanswered) refreshHoursPreview()
+        val s = session ?: return
+        val now = mutable.value
+        if (now.hoursUnanswered || now.hoursPreview?.let { it.countsAs.size < WEEKEND_DAYS } == true) refreshHoursPreview()
+        if (now.mayEdit == null || now.payChoices == null || now.currencies == null || now.cutOffTimes == null) askChoices(s)
+        if (now.payRunGlance == PayRunGlance.RulesUnavailable || now.payRunCheck == PayRunCheck.RulesUnavailable || now.deadlines?.let { it.value == null } == true) refreshReminder()
+        if (now.gates.values.any { it == ActionGate.RulesUnavailable }) scope.launch { askGates(saves.online.value) }
     }
 
     private fun refreshHoursPreview() {
@@ -988,6 +1004,9 @@ class OrgSettingsEditController(
 
 /** iOS `daysStepperBox`: "Minimum 1 day · Maximum 365 days". */
 internal const val MIN_DAYS = 1
+
+/** Saturday and Sunday: each has its "counts as" box ([HoursPreview.countsAs]). */
+private const val WEEKEND_DAYS = 2
 internal const val MAX_DAYS = 365
 
 /** [this] with the value at [path] replaced (a nested map is copied, never merged with another). */

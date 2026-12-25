@@ -377,7 +377,7 @@ private fun LazyListScope.formItems(form: QualificationsForm, mine: Boolean, tag
     when (val gate = form.gate) {
         ActionGate.Enabled -> Unit
         is ActionGate.Disabled -> item { QualificationsNote(gate.message, "$tag.offline") }
-        ActionGate.RulesUnavailable -> item { QualificationsNote(stringResource(R.string.engine_failed), "$tag.gate") }
+        ActionGate.RulesUnavailable -> item { QualificationsReason(stringResource(R.string.engine_failed), "$tag.gate") }
     }
     item { GroupTitle(stringResource(if (mine) R.string.my_qualifications_section else R.string.person_qualifications_section)) }
     if (form.rows.isEmpty()) item {
@@ -515,7 +515,7 @@ internal fun QualificationPickerContent(
             },
         ) {
             stateItems(ui.library, tag) { lib ->
-                ui.keeper.message?.let { item { QualificationsNote(it, "$tag.message", PPInk.RedText) } }
+                ui.keeper.message?.let { item { QualificationsReason(it, "$tag.message", PPInk.RedText) } }
                 if (lib.total == 0 || (lib.rows.isEmpty() && !lib.filtered)) {
                     val words = when {
                         lib.total > 0 -> R.string.qualifications_pick_all_held

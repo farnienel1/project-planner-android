@@ -32,6 +32,7 @@ import us.projectplanner.android.data.SheetPayRuns
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.theme.PPSystem
 
 /**
@@ -52,7 +53,7 @@ internal fun LazyListScope.ownSheetTopCards(sheet: SheetDetail, correct: SheetCo
     (sheet.labour as? SheetLabour.Ready)?.notices?.takeIf { it.isNotEmpty() }?.let { notices -> item { SheetNoticesCard(notices) } }
     if (cards == null) return
     if (cards.rulesUnavailable) item {
-        PPCard(tag = "pay.sheet.cards.failed") { Text(stringResource(R.string.engine_failed), color = PPInk.RedText, modifier = Modifier.padding(14.dp)) }
+        PPCard(tag = "pay.sheet.cards.failed") { RulesUnavailableRow("pay.sheet.cards", modifier = Modifier.padding(14.dp), color = PPInk.RedText) }
     }
     if (cards.earlier.isNotEmpty()) item { EarlierVersionsCard(cards.earlierTitle, cards.earlier, sheet.timeZone) }
     cards.byManager?.let { changes -> item { SheetChangesCard(changes, "pay.sheet.changedByManager") } }

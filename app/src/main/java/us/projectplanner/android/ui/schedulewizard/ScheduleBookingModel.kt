@@ -358,7 +358,7 @@ class ScheduleBookingModel(
         if (started != null) return
         started = combine(source.state(), draft, online) { state, d, on -> Triple(state, d, on) }
             .mapLatest { (state, d, on) -> present(state, d, on) }
-            .startedAgain(asked) { it == ScheduleBookingUi.RulesUnavailable || (it is ScheduleBookingUi.Ready && it.month == null) }
+            .startedAgain(asked) { it == ScheduleBookingUi.RulesUnavailable || (it is ScheduleBookingUi.Ready && (it.month == null || it.firstDayOnSiteUnavailable || it.people.any { person -> person.hoursLineUnavailable })) }
             .onEach { _ui.value = it }
             .launchIn(scope)
         combine(source.state(), draft, picking) { state, d, p -> Triple(state, d, p) }

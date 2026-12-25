@@ -85,6 +85,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.StartTitleStyle
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
@@ -614,7 +615,7 @@ private fun LazyListScope.accountTypeSyncItem(sync: AccountTypeSyncUi, tag: Stri
     when (sync) {
         is AccountTypeSyncUi.Shown -> item { Notice(sync.message, null, sync.people, "$tag.accountTypeOutOfSync", Icons.Rounded.Warning, onOpen) }
         AccountTypeSyncUi.RulesUnavailable -> item {
-            Notice(stringResource(R.string.engine_failed), null, emptyList(), "$tag.accountTypeOutOfSync.rulesUnavailable", Icons.Rounded.Warning)
+            NoRulesNotice("$tag.accountTypeOutOfSync", Icons.Rounded.Warning)
         }
         AccountTypeSyncUi.Loading, AccountTypeSyncUi.Hidden -> Unit
     }
@@ -632,7 +633,7 @@ private fun LazyListScope.payRateItem(pay: PayRateUi, tag: String, onOpen: (Stri
             Notice(pluralStringResource(R.plurals.people_missing_pay_rate, pay.people.size, pay.people.size), pay.message, pay.people, "$tag.usersMissingPayRate", Icons.Rounded.Payments, onOpen)
         }
         PayRateUi.RulesUnavailable -> item {
-            Notice(stringResource(R.string.engine_failed), null, emptyList(), "$tag.usersMissingPayRate.rulesUnavailable", Icons.Rounded.Payments)
+            NoRulesNotice("$tag.usersMissingPayRate", Icons.Rounded.Payments)
         }
         PayRateUi.Loading, PayRateUi.Hidden -> Unit
     }
@@ -669,6 +670,18 @@ private fun Notice(title: String, message: String?, people: List<NoticePerson>, 
                     .testTag("$tag.person.${person.id}"),
             )
         }
+    }
+}
+
+/** A notice the rulebook had no answer for: its icon, "Couldn't load the rules — try again" and the Try again. */
+@Composable
+private fun NoRulesNotice(tag: String, icon: ImageVector) {
+    Row(
+        Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(PeopleColors.NoticeTint).padding(12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(icon, contentDescription = null, tint = PPInk.Ink, modifier = Modifier.padding(top = 1.dp, end = 8.dp).size(18.dp))
+        RulesUnavailableRow(tag, modifier = Modifier, color = PPInk.Ink, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
     }
 }
 

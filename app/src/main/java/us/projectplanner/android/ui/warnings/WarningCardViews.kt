@@ -54,6 +54,7 @@ import us.projectplanner.android.rulebook.ClashTimeline
 import us.projectplanner.android.ui.components.Avatar
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.nameInitials
 import us.projectplanner.android.ui.schedule.ScheduleFormat
 
@@ -351,7 +352,7 @@ private val OPENS_DAY = setOf(NoticeRow.UNBOOKED, NoticeRow.LEAVE)
 /**
  * A row whose card the rulebook did not answer for: the row's own title (an unbooked row has none) and message, a
  * material row's job (`projectLabel`), the day when it has one, and "Couldn't load the rules — try again" where Dismiss
- * would be. TalkBack reads the card as one item.
+ * would be. TalkBack reads the card as one item, then its Try again.
  */
 @Composable
 internal fun NoticeRowView(row: NoticeRow) {
@@ -367,8 +368,9 @@ internal fun NoticeRowView(row: NoticeRow) {
                 if (row.dayKey.isNotEmpty()) {
                     Text(ScheduleFormat.fullDay(row.dayKey), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.day"))
                 }
-                if (row.rule != null) ControlReason(stringResource(R.string.engine_failed), "$tag.noRules")
             }
         }
+        // Outside the item read as one, so the button can be reached.
+        if (row.rule != null) RulesUnavailableRow(tag, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.bodySmall, wordsTag = "$tag.noRules")
     }
 }

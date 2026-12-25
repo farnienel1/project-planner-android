@@ -26,6 +26,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import us.projectplanner.android.data.AnnualLeaveData
+import us.projectplanner.android.data.AnnualLeaveReads
 import us.projectplanner.android.data.AnnualLeaveState
 import us.projectplanner.android.data.HolidayStatus
 import us.projectplanner.android.data.LeaveBalance
@@ -377,7 +378,7 @@ class AnnualLeaveViewModel @Inject constructor(
     pendingWrites: PendingWrites,
     changer: OwnLeaveChanger,
 ) : ViewModel(), StartsAgain {
-    private val data = MutableStateFlow<AnnualLeaveData?>(null)
+    private val data = MutableStateFlow<AnnualLeaveReads?>(null)
     private val monthOffset = MutableStateFlow(0)
     private val teamMonthOffset = MutableStateFlow(0)
     private val page = MutableStateFlow(LeavePage.Mine)
@@ -394,15 +395,17 @@ class AnnualLeaveViewModel @Inject constructor(
     /** The sheet a day tap opened instead of picking the day, until [tooltipShown]. */
     val tooltip: StateFlow<DayTooltip?> = tooltipState.asStateFlow()
 
+    /** Try again, for the answers this screen asks for itself. */
+    private val asked: Flow<Unit> = data.flatMapLatest { it?.asked ?: emptyFlow() }
+
     private val state: StateFlow<AnnualLeaveState> = combine(data, monthOffset, teamMonthOffset) { d, offset, team -> Triple(d, offset, team) }
-        .flatMapLatest { (d, offset, team) -> d?.state(offset, team) ?: flowOf(AnnualLeaveState.Loading) }
+        .flatMapLatest<_, AnnualLeaveState> { (d, offset, team) -> d?.state(offset, team) ?: flowOf(AnnualLeaveState.Loading) }
+        // The balance's own words, while the rest of the page stands: a figure its answer lacked.
+        .startedAgain(asked) { it is AnnualLeaveState.Ready && balance(it.balance) == BalanceUi.RulesUnavailable }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AnnualLeaveState.Loading)
 
     /** Request cancellation and the half-day slot editor (web P57; [OwnLeaveChanges]). */
     val changes = OwnLeaveChanges(changer, viewModelScope) { state.value as? AnnualLeaveState.Ready }
-
-    /** Try again, for the answers this screen asks for itself. */
-    private val asked: Flow<Unit> = data.flatMapLatest { it?.asked ?: emptyFlow() }
 
     /** The picks' summary, asked again when the picks or the person's leave change. */
     private val preview: Flow<BookPreviewUi> = combine(state.map { (it as? AnnualLeaveState.Ready)?.request }.distinctUntilChanged(), picks) { basis, p -> basis to p }
@@ -449,10 +452,16 @@ class AnnualLeaveViewModel @Inject constructor(
         organizationId.value = session.organizationId
         viewModelScope.launch { pendingLabel.value = shared.engine.offlinePendingSyncLabel() }
         val org = shared.organization(session)
-        data.value = AnnualLeaveData(
-            shared.engine, org, shared.listener, session, shared.bankHolidays, shared.platformConfigSnapshots, viewModelScope,
-            queue = outbox.entries,
+        open(
+            AnnualLeaveData(
+                shared.engine, org, shared.listener, session, shared.bankHolidays, shared.platformConfigSnapshots, viewModelScope,
+                queue = outbox.entries,
+            ),
         )
+    }
+
+    internal fun open(reads: AnnualLeaveReads) {
+        data.value = reads
     }
 
     /**

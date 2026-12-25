@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -12,6 +13,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.offline.watch
 import us.projectplanner.android.data.write.CreateDocumentFields
 import us.projectplanner.android.data.write.CreateFields
 import us.projectplanner.android.data.write.FirestoreWriter
@@ -139,6 +141,9 @@ class QualificationsEditor(
 ) {
     /** Whether [actionId] may be pressed now. */
     suspend fun gate(actionId: String): ActionGate = gate.gate(actionId, online.value)
+
+    /** [gate] as the connection changes, and again on a Try again ([asked]) while it had no answer. */
+    fun gates(actionId: String, asked: Flow<Unit>?): Flow<ActionGate> = gate.watch(actionId, online, asked)
 
     /** A picked and copied file: `uploadAllowed` for a certificate on its bytes. */
     suspend fun check(source: UploadSource): UploadCheckResult = uploader.check(QUALIFICATION_CERTIFICATE_UPLOAD_KIND, source)

@@ -54,6 +54,7 @@ class OrgSettingsEditControllerTest {
     private class FakeSaves : OrgSettingsSaves {
         override val online = MutableStateFlow(true)
         var admin: Boolean? = true
+        var gateAnswers = true
         var answer: SettingsSave = SettingsSave.Saved
         var hold: CompletableDeferred<Unit>? = null
         val calls = mutableListOf<String>()
@@ -61,7 +62,7 @@ class OrgSettingsEditControllerTest {
         var payRunsCall: Triple<PayRunsDraft, Boolean, Boolean>? = null
 
         override suspend fun saveGate(page: OrgSettingsSave, online: Boolean): ActionGate =
-            if (online) ActionGate.Enabled else ActionGate.Disabled("Connect to the internet to change this")
+            if (!gateAnswers) ActionGate.RulesUnavailable else if (online) ActionGate.Enabled else ActionGate.Disabled("Connect to the internet to change this")
         override suspend fun mayEdit(session: Session) = admin
         override suspend fun companyChoices(saved: JsonObject, draft: CompanyDraft) =
             CompanyChoices(listOf(OrgChoice("GB", "United Kingdom"), OrgChoice("IE", "Ireland")), emptyList(), if (draft.countryCode == "IE") "Choose a region" else null)
@@ -1341,6 +1342,26 @@ class OrgSettingsEditControllerTest {
         c.askAgain()
         assertFalse(c.state.value.hoursUnanswered)
         assertEquals(JsonPrimitive("07:15"), c.currentHours()!!["standardDayStart"])
+    }
+
+    /** Known issue #792: and whether a page may be saved, the choices offered and the pay run at a glance. */
+    @Test fun tryAgainAsksForTheGatesTheChoicesAndTheGlanceAgain() = scope {
+        val (c, saves) = controller()
+        assertEquals(ActionGate.Enabled, c.state.value.gates[OrgSettingsSave.PayRuns])
+        saves.gateAnswers = false
+        saves.online.value = false
+        saves.glanceAnswers = false
+        c.payRuns(c.currentPayRuns()!!.copy(note = "x"))
+        assertEquals(ActionGate.RulesUnavailable, c.state.value.gates[OrgSettingsSave.PayRuns])
+        assertEquals(PayRunGlance.RulesUnavailable, c.state.value.payRunGlance)
+        saves.gateAnswers = true
+        saves.glanceAnswers = true
+        c.askAgain()
+        assertEquals(ActionGate.Disabled("Connect to the internet to change this"), c.state.value.gates[OrgSettingsSave.PayRuns])
+        assertFalse(c.state.value.payRunGlance == PayRunGlance.RulesUnavailable)
+        val asked = saves.glanceAsks.size
+        c.askAgain()
+        assertEquals("it has its answer", asked, saves.glanceAsks.size)
     }
 }
 

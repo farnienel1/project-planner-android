@@ -46,8 +46,8 @@ data class DeleteAccountForm(
             companyMessage = start.message,
             companies = if (companies.any { it.orgId == start.company.orgId }) companies else companies + start.company,
         )
-        DeletionStart.RulesUnavailable -> copy(loading = false, rulesUnavailable = true)
-    }
+        DeletionStart.RulesUnavailable -> copy(loading = false)
+    }.copy(rulesUnavailable = start == DeletionStart.RulesUnavailable)
 
     /** iOS `deleteAccount`'s handling of `AccountDeletionClient.Result`. [Deleted][DeletionOutcome.Deleted] signs out. */
     fun after(outcome: DeletionOutcome): DeleteAccountForm = when (outcome) {

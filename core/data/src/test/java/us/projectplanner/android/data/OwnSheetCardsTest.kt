@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -267,5 +268,42 @@ class OwnSheetCardsTest {
             val shown = reviewLeave(MutableStateFlow(Live.Rows(leave, fromCache = false, failedSources = 0)), rules = answers() - name)
             assertEquals(name, ReviewLeave(rulesUnavailable = true), shown().reviewLeave)
         }
+    }
+
+    /** Known issue #792: a card with no answer is asked for again on a Try again; the sheet itself stays. */
+    @Test fun tryAgainAsksForTheCardsAgain() = runTest(UnconfinedTestDispatcher()) {
+        val retries = ReadRetries()
+        var answering = false
+        val rules = answers()
+        val engine = CannedEngine(rules + ("timesheetLeaveLines" to { a: JsonArray -> if (answering) rules.getValue("timesheetLeaveLines")(a) else JsonNull }))
+        val session = Session("u1", "sam@example.test", "orgA", "Acme", "Europe/London", "operative", person, person)
+        var last: OwnSheetCards? = null
+        backgroundScope.launch {
+            OwnSheetCardReads(
+                engine, MutableStateFlow(Live.Rows(leave, fromCache = false, failedSources = 0)), flowOf(PlannedRows(reads.versions!!, fromCache = false, failedSources = 0)),
+                session, null, offlineWaitMs = 1_000, asked = retries.asked,
+            ).with(flowOf(PayLoad.Ready(page, offline = false)), listOf("u1"), JsonObject(emptyMap()), listOf(person), emptyList()).collect { last = (it as PayLoad.Ready).value.cards }
+        }
+        assertEquals(true, last!!.rulesUnavailable)
+        answering = true
+        retries.askAndWait()
+        assertEquals(false to 1, last!!.rulesUnavailable to last!!.leave.size)
+    }
+
+    /** And the person's leave on their reviewer's page. */
+    @Test fun tryAgainAsksForTheReviewedPersonsLeaveAgain() = runTest(UnconfinedTestDispatcher()) {
+        val retries = ReadRetries()
+        var answering = false
+        val rules = answers()
+        val engine = CannedEngine(rules + ("timesheetLeaveLines" to { a: JsonArray -> if (answering) rules.getValue("timesheetLeaveLines")(a) else JsonNull }))
+        var last: ReviewLeave? = null
+        backgroundScope.launch {
+            ReviewSheetLeaveReads(engine, MutableStateFlow(Live.Rows(leave, fromCache = false, failedSources = 0)), flowOf(true), "Europe/London", null, offlineWaitMs = 1_000, asked = retries.asked)
+                .with(flowOf(PayLoad.Ready(reviewed, offline = false)), JsonObject(emptyMap()), emptyList()).collect { last = (it as PayLoad.Ready).value.reviewLeave }
+        }
+        assertEquals(true, last!!.rulesUnavailable)
+        answering = true
+        retries.askAndWait()
+        assertEquals(false to 1, last!!.rulesUnavailable to last!!.lines.size)
     }
 }

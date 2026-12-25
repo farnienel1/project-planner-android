@@ -121,6 +121,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.stateItems
@@ -868,7 +869,7 @@ private fun SharePdfButton(report: SiteAuditReportUi, onShare: () -> Unit) {
         Text(stringResource(if (report.preparing) R.string.site_audit_preparing else R.string.personal_audit_share_pdf))
     }
     when (val notice = report.notice) {
-        is SiteAuditReportNotice.RulesUnavailable -> Text(stringResource(R.string.engine_failed), color = PPInk.Ink2, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("siteAuditSubmitted.share.rulesUnavailable"))
+        is SiteAuditReportNotice.RulesUnavailable -> RulesUnavailableRow("siteAuditSubmitted.share", onRetry = notice.retry, modifier = Modifier, style = MaterialTheme.typography.bodyMedium)
         SiteAuditReportNotice.Failed -> Text(stringResource(R.string.site_audit_pdf_failed), color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("siteAuditSubmitted.share.failed"))
         null -> Unit
     }

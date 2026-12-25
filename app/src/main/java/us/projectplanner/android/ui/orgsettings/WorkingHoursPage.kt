@@ -222,7 +222,9 @@ private fun ColumnScope.Window(d: HoursDraft, day: String) {
     }
     val box = d.edit.hoursPreview?.countsAs?.get(day)
     // No answer for this one box (the whole page's is said at the top).
-    if (box == null && d.edit.hoursPreview != null) Block { Note(stringResource(R.string.engine_failed), "${d.tag}.$day.countsAs.unanswered") }
+    if (box == null && d.edit.hoursPreview != null) Block {
+        RulesUnavailableRow("${d.tag}.$day.countsAs", modifier = Modifier, style = MaterialTheme.typography.bodySmall, wordsTag = "${d.tag}.$day.countsAs.unanswered")
+    }
     box?.let {
         SwitchRow(box.sameAsWeekdayLabel, box.sameAsWeekday, "${d.tag}.$day.sameAsWeekday", d.enabled) { d.actions.weekendSameAsWeekday(day, it) }
         if (!box.sameAsWeekday) CountsAsRow(d, day, box)

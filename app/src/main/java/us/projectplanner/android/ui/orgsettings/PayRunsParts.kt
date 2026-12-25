@@ -50,6 +50,8 @@ import us.projectplanner.android.data.OrgChoice
 import us.projectplanner.android.data.PayRunChoices
 import us.projectplanner.android.data.PayRunsView
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.ReasonOrRetry
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.settings.SettingsCard
 import us.projectplanner.android.ui.settings.SettingsColor
 import us.projectplanner.android.ui.settings.SettingsText
@@ -79,8 +81,7 @@ internal fun PayRunsGlanceCard(glance: PayRunGlance?, tag: String) {
     val line = when (glance) {
         is PayRunGlance.Current -> stringResource(R.string.org_pay_current, glance.label)
         PayRunGlance.NotConfigured -> stringResource(R.string.org_pay_not_configured)
-        PayRunGlance.RulesUnavailable -> stringResource(R.string.engine_failed)
-        null -> ""
+        PayRunGlance.RulesUnavailable, null -> ""
     }
     val bullet = @Composable { text: String, color: Color, textTag: String ->
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -95,7 +96,8 @@ internal fun PayRunsGlanceCard(glance: PayRunGlance?, tag: String) {
                 modifier = Modifier.semantics { heading() },
             )
             (glance as? PayRunGlance.Current)?.lines?.forEachIndexed { i, text -> bullet(text, PPInk.Ink, "$tag.glance.$i") }
-            bullet(line, if (glance == PayRunGlance.RulesUnavailable) PPInk.RedText else PPInk.Ink, "$tag.current")
+            if (glance == PayRunGlance.RulesUnavailable) RulesUnavailableRow("$tag.current", modifier = Modifier, color = PPInk.RedText, style = SettingsText.Body, wordsTag = "$tag.current")
+            else bullet(line, PPInk.Ink, "$tag.current")
             Text(stringResource(R.string.org_edit_pay_intro), style = SettingsText.Footnote, color = PPInk.Ink2)
         }
     }
@@ -267,15 +269,16 @@ internal fun PayRunCheckBox(check: PayRunCheck, tag: String) {
         is PayRunCheck.Refused -> check.message
         PayRunCheck.RulesUnavailable -> stringResource(R.string.engine_failed)
     }
-    Text(
-        text, style = SettingsText.Subheadline, fontWeight = FontWeight.SemiBold, color = PPInk.RedText,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(PPInk.RedTint)
-            .padding(12.dp).semantics { liveRegion = LiveRegionMode.Polite }.testTag(tag),
+    ReasonOrRetry(
+        text, tag,
+        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(PPInk.RedTint)
+            .padding(12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        color = PPInk.RedText, style = SettingsText.Subheadline.copy(fontWeight = FontWeight.SemiBold),
     )
 }
 
 /** In a card whose choices or words the rulebook did not give. */
 @Composable
 internal fun NoRulesLine(tag: String) {
-    Text(stringResource(R.string.engine_failed), style = SettingsText.Subheadline, color = PPInk.RedText, modifier = Modifier.padding(16.dp).testTag(tag))
+    RulesUnavailableRow(tag, modifier = Modifier.padding(16.dp), color = PPInk.RedText, style = SettingsText.Subheadline, wordsTag = tag)
 }

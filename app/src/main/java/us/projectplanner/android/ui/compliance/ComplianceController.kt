@@ -1,5 +1,9 @@
 package us.projectplanner.android.ui.compliance
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.mapLatest
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import kotlinx.coroutines.CoroutineScope
@@ -154,18 +158,28 @@ class ComplianceController(
      */
     private var uploading: PickedComplianceFile? = null
 
-    /** Asks the offline table again (at start and whenever the connection changes). */
+    /** Asks the offline table again. */
     fun refreshGate() {
-        scope.launch {
-            val save = editor.gate(ComplianceActions.SAVE)
-            val zip = zipper.gate()
-            _ui.update {
-                it.copy(
-                    saveOffline = (save as? ActionGate.Disabled)?.message,
-                    zipOffline = (zip as? ActionGate.Disabled)?.message,
-                    gateUnavailable = save == ActionGate.RulesUnavailable || zip == ActionGate.RulesUnavailable,
-                )
-            }
+        scope.launch { shown(gates()) }
+    }
+
+    /** The offline table at start and whenever [online] changes, and again on a Try again ([asked]) while it had no answer. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    suspend fun watchGate(online: Flow<Boolean>, asked: Flow<Unit>?) =
+        online.mapLatest { gates() }
+            .startedAgain(asked) { (save, zip) -> save == ActionGate.RulesUnavailable || zip == ActionGate.RulesUnavailable }
+            .collect { shown(it) }
+
+    private suspend fun gates(): Pair<ActionGate, ActionGate> = editor.gate(ComplianceActions.SAVE) to zipper.gate()
+
+    private fun shown(gates: Pair<ActionGate, ActionGate>) {
+        val (save, zip) = gates
+        _ui.update {
+            it.copy(
+                saveOffline = (save as? ActionGate.Disabled)?.message,
+                zipOffline = (zip as? ActionGate.Disabled)?.message,
+                gateUnavailable = save == ActionGate.RulesUnavailable || zip == ActionGate.RulesUnavailable,
+            )
         }
     }
 

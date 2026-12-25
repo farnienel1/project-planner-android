@@ -74,7 +74,9 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.site.SignaturePadState
 import us.projectplanner.android.ui.site.SignaturePng
 
@@ -276,9 +278,9 @@ private fun BreakdownCard(sheet: SheetDetail, managed: ManagerSheet, ui: SheetRe
             if (leave.notLoaded) SheetLeaveNotLoaded(divider = true)
             if (leave.rulesUnavailable) {
                 RowDivider()
-                Text(
-                    stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodySmall, color = PPInk.RedText,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp).testTag("pay.manager.leave.noRules"),
+                RulesUnavailableRow(
+                    "pay.manager.leave", modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), color = PPInk.RedText,
+                    style = MaterialTheme.typography.bodySmall, wordsTag = "pay.manager.leave.noRules",
                 )
             }
         }
@@ -618,7 +620,7 @@ internal fun ManagerSignContent(managed: ManagerSheet, ui: SheetReviewUi, onBack
             item { Text(message, color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("pay.managerSign.message")) }
         }
         held?.let { reason ->
-            item { Text(reason, color = PPInk.Ink2, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("pay.managerSign.held")) }
+            item { ReasonOrRetry(reason, "pay.managerSign.held", Modifier.padding(horizontal = 20.dp, vertical = 6.dp), style = MaterialTheme.typography.bodyMedium) }
         }
         item {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {

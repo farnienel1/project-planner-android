@@ -201,6 +201,7 @@ class DeadlinesViewModel @Inject constructor(
                     uploads, AttachmentIntake.forApp(context, uploads, AttachmentPlace.Deadline(jobId).kind),
                     audits = attachableAudits(shared.engine, shared.listener, session, shared.organization(session).viewer, jobId),
                 ),
+                asked = shared.listener.retryAsks,
             )
         }
     }
