@@ -27,6 +27,7 @@ import us.projectplanner.android.data.ComplianceZipper
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.RulesUnavailableRow
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.files.rememberOnceTrue
 import us.projectplanner.android.ui.files.rememberPhonePicker
@@ -405,7 +406,7 @@ internal fun InsuranceAccreditationsContent(
             item { Stats(page) }
             message?.let { text ->
                 item {
-                    Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("orgCompliance.message"))
+                    Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).spokenWhenItAppears().testTag("orgCompliance.message"))
                 }
             }
             item { ZipBar(page, ui, actions) }

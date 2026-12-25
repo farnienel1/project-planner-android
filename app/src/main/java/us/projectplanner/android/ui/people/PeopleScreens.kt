@@ -108,6 +108,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.StartTitleStyle
+import us.projectplanner.android.ui.components.spokenAsHeading
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
@@ -1126,7 +1127,7 @@ private fun CardTitle(text: String) {
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.4.sp,
         color = PPInk.Ink2,
-        modifier = Modifier.padding(start = 22.dp, end = 18.dp, top = 12.dp, bottom = 4.dp),
+        modifier = Modifier.padding(start = 22.dp, end = 18.dp, top = 12.dp, bottom = 4.dp).spokenAsHeading(),
     )
 }
 

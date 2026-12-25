@@ -144,6 +144,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.filereport.FileReportDialog
 import us.projectplanner.android.ui.filereport.FileReportMenu
@@ -808,7 +809,7 @@ private fun ShareReportRow(report: SiteAuditReportUi, onShare: () -> Unit) {
                 stringResource(R.string.hsp_failed),
                 color = PPInk.RedText,
                 style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(top = 6.dp).testTag("siteAuditDetail.share.failed"),
+                modifier = Modifier.padding(top = 6.dp).spokenWhenItAppears().testTag("siteAuditDetail.share.failed"),
             )
             null -> Unit
         }
@@ -1040,7 +1041,7 @@ private fun PhotoFailed(tag: String) {
         stringResource(R.string.personal_audit_photo_failed),
         color = PPInk.RedText,
         style = MaterialTheme.typography.bodySmall,
-        modifier = Modifier.testTag("$tag.photo.failed"),
+        modifier = Modifier.spokenWhenItAppears().testTag("$tag.photo.failed"),
     )
 }
 
@@ -1063,7 +1064,7 @@ private fun SharePersonalPdfRow(share: PersonalAuditShareUi, onShare: () -> Unit
                 stringResource(R.string.personal_audit_pdf_failed),
                 color = PPInk.RedText,
                 style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(top = 6.dp).testTag("personalAudit.share.failed"),
+                modifier = Modifier.padding(top = 6.dp).spokenWhenItAppears().testTag("personalAudit.share.failed"),
             )
         }
     }

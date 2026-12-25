@@ -78,6 +78,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.ui.booking.RevampColors
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSwitch
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.gates.SigningOutSpinner
 import us.projectplanner.android.ui.settings.FamilyTile
 import us.projectplanner.android.ui.settings.SettingsText
@@ -262,7 +263,7 @@ fun AppLockContent(
                     fontSize = 13.sp,
                     color = RevampColors.Muted,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 32.dp).testTag("appLock.error"),
+                    modifier = Modifier.padding(horizontal = 32.dp).spokenWhenItAppears().testTag("appLock.error"),
                 )
             }
             val name = biometryName(state.biometry)
@@ -392,7 +393,7 @@ fun AppLockSignInOfferContent(state: AppLockState, onTurnOn: () -> Unit, onNotNo
                 fontSize = 12.sp,
                 color = PPInk.RedText,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 24.dp).testTag("appLockOffer.error"),
+                modifier = Modifier.padding(horizontal = 24.dp).spokenWhenItAppears().testTag("appLockOffer.error"),
             )
         }
         Button(

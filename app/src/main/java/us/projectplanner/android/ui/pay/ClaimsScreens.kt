@@ -106,6 +106,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.ServerWaitNote
 import us.projectplanner.android.ui.components.StatusPill
+import us.projectplanner.android.ui.components.spokenFor
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.dates.OrganizationCalendar
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
@@ -352,10 +353,10 @@ private fun ClaimRowCard(row: ClaimRow, review: Boolean, decision: String?, outc
                 if (review) {
                     Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
                         IconButton(onClick = { actions.onDecide(row.id, "rejected") }, modifier = Modifier.testTag("pay.claims.row.${row.id}.reject")) {
-                            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.pay_claims_reject_item), tint = PPInk.Red)
+                            Icon(Icons.Rounded.Close, contentDescription = spokenFor(stringResource(R.string.pay_claims_reject_item), row.title), tint = PPInk.Red)
                         }
                         IconButton(onClick = { actions.onDecide(row.id, "approved") }, modifier = Modifier.testTag("pay.claims.row.${row.id}.approve")) {
-                            Icon(Icons.Rounded.Check, contentDescription = stringResource(R.string.pay_claims_approve_item), tint = PPInk.Green)
+                            Icon(Icons.Rounded.Check, contentDescription = spokenFor(stringResource(R.string.pay_claims_approve_item), row.title), tint = PPInk.Green)
                         }
                     }
                 }

@@ -81,6 +81,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.clearOfTheSides
+import us.projectplanner.android.ui.components.spokenAsHeading
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.materials.OfflineNote
@@ -187,7 +188,7 @@ private fun CapsTitle(text: String) {
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.SemiBold,
         color = PPInk.Ink2,
-        modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 6.dp),
+        modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 6.dp).spokenAsHeading(),
     )
 }
 

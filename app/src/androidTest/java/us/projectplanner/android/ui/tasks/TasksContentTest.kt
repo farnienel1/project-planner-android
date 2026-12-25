@@ -39,6 +39,7 @@ import us.projectplanner.android.data.TaskSearchPanel
 import us.projectplanner.android.rulebook.TaskEmptyWords
 import us.projectplanner.android.data.StoredLink
 import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertEveryControlIsNamed
 import us.projectplanner.android.ui.assertLiftedTile
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextMatchesIosLimit
@@ -352,7 +353,8 @@ class TasksContentTest {
     @Test fun aJobsCardHasThePencilForWhoeverMayEdit() {
         val shown = mutableStateOf(JobTasksUi.Ready(tabs, "active", listOf(late), offline = false, canEdit = true))
         rule.setContent { JobTasksContent(shown.value, {}, {}, onOpenTask = { picked += "open:$it" }, onEditTask = { picked += "edit:$it" }) }
-        rule.onNodeWithTag("jobTasks.row.t-late.edit").assert(hasContentDescription("Edit task")).performClick()
+        rule.onNodeWithTag("jobTasks.row.t-late.edit").assert(hasContentDescription("Edit task, Fix fuse board")).performClick()
+        rule.assertEveryControlIsNamed()
         assertEquals("the pencil never opens the task too", listOf("edit:t-late"), picked)
         // The iPhone's job row has no Start / Complete / Reopen.
         rule.onNodeWithTag("jobTasks.row.t-late.action").assertDoesNotExist()

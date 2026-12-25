@@ -121,6 +121,8 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.spokenAsTicked
+import us.projectplanner.android.ui.components.spokenHint
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFamily
@@ -513,7 +515,7 @@ private fun OneOffSection(email: SendEmailUi, actions: SendEmailActions, onTypin
                     singleLine = true,
                     placeholder = { Text(stringResource(R.string.materials_email_name_hint)) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next, capitalization = KeyboardCapitalization.Sentences),
-                    modifier = Modifier.fillMaxWidth().onFocusChanged { nameFocused = it.isFocused }.testTag("materialsSendList.nameForEmailGreeting"),
+                    modifier = Modifier.fillMaxWidth().onFocusChanged { nameFocused = it.isFocused }.spokenHint(stringResource(R.string.materials_email_name_hint), email.name).testTag("materialsSendList.nameForEmailGreeting"),
                 )
                 OutlinedTextField(
                     value = email.email,
@@ -522,7 +524,7 @@ private fun OneOffSection(email: SendEmailUi, actions: SendEmailActions, onTypin
                     placeholder = { Text(stringResource(R.string.materials_email_email_hint)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done, capitalization = KeyboardCapitalization.None),
                     keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-                    modifier = Modifier.fillMaxWidth().onFocusChanged { emailFocused = it.isFocused }.testTag("materialsSendList.email"),
+                    modifier = Modifier.fillMaxWidth().onFocusChanged { emailFocused = it.isFocused }.spokenHint(stringResource(R.string.materials_email_email_hint), email.email).testTag("materialsSendList.email"),
                 )
                 email.needsName?.let {
                     // An email without a name is not sent until it has one, in the rulebook's words.
@@ -730,7 +732,7 @@ private fun ProjectCard(list: SendListUi, selection: SendListSelection, linesOpe
                         val selected = line.id in selection.lineIds
                         Row(
                             Modifier.fillMaxWidth().alpha(if (selected) 1f else 0.6f)
-                                .clickable(role = Role.Checkbox) { onToggleLine(line.id) }.testTag("materialsSendList.line.${line.id}"),
+                                .spokenAsTicked(selected).clickable(role = Role.Checkbox) { onToggleLine(line.id) }.testTag("materialsSendList.line.${line.id}"),
                             verticalAlignment = Alignment.Top,
                         ) {
                             CheckMark(selected, "materialsSendList.line.${line.id}.check")
@@ -795,7 +797,7 @@ private fun WholesalerGroup(w: WholesalerUi, open: Boolean, ticked: Set<String>,
         w.contacts.forEach { contact ->
             val selected = contact.id in ticked
             Row(
-                Modifier.fillMaxWidth().clickable(role = Role.Checkbox) { onToggleContact(contact.id) }
+                Modifier.fillMaxWidth().spokenAsTicked(selected).clickable(role = Role.Checkbox) { onToggleContact(contact.id) }
                     .padding(start = 56.dp, end = 12.dp, top = 9.dp, bottom = 9.dp).testTag("materialsSendList.contact.${contact.id}"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -958,7 +960,7 @@ private fun RecipientCard(ui: WhatsAppUi, onRecipient: (String) -> Unit, onPhone
                 singleLine = true,
                 placeholder = { Text(stringResource(R.string.materials_whatsapp_mobile)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                modifier = Modifier.fillMaxWidth().testTag("materialsWhatsApp.mobile"),
+                modifier = Modifier.fillMaxWidth().spokenHint(stringResource(R.string.materials_whatsapp_mobile), ui.phone).testTag("materialsWhatsApp.mobile"),
             )
             if (ui.offersSaveMobile) {
                 TextButton(onClick = onSaveMobile, enabled = !ui.savingMobile, modifier = Modifier.testTag("materialsWhatsApp.saveMobile")) {

@@ -49,6 +49,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.ReportRange
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.spokenByItsRow
 import us.projectplanner.android.ui.schedule.ScheduleFormat
 
 /**
@@ -179,7 +180,7 @@ private fun FilePanel(file: ReportFile, icon: ImageVector, tint: Color, title: I
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { contentDescription = described }.testTag("$tag.share"),
             ) {
                 Icon(Icons.Rounded.IosShare, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text(stringResource(R.string.report_file_share), fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
+                Text(stringResource(R.string.report_file_share), fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.spokenByItsRow().padding(start = 8.dp))
             }
         }
     }

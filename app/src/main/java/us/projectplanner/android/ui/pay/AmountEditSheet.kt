@@ -30,6 +30,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.SheetEntry
 import us.projectplanner.android.data.TimesheetEntryKinds
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.swiftDecimals
 
 /**
@@ -86,7 +87,7 @@ internal fun AmountEditBody(
             )
         }
         message?.let {
-            Text(it, color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("pay.review.amountEdit.message"))
+            Text(it, color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.spokenWhenItAppears().testTag("pay.review.amountEdit.message"))
         }
         entry.editAmountText?.let {
             Text(

@@ -99,6 +99,9 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StepTracker
 import us.projectplanner.android.ui.components.TrackerStep
 import us.projectplanner.android.ui.components.barButtonFontSize
+import us.projectplanner.android.ui.components.spokenByItsRow
+import us.projectplanner.android.ui.components.spokenField
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.components.rememberTypedText
 import us.projectplanner.android.ui.nav.Page
@@ -462,7 +465,7 @@ private fun EmploymentFields(ui: AddUserUi, actions: AddUserActions) {
         RateField(if (operative) f.operativeRate else f.managerRate, stringResource(R.string.add_user_rate_day_hint), stringResource(R.string.add_user_per_day), "$TAG.eG250", ui.context.currencySymbol) { v ->
             actions.update { if (operative) it.copy(operativeRate = v) else it.copy(managerRate = v) }
         }
-        f.rateFieldError?.let { Text(it, fontSize = 12.sp, color = PPInk.Red, modifier = Modifier.testTag("$TAG.payRateRequired")) }
+        f.rateFieldError?.let { Text(it, fontSize = 12.sp, color = PPInk.RedText, modifier = Modifier.spokenWhenItAppears().testTag("$TAG.payRateRequired")) }
         Text(
             when {
                 ui.rateRequired -> ui.rateRequiredMessage
@@ -728,7 +731,7 @@ private fun AccessChipView(text: String, allowed: Boolean) {
     ) {
         Icon(if (allowed) Icons.Rounded.Check else Icons.Rounded.Close, null, tint = if (allowed) PPInk.GreenText else PPInk.RedText, modifier = Modifier.size(12.dp))
         Spacer(Modifier.width(4.dp))
-        Text(text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (allowed) PPInk.GreenText else PPInk.Ink)
+        Text(text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (allowed) PPInk.GreenText else PPInk.Ink, modifier = Modifier.spokenByItsRow())
     }
 }
 
@@ -857,12 +860,12 @@ private fun Field(label: String, value: String, hint: String, tag: String, keybo
     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
         Label(label)
         Spacer(Modifier.height(4.dp))
-        Input(value, hint, tag, keyboard, onChange = onChange)
+        Input(value, hint, tag, keyboard, spoken = label, onChange = onChange)
     }
 }
 
 @Composable
-private fun Input(value: String, hint: String, tag: String, keyboard: KeyboardType = KeyboardType.Text, capitals: Boolean = false, max: Int = Int.MAX_VALUE, onChange: (String) -> Unit) {
+private fun Input(value: String, hint: String, tag: String, keyboard: KeyboardType = KeyboardType.Text, capitals: Boolean = false, max: Int = Int.MAX_VALUE, spoken: String = hint, onChange: (String) -> Unit) {
     val typed = rememberTypedText(value)
     Box(Modifier.fillMaxWidth().heightIn(min = 30.dp), contentAlignment = Alignment.CenterStart) {
         if (typed.text.isEmpty()) Text(hint, fontSize = 15.sp, color = PPInk.Ink2)
@@ -881,7 +884,7 @@ private fun Input(value: String, hint: String, tag: String, keyboard: KeyboardTy
             ),
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = PPInk.Ink),
             cursorBrush = SolidColor(PPInk.Blue),
-            modifier = Modifier.fillMaxWidth().testTag(tag),
+            modifier = Modifier.fillMaxWidth().spokenField(spoken, typed.text).testTag(tag),
         )
     }
 }
@@ -989,7 +992,7 @@ private fun MonthPicker(month: Int, label: String, tag: String, onSelect: (Int) 
             Modifier.widthIn(min = 60.dp).heightIn(min = 48.dp).clip(shape).background(PPInk.Page).border(0.5.dp, PPInk.Line, shape)
                 .clickable(role = Role.Button) { open = true }.semantics { contentDescription = label }.padding(horizontal = 12.dp).testTag(tag),
             contentAlignment = Alignment.Center,
-        ) { Text(shortMonth(month), fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = PPInk.Blue) }
+        ) { Text(shortMonth(month), fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = PPInk.Blue, modifier = Modifier.spokenByItsRow()) }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             (1..12).forEach { m ->
                 DropdownMenuItem(text = { Text(shortMonth(m)) }, onClick = { open = false; onSelect(m) }, modifier = Modifier.testTag("$tag.$m"))

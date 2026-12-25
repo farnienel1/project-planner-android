@@ -428,7 +428,7 @@ fun PPPage(
                 }
                 if (bar) NavyBar(start, if (inlineTitle) ({ InlineTitle(title, tag, inlineOver) }) else null, actions, Modifier.fillMaxWidth().heightIn(min = 44.dp))
                 if (!under) return@Column
-                if (!inlineTitle) Text(title, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, fontFamily = if (roundedTitle) PPFont.Rounded else null, color = Color.White, modifier = Modifier.testTag("$tag.title"))
+                if (!inlineTitle) Text(title, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, fontFamily = if (roundedTitle) PPFont.Rounded else null, color = Color.White, modifier = Modifier.spokenAsHeading().testTag("$tag.title"))
                 subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary) }
                 header()
             }
@@ -521,7 +521,7 @@ private fun PPSystemBar(
                 }
                 Text(
                     barTitle ?: title, fontSize = titleSize, fontWeight = FontWeight.SemiBold, color = PPSystem.Label, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center, modifier = Modifier.testTag(if (barTitle != null) "$tag.barTitle" else "$tag.title"),
+                    textAlign = TextAlign.Center, modifier = Modifier.spokenAsHeading().testTag(if (barTitle != null) "$tag.barTitle" else "$tag.title"),
                 )
             },
             modifier = Modifier.fillMaxWidth(),
@@ -545,7 +545,7 @@ private fun PPSystemBar(
         val content: @Composable ColumnScope.() -> Unit = {
             if (barTitle != null) {
                 val style = MaterialTheme.typography.titleLarge.let { if (inCard) it.copy(fontSize = 18.sp, lineHeight = 23.sp) else it }
-                val heading: @Composable () -> Unit = { Text(title, style = style, fontWeight = if (inCard) FontWeight.Medium else FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.testTag("$tag.title")) }
+                val heading: @Composable () -> Unit = { Text(title, style = style, fontWeight = if (inCard) FontWeight.Medium else FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.spokenAsHeading().testTag("$tag.title")) }
                 val top = Modifier.padding(top = if (inCard) 0.dp else 8.dp)
                 if (titleEnd == null) Box(top) { heading() }
                 else BesideOrUnder(10.dp, top.fillMaxWidth(), align = Alignment.Top, atEdge = true) { heading(); titleEnd() }
@@ -690,7 +690,7 @@ private fun InlineTitle(title: String, tag: String, over: String?) {
     val (size, small) = with(LocalDensity.current) { 17.dp.toSp() to 11.dp.toSp() }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         over?.let { Text(it, fontSize = small, fontWeight = FontWeight.Medium, color = PPColor.OnNavySecondary, maxLines = 1, modifier = Modifier.testTag("$tag.overTitle")) }
-        Text(title, fontSize = size, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.title"))
+        Text(title, fontSize = size, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.spokenAsHeading().testTag("$tag.title"))
     }
 }
 
@@ -717,7 +717,7 @@ private fun StartTitle(style: StartTitleStyle, title: String, subtitle: String?,
     Column(modifier, verticalArrangement = Arrangement.spacedBy(1.dp)) {
         Text(
             title, fontSize = size, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            autoSize = IosLineLimitShrink(size, minScale = 0.7f), modifier = Modifier.testTag("$tag.title"),
+            autoSize = IosLineLimitShrink(size, minScale = 0.7f), modifier = Modifier.spokenAsHeading().testTag("$tag.title"),
         )
         if (!subtitle.isNullOrBlank()) {
             Text(
@@ -829,7 +829,7 @@ fun LoadingRow(tag: String, text: String? = null) {
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier, detail: String? = null, rounded: Boolean = true) {
     Column(modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp)) {
-        Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = if (rounded) PPFont.Rounded else null, color = PPInk.Ink)
+        Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = if (rounded) PPFont.Rounded else null, color = PPInk.Ink, modifier = Modifier.spokenAsHeading())
         detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
     }
 }
@@ -848,7 +848,7 @@ fun GroupTitle(text: String, modifier: Modifier = Modifier, plainEnd: String? = 
         style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.8.sp),
         fontWeight = FontWeight.SemiBold,
         color = PPInk.Ink2,
-        modifier = modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 8.dp),
+        modifier = modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 8.dp).spokenAsHeading(),
     )
 }
 

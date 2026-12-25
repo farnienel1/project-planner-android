@@ -70,6 +70,7 @@ import us.projectplanner.android.data.BookingSaveOutcome
 import us.projectplanner.android.rulebook.BookingConflictDecision
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.spokenByItsRow
 import us.projectplanner.android.ui.theme.PPAppearance
 import us.projectplanner.android.ui.theme.PPSystem
 
@@ -392,6 +393,7 @@ private fun ReplaceCapsule(selected: Boolean, enabled: Boolean, color: Color, te
                 fontWeight = FontWeight.Bold,
                 // White on the orange fill is under 4.5:1: the fill's words are the dark ink (as the amber fills').
                 color = if (selected) PPInk.OnAmberFill else PPInk.textFor(color),
+                modifier = Modifier.spokenByItsRow(),
             )
         }
     }

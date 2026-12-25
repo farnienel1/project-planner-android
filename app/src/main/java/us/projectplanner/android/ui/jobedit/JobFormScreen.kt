@@ -103,6 +103,10 @@ import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.rememberTypedText
+import us.projectplanner.android.ui.components.spokenAsHeading
+import us.projectplanner.android.ui.components.spokenField
+import us.projectplanner.android.ui.components.spokenHint
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.map.PinPickerDialog
 import us.projectplanner.android.ui.map.WithMapTiles
@@ -429,7 +433,7 @@ private fun RequiredProgress(ui: JobFormUi.Ready) {
 @Composable
 private fun SectionHeader(title: String, required: Boolean = false, subtitle: String? = null) {
     Row(Modifier.padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
+        Text(title.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.spokenAsHeading())
         if (required) {
             Spacer(Modifier.width(8.dp))
             Pill(stringResource(R.string.job_form_required_badge), PPInk.RedText, PPInk.RedTint)
@@ -444,7 +448,7 @@ private fun SectionHeader(title: String, required: Boolean = false, subtitle: St
 @Composable
 private fun AddressHeader(pinSet: Boolean) {
     Row(Modifier.padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(R.string.job_form_section_address).uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
+        Text(stringResource(R.string.job_form_section_address).uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.spokenAsHeading())
         Spacer(Modifier.width(8.dp))
         if (pinSet) Pill(stringResource(R.string.job_form_map_pin_set), PPInk.GreenText, PPInk.GreenTint)
         else Pill(stringResource(R.string.job_form_required_badge), PPInk.RedText, PPInk.RedTint)
@@ -499,7 +503,7 @@ private fun FieldRow(
         Column(Modifier.weight(1f)) {
             Text(label, fontSize = 11.sp, color = PPInk.Ink2)
             Spacer(Modifier.height(4.dp))
-            PlainField(value, placeholder, postcode, tag, onChange)
+            PlainField(value, placeholder, postcode, tag, onChange, spoken = label)
         }
         if (required) {
             Spacer(Modifier.width(8.dp))
@@ -510,7 +514,7 @@ private fun FieldRow(
 }
 
 @Composable
-private fun PlainField(value: String, placeholder: String, postcode: Boolean, tag: String, onChange: (String) -> Unit, singleLine: Boolean = true) {
+private fun PlainField(value: String, placeholder: String, postcode: Boolean, tag: String, onChange: (String) -> Unit, singleLine: Boolean = true, spoken: String? = null) {
     val typed = rememberTypedText(value)
     BasicTextField(
         value = typed.text,
@@ -524,7 +528,7 @@ private fun PlainField(value: String, placeholder: String, postcode: Boolean, ta
         keyboardOptions = if (postcode) {
             KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii)
         } else KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag(tag),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).then(if (spoken != null) Modifier.spokenField(spoken, typed.text) else Modifier.spokenHint(placeholder, typed.text)).testTag(tag),
         decorationBox = { inner ->
             Box(Modifier.fillMaxWidth().heightIn(min = 44.dp), contentAlignment = Alignment.CenterStart) {
                 if (typed.text.isEmpty()) Text(placeholder, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink2)
@@ -715,7 +719,7 @@ private fun DescriptionCard(value: String, placeholder: String, onChange: (Strin
                 textStyle = TextStyle(fontSize = 13.sp, color = PPInk.Ink),
                 cursorBrush = SolidColor(PPInk.Blue),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp).testTag("jobForm.description.field"),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp).spokenHint(placeholder, typed.text).testTag("jobForm.description.field"),
                 decorationBox = { inner ->
                     Box {
                         if (typed.text.isEmpty()) Text(placeholder, fontSize = 13.sp, color = PPInk.Ink2)
@@ -737,7 +741,7 @@ private fun ErrorText(error: JobFormError, smallWorks: Boolean) {
             error.message.orEmpty(),
         )
     }
-    Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("jobForm.error"))
+    Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).spokenWhenItAppears().testTag("jobForm.error"))
 }
 
 /** iOS `bottomCreateBar`: the Create button, greyed until the form is complete, with the hint under it. */
@@ -994,7 +998,7 @@ private fun ManagerRow(manager: FormManager, onRemove: () -> Unit) {
         }
         val label = stringResource(R.string.job_form_remove_manager, name)
         Box(
-            Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label, onClick = onRemove)
+            Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onRemove)
                 .semantics { contentDescription = label }.testTag("jobForm.manager.${manager.id}.remove"),
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Rounded.RemoveCircle, contentDescription = null, tint = FormInk.Remove, modifier = Modifier.size(20.dp)) }

@@ -74,6 +74,8 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.ServerWaitNote
 import us.projectplanner.android.ui.components.namedAlertTitle
+import us.projectplanner.android.ui.components.spokenField
+import us.projectplanner.android.ui.components.spokenHint
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.theme.PPColor
 
@@ -182,7 +184,7 @@ internal fun MaterialLineEditorContent(
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 shape = RoundedCornerShape(11.dp),
                 colors = fieldColors(),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("materialLine.notes"),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).spokenHint(stringResource(R.string.material_line_notes_placeholder), form.notes).testTag("materialLine.notes"),
             )
         }
         ui.serverWait?.let { item { ServerWaitNote(it, "materialLine", Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) } }
@@ -224,7 +226,7 @@ private fun SearchField(query: String, onSearch: (String) -> Unit) {
             focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card,
             focusedBorderColor = MaterialsTheme.Primary, unfocusedBorderColor = MaterialsTheme.Primary,
         ),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("materialLine.search"),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).spokenHint(stringResource(R.string.material_line_search), query).testTag("materialLine.search"),
     )
 }
 
@@ -373,7 +375,7 @@ private fun QuantityRow(ui: MaterialLineEditorUi, units: List<UnitOption>, onCha
                     keyboardOptions = KeyboardOptions(keyboardType = if (unit?.decimalQuantity == true) KeyboardType.Decimal else KeyboardType.Number),
                     shape = RoundedCornerShape(11.dp),
                     colors = fieldColors(),
-                    modifier = Modifier.fillMaxWidth().testTag("materialLine.quantity"),
+                    modifier = Modifier.fillMaxWidth().spokenField(stringResource(R.string.material_line_quantity), form.quantity).testTag("materialLine.quantity"),
                 )
             }
             Column(Modifier.weight(1f)) {
@@ -400,7 +402,7 @@ private fun QuantityRow(ui: MaterialLineEditorUi, units: List<UnitOption>, onCha
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         shape = RoundedCornerShape(11.dp),
                         colors = fieldColors(),
-                        modifier = Modifier.fillMaxWidth().testTag("materialLine.contentAmount"),
+                        modifier = Modifier.fillMaxWidth().spokenField(stringResource(R.string.material_line_whats_in_one), form.contentAmount).testTag("materialLine.contentAmount"),
                     )
                 }
                 Column(Modifier.weight(1f)) {
@@ -485,7 +487,7 @@ private fun Field(
             keyboardOptions = materialKeyboard(keyboard),
             shape = RoundedCornerShape(10.dp),
             colors = fieldColors(),
-            modifier = Modifier.fillMaxWidth().testTag(tag),
+            modifier = Modifier.fillMaxWidth().then(if (label != null) Modifier.spokenField(label, value) else Modifier.spokenHint(placeholder, value)).testTag(tag),
         )
     }
 }

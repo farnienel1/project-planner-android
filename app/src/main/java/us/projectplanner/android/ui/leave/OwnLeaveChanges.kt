@@ -58,6 +58,7 @@ import us.projectplanner.android.rulebook.OwnLeaveRemoveCopy
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 
@@ -421,6 +422,6 @@ private fun UpdatedToast(text: String, onShown: () -> Unit, modifier: Modifier) 
         text,
         style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = LeavePalette.Card,
         modifier = modifier.navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 12.dp).fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp)).background(LeavePalette.Ink).padding(14.dp).testTag("leave.change.toast"),
+            .clip(RoundedCornerShape(16.dp)).background(LeavePalette.Ink).padding(14.dp).spokenWhenItAppears().testTag("leave.change.toast"),
     )
 }

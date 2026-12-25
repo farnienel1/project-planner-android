@@ -69,6 +69,9 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.RulesUnavailableRow
+import us.projectplanner.android.ui.components.spokenAsHeading
+import us.projectplanner.android.ui.components.spokenField
+import us.projectplanner.android.ui.components.spokenHint
 import us.projectplanner.android.ui.theme.PPColor
 
 // The search box of Operatives and Manage Users and the filter sheet of Operatives and Managers (RULEBOOK §11, 1.178.0).
@@ -185,7 +188,7 @@ internal fun PeopleSearchBox(text: String, placeholder: String, onSearch: (Strin
             cursorBrush = SolidColor(Color.White),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, autoCorrectEnabled = false, imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-            modifier = Modifier.weight(1f).padding(vertical = 12.dp).testTag(tag),
+            modifier = Modifier.weight(1f).padding(vertical = 12.dp).spokenHint(placeholder, text).testTag(tag),
             decorationBox = { field ->
                 Box(contentAlignment = Alignment.CenterStart) {
                     if (text.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = PPColor.OnNavyCaption, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -290,7 +293,7 @@ internal fun PeopleFilterOptionsContent(
                     cursorBrush = SolidColor(PPInk.Blue),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp).testTag(if (managers) "$tag.enterSearchTerm" else "$tag.filterBy"),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp).spokenField(sheet.textHeading, text).testTag(if (managers) "$tag.enterSearchTerm" else "$tag.filterBy"),
                     decorationBox = { box ->
                         Box(contentAlignment = Alignment.CenterStart) {
                             if (text.isEmpty()) Text(chosen.placeholder, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink2)
@@ -306,7 +309,7 @@ internal fun PeopleFilterOptionsContent(
 @Composable
 private fun Heading(text: String) = Text(
     text, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2,
-    modifier = Modifier.padding(start = 28.dp, end = 16.dp, top = 16.dp, bottom = 6.dp),
+    modifier = Modifier.padding(start = 28.dp, end = 16.dp, top = 16.dp, bottom = 6.dp).spokenAsHeading(),
 )
 
 /** Managers' "Filter By" menu, on the chosen field. */

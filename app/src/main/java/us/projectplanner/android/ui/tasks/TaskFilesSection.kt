@@ -41,6 +41,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.files.AttachAuditSheet
 import us.projectplanner.android.ui.files.rememberAttachmentPicker
 
@@ -118,7 +119,7 @@ private fun FileRow(file: TaskFileUi, tag: String, ui: TaskFilesUi, enabled: Boo
         })
         if (file.state == TaskFileUi.State.UPLOADING) LinearProgressIndicator(progress = { file.percent / 100f }, modifier = Modifier.fillMaxWidth().padding(start = 44.dp, end = 14.dp, bottom = 10.dp))
         if (file.state == TaskFileUi.State.FAILED) {
-            Text(file.error.orEmpty(), style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(start = 44.dp, end = 14.dp).testTag("$tag.error"))
+            Text(file.error.orEmpty(), style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(start = 44.dp, end = 14.dp).spokenWhenItAppears().testTag("$tag.error"))
             TextButton(onClick = onRetry, enabled = enabled, modifier = Modifier.padding(start = 32.dp).testTag("$tag.retry")) { Text(ui.retry, fontWeight = FontWeight.SemiBold) }
         }
     }

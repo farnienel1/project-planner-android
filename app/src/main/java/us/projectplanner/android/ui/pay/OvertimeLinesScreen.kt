@@ -93,6 +93,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StatusPill
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.nav.startsAgainAfter
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -241,7 +242,7 @@ private fun MessageText(message: OvertimeMessage, c: OvertimePageActions) {
         OvertimeMessage.Kind.NothingOutside -> Note(stringResource(R.string.ot_nothing_outside), "overtime.message", PPInk.Ink)
         OvertimeMessage.Kind.NotAllowed -> Note(stringResource(R.string.ot_not_allowed), "overtime.message", PPInk.Ink)
         OvertimeMessage.Kind.RulesUnavailable -> Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("overtime.message.rulesUnavailable")) {
-            Text(stringResource(R.string.engine_failed), color = PPInk.RedText)
+            Text(stringResource(R.string.engine_failed), color = PPInk.RedText, modifier = Modifier.spokenWhenItAppears())
             TextButton(onClick = c::retry) { Text(stringResource(R.string.try_again)) }
         }
     }
@@ -516,7 +517,7 @@ private fun CogHours(preview: JsonObject?, changed: Boolean, error: String?) {
             error?.let {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.Rounded.Warning, contentDescription = null, tint = PPInk.RedText, modifier = Modifier.size(16.dp))
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("overtime.cog.error"))
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, fontWeight = FontWeight.SemiBold, modifier = Modifier.spokenWhenItAppears().testTag("overtime.cog.error"))
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {

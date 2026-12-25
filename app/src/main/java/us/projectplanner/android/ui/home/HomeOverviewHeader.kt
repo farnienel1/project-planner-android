@@ -68,7 +68,7 @@ internal fun HomeCustomiseButton(onClick: () -> Unit) {
             .clip(CircleShape)
             .background(Color.White.copy(alpha = 0.12f))
             .border(0.5.dp, Color.White.copy(alpha = 0.22f), CircleShape)
-            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label }
             .testTag("home.customize"),
         contentAlignment = Alignment.Center,

@@ -527,7 +527,7 @@ private fun CsvAlertDialog(
             },
             dismissButton = {
                 TextButton(onClick = onDismiss, modifier = Modifier.testTag("catalogueCsv.replaceConfirm.cancel")) {
-                    Text(stringResource(R.string.catalogue_cancel), color = PPInk.Red, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.catalogue_cancel), color = PPInk.RedText, fontWeight = FontWeight.SemiBold)
                 }
             },
         )

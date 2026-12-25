@@ -65,6 +65,8 @@ import us.projectplanner.android.ui.booking.HoursBreakdownCard
 import us.projectplanner.android.ui.booking.InlineConflictRows
 import us.projectplanner.android.ui.booking.RevampColors
 import us.projectplanner.android.ui.components.RulesUnavailableRow
+import us.projectplanner.android.ui.components.spokenField
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.schedulewizard.conflictRowUi
 import us.projectplanner.android.ui.theme.PPSystem
@@ -247,7 +249,7 @@ private fun ReadyPage(ui: QuickAddUi.Ready, actions: QuickAddActions) {
                     unfocusedContainerColor = RevampColors.Surface,
                     unfocusedBorderColor = RevampColors.Border,
                 ),
-                modifier = Modifier.fillMaxWidth().testTag("scheduleQuickAdd.notes"),
+                modifier = Modifier.fillMaxWidth().spokenField(stringResource(R.string.quick_add_notes), typed).testTag("scheduleQuickAdd.notes"),
             )
         }
     }
@@ -278,7 +280,7 @@ private fun ReadyPage(ui: QuickAddUi.Ready, actions: QuickAddActions) {
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 color = RevampColors.RequiredPillFg,
-                modifier = Modifier.testTag("scheduleQuickAdd.message"),
+                modifier = Modifier.spokenWhenItAppears().testTag("scheduleQuickAdd.message"),
             )
         }
     }
@@ -352,7 +354,7 @@ private fun SectionLabel(title: String) {
         title.uppercase(),
         style = MaterialTheme.typography.bodySmall,
         fontWeight = FontWeight.SemiBold,
-        color = PPSystem.SecondaryLabel,
+        color = PPInk.Ink2,
         letterSpacing = 0.8.sp,
         modifier = Modifier.semantics { heading() },
     )

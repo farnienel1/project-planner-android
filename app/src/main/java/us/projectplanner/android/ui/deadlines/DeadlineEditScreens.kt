@@ -87,6 +87,8 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StartTitleStyle
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.namedAlertTitle
+import us.projectplanner.android.ui.components.spokenHint
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.materials.SearchField
 import us.projectplanner.android.ui.site.HS
@@ -167,7 +169,7 @@ internal fun DeadlineFormContent(
         // What was typed was kept over somebody else's change: what to check before saving again, still there once the alert is closed.
         if (ui.said != null && ui.overtaken == null) item {
             PPCard(radius = 20.dp, modifier = Modifier.padding(top = 12.dp)) {
-                Text(ui.said, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.RedText, modifier = Modifier.padding(16.dp).testTag("deadlineForm.said"))
+                Text(ui.said, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.RedText, modifier = Modifier.padding(16.dp).spokenWhenItAppears().testTag("deadlineForm.said"))
             }
         }
         item { GroupTitle(stringResource(R.string.deadline_form_what)) }
@@ -351,7 +353,7 @@ private fun Field(value: String, hint: String, tag: String, lines: Int = 1, stro
             focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
             focusedTextColor = PPInk.Ink, unfocusedTextColor = PPInk.Ink,
         ),
-        modifier = Modifier.fillMaxWidth().testTag(tag),
+        modifier = Modifier.fillMaxWidth().spokenHint(hint, value).testTag(tag),
     )
 }
 

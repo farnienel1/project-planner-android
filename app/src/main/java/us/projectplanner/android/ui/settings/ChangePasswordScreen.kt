@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.settings
 
+import us.projectplanner.android.ui.components.spokenField
+import us.projectplanner.android.ui.components.spokenFor
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import androidx.compose.foundation.layout.Column
@@ -287,7 +289,7 @@ internal fun SecureRow(label: String, placeholder: String, value: String, enable
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = PPInk.Ink),
                     // The field's own cursor is black, so it could not be seen on a dark card.
                     cursorBrush = SolidColor(PPInk.Blue),
-                    modifier = Modifier.fillMaxWidth().testTag(tag),
+                    modifier = Modifier.fillMaxWidth().spokenField(label, if (shown) typed.text else "").testTag(tag),
                 )
             }
             Box(
@@ -299,7 +301,7 @@ internal fun SecureRow(label: String, placeholder: String, value: String, enable
             ) {
                 Icon(
                     if (shown) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                    contentDescription = stringResource(if (shown) R.string.hide_password else R.string.show_password),
+                    contentDescription = spokenFor(stringResource(if (shown) R.string.hide_password else R.string.show_password), label),
                     tint = PPInk.Ink3,
                     modifier = Modifier.size(20.dp),
                 )

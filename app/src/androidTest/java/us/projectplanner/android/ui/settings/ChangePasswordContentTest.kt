@@ -21,6 +21,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.ui.assertEveryControlIsNamed
 
 /** Sign-in & password (A21, wave 3 slice 1) for fixed states. */
 @RunWith(AndroidJUnit4::class)
@@ -73,6 +74,15 @@ class ChangePasswordContentTest {
         rule.onNodeWithText("The new passwords do not match.").assertIsDisplayed()
     }
 
+    /** TalkBack says which of the three fields it is on, and never a password while it is hidden. */
+    @Test fun eachFieldSaysItsLabelAndNotThePassword() {
+        rule.setContent { ChangePasswordContent("Sign-in & password", PasswordForm(current = "secret12"), blocked = null, onBack = {}) }
+        rule.onNodeWithTag("changePassword.current").assertContentDescriptionEquals("Current password")
+        rule.onNodeWithTag("changePassword.current.eye").performClick()
+        rule.onNodeWithTag("changePassword.current").assertContentDescriptionEquals("Current password, secret12")
+        rule.assertEveryControlIsNamed()
+    }
+
     @Test fun theRulebooksPolicyMessageIsShownAsGiven() {
         rule.setContent {
             ChangePasswordContent("Sign-in & password", PasswordForm(problem = PasswordProblem.Policy("Password must be at least 8 characters.")), blocked = null, onBack = {})
@@ -95,9 +105,9 @@ class ChangePasswordContentTest {
         }
         val dots = "\u2022".repeat(8)
         assertEquals(dots, drawnText("changePassword.new"))
-        rule.onNodeWithTag("changePassword.new.eye").assertContentDescriptionEquals("Show password").performClick()
+        rule.onNodeWithTag("changePassword.new.eye").assertContentDescriptionEquals("Show password, New password").performClick()
         assertEquals("secret12", drawnText("changePassword.new"))
-        rule.onNodeWithTag("changePassword.new.eye").assertContentDescriptionEquals("Hide password")
+        rule.onNodeWithTag("changePassword.new.eye").assertContentDescriptionEquals("Hide password, New password")
         assertEquals("\u2022".repeat(3), drawnText("changePassword.current"))
         rule.onNodeWithTag("changePassword.new.eye").performClick()
         assertEquals(dots, drawnText("changePassword.new"))

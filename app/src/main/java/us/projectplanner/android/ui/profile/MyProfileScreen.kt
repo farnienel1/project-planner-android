@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.profile
 
 import us.projectplanner.android.ui.components.barButtonFontSize
+import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import androidx.compose.foundation.clickable
@@ -464,7 +465,7 @@ private fun ProfilePage(
         leading = if (onSettings == null) null else ({
             val label = stringResource(R.string.home_profile_settings)
             Box(
-                Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label, onClick = onSettings)
+                Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onSettings)
                     .semantics { contentDescription = label }.testTag("homeProfileCard.settings"),
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Rounded.Settings, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp)) }
@@ -612,7 +613,7 @@ private fun MobileRow(value: String, enabled: Boolean, onChange: (String) -> Uni
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = PPInk.Ink2, textAlign = TextAlign.End),
                 // The field's own cursor is black, so it could not be seen on a dark card.
                 cursorBrush = SolidColor(PPInk.Blue),
-                modifier = Modifier.fillMaxWidth().testTag("settingsProfileDetail.mobileNumber"),
+                modifier = Modifier.fillMaxWidth().spokenField(stringResource(R.string.profile_mobile), value).testTag("settingsProfileDetail.mobileNumber"),
             )
         }
     }
@@ -676,7 +677,7 @@ internal fun SensitiveEditor(
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
                 textStyle = SettingsText.Footnote.copy(color = PPInk.Ink, fontWeight = FontWeight.Medium),
                 cursorBrush = SolidColor(PPInk.Blue),
-                modifier = Modifier.fillMaxWidth().testTag("sensitiveField.$tag.input"),
+                modifier = Modifier.fillMaxWidth().spokenField(label, typed.text).testTag("sensitiveField.$tag.input"),
             )
         }
     }

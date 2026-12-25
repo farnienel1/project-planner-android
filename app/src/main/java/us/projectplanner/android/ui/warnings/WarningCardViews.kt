@@ -168,7 +168,7 @@ private fun ClashBookingRow(booking: ClashBooking, palette: ClashPalette, tag: S
         if (onDelete != null) {
             val label = stringResource(R.string.warnings_remove_booking, listOfNotNull(booking.jobNumber, booking.title).joinToString(" "))
             Box(
-                Modifier.size(48.dp).clickable(role = Role.Button, onClickLabel = label, onClick = onDelete).semantics { contentDescription = label }.testTag("$tag.delete"),
+                Modifier.size(48.dp).clickable(role = Role.Button, onClick = onDelete).semantics { contentDescription = label }.testTag("$tag.delete"),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(Modifier.size(34.dp).background(ClashGround, RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {

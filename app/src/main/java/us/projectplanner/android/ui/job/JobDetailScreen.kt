@@ -216,7 +216,7 @@ internal fun JobDetailContent(
             if (ready?.canEdit == true) {
                 val label = stringResource(R.string.job_edit_details)
                 Box(
-                    Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label, onClick = onEdit)
+                    Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onEdit)
                         .semantics { contentDescription = label }.testTag("job.edit"),
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Rounded.MoreHoriz, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp)) }

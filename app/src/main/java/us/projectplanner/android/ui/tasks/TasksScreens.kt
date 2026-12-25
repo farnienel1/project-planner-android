@@ -119,6 +119,9 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StripeCard
 import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.nameInitials
+import us.projectplanner.android.ui.components.spokenFor
+import us.projectplanner.android.ui.components.spokenHint
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.statTint
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.leave.LeaveApprovalsUi
@@ -346,7 +349,7 @@ internal fun TaskCard(task: TaskCardUi, tag: String, showJob: Boolean, button: T
         button?.refused?.let {
             Text(
                 it, style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.sp), color = PPInk.RedText,
-                modifier = Modifier.padding(top = 4.dp).testTag("$tag.${task.id}.refused"),
+                modifier = Modifier.padding(top = 4.dp).spokenWhenItAppears().testTag("$tag.${task.id}.refused"),
             )
         }
         // iOS progress bar (:713–724): once an item is ticked, a 4 pt capsule in the border colour with the ticked share
@@ -402,7 +405,7 @@ private fun JobTaskCardBody(task: TaskCardUi, tag: String, onEdit: (() -> Unit)?
         // iOS: the `pencil` symbol in blue at `.caption`, on a 44 pt square; 48 is Android's smallest.
         if (onEdit != null) {
             IconButton(onClick = onEdit, modifier = Modifier.size(48.dp).testTag("$tag.edit")) {
-                Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.task_card_edit), tint = PPInk.Blue, modifier = Modifier.size(16.dp))
+                Icon(Icons.Rounded.Edit, contentDescription = spokenFor(stringResource(R.string.task_card_edit), task.title), tint = PPInk.Blue, modifier = Modifier.size(16.dp))
             }
             Spacer(Modifier.width(8.dp))
         }
@@ -548,7 +551,7 @@ private fun TaskSearchBox(
         cursorBrush = SolidColor(text.color),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-        modifier = modifier.fillMaxWidth().testTag(tag),
+        modifier = modifier.fillMaxWidth().spokenHint(placeholder, typed).testTag(tag),
         decorationBox = { field ->
             Row(
                 Modifier.heightIn(min = 48.dp).clip(shape).background(fill).border(0.5.dp, line, shape).padding(inside),

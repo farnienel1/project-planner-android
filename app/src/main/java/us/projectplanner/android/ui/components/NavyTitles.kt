@@ -56,7 +56,7 @@ fun NavyPageTitle(title: String, tag: String, modifier: Modifier = Modifier, eye
             val style = MaterialTheme.typography.headlineLarge
             Text(
                 title, style = style, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                autoSize = IosLineLimitShrink(style.fontSize, minScale = 0.6f), modifier = Modifier.testTag("$tag.heading"),
+                autoSize = IosLineLimitShrink(style.fontSize, minScale = 0.6f), modifier = Modifier.spokenAsHeading().testTag("$tag.heading"),
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
@@ -77,7 +77,7 @@ fun NavyPageTitle(title: String, tag: String, modifier: Modifier = Modifier, eye
 fun OverviewTitle(eyebrow: String, count: String, label: String, tag: String, modifier: Modifier = Modifier, note: String? = null, tile: TitleTileIcon? = null) {
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            NavyEyebrow(eyebrow)
+            NavyEyebrow(eyebrow, Modifier.spokenAsHeading())
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 val style = MaterialTheme.typography.titleLarge
                 Text(count, style = style, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, maxLines = 1, modifier = Modifier.testTag("$tag.count"))

@@ -55,6 +55,8 @@ import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.RulesUnavailableRow
+import us.projectplanner.android.ui.components.spokenField
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 
 /** One job in the ⚙ My list picker: its id, and what the row shows (iOS: the site name, else the job number). */
 data class PickerRow(val id: String, val title: String, val jobNumber: String, val job: JsonObject) {
@@ -190,7 +192,7 @@ internal fun MyWorksPickerContent(kind: WorksKind, sheet: PickerSheet, title: St
             }
             sheet.blocked?.let { message ->
                 item(key = "offline") {
-                    Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("myWorksPicker.offline"))
+                    Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).spokenWhenItAppears().testTag("myWorksPicker.offline"))
                 }
             }
             item(key = "chips") {
@@ -296,7 +298,7 @@ private fun PickerSearch(projects: Boolean, query: String, onSearch: (String) ->
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
-            modifier = Modifier.fillMaxWidth().testTag("myWorksPicker.search"),
+            modifier = Modifier.fillMaxWidth().spokenField(stringResource(if (projects) R.string.works_picker_search_projects else R.string.works_picker_search_small_works), query).testTag("myWorksPicker.search"),
         )
     }
 }

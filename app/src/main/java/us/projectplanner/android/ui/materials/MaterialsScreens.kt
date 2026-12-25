@@ -98,6 +98,8 @@ import us.projectplanner.android.ui.components.TitleTileIcon
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.iosSpacer
 import us.projectplanner.android.ui.components.ppNavyBackdrop
+import us.projectplanner.android.ui.components.spokenAsChosen
+import us.projectplanner.android.ui.components.spokenHint
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.components.rememberTypedText
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
@@ -347,6 +349,7 @@ private fun WeekHeader(m: JobMaterialsUi, onWeek: (Int) -> Unit, onDay: (Int) ->
             NavyCircle(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(R.string.materials_week_next), "materials.week.next") { onWeek(1) }
         }
         Spacer(Modifier.height(14.dp))
+        val hasLines = stringResource(R.string.materials_day_has_lines)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             m.days.forEachIndexed { index, day ->
                 val shape = RoundedCornerShape(12.dp)
@@ -354,7 +357,7 @@ private fun WeekHeader(m: JobMaterialsUi, onWeek: (Int) -> Unit, onDay: (Int) ->
                     Modifier.weight(1f).clip(shape)
                         .background(if (day.selected) Color.White else if (day.hasLines) PPColor.OnNavyFill else Color.Transparent)
                         .then(if (day.selected) Modifier else Modifier.border(0.5.dp, PPColor.OnNavyStroke, shape))
-                        .clickable(role = Role.Tab) { onDay(index) }
+                        .spokenAsChosen(day.selected).clickable(role = Role.Tab) { onDay(index) }
                         .testTag("materials.day.${day.dayKey}"),
                 ) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -364,7 +367,7 @@ private fun WeekHeader(m: JobMaterialsUi, onWeek: (Int) -> Unit, onDay: (Int) ->
                         Text(day.day, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = ink)
                     }
                     if (day.hasLines && !day.selected) {
-                        Box(Modifier.align(Alignment.TopEnd).offset(x = (-4).dp, y = 4.dp).size(6.dp).clip(CircleShape).background(PPColor.WarningAmber).testTag("materials.day.${day.dayKey}.dot"))
+                        Box(Modifier.align(Alignment.TopEnd).offset(x = (-4).dp, y = 4.dp).size(6.dp).clip(CircleShape).background(PPColor.WarningAmber).semantics { contentDescription = hasLines }.testTag("materials.day.${day.dayKey}.dot"))
                     }
                 }
             }
@@ -795,7 +798,7 @@ internal fun SearchField(
         keyboardOptions = if (asTyped) KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false) else KeyboardOptions.Default,
         shape = RoundedCornerShape(14.dp),
         colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).spokenHint(placeholder, typed.text).testTag(tag),
     )
 }
 

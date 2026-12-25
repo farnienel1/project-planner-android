@@ -73,6 +73,7 @@ import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 
 /**
@@ -105,7 +106,7 @@ internal fun LazyListScope.reviewEntries(sheet: SheetDetail, actions: SheetRevie
     val priceWorkDecided = sheet.priceWork.any { sheet.buttons(it) == EntryButtons.DECIDE }
     // A sign-off's words stand over its own button while it is there ([managerReviewItems]).
     actions.ui.message?.takeUnless { actions.ui.entryKey == SIGN_KEY && sheet.manager?.signOff is ManagerSignOff.Open }?.let { message ->
-        item { Text(message, color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("pay.review.message")) }
+        item { Text(message, color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).spokenWhenItAppears().testTag("pay.review.message")) }
     }
     if (sheet.expenses.isNotEmpty()) {
         item { GroupTitle(stringResource(if (expensesDecided) R.string.pay_review_expenses_required else R.string.pay_expenses)) }
