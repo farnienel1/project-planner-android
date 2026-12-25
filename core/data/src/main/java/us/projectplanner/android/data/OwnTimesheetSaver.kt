@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -115,7 +116,9 @@ sealed interface SignOutcome {
  * 2. a line manager's draft revision is refused (`timesheetRevisionDraftState`), and a sheet already signed that does not
  *    wait for them is left alone (`signedTimesheetChangeForPeriod`, `signedTimesheetActions`);
  * 3. `timesheetOwnerSignNext` puts the signature on the sheet as it was on the page when they opened it to sign
- *    ([SignShown]), with the bookings as they are now, from `timesheetPayrollLines`;
+ *    ([SignShown]), with the bookings as they are now, from `timesheetPayrollLines`. For somebody who was a manager and is
+ *    not any more `ownTimesheetManagerBookings` says which of their days from then are on this sheet (1.183.0,
+ *    [OwnTimesheetLabour.ownSheetInput]), asked of the sheet as it is stored now; step 2 looked at every booking;
  * 4. `timesheetSnapshotStep` and `timesheetSignedSnapshot` build, keep or clear the signed copy;
  * 5. `timesheetSavePlan` compares the stored sheet and the bookings with what the page showed (1.167.0, P601) and says what
  *    is written, and it is written as it says ([SavePlanWrite]) with `writeMetadataFields(uid, 'android')`. When something
@@ -158,15 +161,27 @@ class OwnTimesheetSaver(
         @Volatile var found: Step.Written? = null
     }
 
+    /** The labour a signature and its copy are made from. */
+    private class Labour(val lines: JsonArray, val liveLines: JsonArray, val liveBookings: JsonArray)
+
+    private sealed interface Worked {
+        class Out(val labour: Labour) : Worked
+
+        /** The rules could not work the lines out: `TIMESHEET_LINES_FAILED_MESSAGE`. */
+        class Failed(val message: String) : Worked
+    }
+
     /** Everything worked out before the sheet is read: nothing here depends on it. */
     private class Prepared(
         /** The person as the rules take them, the organisation's creator as its Super Admin. */
         val person: JsonObject,
+        /** Of every booking: what changed since the signature is always asked of this. */
         val linesInput: JsonObject,
         val policyState: JsonObject,
-        val lines: JsonArray,
-        val liveLines: JsonArray,
-        val liveBookings: JsonArray,
+        /** Of every booking; what is signed is [onSheet]'s. */
+        val labour: Labour,
+        /** Not null: which of their days from when they were a manager are on the sheet depends on the sheet ([onSheet]). */
+        val ownManagerDays: OwnManagerDays?,
         val selfSigned: Boolean,
         val name: String,
         /** The id the document is filed under (web `timesheetSaveTarget`); the person's own when it names none. */
@@ -274,7 +289,7 @@ class OwnTimesheetSaver(
         val inputs = request.inputs
         if (request.personId != session.uid || inputs.person.text("id") != session.uid) return Inputs.Not(SignOutcome.NotNow)
         val ready = engine.timesheetSnapshotReady(
-            bookingsLoaded = inputs.bookingsLoaded && inputs.bookingsFromServer,
+            bookingsLoaded = inputs.bookingsLoaded && inputs.bookingsFromServer && inputs.ownManagerDays?.answered != false,
             bookingsFailed = inputs.bookingsFailed,
             payProfileLoaded = inputs.payProfileLoaded,
             rateHistoryLoaded = inputs.rateHistoryLoaded,
@@ -285,15 +300,49 @@ class OwnTimesheetSaver(
         }
         val policyState = engine.parsePayrollTimePolicyState(inputs.organization, session.timeZone) ?: return unavailable
         val linesInput = OwnTimesheetLabour(engine, session.timeZone).linesInput(inputs, policyState, request.startDayKey, request.endDayKey)
-        val worked = engine.timesheetPayrollLines(linesInput) ?: return unavailable
-        if (worked.flag("calculationFailed") != false) {
-            return Inputs.Not(SignOutcome.Refused(engine.textConstant("TIMESHEET_LINES_FAILED_MESSAGE") ?: return unavailable))
+        return when (val every = worked(session, linesInput) ?: return unavailable) {
+            is Worked.Failed -> Inputs.Not(SignOutcome.Refused(every.message))
+            is Worked.Out -> Inputs.Ready(prepare(session, request, linesInput, policyState, every.labour) ?: return unavailable)
         }
-        return Inputs.Ready(prepare(session, request, linesInput, policyState, worked["lines"] as? JsonArray) ?: return unavailable)
     }
 
+    /** `timesheetPayrollLines` of [linesInput], with what a signature stores of them and of their bookings. Null: no answer. */
+    private suspend fun worked(session: Session, linesInput: JsonObject): Worked? {
+        val answer = engine.timesheetPayrollLines(linesInput) ?: return null
+        if (answer.flag("calculationFailed") != false) return Worked.Failed(engine.textConstant("TIMESHEET_LINES_FAILED_MESSAGE") ?: return null)
+        val lines = answer["lines"] as? JsonArray ?: return null
+        return Worked.Out(Labour(
+            lines = lines,
+            liveLines = engine.timesheetSignedLiveLines(lines) ?: return null,
+            liveBookings = engine.timesheetBookingDocuments(
+                linesInput["bookings"] as? JsonArray ?: return null,
+                linesInput["managerSiteBookings"] as? JsonArray ?: return null,
+                session.timeZone,
+            ) ?: return null,
+        ))
+    }
+
+    /**
+     * The labour that is on [sheet] as it is stored now (null: nothing is stored), [change] being what `signedTimesheetChangeForPeriod`
+     * says of it: every booking's, but for the days of somebody who was a manager ([OwnTimesheetLabour.ownSheetInput]).
+     */
+    private suspend fun onSheet(session: Session, prepared: Prepared, sheet: JsonObject?, change: JsonObject?): Worked? {
+        val days = prepared.ownManagerDays ?: return Worked.Out(prepared.labour)
+        return worked(session, OwnTimesheetLabour(engine, session.timeZone).ownSheetInput(prepared.linesInput, days, sheet, change) ?: return null)
+    }
+
+    /** `signedTimesheetChangeForPeriod` of [sheet], from every booking. */
+    private suspend fun changeOf(prepared: Prepared, sheet: JsonObject, exportedAtStored: JsonPrimitive): JsonElement? =
+        engine.signedTimesheetChangeForPeriod(JsonObject(prepared.linesInput + mapOf(
+            "sheet" to sheet,
+            "liveLoaded" to JsonPrimitive(true),
+            "payLoaded" to JsonPrimitive(true),
+            "selfSigned" to JsonPrimitive(prepared.selfSigned),
+            "exportedAtStored" to exportedAtStored,
+        )))
+
     private suspend fun prepare(
-        session: Session, request: OwnSignRequest, linesInput: JsonObject, policyState: JsonObject, lines: JsonArray?,
+        session: Session, request: OwnSignRequest, linesInput: JsonObject, policyState: JsonObject, labour: Labour,
     ): Prepared? {
         val person = engine.withOrganizationSuperAdmins(
             listOf(request.inputs.person), session.organizationId, request.inputs.organization.text("creatorUserId"),
@@ -303,13 +352,8 @@ class OwnTimesheetSaver(
             person = person,
             linesInput = linesInput,
             policyState = policyState,
-            lines = lines ?: return null,
-            liveLines = engine.timesheetSignedLiveLines(lines) ?: return null,
-            liveBookings = engine.timesheetBookingDocuments(
-                linesInput["bookings"] as? JsonArray ?: return null,
-                linesInput["managerSiteBookings"] as? JsonArray ?: return null,
-                session.timeZone,
-            ) ?: return null,
+            labour = labour,
+            ownManagerDays = request.inputs.ownManagerDays,
             selfSigned = engine.timesheetSelfSignedAll(listOf(person))?.single() ?: return null,
             name = engine.personSignatureName(person) ?: return null,
             subjectId = subject.ifBlank { request.personId },
@@ -331,20 +375,18 @@ class OwnTimesheetSaver(
         if (storedAt == at && sheet.text("operativeSignatureImageBase64") == signature) return written.also { runs.found = it }
         if (!(engine.timesheetPersonMaySign(sheet) ?: noAnswer())) return Step.Refused(prepared.draftRefused)
         val exportedAtStored = sheet["exportedAtStored"] as? JsonPrimitive ?: noAnswer()
-        val change = engine.signedTimesheetChangeForPeriod(JsonObject(prepared.linesInput + mapOf(
-            "sheet" to sheet,
-            "liveLoaded" to JsonPrimitive(true),
-            "payLoaded" to JsonPrimitive(true),
-            "selfSigned" to JsonPrimitive(prepared.selfSigned),
-            "exportedAtStored" to exportedAtStored,
-        ))) ?: noAnswer()
+        val change = changeOf(prepared, sheet, exportedAtStored) ?: noAnswer()
         val actions = engine.signedTimesheetActions(change) ?: noAnswer()
         if ((engine.timesheetPersonSigned(sheet) ?: noAnswer()) && !actions.personMaySignAgain) return Step.NotNow
+        val labour = when (val own = onSheet(session, prepared, sheet.takeIf { stored != null }, change as? JsonObject) ?: noAnswer()) {
+            is Worked.Failed -> return Step.Refused(own.message)
+            is Worked.Out -> own.labour
+        }
 
         val signed = engine.timesheetOwnerSignNext(
-            shown.sheet, at, prepared.name, signature, prepared.liveLines, prepared.liveBookings, prepared.selfSigned,
+            shown.sheet, at, prepared.name, signature, labour.liveLines, labour.liveBookings, prepared.selfSigned,
         ) ?: noAnswer()
-        val next = withSignedCopy(session, request, prepared, signed, TimesheetSnapshotActions.OWNER_SIGN, actions.rebuildSnapshot, exportedAtStored, at)
+        val next = withSignedCopy(session, request, prepared, labour.lines, signed, TimesheetSnapshotActions.OWNER_SIGN, actions.rebuildSnapshot, exportedAtStored, at)
         // The page's sheet, the empty one too: the plan then writes only what signing changes, so a note stored since stays.
         savePlanned(session, request, prepared, stored, shown.sheet, next, shown.bookings, at)?.let { return it }
         runs.sent++
@@ -355,12 +397,17 @@ class OwnTimesheetSaver(
         val stored = read(pathOf(session, request)) ?: return Step.NotNow
         // Built since the page was drawn, by another device or by an earlier run whose answer was lost; or exported.
         val frozen = stored["weeklyReportOverride"] as? JsonObject ?: return Step.NotNow
-        if (!(engine.signedCopyNeedsRebuild(stored, frozen, prepared.lines) ?: noAnswer())) return Step.NotNow
         val sheet = engine.timesheetLoadedSheet(stored, request.documentId, session.timeZone, request.ownerUserIds, at) ?: noAnswer()
         val exportedAtStored = sheet["exportedAtStored"] as? JsonPrimitive ?: noAnswer()
+        val change = if (prepared.ownManagerDays == null) null else changeOf(prepared, sheet, exportedAtStored) ?: noAnswer()
+        val labour = when (val own = onSheet(session, prepared, sheet, change as? JsonObject) ?: noAnswer()) {
+            is Worked.Failed -> return Step.Refused(own.message)
+            is Worked.Out -> own.labour
+        }
+        if (!(engine.signedCopyNeedsRebuild(stored, frozen, labour.lines) ?: noAnswer())) return Step.NotNow
         // Nobody signs or decides anything here, so the copy is made on the sheet as it is stored now, not as the page had it: late
         // extras, and an entry declined at signing and approved since, count as they stand now.
-        val next = withSignedCopy(session, request, prepared, sheet, TimesheetSnapshotActions.SAVE, reopened = false, exportedAtStored, at)
+        val next = withSignedCopy(session, request, prepared, labour.lines, sheet, TimesheetSnapshotActions.SAVE, reopened = false, exportedAtStored, at)
         savePlanned(session, request, prepared, stored, sheet, next, bookingsShown = null, at)?.let { return it }
         runs.sent++
         return Step.Written((sheet["revision"] as? JsonPrimitive)?.intOrNull ?: 0)
@@ -412,13 +459,14 @@ class OwnTimesheetSaver(
 
     /** [signed] with the signed copy this save leaves (web `applyWeeklyReportOverride`): built, kept or cleared, as the rules say. */
     private suspend fun TransactionWriter.withSignedCopy(
-        session: Session, request: OwnSignRequest, prepared: Prepared, signed: JsonObject, action: String, reopened: Boolean, exportedAtStored: JsonPrimitive, at: Long,
+        session: Session, request: OwnSignRequest, prepared: Prepared, lines: JsonArray, signed: JsonObject, action: String, reopened: Boolean,
+        exportedAtStored: JsonPrimitive, at: Long,
     ): JsonObject {
         val step = engine.timesheetSnapshotStep(signed, action, reopened, prepared.selfSigned) ?: noAnswer()
         val name = JsonPrimitive(prepared.name.ifBlank { session.uid })
         val snapshot = engine.timesheetSignedSnapshot(JsonObject(mapOf(
             "sheet" to signed,
-            "lines" to if (step.collectLines) prepared.lines else JsonArray(emptyList()),
+            "lines" to if (step.collectLines) lines else JsonArray(emptyList()),
             "approver" to JsonObject(mapOf("userId" to JsonPrimitive(session.uid), "name" to name)),
             "person" to JsonObject(mapOf("id" to JsonPrimitive(request.personId), "name" to name)),
             "approvedAtMs" to JsonPrimitive(at),

@@ -174,6 +174,12 @@ data class ReadViewer(
     val allOwnBookingIds: List<String> = ownBookingIds,
     /** As [ownBookingIds], by the [operativeOwnLeave] switch: what `leaveQueryPlan` is given. */
     val ownLeaveIds: List<String> = ownBookingIds,
+    /**
+     * As [ownBookingIds], without the email and the Operatives rows: what a manager site booking of theirs can be stored
+     * under, so an operative also reads their days from when they were a manager (rulebook 1.183.0, §17; web
+     * `readPlan.ts`). What `bookingQueryPlan` is given; null (tests only): it is not asked for them.
+     */
+    val ownManagerBookingIds: List<String>? = null,
 )
 
 /**
@@ -551,6 +557,10 @@ class OrganizationData(
         // count in the open company is the rulebook's, by the switch that governs each read (known issue #730, P727).
         val own = engine.ownReadIdsForAccount(account(storedIds), rows, org, ownReadsOnly = enforcedReads) ?: return null
         val ownLeave = engine.ownReadIdsForAccount(account(storedIds), rows, org, ownReadsOnly = operativeOwnLeave) ?: return null
+        // A manager site booking is stored under an account, never under an Operatives row or an email (rulebook 1.183.0).
+        val ownManager = engine.ownReadIdsForAccount(
+            JsonObject(account(storedIds) + ("email" to JsonNull)), JsonArray(emptyList()), org, ownReadsOnly = enforcedReads,
+        ) ?: return null
         val all = engine.bookingIdsForAccount(account(ids), rows) ?: return null
         val viewer = JsonObject(mapOf(
             "role" to role,
@@ -571,6 +581,7 @@ class OrganizationData(
             operativeOwnLeave = operativeOwnLeave,
             allOwnBookingIds = all,
             ownLeaveIds = ownLeave,
+            ownManagerBookingIds = ownManager,
         )
     }
 
@@ -665,7 +676,7 @@ class OrganizationData(
         when {
             viewer is ViewerState.RulesUnavailable || start is DownloadStart.RulesUnavailable -> Planned.RulesUnavailable
             viewer !is ViewerState.Ready || start !is DownloadStart.From -> Planned.Loading
-            else -> engine.bookingQueryPlan(viewer.viewer.viewer, viewer.viewer.ownBookingIds, viewer.viewer.enforcedReads)
+            else -> viewer.viewer.let { engine.bookingQueryPlan(it.viewer, it.ownBookingIds, it.enforcedReads, it.ownManagerBookingIds) }
                 ?.let { Planned.Ready(it, start.fromMs) } ?: Planned.RulesUnavailable
         }
     }.distinctUntilChanged()
@@ -678,7 +689,7 @@ class OrganizationData(
 
     /**
      * The rows of the plan's queries that pass [filter]. [heard] when the server has answered them all: never for a plan that
-     * asks nothing (an operative's has no manager schedule), as [PlannedListener] answers that by itself, offline too.
+     * asks nothing (an operative's has no subcontractor bookings), as [PlannedListener] answers that by itself, offline too.
      */
     private fun Flow<Planned>.rows(
         filter: (PlannedQuery) -> Boolean,

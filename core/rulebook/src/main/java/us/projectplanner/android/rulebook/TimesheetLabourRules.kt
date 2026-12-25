@@ -52,6 +52,41 @@ suspend fun RulebookEngine.signedTimesheetChangeForPeriod(input: JsonObject): Js
 }
 
 /**
+ * `ownTimesheetManagerBookings({ personId, sheet, change, otherSheets, managerSiteBookings })` (1.183.0, §8): the manager
+ * site bookings that are on the timesheet of somebody who is no longer a manager, for their own page. A sheet that stands as
+ * signed has only those it was signed with; one nobody signed, or one waiting for them again, also every one under their
+ * account, never one another signed or exported sheet of theirs holds. Asked only when the person does not read every
+ * booking ([bookingQueryPlan]) and has their own sheet open. The rows come back as given, some left out.
+ *
+ * - [personId]: their account's id.
+ * - [sheet]: the stored sheet, or null when nothing is stored.
+ * - [change]: [signedTimesheetChangeForPeriod]'s answer, worked out from every booking; null when nobody signed.
+ * - [otherSheets]: their other stored timesheets, without the one open and its other versions; null when they could not be
+ *   read: then only the bookings the sheet was signed with.
+ * - [managerSiteBookings]: every manager site booking of theirs that was read (`id`, `userId`, `restoredFrom`).
+ *
+ * Null when the engine had no answer. Web: `lib/timesheets/ownManagerDays.ts`. iOS has no wrapper yet (it reads no manager
+ * site booking for an operative, `TimesheetPayrollCollector`).
+ */
+suspend fun RulebookEngine.ownTimesheetManagerBookings(
+    personId: String,
+    sheet: JsonObject?,
+    change: JsonObject?,
+    otherSheets: List<JsonObject>?,
+    managerSiteBookings: List<JsonObject>,
+): List<JsonObject>? {
+    val input = JsonObject(mapOf(
+        "personId" to JsonPrimitive(personId),
+        "sheet" to (sheet ?: JsonNull),
+        "change" to (change ?: JsonNull),
+        "otherSheets" to (otherSheets?.let(::JsonArray) ?: JsonNull),
+        "managerSiteBookings" to JsonArray(managerSiteBookings),
+    ))
+    val rows = call("ownTimesheetManagerBookings", args(input)).valueOrNull() as? JsonArray ?: return null
+    return rows.map { it as? JsonObject ?: return null }
+}
+
+/**
  * `timesheetTotals({ sheet, payrollLines, extrasMode, timeZone, timesheetDays?, entryFingerprints?, applyLabourReviews? })`
  * → `{ hours, labour, extras, submittedExtras, total, source, … }`. iOS: `CanonicalBusinessEngine.timesheetTotals`
  * (`TimesheetTotalsSource.totals`, `Rulebook+Money.swift`).

@@ -43,6 +43,9 @@ class OwnReadIdsTest {
         return strings((listOf(account.text("id")!!) + list(account["formerIds"]) + list(account["aliasIds"]) + rows).distinct())
     }
 
+    /** What the booking plan was last given as `ownManagerBookingIds`. */
+    private var managerIds: List<String> = emptyList()
+
     /** The company's two switches: bookings, and leave. */
     private var enforcedReads = true
     private var operativeOwnLeave = true
@@ -72,7 +75,7 @@ class OwnReadIdsTest {
         "organizationDayStartMs" to { a -> JsonPrimitive(Instant.parse((a[0] as JsonPrimitive).content + "T00:00:00Z").toEpochMilli()) },
         "bookingLoadStart" to { _ -> figuresObj("startDayKey" to "2026-12-21", "reload" to false) },
         // Each plan asks for just the ids it was given.
-        "bookingQueryPlan" to { a -> plan("bookings", "kind" to "own", "field" to "operativeId", "op" to "in", "values" to a.last().jsonObject["ownBookingIds"]) },
+        "bookingQueryPlan" to { a -> managerIds = list(a.last().jsonObject["ownManagerBookingIds"]); plan("bookings", "kind" to "own", "field" to "operativeId", "op" to "in", "values" to a.last().jsonObject["ownBookingIds"]) },
         "leaveQueryPlan" to { a ->
             val ids = a.last().jsonObject["ownIds"]
             JsonObject(plan("holidayBookings", "kind" to "own", "anyOf" to listOf("userId", "operativeId").map { figuresObj("field" to it, "op" to "in", "values" to ids) }) + ("readsEveryLeave" to JsonPrimitive(false)))
@@ -187,5 +190,21 @@ class OwnReadIdsTest {
     @Test fun aBrokenStoredListLeavesTheRestReadable() = runTest {
         check(listOf("u1"), asked(own("sameEmailUserIds" to JsonNull)))
         check(listOf("u1"), asked(own("sameEmailUserIds" to "u1-other")))
+    }
+    /**
+     * Rulebook 1.183.0 (§17): their days from when they were a manager are stored under a login, never under an Operatives row
+     * or an email, so neither brings an id. The switch and the open company decide about an old login as for their bookings.
+     */
+    @Test fun theDaysFromWhenTheyWereAManagerAreAskedForUnderTheirLoginsOnly() = runTest {
+        val every = listOf("u1", "u1-old", "u1-other")
+        asked(bothLogins, listOf(twin), listOf(row))
+        assertEquals(every, managerIds.sorted())
+        asked(own(), listOf(twin), listOf(row))
+        assertEquals("a second login nothing links is not theirs to read", listOf("u1"), managerIds)
+        asked(bothLogins, rows = listOf(row), otherCompany = true)
+        assertEquals("another company, switch on", listOf("u1"), managerIds)
+        enforcedReads = false
+        asked(bothLogins, rows = listOf(row), otherCompany = true)
+        assertEquals("another company, switch off", every, managerIds.sorted())
     }
 }
