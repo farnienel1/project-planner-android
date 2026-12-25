@@ -79,9 +79,12 @@ import us.projectplanner.android.data.OrganisationSettings
 import us.projectplanner.android.data.WarningsDraft
 import us.projectplanner.android.data.WeekendCoverDraft
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PPSwitch
+import us.projectplanner.android.ui.components.RulesUnavailableRow
+import us.projectplanner.android.ui.components.TwoSides
 import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.settings.CardDivider
@@ -190,9 +193,10 @@ internal fun LazyListScope.warningsPage(
                                 stringResource(R.string.org_warn_schedule_heading), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = PPInk.Ink2,
                                 modifier = Modifier.fillMaxWidth().background(SettingsColor.Well).padding(horizontal = 14.dp, vertical = 10.dp),
                             )
-                            Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                                Text(stringResource(R.string.org_warnings_active_run), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.weight(1f))
-                                Spacer(Modifier.width(12.dp))
+                            TwoSides(
+                                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                title = { Text(stringResource(R.string.org_warnings_active_run), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2) },
+                            ) {
                                 Text(run, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink, textAlign = TextAlign.End)
                             }
                         }
@@ -483,6 +487,12 @@ private fun SeverityRow(title: String, detail: String, dot: Color, text: Color, 
  */
 @Composable
 private fun ExcludedPreview(d: WarningsDraft, people: AccountLoad<List<ExcludablePerson>>, enabled: Boolean, actions: OrgEditActions, tag: String) {
+    // Somebody is left out, and who is not known yet: never "No users excluded" beside their number.
+    if (d.excluded.isNotEmpty() && people !is AccountLoad.Ready) {
+        if (people == AccountLoad.Loading) LoadingRow("$tag.excludedPeople")
+        else RulesUnavailableRow("$tag.excludedPeople", modifier = Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
+        return
+    }
     val known = (people as? AccountLoad.Ready)?.value.orEmpty()
     val listed = d.excluded.mapNotNull { id -> known.firstOrNull { it.id == id } }
     if (listed.isEmpty()) {

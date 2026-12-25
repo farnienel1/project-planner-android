@@ -433,8 +433,8 @@ class VariationEditorController(
         val mine = ++sheet
         scope.launch {
             val read = saving.open(session, variationId, page.job.id)
-            _opening.update { if (it == variationId) null else it }
             if (sheet != mine) return@launch
+            _opening.value = null
             val row = when (read) {
                 is VariationOpened.Ready -> read.row
                 VariationOpened.RulesUnavailable -> return@launch show(VariationAlert.About.EDIT, VariationEditorError.Rules)
@@ -466,6 +466,7 @@ class VariationEditorController(
 
     private fun start(ui: VariationEditorUi, page: VariationsPage, adding: String? = null, before: Filled? = null, files: List<QueuedEvidence> = emptyList()) {
         sheet++
+        _opening.value = null
         opened = before?.opened
         addingId = adding
         typedNumber = before?.typedNumber
@@ -1048,6 +1049,7 @@ class VariationEditorController(
         listOf(watching, working, searching, toasting, lineWork).forEach { it?.cancel() }
         undo = null
         opened = null
+        _opening.value = null
         _editor.value = null
         coming.formClosed()
     }
