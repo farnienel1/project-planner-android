@@ -224,11 +224,16 @@ internal fun deadlineMovedNoteArgs(item: JsonObject, timeZone: String): JsonArra
     deadlineMovedNoteArgs(item["originalDueMs"] ?: JsonNull, item["dueMs"] ?: JsonNull, timeZone)
 
 /**
- * `deadlineAssignedProjectIds(data, personIds, jobIds)`: the stored ids of the jobs whose deadlines name this person.
+ * `deadlineAssignedProjectIds(data, personIds, jobIds)`: the stored ids of the jobs whose deadlines name this person, among
+ * [jobIds]. Null [jobIds]: no job is loaded yet, and the answer is the document's own keys (the job ids in capitals), as web
+ * `deadlineStore.loadAssignedProjectIds` asks for the job reads.
  * iOS: `FirebaseBackend.loadDeadlineAssignedProjectIds` (operatives only, for their job list).
  */
-suspend fun RulebookEngine.deadlineAssignedProjectIds(data: JsonObject?, personIds: List<String>, jobIds: List<String>): List<String>? =
+suspend fun RulebookEngine.deadlineAssignedProjectIds(data: JsonObject?, personIds: List<String>, jobIds: List<String>?): List<String>? =
     call(
         "deadlineAssignedProjectIds",
-        args(data ?: JsonObject(emptyMap()), JsonArray(personIds.map(::JsonPrimitive)), JsonArray(jobIds.map(::JsonPrimitive))),
+        args(
+            data ?: JsonObject(emptyMap()), JsonArray(personIds.map(::JsonPrimitive)),
+            jobIds?.let { ids -> JsonArray(ids.map(::JsonPrimitive)) } ?: JsonNull,
+        ),
     ).valueOrNull().asStrings()

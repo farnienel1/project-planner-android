@@ -37,7 +37,7 @@ object LiveListenerCoverage {
         "healthSafety" to "HealthSafetyData (every healthSafetyDocumentIds document), while its page is open",
         "variations" to "VariationsData, while its page is open",
         "variationTrackers" to "VariationsData, while its page is open",
-        "deadlines" to "DeadlinesData (deadlines_{KEY} and deadlineAssignments), while its page is open",
+        "deadlines" to "DeadlinesData (deadlines_{KEY} and deadlineAssignments), while its page is open; OrganizationData.jobs (deadlineAssignments), for an operative",
         "notifications" to "AccountData.inbox (userId == the signed-in person)",
         "jobTypes" to "WorkCatalogueData",
         "qualifications" to "QualificationLibraryData, while its page is open",
