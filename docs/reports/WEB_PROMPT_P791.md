@@ -1,6 +1,7 @@
 # Web prompt: P791, the words of "Qualification reminders" on the Tasks page
 
-Paste into a web session. Found on rulebook 1.167.0 (first noted as N7 in `docs/reports/IOS_PARITY_AUDIT.md`).
+**Answered in rulebook 1.179.0** (`ownQualificationReminders`, `OWN_QUALIFICATION_REMINDERS_HEADING`) and built in branch `tasks-1179`:
+nothing left to paste. Found on rulebook 1.167.0 (first noted as N7 in `docs/reports/IOS_PARITY_AUDIT.md`).
 
 ## What happens today
 

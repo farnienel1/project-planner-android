@@ -96,6 +96,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.FileReportTarget
+import us.projectplanner.android.data.OwnQualificationReminders
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.StoredLink
 import us.projectplanner.android.rulebook.TaskFilterSet
@@ -583,6 +584,7 @@ fun TasksHubScreen(
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val cardActions by viewModel.cardActions.collectAsStateWithLifecycle()
     val approvals by viewModel.approvals.collectAsStateWithLifecycle()
+    val reminders by viewModel.reminders.collectAsStateWithLifecycle()
     val decisions = viewModel.decisions.collectAsStateWithLifecycle().value
     val c = viewModel.controller.collectAsStateWithLifecycle().value
     val completing = c?.complete?.collectAsStateWithLifecycle()?.value
@@ -614,6 +616,7 @@ fun TasksHubScreen(
                 onRetryActions = viewModel::retryActions,
                 approvals = approvals,
                 decisions = decisions?.let { leaveDecisionsBinding(it.controller, it.actions) },
+                reminders = reminders,
                 search = search,
                 onSearch = viewModel::search,
             )
@@ -639,6 +642,7 @@ internal fun TasksHubContent(
     onRetryActions: () -> Unit = {},
     approvals: LeaveApprovalsUi = LeaveApprovalsUi.None,
     decisions: LeaveDecisionsBinding? = null,
+    reminders: OwnQualificationReminders = OwnQualificationReminders.None,
     /** The words typed in the search box, as they are typed (the list follows with the rulebook's answer). */
     search: String = "",
     onSearch: (String) -> Unit = {},
@@ -671,6 +675,9 @@ internal fun TasksHubContent(
     ) {
         // iOS `holidayBannersSection`, above the filters whatever the tasks are doing. Without any rules the page says so once.
         if (!(ui == TasksHubUi.RulesUnavailable && approvals == LeaveApprovalsUi.RulesUnavailable)) leaveApprovals(approvals, decisions, onRetry = { refresh?.onRefresh?.invoke() })
+        // iOS `qualificationBannersSection`, under the leave and above the filters. "Couldn't load the rules" is said once.
+        val said = ui == TasksHubUi.RulesUnavailable || approvals == LeaveApprovalsUi.RulesUnavailable
+        if (!(said && reminders == OwnQualificationReminders.RulesUnavailable)) qualificationReminders(reminders, onRetry = { refresh?.onRefresh?.invoke() })
         stateItems(ui.pageState(), "tasks") { hub ->
             // RULEBOOK 1.91.0 §34 (decision B): Filters (n), the sort and the chips (iOS `TasksDetailView.filterBar`).
             hub.filter?.let { filter -> item { TaskFilterSortBar(filter, "tasks", { showingFilters = true }, onSort, onFilters) } }

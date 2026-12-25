@@ -360,3 +360,28 @@ suspend fun RulebookEngine.qualificationRowCreateDocument(person: JsonObject, or
 private val QUALIFICATION_ROW_PERSON_KEYS = setOf(
     "id", "email", "firstName", "surname", "mobileNumber", "payBasis", "dayRate", "hourlyRate", "isActive", "tradeTypePreset", "tradeTypeCustom", "createdAtMs",
 )
+
+// MARK: "Qualification reminders" above a person's own tasks (1.179.0, P791; §34, phones only)
+
+/** One of `ownQualificationReminders`: "Qualification expiry: CSCS card" and the line under it. */
+data class OwnQualificationReminder(val id: String, val title: String, val text: String)
+
+/** `OWN_QUALIFICATION_REMINDERS_HEADING`. */
+suspend fun RulebookEngine.ownQualificationRemindersHeading(): String? = constant("OWN_QUALIFICATION_REMINDERS_HEADING").valueOrNull().textOrNull()
+
+/**
+ * `ownQualificationReminders({ operatives, referenceIso, timeZone })`: the person's own qualifications that have run out or do
+ * within a month, the earliest day first. [operatives] holds only their own rows (`bookingIdsForAccount`), as
+ * `qualificationExpiryRows` takes them; [referenceIso] is now. iOS: `TasksDetailView.qualificationExpiryBannerItems` (the
+ * words still in Swift). Null: no answer.
+ */
+suspend fun RulebookEngine.ownQualificationReminders(operatives: List<JsonObject>, referenceIso: String, timeZone: String): List<OwnQualificationReminder>? {
+    val input = JsonObject(mapOf("operatives" to JsonArray(operatives), "referenceIso" to JsonPrimitive(referenceIso), "timeZone" to JsonPrimitive(timeZone)))
+    return call("ownQualificationReminders", args(input)).valueOrNull().objects()?.map { row ->
+        OwnQualificationReminder(
+            id = row["id"].textOrNull() ?: return null,
+            title = row["title"].textOrNull() ?: return null,
+            text = row["text"].textOrNull() ?: return null,
+        )
+    }
+}
