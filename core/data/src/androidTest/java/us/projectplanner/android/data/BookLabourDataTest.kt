@@ -274,6 +274,21 @@ class BookLabourDataTest {
         assertEquals(listOf("job-1"), snap.projects.map { it.text("id") })
         assertTrue(snap.managedJobs.isEmpty())
 
+        // The first page's search gives the page's own rows back, and the company's places only to somebody who may book them.
+        val found = withContext(Dispatchers.Default) { data.placeSearch(snap, places = true, query = "c1 ONE") }!!
+        assertEquals(snap.projects, found.projects)
+        assertEquals("1 active" to "0 active", found.projectsCountText to found.smallWorksCountText)
+        assertTrue(found.locations.isEmpty() && found.ownProjects.isEmpty())
+        assertNotNull(found.ownJobsMessage)
+        val everything = withContext(Dispatchers.Default) { data.placeSearch(snap, places = true, query = "") }!!
+        assertEquals(snap.locations, everything.locations)
+        assertTrue(withContext(Dispatchers.Default) { data.placeSearch(snap, places = false, query = "") }!!.locations.isEmpty())
+        // Mine as a project only: the small work with the same id is not.
+        val twin = snap.copy(managedJobs = setOf(ManagedJob("projects", "job-1")), smallWorks = snap.projects)
+        val own = withContext(Dispatchers.Default) { data.placeSearch(twin, places = true, query = "one") }!!
+        assertEquals(snap.projects to emptyList<JsonObject>(), own.ownProjects to own.ownSmallWorks)
+        assertNull(own.ownJobsMessage)
+
         val job = snap.projects.single()
         val input = withContext(Dispatchers.Default) {
             data.input(snap, session, listOf(me), BookLabourPlace("project", "C1 One", job, "projects"), ScheduleHoursChoice("FULL DAY"), emptyMap(), NoSaver)

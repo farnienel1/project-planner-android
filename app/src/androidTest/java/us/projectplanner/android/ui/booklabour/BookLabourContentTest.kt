@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.JsonObject
@@ -397,8 +399,17 @@ class BookLabourContentTest {
 
     // MARK: - Book yourself in (My Schedule; iOS `ManagerSelfBookingLocationPickerSheet`)
 
+    private val searchWords = "Search office, project, small works..."
+
     private fun selfReady(managed: List<BookYourselfJobUi> = listOf(BookYourselfJobUi("job-1", "C1 One Riverside Walk", "Acme Homes", smallWorks = false))) =
-        ready(step = BookLabourStep.Destination).copy(selfBooking = true, managedJobs = managed, projectsCount = 4, smallWorksCount = 2)
+        ready(step = BookLabourStep.Destination).copy(
+            selfBooking = true,
+            managedJobs = managed,
+            ownJobsMessage = if (managed.isEmpty()) "No projects or small works assigned to you." else null,
+            placeSearchPlaceholder = searchWords,
+            projectsCountText = "4 active",
+            smallWorksCountText = "2 active",
+        )
 
     @Test fun bookYourselfListsPlacesMyJobsAndJobs() {
         val tapped = mutableListOf<String>()
@@ -426,6 +437,30 @@ class BookLabourContentTest {
     @Test fun bookYourselfWithNoJobsOfMyOwnSaysSo() {
         rule.setContent { BookLabourContent(selfReady(managed = emptyList()), BookLabourActions(), selfBooking = true) }
         on("bookYourself.noMyJobs").assertTextEquals("No projects or small works assigned to you.")
+    }
+
+    /** The page answers a moment after each letter: until then what was typed stays (as `lettersTypedBeforeTheListAnswersAreKept`). */
+    @Test fun bookYourselfsSearchKeepsTheLettersTyped() {
+        val heard = mutableListOf<String>()
+        rule.setContent { BookLabourContent(selfReady(), BookLabourActions(onPlaceSearch = { heard += it }), selfBooking = true) }
+        rule.onNodeWithText(searchWords, useUnmergedTree = true).assertExists()
+        on("bookYourself.search").performTextInput("River")
+        on("bookYourself.search").performTextInput("side")
+        rule.waitForIdle()
+        assertEquals("Riverside", heard.last())
+        on("bookYourself.search").assertTextEquals("Riverside")
+    }
+
+    /** Nothing found: the box keeps its words, the three headings stay, and the rulebook's words stand under the middle one. */
+    @Test fun bookYourselfWithNothingFoundKeepsItsHeadings() {
+        val nothing = selfReady(managed = emptyList()).copy(locations = emptyList(), placeSearch = "zzz", projectsCountText = "0 active", smallWorksCountText = "0 active")
+        rule.setContent { BookLabourContent(nothing, BookLabourActions(), selfBooking = true) }
+        on("bookYourself.search").assertTextEquals("zzz")
+        for (heading in listOf("Company locations", "My projects and small works", "Jobs")) rule.onNodeWithText(heading, ignoreCase = true).assertExists()
+        rule.onNodeWithTag("bookLabourFlow.locations").assertDoesNotExist()
+        on("bookYourself.noMyJobs").assertTextEquals("No projects or small works assigned to you.")
+        on("bookYourself.jobs")
+        rule.onAllNodesWithText("0 active", useUnmergedTree = true).assertCountEquals(2)
     }
 
     /** iOS `BookingTarget.subtitle`: "Custom location" under the company's own places only, never in Book labour. */
@@ -481,6 +516,8 @@ class BookLabourContentTest {
 
     @Test fun bookYourselfUnderEachCondition() {
         rule.showUnderEachCondition(content = { BookLabourContent(selfReady(), BookLabourActions(), selfBooking = true) }) { condition ->
+            on("bookYourself.search").assertUsable()
+            rule.onNodeWithText(searchWords, useUnmergedTree = true).assertTextNotCut()
             on("bookYourself.myJob.job-1").assertUsable()
             on("bookYourself.projects").assertUsable()
             on("bookYourself.smallWorks").assertUsable()

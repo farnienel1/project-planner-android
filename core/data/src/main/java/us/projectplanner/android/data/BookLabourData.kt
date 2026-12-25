@@ -34,6 +34,7 @@ import us.projectplanner.android.rulebook.multiPersonBookingBlocks
 import us.projectplanner.android.rulebook.projectLocalityText
 import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.schedulablePeople
+import us.projectplanner.android.rulebook.selfBookingPlaceSearch
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetChangeDayLabel
 import us.projectplanner.android.rulebook.warningScopeFor
@@ -88,6 +89,21 @@ data class BookLabourPlace(
     /** `projects` or `smallWorks` for a job. */
     val jobCollection: String? = null,
     val customLocationName: String? = null,
+)
+
+/** What the search on Book yourself in's first page keeps (`selfBookingPlaceSearch`): the page's own rows, in its order. */
+data class BookLabourPlaceSearch(
+    val locations: List<BookLabourLocation>,
+    /** The viewer's own of [projects] and [smallWorks]. */
+    val ownProjects: List<JsonObject>,
+    val ownSmallWorks: List<JsonObject>,
+    /** The rulebook's words with none of the viewer's own jobs left; null while there is one. */
+    val ownJobsMessage: String?,
+    val projects: List<JsonObject>,
+    val smallWorks: List<JsonObject>,
+    /** "2 active". */
+    val projectsCountText: String,
+    val smallWorksCountText: String,
 )
 
 /** A job the viewer manages: its [collection] (`projects` or `smallWorks`) and [id]; one id can be a job in each. */
@@ -183,6 +199,12 @@ interface BookLabourSource {
 
     /** `worksListSearch(jobs, query)`. */
     suspend fun search(jobs: List<JsonObject>, query: String): List<JsonObject>?
+
+    /**
+     * Book yourself in's first page with [query] typed (`selfBookingPlaceSearch`): the company's places (only with [places],
+     * for somebody who may book them), the viewer's own jobs and every bookable one. Null: no answer.
+     */
+    suspend fun placeSearch(snapshot: BookLabourSnapshot, places: Boolean, query: String): BookLabourPlaceSearch?
 
     /**
      * `bookLabourOperativeDraft` for one operative booked onto a job (the clock page, P215): the hours it opens on (the
@@ -516,6 +538,39 @@ class BookLabourData(
 
     override suspend fun search(jobs: List<JsonObject>, query: String): List<JsonObject>? = engine.worksListSearch(jobs, query)
 
+    override suspend fun placeSearch(snapshot: BookLabourSnapshot, places: Boolean, query: String): BookLabourPlaceSearch? {
+        fun mine(collection: String, jobs: List<JsonObject>) = jobs.filter { ManagedJob(collection, it.text("id").orEmpty()) in snapshot.managedJobs }
+        // Only what the rule reads goes to the engine at each letter; its rows come back as the ones stored, by their id.
+        fun titles(jobs: List<JsonObject>) = jobs.map { job -> JsonObject(JOB_TITLE_FIELDS.associateWith { job[it] ?: JsonNull }) }
+        fun stored(jobs: List<JsonObject>, kept: List<JsonObject>): List<JsonObject>? {
+            val byId = jobs.associateBy { it.text("id") }
+            return kept.map { byId[it.text("id")] ?: return null }
+        }
+        val locations = if (places) snapshot.locations else emptyList()
+        // A project and a small work can have one id, so each list keeps to itself.
+        val ownProjects = mine(PROJECTS, snapshot.projects)
+        val ownSmallWorks = mine(SMALL_WORKS, snapshot.smallWorks)
+        val kept = engine.selfBookingPlaceSearch(
+            locations = locations.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "title" to JsonPrimitive(it.title))) },
+            ownProjects = titles(ownProjects),
+            ownSmallWorks = titles(ownSmallWorks),
+            projects = titles(snapshot.projects),
+            smallWorks = titles(snapshot.smallWorks),
+            query = query,
+        ) ?: return null
+        val placeById = locations.associateBy { it.id }
+        return BookLabourPlaceSearch(
+            locations = kept.locations.map { placeById[it.text("id")] ?: return null },
+            ownProjects = stored(ownProjects, kept.ownProjects) ?: return null,
+            ownSmallWorks = stored(ownSmallWorks, kept.ownSmallWorks) ?: return null,
+            ownJobsMessage = kept.ownJobsMessage,
+            projects = stored(snapshot.projects, kept.projects) ?: return null,
+            smallWorks = stored(snapshot.smallWorks, kept.smallWorks) ?: return null,
+            projectsCountText = kept.projectsCountText,
+            smallWorksCountText = kept.smallWorksCountText,
+        )
+    }
+
     override suspend fun operativeDraft(snapshot: BookLabourSnapshot, person: BookLabourCandidate, set: BookLabourDraftSet?): BookLabourDraft? {
         // The day and the day before: a night shift that runs past midnight counts (the rulebook decides).
         val before = engine.addCalendarDayKeys(snapshot.dayKey, -1) ?: return null
@@ -623,6 +678,9 @@ class BookLabourData(
         private const val OPERATIVE_KIND = "operative"
         private const val PROJECTS = "projects"
         private const val SMALL_WORKS = "smallWorks"
+
+        /** What `selfBookingPlaceSearch` reads of a job, and the id its answer is matched by. */
+        private val JOB_TITLE_FIELDS = listOf("id", "jobNumber", "siteName")
 
         /** A booking reader row as `multiPersonBookingBlocks` takes it (`{ id, personId, dayKey, status }`). */
         private fun existingRow(row: JsonObject, personField: String) = JsonObject(mapOf(
