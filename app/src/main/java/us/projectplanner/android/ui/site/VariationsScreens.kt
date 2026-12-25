@@ -1,16 +1,28 @@
 package us.projectplanner.android.ui.site
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,7 +31,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -412,15 +423,15 @@ private fun VariationsListPage(
             }
             export.notice?.let { notice -> item { ExportNotice(notice) } }
             item {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 16.dp, bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Segment(stringResource(R.string.variations_filter_all, ready.variations.size), filter == "all", "variations.filter.all") { onFilter("all") }
-                    Segment(stringResource(R.string.variations_filter_open, count("open")), filter == "open", "variations.filter.open") { onFilter("open") }
-                    Segment(stringResource(R.string.variations_filter_submitted, count("submitted")), filter == "submitted", "variations.filter.submitted") { onFilter("submitted") }
-                    Segment(stringResource(R.string.variations_filter_closed, count("closed")), filter == "closed", "variations.filter.closed") { onFilter("closed") }
-                }
+                FilterControl(
+                    listOf(
+                        "all" to stringResource(R.string.variations_filter_all, ready.variations.size),
+                        "open" to stringResource(R.string.variations_filter_open, count("open")),
+                        "submitted" to stringResource(R.string.variations_filter_submitted, count("submitted")),
+                        "closed" to stringResource(R.string.variations_filter_closed, count("closed")),
+                    ),
+                    filter, onFilter,
+                )
             }
             if (filter != "all") item {
                 Text(
@@ -499,16 +510,32 @@ private fun Legend(colour: Color, text: String) {
     }
 }
 
+/** iOS `filterSegments`: one segmented control over the list, each status with its count. */
 @Composable
-private fun Segment(text: String, selected: Boolean, tag: String, onClick: () -> Unit) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodyMedium,
-        fontWeight = FontWeight.SemiBold,
-        color = if (selected) Color.White else PPInk.Ink,
-        modifier = Modifier.clip(CircleShape).background(if (selected) PPInk.BrandFill else PPInk.Card)
-            .clickable(role = Role.Tab, onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp).testTag(tag),
-    )
+private fun FilterControl(filters: List<Pair<String, String>>, filter: String, onFilter: (String) -> Unit) {
+    PPSegmentedControl(
+        filters.map { (id, _) -> PPSegment("variations.filter.$id") },
+        selectedIndex = filters.indexOfFirst { it.first == filter },
+        onSelect = { onFilter(filters[it].first) },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 16.dp, bottom = 8.dp).testTag("variations.filter"),
+    ) { index, selected -> SegmentWords(filters[index].second, selected) }
+}
+
+/** A segment's words: one line, smaller where the phone has no room, as the iPhone's. */
+@Composable
+private fun SegmentWords(text: String, selected: Boolean) = Text(
+    text, fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, color = PPSystem.Label,
+    textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = IosLineLimitShrink(13.sp, minScale = 0.5f),
+)
+
+/** iOS `.saturation(0.85)` with `.opacity` on a card that is not open any more. */
+private fun Modifier.quieter(opacity: Float): Modifier = if (opacity == 1f) this else alpha(opacity).drawWithContent {
+    drawIntoCanvas { canvas ->
+        val paint = Paint().apply { colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.85f) }) }
+        canvas.saveLayer(Rect(Offset.Zero, size), paint)
+        drawContent()
+        canvas.restore()
+    }
 }
 
 @Composable
@@ -518,7 +545,7 @@ private fun VariationCard(variation: VariationView, onClick: () -> Unit) {
         "closed" -> 0.54f
         else -> 1f
     }
-    PPCard(Modifier.alpha(opacity), tag = "variations.row.${variation.id}", onClick = onClick, radius = 20.dp) {
+    PPCard(Modifier.quieter(opacity), tag = "variations.row.${variation.id}", onClick = onClick, radius = 20.dp) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SitePill(variation.voNumber, VariationColors.Blue, VariationColors.Blue.copy(alpha = 0.12f))
@@ -542,7 +569,12 @@ private fun VariationCard(variation: VariationView, onClick: () -> Unit) {
                 SiteChip(stringResource(R.string.variations_hrs_chip, SiteText.hours(variation.hours)))
                 SiteChip(stringResource(R.string.variations_materials_chip, variation.materialsCount))
                 variation.cost?.let { SiteChip(it) }
-                Row(Modifier.clip(CircleShape).background(PPInk.SlateTint).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                val files = pluralStringResource(R.plurals.variation_editor_evidence_files, variation.evidenceCount, variation.evidenceCount)
+                Row(
+                    Modifier.clip(CircleShape).background(PPInk.SlateTint).padding(horizontal = 8.dp, vertical = 4.dp)
+                        .clearAndSetSemantics { contentDescription = files; testTag = "variations.row.${variation.id}.files" },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Icon(Icons.Rounded.AttachFile, contentDescription = null, tint = PPInk.Ink2, modifier = Modifier.size(13.dp))
                     Text(variation.evidenceCount.toString(), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
                 }
@@ -663,7 +695,7 @@ internal fun VariationDetailContent(
                     PPCard(tag = "variation.costs") {
                         shown.costLines.forEachIndexed { index, line ->
                             if (index > 0) RowDivider()
-                            LineRow(if (line.subcontractor) Icons.Rounded.Groups else Icons.Rounded.EditNote, PPFamily.Trade, line.title, line.detail.ifEmpty { null }, line.total, line.each)
+                            LineRow(if (line.subcontractor) Icons.Rounded.Groups else Icons.Rounded.EditNote, PPFamily.Trade, line.title, line.detail.ifEmpty { null }, line.total, line.each, valueColour = PPInk.Ink)
                         }
                     }
                 }
@@ -680,12 +712,10 @@ internal fun VariationDetailContent(
                 }
             } else {
                 item {
-                    FlowRow(Modifier.padding(horizontal = 16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        shown.evidence.forEach { file ->
-                            // Not on the person's own uploads, as iOS (`fileReportAllowed`).
-                            val report = FileReportTarget(VARIATION_EVIDENCE_SURFACE, shown.id, file.storagePath, file.name)
-                            EvidenceTile(file, report, FileReportPeople(viewerUserId, uploadedByUserId = file.uploadedByUid), onReportFile) { onOpenFile(file) }
-                        }
+                    EvidenceGrid(shown.evidence) { file, tile ->
+                        // Not on the person's own uploads, as iOS (`fileReportAllowed`).
+                        val report = FileReportTarget(VARIATION_EVIDENCE_SURFACE, shown.id, file.storagePath, file.name)
+                        EvidenceTile(file, report, FileReportPeople(viewerUserId, uploadedByUserId = file.uploadedByUid), onReportFile, tile) { onOpenFile(file) }
                     }
                 }
             }
@@ -698,7 +728,8 @@ internal fun VariationDetailContent(
                             shown.removed.forEach { entry ->
                                 Column {
                                     Text(entry.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                                    Text(entry.path, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                                    // iOS `.textSelection(.enabled)`: where the kept file is can be copied.
+                                    SelectionContainer { Text(entry.path, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
                                     Text(
                                         if (entry.removedAtMs == null) stringResource(R.string.variation_removed_by, entry.removedBy)
                                         else stringResource(R.string.variation_removed_by_on, entry.removedBy, SiteText.moment(entry.removedAtMs, timeZone)),
@@ -746,10 +777,7 @@ private fun StatusControl(variation: VariationView, enabled: Boolean, onStatus: 
         },
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = label }.testTag("variation.status.control"),
     ) { index, selected ->
-        Text(
-            statusTitle(STATUSES[index]), fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, color = PPSystem.Label,
-            textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = IosLineLimitShrink(13.sp, minScale = 0.5f),
-        )
+        SegmentWords(statusTitle(STATUSES[index]), selected)
     }
     if (submitting) SubmitVariationDialog(onSubmit = { submitting = false; onStatus("submitted") }, onCancel = { submitting = false })
 }
@@ -767,7 +795,7 @@ private fun DetailHeader(variation: VariationView) {
         }
         Spacer(Modifier.weight(1f))
         val colour = VariationColors.of(variation.status)
-        Row(Modifier.clip(CircleShape).background(colour.copy(alpha = 0.28f)).padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.clip(CircleShape).background(colour.copy(alpha = 0.28f)).border(0.5.dp, colour.copy(alpha = 0.6f), CircleShape).padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(7.dp).clip(CircleShape).background(colour))
             Spacer(Modifier.width(5.dp))
             Text(statusTitle(variation.status), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Color.White, modifier = Modifier.testTag("variation.header.status"))
@@ -797,7 +825,7 @@ private fun EmptyLine(text: String) {
 }
 
 @Composable
-private fun LineRow(icon: androidx.compose.ui.graphics.vector.ImageVector, family: PPFamily, title: String, detail: String?, value: String, valueDetail: String?) {
+private fun LineRow(icon: androidx.compose.ui.graphics.vector.ImageVector, family: PPFamily, title: String, detail: String?, value: String, valueDetail: String?, valueColour: Color = PPInk.Ink2) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         IconTile(icon, family, size = 31.dp)
         Spacer(Modifier.width(13.dp))
@@ -806,18 +834,34 @@ private fun LineRow(icon: androidx.compose.ui.graphics.vector.ImageVector, famil
             detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
         }
         Column(horizontalAlignment = Alignment.End) {
-            Text(value, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
+            Text(value, style = MaterialTheme.typography.bodyMedium, color = valueColour)
             valueDetail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
         }
     }
 }
 
+/** iOS `LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), spacing: 8)])`: as many tiles of one width as fit in the row. */
 @Composable
-private fun EvidenceTile(file: VariationFile, report: FileReportTarget, people: FileReportPeople, onReport: (FileReportTarget) -> Unit, onClick: () -> Unit) {
+private fun EvidenceGrid(files: List<VariationFile>, tile: @Composable (VariationFile, Modifier) -> Unit) {
+    BoxWithConstraints(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
+        val across = ((maxWidth + 8.dp) / 98.dp).toInt().coerceAtLeast(1)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            files.chunked(across).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    row.forEach { tile(it, Modifier.weight(1f)) }
+                    repeat(across - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EvidenceTile(file: VariationFile, report: FileReportTarget, people: FileReportPeople, onReport: (FileReportTarget) -> Unit, modifier: Modifier, onClick: () -> Unit) {
     val menu = rememberFileReportMenu(report, people)
-    Box {
+    Box(modifier) {
         Column(
-            Modifier.width(100.dp).clip(RoundedCornerShape(16.dp)).background(PPInk.Card)
+            Modifier.fillMaxWidth().heightIn(min = 80.dp).clip(RoundedCornerShape(16.dp)).background(PPInk.Card)
                 .reportableClickable(menu, if (file.url != null) onClick else null)
                 .padding(8.dp).testTag("variation.evidence.${file.id}"),
             horizontalAlignment = Alignment.CenterHorizontally,

@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.site
 
+import androidx.compose.ui.test.assertContentDescriptionContains
+import androidx.compose.ui.test.assertIsFocused
+import us.projectplanner.android.ui.assertTextsNotCut
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -242,6 +245,45 @@ class VariationEditorContentTest {
         assertEquals(listOf("openLabour()", "chooseTrade(Plumber)", "bumpOperatives(1)", "bumpHours(-0.5)", "setHours(8)", "commitLabour()"), calls)
     }
 
+    /** iOS `accessibilityLabel`: what the box is for, where its own words are short. */
+    @Test fun theBoxesSayWhatTheyAreFor() {
+        show(empty.copy(labourComposer = LabourComposer(open = true, trade = "Plumber", hours = "8")))
+        reach("variationEditor.labour.trade").assertContentDescriptionContains("Change Plumber")
+        reach("variationEditor.material.quantity").assertContentDescriptionContains("Quantity or length")
+    }
+
+    /** iOS `focusedField`: the keyboard goes to the field the form names, once. */
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test fun theFormPutsTheCursorWhereTheIphoneDoes() {
+        var ui by mutableStateOf(empty.copy(labourComposer = LabourComposer(open = true, trade = "Plumber", hours = "8")))
+        val typing = object : VariationEditorActions by actions {
+            override fun focused() { calls += "focused"; ui = ui.copy(focus = null) }
+        }
+        rule.setContent { InterceptPlatformTextInput({ _, _ -> awaitCancellation() }) { VariationEditorContent(ui, typing) } }
+        for ((field, tag) in listOf(
+            VariationEditorField.HOURS to "variationEditor.labour.hours",
+            VariationEditorField.MATERIAL_QUANTITY to "variationEditor.material.quantity",
+            VariationEditorField.MATERIAL_NAME to "variationEditor.material.name",
+        )) {
+            reach(tag)
+            rule.runOnIdle { ui = ui.copy(focus = field) }
+            rule.onNodeWithTag(tag).assertIsFocused()
+        }
+        assertEquals(List(3) { "focused" }, calls)
+    }
+
+    /** "All trades" stands in for the form; coming back, "More detail" is still open. */
+    @Test fun theFormIsAsItWasAfterAllTrades() {
+        show(empty.copy(labourComposer = LabourComposer(open = true, trade = "Plumber", hours = "8")))
+        reach("variationEditor.more").performClick()
+        rule.onNodeWithText("Less").assertExists()
+        reach("variationEditor.labour.trade").performClick()
+        rule.onNodeWithTag("variationEditor.page").assertDoesNotExist()
+        rule.onNodeWithTag("variationTrades.back").performClick()
+        reach("variationEditor.more")
+        rule.onNodeWithText("Less").assertExists()
+    }
+
     @Test fun theOperativesBoxCanBeClearedAndTypedAgain() {
         var ui by mutableStateOf(empty.copy(labourComposer = LabourComposer(open = true, trade = "Plumber", hours = "8")))
         val typing = object : VariationEditorActions by actions {
@@ -413,6 +455,15 @@ class VariationEditorContentTest {
                 "variationEditor.material.unit.box", "variationEditor.custom.cost", "variationEditor.custom.commit", "variationEditor.subcontractor.pick", "variationEditor.subcontractor.commit",
                 "variationEditor.evidence.0.remove", "variationEditor.evidence.1.remove", "variationEditor.addMoreEvidence", "variationEditor.evidence.note",
             )) reach(tag).assertUsable()
+        }
+    }
+
+    /** iOS's dashed box for evidence before there is any. */
+    @Test fun noEvidenceFitsUnderEachCondition() {
+        rule.showUnderEachCondition(content = { VariationEditorContent(empty, actions, picker) }) {
+            reach("variationEditor.takePhotosOrChooseFiles").assertUsable()
+            rule.assertTextsNotCut("variationEditor.takePhotosOrChooseFiles")
+            reach("variationEditor.evidence.note").assertTextNotCut()
         }
     }
 

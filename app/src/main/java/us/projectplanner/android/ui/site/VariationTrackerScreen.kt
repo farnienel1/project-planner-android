@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Warning
@@ -251,7 +252,7 @@ internal fun VariationTrackerContent(
                     modifier = Modifier.padding(top = 12.dp),
                 )
                 Text(
-                    stringResource(R.string.variation_tracker_totals, SiteText.hours(tracker.hours), tracker.materials, tracker.evidence),
+                    stringResource(R.string.variation_tracker_totals, numberInput(tracker.hours), tracker.materials, tracker.evidence),
                     style = MaterialTheme.typography.bodySmall,
                     color = PPColor.OnNavySecondary,
                     modifier = Modifier.padding(top = 8.dp).testTag("variationTracker.totals"),
@@ -328,6 +329,7 @@ private fun TrackerRows(rows: List<VariationTrackerRow>, tracker: VariationTrack
                             }
                         },
                     drag = drag,
+                    movable = movable,
                 ) {
                     if (movable) {
                         val place = open.indexOf(row.id)
@@ -448,6 +450,7 @@ private fun TrackerRow(
     tapLabel: String,
     modifier: Modifier = Modifier,
     drag: Modifier = Modifier,
+    movable: Boolean = false,
     controls: @Composable RowScope.() -> Unit,
 ) {
     val colour = VariationColors.of(row.status)
@@ -460,6 +463,11 @@ private fun TrackerRow(
             .testTag("variationTracker.row.${row.id}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (movable) {
+            // iOS `line.3.horizontal`, hidden from the screen reader: the two arrows say what moves.
+            Icon(Icons.Rounded.Menu, contentDescription = null, tint = PPInk.Ink2, modifier = Modifier.size(18.dp).testTag("variationTracker.handle.${row.id}"))
+            Spacer(Modifier.width(10.dp))
+        }
         Box(Modifier.size(10.dp).clip(CircleShape).background(colour))
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
