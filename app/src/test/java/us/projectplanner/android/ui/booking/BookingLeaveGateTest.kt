@@ -347,6 +347,24 @@ class BookingLeaveGateTest {
         assertFalse(gate.ask("h", listOf(row), "Already booked") {})
     }
 
+    /** A page closed by a notification with "Check these days" up: the next visit starts without it, and nothing is saved. */
+    @Test fun aQuestionLeftUpGoesWithItsVisit() {
+        val gate = BookingLeaveGate()
+        val row = LeaveClashRow("a|$DAY|annual_leave", "A", "Wed 9 Dec", "Annual leave booked", "AM", false)
+        var saved = 0
+        gate.ask("h", listOf(row), "Already booked") { saved++ }
+        val left = gate.ui.value!!.id
+        gate.decide(left, row.id, LeaveDecision.CONFIRM)
+        gate.closeForNewVisit()
+        assertNull(gate.ui.value)
+        assertFalse("a booking opens again", gate.isOpen)
+        gate.book(left)
+        assertEquals(0, saved)
+        // None up: nothing happens.
+        gate.closeForNewVisit()
+        assertFalse(gate.isOpen)
+    }
+
     @Test fun resolvedNeedsEveryRow() {
         val a = LeaveClashRow("a", "A", "d", "l", "AM", false)
         val b = LeaveClashRow("b", "B", "d", "l", "PM", true)

@@ -223,6 +223,7 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             // The days too: after a change of schedule, two pay runs with the same first day share a sheet's id.
             val (start, end) = page.arg("start") to page.arg("end")
             val read by vm.sheet(doc, person, start, end).collectAsStateWithLifecycle()
+            vm.shows(page.visit, doc)
             val review by vm.review.collectAsStateWithLifecycle()
             val signing by vm.signing.collectAsStateWithLifecycle()
             val removal by vm.removal.collectAsStateWithLifecycle()
@@ -934,8 +935,10 @@ internal fun SheetContent(
     viewing?.let { FileViewerDialog(it) { viewing = null } }
     val ready = (state as? PageState.Ready)?.value
     val reviewing = review.copy(onOpenFile = { viewing = it })
-    // The ⚙ box and the amount typed in it stay while the sheet is read again (the app was left for a minute); Save waits for it.
-    keptWhileLoading("pay.sheet.amount", state == PageState.Loading, ready)?.let { ReviewAmountEdit(it, review, waiting = ready == null) }
+    // The ⚙ box and the amount typed in it stay while the sheet, then its bookings, are read again (the app was left for a
+    // minute): until both are in, nothing on it may be decided ([ManagerSheet.wait]). Save waits, and the box says why.
+    val held = state.heldWords()
+    keptWhileLoading("pay.sheet.amount", held != null, ready)?.let { ReviewAmountEdit(it, review, held) }
     SignTimesheetSheet(state, sign)
     ManagerReviewSheets(state, review.ui, manager)
     OwnDocumentDialogs(ready?.ownDocument, document)

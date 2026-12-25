@@ -167,15 +167,16 @@ internal fun TaskFormContent(
         val shown = snapshotFlow { list.layoutInfo }.first { it.visibleItemsInfo.isNotEmpty() }
         if (shown.visibleItemsInfo.none { it.index == next && it.offset >= clear }) list.animateScrollToItem(next, -shown.viewportSize.height / 2)
     }
-    // Tasks need the internet (RULEBOOK §2): said before anything is typed, over New task's button, which stays in sight, and at
-    // the top of Edit, whose Save is there.
+    // Tasks need the internet (RULEBOOK §2): said before anything is typed, at the foot, which stays in sight: over New task's
+    // button, and alone on Edit, whose Save is at the top.
     val offline = onlineOnlyReason(TaskEditor.OFFLINE_ACTION)
     val saveOff = ui.busy || uploading || deleting || offline != null
     val saveWord = if (ui.busy) stringResource(R.string.task_edit_saving) else ui.word(if (creating) "create" else "save")
     PageWithBar(bar = { room ->
-        if (creating) FixedBar("taskForm.bar") {
-            offline?.takeUnless { tight(keyboardOpen, room) }?.let { OfflineNote(it, "taskForm.offline") }
-            EqualOrStacked(0.dp, Modifier.fillMaxWidth()) { BarButton(saveWord, Icons.Rounded.Add, main = true, enabled = !saveOff, tag = "taskForm.save", onClick = onSave) }
+        val why = offline?.takeUnless { tight(keyboardOpen, room) }
+        if (creating || why != null) FixedBar("taskForm.bar") {
+            why?.let { OfflineNote(it, "taskForm.offline") }
+            if (creating) EqualOrStacked(0.dp, Modifier.fillMaxWidth()) { BarButton(saveWord, Icons.Rounded.Add, main = true, enabled = !saveOff, tag = "taskForm.save", onClick = onSave) }
         }
     }) { PPPage(
         plainBar = true,
@@ -195,11 +196,7 @@ internal fun TaskFormContent(
         },
     ) {
         if (creating) item { NewTaskHero() }
-        // In the title's own row: the page scrolls to what is missing by counting rows.
-        item { Column {
-            offline?.takeUnless { creating }?.let { Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp)) { OfflineNote(it, "taskForm.offline") } }
-            SectionTitle(ui.word("titleLabel"))
-        } }
+        item { SectionTitle(ui.word("titleLabel")) }
         item { Column {
             PPCard {
                 FormField(draft.title, ui.word("titlePlaceholder"), ui.limits["titleMax"], "taskForm.name", singleLine = true) { onChange(draft.copy(title = it)) }

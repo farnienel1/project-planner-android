@@ -513,7 +513,7 @@ internal fun LazyListScope.toolboxLibraryItems(
     belowChips: (@Composable () -> Unit)? = null,
     end: @Composable (ToolboxPickerTalk) -> Unit,
 ) {
-    item(key = "$tag.search") { SearchField(search, library.searchPlaceholder, "$tag.search", onChange = onSearch) }
+    item(key = "$tag.search") { SearchField(search, library.searchPlaceholder, "$tag.search", searchKey = true, onChange = onSearch) }
     item(key = "$tag.trade") { ChipRow(library.trades, trade, "$tag.trade", onTrade) }
     belowChips?.let { item { it() } }
     if (incomplete) item { TalkCard(null, stringResource(R.string.tbi_library_incomplete), "$tag.incomplete") }

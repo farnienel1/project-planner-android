@@ -4,6 +4,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -262,9 +263,10 @@ class QuickAddControllerTest {
         saver: Saver = Saver(plan = { plan() }, report = { BookingSaveReport(outcome(BookingSaveOutcomeText.CONFIRMED, closes = true)) }),
         day: String = WEDNESDAY,
         engine: RulebookEngine = rules(),
+        asked: Flow<Unit>? = null,
     ): Harness {
         val closed = mutableListOf<QuickAddClosed?>()
-        val controller = QuickAddController(engine, source, saver, session, "Ann Ay", listOf("U-1", "OP-1"), day, MutableStateFlow(true), this) { closed += it }
+        val controller = QuickAddController(engine, source, saver, session, "Ann Ay", listOf("U-1", "OP-1"), day, MutableStateFlow(true), this, asked = asked) { closed += it }
         return Harness(controller, closed)
     }
 
@@ -487,6 +489,34 @@ class QuickAddControllerTest {
         h.controller.ready()
         h.controller.select("CUSTOM")
         assertEquals(QuickAddUi.RulesUnavailable, h.controller.ui.first { it !is QuickAddUi.Ready })
+    }
+
+    /** "Couldn't load the rules — try again" on the sheet, or over a Save that is off: Try again asks again (it did nothing). */
+    @Test
+    fun tryAgainAsksAgainAndKeepsWhatWasTyped() = runTest {
+        val tryAgain = MutableSharedFlow<Unit>()
+        val silent = mutableSetOf("weekendBookingNotes")
+        var planned: BookingSavePlan? = null
+        val saver = Saver(plan = { planned }, report = { BookingSaveReport(outcome(BookingSaveOutcomeText.CONFIRMED, closes = true)) })
+        val h = backgroundScope.harness(saver = saver, engine = rules(silent), asked = tryAgain)
+        runCurrent()
+        assertEquals(QuickAddUi.RulesUnavailable, h.controller.ui.value)
+        silent.clear()
+        tryAgain.emit(Unit)
+        runCurrent()
+        // The page is there; the clash check still has no answer, so Save is off and says why.
+        var r = h.controller.ui.value as QuickAddUi.Ready
+        assertEquals(listOf(true, false), listOf(r.planUnavailable, r.canSave))
+        assertEquals(QuickAddMessage.RulesUnavailable, r.message)
+        h.controller.notes("Bring ladder")
+        runCurrent()
+        planned = plan()
+        tryAgain.emit(Unit)
+        runCurrent()
+        r = h.controller.ui.value as QuickAddUi.Ready
+        assertEquals(listOf(false, true), listOf(r.planUnavailable, r.canSave))
+        assertNull(r.message)
+        assertEquals("Bring ladder", r.notes)
     }
 
     private companion object {

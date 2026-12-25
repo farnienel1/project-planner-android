@@ -171,12 +171,10 @@ fun RosterScreen(
     val canAdd by viewModel.canAdd.collectAsStateWithLifecycle()
     val rowDelete by viewModel.deleteUi.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
-    val deleteNotice by viewModel.deleteNotice.collectAsStateWithLifecycle()
     RosterContent(
         ui, kind, onBack, onSegment = viewModel::show, onPerson = onPerson, refresh = PageRefresh(refreshing) { refresher.refresh() },
         onAdd = onAdd?.takeIf { canAdd }, find = viewModel.find, rowDelete = viewModel.deleteActions?.binding(rowDelete, online),
     )
-    deleteNotice?.let { ManageUsersDeleteNotice(it, viewModel::deleteNoticeShown) }
 }
 
 /** The controller's answers and actions for a page's rows; no menu while offline (iOS `smartCache.isOnline`). */
@@ -456,7 +454,6 @@ fun ManageUsersScreen(
     val online by viewModel.online.collectAsStateWithLifecycle()
     val offlineMessage by viewModel.offlineMessage.collectAsStateWithLifecycle()
     val canAdd by viewModel.canAdd.collectAsStateWithLifecycle()
-    val deleteNotice by viewModel.deleteNotice.collectAsStateWithLifecycle()
     val rowDelete by viewModel.deleteUi.collectAsStateWithLifecycle()
     val deleteActions = viewModel.deleteActions
     val rowReset by viewModel.resetUi.collectAsStateWithLifecycle()
@@ -469,7 +466,6 @@ fun ManageUsersScreen(
         rowReset = resetActions?.let { RowResetBinding(rowReset, online, onSend = { row -> it.send(row.id, row.email, row.name) }, onSignUp = { row -> it.resendSignUp(row.id, row.email, row.name) }, onShown = it::saidShown) },
         find = viewModel.find,
     )
-    deleteNotice?.let { ManageUsersDeleteNotice(it, viewModel::deleteNoticeShown) }
 }
 
 /** Manage users' row Delete, from [ManageUsersDeleteController] (tests pass their own). */
@@ -560,7 +556,10 @@ private fun RowDeleteDialogs(binding: RowDeleteBinding, tag: String) {
     }
 }
 
-/** iOS `ManageUsersView`'s alert for `userStore.deleteNotice` after a delete (`FORMER_PERSON_RECORD_SKIPPED_MESSAGE`). */
+/**
+ * What a delete left behind, or could not keep, under the title of iOS's two alerts for it, "Deleted" (`PersonDeleteStopped`,
+ * `userStore.deleteNotice`). [UserDeleteNoticeHost] shows it over whatever page is open.
+ */
 @Composable
 internal fun ManageUsersDeleteNotice(notice: String, onShown: () -> Unit) {
     if (LocalAppLockCovering.current) return

@@ -306,8 +306,7 @@ fun VariationsListScreen(
     val context = LocalContext.current
     var filter by rememberSaveable { mutableStateOf("all") }
     val editor by viewModel.editor.collectAsStateWithLifecycle()
-    // Under the iPhone's sheet the list stays where it was scrolled to.
-    PageUnderSheet(covered = variationEditorPage(editor, state)) {
+    UnderVariationForm(editor, state) {
         VariationsListContent(
             state.asPage(),
             filter,
@@ -326,6 +325,11 @@ fun VariationsListScreen(
         }
     }
 }
+
+/** [page] and the variation form over it ([variationEditorPage]): under the iPhone's sheet the page stays where it was scrolled to. */
+@Composable
+internal fun UnderVariationForm(controller: VariationEditorController?, state: SiteState<VariationsPage>, page: @Composable () -> Unit) =
+    PageUnderSheet(covered = variationEditorPage(controller, state), page)
 
 /**
  * The form over the page while it is open (iOS `.sheet { VariationEditorSheet }`), and what went wrong; true while it is open. It
@@ -610,7 +614,7 @@ fun VariationDetailScreen(viewModel: VariationsViewModel, session: Session, shar
     LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId, kind) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val editor by viewModel.editor.collectAsStateWithLifecycle()
-    PageUnderSheet(covered = variationEditorPage(editor, state)) {
+    UnderVariationForm(editor, state) {
         val statusBusy = editor?.statusBusy?.collectAsStateWithLifecycle()?.value == true
         val opening = editor?.opening?.collectAsStateWithLifecycle()?.value == variationId
         // iOS `VariationEvidenceViewer`: `InAppRemoteDocumentViewer(title: "Evidence")`, noun "document" (parity A24).
@@ -682,7 +686,7 @@ internal fun VariationDetailContent(
                     Column(Modifier.padding(16.dp)) {
                         Text(stringResource(R.string.variation_status).uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
                         Spacer(Modifier.height(8.dp))
-                        StatusControl(shown, enabled = !statusBusy, onStatus)
+                        StatusControl(shown, enabled = !statusBusy && !opening, onStatus)
                         Text(stringResource(R.string.variation_status_who), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(top = 8.dp).testTag("variation.status.who"))
                     }
                 }
@@ -735,7 +739,8 @@ internal fun VariationDetailContent(
                     EvidenceGrid(shown.evidence) { file, tile ->
                         // Not on the person's own uploads, as iOS (`fileReportAllowed`).
                         val report = FileReportTarget(VARIATION_EVIDENCE_SURFACE, shown.id, file.storagePath, file.name)
-                        EvidenceTile(file, report, FileReportPeople(viewerUserId, uploadedByUserId = file.uploadedByUid), onReportFile, tile) { onOpenFile(file) }
+                        // While the form is about to come over the page nothing opens under it, to be there again once it closes.
+                        EvidenceTile(file, report, FileReportPeople(viewerUserId, uploadedByUserId = file.uploadedByUid), { if (!opening) onReportFile(it) }, tile, enabled = !opening) { onOpenFile(file) }
                     }
                 }
             }
@@ -877,12 +882,12 @@ private fun EvidenceGrid(files: List<VariationFile>, tile: @Composable (Variatio
 }
 
 @Composable
-private fun EvidenceTile(file: VariationFile, report: FileReportTarget, people: FileReportPeople, onReport: (FileReportTarget) -> Unit, modifier: Modifier, onClick: () -> Unit) {
+private fun EvidenceTile(file: VariationFile, report: FileReportTarget, people: FileReportPeople, onReport: (FileReportTarget) -> Unit, modifier: Modifier, enabled: Boolean, onClick: () -> Unit) {
     val menu = rememberFileReportMenu(report, people)
     Box(modifier) {
         Column(
             Modifier.fillMaxWidth().heightIn(min = 80.dp).clip(RoundedCornerShape(16.dp)).background(PPInk.Card)
-                .reportableClickable(menu, if (file.url != null) onClick else null)
+                .then(if (enabled) Modifier.reportableClickable(menu, if (file.url != null) onClick else null) else Modifier)
                 .padding(8.dp).testTag("variation.evidence.${file.id}"),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {

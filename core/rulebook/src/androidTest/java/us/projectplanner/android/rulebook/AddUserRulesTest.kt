@@ -82,6 +82,16 @@ class AddUserRulesTest {
             "Set a day rate or hourly rate — self-employed people are paid from it.",
             answered(engine.payRateRequiredError("self_employed", "day", null)).value,
         )
+        // 1.181.0 (P811): somebody of another company with no rate here is refused only once their pay or type is touched.
+        val required = "Set a day rate or hourly rate — self-employed people are paid from it."
+        fun opened(home: String?, amount: Double? = null, type: String = "self_employed") = RateVisitor("org1", home?.let(::JsonPrimitive), type, "day", amount)
+        suspend fun saved(visitor: RateVisitor, amount: Double? = null, basis: String = "day") = answered(engine.payRateRequiredError("self_employed", basis, amount, visitor)).value
+        assertNull("a new name", saved(opened("org2")))
+        assertEquals("their type", required, saved(opened("org2", type = "paye")))
+        assertEquals("their basis", required, saved(opened("org2"), basis = "hourly"))
+        assertEquals("their rate, cleared", required, saved(opened("org2", amount = 150.0)))
+        assertNull("their first rate here", saved(opened("org2"), amount = 150.0))
+        for (home in listOf("org1", null)) assertEquals("at home: $home", required, saved(opened(home)))
         assertNull(answered(engine.validateLeaveYearMonths(1, 12)).value)
         assertEquals(3, engine.leaveYearEndMonth(4))
         val subject = answered(engine.inviteDraftLineManagerSubject("N@x.com", "operative"))

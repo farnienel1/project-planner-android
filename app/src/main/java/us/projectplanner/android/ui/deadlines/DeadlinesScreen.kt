@@ -63,6 +63,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -70,6 +71,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -91,7 +93,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import us.projectplanner.android.R
 import us.projectplanner.android.data.DeadlineLink
 import us.projectplanner.android.data.DeadlineLinks
@@ -100,44 +105,45 @@ import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.DeadlineHistoryLine
 import us.projectplanner.android.rulebook.DeadlineListChoices
-import us.projectplanner.android.ui.components.BesideOrUnder
 import us.projectplanner.android.ui.components.AttachedRow
+import us.projectplanner.android.ui.components.BesideOrUnder
 import us.projectplanner.android.ui.components.DashedRing
-import us.projectplanner.android.ui.components.IconTile
-import us.projectplanner.android.ui.components.IosRowChevron
-import us.projectplanner.android.ui.components.ReasonOrRetry
-import us.projectplanner.android.ui.components.RowDivider
-import us.projectplanner.android.ui.components.StartTitleStyle
-import us.projectplanner.android.ui.components.TitleTileIcon
-import us.projectplanner.android.ui.filereport.FileReportDialog
-import us.projectplanner.android.ui.files.AttachAuditSheet
-import us.projectplanner.android.ui.files.KeepFilledForm
-import us.projectplanner.android.ui.files.rememberAttachmentPicker
-import us.projectplanner.android.ui.filereport.FileReportMenu
-import us.projectplanner.android.ui.filereport.LocalFileReports
-import us.projectplanner.android.ui.filereport.rememberFileReportMenu
-import us.projectplanner.android.ui.filereport.rememberFileReportTarget
-import us.projectplanner.android.ui.filereport.rememberFileReports
-import us.projectplanner.android.ui.materials.PageUnderSheet
-import us.projectplanner.android.ui.site.HS
-import us.projectplanner.android.ui.viewer.FileViewerDialog
-import us.projectplanner.android.ui.viewer.FileViewerRequest
-import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
 import us.projectplanner.android.ui.components.EmptyCard
+import us.projectplanner.android.ui.components.FieldRow
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.HeaderChip
-import us.projectplanner.android.ui.components.FieldRow
+import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.IosRowChevron
+import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.NavyPageTitle
 import us.projectplanner.android.ui.components.OnNavyCircleButton
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.ReasonOrRetry
+import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.StartTitleStyle
+import us.projectplanner.android.ui.components.TitleTileIcon
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.filereport.FileReportDialog
+import us.projectplanner.android.ui.filereport.FileReportMenu
+import us.projectplanner.android.ui.filereport.LocalFileReports
+import us.projectplanner.android.ui.filereport.rememberFileReportMenu
+import us.projectplanner.android.ui.filereport.rememberFileReportTarget
+import us.projectplanner.android.ui.filereport.rememberFileReports
+import us.projectplanner.android.ui.files.AttachAuditSheet
+import us.projectplanner.android.ui.files.KeepFilledForm
+import us.projectplanner.android.ui.files.rememberAttachmentPicker
+import us.projectplanner.android.ui.materials.PageUnderSheet
+import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.site.HS
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
-import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.viewer.FileViewerDialog
+import us.projectplanner.android.ui.viewer.FileViewerRequest
+import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
 
 private fun DeadlinesUi.pageState(): PageState<DeadlinesUi.Ready> = when (this) {
     DeadlinesUi.Loading -> PageState.Loading
@@ -173,7 +179,19 @@ internal fun DeadlineEditHost(c: DeadlineEditController?, page: @Composable () -
             DeadlineRescheduleContent(move, c::closeReschedule, c::pickDay, c::pickReason, c::changeNote, c::refreshReschedule, c::confirmReschedule)
         }
     }
+    if (c?.opening?.collectAsStateWithLifecycle()?.value == true) OpeningForm(c::stopOpening)
     if (c != null && alert != null) DeadlineAlertDialog(alert, c::dismissAlert, c::retryAlert)
+}
+
+/** "Loading…" once a form takes longer than a moment to open: it waits for the company's lists. Back opens nothing. */
+@Composable
+private fun OpeningForm(onStop: () -> Unit) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(400)
+        shown = true
+    }
+    if (shown) Dialog(onStop, DialogProperties(dismissOnClickOutside = false)) { Surface(shape = RoundedCornerShape(16.dp), color = PPInk.Card) { LoadingRow("deadlineForm") } }
 }
 
 @Composable

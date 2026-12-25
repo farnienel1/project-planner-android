@@ -215,18 +215,33 @@ class OwnEntryFormsTest {
         val forms = forms()
         fun closedOver(ui: OwnEntriesUi): OwnEntriesUi {
             forms.entries.value = ui
-            forms.pageClosed()
+            forms.pageClosed(setOf("t1"))
             return forms.entries.value
         }
         assertEquals(OwnEntriesUi("t1"), closedOver(OwnEntriesUi("t1", message = "Could not save")))
         for (stays in listOf(OwnEntriesUi("t1", busy = true), OwnEntriesUi("t1", gone = goneWords))) assertEquals(stays, closedOver(stays))
     }
 
+    /** A delete failed after its page had closed: another sheet that opens and closes meanwhile does not take the words along. */
+    @Test fun whatWasSaidAboutASheetWaitsForThatSheet() = runTest {
+        val filled = left()
+        val forms = forms()
+        for (waits in listOf(OwnEntriesUi("t1", message = "Could not delete"), OwnEntriesUi("t1", waiting = filled))) {
+            forms.entries.value = waits
+            forms.pageClosed(setOf("t2", "claims|sam"))
+            assertEquals(waits, forms.entries.value)
+        }
+        advanceUntilIdle()
+        assertTrue("nor the files picked for it", receipt.exists())
+        forms.pageClosed(setOf("t1"))
+        assertEquals(OwnEntriesUi("t1"), forms.entries.value)
+    }
+
     /** Edit was pressed and the page closed before the form's words came: no form opens by itself over the next sheet. */
     @Test fun aFormAskedForOnAPageThatClosedDoesNotOpen() = runTest {
         val forms = forms()
         forms.open(sheet(entry), entry, isNew = false)
-        forms.pageClosed()
+        forms.pageClosed(setOf("t1"))
         advanceUntilIdle()
         assertNull(forms.form.value)
         assertEquals("nothing holds back the next one", OwnEntriesUi(), forms.entries.value)

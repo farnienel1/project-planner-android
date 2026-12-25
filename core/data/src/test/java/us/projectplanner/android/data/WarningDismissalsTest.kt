@@ -156,7 +156,10 @@ class WarningDismissalsTest {
     /** The rule's own null: this cannot be dismissed. */
     @Test fun whatTheRuleSaysCannotBeDismissedFails() = runTest {
         assertTrue(dismissals().dismiss(session(), ask.copy(keys = emptyList()), emptyList()) is ClashApprovalResult.Failed)
-        assertTrue(dismissals().dismissQualification(session(), expired.copy(qualificationId = "")) is ClashApprovalResult.Failed)
+        assertEquals(
+            ClashApprovalResult.Failed("This qualification warning cannot be dismissed.", null),
+            dismissals().dismissQualification(session(), expired.copy(qualificationId = "")),
+        )
         assertTrue(sink.batches.isEmpty())
     }
 

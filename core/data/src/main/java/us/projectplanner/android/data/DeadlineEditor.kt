@@ -47,9 +47,9 @@ import us.projectplanner.android.rulebook.text
 @Serializable
 data class DeadlineJob(val id: String, val smallWorks: Boolean, val name: String)
 
-/** Somebody picked on the form: the `users` id, the name shown, and the [line] under it that tells two of one name apart. */
+/** Somebody the form offers: the `users` id, the name shown, the [line] under it, and whether they are on this job (`deadlinePeopleForJob`). */
 @Serializable
-data class DeadlinePerson(val id: String, val name: String, val line: String = "")
+data class DeadlinePerson(val id: String, val name: String, val line: String = "", val isLive: Boolean = false)
 
 /** The site audit a deadline is linked to: its id and the title stored with it. */
 @Serializable

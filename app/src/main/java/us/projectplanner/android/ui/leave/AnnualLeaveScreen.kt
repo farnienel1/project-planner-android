@@ -771,6 +771,18 @@ private fun TeamDay(cell: TeamDayCell, selected: Boolean, onDay: (String) -> Uni
         LeaveCalendarColour.WEEKEND -> LeavePalette.Weekend to LeavePalette.Ink2
         else -> LeavePalette.Card to LeavePalette.Ink
     }
+    // TalkBack reads a day as iOS `teamDayLabel` (HolidayView.swift:1040): who is off, else a weekend or bank holiday. The
+    // colours and two people's initials are all it had.
+    val spoken = cell.spokenDate ?: cell.title
+    val dayLabel = when {
+        cell.off.isNotEmpty() -> stringResource(
+            R.string.leave_team_day_on_leave, spoken,
+            cell.off.map { if (it.pending) stringResource(R.string.leave_team_day_pending_name, it.name) else it.name }.joinToString(", "),
+        )
+        cell.bankHoliday != null -> stringResource(R.string.leave_team_day_bank_holiday, spoken, cell.bankHoliday)
+        cell.colour == LeaveCalendarColour.WEEKEND -> stringResource(R.string.leave_team_day_weekend, spoken)
+        else -> spoken
+    }
     // iOS `AnnualLeaveDayFace`: the opened day's ring, else an amber ring when any of it is still a request (inside the
     // blue on a day with two or more), else today's.
     val pending = cell.colour == LeaveCalendarColour.TEAM_ONE_PENDING || cell.colour == LeaveCalendarColour.TEAM_MANY_PENDING
@@ -785,6 +797,7 @@ private fun TeamDay(cell: TeamDayCell, selected: Boolean, onDay: (String) -> Uni
                 },
             )
             .clickable(role = Role.Button) { onDay(cell.dayKey) }
+            .semantics { contentDescription = dayLabel; this.selected = selected }
             .testTag("leave.teamDay.${cell.dayKey}"),
         contentAlignment = Alignment.Center,
     ) {

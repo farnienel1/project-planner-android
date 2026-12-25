@@ -23,8 +23,8 @@ class AnswersWaitForTheLockTest {
 
     /** What holds such a box among other things, and checks the lock for that box alone. */
     private val holdOne = setOf(
-        "AddUserContent", "AnnualLeaveContent", "MaterialSendListContent", "MyScheduleContent", "OwnLeaveChangeOverlays", "PayQuestionDialog",
-        "RowDeleteDialogs", "SiteMapContent",
+        "AddUserContent", "AnnualLeaveContent", "MapPage", "MaterialSendListContent", "MyScheduleContent", "OwnLeaveChangeOverlays",
+        "PayQuestionDialog", "RowDeleteDialogs",
     )
 
     @Test fun everyBoxThatOpensOnAnAnswerWaits() {

@@ -48,7 +48,14 @@ class WarningsActionsTest {
         assertEquals(WarningsMessageKind.PENDING_SYNC, WarningsActions.dismissMessage(ClashApprovalResult.PendingSync))
     }
 
-
+    /** The page's model outlives it: "Updated · 3 active · …" of the last visit was said again when Warnings was opened again. */
+    @Test fun whatRefreshSaidGoesWithItsVisit() {
+        assertNull(WarningsMessage(1, WarningsMessageKind.UPDATED, ofRefresh = true).forNextVisit())
+        assertNull(WarningsMessage(2, WarningsMessageKind.ONLINE_ONLY, "Connect to the internet to change this", ofRefresh = true).forNextVisit())
+        // A dismissal that failed after the page was left is still told.
+        val failed = WarningsMessage(3, WarningsMessageKind.DISMISS_FAILED, "Could not dismiss this warning. Try again.")
+        assertEquals(failed, failed.forNextVisit())
+    }
 
     private class Canned(private val answers: Boolean = true) : RulebookEngine {
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)

@@ -26,7 +26,6 @@ import us.projectplanner.android.rulebook.MyProfileSummary
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.annualLeaveEmploymentInput
-import us.projectplanner.android.rulebook.assignedQualificationExpiries
 import us.projectplanner.android.rulebook.bookingLoadStart
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.organizationWeek
@@ -58,7 +57,7 @@ sealed interface MyProfileFiguresState {
 
     /**
      * No card, and none will come until something changes: the person's leave adjustments could not be read (iOS and web
-     * show nothing then, review r306 #9), or the `privatePay` switch could not be had (known issue #97).
+     * show nothing then, review r306 #9).
      */
     data object NotShown : MyProfileFiguresState
 
@@ -86,9 +85,6 @@ sealed interface MyProfileFiguresState {
 sealed interface LeaveEmploymentRead {
     /** The switches or the pay record have not answered yet (at most a few seconds). */
     data object Waiting : LeaveEmploymentRead
-
-    /** `platformConfig/app` could not be had: `privatePay` is unknown, never "off" (known issues #30, #97). */
-    data object SwitchesUnknown : LeaveEmploymentRead
 
     data object RulesUnavailable : LeaveEmploymentRead
 
@@ -203,7 +199,6 @@ class MyProfileFiguresBuilder(
         // iOS review r306 #2: the employment type from the pay record while `privatePay` is on.
         val employment: JsonElement = when (val read = inputs.employment) {
             LeaveEmploymentRead.Waiting -> return built(MyProfileFiguresState.Loading)
-            LeaveEmploymentRead.SwitchesUnknown -> return built(MyProfileFiguresState.NotShown)
             LeaveEmploymentRead.RulesUnavailable -> return built(MyProfileFiguresState.RulesUnavailable)
             LeaveEmploymentRead.Off -> stored
             is LeaveEmploymentRead.PayRecord -> (engine.annualLeaveEmploymentInput(JsonObject(mapOf(
@@ -322,21 +317,12 @@ class MyProfileFiguresBuilder(
     ).filter { it.second != JsonNull }.toMap())
 
     /**
-     * Each operatives row as iOS `Operative.rulebookQualificationRow` passes it: the rulebook's
-     * `assignedQualificationExpiries` for the expiries. Kept until the operatives change. Null without an answer.
+     * Each operatives row as iOS `Operative.rulebookQualificationRow` passes it ([qualificationExpiryOperative], as every
+     * page's). Kept until the operatives change. Null without an answer.
      */
     private suspend fun operativeRows(operatives: List<JsonObject>): List<JsonObject>? {
         operativeRowsCache?.takeIf { it.first == operatives }?.let { return it.second }
-        val rows = operatives.map { row ->
-            val expiries = engine.assignedQualificationExpiries(row) ?: return null
-            JsonObject(mapOf(
-                "id" to (row["id"] ?: JsonNull),
-                "isActive" to (row["isActive"] ?: JsonPrimitive(true)),
-                "email" to (row["email"] ?: JsonNull),
-                "name" to (row["name"] ?: JsonNull),
-                "expiries" to JsonArray(expiries),
-            ))
-        }
+        val rows = operatives.map { engine.qualificationExpiryOperative(it) ?: return null }
         operativeRowsCache = operatives to rows
         return rows
     }
@@ -465,19 +451,20 @@ class MyProfileFiguresData(
 
     /**
      * The `privatePay` switch, then the pay record (iOS `AnnualLeaveEmploymentModel`): a copy of `platformConfig/app`
-     * (cached or the server's) or the server's "none" is an answer; a cache-only "none" is not, and after [waitMs] the
-     * switch is unknown until an answer comes. While it is on, `payProfiles/{id}` for the person's id, then their former
-     * ids (`payProfilePath`), the first that exists. A read that fails everywhere, or has only the phone's cache after
+     * (cached or the server's) or the server's "none" is an answer; a cache-only "none" is not. If nothing better comes
+     * within [waitMs], `securitySwitchOn` is asked with no document, as the iPhone (`waitForSwitches`, the same 5 s) and
+     * the website (`securitySwitchesReady`, 3 s) do, and as [LeaveBalanceSource]; the real answer still replaces it when
+     * it comes (known issues #30, #97). While it is on, `payProfiles/{id}` for the person's id, then their former ids
+     * (`payProfilePath`), the first that exists. A read that fails everywhere, or has only the phone's cache after
      * [waitMs], is "not read".
      */
     private fun employment(): Flow<LeaveEmploymentRead> = platformConfig
         .map { if (it.failed || it.config != null || !it.fromCache) Gate.Known(it.config) else Gate.Waiting }
-        .orAfter(waitMs, Gate.Unknown) { it is Gate.Known }
+        .orAfter(waitMs, Gate.Known(null)) { it is Gate.Known }
         .distinctUntilChanged()
         .mapLatest { gate ->
             when (gate) {
                 Gate.Waiting -> Switch.Waiting
-                Gate.Unknown -> Switch.Unknown
                 is Gate.Known -> when (engine.securitySwitchOn(gate.config, session.organizationId, "privatePay")) {
                     null -> Switch.RulesUnavailable
                     false -> Switch.Off
@@ -489,7 +476,6 @@ class MyProfileFiguresData(
         .flatMapLatest { switch ->
             when (switch) {
                 Switch.Waiting -> flowOf(LeaveEmploymentRead.Waiting)
-                Switch.Unknown -> flowOf(LeaveEmploymentRead.SwitchesUnknown)
                 Switch.RulesUnavailable -> flowOf(LeaveEmploymentRead.RulesUnavailable)
                 Switch.Off -> flowOf(LeaveEmploymentRead.Off)
                 Switch.On -> payRecord()
@@ -499,11 +485,10 @@ class MyProfileFiguresData(
 
     private sealed interface Gate {
         data object Waiting : Gate
-        data object Unknown : Gate
         data class Known(val config: JsonObject?) : Gate
     }
 
-    private enum class Switch { Waiting, Unknown, RulesUnavailable, Off, On }
+    private enum class Switch { Waiting, RulesUnavailable, Off, On }
 
     private fun payRecord(): Flow<LeaveEmploymentRead> = flow {
         val former = (session.user["formerUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.trim()?.ifEmpty { null } }.orEmpty()

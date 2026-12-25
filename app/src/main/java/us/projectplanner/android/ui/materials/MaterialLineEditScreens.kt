@@ -508,7 +508,7 @@ internal fun MaterialLineAlertDialog(alert: MaterialLineAlert, onDismiss: () -> 
             dismissButton = { if (alert.retry != null) TextButton(onClick = onDismiss) { Text(stringResource(R.string.material_line_cancel)) } },
         )
         is MaterialLineAlert.SaveFailed -> FailedDialog(namedAlertTitle(stringResource(R.string.material_line_could_not_save), alert.item), alert.message, onDismiss)
-        is MaterialLineAlert.DeleteFailed -> FailedDialog(stringResource(R.string.materials_could_not_delete), alert.message, onDismiss)
+        is MaterialLineAlert.DeleteFailed -> FailedDialog(namedAlertTitle(stringResource(R.string.materials_could_not_delete), alert.item), alert.message, onDismiss)
     }
 }
 

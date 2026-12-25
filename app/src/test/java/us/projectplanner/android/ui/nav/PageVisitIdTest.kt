@@ -88,7 +88,8 @@ class PageVisitIdTest {
         for (route in PAGES_NEW_EACH_VISIT) {
             val name = Regex("""const val ([A-Z_]+) = "$route"""").find(catalog)!!.groupValues[1]
             val case = registry.substringAfter("\n        Routes.$name ->", "").substringBefore("\n        Routes.")
-            assertTrue(name, "hiltViewModel(key = page.encode())" in case)
+            assertTrue(name, "hiltViewModel(key = page.encode())" in case || "listModel(page, shared)" in case)
         }
+        assertTrue("listModel finds its view model by the page too", "hiltViewModel<M>(key = page.encode() + part)" in registry)
     }
 }

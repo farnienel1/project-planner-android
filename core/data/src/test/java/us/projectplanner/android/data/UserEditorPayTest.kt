@@ -32,6 +32,7 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.PayAmount
 import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.RateVisitor
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -241,6 +242,41 @@ class UserEditorPayTest {
         val asked = engine.calls.last { it.function == "homeCompanyEditRefusal" }.args[0].jsonObject
         assertEquals(listOf(JsonPrimitive(true), JsonPrimitive(false)), listOf(asked["privatePay"], asked["isSelf"]))
         assertTrue(JsonPrimitive("dayRate") in (asked.getValue("changedFields") as JsonArray))
+    }
+
+    /**
+     * 1.181.0 (P811): somebody whose own company is another one, with no rate here. A new name is saved: the rate check is told
+     * whose person it is and what the page opened with. The first rate typed is this company's alone, with nothing before it.
+     */
+    @Test fun withNoRateHereYetANewNameIsSavedAndTheFirstRateHasNoneBeforeIt() = runTest {
+        val visitor = JsonObject(stored + ("organizationId" to JsonPrimitive("org2")))
+        // As `payEditorStartingValues` answers for them: the account without the other company's rate.
+        val page = loaded(
+            pay(privatePay = true, amount = null).copy(
+                record = JsonObject(visitor - setOf("payBasis", "dayRate")), rateVisitor = RateVisitor("org1", JsonPrimitive("org2"), "self_employed", "day", null),
+            ),
+            stored = visitor,
+        )
+        val untouched = "payRateRequiredError" to { a: JsonArray ->
+            val visit = a[1].jsonObject
+            val touched = a[0] != visit["opened"] || visit["homeOrganizationId"] == visit["organizationId"]
+            if (touched) answers.getValue("payRateRequiredError")(a) else JsonNull
+        }
+        val rules = RecordingEngine(answers + untouched)
+        assertEquals(UserEditSave.Saved(), save(UserEdit(page, name = NameEdit("Ray", "Lee"), checksRate = true), rules))
+        assertEquals(listOf("organizations/org1/memberNames/U1"), sink.batches.single().map { it.path })
+        assertEquals(
+            json("""{"organizationId":"org1","homeOrganizationId":"org2","opened":{"employmentType":"self_employed","payBasis":"day","dayRate":null}}"""),
+            rules.calls.single { it.function == "payRateRequiredError" }.args[1],
+        )
+
+        sink.batches.clear()
+        // The amount that is on their account: it is written here all the same, and never as the rate before.
+        assertEquals(UserEditSave.Saved(), save(UserEdit(page, pay = EditPayChange(rate = Answered(200.0)), checksRate = true), rules))
+        assertEquals(JsonNull, rules.calls.single { it.function == "payRateChangeWrites" }.args[0].jsonObject.getValue("previousProfile").jsonObject["rate"])
+        assertEquals(setOf(profilePath, historyPath, copyPath), sink.batches.single().map { it.path }.toSet())
+        assertEquals("day", set(profilePath)["payBasis"])
+        assertEquals(200.0, set(profilePath).number("dayRate"), 0.0)
     }
 
     @Test fun aClearedRateComesOffBothDocuments() = runTest {

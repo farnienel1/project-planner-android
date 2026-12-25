@@ -67,13 +67,14 @@ class TeamLeavePresentTest {
             teamSoon = TeamLeaveSoon(emptyList(), listOf("ollie"), 0, 1, "1 soon"), yearLabel = "Jan 2026 – Dec 2026", waitingWords = emptyMap(), alsoOff = emptyMap(),
             users = emptyList(), balance = LeaveBalance.Loading, bankHolidays = emptyMap(), bankHolidayStatus = HolidayStatus.Loaded, fromCache = false, failedSources = 0,
             lists = LeavePhoneLists(LeavePhoneList("", "", "", emptyList()), LeavePhoneList("", "", "", emptyList())), dayColours = emptyMap(),
+            teamSpokenDays = mapOf("2026-12-11" to "11 December 2026"),
         )
         assertEquals(
             listOf(
                 TeamDayCell("2026-12-08", 8, "Tue 8 Dec", emptyList(), isToday = true, colour = "none"),
                 TeamDayCell(
                     "2026-12-11", 11, "Fri 11 Dec", listOf(TeamOff("Ollie Op", "Full day", pending = false), TeamOff("Bob Fox", "PM", pending = true)),
-                    isToday = false, colour = "teamManyPending",
+                    isToday = false, colour = "teamManyPending", spokenDate = "11 December 2026",
                 ),
             ),
             AnnualLeaveViewModel.teamCells(state),
@@ -116,6 +117,15 @@ class TeamLeavePresentTest {
         val refused = AnnualLeaveViewModel.teamList(basis, AnnualLeaveViewModel.TeamPart(TeamListQuery(), AnnualLeaveViewModel.NO_LISTING, TeamFigures.RulesUnavailable))
         assertEquals(true, refused.rulesUnavailable)
         assertEquals(true, refused.balancesUnavailable)
+    }
+
+    /** Known issue #1227: leave that was not read has the page's own card, not the words of a balance that failed. */
+    @Test fun balancesWithoutTheLeaveAreNotSaidTwice() {
+        fun missing(read: Boolean) = AnnualLeaveViewModel.teamList(
+            basis.copy(leaveRead = read), AnnualLeaveViewModel.TeamPart(TeamListQuery(), TeamListing(listOf("ann"), emptyList()), figures(known = false)),
+        ).balancesMissing
+        assertEquals(true, missing(read = true))
+        assertEquals(false, missing(read = false))
     }
 
     /** "Days booked" waits for everybody: too low a total is never shown. */

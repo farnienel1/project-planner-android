@@ -162,7 +162,7 @@ class WarningsViewModel @Inject constructor(
                 WarningsRefreshModel.Scan(scanned.filter { it?.first === next }.mapNotNull { it?.second }, next::scanDays)
             }
         },
-        say = { kind, updated -> _message.value = messageOf(kind).copy(updated = updated) },
+        say = { kind, updated -> _message.value = messageOf(kind).copy(updated = updated, ofRefresh = true) },
     )
 
     /** Refresh is running: its button spins. */
@@ -252,6 +252,7 @@ class WarningsViewModel @Inject constructor(
             scanned.value = null
             direction.value = null
             shown = null
+            _message.update { it?.forNextVisit() }
             dismissModel.reset()
         }
         if (!started) return

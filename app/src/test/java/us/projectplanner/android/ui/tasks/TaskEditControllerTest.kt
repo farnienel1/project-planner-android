@@ -115,6 +115,19 @@ class TaskEditControllerTest {
 
     private fun engine() = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject })
 
+    /** The same with [maker] as `newTaskAssignees` for whoever has [email]: recognisable ids, not the rule itself (`NewTaskRulesTest`). */
+    private fun engineWithMaker(email: String, maker: String) = Canned(
+        canned["calls"]!!.jsonArray.map { it.jsonObject } + JsonObject(mapOf(
+            "function" to JsonPrimitive("newTaskAssignees"),
+            "args" to JsonArray(listOf(JsonObject(mapOf("email" to JsonPrimitive(email), "managers" to refs["managers"]!!, "operatives" to refs["operatives"]!!)))),
+            "answer" to Json.parseToJsonElement(maker),
+        )),
+    )
+
+    private val makerEmail = "olu@site.example"
+    private fun makerSession() = session.copy(email = makerEmail)
+    private fun makerEngine() = engineWithMaker(makerEmail, """{"managerIds":[],"operativeIds":["op1"]}""")
+
     /** The controller's clock: `refs.nowIso`, the moment `dayKeyInOrganizationZone` was asked about. */
     private val clock = 1_797_500_000_123L
 
@@ -169,6 +182,61 @@ class TaskEditControllerTest {
         assertEquals(listOf("Electrician"), tradeChoices(ui.managers + ui.operatives))
         assertEquals(listOf("Low", "Normal", "High", "Urgent"), ui.priorities.map { it.first })
         assertTrue("New task has no status", ui.statuses.isEmpty())
+    }
+
+    /** P767: whoever makes the task is on it when it opens, and Back does not ask about that. */
+    @Test fun aNewTaskStartsWithWhoeverMakesIt() = runTest {
+        val engine = makerEngine()
+        val c = TaskEditController(engine, FakeEditing(), this, makerSession(), nowMs = { clock })
+        c.openNew(board(), "J1")
+        advanceUntilIdle()
+        assertTrue(engine.missed.toString(), engine.missed.isEmpty())
+        val ui = c.form.value!!
+        assertEquals(emptyList<String>() to listOf("op1"), ui.draft.managerIds to ui.draft.operativeIds)
+        assertFalse("nothing was changed yet", ui.changed)
+        c.cancelForm()
+        assertNull("Back at once closes it", c.form.value)
+    }
+
+    /** The email of the person's own document first, as elsewhere. */
+    @Test fun theMakerIsFoundByTheirOwnEmail() = runTest {
+        val own = session.copy(email = "sign-in@site.example", user = JsonObject(mapOf("email" to JsonPrimitive("max@site.example"))))
+        val engine = engineWithMaker("max@site.example", """{"managerIds":["m1"],"operativeIds":[]}""")
+        val c = TaskEditController(engine, FakeEditing(), this, own, nowMs = { clock })
+        c.openNew(board(), "J1")
+        advanceUntilIdle()
+        assertEquals(listOf("m1") to emptyList<String>(), c.form.value!!.draft.let { it.managerIds to it.operativeIds })
+    }
+
+    @Test fun theMakerTakenOffIsNotOnTheSavedTask() = runTest {
+        val editing = FakeEditing()
+        val c = TaskEditController(makerEngine(), editing, this, makerSession(), nowMs = { clock })
+        c.openNew(board(), "J1")
+        advanceUntilIdle()
+        c.togglePerson(manager = false, id = "op1")
+        assertTrue(c.form.value!!.changed)
+        editing.answers += TaskSave.Saved
+        c.saveForm()
+        advanceUntilIdle()
+        assertEquals(emptyList<String>() to emptyList<String>(), editing.created.single().let { it.managerIds to it.operativeIds })
+    }
+
+    /** Edit keeps the people the task has: the rule is for a new task only. */
+    @Test fun editAddsNobody() = runTest {
+        val engine = engineWithMaker("max@site.example", """{"managerIds":["m1"],"operativeIds":[]}""")
+        val c = TaskEditController(engine, FakeEditing(), this, session.copy(email = "max@site.example"), nowMs = { clock })
+        c.openEdit(board(), task)
+        advanceUntilIdle()
+        assertEquals(emptyList<String>() to listOf("op1"), c.form.value!!.draft.let { it.managerIds to it.operativeIds })
+        assertFalse("newTaskAssignees" in engine.asked)
+    }
+
+    @Test fun withoutAnAnswerAboutTheMakerNewTaskSaysSo() = runTest {
+        val c = TaskEditController(engine(), FakeEditing(), this, makerSession(), nowMs = { clock })
+        c.openNew(board(), "J1")
+        advanceUntilIdle()
+        assertNull(c.form.value)
+        assertTrue(c.alert.value is TaskAlert.RulesUnavailable)
     }
 
     /** New task from a small work whose id a project has too: the form names the small work (its page's own collection). */

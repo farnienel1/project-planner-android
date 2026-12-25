@@ -102,7 +102,7 @@ class SiteAuditContentTest {
 
     /** Known issue #1221: "No site audits" and 0 photos stood here for a job this phone had never opened, without a signal. */
     @Test fun auditsThatWereNotReadAreNotNone() {
-        rule.setContent { WithSignal(online = false) { JobSiteAuditsContent(PageState.Ready(page.copy(audits = emptyList()), unread = NotRead.WAITING), onBack = {}, onOpen = {}) } }
+        rule.setContent { WithSignal(online = false) { JobSiteAuditsContent(PageState.Ready(page.copy(audits = emptyList(), stats = SiteAuditListStats(0, 0, 0, emptyList())), unread = NotRead.WAITING), onBack = {}, onOpen = {}) } }
         rule.onNodeWithTag("siteAudits.notRead").assertIsDisplayed()
         rule.onNodeWithTag("siteAudits.empty").assertDoesNotExist()
         for (stat in listOf("audits", "photos")) rule.onNodeWithTag("siteAudits.stat.$stat.value", useUnmergedTree = true).assertTextEquals("–")

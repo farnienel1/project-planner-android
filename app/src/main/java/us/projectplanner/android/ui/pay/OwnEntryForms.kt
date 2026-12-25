@@ -88,9 +88,13 @@ internal class OwnEntryForms(
         entries.value.waiting?.let(::forget)
     }
 
-    /** The page has closed: [giveUp], and what the last change said was read on it. */
-    fun pageClosed() {
+    /**
+     * The pages of the sheets [closed] have closed: [giveUp], and what the last change said was read there. What was said about
+     * another sheet after its page had closed waits for that sheet.
+     */
+    fun pageClosed(closed: Set<String>) {
         visits++
+        if (entries.value.documentId !in closed) return
         giveUp()
         entries.update { if (it.busy) it else it.copy(message = null) }
     }

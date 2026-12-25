@@ -149,7 +149,7 @@ internal fun RateField(pay: EditPayUi, enabled: Boolean, actions: EditUserAction
         TypedField(
             stringResource(if (pay.hourly) R.string.person_hourly_rate else R.string.person_day_rate), pay.rateText, pay.rateEdited, enabled,
             KeyboardOptions(keyboardType = KeyboardType.Decimal), "$tag.dayRate.field",
-            hint = stringResource(R.string.edit_user_rate_hint), sign = pay.currencySymbol, onType = actions::setRate, accepts = ::isRateText,
+            hint = stringResource(R.string.edit_user_rate_hint), sign = pay.currencySymbol, onType = actions::setRate,
         )
     }
     pay.rateError?.let {
@@ -157,9 +157,6 @@ internal fun RateField(pay: EditPayUi, enabled: Boolean, actions: EditUserAction
     }
     Text(pay.saveNote, fontSize = 11.sp, color = PPInk.Ink2, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 10.dp).testTag("$tag.payBasisNote"))
 }
-
-/** Only what can be a rate (or nothing): digits, then one point or comma, so a slip never reads as "no rate". */
-internal fun isRateText(text: String): Boolean = text.isEmpty() || Regex("""\d+[.,]?\d*""").matches(text)
 
 /** iOS `dayRateHistoryChromeBlock`: newest first, the day it starts and the amount. */
 @Composable
@@ -185,7 +182,7 @@ private val WORDS = KeyboardOptions(capitalization = KeyboardCapitalization.Word
 @Composable
 private fun TypedField(
     label: String, value: String, edited: Boolean, enabled: Boolean, keyboard: KeyboardOptions, tag: String,
-    hint: String = "", sign: String = "", accepts: (String) -> Boolean = { true }, onType: (String) -> Unit,
+    hint: String = "", sign: String = "", onType: (String) -> Unit,
 ) {
     var typed by remember { mutableStateOf(value) }
     LaunchedEffect(value, edited) { if (!edited) typed = value }
@@ -202,7 +199,7 @@ private fun TypedField(
                 if (typed.isEmpty() && hint.isNotEmpty()) Text(hint, style = style, color = PPInk.Ink2)
                 BasicTextField(
                     value = typed,
-                    onValueChange = { if (accepts(it)) { typed = it; onType(it) } },
+                    onValueChange = { typed = it; onType(it) },
                     enabled = enabled,
                     singleLine = true,
                     keyboardOptions = keyboard,
@@ -247,6 +244,13 @@ internal fun PayQuestionDialog(question: PayQuestion, actions: EditUserActions, 
                 Text(stringResource(R.string.edit_user_not_kept_message, what.joinToString(", ")), Modifier.testTag("$tag.notKept"))
             },
             confirmButton = { TextButton(onClick = actions::closeQuestion, modifier = Modifier.testTag("$tag.notKept.ok")) { Text(stringResource(R.string.edit_user_ok)) } },
+        )
+        PayQuestion.SelfBookOff -> AlertDialog(
+            onDismissRequest = actions::closeQuestion,
+            title = { Text(stringResource(R.string.edit_user_self_book_off_title)) },
+            text = { Text(stringResource(R.string.edit_user_self_book_off_message), Modifier.testTag("$tag.selfBookOff")) },
+            confirmButton = { TextButton(onClick = actions::confirmSelfBookOff, modifier = Modifier.testTag("$tag.selfBookOff.yes")) { Text(stringResource(R.string.edit_user_self_book_off_continue)) } },
+            dismissButton = cancel,
         )
         is PayQuestion.ConfirmEmployment -> AlertDialog(
             onDismissRequest = actions::closeQuestion,

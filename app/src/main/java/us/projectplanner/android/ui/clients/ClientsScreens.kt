@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -93,6 +94,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canDeleteClient
 import us.projectplanner.android.rulebook.canOpenClients
 import us.projectplanner.android.rulebook.canOpenJobTypes
+import us.projectplanner.android.rulebook.canOpenNavigationPage
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.GroupTitle
@@ -168,8 +170,8 @@ internal fun <T> PageGate.page(open: PageState<T>): PageState<T> = when (this) {
     PageGate.Asking, PageGate.Locked -> PageState.Loading
 }
 
-/** The two pages these screens are, each with its own rulebook gate. */
-enum class CataloguePage { Clients, JobTypes }
+/** The two pages these screens are, and Wholesalers ([us.projectplanner.android.ui.materials]), each with its own rulebook gate. */
+enum class CataloguePage { Clients, JobTypes, Wholesalers }
 
 /**
  * Whether the person may open [page] (RULEBOOK §35, 1.141.0, P36): `canOpenClients` / `canOpenJobTypes` for the person
@@ -182,17 +184,26 @@ internal suspend fun mayOpen(engine: RulebookEngine, session: Session, creatorUs
     return when (page) {
         CataloguePage.Clients -> engine.canOpenClients(user, profileLoading = false)
         CataloguePage.JobTypes -> engine.canOpenJobTypes(user, profileLoading = false)
+        // The menu's own answer for the row (`navigationPages`): the page has no gate function of its own.
+        CataloguePage.Wholesalers -> engine.canOpenNavigationPage(user, "wholesalers", profileLoading = false)
     }
 }
+
+/** The organisation document's creator ([organizationCreator]); null when the organisation cannot be read in time. */
+private suspend fun creatorInTime(listener: PlannedListener, session: Session): OrganizationCreator.Known? = withTimeoutOrNull(5_000) {
+    listener.listenOrganization(session.organizationId).map(::organizationCreator).filterIsInstance<OrganizationCreator.Known>().first()
+}
+
+/** [mayOpen] once the organisation's creator is known; null also when the organisation cannot be read in time. */
+internal suspend fun mayOpen(engine: RulebookEngine, listener: PlannedListener, session: Session, page: CataloguePage): Boolean? =
+    creatorInTime(listener, session)?.let { mayOpen(engine, session, it.id, page) }
 
 /**
  * The signed-in person as the page rules take them ([permissionSubject]) once the organisation's creator is known; null
  * without a rulebook answer, or when the organisation cannot be read in time.
  */
 internal suspend fun signedInSubject(engine: RulebookEngine, listener: PlannedListener, session: Session): JsonObject? {
-    val creator = withTimeoutOrNull(5_000) {
-        listener.listenOrganization(session.organizationId).map(::organizationCreator).filterIsInstance<OrganizationCreator.Known>().first()
-    } ?: return null
+    val creator = creatorInTime(listener, session) ?: return null
     return permissionSubject(engine, session, creator.id)
 }
 
@@ -318,6 +329,12 @@ fun ClientsScreen(session: Session, shared: SessionDataViewModel, viewModel: Cli
     val controller by viewModel.editor.collectAsState()
     ClosesWhenLocked(locked, onBack)
     val c = controller ?: return
+    ClientsPage(ui, c, onBack, onClient)
+}
+
+/** The clients and New Client over them (iOS `.sheet`): after it the list is where it was scrolled to. */
+@Composable
+internal fun ClientsPage(ui: PageState<List<ClientUi>>, c: ClientEditorController, onBack: () -> Unit, onClient: (String) -> Unit) {
     PageUnderSheet(covered = clientEditorHost(c)) { ClientsContent(ui, onBack, onClient, onNew = c::openNew) }
 }
 
@@ -408,7 +425,7 @@ private fun IconText(icon: ImageVector, text: String, iconTint: Color, textColou
     Row(verticalAlignment = Alignment.Top) {
         Icon(icon, null, tint = iconTint, modifier = Modifier.size(13.dp).padding(top = 2.dp))
         Spacer(Modifier.width(5.dp))
-        Text(text, style = MaterialTheme.typography.bodySmall, color = textColour, maxLines = maxLines)
+        Text(text, style = MaterialTheme.typography.bodySmall, color = textColour, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
     }
 }
 

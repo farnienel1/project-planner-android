@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -92,6 +93,8 @@ import us.projectplanner.android.data.WeekBookings
 import us.projectplanner.android.rulebook.MapPoint
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
+import us.projectplanner.android.ui.booking.BookingEditNotice
+import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
@@ -142,6 +145,7 @@ data class SiteMapActions(
 fun SiteMapScreen(viewModel: SiteMapViewModel, session: Session, shared: SessionDataViewModel, onBack: () -> Unit) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val notice by viewModel.notice.collectAsStateWithLifecycle()
     WithMapTiles {
         SiteMapContent(
             ui,
@@ -149,6 +153,7 @@ fun SiteMapScreen(viewModel: SiteMapViewModel, session: Session, shared: Session
                 onBack, viewModel::shift, viewModel::showCompleted, viewModel::select, viewModel::retryLookups,
                 viewModel::askPin, viewModel::closePin, viewModel::usePin, viewModel::retry, viewModel::dismissPinNotSaved,
             ),
+            notice, viewModel::noticeShown,
         )
     }
 }
@@ -207,7 +212,16 @@ private fun openingArea(office: MapPoint?): OsmMapState.MapArea {
  * screen provides them ([us.projectplanner.android.ui.map.LocalMapTiles]).
  */
 @Composable
-internal fun SiteMapContent(ui: SiteMapUi, actions: SiteMapActions = SiteMapActions()) {
+internal fun SiteMapContent(ui: SiteMapUi, actions: SiteMapActions = SiteMapActions(), notice: BookingEditRouting.Notice? = null, onNoticeShown: (Long) -> Unit = {}) {
+    Box(Modifier.fillMaxSize()) {
+        MapPage(ui, actions)
+        // Previous or Next with no answer from the rulebook: the short message Daily overview has (#1031).
+        BookingEditNotice(notice, onNoticeShown, tag = "siteMap.notice", modifier = Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+@Composable
+private fun MapPage(ui: SiteMapUi, actions: SiteMapActions) {
     val page = (ui.page as? PageState.Ready)?.value
     var listing by rememberSaveable { mutableStateOf(false) }
     val chosen = page?.jobs?.firstOrNull { it.id == ui.selected && it.point != null }

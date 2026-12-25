@@ -172,6 +172,17 @@ class SessionWrappersTest {
         assertEquals("This organisation has been deleted and will be erased.", engine.organizationDeletedMessage(null, "Europe/London"))
     }
 
+    /** The fields the open session follows (#1164): every one a name, a phone number or a photo, and nothing about access or pay. */
+    @Test fun whatNamesAndReachesAPersonIsTheRulebooks() = runTest {
+        assertEquals(
+            setOf(
+                "firstName", "givenName", "surname", "lastName", "familyName", "displayName", "name",
+                "mobileNumber", "mobile", "phone", "phoneNumber", "profilePhotoURL", "photoURL",
+            ),
+            engine.userDocumentKeys(),
+        )
+    }
+
     @Test fun aParsedRowsTrueFalseFieldIsReadOnlyWhenItIsOne() {
         // A field read only (no rule): a stored boolean, not the text "true".
         val row = objOf("""{"isActive":true,"isAdmin":false,"text":"true","n":1}""")

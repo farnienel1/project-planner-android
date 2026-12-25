@@ -57,6 +57,11 @@
     <string name="leave_day_approved_full">%1$s, approved full day</string>
     <string name="leave_day_approved_half">%1$s, approved half day</string>
     <string name="leave_day_pending">%1$s, pending</string>
+    <!-- TalkBack for a day of the Team calendar, as iOS `teamDayLabel`: "14 December 2026, Ollie Op, Bob Fox (pending) on leave". -->
+    <string name="leave_team_day_on_leave">%1$s, %2$s on leave</string>
+    <string name="leave_team_day_pending_name">%1$s (pending)</string>
+    <string name="leave_team_day_weekend">%1$s, weekend</string>
+    <string name="leave_team_day_bank_holiday">%1$s, %2$s, bank holiday</string>
     <plurals name="leave_book_done_request">
         <item quantity="one">Annual leave request submitted for %1$d day.</item>
         <item quantity="other">Annual leave request submitted for %1$d days.</item>

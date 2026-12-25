@@ -51,7 +51,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -106,6 +105,7 @@ import us.projectplanner.android.ui.components.TrackerStep
 import us.projectplanner.android.ui.components.nameInitials
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.components.JobHeaderBlock
+import us.projectplanner.android.ui.materials.PageUnderSheet
 import us.projectplanner.android.ui.schedule.WhenClosed
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
@@ -176,9 +176,9 @@ fun ScheduleBookingScreen(
         onConfirm = m::confirm,
     )
     val p = picker
-    PageUnderPicker(picking = p != null, picker = {
+    if (p != null) {
         BackHandler { m.closePicker() }
-        if (p != null) SelectPeopleContent(
+        SelectPeopleContent(
             picker = p,
             check = (ui as? ScheduleBookingUi.Ready)?.let { checkDaysOf(it, emptyList()) },
             removeLabel = (ui as? ScheduleBookingUi.Ready)?.removeLabel.orEmpty(),
@@ -191,7 +191,9 @@ fun ScheduleBookingScreen(
             onDecide = m::decide,
             onTrade = m::trade,
         )
-    }) {
+    }
+    // Select people is a sheet over the page on the iPhone: the same steps folded and the same days open after it.
+    PageUnderSheet(covered = p != null) {
         Box(Modifier.fillMaxSize()) {
             ScheduleBookingContent(ui, actions)
             // The Hours sheet over the screen (iOS presents `OperativeCustomHoursSheet` as a sheet).
@@ -200,16 +202,6 @@ fun ScheduleBookingScreen(
     }
     ScheduleAlertHost(alert, onDone = m::alertDone)
     confirmed?.let { text -> BookingConfirmationSheet(text.title, text.message, onClose = m::confirmationClosed) }
-}
-
-/**
- * Select people in place of the booking page while [picking]. The page comes back where it was, with the same steps folded and the
- * same days open: on the iPhone Select people is a sheet over it.
- */
-@Composable
-internal fun PageUnderPicker(picking: Boolean, picker: @Composable () -> Unit, page: @Composable () -> Unit) {
-    val kept = rememberSaveableStateHolder()
-    if (picking) picker() else kept.SaveableStateProvider("page", page)
 }
 
 /** The alerts over the screen, one at a time (iOS `.alert`s). */

@@ -10,11 +10,13 @@ import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.TypedAmount
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.timesheetLoadedSheet
 import us.projectplanner.android.rulebook.timesheetReviewAmountEdit
+import us.projectplanner.android.rulebook.typedMoney
 
 /** What a reviewer's new amount came to. The screen words each one. */
 sealed interface AmountEditOutcome {
@@ -33,8 +35,8 @@ sealed interface AmountEditOutcome {
     data class Gone(val message: String) : AmountEditOutcome
 
     /**
-     * The rule refused it: [message] is the rule's own words (`TIMESHEET_AMOUNT_EDIT_REFUSAL_MESSAGES` through
-     * `timesheetReviewAmountEdit`). Nothing written.
+     * The rule refused it: [message] is the rule's own words (`typedMoney`'s for a text it cannot read, else
+     * `TIMESHEET_AMOUNT_EDIT_REFUSAL_MESSAGES` through `timesheetReviewAmountEdit`). Nothing written.
      */
     data class Refused(val message: String) : AmountEditOutcome
 
@@ -55,29 +57,20 @@ sealed interface AmountEditOutcome {
 }
 
 /**
- * Typed text as the number `timesheetReviewAmountEdit` reads (`newAmount`). Plain conversion only: the text trimmed and
- * read as a decimal number ("12", "12.5", "12." as iOS takes it, ".5"). Anything else (a currency sign, a thousands comma, letters) is passed on as the text itself,
- * so the rule answers it with its own `badAmount` refusal; whether a number is allowed (below 0, above
- * `TIMESHEET_ENTRY_AMOUNT_MAX`) is the rule's. Web strips "£" and commas first (`parseTimesheetManagerAmount`, outside
- * `lib/canonical`) and iOS strips the currency sign: no rulebook function says how typed text becomes an amount
- * (known issue #408, proposal P497).
+ * What `timesheetReviewAmountEdit` is asked with (`newAmount`) once `typedMoney` read the ⚙ box: the amount, or "" for an empty
+ * box, which that rule answers itself ("Enter an amount of 0 or more."). A refused text never gets here: its caller stops first.
  */
-fun typedAmount(text: String): JsonPrimitive {
-    val trimmed = text.trim()
-    val number = trimmed.takeIf { DECIMAL.matches(it) }?.toDoubleOrNull()
-    return if (number != null && number.isFinite()) JsonPrimitive(number) else JsonPrimitive(trimmed)
-}
-
-private val DECIMAL = Regex("""-?\d+(\.\d*)?|-?\.\d+""")
+internal fun TypedAmount.asNewAmount(): JsonPrimitive = if (this is TypedAmount.Amount) JsonPrimitive(value) else JsonPrimitive("")
 
 /**
  * The line manager's ⚙ on one price work or expense entry of someone's timesheet (parity A67, RULEBOOK §8 1.139.0 /
  * 1.140.0; web `draftAfterAmountEdit` then `saveTimesheetDraft`). One Firestore transaction on `settings/{documentId}`:
  *
+ * 0. the typed text is read by `typedMoney` (1.181.0, P778) before the transaction; a text it cannot read is refused in its words;
  * 1. the sheet is read fresh and [timesheetEntriesDecidable] asked again: ⚙ is offered only where ✓ / ✕ are (before the
  *    line manager signs);
- * 2. the sheet as the page showed it ([EntryReviewRequest.shown]) goes to `timesheetReviewAmountEdit` with the typed amount
- *    ([typedAmount]); a refusal is shown in the rule's words;
+ * 2. the sheet as the page showed it ([EntryReviewRequest.shown]) goes to `timesheetReviewAmountEdit` with the amount read
+ *    ([asNewAmount]); a refusal is shown in the rule's words;
  * 3. its `sheet` goes to `timesheetSavePlan` as `next`, with the stored sheet and the page's as `loaded`, and what the plan
  *    says is written ([writeEntryReview]): an entry another device added or changed since stays (1.171.0).
  *
@@ -109,7 +102,9 @@ class TimesheetEntryAmountEditor(
         val gone = engine.textConstant("EDIT_OF_MISSING_DOCUMENT_MESSAGE") ?: return AmountEditOutcome.RulesUnavailable
         val path = "organizations/${session.organizationId}/settings/${request.documentId}"
         val list = TimesheetEntryKinds.field(kind)
-        val amount = typedAmount(amountText)
+        val typed = engine.typedMoney(amountText) ?: return AmountEditOutcome.RulesUnavailable
+        if (typed is TypedAmount.Refused) return AmountEditOutcome.Refused(typed.message)
+        val amount = typed.asNewAmount()
         val at = nowMs()
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
             val stored = read(path) ?: return@transaction Step.Gone

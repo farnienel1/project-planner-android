@@ -8,7 +8,6 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -70,6 +69,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.dashedEdge
 import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -266,6 +266,7 @@ internal fun CatalogueCsvContent(
                         detail = stringResource(R.string.catalogue_csv_upload_detail),
                         icon = Icons.Rounded.UploadFile,
                         accent = MaterialsTheme.Primary,
+                        edge = MaterialsTheme.Primary.copy(alpha = 0.45f),
                         limit = limitText,
                         enabled = uploadEnabled,
                         tag = "catalogueCsv.upload",
@@ -279,6 +280,7 @@ internal fun CatalogueCsvContent(
                         detail = stringResource(R.string.catalogue_csv_replace_detail),
                         icon = Icons.Rounded.Autorenew,
                         accent = PPInk.Amber,
+                        edge = PPInk.Amber.copy(alpha = 0.55f),
                         limit = limitText,
                         enabled = uploadEnabled,
                         tag = "catalogueCsv.replace",
@@ -363,6 +365,8 @@ private fun UploadZone(
     detail: String,
     icon: ImageVector,
     accent: Color,
+    /** The dashed edge's (iOS `dashedColor`). */
+    edge: Color,
     limit: String?,
     enabled: Boolean,
     tag: String,
@@ -371,7 +375,7 @@ private fun UploadZone(
     val shape = RoundedCornerShape(14.dp)
     Column(
         Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(shape).background(PPInk.Card)
-            .border(1.8.dp, accent.copy(alpha = 0.5f), shape)
+            .dashedEdge(14.dp, edge, width = 1.8.dp, dash = 7.dp, gap = 7.dp)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 22.dp).testTag(tag),
         horizontalAlignment = Alignment.CenterHorizontally,

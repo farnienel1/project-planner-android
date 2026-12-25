@@ -102,7 +102,7 @@ class SiteAuditDraftStore(private val root: () -> File, private val io: Coroutin
         job.invokeOnCompletion { adding.remove(id, job) }
     }
 
-    fun isAdding(id: String): Boolean = id in adding
+    fun isAdding(id: String): Boolean = adding.containsKey(id)
 
     /** Leaves out the photos still on their way to the draft [id]. */
     fun stopAdding(id: String) {

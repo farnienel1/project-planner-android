@@ -155,6 +155,9 @@ sealed interface BookMessage {
 
     /** The "Error" alert: [text] the rulebook's or the server's words; null for [words], by default "Couldn't load the rules — try again". */
     data class Error(val text: String?, @param:StringRes val words: Int = R.string.engine_failed) : BookMessage
+
+    /** Once the page has closed only why it was not saved is still told: the toast goes with its page (iOS `successMessage`). */
+    fun forNextVisit(): BookMessage? = this as? Error
 }
 
 /**
@@ -233,6 +236,10 @@ data class TeamDayCell(
     val isToday: Boolean,
     /** What the day is coloured (`leaveCalendarDayColour`, 1.144.0 P20): one of [us.projectplanner.android.rulebook.LeaveCalendarColour]. */
     val colour: String,
+    /** The day in words for TalkBack ("14 December 2026", `englishDayKeyText`), or null without an answer ([title] then). */
+    val spokenDate: String? = null,
+    /** The bank holiday's name on this day, or null. */
+    val bankHoliday: String? = null,
 )
 
 /**
@@ -486,15 +493,19 @@ class AnnualLeaveViewModel @Inject constructor(
      * are the view's own. Days being sent stay picked until their answer has come.
      */
     override fun startAgain() {
+        visit++
         page.value = LeavePage.Mine
         monthOffset.value = 0
         teamMonthOffset.value = 0
         teamQuery.value = TeamListQuery()
         if (!saving.value) picks.value = emptyMap()
         tooltipShown()
-        changes.closeEditor()
-        changes.keep()
+        messageState.update { it?.forNextVisit() }
+        changes.startAgain()
     }
+
+    /** Counts the page's visits: a request answered after its page closed is only told when it was not saved. */
+    private var visit = 0
 
     /** "Search name or trade". */
     fun searchTeam(text: String) {
@@ -546,6 +557,7 @@ class AnnualLeaveViewModel @Inject constructor(
         val chosen = picks.value
         if (chosen.isEmpty() || saving.value) return
         saving.value = true
+        val asked = visit
         viewModelScope.launch {
             val result = try {
                 withContext(NonCancellable) { requester.submit(basis, chosen.map { (day, slot) -> LeavePick(day, slot) }) }
@@ -554,11 +566,12 @@ class AnnualLeaveViewModel @Inject constructor(
             }
             Feedback.play(FeedbackDecision.leave(result))
             picks.update { picksAfter(result, it) }
-            messageState.value = when (result) {
+            val said = when (result) {
                 is LeaveRequestResult.Sent -> BookMessage.Done(result.selfBooked, chosen.size)
                 is LeaveRequestResult.PartlySent -> errorFor(result.problem)
                 else -> errorFor(result)
             }
+            (if (asked == visit) said else said.forNextVisit())?.let { messageState.value = it }
         }
     }
 
@@ -695,7 +708,8 @@ class AnnualLeaveViewModel @Inject constructor(
                 },
                 rulesUnavailable = part.listing === NO_LISTING,
                 teamIsEmpty = people.isEmpty(),
-                balancesMissing = figures?.missing == true,
+                // Leave that was not read has the page's own card instead.
+                balancesMissing = figures?.missing == true && basis?.leaveRead != false,
                 balancesUnavailable = part.figures == TeamFigures.RulesUnavailable,
             )
         }
@@ -909,6 +923,8 @@ class AnnualLeaveViewModel @Inject constructor(
                 },
                 isToday = key == state.todayKey,
                 colour = state.teamDayColours.getValue(key),
+                spokenDate = state.teamSpokenDays[key],
+                bankHoliday = state.bankHolidays[key],
             )
         }
 

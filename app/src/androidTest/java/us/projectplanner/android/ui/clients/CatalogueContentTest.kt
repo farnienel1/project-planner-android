@@ -25,6 +25,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.ui.assertLiftedTile
+import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PPInk
@@ -118,6 +119,16 @@ class CatalogueContentTest {
             assertFalse("the email is cut", layoutOf("office@construction.example").multiParagraph.didExceedMaxLines)
             // Its light-mode green is 3.4:1 on the dark card.
             if (condition.dark) assertEquals(PPInk.GreenText, layoutOf("020 7946 0001").layoutInput.style.color)
+        }
+    }
+
+    /** iOS `.lineLimit(2)`: an address too long for its two lines ends in "…", so nobody takes it for the whole of it. */
+    @Test fun aLongAddressEndsInDots() {
+        val address = "Ground Floor Reception, Unit 14, The Example Business Park, 100 Sample Street, Upper Exampleton, West Sampleshire, EX1 1AA"
+        val client = ClientUi("c1", "Example Construction", null, null, address)
+        rule.showUnderEachCondition(content = { ClientsContent(PageState.Ready(listOf(client)), {}, {}) }) {
+            rule.onNodeWithTag("clients.page").performScrollToNode(hasTestTag("clients.row.c1"))
+            rule.onNodeWithText(address, useUnmergedTree = true).assertTextMatchesIosLimit(2, ellipsis = true)
         }
     }
 

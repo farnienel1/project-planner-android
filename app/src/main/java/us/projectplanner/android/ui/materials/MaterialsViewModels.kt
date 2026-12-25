@@ -53,6 +53,8 @@ import us.projectplanner.android.data.WholesalerEditing
 import us.projectplanner.android.data.WholesalerEditor
 import us.projectplanner.android.data.WholesalersData
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.clients.CataloguePage
+import us.projectplanner.android.ui.clients.mayOpen
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -523,6 +525,7 @@ class MaterialCatalogueViewModel @Inject constructor(private val editing: Materi
                         counts = state.value.counts,
                     ),
                     offline = state.failedSources > 0,
+                    unread = state.unread,
                 )
             }
         }
@@ -723,6 +726,13 @@ class WholesalersViewModel @Inject constructor(private val editing: WholesalerEd
         retries.value += 1
     }
 
+    private val _locked = MutableStateFlow(false)
+    /**
+     * The rulebook keeps this page from the person ([CataloguePage.Wholesalers]), as the menu and Home do: it closes. An old
+     * notice of a material order leads here (known issue #1351). No answer leaves it open: anybody in the company may read it.
+     */
+    val locked: StateFlow<Boolean> = _locked
+
     val query = MutableStateFlow("")
 
     fun search(text: String) {
@@ -760,6 +770,7 @@ class WholesalersViewModel @Inject constructor(private val editing: WholesalerEd
         data.value = WholesalersData(shared.engine, shared.listener, session, viewModelScope)
         _controller.value = WholesalerEditorController(editing, viewModelScope, session)
         this.session.value = session
+        viewModelScope.launch { _locked.value = mayOpen(shared.engine, shared.listener, session, CataloguePage.Wholesalers) == false }
     }
 }
 

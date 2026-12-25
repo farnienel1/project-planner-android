@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
@@ -61,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -68,6 +70,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -196,7 +199,7 @@ internal fun JobMaterialsContent(
     refresh: PageRefresh? = null,
     onAdd: ((String) -> Unit)? = null,
     onEdit: ((MaterialLineOpened) -> Unit)? = null,
-    onDelete: ((String) -> Unit)? = null,
+    onDelete: ((id: String, name: String) -> Unit)? = null,
 ) {
     val ready = (ui as? PageState.Ready)?.value
     PPPage(
@@ -300,7 +303,7 @@ internal fun JobMaterialsContent(
                     MaterialLineCard(
                         line,
                         onEdit = if (line.mayManage && onEdit != null && opened != null) { { onEdit(opened) } } else null,
-                        onDelete = if (line.mayManage && onDelete != null) { { onDelete(line.id) } } else null,
+                        onDelete = if (line.mayManage && onDelete != null) { { onDelete(line.id, line.name) } } else null,
                     )
                 }
             }
@@ -784,8 +787,11 @@ internal fun SearchField(
     clearLabel: String? = null,
     /** iOS `.textInputAutocapitalization(.never)` and `.autocorrectionDisabled()`, on the searches that have them. */
     asTyped: Boolean = false,
+    /** iOS `HSSearchField`'s keyboard: its key says Search (`.submitLabel(.search)`) and closes it, and nothing is corrected. */
+    searchKey: Boolean = false,
     onChange: (String) -> Unit,
 ) {
+    val focus = LocalFocusManager.current
     val typed = rememberTypedText(value)
     val change = { text: String ->
         typed.type(text)
@@ -800,7 +806,12 @@ internal fun SearchField(
             { IconButton(onClick = { change("") }, modifier = Modifier.testTag("$tag.clear")) { Icon(Icons.Rounded.Cancel, contentDescription = label, tint = PPInk.Ink3) } }
         },
         singleLine = true,
-        keyboardOptions = if (asTyped) KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false) else KeyboardOptions.Default,
+        keyboardOptions = when {
+            searchKey -> KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search)
+            asTyped -> KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false)
+            else -> KeyboardOptions.Default
+        },
+        keyboardActions = if (searchKey) KeyboardActions(onSearch = { focus.clearFocus() }) else KeyboardActions.Default,
         shape = RoundedCornerShape(14.dp),
         colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),

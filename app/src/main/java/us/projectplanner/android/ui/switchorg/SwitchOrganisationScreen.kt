@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -184,6 +186,7 @@ internal val TrialAmber: Color get() = ppDynamic(Color(0xFF854F0B), Color(0xFFF4
  * (`organizationSwitcherRows`, `ORGANIZATION_SWITCHER_TEXT`); "Not available on Android yet" is Android's own refusal
  * for a company the rulebook lets in that Android can't open yet (P46, known issues #40 and #170).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MembershipRowView(row: MembershipRow, text: OrganizationSwitcherText, busy: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val choosable = enabled && row.canBeChosen()
@@ -199,7 +202,8 @@ private fun MembershipRowView(row: MembershipRow, text: OrganizationSwitcherText
         Column(Modifier.weight(1f)) {
             Text(row.name, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink)
             Spacer(Modifier.size(3.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Large text on a small phone has no room for all three beside each other.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(3.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 Text(row.role, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink2)
                 if (row.isTrial) Pill(text.trialPill, TrialAmber.copy(alpha = 0.18f), "switchOrganisation.row.${row.id}.trial")
                 if (row.trialAccessBlocked) Pill(text.lockedPill, PPColor.Danger.copy(alpha = 0.12f), "switchOrganisation.row.${row.id}.locked")

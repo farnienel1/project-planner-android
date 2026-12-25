@@ -123,7 +123,7 @@ class MaterialsContentTest {
         fun opened(id: String) = MaterialLineOpened(id, MaterialLineInput(name = "Glue", dayKey = "2026-12-08", quantity = "1"), null, null)
         val ui = ready(lines = listOf(draft.copy(mayManage = true, opened = opened("m1")), ordered.copy(mayManage = false, opened = opened("m2"))), operative = true)
         rule.setContent {
-            JobMaterialsContent(ui, onBack = {}, onWeek = {}, onDay = {}, onHistory = {}, onEdit = { edited += it.id }, onDelete = { deleted += it })
+            JobMaterialsContent(ui, onBack = {}, onWeek = {}, onDay = {}, onHistory = {}, onEdit = { edited += it.id }, onDelete = { id, name -> deleted += "$id $name" })
         }
         rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.line.m1"))
         rule.onNodeWithTag("materials.line.m1").performClick()
@@ -132,7 +132,7 @@ class MaterialsContentTest {
         rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.line.m2"))
         rule.onNodeWithTag("materials.line.m2").assertHasNoClickAction()
         assertEquals(listOf("m1"), edited)
-        assertEquals(listOf("m1"), deleted)
+        assertEquals("the line and its name", listOf("m1 Twin & Earth 2.5mm"), deleted)
     }
 
     /** iOS `MaterialsDraftSendBanner`: under the lines or the empty day, opening the Send list of the day it names. */

@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.tasks.await
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -223,7 +224,7 @@ class UserEditorRulesEmulatorTest {
 
     /** Edit user opened on [stored] with its pay as the page starts from it while `privatePay` is on. */
     private suspend fun openedWithPay(stored: JsonObject): EditUserState.Ready {
-        val start = engine.payEditorStartingValues(stored, null, true)!!
+        val start = engine.payEditorStartingValues(stored, null, true, rig().org)!!
         val pay = EditPay(
             terms = EmploymentTerms("self_employed"), employmentDate = "", amount = PayAmount(null, "day"), rateShown = null, canChange = true, privatePay = true,
             record = start["record"] as JsonObject, currencySymbol = "£", saveNote = "", history = emptyList(),
@@ -273,6 +274,34 @@ class UserEditorRulesEmulatorTest {
             assertEquals("its other fields stay", manager.uid, copy.text("assignedManagerUserId"))
             assertEquals(who.uid, copy.text("updatedBy"))
         }
+    }
+
+    /**
+     * 1.181.0 (P811): somebody on 180 a day in another company, with no pay record here. The page starts with no rate, and the
+     * first one given here is one row of this company's history, not a second with the other company's rate before it.
+     */
+    @Test fun theFirstRateOfAnotherCompanysPersonIsOneRowOfHistory() = runBlocking<Unit> {
+        val r = rig()
+        val visitor = olderOperative(
+            "visit", "organizationId" to "other-${r.run}", "payBasis" to "day", "dayRate" to 180, "employmentType" to "self_employed", "createdAt" to "2026-01-05T09:00:00.000Z",
+        )
+        val id = visitor.text("id")!!
+        val session = r.session(admin)
+        val page = opened(visitor)
+        assertTrue("a rate before it would be dated from here", (page.person["createdAtMs"] ?: JsonNull) != JsonNull)
+        val pay = editPay(
+            engine, session, visitor, page.person, "operative", mayEdit = true, PaySource(null, privatePay = true), RateHistory(emptyList(), emptyList()),
+            rigObj("country" to "GB"), "2026-12-25T10:00:00Z",
+        )!!
+        assertEquals(listOf(null, null, "self_employed", true, null), listOf(pay.amount.amount, pay.rateShown, pay.terms.type, pay.canChange, pay.elsewhereMessage))
+        assertEquals("nothing touched: not refused", Answered<String>(null), payRateRequired(engine, pay, null))
+        assertTrue("touched: a rate is asked for", payRateRequired(engine, pay.copy(rateVisitor = pay.rateVisitor!!.copy(openedEmploymentType = "paye")), null)!!.value != null)
+
+        val edit = UserEdit(page.copy(pay = pay), pay = EditPayChange(rate = Answered(180.0)), checksRate = true)
+        assertEquals(UserEditSave.Saved(), editor(admin).save(session, edit))
+        val rows = admin.db.collection("organizations/${r.org}/operativeDayRateHistory").whereEqualTo("userId", id).get().await().documents
+        assertEquals("the same amount as there, and still this company's own", listOf(180.0), rows.map { it.getDouble("dayRate") })
+        assertEquals("180", r.stored(admin.db, engine.payProfilePath(r.org, id)!!)!!["dayRate"].toString().removeSuffix(".0"))
     }
 
     /** RULEBOOK §11: a mobile alone, by an admin and by a manager who looks after operatives; cleared, the field goes. */

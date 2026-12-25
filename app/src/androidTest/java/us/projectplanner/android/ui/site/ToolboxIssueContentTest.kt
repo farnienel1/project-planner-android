@@ -1,9 +1,13 @@
 package us.projectplanner.android.ui.site
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -11,6 +15,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -18,7 +23,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -305,6 +312,23 @@ class ToolboxIssueContentTest {
         assertEquals("Electrical", form.talkTrade)
         rule.onNodeWithTag("toolboxLibrary.back").performClick()
         rule.onNodeWithTag("toolboxIssue.page").assertIsDisplayed()
+    }
+
+    /** iOS opens the library inside the form, which stays where it was scrolled to. */
+    @Test fun theFormComesBackWhereItWasAfterTheLibrary() {
+        rule.setContent { Box(Modifier.height(400.dp)) { ToolboxIssueContent(form, pageFor(form), false, actions) } }
+        val link = rule.onNodeWithTag("toolboxIssue.viewLibrary")
+        fun top() = link.getUnclippedBoundsInRoot().top
+        val atFirst = top()
+        val down = with(rule.density) { 60.dp.toPx() }
+        rule.onNodeWithTag("toolboxIssue.page").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, down) }
+        val scrolled = top()
+        assertTrue("the form was scrolled", scrolled < atFirst - 30.dp)
+        // Not a tap: the form's bar may stand over the link by now.
+        link.performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithTag("toolboxIssue.page").assertDoesNotExist()
+        rule.onNodeWithTag("toolboxLibrary.back").performClick()
+        assertEquals(scrolled.value, top().value, 1f)
     }
 
     // MARK: Scheduled talks

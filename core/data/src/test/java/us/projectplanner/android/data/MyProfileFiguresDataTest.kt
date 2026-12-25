@@ -103,7 +103,8 @@ class MyProfileFiguresDataTest {
         assertTrue(r.state.value is MyProfileFiguresState.Ready)
     }
 
-    @Test fun aCacheOnlyNoSwitchWaitsThenHidesThenAServerAnswerBringsTheCardBack() = runTest {
+    /** As the iPhone and the website: a switch that has not answered in time counts as off, until it does answer (#97). */
+    @Test fun aCacheOnlyNoSwitchWaitsThenCountsAsOffThenTheServersAnswerCounts() = runTest {
         val r = rig()
         r.answerAll()
         r.config.value = PlatformConfigSnapshot(null, fromCache = true, failed = false)
@@ -111,10 +112,14 @@ class MyProfileFiguresDataTest {
         assertEquals("a cache miss is not off", MyProfileFiguresState.Loading, r.state.value)
         advanceTimeBy(5_001)
         runCurrent()
-        assertEquals("unknown after 5 s: hidden (Q150)", MyProfileFiguresState.NotShown, r.state.value)
-        r.config.value = PlatformConfigSnapshot(figuresObj("privatePay" to false), fromCache = false, failed = false)
+        assertTrue("after 5 s the figures from the users document", r.state.value is MyProfileFiguresState.Ready)
+        assertEquals("no pay record is asked about", null, r.engine.asked["annualLeaveEmploymentInput"])
+        r.listener.document("organizations/org-1/payProfiles/u1").value = server(StoredDocument("u1", figuresObj("employmentType" to "self_employed")))
+        r.config.value = PlatformConfigSnapshot(figuresObj("privatePay" to true), fromCache = false, failed = false)
         runCurrent()
-        assertTrue("the server's answer brings the card back", r.state.value is MyProfileFiguresState.Ready)
+        assertTrue("the server's answer replaces it", r.state.value is MyProfileFiguresState.Ready)
+        val asked = r.engine.asked.getValue("annualLeaveEmploymentInput").last()[0] as JsonObject
+        assertEquals("with the pay record read", figuresJson(true), asked["payProfileRead"])
     }
 
     @Test fun aCacheOnlyPayRecordWaits() = runTest {

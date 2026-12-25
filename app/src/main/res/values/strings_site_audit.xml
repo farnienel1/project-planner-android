@@ -133,8 +133,7 @@
     <string name="site_audit_photo_not_kept">This photo could not be kept on the phone, so it was not added. Try again.</string>
     <string name="site_audit_submitted">Audit submitted</string>
     <string name="site_audit_saved">Saved</string>
-    <string name="site_audit_uploading">Uploading photo %1$d of %2$d…</string>
-    <string name="site_audit_saving">Saving the audit…</string>
+    <string name="site_audit_uploading">Uploading photos…</string>
     <string name="site_audit_waiting">Waiting to upload — will upload when online</string>
     <string name="site_audit_not_uploaded">Not uploaded — tap Retry upload</string>
     <string name="site_audit_last_error">Last error: %1$s</string>

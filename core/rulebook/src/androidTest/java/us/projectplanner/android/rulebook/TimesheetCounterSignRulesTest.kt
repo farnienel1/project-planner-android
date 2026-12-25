@@ -175,7 +175,7 @@ class TimesheetCounterSignRulesTest {
 
     /** 1.178.0 `timesheetSignedNotices`: every contract sample through the wrapper gives the contract's rows, whole and in order. */
     @Test fun theSignedNoticesAreTheContracts() = runTest {
-        for (entry in contract("timesheetSignedNotices", atLeast = 14)) {
+        for (entry in contract("timesheetSignedNotices", atLeast = 13)) {
             val i = entry.getValue("input").jsonObject
             // The app always has the signer as a person (`Session.user`): an id alone is given as one.
             val signer = i.getValue("signer").let { it as? JsonObject ?: JsonObject(mapOf("id" to it)) }
@@ -185,20 +185,22 @@ class TimesheetCounterSignRulesTest {
                 JsonArray(engine.timesheetSignedNotices(
                     i.getValue("subject").jsonObject, signer, text("signedByName"), text("periodStartDayKey"), text("periodEndDayKey"), text("timeZone"),
                     text("revision").toInt(), text("signedAtMs").toLong(), text("changedByReviewer").toBoolean(), text("payChanged").toBoolean(),
-                    i.getValue("roster").jsonArray.map { it.jsonObject }, text("otherLineManagersOpenSheet").toBoolean(),
+                    i.getValue("roster").jsonArray.map { it.jsonObject },
                 )!!),
             )
         }
     }
 
-    /** The type the app picks the person's own row by: that row is theirs, and the other line managers' rows have another type. */
-    @Test fun theTypeNamesThePersonsOwnRow() = runTest {
-        val type = engine.textConstant(TIMESHEET_SIGNED_NOTICE_TYPE)
-        assertEquals("timesheet_signed_by_manager", type)
-        val entry = contract("timesheetSignedNotices", atLeast = 14).first { it.title == "the first signature, with two other line managers" }
+    /** 1.181.0 (P671): the person's own row first, then their other line managers', and each names the sheet that was signed. */
+    @Test fun everyRowNamesTheSheetThatWasSigned() = runTest {
+        val entry = contract("timesheetSignedNotices", atLeast = 13).first { it.title == "the first signature, with two other line managers" }
+        val person = entry.getValue("input").jsonObject.getValue("subject").jsonObject["id"]
         val rows = entry.getValue("expected").jsonArray.map { it.jsonObject }
-        assertEquals(3, rows.size)
-        assertEquals(listOf(entry.getValue("input").jsonObject.getValue("subject").jsonObject["id"]), rows.filter { it.text("type") == type }.map { it["userId"] })
+        assertEquals(listOf("timesheet_signed_by_manager", "line_manager_peer_update", "line_manager_peer_update"), rows.map { it.text("type") })
+        assertEquals("only the first is theirs", listOf(true, false, false), rows.map { it["userId"] == person })
+        assertEquals(List(3) { person }, rows.map { it["deepLinkUserId"] })
+        assertEquals("the same pay run", 1, rows.map { it.getValue("deepLinkWeekStartMs") }.toSet().size)
+        for (row in rows.drop(1)) assertEquals("timesheetTeamSigned", engine.notificationDestination(row, "manager")!!.text("kind"))
     }
 
     @Test fun theReviewersChangeCountsUnderTheSignatureItWasMadeFor() = runTest {

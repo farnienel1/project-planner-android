@@ -32,9 +32,9 @@ fun FeedbackOutcomes.person(result: UserEditSave): SaveFeedback? = when (result)
     else -> refused
 }
 
-/** Delete user, from Edit user or Manage users (iOS `Feedback.saved(true / false)`). */
+/** Delete user, from Edit user or Manage users (iOS `Feedback.saved(true / false)`: false too when it stopped part-way). */
 fun FeedbackOutcomes.personDelete(result: UserDeleteResult): SaveFeedback = when (result) {
-    is UserDeleteResult.Deleted -> saved
+    is UserDeleteResult.Deleted -> if (result.complete) saved else refused
     else -> refused
 }
 
