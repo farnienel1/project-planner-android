@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -315,6 +317,7 @@ internal fun PayeClaimsContent(
 @Composable
 private fun greenButton() = ButtonDefaults.buttonColors(containerColor = PPInk.GreenFill, contentColor = Color.White)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ClaimRowCard(row: ClaimRow, review: Boolean, decision: String?, outcome: String?, actions: ClaimActions) {
     PPCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), tag = "pay.claims.row.${row.id}", onClick = { actions.onOpen(row.id) }) {
@@ -325,7 +328,11 @@ private fun ClaimRowCard(row: ClaimRow, review: Boolean, decision: String?, outc
             }
             val subtitle = listOf(row.subtitle, row.evidenceText).filter(String::isNotBlank).joinToString(" · ")
             if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Side by side as on the iPhone where there is room; else ✕ and ✓ go under the words, never squeezed out by them.
+            FlowRow(
+                Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 val (colour, tint) = when (row.reviewState) {
                     "approved" -> PPInk.Green to PPInk.GreenTint
                     "rejected" -> PPInk.Red to PPInk.RedTint
