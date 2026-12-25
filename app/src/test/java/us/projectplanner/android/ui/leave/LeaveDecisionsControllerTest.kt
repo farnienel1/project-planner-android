@@ -84,6 +84,17 @@ class LeaveDecisionsControllerTest {
         assertEquals(listOf("h1" to LeaveDecision.Decline("Busy week")), deciding.decided)
     }
 
+    /** The box shows the page's own copy: each letter is in it at once, before anything else runs, so none typed fast is lost. */
+    @Test fun lettersTypedFastAreAllKept() = runTest {
+        val c = controller(FakeDeciding())
+        c.openDecline("h1", "Ollie Op", "18 Dec 2026")
+        for (n in 1.."Busy week".length) {
+            val letters = "Busy week".take(n)
+            c.changeReason(letters)
+            assertEquals(letters, c.decline.value!!.reason)
+        }
+    }
+
     @Test fun cancellingTheSheetDecidesNothing() = runTest(UnconfinedTestDispatcher()) {
         val deciding = FakeDeciding()
         val c = controller(deciding)

@@ -224,6 +224,20 @@ class VariationEditorControllerTest {
         assertTrue(c.ui.canSave)
     }
 
+    /** The boxes show the page's own copy: each letter is in it at once, before anything else runs, so none typed fast is lost. */
+    @Test fun lettersTypedFastAreAllKept() = runTest {
+        val c = controller()
+        c.openNew()
+        runCurrent()
+        for (n in 1.."Extra lighting".length) {
+            val letters = "Extra lighting".take(n)
+            c.setHeading(letters)
+            assertEquals(letters, c.ui.heading)
+            c.setDescription(letters)
+            assertEquals(letters, c.ui.description)
+        }
+    }
+
     @Test fun aVariationThatLoadsWhileTheFormIsOpenMovesTheNextNumberOn() = test {
         val c = controller(page.copy(trackerEnabled = true))
         c.openNew()
