@@ -96,6 +96,7 @@ internal fun SelectPeopleContent(
         onBack = onBack,
         // iOS SelectOperativesView has only `.ppNavyNavigationBar()` (flat navy, no grid or glow).
         plainBar = true,
+        barStays = true,
         actions = {
             TextButton(onClick = onSave, enabled = picker.canSave, modifier = Modifier.testTag("selectOperatives.save")) {
                 Text(stringResource(R.string.select_people_save), fontWeight = FontWeight.SemiBold, color = if (picker.canSave) Color.White else Color.White.copy(alpha = 0.5f))

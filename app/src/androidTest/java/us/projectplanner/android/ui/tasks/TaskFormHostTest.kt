@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.tasks
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
@@ -129,8 +130,7 @@ class TaskFormHostTest {
         rule.onNodeWithTag("taskForm.item.0.tick").assertIsOff().performClick()
         rule.onNodeWithTag("taskForm.item.0.tick").assertIsOn()
         rule.onNodeWithTag("taskForm.item.1.tick").assertIsOff()
-        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.save"))
-        rule.onNodeWithTag("taskForm.save").performClick()
+        rule.onNodeWithTag("taskForm.save").assertIsDisplayed().performClick()
         rule.runOnIdle {
             assertEquals(listOf("i1"), saves.updated.single().ticks)
             assertNull("the form closed", c.form.value)

@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -24,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
@@ -34,12 +37,14 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.TaskDraft
 import us.projectplanner.android.data.TaskDraftItem
 import us.projectplanner.android.rulebook.TaskCompleteStep
+import us.projectplanner.android.ui.AskedKeyboard
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.dates.pressBackInDialog
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
+import us.projectplanner.android.ui.theme.PPColor
 
 /**
  * The task writes on screen (parity A42): New / Edit task, the complete step and the task page's buttons. Words are the
@@ -170,6 +175,59 @@ class TaskEditContentTest {
         rule.onNodeWithTag("taskForm.error.dueDate").assertTextEquals("Pick a due date.")
     }
 
+    /** iOS `bottomCreateBar`: "Create task" is at the foot of New task wherever the page is, not only at its top. */
+    @Test fun createTaskStaysInSightDownThePage() {
+        var saves = 0
+        rule.setContent { Box(Modifier.height(400.dp)) { TaskFormContent(form(), {}, { saves++ }, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) } }
+        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.addItem"))
+        rule.onNodeWithTag("taskForm.save").assertIsDisplayed().assertTextEquals("Create task").performClick()
+        assertEquals(1, saves)
+    }
+
+    /** Refused, and what for is out of sight: nothing was to be seen of the tap. The page now goes to the first thing missing. */
+    @Test fun aRefusedSaveGoesToWhatIsMissing() {
+        val shown = mutableStateOf(form())
+        rule.setContent { Box(Modifier.height(400.dp)) { TaskFormContent(shown.value, {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) } }
+        // Down the page from its top.
+        shown.value = form(errors = mapOf("dueDate" to "Pick a due date.", "assignees" to "Assign at least one person."))
+        rule.onNodeWithTag("taskForm.error.assignees").assertIsDisplayed().assertTextEquals("Assign at least one person.")
+        // Up the page from its end.
+        shown.value = form(busy = true)
+        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.addItem"))
+        shown.value = form(errors = mapOf("title" to "Add a task name."))
+        rule.onNodeWithTag("taskForm.error.title").assertIsDisplayed()
+    }
+
+    /** What was refused is under a box in sight: the page stays where it is. */
+    @Test fun aRefusalInSightLeavesThePageWhereItIs() {
+        val shown = mutableStateOf(form())
+        rule.setContent { TaskFormContent(shown.value, {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) }
+        shown.value = form(errors = mapOf("title" to "Add a task name."))
+        rule.onNodeWithTag("taskForm.error.title").assertIsDisplayed()
+        rule.onNodeWithTag("taskForm.cancel").assertIsDisplayed()
+    }
+
+    /** iOS `TextField`: the keyboard starts a sentence with a capital. */
+    @Test fun theBoxesStartWithACapital() {
+        val keyboard = AskedKeyboard()
+        rule.setContent { keyboard.Watch { TaskFormContent(form(), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) } }
+        for (tag in listOf("taskForm.name", "taskForm.details", "taskForm.item.0")) {
+            rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag(tag))
+            keyboard.assertStartsWithACapital(rule, tag)
+        }
+    }
+
+    /** Files on their way up or the task being deleted: Save cannot be pressed, and is grey as while it saves. */
+    @Test fun aSaveThatCannotBePressedIsGrey() {
+        val uploading = mutableStateOf(false)
+        rule.setContent { TaskFormContent(form(editing = true), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}, uploading = uploading.value) }
+        fun colour() = mutableListOf<TextLayoutResult>().also { rule.textOf("taskForm.save").fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(it) }.single().layoutInput.style.color
+        assertEquals(Color.White, colour())
+        uploading.value = true
+        rule.onNodeWithTag("taskForm.save").assertIsNotEnabled()
+        assertEquals(PPColor.OnNavySecondary, colour())
+    }
+
     /** Save is off while it saves; Cancel is not, as on the iPhone. */
     @Test fun editShowsTheStatusAndASaveOnItsWayCanBeLeft() {
         var cancels = 0
@@ -298,6 +356,8 @@ class TaskEditContentTest {
         rule.showUnderEachCondition(content = { TaskFormContent(form(), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) }) { _ ->
             rule.onNodeWithTag("taskForm.hero").assertUsable()
             rule.assertTextsNotCut("taskForm.hero")
+            rule.onNodeWithTag("taskForm.save").assertUsable()
+            rule.assertTextsNotCut("taskForm.save")
         }
     }
 
@@ -328,11 +388,9 @@ class TaskEditContentTest {
         deleting.value = true
         rule.textOf("taskForm.delete").assertTextEquals("Deleting…")
         rule.onNodeWithTag("taskForm.delete").assertHasNoClickAction()
-        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.save"))
-        rule.onNodeWithTag("taskForm.save").assertIsNotEnabled()
+        // In sight at the end of the page too, as the iPhone's bar.
+        rule.onNodeWithTag("taskForm.save").assertIsDisplayed().assertIsNotEnabled()
         deleting.value = false
-        // Back at the end of the page, where Delete stands, so that its absence is not only that it is out of sight.
-        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.delete"))
         rule.onNodeWithTag("taskForm.delete").assertIsDisplayed()
         shown.value = form(editing = true)
         rule.onNodeWithTag("taskForm.delete").assertDoesNotExist()

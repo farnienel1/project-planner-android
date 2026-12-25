@@ -23,9 +23,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
@@ -60,6 +62,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,6 +77,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,6 +85,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.first
 import us.projectplanner.android.R
 import us.projectplanner.android.data.TaskDraft
 import us.projectplanner.android.ui.booking.RevampColors
@@ -100,8 +105,12 @@ import us.projectplanner.android.ui.theme.PPColor
 /** The form's word for [key] in `TASK_COPY.form`. */
 private fun TaskFormUi.word(key: String): String = copy[key].orEmpty()
 
+/** The form's sections, each a title and a card in the page's list, as [TaskFormContent] draws them (`TASK_FORM_ORDER`). */
+private val TASK_FORM_SECTIONS = listOf("title", "details", "location", "assignees", "dueDate", "priority", "checklist")
+
 /**
- * New task / Edit task as a page over the job's tasks (iOS sheet): Cancel and Create task / Save changes in the bar, then
+ * New task / Edit task as a page over the job's tasks (iOS sheet): Cancel in the bar, Create task fixed at the foot (iOS
+ * `bottomCreateBar`) or, on Edit, Save changes in the bar too, which stays, then
  * the fields in `TASK_FORM_ORDER` (title, details, the job, assignees, due date, priority, checklist, [attachments], and
  * Edit's status). Each `taskFormErrors` message shows in red under its field. Cancel is never off, as on the iPhone; nothing is saved twice ([uploading]).
  */
@@ -133,26 +142,42 @@ internal fun TaskFormContent(
     var search by rememberSaveable { mutableStateOf("") }
     var trade by rememberSaveable { mutableStateOf<String?>(null) }
     val trades = remember(ui.managers, ui.operatives) { tradeChoices(ui.managers + ui.operatives) }
-    PPPage(
+    val list = rememberLazyListState()
+    val creating = ui.editingId == null
+    val clear = with(LocalDensity.current) { 48.dp.roundToPx() }
+    // When the first thing the save was refused for is out of sight, up or down the page, the page goes there.
+    LaunchedEffect(ui.errors) {
+        val section = TASK_FORM_SECTIONS.indexOfFirst { it in ui.errors }
+        if (section < 0) return@LaunchedEffect
+        // What comes after the section's words: past New task's bar and heading, and a title and a card for each section.
+        val next = (if (creating) 2 else 0) + 2 * (section + 1)
+        val shown = snapshotFlow { list.layoutInfo }.first { it.visibleItemsInfo.isNotEmpty() }
+        if (shown.visibleItemsInfo.none { it.index == next && it.offset >= clear }) list.animateScrollToItem(next, -shown.viewportSize.height / 2)
+    }
+    val saveOff = ui.busy || uploading || deleting
+    val saveWord = if (ui.busy) stringResource(R.string.task_edit_saving) else ui.word(if (creating) "create" else "save")
+    PageWithBar(bar = {
+        if (creating) FixedBar("taskForm.bar") {
+            EqualOrStacked(0.dp, Modifier.fillMaxWidth()) { BarButton(saveWord, Icons.Rounded.Add, main = true, enabled = !saveOff, tag = "taskForm.save", onClick = onSave) }
+        }
+    }) { PPPage(
         plainBar = true,
-        title = ui.word(if (ui.editingId == null) "titleNew" else "titleEdit"),
+        title = ui.word(if (creating) "titleNew" else "titleEdit"),
         tag = "taskForm",
         onBack = null,
         inlineTitle = true,
+        barStays = !creating,
+        listState = list,
         actions = {
             TextButton(onClick = onCancel, modifier = Modifier.testTag("taskForm.cancel")) {
                 Text(ui.word("cancel"), color = Color.White)
             }
-            TextButton(onClick = onSave, enabled = !ui.busy && !uploading && !deleting, modifier = Modifier.testTag("taskForm.save")) {
-                Text(
-                    if (ui.busy) stringResource(R.string.task_edit_saving) else ui.word(if (ui.editingId == null) "create" else "save"),
-                    color = if (!ui.busy) Color.White else PPColor.OnNavySecondary,
-                    fontWeight = FontWeight.SemiBold,
-                )
+            if (!creating) TextButton(onClick = onSave, enabled = !saveOff, modifier = Modifier.testTag("taskForm.save")) {
+                Text(saveWord, color = if (saveOff) PPColor.OnNavySecondary else Color.White, fontWeight = FontWeight.SemiBold)
             }
         },
     ) {
-        if (ui.editingId == null) item { NewTaskHero() }
+        if (creating) item { NewTaskHero() }
         item { SectionTitle(ui.word("titleLabel")) }
         item { Column {
             PPCard {
@@ -267,7 +292,7 @@ internal fun TaskFormContent(
             }
         }
         item { Spacer(Modifier.height(32.dp)) }
-    }
+    } }
     if (picking) {
         OrganizationDayPickerDialog(
             initialKey = draft.dueDayKey,
@@ -665,6 +690,8 @@ private fun FormField(value: String, placeholder: String, max: Int?, tag: String
         placeholder = { Text(placeholder) },
         singleLine = singleLine,
         minLines = if (singleLine) 1 else 3,
+        // iOS `TextField`: a sentence starts with a capital.
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         shape = RoundedCornerShape(10.dp),
         colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp).testTag(tag),

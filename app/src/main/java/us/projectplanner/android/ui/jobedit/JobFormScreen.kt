@@ -206,6 +206,8 @@ internal fun JobFormContent(ui: JobFormUi, creating: Boolean, smallWorks: Boolea
         Box(Modifier.weight(1f)) {
             PPPage(
                 plainBar = true,
+                // Save is in it; a new job's Create button has its own bar at the foot.
+                barStays = !creating,
                 title = title,
                 tag = "jobForm",
                 onBack = null,
@@ -1011,7 +1013,7 @@ private fun ManagersReadOnly(ui: JobFormUi.Ready) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ManagersPickSheet(ui: JobFormUi.Ready, onDone: (Set<String>) -> Unit, onCancel: () -> Unit) {
-    var ticked by remember { mutableStateOf(ui.input.managers.map { JobFormViewModel.key(it) }.toSet()) }
+    var ticked by rememberSaveable { mutableStateOf(ui.input.managers.map { JobFormViewModel.key(it) }.toSet()) }
     var search by rememberSaveable { mutableStateOf("") }
     val needle = search.trim()
     // The list's own search box, as iOS `.searchable` (display filter of the rows shown, not a rule).

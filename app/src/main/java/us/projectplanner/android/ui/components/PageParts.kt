@@ -359,6 +359,11 @@ fun PPPage(
      * shows [leading]). Navy bar only (not [systemBar]).
      */
     leading: (@Composable RowScope.() -> Unit)? = null,
+    /**
+     * The bar (with the [header], if any) stays at the top while the page scrolls, as every iPhone bar does: for a form or a
+     * list to pick from whose only Save is in it. Navy bar only (not [systemBar]).
+     */
+    barStays: Boolean = false,
     /** Where the page is scrolled to, for a page that moves itself (the site map, to the card just opened). */
     listState: LazyListState = rememberLazyListState(),
     body: LazyListScope.() -> Unit,
@@ -368,7 +373,7 @@ fun PPPage(
     val onBack = if (leading != null) null else onBack
     if (refresh != null) {
         PPRefreshBox(refresh, tag, Modifier.fillMaxSize()) {
-            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, inlineOver, startTitle, glassBack, contentSheet, refresh = null, plainBar = plainBar, systemBar = systemBar, systemBarTitle = systemBarTitle, titleEnd = titleEnd, titleCard = titleCard, systemBarPage = systemBarPage, roundedTitle = roundedTitle, leading = leading, listState = listState, body = body)
+            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, inlineOver, startTitle, glassBack, contentSheet, refresh = null, plainBar = plainBar, systemBar = systemBar, systemBarTitle = systemBarTitle, titleEnd = titleEnd, titleCard = titleCard, systemBarPage = systemBarPage, roundedTitle = roundedTitle, leading = leading, barStays = barStays, listState = listState, body = body)
         }
         return
     }
@@ -384,46 +389,57 @@ fun PPPage(
         }
         return
     }
-    LazyColumn(Modifier.fillMaxSize().background(PPInk.Page).testTag("$tag.page"), state = listState) {
-        item {
-            // One column: an item's root children would otherwise be laid over each other.
-            // iOS `ppNavyHeader()`: the navy backdrop behind the header, reaching under the content sheet's rounded corners
-            // (flat navy where the iOS twin has only the navy bar).
-            val overhang = if (contentSheet) CONTENT_SHEET_CORNER_OVERHANG else 0.dp
-            Column(Modifier.fillMaxWidth().then(if (plainBar) Modifier.ppNavyPlainBar(overhang) else Modifier.ppNavyHeader(overhang))) {
-                Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 20.dp)) {
-                    val start: @Composable RowScope.() -> Unit = {
-                        if (onBack != null && glassBack) {
-                            OnNavyCircleButton(36.dp, "$tag.back", onBack)
-                        } else if (onBack != null) {
-                            Box(
-                                Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onBack)
-                                    .semantics { contentDescription = "Back" }.testTag("$tag.back"),
-                                contentAlignment = Alignment.Center,
-                            ) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) }
-                        }
-                        leading?.invoke(this)
+    val top: @Composable () -> Unit = {
+        // One column: an item's root children would otherwise be laid over each other.
+        // iOS `ppNavyHeader()`: the navy backdrop behind the header, reaching under the content sheet's rounded corners
+        // (flat navy where the iOS twin has only the navy bar).
+        val overhang = if (contentSheet) CONTENT_SHEET_CORNER_OVERHANG else 0.dp
+        Column(Modifier.fillMaxWidth().then(if (plainBar) Modifier.ppNavyPlainBar(overhang) else Modifier.ppNavyHeader(overhang))) {
+            Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 20.dp)) {
+                val start: @Composable RowScope.() -> Unit = {
+                    if (onBack != null && glassBack) {
+                        OnNavyCircleButton(36.dp, "$tag.back", onBack)
+                    } else if (onBack != null) {
+                        Box(
+                            Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onBack)
+                                .semantics { contentDescription = "Back" }.testTag("$tag.back"),
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) }
                     }
-                    // At least iOS's 44 pt bar; taller when a text action grows with the phone's text size (iOS Dynamic Type).
-                    if (startTitle != null) {
-                        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
-                            start()
-                            StartTitle(startTitle, title, subtitle, tag, Modifier.weight(1f).padding(horizontal = 12.dp))
-                            actions()
-                        }
-                        header()
-                        return@Column
-                    }
-                    NavyBar(start, if (inlineTitle) ({ InlineTitle(title, tag, inlineOver) }) else null, actions, Modifier.fillMaxWidth().heightIn(min = 44.dp))
-                    if (!inlineTitle) Text(title, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, fontFamily = if (roundedTitle) PPFont.Rounded else null, color = Color.White, modifier = Modifier.testTag("$tag.title"))
-                    subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary) }
-                    header()
+                    leading?.invoke(this)
                 }
-                if (contentSheet) PPContentSheetTop(tag)
+                // At least iOS's 44 pt bar; taller when a text action grows with the phone's text size (iOS Dynamic Type).
+                if (startTitle != null) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                        start()
+                        StartTitle(startTitle, title, subtitle, tag, Modifier.weight(1f).padding(horizontal = 12.dp))
+                        actions()
+                    }
+                    header()
+                    return@Column
+                }
+                NavyBar(start, if (inlineTitle) ({ InlineTitle(title, tag, inlineOver) }) else null, actions, Modifier.fillMaxWidth().heightIn(min = 44.dp))
+                if (!inlineTitle) Text(title, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, fontFamily = if (roundedTitle) PPFont.Rounded else null, color = Color.White, modifier = Modifier.testTag("$tag.title"))
+                subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary) }
+                header()
             }
+            if (contentSheet) PPContentSheetTop(tag)
         }
+    }
+    val rows: LazyListScope.() -> Unit = {
         body()
         item { Spacer(Modifier.height(32.dp)) }
+    }
+    if (barStays) {
+        Column(Modifier.fillMaxSize().background(PPInk.Page)) {
+            top()
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("$tag.page"), state = listState, content = rows)
+        }
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize().background(PPInk.Page).testTag("$tag.page"), state = listState) {
+        item { top() }
+        rows()
     }
 }
 

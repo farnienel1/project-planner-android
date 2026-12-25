@@ -36,6 +36,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.DeadlineSave
 import us.projectplanner.android.rulebook.DeadlineListChoices
+import us.projectplanner.android.ui.AskedKeyboard
 import us.projectplanner.android.ui.OnPhone
 import us.projectplanner.android.ui.SmallPhoneSize
 import us.projectplanner.android.ui.assertStandsOutInDark
@@ -230,6 +231,22 @@ class DeadlineChangeScreensTest {
     }
 
     // MARK: - The form, Reschedule and the alert
+
+    /** iOS `TextField`: the keyboard starts a sentence with a capital. */
+    @Test fun theBoxesStartWithACapital() {
+        val keyboard = AskedKeyboard()
+        var moving by mutableStateOf(false)
+        rule.setContent {
+            keyboard.Watch { if (moving) DeadlineRescheduleContent(DeadlineSample.move(), {}, {}, {}, {}, {}, {}) else DeadlineFormContent(DeadlineSample.form(), {}, {}, {}, {}, {}) }
+        }
+        for (tag in listOf("deadlineForm.name", "deadlineForm.detail", "deadlineForm.customFloors")) {
+            rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag(tag))
+            keyboard.assertStartsWithACapital(rule, tag)
+        }
+        moving = true
+        rule.onNodeWithTag("deadlineMove.page").performScrollToNode(hasTestTag("deadlineMove.detail"))
+        keyboard.assertStartsWithACapital(rule, "deadlineMove.detail")
+    }
 
     @Test fun theFormSaysWhatItWaitsForAndSaves() {
         var ui by mutableStateOf(DeadlineSample.form(hold = DeadlineSave.Refused("Choose a due date.")))

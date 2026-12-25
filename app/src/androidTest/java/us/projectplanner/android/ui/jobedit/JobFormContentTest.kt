@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -157,6 +158,14 @@ class JobFormContentTest {
         assertEquals(1, cancels)
     }
 
+    /** The iPhone's bar stays: at the end of the form Save is still there. */
+    @Test fun saveStaysInSightDownTheForm() {
+        show(ready(creating = false))
+        rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.managers.add"))
+        rule.onNodeWithTag("jobForm.save").assertIsDisplayed().performClick()
+        assertEquals(1, saves)
+    }
+
     @Test fun offlineEditCannotSaveAndSaysWhy() {
         show(ready(creating = false, offline = "Connect to the internet to change this"))
         rule.onNodeWithTag("jobForm.save").assertIsNotEnabled()
@@ -174,6 +183,19 @@ class JobFormContentTest {
         rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.managers.add"))
         rule.onNodeWithTag("jobForm.managers.add").performClick()
         rule.onNodeWithTag("jobForm.pickSheet.row.u-al").performClick()
+        rule.onNodeWithTag("jobForm.pickSheet.done").performClick()
+        assertEquals(listOf(setOf("u-mo", "u-al")), picks)
+    }
+
+    /** The phone turned with the sheet open: who was ticked stays ticked, as the search beside it does. */
+    @Test fun thePickSheetKeepsItsTicksWhenThePhoneIsTurned() {
+        val ui = ready(creating = false)
+        val tester = StateRestorationTester(rule)
+        tester.setContent { JobFormContent(ui, creating = ui.creating, smallWorks = ui.smallWorks, actions = actions) }
+        rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.managers.add"))
+        rule.onNodeWithTag("jobForm.managers.add").performClick()
+        rule.onNodeWithTag("jobForm.pickSheet.row.u-al").performClick()
+        tester.emulateSavedInstanceStateRestore()
         rule.onNodeWithTag("jobForm.pickSheet.done").performClick()
         assertEquals(listOf(setOf("u-mo", "u-al")), picks)
     }

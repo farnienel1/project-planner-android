@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Assignment
@@ -65,6 +66,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -329,13 +331,14 @@ private fun TradeLine(trade: String, trades: List<String>, onPick: (String) -> U
     }
 }
 
-/** iOS `TextField` straight on the card: no box of its own. [strong]: the title and the typed floors, semibold. [lines] or more: it grows to 5. */
+/** iOS `TextField` straight on the card: no box of its own, and a sentence starts with a capital. [strong]: the title and the typed floors, semibold. [lines] or more: it grows to 5. */
 @Composable
 private fun Field(value: String, hint: String, tag: String, lines: Int = 1, strong: Boolean = false, onChange: (String) -> Unit) {
     val style = if (strong) MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold) else MaterialTheme.typography.bodyMedium
     TextField(
         value = value, onValueChange = onChange, textStyle = style, placeholder = { Text(hint, style = style, color = PPInk.Ink2) },
         singleLine = lines == 1, minLines = lines, maxLines = if (lines == 1) 1 else 5,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         colors = TextFieldDefaults.colors(
             focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
             focusedTextColor = PPInk.Ink, unfocusedTextColor = PPInk.Ink,
