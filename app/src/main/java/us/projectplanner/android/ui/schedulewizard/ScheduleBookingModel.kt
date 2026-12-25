@@ -869,6 +869,9 @@ class ScheduleBookingModel(
         if (ready.blocked != null) return
         val d = draft.value
         if (d.saving) return
+        // The page is worked out a moment after each change: nobody and no day is booked that it does not show yet.
+        val here = d.people.filter { key -> snapshot?.people.orEmpty().any { it.key == key } }
+        if (ready.selectedDays != d.days || ready.people.map { it.key } != here) return
         draft.update { it.copy(saving = true) }
         scope.launch {
             // Once started, every booking is written even if Back is pressed and the page opened again meanwhile, as Book labour.
