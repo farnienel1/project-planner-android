@@ -724,8 +724,9 @@ private fun ItemsPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: Sit
 private fun ItemCard(number: Int, item: SiteAuditDraftItem, photo: File?, onClick: (() -> Unit)? = null, preview: Boolean = false, trailing: @Composable () -> Unit = {}) {
     PPCard(radius = 20.dp, tag = "siteAuditItems.row.${item.id}", onClick = onClick) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            // iOS `SiteAuditBoundedThumbnail`: 56 square, filled, corners 12; tinted until there is a picture.
-            Box(Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).background(PPInk.BlueTint)) {
+            // iOS `SiteAuditBoundedThumbnail`, filled: 56 square with corners 10 on the items list, 70 with corners 12 on
+            // the preview (SiteAuditRevampViews.swift:595, 827); tinted until there is a picture.
+            Box(Modifier.size(if (preview) 70.dp else 56.dp).testTag("siteAuditItems.row.${item.id}.picture").clip(RoundedCornerShape(if (preview) 12.dp else 10.dp)).background(PPInk.BlueTint)) {
                 photo?.let { PhotoPreview(it, "siteAuditItems.row.${item.id}.photo", Modifier.fillMaxSize(), ContentScale.Crop) }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {

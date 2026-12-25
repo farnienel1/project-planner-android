@@ -534,6 +534,27 @@ class PayContentTest {
         rule.onNodeWithTag("pay.claims.timesheets.empty").assertDoesNotExist()
     }
 
+    /** With nothing on the page and no words for it, it says the rules did not load and asks again: never a blank page. */
+    @Test fun anEmptyClaimsPageWithoutItsWordsAsksAgain() {
+        var asked = 0
+        val paye = PayeClaims("Pat Paye", true, true, emptyList(), null, "26 Nov – 25 Dec")
+        var shown by mutableStateOf(paye)
+        rule.setContent {
+            PayeClaimsContent(PageState.Ready(shown), "priceWork", onBack = {}, words = PageState.RulesUnavailable, actions = ClaimActions(onRetryWords = { asked++ }))
+        }
+        rule.onNodeWithTag("pay.claims.words.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithTag("pay.claims.empty").assertDoesNotExist()
+        rule.onNodeWithTag("pay.claims.words.retry").performClick()
+        assertEquals(1, asked)
+        // A self-employed person's page, from their timesheets.
+        shown = PayeClaims("Sam Self", true, false, emptyList(), null, "1 Nov – 30 Nov", timesheets = TimesheetClaims(emptyList(), "£0.00"))
+        rule.onNodeWithText("Sam Self", substring = true).assertExists()
+        rule.onNodeWithTag("pay.claims.words.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithTag("pay.claims.timesheets.empty").assertDoesNotExist()
+        rule.onNodeWithTag("pay.claims.words.retry").performClick()
+        assertEquals(2, asked)
+    }
+
     /** iOS `PayeClaimsSectionView`: the note is on the ranges page, not on Past payruns or Custom date range. */
     @Test fun aSelfEmployedPersonsNoteIsOnTheRangesPageOnly() {
         val self = PageState.Ready(payeRanges.copy(paye = false))

@@ -15,7 +15,9 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
@@ -104,6 +106,20 @@ class VariationsContentTest {
                 rule.onNodeWithTag("variations.filter.$id").assertUsable()
                 rule.assertTextsNotCut("variations.filter.$id")
             }
+        }
+    }
+
+    /** Twelve submitted ones and that status chosen: its words are the longest and the boldest, in the control and above it. */
+    @Test fun twelveSubmittedAreNotCutUnderEachCondition() {
+        val twelve = page.copy(variations = page.variations.take(1) + (1..12).map { variation("s$it", "VO-1$it", "submitted") })
+        rule.showUnderEachCondition(content = { VariationsListContent(PageState.Ready(twelve), "submitted", onFilter = {}, onBack = {}, onOpen = {}) }) {
+            rule.onNodeWithTag("variations.page").performScrollToNode(hasTestTag("variations.counts"))
+            rule.onNodeWithTag("variations.counts").assertUsable()
+            rule.assertTextsNotCut("variations.counts")
+            rule.onNodeWithTag("variations.page").performScrollToNode(hasTestTag("variations.filter.submitted"))
+            rule.onNodeWithTag("variations.filter.submitted").assertUsable().assertIsSelected()
+            rule.onNode(hasText("Submitted 12") and hasAnyAncestor(hasTestTag("variations.filter.submitted")), useUnmergedTree = true).assertExists()
+            listOf("all", "open", "submitted", "closed").forEach { rule.assertTextsNotCut("variations.filter.$it") }
         }
     }
 
