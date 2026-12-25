@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
@@ -340,6 +341,7 @@ private fun Field(label: String, value: String, required: Boolean = false, place
             onValueChange = onChange,
             placeholder = { Text(placeholder ?: label) },
             singleLine = true,
+            keyboardOptions = materialKeyboard(KeyboardType.Text),
             shape = RoundedCornerShape(10.dp),
             colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
             modifier = Modifier.fillMaxWidth().testTag(tag),

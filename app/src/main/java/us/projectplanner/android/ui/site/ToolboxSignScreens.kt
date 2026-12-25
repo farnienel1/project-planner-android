@@ -44,9 +44,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
@@ -224,8 +227,10 @@ internal fun SignTalkDialog(
     onSubmit: (String) -> Unit,
     onClose: () -> Unit,
 ) {
-    var readConfirmed by remember { mutableStateOf(false) }
-    val pad = remember { SignaturePadState() }
+    // Kept when the phone turns (sideways is how people make room to sign), as on the iPhone, and only for this talk:
+    // what was ticked and drawn for one never comes back on another.
+    var readConfirmed by key(issue.id) { rememberSaveable { mutableStateOf(false) } }
+    val pad = key(issue.id) { rememberSaveable(saver = SignaturePadState.Saver) { SignaturePadState() } }
     val density = LocalDensity.current.density
     val canSubmit = readConfirmed && pad.hasDrawing
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -403,6 +408,22 @@ internal class SignaturePadState {
     }
 
     fun clear() = strokes.clear()
+
+    companion object {
+        /** Each stroke as x, y, x, y… */
+        val Saver: Saver<SignaturePadState, ArrayList<FloatArray>> = Saver(
+            save = { pad ->
+                pad.strokes.mapTo(ArrayList<FloatArray>()) { points -> FloatArray(points.size * 2) { i -> if (i % 2 == 0) points[i / 2].x else points[i / 2].y } }
+            },
+            restore = { kept ->
+                SignaturePadState().apply {
+                    kept.forEach { stroke ->
+                        stroke.indices.step(2).forEach { i -> Offset(stroke[i], stroke[i + 1]).let { if (i == 0) start(it) else extend(it) } }
+                    }
+                }
+            },
+        )
+    }
 }
 
 /**

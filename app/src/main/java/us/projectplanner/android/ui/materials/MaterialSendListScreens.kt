@@ -12,11 +12,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.height
@@ -335,6 +338,7 @@ internal data class SendEmailActions(
 )
 
 /** The Send list for one state, with no live data (tests). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MaterialSendListContent(
     ui: PageState<SendListUi>,
@@ -350,6 +354,8 @@ internal fun MaterialSendListContent(
     actions: SendEmailActions = SendEmailActions(),
     online: Boolean = true,
     delivery: DeliveryUi = DeliveryUi(),
+    /** The phone's keyboard is open (tests pass their own). */
+    keyboardOpen: Boolean = WindowInsets.isImeVisible,
 ) {
     val sent = email.sent
     if (sent != null) {
@@ -402,7 +408,9 @@ internal fun MaterialSendListContent(
             }
             val list = (ui as? PageState.Ready)?.value
             // iOS: the bar steps aside while a one-off field is being typed in, so the keyboard and the field share the screen.
-            if (list != null && !typing) {
+            // Closing Android's keyboard (Back) leaves the cursor in the field, so the keyboard is asked too: without it the
+            // bar stayed away and nothing could be sent.
+            if (list != null && !(typing && keyboardOpen)) {
                 SendFooter(list, selection, email, actions, online, onWhatsApp, Modifier.heightIn(max = footerMax))
             }
         }
@@ -502,7 +510,7 @@ private fun OneOffSection(email: SendEmailUi, actions: SendEmailActions, onTypin
                     onValueChange = actions.onName,
                     singleLine = true,
                     placeholder = { Text(stringResource(R.string.materials_email_name_hint)) },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next, capitalization = KeyboardCapitalization.Sentences),
                     modifier = Modifier.fillMaxWidth().onFocusChanged { nameFocused = it.isFocused }.testTag("materialsSendList.nameForEmailGreeting"),
                 )
                 OutlinedTextField(
