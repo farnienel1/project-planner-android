@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonNull
 import us.projectplanner.android.data.write.BatchWrite
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
@@ -15,6 +16,7 @@ import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SelfEmailChangeAction
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.organizationIdFromValue
 import us.projectplanner.android.rulebook.parseUserEmailClaim
 import us.projectplanner.android.rulebook.selfEmailChangeAction
 import us.projectplanner.android.rulebook.selfEmailChangeSentMessage
@@ -130,7 +132,9 @@ class OwnEmailChange(
         // The security rules read the address, and that it is confirmed, from the ID token (web `syncSignInEmail`).
         val now = account.refreshed(uid)?.takeIf { it.email.orEmpty().asAddress() == asked } ?: return false
         val record = (reads.document("users/$uid") as? ServerRead.Found)?.value ?: return false
-        val answer = engine.signInEmailSyncWrites(uid, record.text("organizationId"), record.text("email").orEmpty(), asked, now.emailVerified) ?: return false
+        // A record can name its company as a path or a reference, as at sign-in ([SessionRepository]).
+        val company = engine.organizationIdFromValue(record["organizationId"] ?: JsonNull) ?: return false
+        val answer = engine.signInEmailSyncWrites(uid, company.ifEmpty { null }, record.text("email").orEmpty(), asked, now.emailVerified) ?: return false
         // Nothing to write: the record has it, or the address is not confirmed yet, and then it waits.
         val plan = answer.value ?: return now.emailVerified
         val ops = mutableListOf<BatchWrite>(BatchWrite.UpdateDocument("users/$uid", RulebookWrite(plan.userFields), withMetadata = true))

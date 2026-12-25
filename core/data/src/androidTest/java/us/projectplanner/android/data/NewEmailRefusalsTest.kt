@@ -10,7 +10,11 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class NewEmailRefusalsTest {
     @Test fun firebasesRefusalsInTheAppsWords() {
-        assertEquals(AuthRepository.SESSION_EXPIRED, AuthRepository.newEmailMessage(FirebaseAuthException("ERROR_REQUIRES_RECENT_LOGIN", "This operation is sensitive.")))
+        assertEquals(
+            "still signed in: it says what to do", "For your security, sign out and sign in again, then change your email.",
+            AuthRepository.newEmailMessage(FirebaseAuthException("ERROR_REQUIRES_RECENT_LOGIN", "This operation is sensitive.")),
+        )
+        assertEquals(AuthRepository.SESSION_EXPIRED, AuthRepository.newEmailMessage(FirebaseAuthException("ERROR_USER_TOKEN_EXPIRED", "The token has expired.")))
         for (sentence in listOf("The email address is already in use by another account.", "The email address is badly formatted.")) {
             assertEquals(sentence, AuthRepository.newEmailMessage(FirebaseAuthException("ERROR_OTHER", sentence)))
         }

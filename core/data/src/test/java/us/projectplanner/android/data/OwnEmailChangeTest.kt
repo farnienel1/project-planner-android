@@ -37,6 +37,7 @@ class OwnEmailChangeTest {
     private fun address(value: JsonElement?) = (value as? JsonPrimitive)?.content.orEmpty().trim().lowercase()
 
     private val answers: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf(
+        "organizationIdFromValue" to { a -> JsonPrimitive((a[0] as? JsonPrimitive)?.content.orEmpty().substringAfterLast('/')) },
         "SELF_EMAIL_INVALID_MESSAGE" to { _ -> JsonPrimitive("Enter a valid email address.") },
         "selfEmailChangeAction" to { a ->
             val input = a.single().jsonObject
@@ -132,6 +133,14 @@ class OwnEmailChangeTest {
         assertEquals("whose it is, and nothing else", mapOf("userId" to "U"), (ops[1] as SinkOp.SetDoc).fields)
         assertTrue(ops[2] is SinkOp.DeleteDoc)
         assertTrue("once", noted.asked.isEmpty())
+    }
+
+    /** A record that names its company as a path (a stored reference) is moved like any other. */
+    @Test fun aCompanyStoredAsAPathIsFound() = runTest {
+        documents.docs["users/U"] = json("""{"email":"old@x.test","organizationId":"organizations/org1","firstName":"Sam"}""")
+        noted.asked["U"] = "new@x.test"
+        change().follow(sam)
+        assertEquals(listOf("users/U", "organizations/org1/userEmails/new@x.test", oldClaim), sink.batches.single().map { it.path })
     }
 
     @Test fun anAddressNotAskedForHereIsLeftAlone() = runTest {

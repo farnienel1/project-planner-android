@@ -186,11 +186,18 @@ class AuthRepository(
         /** Only when Firebase gives no sentence of its own (iOS shows Firebase's `localizedDescription`). */
         const val NEW_EMAIL_FAILED = "Couldn't change your sign-in email. Try again."
 
+        /** The website's words (`CHANGE_EMAIL_RECENT_LOGIN_MESSAGE`): Firebase takes a new address only soon after a sign-in, and the person is still signed in. */
+        const val NEW_EMAIL_SIGN_IN_AGAIN = "For your security, sign out and sign in again, then change your email."
+
         /**
          * Why Firebase did not send the link to a new address: the sign-in is too old ([SESSION_EXPIRED], as Change password
          * says it), else Firebase's own sentence (the address is another account's, or is none).
          */
-        fun newEmailMessage(error: Exception): String = if (isSessionExpired(error)) SESSION_EXPIRED else presentedMessage(error, NEW_EMAIL_FAILED)
+        fun newEmailMessage(error: Exception): String = when {
+            error is FirebaseAuthRecentLoginRequiredException || (error as? FirebaseAuthException)?.errorCode == "ERROR_REQUIRES_RECENT_LOGIN" -> NEW_EMAIL_SIGN_IN_AGAIN
+            isSessionExpired(error) -> SESSION_EXPIRED
+            else -> presentedMessage(error, NEW_EMAIL_FAILED)
+        }
 
         /** iOS `SignInAuthError.accountDoesNotExist`. */
         const val ACCOUNT_DOES_NOT_EXIST = "This account does not exist."
