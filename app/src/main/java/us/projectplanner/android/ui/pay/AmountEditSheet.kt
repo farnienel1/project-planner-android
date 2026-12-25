@@ -30,12 +30,12 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.SheetEntry
 import us.projectplanner.android.data.TimesheetEntryKinds
 import us.projectplanner.android.ui.components.PPInk
-import java.util.Locale
+import us.projectplanner.android.ui.components.swiftDecimals
 
 /**
  * iOS `TimesheetManagerAmountEditSheet` (`TimesheetManagerReviewSupport.swift` :752): "Edit expense" / "Edit price work",
  * Cancel and Save, the entry's title, the currency sign beside a decimal "Amount" box opened with the amount it pays now
- * ([SheetEntry.editAmount], two decimals as iOS `%.2f`), and "Original: …" under it. Save passes the text as typed; the
+ * ([SheetEntry.editAmount], [amountField]), and "Original: …" under it. Save passes the text as typed; the
  * rule answers whether it is an amount (`timesheetReviewAmountEdit`, its own refusal words).
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -48,13 +48,16 @@ internal fun AmountEditSheet(
     }
 }
 
+/** The box's opening text: [amount], in whole pence already (`roundPennies`), with two decimals; blank for none. */
+internal fun amountField(amount: Double?): String = amount?.let { swiftDecimals(it, 2) }.orEmpty()
+
 /** The sheet's content, on its own so a screen test can draw it without the sheet's window. */
 @Composable
 internal fun AmountEditBody(
     entry: SheetEntry, currencySymbol: String, onCancel: () -> Unit, onSave: (String) -> Unit, message: String? = null, saving: Boolean = false,
 ) {
     var text by rememberSaveable(SheetReviewUi.key(entry)) {
-        mutableStateOf(entry.editAmount?.let { String.format(Locale.ROOT, "%.2f", it) }.orEmpty())
+        mutableStateOf(amountField(entry.editAmount))
     }
     val title = stringResource(if (entry.kind == TimesheetEntryKinds.EXPENSE) R.string.pay_review_edit_expense else R.string.pay_review_edit_price_work)
     Column(

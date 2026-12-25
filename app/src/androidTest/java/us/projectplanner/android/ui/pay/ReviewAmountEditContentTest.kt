@@ -79,7 +79,7 @@ class ReviewAmountEditContentTest {
         rule.onNodeWithText("Edit price work").assertIsDisplayed()
         rule.onNodeWithTag("pay.review.amountEdit.subtitle").assertTextContains("Extra wall")
         rule.onNodeWithTag("pay.review.amountEdit.symbol").assertTextContains("£")
-        // iOS `%.2f` of the revised amount, else the entry's own; "Original:" shows the same.
+        // The revised amount with two decimals, else the entry's own; "Original:" shows the same.
         rule.onNodeWithTag("pay.review.amountEdit.amount").assertTextContains("80.00")
         rule.onNodeWithText("Original: £80.00").assertIsDisplayed()
         rule.onNodeWithTag("pay.review.amountEdit.amount").performTextReplacement("65.5")

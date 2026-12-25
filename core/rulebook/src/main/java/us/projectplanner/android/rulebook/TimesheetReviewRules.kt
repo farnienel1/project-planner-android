@@ -112,6 +112,13 @@ suspend fun RulebookEngine.timesheetEntryEffectiveAmount(decision: String, revis
     ).valueOrNull().numberAnswer()
 
 /**
+ * `roundPennies(amount)`: money in whole pence, a half upwards (22.125 is 22.13). Null when the engine had no answer. iOS:
+ * `CanonicalBusinessEngine.roundPennies`, which gives the amount itself back then.
+ */
+suspend fun RulebookEngine.roundPennies(amount: Double): Double? =
+    call("roundPennies", args(JsonPrimitive(amount))).valueOrNull().numberAnswer()
+
+/**
  * `timesheetEntryDeclinedWaiting(entry)` (1.167.0) for each of [entries] (`{ managerDecision, managerRevisedAmount }`): one the
  * line manager declined and the person has changed since. It pays nothing until it is reviewed again. No iOS wrapper yet.
  */

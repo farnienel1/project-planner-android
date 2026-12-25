@@ -136,6 +136,8 @@ class OperativeSheetReadsTest {
         "parseTimesheetStatusFields" to { json("{}") },
         "timesheetDecisionsApply" to { json("""{"onLines":true,"inTotals":true}""") },
         "parseTimesheetEntries" to { json("""{"priceWorkEntries":[],"expenseEntries":[]}""") },
+        // The amounts here are whole pence already.
+        "roundPennies" to { a -> a[0] },
         "timesheetTotals" to { json("""{"labour":255,"priceWork":0,"expenses":0,"extras":0,"submittedExtras":0,"total":255,"source":"live"}""") },
         "timesheetTotalsShown" to { json("""{"totals":{"labour":255,"priceWork":0,"expenses":0,"extras":0,"submittedExtras":0,"total":255,"source":"live"},"extrasLabel":"Extras (price work & expenses)","extras":0,"extrasWas":null,"note":null}""") },
         "isTimesheetOperativeSigned" to { JsonPrimitive(false) },
@@ -200,6 +202,7 @@ class OperativeSheetReadsTest {
         // The lines are stood in for by the bookings the rule was given.
         "payeOvertimeLines" to { a -> linesAskedWith = a[0].jsonObject; empty },
         "overtimeLinesTotal" to { JsonPrimitive(0) },
+        "formatOverviewHours" to { JsonPrimitive("0") },
         "parseOvertimeRequestDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
         "overtimePendingRequests" to { a -> OvertimeCanned.waiting(a) },
         "hasActiveLineManager" to { JsonPrimitive(true) },
@@ -829,6 +832,20 @@ class OperativeSheetReadsTest {
         assertEquals(listOf("£20.0", "£12.5", "£20.0", "£20.0"), sheet.expenses.map { it.editAmountText })
         assertEquals("it counts £0 until it is reviewed again", listOf("£0.0", "£12.5", "£0.0", "£20.0"), sheet.expenses.map { it.decidedAmount })
         assertEquals(listOf("changed"), sheet.expenses.filter { it.declinedWaiting != null }.map { it.id })
+    }
+
+    /** The ⚙ box opens in whole pence, rounded by the rulebook (`roundPennies`; its own answers, node): 1.005 is 1.00, not 1.01. */
+    @Test fun theAmountBoxOpensInTheRulebooksPennies() = runTest(UnconfinedTestDispatcher()) {
+        val pennies = mapOf(22.125 to 22.13, 22.135 to 22.14, 1.005 to 1.0)
+        val rows = pennies.keys.map { """{"id":"e$it","title":"Tolls","dayKey":"2026-12-08","amount":$it,"managerDecision":"pending","managerRevisedAmount":null}""" }
+        val answers = reviewing + cannedMakeChangesRules + mapOf(
+            "parseTimesheetEntries" to { _: JsonArray -> json("""{"priceWorkEntries":[],"expenseEntries":[${rows.joinToString(",")}]}""") },
+            "timesheetEntryEffectiveAmount" to { a: JsonArray -> a[2] },
+            "formatMoney" to { a: JsonArray -> JsonPrimitive("£" + a[0].jsonPrimitive.content) },
+            "roundPennies" to { a: JsonArray -> JsonPrimitive(pennies.getValue(a[0].jsonPrimitive.content.toDouble())) },
+        )
+        val sheet = settled(pages("mia", Rules("mia", enforced = true), true, answers).pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13")).value
+        assertEquals(pennies.values.toList(), sheet.expenses.map { it.editAmount })
     }
 
     /** An old copy of the lists may lack an id of the person's, or have their old pay. */

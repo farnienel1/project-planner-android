@@ -60,6 +60,7 @@ class OvertimeCogControllerTest {
             "overtimeRateControl" to obj("""{"organizationLabel":"Organisation (×1.5)","steps":[1,1.5,2]}"""),
             "overtimeCogStart" to obj("""{"start":"07:10","end":"18:50","multiplier":1.5}"""),
             "bookingWheelTimes" to obj("""{"start":"07:15","end":"18:45","startMoved":true,"endMoved":true,"midnightFinish":false}"""),
+            "formatOverviewHours" to JsonPrimitive("1.5"),
             "overtimeEditValidationError" to JsonNull,
             "formatPayePayrunDay" to JsonPrimitive("27 Nov"),
             "overtimeLineChoice" to JsonNull,

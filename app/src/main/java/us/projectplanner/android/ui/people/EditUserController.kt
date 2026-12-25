@@ -63,6 +63,7 @@ import us.projectplanner.android.rulebook.staffTradeLabel
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.validateLeaveYearMonths
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.swiftDecimals
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.feedback.person
@@ -71,7 +72,6 @@ import us.projectplanner.android.ui.files.asFilled
 import us.projectplanner.android.ui.files.readFilled
 import us.projectplanner.android.ui.profile.SensitiveDraft
 import java.time.Instant
-import java.util.Locale
 
 /*
  * Edit user (parity A56, A60; iOS `EditUserView` in ManageUsersView.swift, `LineManagersMultiSelectSheet`, the Change
@@ -525,7 +525,7 @@ class EditUserController(
         employmentType = d.employmentType ?: pay.terms.type,
         employmentDate = pay.employmentDate,
         hourly = pay.amount.basis == HOURLY,
-        rateText = d.rateText ?: rateField(pay.amount.amount),
+        rateText = d.rateText ?: rateField(pay.rateShown),
         currencySymbol = pay.currencySymbol,
         canChange = pay.canChange,
         saveNote = pay.saveNote,
@@ -986,8 +986,8 @@ class EditUserController(
         private const val PAYE = AddUserForm.PAYE
         private const val HOURLY = AddUserForm.HOURLY
 
-        /** iOS `formatPayrollRateText`: two decimals, blank for no rate. */
-        internal fun rateField(amount: Double?): String = amount?.let { String.format(Locale.UK, "%.2f", it) }.orEmpty()
+        /** iOS `formatPayrollRateText`: two decimals, blank for no rate. [amount] is in whole pence already ([EditPay.rateShown]). */
+        internal fun rateField(amount: Double?): String = amount?.let { swiftDecimals(it, 2) }.orEmpty()
     }
 }
 
