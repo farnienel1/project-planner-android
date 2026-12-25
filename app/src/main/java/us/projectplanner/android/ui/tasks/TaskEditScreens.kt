@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -298,6 +300,7 @@ internal fun TaskFormContent(
  * manager; Save progress and Complete task (each greyed out as `taskCompleteStep` says) stay at the bottom, the hint under
  * them while items are left. It can always be left, as on the iPhone.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TaskCompleteContent(
     ui: TaskCompleteUi,
@@ -310,9 +313,11 @@ internal fun TaskCompleteContent(
     /** The task being completed and its job ("J-104 High Street"), as iOS names them at the top. Null: not read. */
     hero: Pair<String, String?>? = null,
     proof: (@Composable () -> Unit)? = null,
+    /** The phone's keyboard is open (tests pass their own). */
+    keyboardOpen: Boolean = WindowInsets.isImeVisible,
 ) {
     val word = { key: String -> ui.copy[key].orEmpty() }
-    PageWithBar(bar = { room -> TaskCompleteBar(ui, uploading, room, onSaveProgress, onComplete) }) { PPPage(plainBar = true, title = word("title"), tag = "taskComplete", onBack = onBack, inlineTitle = true) {
+    PageWithBar(bar = { room -> TaskCompleteBar(ui, uploading, keyboardOpen && room < 360.dp, onSaveProgress, onComplete) }) { PPPage(plainBar = true, title = word("title"), tag = "taskComplete", onBack = onBack, inlineTitle = true) {
         hero?.let { (title, job) -> item { CompleteHero(title, job) } }
         if (ui.step.showChecklist) {
             item { ChecklistHeader(stringResource(R.string.task_edit_checklist_count, ui.step.done, ui.step.total), "taskComplete.checklist.header", PPInk.Ink2, required = true) }
@@ -366,10 +371,10 @@ internal fun TaskCompleteContent(
 
 /** The complete step's fixed buttons (iOS `bottomBar`): Save progress and Complete task side by side, one above the other where a word would split, then what is left to tick. */
 @Composable
-private fun TaskCompleteBar(ui: TaskCompleteUi, uploading: Boolean, room: Dp, onSaveProgress: () -> Unit, onComplete: () -> Unit) {
+private fun TaskCompleteBar(ui: TaskCompleteUi, uploading: Boolean, short: Boolean, onSaveProgress: () -> Unit, onComplete: () -> Unit) {
     val free = !ui.busy && !uploading
-    // The keyboard open on a small phone at the largest text: the hint gives its room to what is being typed.
-    val tight = room < 360.dp && LocalDensity.current.fontScale > 1.3f
+    // [short]: the keyboard is open on a small phone. At the largest text the hint then gives its room to what is being typed.
+    val tight = short && LocalDensity.current.fontScale > 1.3f
     FixedBar("taskComplete.bar") {
         EqualOrStacked(10.dp, Modifier.fillMaxWidth()) {
             BarButton(ui.copy["saveProgress"].orEmpty(), null, main = false, enabled = free && ui.step.saveProgressEnabled, tag = "taskComplete.saveProgress", onClick = onSaveProgress)
@@ -519,7 +524,11 @@ internal fun TaskAlertDialog(alert: TaskAlert, onDismiss: () -> Unit, onRetry: (
             onDismissRequest = {},
             text = { Text(stringResource(R.string.engine_failed), modifier = Modifier.testTag("task.alert.rulesUnavailable")) },
             confirmButton = { TextButton(onClick = onRetry, modifier = Modifier.testTag("task.alert.retry")) { Text(stringResource(R.string.try_again)) } },
-            dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.task_edit_ok)) } },
+            dismissButton = {
+                TextButton(onClick = onDismiss, modifier = Modifier.testTag("task.alert.dismiss")) {
+                    Text(stringResource(if (alert.broughtBack) R.string.cancel else R.string.task_edit_ok))
+                }
+            },
         )
         is TaskAlert.Failed -> AlertDialog(
             onDismissRequest = onDismiss,
