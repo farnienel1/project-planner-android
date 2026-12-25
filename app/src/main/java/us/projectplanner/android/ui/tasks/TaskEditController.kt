@@ -264,8 +264,15 @@ class TaskEditController(
     @Serializable
     private data class FilledStep(val ticks: List<String>, val notes: String, val taskId: String? = null, val task: JsonObject? = null)
 
-    /** What the page keeps for when Android closes the app; null while neither is open, or it is being saved. */
+    /**
+     * What [reopen] was given, until that form or step is open or the person gives it up (Cancel on "Couldn't load the rules"):
+     * Android may close the app again while it waits (#810).
+     */
+    private var waiting: String? = null
+
+    /** What the page keeps for when Android closes the app: the open form or step, else the one [waiting]. Null: neither, or it is being saved. */
     fun filled(): String? {
+        waiting?.let { return it }
         val form = _form.value?.takeIf { !it.busy }?.let { FilledTask(it.editingId, it.draft, it.opened, it.task) }
         val step = _complete.value?.takeIf { !it.busy }?.let { FilledStep(it.ticks, it.notes, it.taskId, it.task) }
         return if (form == null && step == null) null else Filled(form, step, files?.filled()).asFilled()
@@ -279,10 +286,14 @@ class TaskEditController(
         val form = before.form
         when {
             form != null && form.editingId == id -> {
+                waiting = filled
                 if (id == null) limitTasks = board.allTasks
                 scope.launch { open(board, id, form.draft, form.draft.locationId, task, before) }
             }
-            before.step != null && task != null -> openStep(task, id in board.mineIds, before)
+            before.step != null && task != null -> {
+                waiting = filled
+                openStep(task, id in board.mineIds, before)
+            }
         }
     }
 
@@ -334,6 +345,7 @@ class TaskEditController(
         val openedTask = before?.form?.task ?: task
         val ticked = if (id == null) emptySet() else tickedIn(draft.items, draft.ticks ?: openedTask?.let { ticksOf(it) }.orEmpty()) ?: return rulesUnavailable(broughtBack, retry)
         if (files?.open(id ?: before?.files?.taskId ?: newId(), jobId, openedTask, proof = false, before = before?.files) == false) return rulesUnavailable(broughtBack, retry)
+        waiting = null
         _form.value = TaskFormUi(
             editingId = id,
             draft = draft,
@@ -656,6 +668,7 @@ class TaskEditController(
             val ticked = tickedIn(items, ticks) ?: return@launch rulesUnavailable(broughtBack, retry)
             val limits = engine.taskFieldLimits() ?: return@launch rulesUnavailable(broughtBack, retry)
             if (files?.open(id, "", task, proof = true, before = before?.files) == false) return@launch rulesUnavailable(broughtBack, retry)
+            waiting = null
             _complete.value = TaskCompleteUi(id, isAssignee, items, ticks, before?.step?.notes ?: task.text("completionNotes").orEmpty(), step, copy, limits["completionNotesMax"], task = task, ticked = ticked)
         }
     }
@@ -799,7 +812,9 @@ class TaskEditController(
 
     // MARK: - Alerts and toasts
 
+    /** OK, or Cancel where a form brought back waits behind it: that gives the form up. */
     fun dismissAlert() {
+        if ((_alert.value as? TaskAlert.RulesUnavailable)?.broughtBack == true) waiting = null
         _alert.value = null
     }
 

@@ -244,6 +244,6 @@ class OwnEntryFormsTest {
         ))
         assertNull(page(unread = true).entriesRead())
         assertNotNull(page(unread = false).entriesRead())
-        assertNull((PageState.Loading as PageState<SheetDetail>).entriesRead())
+        assertNull(PageState.Loading.entriesRead())
     }
 }
