@@ -33,10 +33,12 @@ import us.projectplanner.android.data.SheetLabour
 import us.projectplanner.android.data.SheetLabourTotals
 import us.projectplanner.android.data.SheetSigning
 import us.projectplanner.android.data.SignOffer
+import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
 
 /** "Generate Timesheet" on the person's own sheet (iOS `MyTimesheetView` under the signatures), with made-up states and no rulebook or Firebase. */
 @RunWith(AndroidJUnit4::class)
@@ -59,6 +61,7 @@ class OwnDocumentContentTest {
     )
     private val ready = OwnDocumentOffer.Ready(request, "Include UTR and VAT numbers", counterSigned = true)
     private val words = OwnDocumentWords("Generate Timesheet", "Timesheet generated successfully", "Share timesheet")
+    private val toSign = "Add any expenses or price work, then sign your timesheet. Your line manager will counter-sign before you can generate it."
 
     private fun sheet(offer: OwnDocumentOffer, status: OwnSheetStatus? = null) = SheetDetail(
         documentId = "sheet1", personName = "Sam Self", startDayKey = "2026-12-01", endDayKey = "2026-12-15", revisionLabel = "",
@@ -120,10 +123,14 @@ class OwnDocumentContentTest {
         assertEquals(2, closed)
     }
 
-    /** Its line is the rulebook's from 1.180.0 (`timesheetGenerateLockedText`, P765); until then nothing stands under it. */
+    /** While it is not signed off the rulebook's line stands under it (`timesheetGenerateLockedText`, P765); after a change nothing does. */
     @Test fun beforeItIsSignedOffTheButtonIsGrey() {
-        var offer by mutableStateOf<OwnDocumentOffer>(OwnDocumentOffer.Locked)
+        var offer by mutableStateOf<OwnDocumentOffer>(OwnDocumentOffer.Locked(toSign))
         rule.setContent { SheetContent(PageState.Ready(sheet(offer)), onBack = {}, document = OwnDocumentActions(words)) }
+        to("pay.sheet.document.generate").assertIsNotEnabled()
+        to("pay.sheet.document.why").assertTextEquals(toSign)
+        offer = OwnDocumentOffer.Locked()
+        rule.waitForIdle()
         to("pay.sheet.document.generate").assertIsNotEnabled()
         none("pay.sheet.document.why")
         offer = OwnDocumentOffer.Checking("Checking the bookings on this timesheet…", failed = false)
@@ -146,6 +153,16 @@ class OwnDocumentContentTest {
             rule.assertTextsNotCut(tag)
         }
         to("pay.sheet.document.generate").assertUsable()
+    }
+
+    @Test fun theGreyButtonsLineStaysReadable() = rule.showUnderEachCondition(content = {
+        SheetContent(PageState.Ready(sheet(OwnDocumentOffer.Locked(toSign))), onBack = {}, document = OwnDocumentActions(words))
+    }) { condition ->
+        for (tag in listOf("pay.sheet.document.generate", "pay.sheet.document.why")) {
+            to(tag).assertExists()
+            rule.assertTextsNotCut(tag)
+        }
+        if (condition.dark) rule.textOf("pay.sheet.document.why").assertStandsOutInDark()
     }
 
     @Test fun theQuestionAndTheMadePageStayReadable() {

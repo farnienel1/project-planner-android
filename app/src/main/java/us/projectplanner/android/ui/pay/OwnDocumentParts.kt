@@ -180,8 +180,10 @@ internal fun LazyListScope.ownDocument(offer: OwnDocumentOffer?, actions: OwnDoc
             item { GenerateButton(words.generate, enabled = false, busy = false) {} }
             item { DocumentNote(offer.message, "pay.sheet.document.why", if (offer.failed) PPInk.RedText else PPInk.Ink2) }
         }
-        // The line under it, "pay.sheet.document.why", is `timesheetGenerateLockedText` from rulebook 1.180.0 (P765, #699). Until then the button stands alone.
-        OwnDocumentOffer.Locked -> item { GenerateButton(words.generate, enabled = false, busy = false) {} }
+        is OwnDocumentOffer.Locked -> {
+            item { GenerateButton(words.generate, enabled = false, busy = false) {} }
+            offer.message?.let { item { DocumentNote(it, "pay.sheet.document.why") } }
+        }
     }
 }
 

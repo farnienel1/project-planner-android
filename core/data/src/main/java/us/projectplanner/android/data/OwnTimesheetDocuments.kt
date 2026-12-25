@@ -16,6 +16,7 @@ import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.timesheetEvidencePages
+import us.projectplanner.android.rulebook.timesheetGenerateLockedText
 import us.projectplanner.android.rulebook.timesheetGeneratedFileName
 import us.projectplanner.android.rulebook.timesheetLoadedSheet
 import us.projectplanner.android.rulebook.timesheetRateChangeNotes
@@ -23,10 +24,11 @@ import us.projectplanner.android.rulebook.timesheetRateChangeNotes
 /** "Generate Timesheet" on the person's own sheet (iOS `MyTimesheetView`, below the signatures). */
 sealed interface OwnDocumentOffer {
     /**
-     * Grey: not signed off, to be signed again, or its empty signed copy is being built again. Which line says so is the rulebook's
-     * from 1.180.0 (`timesheetGenerateLockedText`, P765, #699); until then the button stands alone.
+     * Grey: not signed off, to be signed again, or its empty signed copy is being built again. [message] is the rulebook's line under
+     * it (`timesheetGenerateLockedText`) while the sheet is not signed off. Null, so the button stands alone: something changed since
+     * it was signed or late extras wait (which words is with the owner, P765, #699), that is not known yet, or the copy is being built.
      */
-    data object Locked : OwnDocumentOffer
+    data class Locked(val message: String? = null) : OwnDocumentOffer
 
     /** Signed off, but its bookings or pay are not known yet (or could not be read): the button waits, with the rulebook's words. */
     data class Checking(val message: String, val failed: Boolean) : OwnDocumentOffer
@@ -67,18 +69,20 @@ internal class OwnDocumentOffers(private val engine: RulebookEngine, private val
         val input = sheet.cardsInput
         if (labour !is SheetLabour.Ready || input == null) {
             // Signed off as far as the signatures say; whether its bookings still agree is not known yet.
-            if (!sheet.operativeSigned || counterSigned && !sheet.managerSigned) return OwnDocumentOffer.Locked
+            if (!sheet.operativeSigned || counterSigned && !sheet.managerSigned) return OwnDocumentOffer.Locked()
             return when (val waiting = (labour as? SheetLabour.Ready)?.held ?: labour) {
                 is SheetLabour.Waiting -> OwnDocumentOffer.Checking(waiting.message, waiting.failed)
                 is SheetLabour.Failed -> OwnDocumentOffer.Checking(waiting.message, failed = true)
-                else -> OwnDocumentOffer.Locked
+                else -> OwnDocumentOffer.Locked()
             }
         }
         val fields = engine.parseTimesheetStatusFields(input.data) ?: return null
-        if (!(engine.isTimesheetFullySigned(fields, hasLineManager = counterSigned) ?: return null)) return OwnDocumentOffer.Locked
-        if (!(engine.signedTimesheetActions(labour.change ?: JsonNull) ?: return null).mayGenerateInvoice) return OwnDocumentOffer.Locked
+        val signedOff = engine.isTimesheetFullySigned(fields, hasLineManager = counterSigned) ?: return null
+        // Changed since it was signed, or late extras wait: grey whatever the signatures say, with no line.
+        if (!(engine.signedTimesheetActions(labour.change ?: JsonNull) ?: return null).mayGenerateInvoice) return OwnDocumentOffer.Locked()
+        if (!signedOff) return OwnDocumentOffer.Locked(engine.timesheetGenerateLockedText(signed = sheet.operativeSigned, lineManagerSigns = counterSigned) ?: return null)
         // Nothing is made from a signed copy with no labour lines (web; the iPhone makes it, #778).
-        if (labour.copyBeingRebuilt) return OwnDocumentOffer.Locked
+        if (labour.copyBeingRebuilt) return OwnDocumentOffer.Locked()
         val role = engine.taskViewerRole(session.userDocument) ?: return null
         val mayAddTaxIds = engine.canViewSensitiveProfile(session.uid, session.uid, role) ?: return null
         return OwnDocumentOffer.Ready(

@@ -5,7 +5,10 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,6 +31,20 @@ class OwnTimesheetDocumentRulesTest {
           "priceWorkEntries":[
             {"id":"P1","title":"Kitchen","agreedManagerName":"Bea","amount":300,"jobNumber":"","startDate":"2026-11-10T00:00:00.000Z","evidence":[${evidence(5, "heic", "image/heic")}]}]}""",
     )
+
+    /** The line under a grey "Generate Timesheet": the contract's four (1.178.0, P765). */
+    @Test fun theLineUnderTheGreyButtonIsTheContracts() = runTest {
+        val calls = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray
+            .map { it.jsonObject }.filter { it.getValue("function").jsonPrimitive.content == "timesheetGenerateLockedText" }
+        assertEquals(4, calls.size)
+        for (call in calls) {
+            val input = call.getValue("input").jsonObject
+            assertEquals(
+                call.getValue("name").jsonPrimitive.content, call.getValue("expected").jsonPrimitive.content,
+                engine.timesheetGenerateLockedText(signed = input.getValue("signed").jsonPrimitive.boolean, lineManagerSigns = input.getValue("lineManagerSigns").jsonPrimitive.boolean),
+            )
+        }
+    }
 
     /** `timesheetDocumentLines` names a row by its entry; a row of labour, and one with no entry, has no evidence. */
     @Test fun onePagePerPieceOfEvidenceOfTheRowsThatArePrinted() = runTest {

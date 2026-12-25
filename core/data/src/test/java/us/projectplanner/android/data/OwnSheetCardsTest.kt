@@ -22,6 +22,7 @@ import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.rulebook.OwnTimesheetCorrection
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.TimesheetEntryAdjustment
 
 /** The cards of the person's own sheet ([OwnSheetCardBuilder]), with stand-in rulebook answers; the real ones are `PayDataTest`'s. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -61,6 +62,7 @@ class OwnSheetCardsTest {
         "timesheetLoadedSheet" to json("""{"revision":1,"exportedAtStored":false,"priceWorkEntries":[],"expenseEntries":[]}"""),
         "timesheetBookingDocuments" to JsonArray(emptyList()),
         "timesheetReviewerChangesForPerson" to none,
+        "timesheetEntryAdjustmentRows" to JsonArray(emptyList()),
         "timesheetVersionsForPeriod" to Json.parseToJsonElement("[$chain]"),
         "timesheetRevisionDue" to json("""{"due":false,"label":""}"""),
         "timesheetEntryFingerprintMap" to json("""{"e1":"f1"}"""),
@@ -153,6 +155,45 @@ class OwnSheetCardsTest {
         assertNull(cards.changes)
         assertEquals(1, cards.leave.size)
         assertEquals(1, cards.byManager!!.rows.size)
+    }
+
+    // MARK: - "Line manager adjustments"
+
+    private val entries = """"priceWorkEntries":[{"id":"p1"}],"expenseEntries":[{"id":"e1"}],"managerSignedByName":"Pat Lee""""
+    private fun adjusted(vararg changed: Pair<String, JsonElement>) = answers(
+        "timesheetLoadedSheet" to json("""{"revision":1,"exportedAtStored":false,"payrollLineReviews":{"l1":{"decision":"approved"}},$entries}"""),
+        "timesheetEntryAdjustmentRows" to Json.parseToJsonElement("""[{"title":"Expense: Parking","decision":"declined","detail":null},{"title":"Price work: Extra","decision":"edited","detail":"£80.00 → £60.00"}]"""),
+        "parseTimesheetStatusFields" to json("""{"managerSignedAtMs":5}"""),
+        "isTimesheetManagerSigned" to JsonPrimitive(true),
+        "TIMESHEET_ADJUSTMENTS_HEADING" to JsonPrimitive("Line manager adjustments"),
+        "timesheetAdjustmentsSummary" to JsonPrimitive("Pat Lee reviewed your timesheet."),
+        *changed,
+    )
+
+    @Test fun theAdjustmentsAreTheRulebooks() = runTest {
+        val card = OwnSheetAdjustments(
+            "Line manager adjustments", "Pat Lee reviewed your timesheet.",
+            listOf(TimesheetEntryAdjustment("Expense: Parking", "declined", null), TimesheetEntryAdjustment("Price work: Extra", "edited", "£80.00 → £60.00")),
+        )
+        assertEquals(card, build(adjusted())!!.adjustments)
+        assertEquals(
+            "the entries as the rulebook read them, never the stored rows",
+            json("""{"expenseEntries":[{"id":"e1"}],"priceWorkEntries":[{"id":"p1"}],"currency":"GBP"}"""), asked.getValue("timesheetEntryAdjustmentRows").single(),
+        )
+        assertEquals("the name they signed with", JsonPrimitive("Pat Lee"), asked.getValue("timesheetAdjustmentsSummary").single())
+        assertEquals("without the other versions too", card, build(adjusted(), reads = reads.copy(versions = null))!!.adjustments)
+    }
+
+    /** No card before the line manager signs, with nothing changed, or when they changed a day too: the list would leave it out. */
+    @Test fun nothingAdjustedIsNoCard() = runTest {
+        assertNull(build()!!.adjustments)
+        assertNull("not signed yet", build(adjusted("isTimesheetManagerSigned" to JsonPrimitive(false)))!!.adjustments)
+        for (decision in listOf("declined", "edited")) {
+            val day = "timesheetLoadedSheet" to json("""{"revision":1,"exportedAtStored":false,"payrollLineReviews":{"l1":{"decision":"$decision"}},$entries}""")
+            assertNull(decision, build(adjusted(day))!!.adjustments)
+        }
+        for (name in listOf("timesheetEntryAdjustmentRows", "parseTimesheetStatusFields", "isTimesheetManagerSigned", "TIMESHEET_ADJUSTMENTS_HEADING", "timesheetAdjustmentsSummary"))
+            assertNull(name, build(adjusted() - name))
     }
 
     @Test fun aMissingAnswerIsNeverGuessed() = runTest {

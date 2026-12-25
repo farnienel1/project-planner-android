@@ -34,6 +34,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.EarlierVersion
+import us.projectplanner.android.data.OwnSheetAdjustments
 import us.projectplanner.android.data.OwnSheetCards
 import us.projectplanner.android.data.OwnSheetCorrection
 import us.projectplanner.android.data.OwnSheetStatus
@@ -48,6 +49,7 @@ import us.projectplanner.android.data.SheetPayRun
 import us.projectplanner.android.data.SheetPayRuns
 import us.projectplanner.android.data.TimesheetEntryKinds
 import us.projectplanner.android.rulebook.OwnTimesheetCorrection
+import us.projectplanner.android.rulebook.TimesheetEntryAdjustment
 import us.projectplanner.android.ui.assertCornerRadius
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextsNotCut
@@ -73,6 +75,10 @@ class OwnSheetCardsContentTest {
         earlier = listOf(EarlierVersion("sheet0", "Original", 1_793_527_200_000.0)),
         byManager = changes.copy(heading = "Changed by your line manager", rows = changes.rows.take(1), showAllLabel = null),
         leave = listOf(SheetLeaveLine("h1", "2026-11-04", "Annual leave (morning)")),
+    )
+    private val adjustments = OwnSheetAdjustments(
+        "Line manager adjustments", "Pat Lee reviewed your timesheet. Struck-through amounts are what you submitted; coloured amounts are what will be paid.",
+        listOf(TimesheetEntryAdjustment("Expense: Parking", "declined", null), TimesheetEntryAdjustment("Price work: Extra first fix", "edited", "£80.00 → £60.00")),
     )
     private val runs = SheetPayRuns(listOf(SheetPayRun("1" to "15", payoutDay = "20"), SheetPayRun("16" to "31")), "Send every sheet by Monday noon.")
 
@@ -115,6 +121,22 @@ class OwnSheetCardsContentTest {
         rule.onNodeWithText("Original", useUnmergedTree = true).assertExists()
         rule.onNodeWithText("Exported 1 Nov 2026, 10:00", useUnmergedTree = true).assertExists()
         to("pay.sheet.changedByManager").assertIsDisplayed()
+    }
+
+    /** iOS `TimesheetManagerAdjustmentSummaryCard`, under "Changed by your line manager": each entry with its decision, an edited one with both amounts. */
+    @Test fun theAdjustmentsCardStandsUnderTheirChanges() {
+        var shown by mutableStateOf(OwnSheetCards(byManager = cards.byManager, adjustments = adjustments))
+        rule.setContent { LazyColumn(Modifier.fillMaxSize().background(PPInk.Page).padding(top = 20.dp)) { ownSheetTopCards(sheet(shown)) } }
+        rule.onNodeWithTag("pay.sheet.adjustments.heading").assertTextEquals("Line manager adjustments")
+        rule.onNodeWithTag("pay.sheet.adjustments.summary").assertTextEquals(adjustments.summary)
+        rule.onNodeWithTag("pay.sheet.adjustments.row.0").assertTextEquals("Declined", "Expense: Parking")
+        rule.onNodeWithTag("pay.sheet.adjustments.row.1").assertTextEquals("Edited", "Price work: Extra first fix", "£80.00 → £60.00")
+        val above = rule.onNodeWithTag("pay.sheet.changedByManager").getUnclippedBoundsInRoot()
+        assertTrue(rule.onNodeWithTag("pay.sheet.adjustments").getUnclippedBoundsInRoot().top >= above.bottom)
+        rule.assertCornerRadius("pay.sheet.adjustments", 14.dp, fill = PPInk.BlueTint)
+        shown = shown.copy(adjustments = null)
+        rule.waitForIdle()
+        none("pay.sheet.adjustments")
     }
 
     @Test fun leaveStandsAmongThePeriodsLinesAndThePaymentRunUnderIt() {
@@ -242,15 +264,19 @@ class OwnSheetCardsContentTest {
     }
 
     @Test fun theCardsStayReadableAtTheLargestTextInDarkModeAndOnASmallPhone() = rule.showUnderEachCondition(content = {
-        SheetContent(PageState.Ready(sheet(correcting("reviewAndSignAgain").copy(leaveNotLoaded = true))), onBack = {})
+        SheetContent(PageState.Ready(sheet(correcting("reviewAndSignAgain").copy(adjustments = adjustments, leaveNotLoaded = true))), onBack = {})
     }) { condition ->
-        for (tag in listOf("pay.sheet.topCard", "pay.sheet.statusCard", "pay.sheet.changes", "pay.sheet.notices", "pay.sheet.correct", "pay.sheet.earlier", "pay.sheet.leave.h1", "pay.sheet.leave.notLoaded", "pay.sheet.payRuns")) {
+        for (tag in listOf("pay.sheet.topCard", "pay.sheet.statusCard", "pay.sheet.changes", "pay.sheet.notices", "pay.sheet.correct", "pay.sheet.earlier", "pay.sheet.adjustments", "pay.sheet.leave.h1", "pay.sheet.leave.notLoaded", "pay.sheet.payRuns")) {
             to(tag).assertExists()
             rule.assertTextsNotCut(tag)
         }
         if (condition.dark) {
             to("pay.sheet.notice.change").assertExists()
             rule.textOf("pay.sheet.notice.change").assertStandsOutInDark()
+            for (tag in listOf("pay.sheet.adjustments.summary", "pay.sheet.adjustments.row.0", "pay.sheet.adjustments.row.1")) {
+                to(tag).assertExists()
+                rule.textOf(tag).assertStandsOutInDark()
+            }
         }
     }
 }
