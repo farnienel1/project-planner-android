@@ -9,17 +9,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Work
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -230,13 +228,13 @@ internal fun PayQuestionDialog(question: PayQuestion, actions: EditUserActions, 
         PayQuestion.PayeRate -> AlertDialog(
             onDismissRequest = actions::closeQuestion,
             title = { Text(stringResource(R.string.edit_user_paye_rate_title)) },
-            text = { Text(stringResource(R.string.edit_user_paye_rate_message), Modifier.verticalScroll(rememberScrollState()).testTag("$tag.payeRate")) },
+            text = { Text(stringResource(R.string.edit_user_paye_rate_message), Modifier.testTag("$tag.payeRate")) },
             confirmButton = { TextButton(onClick = actions::closeQuestion, modifier = Modifier.testTag("$tag.payeRate.ok")) { Text(stringResource(R.string.edit_user_ok)) } },
         )
         PayQuestion.AlreadySaved -> AlertDialog(
             onDismissRequest = actions::closeQuestion,
             title = { Text(stringResource(R.string.edit_user_pay_already_saved_title)) },
-            text = { Text(stringResource(R.string.edit_user_pay_already_saved_message), Modifier.verticalScroll(rememberScrollState()).testTag("$tag.payAlreadySaved")) },
+            text = { Text(stringResource(R.string.edit_user_pay_already_saved_message), Modifier.testTag("$tag.payAlreadySaved")) },
             confirmButton = { TextButton(onClick = actions::closeQuestion, modifier = Modifier.testTag("$tag.payAlreadySaved.ok")) { Text(stringResource(R.string.edit_user_ok)) } },
         )
         is PayQuestion.NotKept -> AlertDialog(
@@ -247,7 +245,7 @@ internal fun PayQuestionDialog(question: PayQuestion, actions: EditUserActions, 
                     stringResource(R.string.profile_vat).takeIf { question.vat }, stringResource(R.string.profile_utr).takeIf { question.utr },
                     stringResource(R.string.edit_user_employment_type).takeIf { question.employmentType }, stringResource(R.string.person_day_rate).takeIf { question.rate },
                 )
-                Text(stringResource(R.string.edit_user_not_kept_message, what.joinToString(", ")), Modifier.verticalScroll(rememberScrollState()).testTag("$tag.notKept"))
+                Text(stringResource(R.string.edit_user_not_kept_message, what.joinToString(", ")), Modifier.testTag("$tag.notKept"))
             },
             confirmButton = { TextButton(onClick = actions::closeQuestion, modifier = Modifier.testTag("$tag.notKept.ok")) { Text(stringResource(R.string.edit_user_ok)) } },
         )
@@ -257,7 +255,7 @@ internal fun PayQuestionDialog(question: PayQuestion, actions: EditUserActions, 
             text = {
                 Text(
                     stringResource(R.string.edit_user_employment_confirm_message, employmentTitle(question.type)),
-                    Modifier.verticalScroll(rememberScrollState()).testTag("$tag.employmentConfirm"),
+                    Modifier.testTag("$tag.employmentConfirm"),
                 )
             },
             confirmButton = { TextButton(onClick = actions::confirmEmployment, modifier = Modifier.testTag("$tag.employmentConfirm.yes")) { Text(stringResource(R.string.edit_user_employment_confirm)) } },
@@ -292,7 +290,7 @@ private fun StartDialog(
     onDismissRequest = actions::closeQuestion,
     title = { Text(title) },
     text = {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
+        Column {
             Text(message, Modifier.testTag(tag))
             TextButton(onClick = { actions.startPayChange(days.today) }, modifier = Modifier.testTag("$tag.today")) { Text(stringResource(R.string.edit_user_start_today)) }
             TextButton(onClick = { actions.startPayChange(days.tomorrow) }, modifier = Modifier.testTag("$tag.tomorrow")) { Text(stringResource(R.string.edit_user_start_tomorrow)) }

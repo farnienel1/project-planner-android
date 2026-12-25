@@ -8,9 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,7 +40,7 @@ internal fun SuperAdminDialogs(ui: AccountActionsUi, actions: AccountActions, ta
             text = {
                 Text(
                     stringResource(R.string.super_admin_question_message, next.shownName),
-                    modifier = Modifier.verticalScroll(rememberScrollState()).testTag("$tag.changeSuperAdmin.message"),
+                    modifier = Modifier.testTag("$tag.changeSuperAdmin.message"),
                 )
             },
             confirmButton = {

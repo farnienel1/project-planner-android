@@ -33,7 +33,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -376,7 +376,7 @@ fun SignOutQuestion(tag: String, asking: Boolean, onAskingChange: (Boolean) -> U
             onDismissRequest = { onAskingChange(false) },
             modifier = Modifier.testTag("$tag.signOutQuestion"),
             title = question?.let { { Text(it.title) } },
-            text = { QuestionMessage(question?.message ?: noRules) },
+            text = { Text(question?.message ?: noRules) },
             confirmButton = {
                 Column(horizontalAlignment = Alignment.End) {
                     TextButton(onClick = { onAskingChange(false); syncedHere = true; startedHere = true; queue.syncNow() }, modifier = Modifier.testTag("$tag.syncNow")) {
@@ -398,7 +398,7 @@ fun SignOutQuestion(tag: String, asking: Boolean, onAskingChange: (Boolean) -> U
             onDismissRequest = { onAskingChange(false) },
             modifier = Modifier.testTag("$tag.signOutQuestion"),
             title = question?.let { { Text(it.title) } },
-            text = { QuestionMessage(question?.message ?: noRules) },
+            text = { Text(question?.message ?: noRules) },
             confirmButton = {
                 TextButton(onClick = { onAskingChange(false); onSignOut() }, modifier = Modifier.testTag("$tag.signOutConfirm")) {
                     Text(buttons?.get(1) ?: stringResource(R.string.sign_out), color = PPInk.RedText)
@@ -429,12 +429,6 @@ fun SignOutQuestion(tag: String, asking: Boolean, onAskingChange: (Boolean) -> U
             }
         }
     }
-}
-
-/** The question's message: it scrolls when the phone's text is too large for the alert (iOS alerts scroll theirs). */
-@Composable
-private fun QuestionMessage(text: String) {
-    Text(text, modifier = Modifier.verticalScroll(rememberScrollState()))
 }
 
 @Composable

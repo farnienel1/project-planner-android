@@ -1,11 +1,8 @@
 package us.projectplanner.android.ui.people
 
 import android.content.Context
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -149,9 +146,7 @@ internal fun LateInvitationAlert(failed: LateInvitations.Failed, online: Boolean
         // iOS `.alert`: a tap beside it does nothing.
         properties = DialogProperties(dismissOnClickOutside = false),
         title = { Text(namedAlertTitle(stringResource(R.string.account_actions_late_title), failed.person), modifier = Modifier.testTag("lateInvitation.title")) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) { Text(failed.message, modifier = Modifier.testTag("lateInvitation.message")) }
-        },
+        text = { Text(failed.message, modifier = Modifier.testTag("lateInvitation.message")) },
         confirmButton = { TextButton(onClick = onOk, modifier = Modifier.testTag("lateInvitation.ok")) { Text(stringResource(R.string.ok)) } },
         dismissButton = failed.unsent?.let {
             {
