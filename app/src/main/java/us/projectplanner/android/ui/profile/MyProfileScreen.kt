@@ -57,6 +57,7 @@ import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.components.rememberTypedText
 import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.files.asFilled
 import us.projectplanner.android.ui.files.readFilled
@@ -559,6 +560,7 @@ private fun ProfilePage(
                                 draft = edit.vat,
                                 enabled = !edit.saving,
                                 tag = "settingsProfileDetail.vatNumber",
+                                maxLength = edit.maxLength,
                                 onType = actions.onVat,
                                 onRemoved = actions.onVatRemoved,
                             )
@@ -571,6 +573,7 @@ private fun ProfilePage(
                                 draft = edit.utr,
                                 enabled = !edit.saving,
                                 tag = "settingsProfileDetail.utrNumber",
+                                maxLength = edit.maxLength,
                                 onType = actions.onUtr,
                                 onRemoved = actions.onUtrRemoved,
                             )
@@ -621,10 +624,13 @@ internal fun SensitiveEditor(
     draft: SensitiveDraft,
     enabled: Boolean,
     tag: String,
+    /** The most letters it takes; null: no limit known. */
+    maxLength: Int? = null,
     onType: (String) -> Unit,
     onRemoved: (Boolean) -> Unit,
 ) {
     var revealed by rememberSaveable(tag) { mutableStateOf(false) }
+    val typed = rememberTypedText(draft.typed)
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = SettingsText.Caption2, color = PPInk.Ink2, modifier = Modifier.weight(1f))
@@ -645,15 +651,19 @@ internal fun SensitiveEditor(
             }
         }
         Box(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-            if (draft.typed.isEmpty()) {
+            if (typed.text.isEmpty()) {
                 val hint = if (saved.isNotEmpty() && !draft.removed && masked.isNotEmpty()) {
                     stringResource(R.string.profile_sensitive_saved_hint, masked)
                 } else placeholder
                 Text(hint, style = SettingsText.Footnote, color = PPInk.Ink2)
             }
             BasicTextField(
-                value = draft.typed,
-                onValueChange = onType,
+                value = typed.text,
+                onValueChange = {
+                    val kept = maxLength?.let { max -> it.take(max) } ?: it
+                    typed.type(kept)
+                    onType(kept)
+                },
                 enabled = enabled,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),

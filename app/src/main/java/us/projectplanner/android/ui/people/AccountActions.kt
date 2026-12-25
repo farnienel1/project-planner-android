@@ -62,6 +62,7 @@ import us.projectplanner.android.rulebook.canUpgradeGhost
 import us.projectplanner.android.rulebook.ghostUpgradeWords
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.rememberTypedText
 import us.projectplanner.android.ui.feedback.Feedback
 
 /** The "Give app access" box: the email as typed and why it was refused. */
@@ -371,6 +372,7 @@ internal fun LazyListScope.accountActionRows(ui: AccountActionsUi, actions: Acco
 internal fun AppAccessDialog(ui: AccountActionsUi, actions: AccountActions, tag: String) {
     val form = ui.form ?: return
     val words = ui.appAccess ?: return
+    val typed = rememberTypedText(form.email)
     AlertDialog(
         onDismissRequest = actions::closeAppAccess,
         modifier = Modifier.testTag("$tag.giveAppAccess.sheet"),
@@ -378,7 +380,12 @@ internal fun AppAccessDialog(ui: AccountActionsUi, actions: AccountActions, tag:
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    value = form.email, onValueChange = actions::typeAppAccessEmail, enabled = !ui.busy, singleLine = true,
+                    value = typed.text,
+                    onValueChange = {
+                        typed.type(it)
+                        actions.typeAppAccessEmail(it)
+                    },
+                    enabled = !ui.busy, singleLine = true,
                     label = { Text(stringResource(R.string.account_actions_email)) }, placeholder = { Text(stringResource(R.string.account_actions_email_hint)) },
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Email),
                     modifier = Modifier.fillMaxWidth().testTag("$tag.giveAppAccess.email"),

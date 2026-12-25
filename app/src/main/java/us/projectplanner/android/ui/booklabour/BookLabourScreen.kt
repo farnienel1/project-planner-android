@@ -825,9 +825,15 @@ private fun androidx.compose.foundation.lazy.LazyListScope.jobItems(r: BookLabou
     // Book yourself in reaches the list from its "Jobs" rows (iOS `ManagerSelfBookingJobListView`): no Book to tiles.
     if (!r.selfBooking) item { BookTo(r, selected = if (smallWorks) BookToColumn.SMALL_WORKS else BookToColumn.PROJECTS, actions) }
     item {
+        // The words being typed live here: the list answers a moment later, and must not take a letter back. The other
+        // list (Projects, Small works) starts with nothing typed, as the model's.
+        var typed by remember(smallWorks) { mutableStateOf(r.search) }
         OutlinedTextField(
-            value = r.search,
-            onValueChange = actions.onSearch,
+            value = typed,
+            onValueChange = {
+                typed = it
+                actions.onSearch(it)
+            },
             leadingIcon = { Icon(Icons.Rounded.Search, null) },
             placeholder = { Text(stringResource(if (smallWorks) R.string.book_labour_search_small_works else R.string.book_labour_search_projects)) },
             singleLine = true,
