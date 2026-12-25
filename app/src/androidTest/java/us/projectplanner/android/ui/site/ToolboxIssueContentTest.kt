@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -35,9 +37,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.HsIssueView
+import us.projectplanner.android.data.HsRamsView
 import us.projectplanner.android.data.HsScheduledTalk
 import us.projectplanner.android.data.HsScheduledTalks
 import us.projectplanner.android.data.ToolboxIssueOutcome
+import us.projectplanner.android.rulebook.RamsSignatureCopy
 import us.projectplanner.android.rulebook.ToolboxIssueCopy
 import us.projectplanner.android.rulebook.ToolboxPeopleGroup
 import us.projectplanner.android.rulebook.ToolboxPerson
@@ -288,6 +292,55 @@ class ToolboxIssueContentTest {
         rule.onNodeWithTag("toolboxIssue.when.now").assertDoesNotExist()
         rule.onNodeWithTag("toolboxIssue.send").assertIsEnabled().assertTextEquals("Add recipients").performClick()
         assertEquals(1, sent)
+    }
+
+    /** iOS `HSAddRecipientsSheet` "Send RAMS for signatures": the RAMS and the people, with the rulebook's own chips and sentences. */
+    private val ramsForm = ToolboxIssueForm("NEW", signing = RamsToSign(
+        HsRamsView("R1", "Roof RAMS", "Roofing", "2", "Active", null, null, null, null),
+        RamsSignatureCopy("Send for signatures", "Send RAMS for signatures", "Choose everyone who must sign this RAMS. Tracking uses signed signatures out of everyone it was sent to."),
+        emptyList(),
+    ))
+    private val ramsPage = issuePage.copy(
+        library = null, people = people.copy(trades = listOf("All", "Live", "General"), bookedText = "Nobody who can sign is booked on this job. Choose the people under \"All\"."),
+    )
+
+    @Test fun aRamsIsSentToThePeopleChosen() {
+        form = ramsForm
+        show(ramsPage)
+        rule.onNodeWithText("Send RAMS for signatures").assertIsDisplayed()
+        rule.onNodeWithText("Roofing · v2").assertIsDisplayed()
+        reach("toolboxIssue.intro").assertIsDisplayed()
+        reach("toolboxIssue.booked").assertTextEquals(ramsPage.people.bookedText!!)
+        for (gone in listOf("viewLibrary", "when.now", "issuer")) rule.onNodeWithTag("toolboxIssue.$gone").assertDoesNotExist()
+        rule.onNodeWithTag("toolboxIssue.send").assertIsNotEnabled().assertTextEquals("Send for signatures")
+        reach("toolboxIssue.trade")
+        rule.onAllNodesWithTag("toolboxIssue.trade.Live").assertCountEquals(1)
+        rule.onNodeWithTag("toolboxIssue.trade.Live").performClick()
+        assertEquals("Live", form.peopleTrade)
+        reach("toolboxIssue.people.Glazier")
+        rule.onNodeWithTag("toolboxIssue.person.U-2").performClick()
+        rule.onNodeWithTag("toolboxIssue.send").assertIsEnabled().performClick()
+        assertEquals(1, sent)
+    }
+
+    @Test fun aRamsThatWasNotSentIsNotCalledATalk() {
+        rule.setContent { ToolboxIssueOutcomeAlert(ToolboxIssueEnd(ToolboxIssueOutcome.Failed(""), emptyList(), rams = true)) {} }
+        rule.onNodeWithTag("toolboxIssue.outcome").assertTextEquals("The RAMS was not sent. Try again.")
+    }
+
+    @Test fun theRamsPageStaysUsableUnderEachCondition() {
+        form = ramsForm.copy(chosen = listOf("U-2"))
+        rule.showUnderEachCondition(content = { ToolboxIssueContent(form, pageFor(form, ramsPage), false, actions) }) { condition ->
+            for (tag in listOf("toolboxIssue.rams", "toolboxIssue.intro", "toolboxIssue.booked")) {
+                reach(tag)
+                rule.assertTextsNotCut(tag)
+            }
+            reach("toolboxIssue.people.Glazier")
+            rule.onNodeWithTag("toolboxIssue.person.U-2").assertUsable()
+            if (condition.fontScale > 1.3f) reach("toolboxIssue.footer")
+            rule.onNodeWithTag("toolboxIssue.send").assertUsable()
+            rule.textOf("toolboxIssue.send").assertTextNotCut()
+        }
     }
 
     @Test fun withoutTheRulesItSaysSo() {

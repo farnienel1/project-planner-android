@@ -472,6 +472,85 @@ class ToolboxIssuerTest {
         assertTrue(sink.committedUpdates.isEmpty() && rowsWritten.isEmpty())
     }
 
+    // MARK: A RAMS to be signed (P710)
+
+    private val ramsInputs = mutableListOf<JsonObject>()
+    private fun sign(name: String) = answer("ramsSignatureWrite", name)
+
+    /** The job of the contract's samples: a RAMS that was sent (`rams-1`, `issue-1`) and two that were not. */
+    private val ramsJob = samples("ramsSignatureWrite").first()["args"]!!.jsonArray[0].jsonObject["stored"]!!.jsonObject
+
+    private fun ramsRules(vararg answers: JsonObject): Map<String, (JsonArray) -> JsonElement> {
+        val next = ArrayDeque(answers.toList())
+        return rules() + mapOf<String, (JsonArray) -> JsonElement>(
+            "ramsSignatureRequest" to { a ->
+                a[0].jsonArray.firstOrNull { it.jsonObject["ramsDocumentId"]?.jsonPrimitive?.content?.lowercase() == a[1].jsonPrimitive.content.lowercase() } ?: JsonNull
+            },
+            "ramsSignatureWrite" to { a -> ramsInputs += a[0].jsonObject; if (next.size > 1) next.removeFirst() else next.first() },
+        )
+    }
+
+    private fun signRequest(ramsId: String = "rams-2", people: List<String> = listOf("u-ann", "u-bob")) = RamsSignatureRequest(job, "issue-9", ramsId, people, roster)
+
+    /** The stored job once the first request of `rams-2` is on it. */
+    private val ramsSent = JsonObject(ramsJob + sign("the first request")["update"]!!.jsonObject)
+
+    @Test fun aRamsGoesOutToBeSignedAndNobodyIsTold() = runTest {
+        sink.docs[path] = ramsJob
+        assertEquals(ToolboxIssueOutcome.Saved("issue-9"), issuer(ramsRules(sign("the first request"))).askToSign(session, signRequest()))
+        val (written, fields) = sink.committedUpdates.single()
+        assertEquals(path, written)
+        assertEquals(setOf("issues", "signatures", "updatedAt", "updatedBy", "updatedFrom"), fields.keys)
+        val issue = fields.rows("issues").first()
+        assertEquals(listOf("RAMS-2", listOf("u-ann", "u-bob"), "TIMESTAMP(1797861900000)", "TIMESTAMP(1797861900000)"), listOf("ramsDocumentId", "recipientUserIds", "issuedAt", "weekCommencing").map { issue[it] })
+        assertEquals(listOf("u1", "android"), listOf(fields["updatedBy"], fields["updatedFrom"]))
+        assertTrue("no notice for a RAMS", rowsWritten.isEmpty())
+        val input = ramsInputs.single()
+        assertEquals(listOf(ramsJob, JsonPrimitive("issue-9"), obj("""{"id":"rams-2"}"""), sender, JsonArray(roster)), listOf("stored", "issueId", "ramsDocument", "sender", "roster").map { input[it] })
+        assertEquals(JsonArray(listOf("u-ann", "u-bob").map(::JsonPrimitive)), input["recipientUserIds"])
+    }
+
+    @Test fun morePeopleGoOnTheRequestARamsHas() = runTest {
+        sink.docs[path] = ramsJob
+        val issuer = issuer(ramsRules(sign("one more person"), sign("nobody new")))
+        assertEquals(ToolboxIssueOutcome.Saved("issue-1"), issuer.askToSign(session, signRequest("rams-1", listOf("u-ann"))))
+        assertEquals(ToolboxIssueOutcome.NobodyNew, issuer.askToSign(session, signRequest("rams-1", listOf("u-bob"))))
+        assertEquals(1, sink.committedUpdates.size)
+        assertTrue(rowsWritten.isEmpty())
+    }
+
+    /** The answer never came, but the request is stored: the same press again says it is sent and writes nothing twice. */
+    @Test fun aRamsWhoseReplyWasLostIsSentOnce() = runTest {
+        sink.docs[path] = ramsJob
+        sink.lostReplies.addLast(Refusal("unavailable"))
+        storedBefore(2, ramsSent)
+        val issuer = issuer(ramsRules(sign("the first request"), sign("nobody new")))
+        assertEquals(ToolboxIssueOutcome.Unconfirmed, issuer.askToSign(session, signRequest()))
+        assertEquals(ToolboxIssueOutcome.Saved("issue-9"), issuer.askToSign(session, signRequest()))
+        assertEquals(1, sink.committedUpdates.size)
+        assertEquals("a later press for the same people", ToolboxIssueOutcome.NobodyNew, issuer.askToSign(session, signRequest()))
+    }
+
+    /** The request of a RAMS may be on the job's older document only: people are added to that one, never to a second request. */
+    @Test fun theCopyThatHoldsTheRequestIsAskedFirst() = runTest {
+        sink.docs[path] = JsonObject(ramsJob - "issues" - "signatures")
+        sink.docs[olderPath] = ramsJob
+        assertEquals(ToolboxIssueOutcome.Saved("issue-1"), issuer(ramsRules(sign("one more person"))).askToSign(session, signRequest("rams-1", listOf("u-ann"))))
+        assertEquals(ramsJob, ramsInputs.single()["stored"])
+        assertEquals(olderPath, sink.committedUpdates.single().first)
+    }
+
+    @Test fun aRamsThatIsGoneOrHasNobodyIsRefusedInTheRulebooksWords() = runTest {
+        sink.docs[path] = ramsJob
+        assertEquals(ToolboxIssueOutcome.Refused("This was deleted on another device."), issuer(ramsRules(sign("a RAMS that is not there"))).askToSign(session, signRequest("rams-7")))
+        assertEquals("both copies are asked", 2, ramsInputs.size)
+        assertEquals(ToolboxIssueOutcome.Refused("Select at least one recipient."), issuer(ramsRules(sign("nobody chosen"))).askToSign(session, signRequest(people = emptyList())))
+        assertEquals(ToolboxIssueOutcome.RulesUnavailable, issuer(ramsRules(sign("nobody chosen")) - "ramsSignatureWrite").askToSign(session, signRequest()))
+        online.value = false
+        assertTrue(issuer(ramsRules(sign("the first request"))).askToSign(session, signRequest()) is ToolboxIssueOutcome.Offline)
+        assertTrue(sink.committedUpdates.isEmpty() && sink.committedMerges.isEmpty())
+    }
+
     // MARK: When it cannot be sent
 
     @Test fun offlineNothingIsSent() = runTest {

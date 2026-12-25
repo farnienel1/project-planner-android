@@ -119,8 +119,9 @@ internal fun ToolboxIssueDialog(form: ToolboxIssueForm, page: PageState<ToolboxI
 }
 
 /**
- * "Issue toolbox talk" / "Schedule toolbox talk", or "Send to further operatives" when [ToolboxIssueForm.adding] is set:
- * the talk (with the library behind "View Library"), when it goes out, who gets it, the people chosen, and the button.
+ * "Issue toolbox talk" / "Schedule toolbox talk", "Send to further operatives" when [ToolboxIssueForm.adding] is set, or
+ * "Send RAMS for signatures" when [ToolboxIssueForm.signing] is (the RAMS and who must sign it, nothing else): the talk
+ * (with the library behind "View Library"), when it goes out, who gets it, the people chosen, and the button.
  */
 @Composable
 internal fun ToolboxIssueContent(form: ToolboxIssueForm, page: PageState<ToolboxIssuePage>, sending: Boolean, actions: ToolboxIssueActions) {
@@ -136,10 +137,11 @@ internal fun ToolboxIssueContent(form: ToolboxIssueForm, page: PageState<Toolbox
 @Composable
 private fun ToolboxIssueFormPage(form: ToolboxIssueForm, page: PageState<ToolboxIssuePage>, sending: Boolean, actions: ToolboxIssueActions, onLibrary: () -> Unit) {
     val ready = (page as? PageState.Ready)?.value
-    val adding = form.adding != null
+    val signing = form.signing
     val title = when {
-        ready == null -> stringResource(if (adding) R.string.tbi_send_further else R.string.tbi_quick_issue)
-        adding -> ready.copy.addTitle
+        signing != null -> signing.copy.heading
+        ready == null -> stringResource(if (form.adding != null) R.string.tbi_send_further else R.string.tbi_quick_issue)
+        form.adding != null -> ready.copy.addTitle
         form.scheduled -> ready.copy.scheduleTitle
         else -> ready.copy.issueTitle
     }
@@ -161,7 +163,11 @@ private fun ToolboxIssueFormPage(form: ToolboxIssueForm, page: PageState<Toolbox
                             if (!pinned) offline?.let { Column(Modifier.padding(horizontal = 20.dp)) { OfflineNote(it, "toolboxIssue.offlineTop") } }
                         }
                     }
-                    if (form.adding != null) {
+                    if (signing != null) {
+                        item { TalkCard(signing.rams.title, stringResource(R.string.hs_rams_meta, signing.rams.trade, signing.rams.version), "toolboxIssue.rams") }
+                        item { SheetNote(signing.copy.intro, "toolboxIssue.intro") }
+                        p.people.bookedText?.let { text -> item { SheetNote(text, "toolboxIssue.booked") } }
+                    } else if (form.adding != null) {
                         item { CapsTitle(stringResource(R.string.tbi_selected_talk)) }
                         item { TalkCard(form.adding.title, null, "toolboxIssue.talk") }
                     } else {
@@ -174,9 +180,9 @@ private fun ToolboxIssueFormPage(form: ToolboxIssueForm, page: PageState<Toolbox
                         item { CapsTitle(stringResource(R.string.tbi_when)) }
                         item { WhenCard(form, p, actions) }
                     }
-                    item { CapsTitle(if (adding) p.copy.addHeading else stringResource(R.string.tbi_recipients)) }
+                    item { CapsTitle(if (form.adding != null) p.copy.addHeading else stringResource(R.string.tbi_recipients)) }
                     recipients(form, p, actions)
-                    if (!adding) item { IssuerCard(p.copy.signAsIssuer, form.includeIssuer) { on -> actions.edit { it.copy(includeIssuer = on) } } }
+                    if (form.newTalk) item { IssuerCard(p.copy.signAsIssuer, form.includeIssuer) { on -> actions.edit { it.copy(includeIssuer = on) } } }
                     if (p.chosen.isNotEmpty()) {
                         item { CapsTitle(stringResource(R.string.tbi_chosen)) }
                         item { ChosenCard(p.chosen, actions::togglePerson) }
@@ -203,6 +209,11 @@ private fun CapsTitle(text: String) {
         modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 6.dp),
     )
 }
+
+/** A sentence of the rulebook's over the people of a RAMS. */
+@Composable
+private fun SheetNote(text: String, tag: String) =
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag(tag))
 
 /** The chosen talk (iOS "Selected toolbox talk"), or the line asking for one. */
 @Composable
@@ -344,10 +355,10 @@ private fun ValueRow(label: String, value: String, tag: String, onClick: () -> U
 
 // MARK: - Who
 
-/** The chips (with "Live" after the first, as iOS), the search, then the rulebook's people by trade. */
+/** The chips (with "Live" after the first, as iOS; a RAMS's have it already), the search, then the rulebook's people by trade. */
 private fun LazyListScope.recipients(form: ToolboxIssueForm, page: ToolboxIssuePage, actions: ToolboxIssueActions) {
     item {
-        val chips = page.people.trades.take(1) + page.copy.liveChip + page.people.trades.drop(1)
+        val chips = page.people.trades.let { if (form.signing != null) it else it.take(1) + page.copy.liveChip + it.drop(1) }
         ChipRow(chips, form.peopleTrade, "toolboxIssue.trade") { trade -> actions.edit { it.copy(peopleTrade = trade) } }
     }
     item { SearchField(form.peopleSearch, page.copy.searchPeople, "toolboxIssue.search") { text -> actions.edit { it.copy(peopleSearch = text) } } }
@@ -437,13 +448,13 @@ private fun ChosenCard(people: List<ToolboxChosenPerson>, onRemove: (String) -> 
  */
 @Composable
 private fun SendFooter(form: ToolboxIssueForm, page: ToolboxIssuePage, sending: Boolean, held: String?, onSend: () -> Unit, modifier: Modifier = Modifier) {
-    val adding = form.adding != null
-    val somebody = page.chosen.isNotEmpty() || (form.includeIssuer && !adding)
-    val ready = somebody && (adding || (form.talk != null && (!form.scheduled || page.schedule.time.publishAtMs != null)))
+    val somebody = page.chosen.isNotEmpty() || (form.includeIssuer && form.newTalk)
+    val ready = somebody && (!form.newTalk || (form.talk != null && (!form.scheduled || page.schedule.time.publishAtMs != null)))
     val enabled = ready && !sending && held == null
     val label = when {
         sending -> stringResource(R.string.tbi_sending)
-        adding -> page.copy.addRecipients
+        form.signing != null -> form.signing.copy.button
+        form.adding != null -> page.copy.addRecipients
         form.scheduled -> page.schedule.time.buttonText
         else -> page.copy.issueNow
     }
@@ -627,7 +638,10 @@ internal fun ToolboxIssueOutcomeAlert(end: ToolboxIssueEnd, onClose: () -> Unit)
         is ToolboxIssueOutcome.Offline -> listOf(outcome.message)
         ToolboxIssueOutcome.RulesUnavailable -> listOf(stringResource(R.string.engine_failed))
         is ToolboxIssueOutcome.Failed ->
-            listOf(outcome.message.trim().takeIf { it.isNotEmpty() }?.let { stringResource(R.string.tbi_not_sent_reason, it) } ?: stringResource(R.string.tbi_not_sent))
+            listOf(
+                outcome.message.trim().takeIf { it.isNotEmpty() }?.let { stringResource(if (end.rams) R.string.tbi_rams_not_sent_reason else R.string.tbi_not_sent_reason, it) }
+                    ?: stringResource(if (end.rams) R.string.tbi_rams_not_sent else R.string.tbi_not_sent),
+            )
     }
     if (lines.isEmpty()) return
     AlertDialog(

@@ -1,14 +1,19 @@
 package us.projectplanner.android.ui.site
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Folder
@@ -21,14 +26,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -50,8 +58,8 @@ import us.projectplanner.android.ui.viewer.FileViewerRequest
 /*
  * A RAMS or other H&S document's own page (parity A54), opened by a tap on its row. iOS: `HSHealthSafetyDocuments.swift`
  * `HSRamsDocumentDetailView` and `HSOtherDocumentDetailView`. Everything on it is `parseHealthSafetyDocument`'s row, with
- * the upload's day and time as `savedReportTimeText` says them. "Send for signatures" is left out: no packed write sends a
- * RAMS (P710, known issue #706).
+ * the upload's day and time as `savedReportTimeText` says them. "Send for signatures" on a RAMS (P710) opens the people list of
+ * [ToolboxIssueController.openSign].
  */
 
 /** What a document page does with the file. */
@@ -61,6 +69,9 @@ internal class HsDocumentActions(
     /** iOS "Download / share": the file is fetched, whatever kind it is, then the share sheet opens. */
     val onShare: (FileShareRequest) -> Unit = {},
     val onReport: (FileReportTarget) -> Unit = {},
+    /** `RAMS_SIGNATURE_COPY.button`; null until the rulebook has answered: no button then. */
+    val signLabel: String? = null,
+    val onSign: (HsRamsView) -> Unit = {},
 )
 
 /** The open document's page over Health & Safety; [key] is `rams:{id}` or `other:{id}`, so the live page's copy is shown. */
@@ -70,7 +81,7 @@ internal fun HsDocumentDialog(page: HealthSafetyPage, key: String, actions: HsDo
     val other = page.others.firstOrNull { otherKey(it) == key }
     if (rams == null && other == null) return
     Dialog(onDismissRequest = actions.onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        if (rams != null) RamsDocumentContent(rams, actions) else if (other != null) OtherDocumentContent(other, actions)
+        if (rams != null) RamsDocumentContent(rams, actions, maySend = !page.operativeMode) else if (other != null) OtherDocumentContent(other, actions)
     }
 }
 
@@ -78,10 +89,10 @@ internal fun ramsKey(doc: HsRamsView) = "rams:${doc.id}"
 
 internal fun otherKey(doc: HsOtherView) = "other:${doc.id}"
 
-/** iOS `HSRamsDocumentDetailView` (tests drive this). */
+/** iOS `HSRamsDocumentDetailView` (tests drive this). [maySend]: the person may send a talk, so a RAMS too. */
 @Composable
-internal fun RamsDocumentContent(doc: HsRamsView, actions: HsDocumentActions) {
-    val status = statusText(doc.status)
+internal fun RamsDocumentContent(doc: HsRamsView, actions: HsDocumentActions, maySend: Boolean = false) {
+    val status = doc.status
     DocumentPage(
         title = stringResource(R.string.hs_rams), icon = Icons.Rounded.Description, tint = HS.Blue, tile = HS.BlueBg,
         name = doc.title, fileName = doc.fileName, noFileName = stringResource(R.string.hsd_rams_document), badge = status,
@@ -94,6 +105,7 @@ internal fun RamsDocumentContent(doc: HsRamsView, actions: HsDocumentActions) {
         ),
         url = doc.url, documentId = doc.id, noFile = stringResource(R.string.hsd_no_file_rams), shareName = "RAMS.pdf",
         preview = stringResource(R.string.hs_preview_rams), noun = stringResource(R.string.viewer_noun_rams), actions = actions,
+        sign = actions.signLabel?.takeIf { maySend }?.let { label -> label to { actions.onSign(doc) } },
     )
 }
 
@@ -131,6 +143,8 @@ private fun DocumentPage(
     preview: String,
     noun: String,
     actions: HsDocumentActions,
+    /** "Send for signatures" and what it does; null: not offered. */
+    sign: Pair<String, () -> Unit>? = null,
 ) {
     val report = url?.let { FileReportTarget(HEALTH_SAFETY_REPORT_SURFACE, documentId, it, fileName.orEmpty()) }
     val more = rememberFileReportMenu(report)
@@ -183,7 +197,21 @@ private fun DocumentPage(
             item { PreviewButton(preview, file, report, "hsDocument.preview", actions.onOpen, actions.onReport, filled = true) }
             item { BlueGhostButton(stringResource(R.string.hsd_share), Icons.Rounded.IosShare, "hsDocument.share") { actions.onShare(FileShareRequest(file, fileName?.takeIf { it.isNotEmpty() } ?: shareName)) } }
         }
+        sign?.let { (label, press) -> item { SendForSignaturesButton(label, press) } }
     }
+}
+
+/** iOS `HSFilledButton(tone: .teal)` with its paper plane, under the file's buttons and also without a file. */
+@Composable
+private fun SendForSignaturesButton(label: String, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp).clip(RoundedCornerShape(14.dp)).background(HS.TealButton)
+        .clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp).testTag("hsDocument.sign"),
+    horizontalArrangement = Arrangement.Center,
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, tint = Color.White)
+    Spacer(Modifier.width(8.dp))
+    Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center)
 }
 
 /** iOS `detailRow`: a small label in capitals with what it says under it; read out as one. */

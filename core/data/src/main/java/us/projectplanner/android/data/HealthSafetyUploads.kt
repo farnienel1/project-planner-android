@@ -17,10 +17,15 @@ import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.rulebook.HealthSafetyFolder
+import us.projectplanner.android.rulebook.Maybe
+import us.projectplanner.android.rulebook.NewHealthSafetyRow
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.fileDeletePermission
 import us.projectplanner.android.rulebook.healthSafetyDocumentIds
 import us.projectplanner.android.rulebook.healthSafetyJobFilePath
+import us.projectplanner.android.rulebook.newCompanyToolboxTalk
+import us.projectplanner.android.rulebook.newOtherHealthSafetyDocument
+import us.projectplanner.android.rulebook.newRamsDocument
 import us.projectplanner.android.rulebook.normalizeDocumentIds
 import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.taskViewerRole
@@ -44,8 +49,8 @@ sealed interface HsNewDocument {
     val id: String
     val title: String
 
-    /** iOS `HSRamsUploadSheet`: [trade] null is "Unassigned"; [reviewDayKey] the review date's day (`YYYY-MM-DD`). */
-    data class Rams(override val id: String, override val title: String, val trade: String?, val reviewDayKey: String) : HsNewDocument
+    /** iOS `HSRamsUploadSheet`: [trade] is "General" for "Unassigned" (iOS `trade ?? "General"`); [reviewDayKey] the review date's day (`YYYY-MM-DD`). */
+    data class Rams(override val id: String, override val title: String, val trade: String, val reviewDayKey: String) : HsNewDocument
 
     /** iOS `HSOtherDocumentUploadSheet`: [category] `trade` or `site_wide`. */
     data class Other(
@@ -101,15 +106,15 @@ sealed interface HsUploadOutcome {
  * 1. `offlineAvailability` ([HEALTH_SAFETY_UPLOAD_ACTION]): online only.
  * 2. The file, when one was picked (a talk must have its PDF), through the shared [StorageUploader] (`uploadAllowed`
  *    for `health_safety`) to `healthSafetyFileStoragePath`, then its link.
- * 3. One transaction on the job's shared document (`healthSafetyDocumentIds`, first id) that reads it and adds only this
- *    row ([HsRowChange]) through `healthSafetyDocumentWriteFields`, with `writeMetadataFields(uid, 'android')`. A row
- *    with this id already stored is left as it is.
+ * 3. One transaction reads both stored copies (`healthSafetyDocumentIds`) as one list ([mergedHealthSafetyDocuments]) and asks
+ *    the rulebook for the row (`newRamsDocument`, `newOtherHealthSafetyDocument`, `newCompanyToolboxTalk`, P709): its version,
+ *    status and category words are theirs. Only that row is added to the shared document (the first id, [HsRowChange]) through
+ *    `healthSafetyDocumentWriteFields`, with `writeMetadataFields(uid, 'android')`. A row with this id already stored is left
+ *    as it is.
  * 4. A row that was not saved has its file deleted again when `fileDeletePermission` allows it. When no answer came, the
  *    stored document is read first; when that fails too, the file is kept (a row whose file is gone is worse).
  *
- * The row holds only what the person gave, its id and its time. Left to the rulebook's reader
- * (`parseHealthSafetyDocument`), because no packed rule gives them: the version, reference and status words (P709), and
- * whether a new RAMS is sent out to be signed (P710; iOS sends it by itself, web does not).
+ * An upload saves the document only: a RAMS goes out to be signed by "Send for signatures" on its page ([ToolboxIssuer.askToSign]).
  */
 class HealthSafetyUploads(
     private val engine: RulebookEngine,
@@ -141,14 +146,13 @@ class HealthSafetyUploads(
             is ActionGate.Disabled -> return HsUploadOutcome.Offline(g.message)
             ActionGate.RulesUnavailable -> return HsUploadOutcome.RulesUnavailable
         }
-        val documentId = engine.healthSafetyDocumentIds(jobId, isSmallWorks)?.firstOrNull() ?: return HsUploadOutcome.RulesUnavailable
-        if (session.organizationId.isBlank() || '/' in documentId) return HsUploadOutcome.Failed(null)
+        val ids = engine.healthSafetyDocumentIds(jobId, isSmallWorks)?.ifEmpty { null } ?: return HsUploadOutcome.RulesUnavailable
+        if (session.organizationId.isBlank() || ids.any { it.isBlank() || '/' in it }) return HsUploadOutcome.Failed(null)
         val ms = nowMs()
-        // Everything the row needs from the rulebook is asked before a byte leaves the phone.
-        val row = row(session, document, ms) ?: return HsUploadOutcome.RulesUnavailable
+        val input = input(session, document, ms) ?: return HsUploadOutcome.RulesUnavailable
         if (document is HsNewDocument.Talk) talkFileRefusal(file)?.let { return it }
-        val path = siteDocumentPath(session.organizationId, "settings", documentId)
-        if (file == null) return withContext(NonCancellable) { saveRow(session, path, document, row, uploaded = null, ms) }
+        val paths = ids.map { siteDocumentPath(session.organizationId, "settings", it) }
+        if (file == null) return withContext(NonCancellable) { saveRow(session, paths, document, input, null, ms) }
 
         // The path is noted before its bytes are sent: an upload that lands as Cancel is pressed, or whose answer is lost,
         // is in Storage all the same, so it is deleted again.
@@ -176,8 +180,8 @@ class HealthSafetyUploads(
                     caller.ensureActive()
                     HsUploadOutcome.LinkFailed
                 } else {
-                    val withFile = JsonObject(row + ("fileURL" to JsonPrimitive(url)) + document.fileName(file.fileName))
-                    saveRow(session, path, document, withFile, uploaded.path, ms)
+                    val withFile = JsonObject(input + mapOf("fileURL" to JsonPrimitive(url), "fileName" to JsonPrimitive(file.fileName)))
+                    saveRow(session, paths, document, withFile, Sent(uploaded.path, url), ms)
                 }
             }
         }
@@ -197,31 +201,38 @@ class HealthSafetyUploads(
         }
     }
 
-    /** The new row without its file (the fields iOS `serializeHealthSafety…` writes that the person or this save gives). */
-    private suspend fun row(session: Session, document: HsNewDocument, ms: Long): JsonObject? {
-        val fields = linkedMapOf<String, JsonElement>("id" to JsonPrimitive(document.id), "title" to JsonPrimitive(document.title))
+    /** What the rulebook's builder is given of [document]: all but `stored` and the file. Null: no answer. */
+    private suspend fun input(session: Session, document: HsNewDocument, ms: Long): JsonObject? {
+        val fields = linkedMapOf<String, JsonElement>("id" to JsonPrimitive(document.id), "title" to JsonPrimitive(document.title), "nowMs" to JsonPrimitive(ms))
         when (document) {
             is HsNewDocument.Rams -> {
-                document.trade?.let { fields["trade"] = JsonPrimitive(it) }
-                fields["reviewDate"] = storedInstant(engine.organizationDayStartMs(document.reviewDayKey, session.timeZone) ?: return null)
-                fields["uploadedAt"] = storedInstant(ms)
+                fields["trade"] = JsonPrimitive(document.trade)
+                fields["reviewDateMs"] = JsonPrimitive(engine.organizationDayStartMs(document.reviewDayKey, session.timeZone) ?: return null)
             }
             is HsNewDocument.Other -> {
                 document.trade?.let { fields["trade"] = JsonPrimitive(it) }
-                fields["category"] = JsonPrimitive(document.category)
+                fields["siteWide"] = JsonPrimitive(document.category == SITE_WIDE)
                 fields["issuableToClient"] = JsonPrimitive(document.issuableToClient)
-                fields["uploadedAt"] = storedInstant(ms)
             }
             is HsNewDocument.Talk -> {
                 fields["category"] = JsonPrimitive(document.category)
+                fields["general"] = JsonPrimitive(document.trade == null)
                 fields["trades"] = JsonArray(listOfNotNull(document.trade?.let(::JsonPrimitive)))
                 fields["purpose"] = JsonPrimitive(document.purpose)
-                fields["source"] = JsonPrimitive("uploaded")
                 fields["ownerOrganizationId"] = JsonPrimitive(session.organizationId)
-                fields["updatedAt"] = storedInstant(ms)
             }
         }
         return JsonObject(fields)
+    }
+
+    /** The row [document] is stored with beside the [stored] ones; its value is null when it is one of them already. */
+    private suspend fun build(document: HsNewDocument, input: JsonObject, stored: List<JsonObject>): Maybe<NewHealthSafetyRow>? {
+        val whole = JsonObject(input + ("stored" to JsonArray(stored.map { row -> JsonObject(row.filterKeys { it in STORED_FIELDS }) })))
+        return when (document) {
+            is HsNewDocument.Rams -> engine.newRamsDocument(whole)
+            is HsNewDocument.Other -> engine.newOtherHealthSafetyDocument(whole)
+            is HsNewDocument.Talk -> engine.newCompanyToolboxTalk(whole)
+        }
     }
 
     private val HsNewDocument.field: String get() = when (this) {
@@ -236,19 +247,22 @@ class HealthSafetyUploads(
         is HsNewDocument.Talk -> HealthSafetyFolder.TALKS
     }
 
-    /** A talk row has no `fileName` on iPhone or web. */
-    private fun HsNewDocument.fileName(name: String): Map<String, JsonElement> =
-        if (this is HsNewDocument.Talk || name.isBlank()) emptyMap() else mapOf("fileName" to JsonPrimitive(name))
+    /** The file this save sent: where it is, and its link. */
+    private class Sent(val path: String, val url: String)
 
-    /** The transaction, then what became of the [uploaded] file when the row was not saved. */
-    private suspend fun saveRow(session: Session, path: String, document: HsNewDocument, row: JsonObject, uploaded: String?, ms: Long): HsUploadOutcome {
+    /** The transaction, then what became of the [sent] file when the row was not saved. */
+    private suspend fun saveRow(session: Session, paths: List<String>, document: HsNewDocument, input: JsonObject, sent: Sent?, ms: Long): HsUploadOutcome {
+        val path = paths.first()
+        val uploaded = sent?.path
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
-            val stored = read(path)
-            storedHsRows(stored, document.field).let { rows ->
-                val at = hsRowIndex(engine, rows, document.id)
-                // Firestore may run this again after its answer was lost: true only when the stored row is this save's own.
-                if (at >= 0) return@transaction uploaded == null || rows[at].text("fileURL") == row.text("fileURL")
-            }
+            // Every read comes before the write (Firestore's rule for a transaction).
+            val copies = paths.map { read(it) }
+            val rows = storedHsRows(mergedHealthSafetyDocuments(engine, copies.filterNotNull()) ?: noAnswer(), document.field)
+            val new = (build(document, input, rows) ?: noAnswer()).value
+            // Firestore may run this again after its answer was lost: true only when the stored row is this save's own.
+            if (new == null) return@transaction sent == null || rows.getOrNull(hsRowIndex(engine, rows, document.id))?.text("fileURL") == sent.url
+            val row = JsonObject(new.row + new.timestampFields.associateWith { storedInstant(new.row.siteLong(it) ?: noAnswer()) })
+            val stored = copies.first()
             val ready = hsDocumentWrite(engine, stored, HsRowChange(document.field, listOf(row)))
             if (ready.write.isEmpty) noAnswer()
             if (stored != null) update(path, ready.write, withMetadata = true, tokens = ready.tokens)
@@ -264,7 +278,7 @@ class HealthSafetyUploads(
             TransactionResult.NotAllowed -> notSaved(session, uploaded, ms, HsUploadOutcome.Failed(null))
             is TransactionResult.Failed ->
                 if (result.code in REFUSED) notSaved(session, uploaded, ms, HsUploadOutcome.Failed(result.message))
-                else when (storedRow(path, document, row.text("fileURL").takeIf { uploaded != null })) {
+                else when (storedRow(path, document, sent?.url)) {
                     StoredRow.There -> HsUploadOutcome.Saved
                     // An earlier press saved it with its own file: this one's is the extra.
                     StoredRow.OtherFile -> notSaved(session, uploaded, ms, HsUploadOutcome.AlreadySaved)
@@ -320,6 +334,12 @@ class HealthSafetyUploads(
 
     private companion object {
         const val LINK_TRIES = 3
+
+        /** [HsNewDocument.Other.category] of a document for the whole site. */
+        const val SITE_WIDE = "site_wide"
+
+        /** What the builders read of a stored row. */
+        val STORED_FIELDS = setOf("id", "title", "version")
 
         /** Firestore's codes for a write the server looked at and refused: it is certainly not stored. */
         val REFUSED = setOf(

@@ -290,6 +290,27 @@ class ToolboxIssueRulesEmulatorTest {
         assertTrue(message, ask.talk!!.text("title").orEmpty() in message)
     }
 
+    // MARK: A RAMS to be signed (P710)
+
+    @Test fun aRamsHasOneRequestAndNobodyIsTold() = runBlocking<Unit> {
+        rig()
+        val job = job()
+        rig().seed("organizations/${rig().org}/settings", documentId(job), rigObj("ramsDocuments" to listOf(mapOf("id" to "RAMS-1", "title" to "Roof RAMS"))))
+        val session = rig().session(mia)
+        suspend fun ask(issueId: String, who: WriterRulesRig.Person) = RamsSignatureRequest(job, issueId, "RAMS-1", listOf(who.uid), rig().roster())
+        // The first press is stored without the phone hearing of it: pressed again, it is not sent twice.
+        val issuer = issuer(mia, lostReplies = 1)
+        assertEquals(ToolboxIssueOutcome.Unconfirmed, issuer.askToSign(session, ask("ISSUE-1", sam)))
+        assertEquals(ToolboxIssueOutcome.Saved("ISSUE-1"), issuer.askToSign(session, ask("ISSUE-1", sam)))
+        assertEquals("another sheet", ToolboxIssueOutcome.Saved("ISSUE-1"), issuer.askToSign(session, ask("ISSUE-2", olly)))
+        val document = stored(job)!!
+        val issue = document.rows("issues").single()
+        assertEquals(listOf("RAMS-1", listOf(sam.uid, olly.uid), "awaiting"), listOf(issue["ramsDocumentId"], issue["recipientUserIds"], issue["status"]))
+        assertTrue("issuedAt is a time", issue["issuedAt"] is com.google.firebase.Timestamp)
+        assertEquals(setOf(sam.uid, olly.uid), document.rows("signatures").map { it["userId"] }.toSet())
+        assertEquals(emptyList<JsonObject>(), allNotices(job))
+    }
+
     // MARK: Who may not
 
     /**

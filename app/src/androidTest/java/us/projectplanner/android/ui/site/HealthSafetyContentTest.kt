@@ -79,7 +79,7 @@ class HealthSafetyContentTest {
         job = SiteJob("p1", "projects", "P1", "High Street"),
         operativeMode = false,
         issues = listOf(HsIssueView("I1", "Ladders", "T1", null, false, "2026-12-07", null, "7 Dec 2026", null, "complete", 2)),
-        rams = listOf(HsRamsView("R1", "Roof RAMS", "Roofing", "2", "live", 1796115600000, "1 Dec 2026", null, "https://files.test/rams.pdf")),
+        rams = listOf(HsRamsView("R1", "Roof RAMS", "Roofing", "2", "Active", 1796115600000, "1 Dec 2026", null, "https://files.test/rams.pdf")),
         others = listOf(HsOtherView("O1", "COSHH", null, "site_wide", null, null, null, null)),
         signerCopy = ToolboxSignerCopy("Open to sign", "View signed", "Assigned to me", "Sign now"),
     )
@@ -847,9 +847,7 @@ class HealthSafetyContentTest {
         rule.setContent { HealthSafetyContent(PageState.Ready(page.copy(issues = emptyList())), "projects", "tracking", onTab = {}, onBack = {}, onOpenFile = {}, onIssueTalk = { issuing++ }) }
         rule.onNodeWithTag("healthSafety.tracking.empty").assertIsDisplayed()
         reachRow("healthSafety.tracking.empty")
-        // Nothing on Android sends a RAMS out to be signed (known issue #706): the card asks for a toolbox talk only (#866).
-        rule.onNodeWithText("Issue a toolbox talk so signatures can be tracked.", substring = true).assertExists()
-        rule.onNodeWithText("Send RAMS", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Send RAMS or issue a toolbox talk so signatures can be tracked.", substring = true).assertExists()
         rule.onNodeWithTag("healthSafety.tracking.empty.action", useUnmergedTree = true).performClick()
         assertEquals(1, issuing)
     }

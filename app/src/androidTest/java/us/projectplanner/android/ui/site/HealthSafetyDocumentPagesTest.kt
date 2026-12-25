@@ -45,7 +45,7 @@ class HealthSafetyDocumentPagesTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val rams = HsRamsView(
-        "R1", "Roof RAMS", "Roofing", "2", "live", 1_000, "1 Dec 2026", "roof.pdf", "https://files.test/rams.pdf",
+        "R1", "Roof RAMS", "Roofing", "2", "Active", 1_000, "1 Dec 2026", "roof.pdf", "https://files.test/rams.pdf",
         uploadedTimeText = "1 Dec 2026, 09:00", reviewText = "1 Dec 2027",
     )
     private val other = HsOtherView("O1", "COSHH", null, "site_wide", 1_000, "1 Dec 2026", null, null, uploadedTimeText = "1 Dec 2026, 09:00", issuableToClient = true)
@@ -54,6 +54,8 @@ class HealthSafetyDocumentPagesTest {
         onClose = { done += "close" }, onOpen = { done += "open ${it.ref} ${it.title} ${it.noun}" }, onShare = { done += "share ${it.file.ref} ${it.file.noun} ${it.name}" },
         onReport = { done += "report ${it.surface} ${it.parentId} ${it.fileRef} ${it.fileName}" },
     )
+
+    private val signing = HsDocumentActions(signLabel = "Send for signatures")
 
     private class Reports(private val label: String?) : FileReports {
         override val online = MutableStateFlow(true)
@@ -144,6 +146,23 @@ class HealthSafetyDocumentPagesTest {
         for (gone in listOf("preview", "share", "more", "status")) rule.onNodeWithTag("hsDocument.$gone", useUnmergedTree = true).assertDoesNotExist()
     }
 
+    /** iOS "Send for signatures", also on a RAMS with no file; only for whoever may send a talk, and never without the rulebook's word for it. */
+    @Test fun aRamsIsSentForSignaturesByWhoeverMaySendATalk() {
+        val page = HealthSafetyPage(SiteJob("p1", "projects", "P1", "High Street"), operativeMode = false, issues = emptyList(), rams = listOf(rams.copy(url = null)), others = listOf(other))
+        var shown by mutableStateOf(page)
+        var key by mutableStateOf("rams:R1")
+        var label by mutableStateOf<String?>("Send for signatures")
+        rule.setContent { Reporting { HsDocumentDialog(shown, key, HsDocumentActions(signLabel = label, onSign = { done += "sign ${it.id}" })) } }
+        reach("hsDocument.sign").performClick()
+        assertEquals(listOf("sign R1"), done)
+        rule.runOnIdle { label = null }
+        rule.onNodeWithTag("hsDocument.sign").assertDoesNotExist()
+        rule.runOnIdle { label = "Send for signatures"; shown = page.copy(operativeMode = true) }
+        rule.onNodeWithTag("hsDocument.sign").assertDoesNotExist()
+        rule.runOnIdle { shown = page; key = "other:O1" }
+        rule.onNodeWithTag("hsDocument.sign").assertDoesNotExist()
+    }
+
     /** The page shows the live page's copy, and goes when the document does. */
     @Test fun theOpenDocumentIsTheLivePages() {
         val page = HealthSafetyPage(SiteJob("p1", "projects", "P1", "High Street"), operativeMode = true, issues = emptyList(), rams = listOf(rams), others = listOf(other))
@@ -156,13 +175,15 @@ class HealthSafetyDocumentPagesTest {
         rule.onNodeWithTag("hsDocument.page").assertDoesNotExist()
     }
 
-    @Test fun theDocumentPageStaysUsableUnderEachCondition() = rule.showUnderEachCondition(content = { Reporting { RamsDocumentContent(rams, actions) } }) { _ ->
+    @Test fun theDocumentPageStaysUsableUnderEachCondition() = rule.showUnderEachCondition(content = { Reporting { RamsDocumentContent(rams, signing, maySend = true) } }) { _ ->
         for (tag in listOf("hsDocument.header", "hsDocument.details")) {
             reach(tag)
             rule.assertTextsNotCut(tag)
         }
         reach("hsDocument.preview").assertUsable()
         reach("hsDocument.share").assertUsable()
+        reach("hsDocument.sign").assertUsable()
+        rule.assertTextsNotCut("hsDocument.sign")
         // The bar scrolls with the page, as on every page: back to the top for its "…".
         reach("hsDocument.more").assertUsable()
     }
