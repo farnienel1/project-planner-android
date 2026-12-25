@@ -69,7 +69,7 @@ internal fun OwnCorrectionEntry(correction: OwnSheetCorrection, actions: SheetCo
     var choosing by rememberSaveable { mutableStateOf(false) }
     val option = correction.option
     if (choosing) LateExtraChoice(option.label, onClose = { choosing = false }) { kind -> choosing = false; onAddLate(kind) }
-    Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (option.hasButton) {
             Button(
                 onClick = {
