@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -70,6 +71,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -621,24 +623,32 @@ private fun AddBookingButton(onClick: () -> Unit) {
     )
 }
 
-/** iOS's "Annual leave" row in the manager view: a button that opens Annual leave. */
+/** iOS's "Annual leave" card in the manager view: a row for each leave booking of the day, each opening Annual leave. */
 @Composable
 private fun LeaveRow(day: ScheduleDayUi, onOpen: () -> Unit) {
     PPCard(tag = "schedule.leave.${day.dayKey}") {
-        Row(
-            Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen).heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 11.dp)
-                .testTag("schedule.leave.${day.dayKey}.open"),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconTile(Icons.Rounded.WbSunny, PPFamily.Trade)
-            Spacer(Modifier.width(12.dp))
-            Text(
-                stringResource(if (day.leavePending) R.string.schedule_pending_annual_leave else R.string.schedule_annual_leave),
-                style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f),
-            )
-            Text(day.leaveSlot.orEmpty(), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3)
+        LeaveRowLine(LeaveUi(day.leaveSlot.orEmpty(), day.leavePending), "schedule.leave.${day.dayKey}.open", onOpen)
+        day.moreLeave.forEachIndexed { index, leave ->
+            HorizontalDivider(Modifier.padding(start = 60.dp), thickness = 0.5.dp, color = PPInk.Line)
+            LeaveRowLine(leave, "schedule.leave.${day.dayKey}.open.${index + 2}", onOpen)
         }
+    }
+}
+
+@Composable
+private fun LeaveRowLine(leave: LeaveUi, tag: String, onOpen: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen).heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconTile(Icons.Rounded.WbSunny, PPFamily.Trade)
+        Spacer(Modifier.width(12.dp))
+        Text(
+            stringResource(if (leave.pending) R.string.schedule_pending_annual_leave else R.string.schedule_annual_leave),
+            style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f),
+        )
+        Text(leave.slot, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3)
     }
 }
 
@@ -675,8 +685,9 @@ private fun LazyListScope.operativeWeek(ui: MyScheduleUi.Ready, onMarker: (Clash
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconTile(Icons.Rounded.WbSunny, PPFamily.Trade)
                     Spacer(Modifier.width(12.dp))
+                    // iOS `dayRow` names no part of the day here; the hours card under it does, on a day with bookings.
                     Text(
-                        stringResource(if (day.leavePending) R.string.schedule_pending_leave_label else R.string.schedule_leave_label, day.leaveSlot),
+                        stringResource(if (day.leavePending) R.string.schedule_pending_annual_leave else R.string.schedule_annual_leave),
                         style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
                     )
                 }
@@ -709,8 +720,9 @@ private fun Caption(text: String) =
 internal class RowActions(val onEdit: (ScheduleBookingUi) -> Unit, val onDelete: (ScheduleBookingUi) -> Unit)
 
 /**
- * iOS `MyScheduleBookingStripeRow`: icon by location, place, times and hours, OT chip, clash marker. With [actions] (the
- * manager view), a row the rulebook lets this person edit opens Edit booking from its title or the "Edit" link, and one
+ * iOS `MyScheduleBookingStripeRow`: icon by location, place, times and hours, clash marker, then the OT chip at the end
+ * (under the times at large text, so neither is squeezed). With [actions] (the manager view), a row the rulebook lets
+ * this person edit opens Edit booking from its title or the "Edit" link, and one
  * it lets them delete shows the trash. Operative-mode rows pass none and stay read only. A row whose booking still has a
  * change in the queue shows the "Pending sync" chip ([pendingLabel], the rulebook's word) in both views, as iOS.
  */
@@ -719,6 +731,7 @@ internal fun BookingRow(b: ScheduleBookingUi, onMarker: (ClashMarkerUi) -> Unit,
     val (icon, family) = iconFor(b.kind)
     val canEdit = actions != null && b.canEdit
     val canDelete = actions != null && b.canDelete
+    val chipUnder = LocalDensity.current.fontScale > 1.3f
     PPCard(radius = 20.dp, tag = "schedule.booking.${b.id}") {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
             IconTile(icon, family)
@@ -731,13 +744,7 @@ internal fun BookingRow(b: ScheduleBookingUi, onMarker: (ClashMarkerUi) -> Unit,
                 Text(b.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("schedule.booking.${b.id}.title"))
                 Text(if (b.start != null && b.end != null) stringResource(R.string.schedule_booking_subtitle, b.start, b.end, b.hoursLabel) else b.hoursLabel, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("schedule.booking.${b.id}.subtitle"))
                 if (b.pendingSync && pendingLabel != null) PendingSyncMark(pendingLabel, b.pendingChange, tag = "schedule.booking.${b.id}.pendingSync")
-                b.overtime?.let {
-                    Text(
-                        stringResource(R.string.schedule_ot_chip, it),
-                        style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PPFamily.Trade.bottom,
-                        modifier = Modifier.padding(top = 4.dp).clip(CircleShape).background(PPFamily.Trade.top.copy(alpha = 0.16f)).padding(horizontal = 8.dp, vertical = 3.dp).testTag("schedule.booking.${b.id}.ot"),
-                    )
-                }
+                if (chipUnder) b.overtime?.let { OvertimeChip(it, b.id, Modifier.padding(top = 4.dp)) }
             }
             b.marker?.let { m ->
                 val label = stringResource(R.string.schedule_clash_marker)
@@ -747,6 +754,7 @@ internal fun BookingRow(b: ScheduleBookingUi, onMarker: (ClashMarkerUi) -> Unit,
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Rounded.Warning, contentDescription = null, tint = if (m.approved) PPInk.Slate else PPInk.Red) }
             }
+            if (!chipUnder) b.overtime?.let { OvertimeChip(it, b.id, Modifier.padding(start = 8.dp).widthIn(max = 140.dp)) }
         }
         if (actions != null && (canEdit || canDelete)) {
             HorizontalDivider(Modifier.padding(start = 60.dp), thickness = 0.5.dp, color = PPInk.Line)
@@ -767,6 +775,14 @@ internal fun BookingRow(b: ScheduleBookingUi, onMarker: (ClashMarkerUi) -> Unit,
         }
     }
 }
+
+/** iOS `MyScheduleAmberPill`: caption2 semibold on the amber tint. */
+@Composable
+private fun OvertimeChip(overtime: String, bookingId: String, modifier: Modifier) = Text(
+    stringResource(R.string.schedule_ot_chip, overtime),
+    style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PPFamily.Trade.bottom,
+    modifier = modifier.clip(CircleShape).background(PPFamily.Trade.top.copy(alpha = 0.16f)).padding(horizontal = 8.dp, vertical = 4.dp).testTag("schedule.booking.$bookingId.ot"),
+)
 
 private fun iconFor(kind: String): Pair<ImageVector, PPFamily> = when (kind) {
     "office" -> Icons.Rounded.Business to PPFamily.Plan

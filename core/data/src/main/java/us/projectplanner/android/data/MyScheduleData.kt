@@ -62,6 +62,8 @@ data class ScheduleDay(
     val onSite: List<PricedBooking>,
     /** The "Total hours" card's figures ([scheduleDayHours]); null only in tests. */
     val hours: DayTotalHours? = null,
+    /** The day's other leave bookings after [leave], in `leaveDayKind`'s order (iOS lists each one). */
+    val moreLeave: List<ScheduleLeave> = emptyList(),
 )
 
 sealed interface MyScheduleState {
@@ -302,16 +304,12 @@ class MyScheduleData(
 
         val plainDays = dayKeys.map { key ->
             // The region's bank holidays loaded so far are the non-working days (iOS `OrganizationBankHolidays.dayKeys`).
-            val kind = engine.leaveDayKind(myLeave, key, zone, nonWorking) ?: return unavailable
-            val record = kind.text("recordId")?.let { id -> myLeave.firstOrNull { it.text("id") == id } }
-            val scheduleLeave = record?.let {
-                val slot = engine.leaveHalfDayLabel(it.text("timeSlot").orEmpty(), policyOn(key)) ?: return unavailable
-                ScheduleLeave(it, pending = kind.text("kind")?.startsWith("pending") == true, slotLabel = slot, slot = engine.normalizeHolidayTimeSlot(it.text("timeSlot")) ?: return unavailable)
-            }
+            val onLeave = leaveOn(myLeave, key, zone, nonWorking, policyOn(key)) ?: return unavailable
             ScheduleDay(
                 dayKey = key,
                 isToday = key == today,
-                leave = scheduleLeave,
+                leave = onLeave.firstOrNull(),
+                moreLeave = onLeave.drop(1),
                 attendance = pricedSchedule.filter { it.dayKey == key },
                 onSite = pricedLabour.filter { it.dayKey == key },
             )
@@ -353,6 +351,24 @@ class MyScheduleData(
      * What [scheduleDayHours] is asked for [day]: the bookings shown on it, each under the id it is stored with (the
      * rulebook said they are the viewer's), and what the pay rule said of each, for the day's overtime line.
      */
+    /**
+     * Every leave booking of [records] on one day (iOS `myHolidayBookings(on:)`). Which one counts is the rulebook's:
+     * `leaveDayKind` names one, then is asked again without it until it names none. Null without an answer.
+     */
+    private suspend fun leaveOn(records: List<JsonObject>, dayKey: String, zone: String, nonWorking: List<String>, policy: JsonElement): List<ScheduleLeave>? {
+        val found = ArrayList<ScheduleLeave>()
+        var left = records
+        while (true) {
+            val kind = engine.leaveDayKind(left, dayKey, zone, nonWorking) ?: return null
+            val id = kind.text("recordId") ?: return found
+            val record = left.firstOrNull { it.text("id") == id } ?: return found
+            val slotLabel = engine.leaveHalfDayLabel(record.text("timeSlot").orEmpty(), policy) ?: return null
+            val slot = engine.normalizeHolidayTimeSlot(record.text("timeSlot")) ?: return null
+            found += ScheduleLeave(record, pending = kind.text("kind")?.startsWith("pending") == true, slotLabel = slotLabel, slot = slot)
+            left = left.filter { it.text("id") != id }
+        }
+    }
+
     private fun hoursInput(day: ScheduleDay, policy: JsonObject): ScheduleDayHoursInput {
         val rows = day.onSite.map { ScheduleQuickAddData.dayRow(it.booking, "operativeId", day.dayKey) } +
             day.attendance.map { ScheduleQuickAddData.dayRow(it.booking, "userId", day.dayKey) }
