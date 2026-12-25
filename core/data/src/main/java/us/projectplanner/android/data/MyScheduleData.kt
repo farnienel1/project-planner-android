@@ -348,10 +348,6 @@ class MyScheduleData(
     }
 
     /**
-     * What [scheduleDayHours] is asked for [day]: the bookings shown on it, each under the id it is stored with (the
-     * rulebook said they are the viewer's), and what the pay rule said of each, for the day's overtime line.
-     */
-    /**
      * Every leave booking of [records] on one day (iOS `myHolidayBookings(on:)`). Which one counts is the rulebook's:
      * `leaveDayKind` names one, then is asked again without it until it names none. Null without an answer.
      */
@@ -369,6 +365,10 @@ class MyScheduleData(
         }
     }
 
+    /**
+     * What [scheduleDayHours] is asked for [day]: the bookings shown on it, each under the id it is stored with (the
+     * rulebook said they are the viewer's), and what the pay rule said of each, for the day's overtime line.
+     */
     private fun hoursInput(day: ScheduleDay, policy: JsonObject): ScheduleDayHoursInput {
         val rows = day.onSite.map { ScheduleQuickAddData.dayRow(it.booking, "operativeId", day.dayKey) } +
             day.attendance.map { ScheduleQuickAddData.dayRow(it.booking, "userId", day.dayKey) }

@@ -187,7 +187,8 @@ class OrgSettingsCompanyPostcodeTest {
         // With the clock held still, each change is handed over at once instead of on the next idle.
         rule.runOnIdle { edit = changed.copy(company = null, notes = mapOf(OrgSettingsSave.Company to OrgNote.Saved)); Snapshot.sendApplyNotifications() }
         rule.mainClock.advanceTimeBy(300)
-        rule.runOnIdle { edit = changed.copy(company = base.company.copy(name = "Acme Three")); Snapshot.sendApplyNotifications() }
+        // The note is still there: it is what was typed that keeps the page open.
+        rule.runOnIdle { edit = changed.copy(company = base.company.copy(name = "Acme Three"), notes = mapOf(OrgSettingsSave.Company to OrgNote.Saved)); Snapshot.sendApplyNotifications() }
         rule.mainClock.advanceTimeBy(2_000)
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()

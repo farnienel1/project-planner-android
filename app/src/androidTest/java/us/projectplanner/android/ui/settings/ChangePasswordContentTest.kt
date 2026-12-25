@@ -1,5 +1,9 @@
 package us.projectplanner.android.ui.settings
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertTextEquals
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
@@ -43,6 +47,15 @@ class ChangePasswordContentTest {
         }
         rule.onNodeWithTag("changePassword.save").assertIsEnabled().performClick()
         assertEquals(1, saved)
+    }
+
+    /** iOS `SettingsStickySaveBar`: what Save does, until something is typed; then that it would be lost. */
+    @Test fun theBarSaysWhatSaveDoesAsIos() {
+        var form by mutableStateOf(PasswordForm())
+        rule.setContent { ChangePasswordContent("Sign-in & password", form, blocked = null, onBack = {}) }
+        rule.onNodeWithTag("changePassword.save.sentence").assertTextEquals("Changes are only saved when you press Save.")
+        rule.runOnIdle { form = PasswordForm(current = "a") }
+        rule.onNodeWithTag("changePassword.save.sentence").assertTextEquals("Save your changes, or they will be lost if you leave.")
     }
 
     @Test fun offlineSaveIsGreyWithTheRulebooksMessage() {
