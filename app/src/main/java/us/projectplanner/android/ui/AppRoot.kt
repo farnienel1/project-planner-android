@@ -58,6 +58,8 @@ import us.projectplanner.android.ui.switchorg.SwitchOrganisationViewModel
 import us.projectplanner.android.ui.gates.ForcedUpdateScreen
 import us.projectplanner.android.ui.gates.OpeningScreen
 import us.projectplanner.android.ui.gates.OrganizationNotFoundScreen
+import us.projectplanner.android.ui.gates.SigningOutCover
+import us.projectplanner.android.ui.gates.SigningOutScreen
 import us.projectplanner.android.ui.home.HomeScreen
 import us.projectplanner.android.ui.legal.LegalTermsScreen
 import us.projectplanner.android.ui.session.ForcedUpdateViewModel
@@ -204,8 +206,10 @@ private fun SessionScreens(ui: SessionUi, lockFor: String?, viewModel: SessionVi
         }
         // Nothing of the company is drawn before the first unlock, the gates' own pages and questions included, nor while
         // somebody signs out: the lock lets go a moment before the session says so.
-        is SessionUi.SignedIn -> HeldUntilFirstUnlock(lockIsTheirs = lockFor == s.user.uid, signingOut = { OpeningScreen() }) {
+        is SessionUi.SignedIn -> HeldUntilFirstUnlock(lockIsTheirs = lockFor == s.user.uid, signingOut = { SigningOutScreen() }) {
             SignedInScreens(s, viewModel, sync)
+            val signingOut by viewModel.signingOut.collectAsStateWithLifecycle()
+            if (signingOut) SigningOutCover()
         }
     }
 }

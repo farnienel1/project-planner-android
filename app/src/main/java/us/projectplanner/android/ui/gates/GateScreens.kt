@@ -106,8 +106,9 @@ fun AccountUnreadableScreen(onRetry: () -> Unit, onSignOut: () -> Unit, message:
 }
 
 /**
- * While somebody signs out, or their account is opened again over one of the app's pale pages (`OpeningAccount`); while switching
- * organisation, iOS `AppLaunchSplashView` "Loading your jobs". Opening the app: `CheckingScreen`.
+ * While somebody's account is opened again over one of the app's pale pages (`OpeningAccount`); while switching
+ * organisation, iOS `AppLaunchSplashView` "Loading your jobs". Opening the app: `CheckingScreen`; signing out:
+ * [SigningOutScreen].
  */
 @Composable
 fun OpeningScreen(switching: Boolean = false) {
