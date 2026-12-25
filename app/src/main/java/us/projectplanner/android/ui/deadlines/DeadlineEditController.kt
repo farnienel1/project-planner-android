@@ -246,6 +246,9 @@ sealed interface DeadlineAlert {
 
     /** "Couldn't load the rules — try again"; [retry] null once the form that asked has closed, with nothing to repeat: OK only. */
     data class RulesUnavailable(val retry: (() -> Unit)?) : DeadlineAlert
+
+    /** [why], told once its form or Reschedule had closed: the title names the [deadline] it is about. */
+    data class Late(val deadline: String, val why: DeadlineAlert) : DeadlineAlert
 }
 
 /** Whether changes can be made now: [blocked] null when they can. */
@@ -388,7 +391,7 @@ class DeadlineEditController(
         // Closed while the rulebook was asked: that it was not saved is still said, with nothing to keep.
         if (formsClosed != mine) {
             dropFile(ui)
-            return tellClosed(result)
+            return tellClosed(result, ui.fields.title)
         }
         if (over == null || next == null) {
             _form.update { it?.copy(busy = false, overtaken = result, said = null) }
@@ -660,7 +663,7 @@ class DeadlineEditController(
             if (formsClosed != mine) {
                 if (result is DeadlineSave.Saved || result == DeadlineSave.NothingToSave) draft.file?.let { perhapsSaved += it.url }
                 dropFile(sent)
-                tellClosed(result)
+                tellClosed(result, ui.fields.title)
             } else if (result is DeadlineSave.Saved || result == DeadlineSave.NothingToSave) {
                 draft.file?.let { perhapsSaved += it.url }
                 _form.value?.let(::dropFile)
@@ -761,7 +764,7 @@ class DeadlineEditController(
             val result = editing.reschedule(session, ui.job, ui.opened, ui.dayKey, ui.reason, ui.note)
             Feedback.saved(FeedbackOutcomes.deadline(result))
             if (movesClosed != mine) {
-                tellClosed(result)
+                tellClosed(result, ui.title)
             } else if (result is DeadlineSave.Saved || result == DeadlineSave.NothingToSave) {
                 _reschedule.value = null
             } else {
@@ -797,26 +800,31 @@ class DeadlineEditController(
 
     // MARK: - What went wrong
 
-    private fun tell(result: DeadlineSave, retry: (() -> Unit)?) {
-        _alert.value = when (result) {
-            is DeadlineSave.Saved, DeadlineSave.NothingToSave -> return
-            is DeadlineSave.OnlineOnly -> DeadlineAlert.Words(result.message)
-            is DeadlineSave.Refused -> DeadlineAlert.Words(result.message)
-            DeadlineSave.NotAllowed -> DeadlineAlert.NotAllowed
-            is DeadlineSave.Failed -> DeadlineAlert.NotSaved
-            is DeadlineSave.Unconfirmed -> if (result.newer == null && !result.deleted) DeadlineAlert.NotConfirmed else DeadlineAlert.Overtaken
-            DeadlineSave.RulesUnavailable -> DeadlineAlert.RulesUnavailable(retry)
-        }
+    private fun tell(result: DeadlineSave, retry: () -> Unit) {
+        _alert.value = alertFor(result, retry) ?: return
+    }
+
+    /** What [result] says; null when it went through. */
+    private fun alertFor(result: DeadlineSave, retry: (() -> Unit)?): DeadlineAlert? = when (result) {
+        is DeadlineSave.Saved, DeadlineSave.NothingToSave -> null
+        is DeadlineSave.OnlineOnly -> DeadlineAlert.Words(result.message)
+        is DeadlineSave.Refused -> DeadlineAlert.Words(result.message)
+        DeadlineSave.NotAllowed -> DeadlineAlert.NotAllowed
+        is DeadlineSave.Failed -> DeadlineAlert.NotSaved
+        is DeadlineSave.Unconfirmed -> if (result.newer == null && !result.deleted) DeadlineAlert.NotConfirmed else DeadlineAlert.Overtaken
+        DeadlineSave.RulesUnavailable -> DeadlineAlert.RulesUnavailable(retry)
     }
 
     /**
-     * A save answered once its page had closed. What did not go through still says so, with nothing to repeat. One never
+     * A save answered once its page had closed. What did not go through still says so, naming the [deadline] as it was typed:
+     * by then the person may be on another. There is nothing to repeat. One never
      * confirmed says to reload and check: a new form is another deadline, so "try again" could add it twice. Nobody presses
      * again now, so it, and any press before it, is looked up as [closeForm] does.
      */
-    private fun tellClosed(result: DeadlineSave) {
+    private fun tellClosed(result: DeadlineSave, deadline: String) {
         editing.settleUnconfirmed()
-        if (result is DeadlineSave.Unconfirmed) _alert.value = DeadlineAlert.Overtaken else tell(result, retry = null)
+        val why = if (result is DeadlineSave.Unconfirmed) DeadlineAlert.Overtaken else alertFor(result, retry = null) ?: return
+        _alert.value = DeadlineAlert.Late(deadline.trim(), why)
     }
 
     fun dismissAlert() {

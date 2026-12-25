@@ -12,6 +12,8 @@
     <!-- Managers / Operatives pages -->
     <string name="people_managers_title">Managers</string>
     <string name="people_operatives_title">Manage Operatives</string>
+    <string name="people_managers_loading">Loading managers...</string>
+    <string name="people_operatives_loading">Loading operatives...</string>
     <string name="people_managers_none_yet">No Managers Added Yet</string>
     <string name="people_managers_none_active">No Active Managers</string>
     <string name="people_managers_none_inactive">No Inactive Managers</string>
@@ -26,6 +28,8 @@
     <string name="people_manage_operatives_title">Manage Operatives</string>
     <string name="people_access_denied">Only users with admin access can manage users. If you need access, ask an administrator.</string>
     <string name="people_no_users_title">No Users Yet</string>
+    <string name="people_no_users_detail">Add your first user to get started</string>
+    <string name="people_add_first_user">Add First User</string>
     <string name="people_tab_admins">Admins</string>
     <string name="people_tab_managers">Managers</string>
     <string name="people_tab_operatives">Operatives</string>
@@ -181,6 +185,9 @@
     <string name="manage_users_delete">Delete</string>
     <string name="manage_users_delete_title">Delete User</string>
     <string name="manage_users_delete_message">Are you sure you want to delete %1$s? This action cannot be undone.</string>
+    <string name="manage_users_reset_title">Email</string>
+    <string name="manage_users_reset_label">Send password reset email</string>
+    <string name="manage_users_reset_sent">Password reset email sent to %1$s.</string>
     <string name="manage_users_delete_failed_title">Could not delete</string>
     <string name="manage_users_deleted_title">Deleted</string>
 </resources>

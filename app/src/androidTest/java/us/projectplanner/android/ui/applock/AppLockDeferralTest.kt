@@ -14,16 +14,26 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.AppAccessGiving
+import us.projectplanner.android.data.AppAccessResult
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.UnsentInvite
 import us.projectplanner.android.data.offline.OutboxEntry
 import us.projectplanner.android.data.offline.RefusedReplay
 import us.projectplanner.android.ui.booking.BookingEditNotice
 import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.offline.OfflineFrame
 import us.projectplanner.android.ui.offline.OfflineSyncUi
+import us.projectplanner.android.ui.people.LateInvitationAlertHost
+import us.projectplanner.android.ui.people.LateInvitations
+import us.projectplanner.android.ui.people.LateInvitationsViewModel
+import us.projectplanner.android.ui.people.ResourceAccountActionWords
 
 /**
  * Review of #62: a dialog that opens by itself while the app lock (or its privacy cover) is up must not be added above
@@ -59,7 +69,7 @@ class AppLockDeferralTest {
     }
 
     @Test fun aRefusedReplayAlertWaitsForTheUnlock() {
-        val entry = OutboxEntry("a", "profile.own_fields", "partialUpdate", "o", "u", "users/u", kotlinx.serialization.json.JsonObject(emptyMap()), 0L)
+        val entry = OutboxEntry("a", "profile.own_fields", "partialUpdate", "o", "u", "users/u", JsonObject(emptyMap()), 0L)
         val ui = OfflineSyncUi(refused = listOf(RefusedReplay(entry, "This was deleted on another device.", 0L)))
         rule.setContent {
             CompositionLocalProvider(LocalAppLockCovering provides covering.value) {
@@ -82,5 +92,24 @@ class AppLockDeferralTest {
         rule.onNodeWithText("Inside a signed timesheet.").assertDoesNotExist()
         unlock()
         rule.onNodeWithText("Inside a signed timesheet.").assertIsDisplayed()
+    }
+
+    /** An invitation that failed once Edit user was left: not told while locked, nor lost by it; OK then closes it. */
+    @Test fun aLateInvitationAlertWaitsForTheUnlock() {
+        val session = Session("a1", null, "org1", "Test Org", "Europe/London", "admin", JsonObject(emptyMap()), JsonObject(emptyMap()))
+        val giving = object : AppAccessGiving {
+            override suspend fun giveAppAccess(session: Session, ghost: JsonObject, email: String, passedOn: () -> Unit) = AppAccessResult.Offline
+            override suspend fun resendSetupEmail(invite: UnsentInvite): String? = null
+        }
+        val late = LateInvitations().apply { failed(session, "Gus Ghost", "EMAIL IN USE", null) }
+        val viewModel = LateInvitationsViewModel(late, giving, MutableStateFlow(true), ResourceAccountActionWords(rule.activity.resources))
+        rule.setContent {
+            CompositionLocalProvider(LocalAppLockCovering provides covering.value) { LateInvitationAlertHost(session, viewModel) }
+        }
+        rule.onNodeWithText("EMAIL IN USE").assertDoesNotExist()
+        unlock()
+        rule.onNodeWithText("EMAIL IN USE").assertIsDisplayed()
+        rule.onNodeWithTag("lateInvitation.ok").performClick()
+        rule.onNodeWithText("EMAIL IN USE").assertDoesNotExist()
     }
 }

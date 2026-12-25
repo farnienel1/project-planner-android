@@ -68,7 +68,7 @@ class TaskFilesContentTest {
 
     private val draft = TaskDraft(title = "Replace fuse board", locationId = "J1", operativeIds = listOf("op1"), dueDayKey = "2026-12-12", items = listOf(TaskDraftItem("i1", "Isolate supply")))
     private fun form(busy: Boolean) = TaskFormUi(
-        editingId = "T1", draft = draft, opened = draft, jobLine = "P-104 · High Street", managers = emptyList(), operatives = listOf(PersonChoice("op1", "Olu Ade")), priorities = listOf("Normal" to "Normal"),
+        editingId = "T1", draft = draft, opened = draft, jobLine = "P-104 High Street", managers = emptyList(), operatives = listOf(PersonChoice("op1", "Olu Ade")), priorities = listOf("Normal" to "Normal"),
         statuses = listOf("To Do"), limits = emptyMap(), copy = mapOf("cancel" to "Cancel", "save" to "Save changes", "titleEdit" to "Edit task", "statusLabel" to "Status"), dueText = "12 Dec", busy = busy,
     )
 
@@ -93,7 +93,6 @@ class TaskFilesContentTest {
         rule.onNodeWithTag("taskComplete.page").performScrollToNode(hasTestTag("taskFiles"))
         rule.onNodeWithTag("taskFiles.add.site_audit").assertDoesNotExist()
         rule.onNodeWithTag("taskFiles.add.camera").performScrollTo().performClick()
-        rule.onNodeWithTag("taskComplete.page").performScrollToNode(hasTestTag("taskComplete.confirm"))
         rule.onNodeWithTag("taskComplete.confirm").performClick()
         assertEquals(listOf("add camera", "complete"), events)
     }

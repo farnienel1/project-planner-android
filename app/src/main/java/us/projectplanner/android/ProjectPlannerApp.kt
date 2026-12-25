@@ -28,6 +28,7 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackCenter
+import us.projectplanner.android.ui.files.SignedOutFiles
 import us.projectplanner.android.ui.pay.TimesheetExportFiles
 import us.projectplanner.android.ui.push.PushChannel
 import us.projectplanner.android.ui.reminders.cancelWithTheAccount
@@ -119,5 +120,7 @@ class ProjectPlannerApp : Application() {
         appScope.launch { CacheWeeklyReportFiles.clearWhenSignedOut(auth.user.map { it?.uid }) { File(cacheDir, StoredFileFetcher.VIEWER_FOLDER) } }
         // A toolbox talk's PDF holds signatures (A54).
         appScope.launch { ToolboxTalkPdfFiles.clearWhenSignedOut(auth.user.map { it?.uid }) { File(cacheDir, StoredFileFetcher.VIEWER_FOLDER) } }
+        // The overtime, price work and expense reports, and the copies of picked photos and documents.
+        appScope.launch { SignedOutFiles.clearWithTheAccount(auth.user.map { it?.uid }, cacheDir) }
     }
 }

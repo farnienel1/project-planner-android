@@ -155,6 +155,9 @@ sealed interface PlannedQuery {
     }
 }
 
+/** What an own read of only the newest rows adds to a plan's entry. */
+private val NEWEST_KEYS = listOf("orderBy", "direction", "limit")
+
 /** Reads the `queries` of a plan. Null when any entry has a shape this app doesn't know: read nothing, never guess. */
 internal fun plannedQueries(plan: JsonElement?): List<PlannedQuery>? {
     val queries = (plan as? JsonObject)?.get("queries") as? JsonArray ?: return null
@@ -175,7 +178,13 @@ internal fun plannedQueries(plan: JsonElement?): List<PlannedQuery>? {
                 } else {
                     val op = q["op"].asText() ?: return null
                     if (op != "in" && op != "==") return null
-                    PlannedQuery.Where(collection, q["field"].asText() ?: return null, op, q["values"].asStrings() ?: return null)
+                    // Only the newest rows (`notificationInboxQueryPlan`): newest first and a count, or a shape not known here.
+                    val newest = if (NEWEST_KEYS.none { it in q }) null else {
+                        if (q["direction"].asText() != "desc") return null
+                        val limit = (q["limit"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull?.toInt()?.takeIf { it > 0 } ?: return null
+                        PlannedQuery.Newest(q["orderBy"].asText() ?: return null, limit)
+                    }
+                    PlannedQuery.Where(collection, q["field"].asText() ?: return null, op, q["values"].asStrings() ?: return null, newest)
                 }
             }
             else -> return null
@@ -185,7 +194,8 @@ internal fun plannedQueries(plan: JsonElement?): List<PlannedQuery>? {
 
 /**
  * `jobQueryPlan(viewer, { documentIds, enforced })`: the job reads (`projects`, `smallWorks`). [documentIds] are the
- * job ids of an operative's own bookings. iOS: `FirebaseBackend.jobReadSources`.
+ * job ids an operative reads by: their own bookings', tasks' and deadlines' ([operativeJobIds]); staff read every job
+ * whatever is given. iOS: `FirebaseBackend.jobReadSources`.
  */
 suspend fun RulebookEngine.jobQueryPlan(viewer: JsonObject, documentIds: List<String>, enforced: Boolean): List<PlannedQuery>? =
     plannedQueries(
@@ -232,6 +242,13 @@ suspend fun RulebookEngine.leaveQueryPlan(
     val every = ((plan as? JsonObject)?.get("readsEveryLeave") as? JsonPrimitive)?.booleanOrNull ?: return null
     return LeaveReadPlan(plannedQueries(plan) ?: return null, every)
 }
+
+/**
+ * `notificationInboxQueryPlan(uid)`: the signed-in person's newest `notifications` (rulebook §1, 1.170.0, P718), for the inbox,
+ * the bell and the app icon's number. iOS keeps the same read in its own code (`NotificationService.startNotificationsListenerIfNeeded`).
+ */
+suspend fun RulebookEngine.notificationInboxQueryPlan(uid: String): List<PlannedQuery>? =
+    plannedQueries(call("notificationInboxQueryPlan", args(JsonPrimitive(uid))).valueOrNull())
 
 // MARK: - How far back bookings are downloaded (rulebook §1)
 

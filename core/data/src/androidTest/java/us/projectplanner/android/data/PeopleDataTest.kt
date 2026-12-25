@@ -321,6 +321,27 @@ class PeopleDataTest {
         assertNull("a refused read is never an empty history", refused)
     }
 
+    /**
+     * Manage Users' password key (`passwordResettable`): the people with a login who have set a password whom Edit user lets
+     * the viewer edit, so the list and the page never disagree. Pat has set none, Gus has no login.
+     */
+    @Test fun thePasswordKeyIsForWhomEditUserLetsTheViewerEdit() = runTest(timeout = 120.seconds) {
+        val boss = doc("boss", "organizationId" to "orgA", "role" to "admin", "adminAccess" to true, "isSuperAdmin" to true, "firstName" to "Bo", "surname" to "Boss", "passwordSet" to true, "isActive" to true)
+        val users = (stored().getValue("users") + boss).map { user ->
+            if (user.id == "gus" || user.id == "pat") user else StoredDocument(user.id, JsonObject(user.data + ("email" to JsonPrimitive("${user.id}@example.test"))))
+        }
+        for (viewer in listOf("ada", "mia")) {
+            val (people, edit) = pages(viewer, stored() + ("users" to users))
+            val editable = listOf("ada", "boss", "mia", "ollie").filter { id ->
+                (edit.state(id).first { it is EditUserState.Ready } as EditUserState.Ready).canEdit
+            }.toSet()
+            val offered = people.passwordResettable.first { it.isNotEmpty() }
+            assertEquals(viewer, editable, offered)
+            assertTrue("$viewer: the operative", "ollie" in offered)
+            assertFalse("$viewer: never the Super Admin", "boss" in offered)
+        }
+    }
+
     /** A member whose document stores no company is at home here, as on web and iPhone: their own level, and Edit user opens. */
     @Test fun aMemberWithNoCompanyStoredIsAtHomeHere() = runTest(timeout = 120.seconds) {
         val nico = doc("nico", "role" to "manager", "firstName" to "Nico", "surname" to "Nocompany", "passwordSet" to true, "isActive" to true, "permissions" to mapOf("manager" to true, "materials" to true))

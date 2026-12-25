@@ -385,6 +385,15 @@ class PayContentTest {
         rule.onNodeWithTag("pay.review.managerSignatureBox").assertIsDisplayed()
     }
 
+    /** iOS `RulebookDates.dateTime`: each signature says the day and the time, in the organisation's zone (July: 08:00 UTC is 09:00 in London). */
+    @Test fun aSignatureSaysWhenItWasSigned() {
+        val signed = reviewSheet(canDecide = false, managerSigned = true).copy(operativeSignedAtMs = 1_783_411_200_000.0, managerSignedAtMs = 1_783_497_600_000.0, timeZone = "Europe/London")
+        rule.setContent { SheetContent(PageState.Ready(signed), onBack = {}) }
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.managerSigned"))
+        rule.onNodeWithTag("pay.review.operativeSigned").assertTextContains("Ollie Op · 7 Jul 2026, 09:00", substring = true)
+        rule.onNodeWithTag("pay.review.managerSigned").assertTextEquals("Manager approved: Mia Manager · 8 Jul 2026, 09:00")
+    }
+
     @Test fun aSignedOffSheetOffersNoDecisions() {
         rule.setContent { SheetContent(PageState.Ready(reviewSheet(canDecide = false, managerSigned = true)), onBack = {}) }
         rule.onNodeWithText("Review Timesheet").assertIsDisplayed()
@@ -393,6 +402,16 @@ class PayContentTest {
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.signedOffNote"))
         rule.onNodeWithText("Signed off. Once exported it never changes; a later correction is made as a revision.").assertIsDisplayed()
         rule.onNodeWithText("Manager approved: Mia Manager · 8 Dec 2026").assertIsDisplayed()
+    }
+
+    /** "Signed off" and its note stand on the page with no card round them, as on the iPhone: whole and readable on every phone. */
+    @Test fun signedOffHoldsUnderEachPhoneCondition() {
+        rule.showUnderEachCondition(content = { SheetContent(PageState.Ready(reviewSheet(canDecide = false, managerSigned = true)), onBack = {}) }) { condition ->
+            rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.signedOffNote"))
+            rule.onNodeWithTag("pay.review.signedOff").assertUsable()
+            rule.assertTextsNotCut("pay.review.signedOff")
+            if (condition.dark) rule.onNodeWithTag("pay.review.signedOffNote").assertStandsOutInDark()
+        }
     }
 
     @Test fun aSaveRefusalIsShownInTheRulebooksWords() {

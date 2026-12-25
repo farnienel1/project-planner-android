@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.site
 
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.ui.assertUsable
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -83,6 +86,7 @@ class SiteAuditCreateContentTest {
             allowed = true,
             jobs = listOf(SiteAuditJob("p1", "projects", "J-1", "High Street"), SiteAuditJob("p2", "projects", "J-2", "Low Road")),
             tabs = mapOf("active" to setOf("p1"), "upcoming" to emptySet(), "completed" to setOf("p2")),
+            reportJobs = mapOf("p1" to JsonObject(mapOf("clientName" to JsonPrimitive("RED Construction")))),
         ),
     )
 
@@ -150,22 +154,31 @@ class SiteAuditCreateContentTest {
     @Test fun itemsAreAddedOpenedAndRemoved() {
         var many = 0
         val r = show(base.copy(step = SiteAuditStep.Items), pickers = SiteAuditPickers(many = { many++ }))
+        // iOS `SiteAuditItemsStepView`'s card: what is being audited, and who started it.
+        rule.onNodeWithText("General · J-1 High Street").assertIsDisplayed()
+        rule.onNodeWithTag("siteAuditItems.count").assertTextEquals("Started today by Pat Paye")
+        scroll("siteAuditItems", "siteAuditItems.empty")
         rule.onNodeWithText("No items yet").assertIsDisplayed()
         // iOS `SiteAuditRevampViews.swift:553`.
         rule.assertLiftedTile("siteAuditItems.empty.icon", PPFamily.Plan, 56.dp)
+        scroll("siteAuditItems", "siteAuditItems.tip")
         rule.assertFamilyTile("siteAuditItems.tip", PPFamily.Trade, 31.dp)
         rule.onNodeWithText("Photos get auto-timestamped so the PDF shows when each was taken.").assertExists()
+        scroll("siteAuditItems", "siteAuditItems.preview")
         rule.onNodeWithTag("siteAuditItems.preview").assertIsNotEnabled()
+        scroll("siteAuditItems", "siteAuditItems.add")
         rule.onNodeWithTag("siteAuditItems.add").performClick()
         rule.onNodeWithTag("siteAuditItems.multiAdd").performClick()
         assertEquals(1, many)
         rule.runOnIdle { r.ui = r.ui.copy(draft = draft.copy(items = listOf(item, item.copy(id = "i2", title = ""))), problem = "Each photo needs a title before the audit can be saved.") }
+        scroll("siteAuditItems", "siteAuditItems.count")
         rule.onNodeWithText("2 items · Draft saved on this phone").assertIsDisplayed()
         rule.onNodeWithTag("siteAuditItems.problem").assertExists()
         scroll("siteAuditItems", "siteAuditItems.row.i2")
         rule.onNodeWithText("#2 Untitled item").assertExists()
         rule.onNodeWithTag("siteAuditItems.row.i2").performClick()
         rule.onNodeWithTag("siteAuditItems.row.i2.delete", useUnmergedTree = true).performClick()
+        scroll("siteAuditItems", "siteAuditItems.preview")
         rule.onNodeWithTag("siteAuditItems.preview").assertIsEnabled().performClick()
         assertEquals(listOf("new", "open i2", "remove i2", "next"), r.asked)
     }
@@ -175,12 +188,21 @@ class SiteAuditCreateContentTest {
         var library = 0
         val r = show(base.copy(step = SiteAuditStep.Items, item = item.copy(photo = "", title = ""), itemIsNew = true), pickers = SiteAuditPickers(take = { taken++ }, library = { library++ }))
         rule.onNodeWithText("New item").assertIsDisplayed()
+        // iOS's block where the picture will be, and the two buttons under it.
+        scroll("siteAuditItem", "siteAuditItem.addPhoto")
+        rule.onNodeWithTag("siteAuditItem.addPhoto").performClick()
+        scroll("siteAuditItem", "siteAuditItem.take")
         rule.onNodeWithTag("siteAuditItem.take").performClick()
         rule.onNodeWithTag("siteAuditItem.library").performClick()
-        assertEquals(1 to 1, taken to library)
+        assertEquals(2 to 1, taken to library)
         scroll("siteAuditItem", "siteAuditItem.field.title")
         rule.onNodeWithTag("siteAuditItem.field.title").performTextInput("Door")
         assertEquals("Door", r.ui.item!!.title)
+        // iOS `siteAuditClearButton`: only while there is something to clear.
+        rule.onNodeWithContentDescription("Clear title").performClick()
+        assertEquals("", r.ui.item!!.title)
+        rule.onNodeWithTag("siteAuditItem.field.title.clear", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("siteAuditItem.field.title").performTextInput("Door")
         scroll("siteAuditItem", "siteAuditItem.save")
         rule.onNodeWithTag("siteAuditItem.save").assertIsNotEnabled()
         rule.runOnIdle { r.ui = r.ui.copy(item = r.ui.item!!.copy(photo = "i1.photo"), itemReady = true) }
@@ -195,7 +217,11 @@ class SiteAuditCreateContentTest {
         rule.onNodeWithText("Audit preview").assertIsDisplayed()
         rule.onNodeWithText("Plant room").assertExists()
         rule.onNodeWithText("1 photo item").assertExists()
+        // iOS's Client row, from the job itself.
+        rule.onNodeWithTag("siteAuditPreview.client").assertExists()
+        rule.onNodeWithText("RED Construction").assertExists()
         scroll("siteAuditPreview", "siteAuditPreview.submit")
+        rule.onNodeWithText("Submit & generate PDF").assertIsDisplayed()
         rule.onNodeWithTag("siteAuditPreview.submit").performClick()
         rule.onNodeWithTag("siteAuditPreview.edit").performClick()
         assertEquals(listOf("submit", "back"), r.asked)
@@ -303,6 +329,29 @@ class SiteAuditCreateContentTest {
         rule.setContent { SiteAuditHubContent(onBack = {}, onBrowse = {}, onPersonal = {}, timeZone = "Europe/London") }
         rule.onNodeWithTag("siteAudit.new").assertDoesNotExist()
         rule.onNodeWithTag("siteAudit.projects").assertExists()
+    }
+
+    /** iOS's four tiles, each with what the type is for: two across, one under the other with very large text. */
+    @Test fun theTypesUnderEachCondition() {
+        rule.showUnderEachCondition(content = { SiteAuditCreateContent(base, Recorder(base), onClose = {}) }) {
+            for (type in base.types) {
+                scroll("siteAuditCreate", "siteAuditCreate.type.$type")
+                rule.onNodeWithTag("siteAuditCreate.type.$type").assertUsable()
+                rule.assertTextsNotCut("siteAuditCreate.type.$type")
+            }
+        }
+    }
+
+    /** iOS's block for a photo that is not there yet. */
+    @Test fun anItemWithoutAPhotoUnderEachCondition() {
+        val ui = base.copy(step = SiteAuditStep.Items, item = item.copy(photo = "", title = "Door"), itemIsNew = true)
+        rule.showUnderEachCondition(content = { SiteAuditCreateContent(ui, Recorder(ui), onClose = {}) }) {
+            for (tag in listOf("siteAuditItem.addPhoto", "siteAuditItem.take", "siteAuditItem.library")) {
+                scroll("siteAuditItem", tag)
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
+        }
     }
 
     @Test fun eachPageUnderEachCondition() {

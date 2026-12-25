@@ -157,6 +157,16 @@ suspend fun RulebookEngine.deadlineMovedNotes(items: List<JsonObject>, timeZone:
         .map { it.valueOrNull().asText() ?: return null }
 }
 
+/**
+ * `deadlineStatusLabel(status)` of each read deadline (`parseDeadlineItem`), in order: its stored status in words ("In
+ * progress"), never the worked-out one ([deadlineDisplays]). In trips ([batchInTrips]). Null when any answer is missing.
+ * iOS: `DLStatus.label` in Swift (`DLModels.swift`); web: the badge on a deadline's page.
+ */
+suspend fun RulebookEngine.deadlineStatusLabels(items: List<JsonObject>): List<String>? {
+    if (items.isEmpty()) return emptyList()
+    return batchInTrips(items.map { RuleCall("deadlineStatusLabel", args(it["status"] ?: JsonNull)) }).map { it.valueOrNull().asText() ?: return null }
+}
+
 /** One line of a deadline's history: what happened, and who and when. [type] is the stored entry's, for its symbol only. */
 data class DeadlineHistoryLine(val id: String, val text: String, val stamp: String, val type: String)
 
@@ -224,11 +234,16 @@ internal fun deadlineMovedNoteArgs(item: JsonObject, timeZone: String): JsonArra
     deadlineMovedNoteArgs(item["originalDueMs"] ?: JsonNull, item["dueMs"] ?: JsonNull, timeZone)
 
 /**
- * `deadlineAssignedProjectIds(data, personIds, jobIds)`: the stored ids of the jobs whose deadlines name this person.
+ * `deadlineAssignedProjectIds(data, personIds, jobIds)`: the stored ids of the jobs whose deadlines name this person, among
+ * [jobIds]. Null [jobIds]: no job is loaded yet, and the answer is the document's own keys (the job ids in capitals), as web
+ * `deadlineStore.loadAssignedProjectIds` asks for the job reads.
  * iOS: `FirebaseBackend.loadDeadlineAssignedProjectIds` (operatives only, for their job list).
  */
-suspend fun RulebookEngine.deadlineAssignedProjectIds(data: JsonObject?, personIds: List<String>, jobIds: List<String>): List<String>? =
+suspend fun RulebookEngine.deadlineAssignedProjectIds(data: JsonObject?, personIds: List<String>, jobIds: List<String>?): List<String>? =
     call(
         "deadlineAssignedProjectIds",
-        args(data ?: JsonObject(emptyMap()), JsonArray(personIds.map(::JsonPrimitive)), JsonArray(jobIds.map(::JsonPrimitive))),
+        args(
+            data ?: JsonObject(emptyMap()), JsonArray(personIds.map(::JsonPrimitive)),
+            jobIds?.let { ids -> JsonArray(ids.map(::JsonPrimitive)) } ?: JsonNull,
+        ),
     ).valueOrNull().asStrings()

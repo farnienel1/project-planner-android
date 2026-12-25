@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.people
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
@@ -8,10 +11,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -61,6 +66,43 @@ class PeopleContentTest {
         assertEquals(listOf(RosterSegment.Pending), segments)
     }
 
+    /**
+     * iOS `OperativeUserRowView` (OperativesView.swift:625–672): the name, the email and the ghost badge, a pill only for a
+     * pending or inactive person, and no trade or phone; `ManagerUserRowView` has them and a pill for everybody.
+     */
+    @Test fun anOperativesRowHasNoTradePhoneOrActivePillAndAManagersRowHas() {
+        val pat = ollie.copy(id = "pat", name = "Pat Pending", email = "pat@x.test", segment = RosterSegment.Pending)
+        var kind by mutableStateOf("operatives")
+        rule.setContent { RosterContent(PageState.Ready(RosterUi(counts, RosterSegment.Active, listOf(ollie, pat), listEmpty = false)), kind, {}, {}, {}) }
+        rule.onNodeWithText("pat@x.test").assertIsDisplayed()
+        rule.onNodeWithTag("operatives.row.pat.segment", useUnmergedTree = true).assertTextEquals("Pending")
+        rule.onNodeWithTag("operatives.row.ollie.segment", useUnmergedTree = true).assertDoesNotExist()
+        rule.onAllNodesWithText("Electrician", useUnmergedTree = true).assertCountEquals(0)
+        rule.onAllNodesWithText("07000 000000", useUnmergedTree = true).assertCountEquals(0)
+        kind = "managers"
+        rule.waitForIdle()
+        rule.onNodeWithTag("managers.row.ollie.segment", useUnmergedTree = true).assertTextEquals("Active")
+        rule.onAllNodesWithText("Electrician", useUnmergedTree = true).assertCountEquals(2)
+        rule.onAllNodesWithText("07000 000000", useUnmergedTree = true).assertCountEquals(2)
+    }
+
+    /** iOS `user.isActive ? .people : .system` on both pages: purple, or grey for somebody not active. */
+    @Test fun anAvatarIsPurpleAndGreyForSomebodyNotActive() {
+        val off = ollie.copy(id = "off", isActive = false)
+        var kind by mutableStateOf("operatives")
+        rule.setContent { RosterContent(PageState.Ready(RosterUi(counts, RosterSegment.Active, listOf(ollie, off), listEmpty = false)), kind, {}, {}, {}) }
+        fun top(tag: String): Color {
+            val pixels = rule.onNodeWithTag(tag, useUnmergedTree = true).captureToImage().toPixelMap()
+            return pixels[pixels.width / 2, pixels.height / 12]
+        }
+        listOf("operatives", "managers").forEach { page ->
+            kind = page
+            rule.waitForIdle()
+            assertTrue("$page: not purple", top("$page.row.ollie.avatar").let { it.blue - it.green } > 0.3f)
+            assertTrue("$page: not grey", top("$page.row.off.avatar").let { it.blue - it.green } in 0f..0.2f)
+        }
+    }
+
     @Test fun anEmptyManagersSegmentSaysSo() {
         rule.setContent {
             RosterContent(PageState.Ready(RosterUi(counts, RosterSegment.Inactive, emptyList(), listEmpty = false)), "managers", {}, {}, {})
@@ -90,6 +132,92 @@ class PeopleContentTest {
         rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.row.ollie"))
         rule.onNodeWithTag("manageUsers.row.ollie").performClick()
         assertEquals(listOf("ollie"), opened)
+    }
+
+    /** iOS `ManageUserRowView`: "Verified" once somebody has set a password; a ghost's badge also stands where the email would. */
+    @Test fun aRowSaysVerifiedPendingInviteOrInactive() {
+        val rows = listOf(
+            ollie.copy(passwordSet = true), ollie.copy(id = "new"), gus.copy(passwordSet = true),
+            ollie.copy(id = "off", segment = RosterSegment.Inactive, passwordSet = true), ollie.copy(id = "pat", segment = RosterSegment.Pending),
+        )
+        rule.setContent { ManageUsersContent(PageState.Ready(manage(admin = false, rows = rows)), {}, {}, {}, {}) }
+        fun badge(row: String, text: String, shown: Boolean) {
+            rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.row.$row"))
+            rule.onAllNodes(hasText(text) and hasAnyAncestor(hasTestTag("manageUsers.row.$row")), useUnmergedTree = true).assertCountEquals(if (shown) 1 else 0)
+        }
+        badge("ollie", "Verified", true)
+        badge("new", "Verified", false)
+        badge("gus", "Verified", false)
+        rule.onNodeWithTag("manageUsers.row.gus.detail", useUnmergedTree = true).assertTextEquals("No app login")
+        badge("off", "Inactive", true)
+        badge("off", "Verified", false)
+        badge("pat", "Pending invite", true)
+    }
+
+    /** iOS `keyActionButton`: the key only where it is offered, its own tap and not the row's; off offline or while one is sent. */
+    @Test fun aRowsKeySendsTheResetEmailAndSaysWhatCameOfIt() {
+        val sent = mutableListOf<String>()
+        var reset by mutableStateOf(RowResetUi(offered = setOf("ollie")))
+        var online by mutableStateOf(true)
+        val rows = listOf(ollie.copy(email = "ollie@x.test", passwordSet = true), gus)
+        rule.showUnderEachCondition(content = {
+            ManageUsersContent(
+                PageState.Ready(manage(admin = false, rows = rows)), {}, {}, {}, { opened += it },
+                rowReset = RowResetBinding(reset, online, { id, email -> sent += "$id $email" }) { reset = reset.copy(said = null) },
+            )
+        }) { _ ->
+            rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.row.ollie"))
+            rule.onNodeWithTag("manageUsers.row.ollie.reset").assertUsable().performClick()
+        }
+        assertEquals(List(PhoneCondition.entries.size) { "ollie ollie@x.test" }, sent)
+        assertEquals("the tap is the key's, not the row's", emptyList<String>(), opened)
+        rule.onNodeWithTag("manageUsers.row.gus.reset").assertDoesNotExist()
+        reset = reset.copy(sending = "ollie")
+        rule.onNodeWithTag("manageUsers.row.ollie.reset").assertIsNotEnabled()
+        reset = reset.copy(sending = null, said = "Password reset email sent to ollie@x.test.")
+        rule.onNodeWithTag("manageUsers.resetSaid").assertTextEquals("Password reset email sent to ollie@x.test.")
+        rule.onNodeWithTag("manageUsers.resetSaidOk").performClick()
+        rule.onNodeWithTag("manageUsers.resetSaid").assertDoesNotExist()
+        online = false
+        rule.onNodeWithTag("manageUsers.row.ollie.reset").assertIsNotEnabled()
+    }
+
+    /** RULEBOOK §2: every Manage Users change is online only, said at the top of the list (iOS `offlinePolicy.onlineOnlyMessage`). */
+    @Test fun offlineSaysSoAtTheTopOfTheList() {
+        var message by mutableStateOf<String?>("You are offline. This needs a connection.")
+        rule.showUnderEachCondition(content = { ManageUsersContent(PageState.Ready(manage()), {}, {}, {}, {}, offlineMessage = message) }) { condition ->
+            rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("offlinePolicy.onlineOnlyMessage"))
+            rule.assertTextsNotCut("offlinePolicy.onlineOnlyMessage")
+            if (condition.dark) rule.textOf("offlinePolicy.onlineOnlyMessage").assertStandsOutInDark()
+        }
+        message = null
+        rule.waitForIdle()
+        rule.onNodeWithTag("offlinePolicy.onlineOnlyMessage").assertDoesNotExist()
+        // The rules gave no words: the line says so.
+        message = ""
+        rule.waitForIdle()
+        rule.onNodeWithText("Couldn't load the rules — try again").assertExists()
+    }
+
+    /** iOS `emptyStateView`: "Add First User" for whoever may add, greyed out offline. */
+    @Test fun anOrganisationWithNobodyOffersToAddTheFirstUser() {
+        var added = 0
+        var online by mutableStateOf(true)
+        var mayAdd by mutableStateOf(true)
+        rule.showUnderEachCondition(content = {
+            ManageUsersContent(PageState.Ready(ManageUsersUi.NoUsers), {}, {}, {}, {}, onAdd = if (mayAdd) ({ added++ }) else null, addEnabled = online)
+        }) { _ ->
+            rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.addFirstUser"))
+            rule.assertTextsNotCut("manageUsers.empty")
+            rule.onNodeWithTag("manageUsers.addFirstUser").assertUsable().performClick()
+        }
+        assertEquals(PhoneCondition.entries.size, added)
+        rule.onNodeWithText("Add your first user to get started").assertExists()
+        online = false
+        rule.onNodeWithTag("manageUsers.addFirstUser").assertIsNotEnabled()
+        mayAdd = false
+        rule.waitForIdle()
+        rule.onNodeWithTag("manageUsers.addFirstUser").assertDoesNotExist()
     }
 
     // Parity A57: the ways into Add user (iOS `manageUsers.add`, disabled offline; `operatives.add`).
@@ -302,7 +430,9 @@ class PeopleContentTest {
      */
     @Test fun theOperativesPageStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         rule.showUnderEachCondition(content = {
-            RosterContent(PageState.Ready(RosterUi(counts, RosterSegment.Active, listOf(gus, ollie), listEmpty = false)), "operatives", {}, { segments += it }, { opened += it })
+            // Somebody not active: only a pending or inactive row has a pill on this page.
+            val rows = listOf(gus, ollie.copy(segment = RosterSegment.Inactive))
+            RosterContent(PageState.Ready(RosterUi(counts, RosterSegment.Inactive, rows, listEmpty = false)), "operatives", {}, { segments += it }, { opened += it })
         }) { condition ->
             rule.onNodeWithTag("operatives.back").assertUsable()
             rule.onNodeWithTag("operatives.title").assertUsable().assertTextNotCut()

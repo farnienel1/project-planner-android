@@ -58,7 +58,7 @@ import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 /** "First name" and "Surname", with the note that the name is this company's own (RULEBOOK §11). */
 @Composable
 internal fun NameRows(name: NameEdit, draft: EditUserDraft, organizationName: String, enabled: Boolean, actions: EditUserActions, tag: String) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).testTag("$tag.detail.name"), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp).testTag("$tag.detail.name"), verticalAlignment = Alignment.CenterVertically) {
         IconChip(Icons.Rounded.Person, PPInk.Violet, PPInk.VioletTint)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -76,7 +76,7 @@ internal fun NameRows(name: NameEdit, draft: EditUserDraft, organizationName: St
 /** "Mobile number", typed (iOS `ManageUserDetailTextFieldRow`, placeholder "Optional"). */
 @Composable
 internal fun MobileRow(mobile: String, draft: EditUserDraft, enabled: Boolean, actions: EditUserActions, tag: String) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).testTag("$tag.detail.mobile"), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp).testTag("$tag.detail.mobile"), verticalAlignment = Alignment.CenterVertically) {
         IconChip(Icons.Rounded.Phone, PPInk.Green, PPInk.GreenTint)
         Spacer(Modifier.width(12.dp))
         TypedField(
@@ -109,7 +109,7 @@ internal fun EmploymentRows(pay: EditPayUi, enabled: Boolean, actions: EditUserA
     } else {
         StaticRow(Icons.Rounded.Work, PPInk.Blue, PPInk.BlueTint, stringResource(R.string.edit_user_employment_type), employmentTitle(pay.employmentType), "$tag.detail.employment")
     }
-    RowDivider(start = 60.dp)
+    RowDivider(start = 58.dp)
     StaticRow(Icons.Rounded.CalendarMonth, PPInk.Amber, PPInk.AmberTint, stringResource(R.string.edit_user_employment_date), pay.employmentDate, "$tag.detail.employmentDate")
 }
 
@@ -120,7 +120,7 @@ internal fun EmploymentRows(pay: EditPayUi, enabled: Boolean, actions: EditUserA
 @Composable
 internal fun PayNotLoaded(refresh: PageRefresh?, tag: String) {
     // Retry goes under the words: beside them, the largest text on a small phone had to split a word.
-    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).testTag("$tag.payNotLoaded"), verticalAlignment = Alignment.Top) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp).testTag("$tag.payNotLoaded"), verticalAlignment = Alignment.Top) {
         IconChip(Icons.Rounded.Payments, PPInk.RedText, PPInk.RedTint)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -144,7 +144,7 @@ private fun employmentTitle(type: String): String =
 /** The rate field with the organisation's currency sign, the rulebook's refusal in red and its note on day and hourly pay. */
 @Composable
 internal fun RateField(pay: EditPayUi, enabled: Boolean, actions: EditUserActions, tag: String) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).testTag("$tag.dayRate"), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp).testTag("$tag.dayRate"), verticalAlignment = Alignment.CenterVertically) {
         IconChip(Icons.Rounded.Payments, PPInk.RedText, PPInk.RedTint)
         Spacer(Modifier.width(12.dp))
         TypedField(
@@ -193,7 +193,8 @@ private fun TypedField(
     Column(Modifier.fillMaxWidth()) {
         Text(label, fontSize = 11.sp, color = PPInk.Ink2)
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            val style = MaterialTheme.typography.bodyMedium
+            // iOS `ManageUserDetailTextFieldRow`: 13 medium.
+            val style = MaterialTheme.typography.bodySmall
             if (sign.isNotEmpty()) {
                 Text(sign, style = style, fontWeight = FontWeight.Medium, color = PPInk.Ink2)
                 Spacer(Modifier.width(4.dp))
@@ -232,6 +233,18 @@ internal fun PayQuestionDialog(question: PayQuestion, actions: EditUserActions, 
             title = { Text(stringResource(R.string.edit_user_pay_already_saved_title)) },
             text = { Text(stringResource(R.string.edit_user_pay_already_saved_message), Modifier.verticalScroll(rememberScrollState()).testTag("$tag.payAlreadySaved")) },
             confirmButton = { TextButton(onClick = actions::closeQuestion, modifier = Modifier.testTag("$tag.payAlreadySaved.ok")) { Text(stringResource(R.string.edit_user_ok)) } },
+        )
+        is PayQuestion.NotKept -> AlertDialog(
+            onDismissRequest = actions::closeQuestion,
+            title = { Text(stringResource(R.string.edit_user_not_kept_title)) },
+            text = {
+                val what = listOfNotNull(
+                    stringResource(R.string.profile_vat).takeIf { question.vat }, stringResource(R.string.profile_utr).takeIf { question.utr },
+                    stringResource(R.string.edit_user_employment_type).takeIf { question.employmentType }, stringResource(R.string.person_day_rate).takeIf { question.rate },
+                )
+                Text(stringResource(R.string.edit_user_not_kept_message, what.joinToString(", ")), Modifier.verticalScroll(rememberScrollState()).testTag("$tag.notKept"))
+            },
+            confirmButton = { TextButton(onClick = actions::closeQuestion, modifier = Modifier.testTag("$tag.notKept.ok")) { Text(stringResource(R.string.edit_user_ok)) } },
         )
         is PayQuestion.ConfirmEmployment -> AlertDialog(
             onDismissRequest = actions::closeQuestion,

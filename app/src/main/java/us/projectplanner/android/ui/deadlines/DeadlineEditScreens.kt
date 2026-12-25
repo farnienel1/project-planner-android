@@ -82,6 +82,7 @@ import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StartTitleStyle
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
+import us.projectplanner.android.ui.components.namedAlertTitle
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.materials.SearchField
 import us.projectplanner.android.ui.site.HS
@@ -343,7 +344,7 @@ private fun Field(value: String, hint: String, tag: String, lines: Int = 1, stro
     )
 }
 
-/** A chip to pick (iOS `locationChip`, the reason chips and the progress steps). */
+/** A chip to pick (iOS `locationChip`, the reason chips). */
 @Composable
 internal fun PickChip(text: String, on: Boolean, tag: String, enabled: Boolean = true, onClick: () -> Unit) {
     val style = MaterialTheme.typography.labelLarge
@@ -427,22 +428,17 @@ private fun DayBlock(label: String, day: String, week: String, colour: Color, ta
 
 // MARK: - What went wrong
 
-/** iOS alert "Deadlines". Without a rulebook answer: "Couldn't load the rules — try again", which tries again while there is something to repeat. */
+/**
+ * iOS alert "Deadlines", with the deadline's name when its form has closed. Without a rulebook answer: "Couldn't load the
+ * rules — try again", which tries again while there is something to repeat.
+ */
 @Composable
 internal fun DeadlineAlertDialog(alert: DeadlineAlert, onDismiss: () -> Unit, onRetry: () -> Unit) {
-    val message = when (alert) {
-        is DeadlineAlert.Words -> alert.message
-        DeadlineAlert.NotAllowed -> stringResource(R.string.deadline_not_allowed)
-        DeadlineAlert.NotSaved -> stringResource(R.string.deadline_not_saved)
-        DeadlineAlert.FileNotAttached -> stringResource(R.string.deadline_file_not_attached)
-        DeadlineAlert.NotConfirmed -> stringResource(R.string.deadline_not_confirmed)
-        DeadlineAlert.Overtaken -> stringResource(R.string.server_wait_not_confirmed)
-        is DeadlineAlert.RulesUnavailable -> stringResource(R.string.engine_failed)
-    }
+    val message = deadlineAlertText(alert)
     val retry = (alert as? DeadlineAlert.RulesUnavailable)?.retry != null
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.deadline_alert_title)) },
+        title = { Text(namedAlertTitle(stringResource(R.string.deadline_alert_title), (alert as? DeadlineAlert.Late)?.deadline)) },
         text = { Text(message, modifier = Modifier.testTag("deadline.alert.message")) },
         confirmButton = {
             if (retry) TextButton(onClick = onRetry, modifier = Modifier.testTag("deadline.alert.retry")) { Text(stringResource(R.string.try_again)) }
@@ -450,4 +446,16 @@ internal fun DeadlineAlertDialog(alert: DeadlineAlert, onDismiss: () -> Unit, on
         },
         dismissButton = if (retry) ({ TextButton(onClick = onDismiss) { Text(stringResource(R.string.deadline_form_cancel)) } }) else null,
     )
+}
+
+@Composable
+private fun deadlineAlertText(alert: DeadlineAlert): String = when (alert) {
+    is DeadlineAlert.Words -> alert.message
+    DeadlineAlert.NotAllowed -> stringResource(R.string.deadline_not_allowed)
+    DeadlineAlert.NotSaved -> stringResource(R.string.deadline_not_saved)
+    DeadlineAlert.FileNotAttached -> stringResource(R.string.deadline_file_not_attached)
+    DeadlineAlert.NotConfirmed -> stringResource(R.string.deadline_not_confirmed)
+    DeadlineAlert.Overtaken -> stringResource(R.string.server_wait_not_confirmed)
+    is DeadlineAlert.RulesUnavailable -> stringResource(R.string.engine_failed)
+    is DeadlineAlert.Late -> deadlineAlertText(alert.why)
 }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
@@ -33,9 +34,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -54,6 +59,7 @@ import androidx.compose.foundation.clickable
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
 import us.projectplanner.android.data.EntryButtons
+import us.projectplanner.android.data.ManagerCorrection
 import us.projectplanner.android.data.ManagerSignOff
 import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.SheetEntry
@@ -62,6 +68,7 @@ import us.projectplanner.android.data.savingOn
 import us.projectplanner.android.data.sheetMark
 import us.projectplanner.android.data.shownReadAtMs
 import us.projectplanner.android.data.shownToReviewer
+import us.projectplanner.android.rulebook.TimesheetCorrection
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -323,8 +330,9 @@ private fun ReviewDecisionLabel(decision: String, tag: String) {
 }
 
 /**
- * iOS "Signatures" card on Review Timesheet: the person's line (green) or "Operative has not signed this week yet."
- * (orange), each stored signature image, and the manager's line or the empty "Manager signature" box.
+ * iOS "Signatures" card on Review Timesheet: each stored signature over its green line with the day and time, or "Operative
+ * has not signed this week yet." (orange) and the dashed "Manager signature" box. A self-signed person's sheet has no line
+ * manager's part, as on the iPhone and web.
  */
 internal fun LazyListScope.reviewSignatures(sheet: SheetDetail) {
     item { GroupTitle(stringResource(R.string.pay_signatures)) }
@@ -332,32 +340,40 @@ internal fun LazyListScope.reviewSignatures(sheet: SheetDetail) {
         PPCard(radius = 14.dp, tag = "pay.review.signatures") {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (sheet.operativeSigned) {
-                    Text(
-                        stringResource(R.string.pay_review_operative_line, sheet.operativeSignedBy.ifBlank { stringResource(R.string.pay_operative_fallback) }, PayFormat.day(sheet.operativeSignedDayKey)),
-                        color = PPInk.GreenText, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("pay.review.operativeSigned"),
-                    )
                     SignatureImage(sheet.operativeSignatureBase64, stringResource(R.string.pay_review_operative_signature_image), "pay.review.operativeSignature")
+                    Text(
+                        stringResource(R.string.pay_review_operative_line, sheet.operativeSignedBy.ifBlank { stringResource(R.string.pay_operative_fallback) }, signedAt(sheet.operativeSignedAtMs, sheet.operativeSignedDayKey, sheet.timeZone)),
+                        color = PPInk.GreenText, modifier = Modifier.testTag("pay.review.operativeSigned"),
+                    )
                 } else {
                     Text(stringResource(R.string.pay_operative_not_signed), color = PPInk.AmberText, modifier = Modifier.testTag("pay.review.notSigned"))
                 }
-                if (sheet.managerSigned) {
-                    Text(
-                        stringResource(R.string.pay_review_manager_line, sheet.managerSignedBy.ifBlank { stringResource(R.string.pay_line_manager_fallback) }, PayFormat.day(sheet.managerSignedDayKey)),
-                        color = PPInk.Ink, modifier = Modifier.testTag("pay.review.managerSigned"),
-                    )
+                val counterSigned = sheet.review?.who?.subjectSelfSigned != true
+                if (counterSigned && sheet.managerSigned) {
                     SignatureImage(sheet.managerSignatureBase64, stringResource(R.string.pay_review_manager_signature), "pay.review.managerSignature")
-                } else {
+                    Text(
+                        stringResource(R.string.pay_review_manager_line, sheet.managerSignedBy.ifBlank { stringResource(R.string.pay_line_manager_fallback) }, signedAt(sheet.managerSignedAtMs, sheet.managerSignedDayKey, sheet.timeZone)),
+                        color = PPInk.GreenText, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("pay.review.managerSigned"),
+                    )
+                } else if (counterSigned) {
+                    val edge = PPInk.Ink2
                     Box(
-                        Modifier.fillMaxWidth().heightIn(min = 64.dp).border(1.dp, PPInk.Line, RoundedCornerShape(10.dp)).testTag("pay.review.managerSignatureBox"),
+                        Modifier.fillMaxWidth().heightIn(min = 82.dp).drawBehind {
+                            val dash = 5.dp.toPx()
+                            drawRoundRect(edge, cornerRadius = CornerRadius(10.dp.toPx()), style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash))))
+                        }.testTag("pay.review.managerSignatureBox"),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(stringResource(R.string.pay_review_manager_signature), fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic, color = PPInk.Ink2)
+                        Text(stringResource(R.string.pay_review_manager_signature), fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic, color = PPInk.Ink2, style = MaterialTheme.typography.titleLarge)
                     }
                 }
             }
         }
     }
 }
+
+/** When it was signed in the organisation's zone, as the iPhone and web say it; the day alone when only that is known. */
+private fun signedAt(ms: Double?, dayKey: String?, timeZone: String): String = PayFormat.stamp(ms, timeZone, null).ifEmpty { PayFormat.day(dayKey) }
 
 /** A stored signature (base64 PNG as `parseTimesheetStatusFields` gives it); nothing when there is none or it will not decode. */
 @Composable
@@ -381,20 +397,27 @@ internal fun SignatureImage(base64: String, label: String, tag: String) {
  * iOS's sign-off section. Signed off: "Signed off" and its note (the exported wording once exported). Not yet: the
  * orange line while any entry still waits for a decision (iOS `extrasPendingReview`, the rulebook's
  * `managerDecision` "pending"), then why it cannot be signed here. Only a sheet without [SheetDetail.manager] gets that
- * far (its labour is not read); the others end with [managerReviewItems]'s "Sign off & finalise".
+ * far (its labour is not read); the others end with [managerReviewItems]'s "Sign off & finalise". While [correction] says
+ * what may still be changed (Make changes, or why an old sheet cannot be), the note is not there, as on the iPhone and web.
  */
-internal fun LazyListScope.reviewSignOff(sheet: SheetDetail) {
+internal fun LazyListScope.reviewSignOff(sheet: SheetDetail, correction: ManagerCorrection? = null) {
     val exported = sheet.bucket == "exported"
+    val said = correction != null && (correction.action == TimesheetCorrection.MAKE_CHANGES || correction.action == null && !exported)
     if (sheet.managerSigned || exported) {
         item {
-            PPCard(tag = "pay.review.signedOff") {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(stringResource(R.string.pay_review_signed_off), fontWeight = FontWeight.Bold, color = PPInk.GreenText)
-                    Text(
-                        stringResource(if (exported) R.string.pay_review_exported_note else R.string.pay_review_signed_off_note),
-                        style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("pay.review.signedOffNote"),
-                    )
+            // iOS: a green band with corners of 12 and the note under it on the page, no card (InvoicingView.swift:7824–7842).
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().testTag("pay.review.signedOff"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(PPInk.GreenTint).padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = PPInk.GreenText, modifier = Modifier.size(20.dp))
+                    Text(stringResource(R.string.pay_review_signed_off), style = MaterialTheme.typography.bodyLarge, color = PPInk.GreenText)
                 }
+                if (!said) Text(
+                    stringResource(if (exported) R.string.pay_review_exported_note else R.string.pay_review_signed_off_note),
+                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Normal, color = PPInk.Ink2, modifier = Modifier.testTag("pay.review.signedOffNote"),
+                )
             }
         }
         return

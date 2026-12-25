@@ -177,7 +177,7 @@ private fun DocumentPage(
             }
         }
         if (url == null) {
-            item { Empty(stringResource(R.string.hsd_no_file), noFile, "hsDocument.noFile") }
+            item { Empty(stringResource(R.string.hsd_no_file), noFile, "hsDocument.noFile", Icons.Rounded.Description) }
         } else {
             val file = FileViewerRequest(url, name, noun)
             item { PreviewButton(preview, file, report, "hsDocument.preview", actions.onOpen, actions.onReport, filled = true) }

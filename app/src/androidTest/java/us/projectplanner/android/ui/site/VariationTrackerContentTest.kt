@@ -163,6 +163,15 @@ class VariationTrackerContentTest {
         rule.onNodeWithTag("variationTracker.up.v3").assertDoesNotExist()
     }
 
+    /** iOS's three lines before a row that can be dragged, and its `%g` hours. */
+    @Test fun onlyARowThatCanMoveHasTheHandle() {
+        rule.setContent(content(state = page(movable.copy(hours = 2.25))))
+        rule.onNodeWithText("2.25 hrs · 2 materials · 1 evidence").assertExists()
+        rule.onNodeWithTag("variationTracker.page").performScrollToNode(hasTestTag("variationTracker.row.v2"))
+        rule.onNodeWithTag("variationTracker.handle.v2", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("variationTracker.handle.v1", useUnmergedTree = true).assertDoesNotExist()
+    }
+
     @Test fun anUnlockedOrderHasNoLockLine() {
         rule.setContent(content(page(tracker.copy(orderLocked = false, lockedByName = "", lockedOn = ""))))
         rule.onNodeWithTag("variationTracker.locked").assertDoesNotExist()

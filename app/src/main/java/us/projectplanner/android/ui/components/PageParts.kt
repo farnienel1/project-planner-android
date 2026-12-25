@@ -38,6 +38,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
@@ -71,9 +72,12 @@ import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
@@ -330,6 +334,13 @@ fun PPPage(
      * [title].
      */
     systemBarTitle: String? = null,
+    /** With [systemBarTitle]: what stands at the right of the content's title (the task's status capsule); under it where the title needs the room. */
+    titleEnd: (@Composable () -> Unit)? = null,
+    /**
+     * With [systemBarTitle]: the title, the [subtitle] and the [header] stand in one card (tag `$tag.heading`; iOS
+     * `summaryHeroCard`, ProjectDetailView.swift:6795–6830: 16 in, 18 pt corners, a hairline, the title 18 medium, 10 between).
+     */
+    titleCard: Boolean = false,
     /** With [systemBar]: the page's colour when the iOS twin sets its own (the job location's works canvas); null: [PPInk.Page]. */
     systemBarPage: Color? = null,
     /**
@@ -352,7 +363,7 @@ fun PPPage(
     val onBack = if (leading != null) null else onBack
     if (refresh != null) {
         PPRefreshBox(refresh, tag, Modifier.fillMaxSize()) {
-            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, inlineOver, startTitle, glassBack, contentSheet, refresh = null, plainBar = plainBar, systemBar = systemBar, systemBarTitle = systemBarTitle, systemBarPage = systemBarPage, roundedTitle = roundedTitle, leading = leading, listState = listState, body = body)
+            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, inlineOver, startTitle, glassBack, contentSheet, refresh = null, plainBar = plainBar, systemBar = systemBar, systemBarTitle = systemBarTitle, titleEnd = titleEnd, titleCard = titleCard, systemBarPage = systemBarPage, roundedTitle = roundedTitle, leading = leading, listState = listState, body = body)
         }
         return
     }
@@ -362,7 +373,7 @@ fun PPPage(
         DarkStatusBarIconsWhile(true)
         val page = systemBarPage ?: PPInk.Page
         LazyColumn(Modifier.fillMaxSize().background(page).testTag("$tag.page"), state = listState) {
-            item { PPSystemBar(title, tag, onBack, subtitle, actions, header, systemBarTitle, page) }
+            item { PPSystemBar(title, tag, onBack, subtitle, actions, header, systemBarTitle, titleEnd, titleCard, page) }
             body()
             item { Spacer(Modifier.height(32.dp)) }
         }
@@ -432,6 +443,8 @@ private fun PPSystemBar(
     actions: @Composable RowScope.() -> Unit,
     header: @Composable ColumnScope.() -> Unit,
     barTitle: String?,
+    titleEnd: (@Composable () -> Unit)?,
+    titleCard: Boolean,
     page: Color,
 ) {
     Column(Modifier.fillMaxWidth().background(page).statusBarsPadding().padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 8.dp).testTag("$tag.systemBar")) {
@@ -477,11 +490,25 @@ private fun PPSystemBar(
         }
         // iOS keeps a fixed word in its bar on some pages ("Task", "Personal site audit", "Expense"): the page's own
         // title is then the first line of the content, whole, with no line limit.
-        if (barTitle != null) {
-            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.padding(top = 8.dp).testTag("$tag.title"))
+        val inCard = titleCard && barTitle != null
+        val content: @Composable ColumnScope.() -> Unit = {
+            if (barTitle != null) {
+                val style = MaterialTheme.typography.titleLarge.let { if (inCard) it.copy(fontSize = 18.sp, lineHeight = 23.sp) else it }
+                val heading: @Composable () -> Unit = { Text(title, style = style, fontWeight = if (inCard) FontWeight.Medium else FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.testTag("$tag.title")) }
+                val top = Modifier.padding(top = if (inCard) 0.dp else 8.dp)
+                if (titleEnd == null) Box(top) { heading() }
+                else BesideOrUnder(10.dp, top.fillMaxWidth(), align = Alignment.Top, atEdge = true) { heading(); titleEnd() }
+            }
+            subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(top = if (inCard) 10.dp else 4.dp)) }
+            CompositionLocalProvider(LocalOnNavy provides false) { header() }
         }
-        subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(top = 4.dp)) }
-        CompositionLocalProvider(LocalOnNavy provides false) { header() }
+        if (inCard) {
+            val shape = RoundedCornerShape(18.dp)
+            Column(
+                Modifier.padding(top = 8.dp).fillMaxWidth().clip(shape).background(PPInk.Card).border(0.5.dp, PPInk.Line, shape).padding(16.dp).testTag("$tag.heading"),
+                content = content,
+            )
+        } else content()
     }
 }
 
@@ -729,9 +756,12 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier, detail: String? = 
  * semibold, tracking 0.8, secondary, 4 in from the page's 16.
  */
 @Composable
-fun GroupTitle(text: String, modifier: Modifier = Modifier) {
+fun GroupTitle(text: String, modifier: Modifier = Modifier, plainEnd: String? = null) {
     Text(
-        text.uppercase(),
+        buildAnnotatedString {
+            append(text.uppercase())
+            plainEnd?.let { withStyle(SpanStyle(fontWeight = FontWeight.Normal)) { append(" · $it") } }
+        },
         style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.8.sp),
         fontWeight = FontWeight.SemiBold,
         color = PPInk.Ink2,
@@ -954,6 +984,9 @@ fun InfoRow(label: String, value: String?, tag: String? = null) {
  * One file or link row (iOS `DLFieldRow` on the deadline's Attached card; the task's attachment and completion-proof
  * rows): icon, an optional small label, the value, and a chevron (tagged `<tag>.chevron`) on a row that opens something. With [menu] a long
  * press offers "Report a problem with this file" (iOS `.fileReportContextMenu`); the caller places the menu itself.
+ * [viewNote]: a task's attachment (iOS `attachmentRow`): on a row that opens, these words under the value and an eye
+ * (tagged `<tag>.eye`) in place of the chevron. With [tile] the row is `DLFieldRow`'s own: the icon in a 36 tile of that
+ * colour and the label in small capitals.
  */
 @Composable
 fun AttachedRow(
@@ -965,6 +998,8 @@ fun AttachedRow(
     tag: String,
     menu: FileReportMenuState?,
     onClick: (() -> Unit)?,
+    viewNote: String? = null,
+    tile: Color? = null,
 ) {
     val tap = when {
         menu != null -> Modifier.reportableClickable(menu, onClick)
@@ -972,15 +1007,33 @@ fun AttachedRow(
         else -> Modifier
     }
     Row(tap.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            label?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2) }
+        if (tile != null) IconTile(icon, tint, tile, size = 36.dp) else Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(if (tile != null) 12.dp else 14.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (tile != null) 3.dp else 0.dp)) {
+            label?.let { if (tile != null) FieldLabel(it) else Text(it, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2) }
             Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.value"))
+            if (chevron) viewNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.note")) }
         }
-        if (chevron) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Slate, modifier = Modifier.size(18.dp).testTag("$tag.chevron"))
+        if (chevron && viewNote != null) Icon(Icons.Rounded.Visibility, contentDescription = null, tint = PPInk.Blue, modifier = Modifier.size(18.dp).testTag("$tag.eye"))
+        else if (chevron) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Slate, modifier = Modifier.size(18.dp).testTag("$tag.chevron"))
     }
 }
+
+/** iOS `DLFieldRow` (DLComponents.swift:610): the icon in a 36 tile, a small label in capitals and the value under it, wrapping whole. */
+@Composable
+fun FieldRow(icon: ImageVector, tint: Color, tile: Color, label: String, value: String, tag: String) {
+    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+        IconTile(icon, tint, tile, size = 36.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            FieldLabel(label)
+            Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+        }
+    }
+}
+
+@Composable
+private fun FieldLabel(text: String) = Text(text.uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = PPInk.Ink2)
 
 /** A status capsule with a dot ("Active", "Pending approval"). */
 @Composable

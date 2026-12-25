@@ -167,6 +167,17 @@ class DeadlineChangeScreensTest {
         assertEquals(listOf("progress 75", "reschedule", "complete", "edit"), events)
     }
 
+    /** iOS `DLProgressPicker`: five steps of one width on one line. */
+    @Test fun theProgressStepsStandOnOneLine() {
+        rule.setContent { DeadlineDetailContent(page(), "d1", onBack = {}, actions = actions()) }
+        rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.progress"))
+        val steps = listOf(0, 25, 50, 75, 100).map { rule.onNodeWithTag("deadline.progress.$it").getUnclippedBoundsInRoot() }
+        steps.forEach {
+            assertEquals("one line", steps[0].top.value, it.top.value, 0.6f)
+            assertEquals("one width", steps[0].width.value, it.width.value, 1.1f)
+        }
+    }
+
     @Test fun aFinishedOneCanBeReopenedOrMoved() {
         rule.setContent { DeadlineDetailContent(page(open.copy(done = true, group = "completed", progressPercent = 100, paceText = null)), "d1", onBack = {}, actions = actions()) }
         rule.onNodeWithTag("deadline.progress.picker").assertDoesNotExist()
@@ -313,6 +324,16 @@ class DeadlineChangeScreensTest {
         rule.onNodeWithTag("deadlineMove.waiting").assertDoesNotExist()
         shown.value = DeadlineSample.move()
         rule.onNodeWithTag("deadlineMove.waiting").assertDoesNotExist()
+    }
+
+    /** Told once its form had closed, over whatever is open by then: it says which deadline. */
+    @Test fun aLateAlertNamesItsDeadline() {
+        rule.setContent { DeadlineAlertDialog(DeadlineAlert.Late("1st fix", DeadlineAlert.RulesUnavailable(retry = null)), { events += "ok" }, { events += "retry" }) }
+        rule.onNodeWithText("Deadlines: 1st fix").assertIsDisplayed()
+        rule.onNodeWithTag("deadline.alert.message").assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("deadline.alert.retry").assertDoesNotExist()
+        rule.onNodeWithTag("deadline.alert.ok").performClick()
+        assertEquals(listOf("ok"), events)
     }
 
     @Test fun theAlertSaysWhyAndTriesAgain() {

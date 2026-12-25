@@ -188,6 +188,11 @@ class TasksDataTest {
         val task = tasks(world("admin-uid", "admin")).task("t-late").first { it !is TaskDetailState.Loading }
         task as TaskDetailState.Ready
         assertEquals("20 Nov", task.createdDay)
+        assertEquals("20 Nov 2026, 10:00", task.createdAt)
+        assertEquals("not completed", null, task.completedAt)
+        val done = tasks(world("admin-uid", "admin")).task("t-done").first { it !is TaskDetailState.Loading } as TaskDetailState.Ready
+        assertEquals("on the organisation's clock", "5 Dec 2026, 10:00", done.completedAt)
+        assertEquals("no date stored", null, done.createdAt)
         assertEquals(listOf(true, false), task.ticked)
         assertEquals(TaskDetailState.NotFound, tasks(world("op-uid", "operative")).task("t-soon").first { it !is TaskDetailState.Loading })
     }

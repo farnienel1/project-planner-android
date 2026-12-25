@@ -78,6 +78,17 @@ class PeopleFormRulesTest {
         assertFalse(onGhost.sections.permissions)
     }
 
+    /** The many-at-once wrapper gives each person the answer [editUserAccess] gives alone, in order. */
+    @Test fun manyPeopleAtOnceAreAnsweredAsEachAlone() = runTest {
+        val targets = listOf(admin, creator, operativesManager, manager, operative, ghost)
+        for (viewer in listOf(admin, creator, operativesManager, operative)) {
+            val each = targets.map { answered(engine.editUserAccess(viewer, it, "c1", "o1")).canEdit }
+            assertEquals(each, engine.mayEditUsers(viewer, targets, "c1", "o1"))
+        }
+        assertEquals("an admin, on the creator and on an operative", listOf(false, true), engine.mayEditUsers(admin, listOf(creator, operative), "c1", "o1"))
+        assertEquals(emptyList<Boolean>(), engine.mayEditUsers(admin, emptyList(), "c1", "o1"))
+    }
+
     private fun ruleCalls(function: String): List<JsonObject> =
         TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray
             .map { it.jsonObject }

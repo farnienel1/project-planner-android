@@ -70,6 +70,9 @@ sealed interface PhotoAlert {
     /** "Could not upload profile photo: [detail]" ([detail] null: "Could not upload profile photo."). */
     data class CouldNotUpload(val detail: String?) : PhotoAlert
 
+    /** The photo whose square was being chosen when Android closed the app is gone from the phone ([ProfilePhotoChange.reopen]). */
+    data object Gone : PhotoAlert
+
     /** "Couldn't load the rules — try again". */
     data object RulesUnavailable : PhotoAlert
 }
@@ -142,10 +145,16 @@ internal class ProfilePhotoChange(
     /** The photo whose square is being chosen, for `KeepFilledForm`: Android may close the app over it (known issue #810). */
     fun filled(): String? = state.value.cropping?.keepForPage()?.path
 
-    /** [filled] back, unless its copy is gone from the phone or another photo is on its way. */
+    /** [filled] back, unless another photo is on its way; one gone from the phone is said, or it would only not be there. */
     fun reopen(filled: String) {
-        val file = File(filled)
-        if (file.length() > 0) state.update { if (it.cropping != null || it.uploading) it else it.copy(cropping = file) }
+        val file = File(filled).takeIf { it.length() > 0 }
+        state.update {
+            when {
+                it.cropping != null || it.uploading -> it
+                file != null -> it.copy(cropping = file)
+                else -> it.copy(alert = PhotoAlert.Gone)
+            }
+        }
     }
 
     /** "Choose" on the square: the photo is prepared and sent. */
@@ -330,6 +339,7 @@ private fun PhotoAlertDialog(alert: PhotoAlert, onDismiss: () -> Unit, tag: Stri
         is PhotoAlert.Message -> alert.text
         is PhotoAlert.CouldNotUpload -> alert.detail?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.profile_photo_upload_failed, it) }
             ?: stringResource(R.string.profile_photo_upload_failed_plain)
+        PhotoAlert.Gone -> stringResource(R.string.profile_photo_gone)
         PhotoAlert.RulesUnavailable -> stringResource(R.string.engine_failed)
     }
     AlertDialog(

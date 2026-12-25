@@ -190,15 +190,17 @@ internal class SiteAuditCreateController(
             // Opened from the hub's list and deleted meanwhile, or a new one: an empty audit.
             val draft = kept ?: filled?.draft
                 ?: SiteAuditDraft(id = newId(), type = general, date = today, authorName = author, job = job)
-            // The item that was open in the editor, with its photo unless that is gone from the phone.
-            val item = filled?.takeIf { !submitted && it.id == draft.id }?.item
-                ?.let { if (it.photo.isEmpty() || store.photo(owner, draft.id, it.photo).length() > 0) it else it.copy(photo = "") }
+            // The item that was open in the editor, with its photo unless that is gone from the phone: the editor then says so.
+            val before = filled?.takeIf { !submitted && it.id == draft.id }?.item
+            val photoGone = before != null && before.photo.isNotEmpty() && store.photo(owner, draft.id, before.photo).length() == 0L
+            val item = if (photoGone) before?.copy(photo = "") else before
             item?.photo?.takeIf { it.isNotEmpty() && draft.items.none { saved -> saved.photo == it } }?.let(unsavedPhotos::add)
             _ui.update {
                 it.copy(
                     draft = draft, types = types, labels = labels, retry = null, sent = sent,
                     // Never without a job: they could not pick one.
                     jobLocked = draft.job != null && (filled?.jobLocked ?: (kept == null)), item = item, itemIsNew = item != null && filled?.itemIsNew == true,
+                    photoError = if (photoGone) unreadable else it.photoError,
                     step = when {
                         submitted -> SiteAuditStep.Submitted
                         filled != null && filled.id == draft.id && filled.step != SiteAuditStep.Submitted -> filled.step
@@ -352,7 +354,7 @@ internal class SiteAuditCreateController(
                 return@launch
             }
             unsavedPhotos += name
-            _ui.update { ui -> ui.copy(item = ui.item?.copy(photo = name, fileName = source.fileName, declaredType = source.declaredType, takenAtMs = taken)) }
+            _ui.update { ui -> ui.copy(item = ui.item?.copy(photo = name, fileName = source.fileName, declaredType = source.declaredType, takenAtMs = taken), photoError = null) }
             refresh()
         }
     }

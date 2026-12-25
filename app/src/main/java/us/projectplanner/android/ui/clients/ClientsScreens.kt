@@ -103,6 +103,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.TwoSides
+import us.projectplanner.android.ui.components.namedAlertTitle
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.materials.OfflineNote
 import us.projectplanner.android.ui.materials.RulesRetry
@@ -498,7 +499,7 @@ fun JobTypesScreen(session: Session, shared: SessionDataViewModel, viewModel: Cl
         JobTypesContent(ui, onBack, editing, onAdd = c::openAdd, onRemove = c::remove, onRetry = c::retryBlocked)
     }
     editing.removeProblem?.let { JobTypeNotDeleted(it, onDismiss = c::dismissRemoveProblem) }
-    editing.lateAddProblem?.let { JobTypeNotDeleted(it, onDismiss = c::dismissLateAddProblem, title = R.string.job_types_not_added) }
+    editing.lateAddProblem?.let { JobTypeNotAddedDialog(it, onDismiss = c::dismissLateAddProblem) }
 }
 
 /**
@@ -622,10 +623,19 @@ private fun problemText(problem: JobTypeProblem): String = when (problem) {
 }
 
 @Composable
-internal fun JobTypeNotDeleted(problem: JobTypeProblem, onDismiss: () -> Unit, title: Int = R.string.job_types_not_deleted) {
+internal fun JobTypeNotDeleted(problem: JobTypeProblem, onDismiss: () -> Unit) =
+    JobTypeAlert(stringResource(R.string.job_types_not_deleted), problem, onDismiss)
+
+/** A job type not added once its form had closed: the title names it. */
+@Composable
+internal fun JobTypeNotAddedDialog(late: JobTypeNotAdded, onDismiss: () -> Unit) =
+    JobTypeAlert(namedAlertTitle(stringResource(R.string.job_types_not_added), late.name), late.problem, onDismiss)
+
+@Composable
+private fun JobTypeAlert(title: String, problem: JobTypeProblem, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(title)) },
+        title = { Text(title) },
         text = { Text(problemText(problem), modifier = Modifier.testTag("jobTypes.alert.message")) },
         confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("jobTypes.alert.ok")) { Text(stringResource(R.string.catalogue_ok)) } },
     )

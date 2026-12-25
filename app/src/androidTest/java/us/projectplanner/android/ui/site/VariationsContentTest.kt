@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.site
 
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -87,8 +90,25 @@ class VariationsContentTest {
     @Test fun segmentsPickAFilter() {
         val picked = mutableListOf<String>()
         rule.setContent { VariationsListContent(PageState.Ready(page), "all", onFilter = { picked += it }, onBack = {}, onOpen = {}) }
-        rule.onNodeWithTag("variations.filter.closed").performClick()
+        rule.onNodeWithTag("variations.filter.all").assertIsSelected()
+        rule.onNodeWithTag("variations.filter.closed").assertIsNotSelected().performClick()
         assertEquals(listOf("closed"), picked)
+    }
+
+    /** iOS `PPSegmentedControl` over the list. */
+    @Test fun theFilterFitsUnderEachCondition() {
+        rule.showUnderEachCondition(content = { VariationsListContent(PageState.Ready(page), "all", onFilter = {}, onBack = {}, onOpen = {}) }) {
+            for (id in listOf("all", "open", "submitted", "closed")) {
+                rule.onNodeWithTag("variations.page").performScrollToNode(hasTestTag("variations.filter.$id"))
+                rule.onNodeWithTag("variations.filter.$id").assertUsable()
+            }
+        }
+    }
+
+    /** iOS's paper clip says how many files there are, not only the number (`accessibilityLabel`). */
+    @Test fun thePaperClipSaysWhatItCounts() {
+        rule.setContent { VariationsListContent(PageState.Ready(page), "all", onFilter = {}, onBack = {}, onOpen = {}) }
+        rule.onNodeWithTag("variations.row.v1.files", useUnmergedTree = true).assertContentDescriptionEquals("1 evidence file")
     }
 
     @Test fun noVariations() {

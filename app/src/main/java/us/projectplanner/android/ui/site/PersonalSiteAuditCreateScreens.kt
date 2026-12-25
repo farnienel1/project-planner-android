@@ -1,5 +1,23 @@
 package us.projectplanner.android.ui.site
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.Cancel
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Tag
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import us.projectplanner.android.ui.components.GradientIconTile
 import us.projectplanner.android.ui.components.ServerWaitNote
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -42,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -80,6 +99,7 @@ import java.io.File
 import java.util.UUID
 import javax.inject.Inject
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
+import us.projectplanner.android.ui.theme.ppDynamic
 
 /**
  * Create Personal Site Audit's form ([PersonalAuditFormController]), kept here so the form and a save in progress
@@ -226,6 +246,7 @@ private fun PersonalAuditForm(viewModel: PersonalSiteAuditCreateViewModel, form:
             // The camera writes into the viewer folder (its FileProvider); the photo is moved out once taken.
             val file = File(File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER).apply { mkdirs() }, "audit-photo-${UUID.randomUUID()}.jpg")
             cameraPath = file.path
+            form.pickerOpened()
             try {
                 camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.viewerfiles", file))
             } catch (e: ActivityNotFoundException) {
@@ -233,7 +254,7 @@ private fun PersonalAuditForm(viewModel: PersonalSiteAuditCreateViewModel, form:
                 form.photoRefused(noCamera)
             }
         },
-        onChoosePhoto = { library.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        onChoosePhoto = { form.pickerOpened(); library.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
         onSave = form::save,
     )
 }
@@ -280,11 +301,11 @@ internal fun PersonalSiteAuditCreateContent(
         item {
             PPCard(radius = 20.dp, tag = "personalAuditCreate.details") {
                 Column(Modifier.padding(vertical = 6.dp)) {
-                    AuditField(words.label("jobNumber"), ui.draft.jobNumber, stringResource(R.string.personal_audit_job_number_hint), ui.counters[PersonalAuditFormUi.counterKey("jobNumber")], "personalAuditCreate.jobNumber", enabled) { v -> onEdit { it.copy(jobNumber = v) } }
-                    AuditField(words.label("jobName"), ui.draft.jobName, stringResource(R.string.personal_audit_job_name_hint), ui.counters[PersonalAuditFormUi.counterKey("jobName")], "personalAuditCreate.jobName", enabled) { v -> onEdit { it.copy(jobName = v) } }
-                    AuditField(words.label("customTitle"), ui.draft.customTitle, stringResource(R.string.personal_audit_title_hint), ui.counters[PersonalAuditFormUi.counterKey("customTitle")], "personalAuditCreate.customTitle", enabled) { v -> onEdit { it.copy(customTitle = v) } }
-                    LabelledValue(stringResource(R.string.site_audit_author), ui.draft.authorName.ifBlank { "—" }, "personalAuditCreate.author")
-                    AuditDayField(stringResource(R.string.site_audit_date), ui.draft.date, ui.dateText, "personalAuditCreate.date", enabled) { day -> onEdit { it.copy(date = day) } }
+                    AuditIconRow(Icons.Rounded.Tag, PPInk.Green) { AuditField(words.label("jobNumber"), ui.draft.jobNumber, stringResource(R.string.personal_audit_job_number_hint), ui.counters[PersonalAuditFormUi.counterKey("jobNumber")], "personalAuditCreate.jobNumber", enabled) { v -> onEdit { it.copy(jobNumber = v) } } }
+                    AuditIconRow(Icons.Rounded.Folder, PPInk.Green) { AuditField(words.label("jobName"), ui.draft.jobName, stringResource(R.string.personal_audit_job_name_hint), ui.counters[PersonalAuditFormUi.counterKey("jobName")], "personalAuditCreate.jobName", enabled) { v -> onEdit { it.copy(jobName = v) } } }
+                    AuditIconRow(Icons.Rounded.Edit, PPInk.Blue) { AuditField(words.label("customTitle"), ui.draft.customTitle, stringResource(R.string.personal_audit_title_hint), ui.counters[PersonalAuditFormUi.counterKey("customTitle")], "personalAuditCreate.customTitle", enabled) { v -> onEdit { it.copy(customTitle = v) } } }
+                    AuditIconRow(Icons.Rounded.Person, AuditRowPink) { LabelledValue(stringResource(R.string.site_audit_author), ui.draft.authorName.ifBlank { "—" }, "personalAuditCreate.author") }
+                    AuditIconRow(Icons.Rounded.CalendarToday, PPInk.Violet) { AuditDayField(stringResource(R.string.site_audit_date), ui.draft.date, ui.dateText, "personalAuditCreate.date", enabled) { day -> onEdit { it.copy(date = day) } } }
                 }
             }
         }
@@ -315,15 +336,18 @@ internal fun PersonalSiteAuditCreateContent(
         }
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = onTakePhoto, enabled = enabled, modifier = Modifier.weight(1f).testTag("personalAuditCreate.takePhoto")) {
+                OutlinedButton(onClick = onTakePhoto, enabled = enabled, contentPadding = IconButtonPadding, modifier = Modifier.weight(1f).testTag("personalAuditCreate.takePhoto")) {
+                    ButtonIcon(Icons.Rounded.CameraAlt)
                     Text(stringResource(R.string.personal_audit_take_photo))
                 }
-                OutlinedButton(onClick = onChoosePhoto, enabled = enabled, modifier = Modifier.weight(1f).testTag("personalAuditCreate.choosePhoto")) {
+                OutlinedButton(onClick = onChoosePhoto, enabled = enabled, contentPadding = IconButtonPadding, modifier = Modifier.weight(1f).testTag("personalAuditCreate.choosePhoto")) {
+                    ButtonIcon(Icons.Rounded.PhotoLibrary)
                     Text(stringResource(R.string.personal_audit_photo_library))
                 }
             }
         }
         ui.photoError?.let { item { AuditLine(it, "personalAuditCreate.photoError", PPInk.Red) } }
+        if (ui.photosGone > 0) item { AuditLine(pluralStringResource(R.plurals.files_picked_gone, ui.photosGone, ui.photosGone), "personalAuditCreate.photosGone", PPInk.Red) }
         ui.offlineMessage?.let { item { AuditLine(it, "personalAuditCreate.offline", PPInk.Ink2) } }
         ui.notice?.let { item { AuditNotice(it) } }
         ui.serverWait?.let { item { ServerWaitNote(it, "personalAuditCreate", Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) } }
@@ -346,6 +370,24 @@ internal fun PersonalSiteAuditCreateContent(
     }
 }
 
+/** iOS `SiteAuditRowIconChip` before a row of the Details card; with very large text the words have the whole row. */
+@Composable
+internal fun AuditIconRow(icon: ImageVector, colour: Color, content: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (LocalDensity.current.fontScale <= SIDE_BY_SIDE_MAX_SCALE) {
+            Spacer(Modifier.width(14.dp))
+            GradientIconTile(icon, SolidColor(colour))
+        }
+        Box(Modifier.weight(1f)) { content() }
+    }
+}
+
+/** Up to this text size two things sit side by side as on the iPhone; above it the words need the whole width. */
+internal const val SIDE_BY_SIDE_MAX_SCALE = 1.3f
+
+/** iOS `ProjectWorksRevampColors.pinRoseFg`: the tile beside Author. */
+internal val AuditRowPink: Color get() = ppDynamic(Color(0xFF993556), Color(0xFFF4A7C0))
+
 @Composable
 internal fun AuditField(
     label: String,
@@ -355,8 +397,11 @@ internal fun AuditField(
     tag: String,
     enabled: Boolean,
     singleLine: Boolean = true,
+    /** iOS `siteAuditClearButton`: a cross that empties the field, while there is something in it. */
+    clearable: Boolean = false,
     onChange: (String) -> Unit,
 ) {
+    val clear = stringResource(R.string.site_audit_clear, label.lowercase())
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
         OutlinedTextField(
             value = value,
@@ -367,6 +412,9 @@ internal fun AuditField(
             minLines = if (singleLine) 1 else 2,
             maxLines = if (singleLine) 1 else 5,
             enabled = enabled,
+            trailingIcon = if (!clearable || !enabled || value.isEmpty()) null else {
+                { IconButton(onClick = { onChange("") }, modifier = Modifier.testTag("$tag.clear")) { Icon(Icons.Rounded.Cancel, contentDescription = clear, tint = PPInk.Ink3) } }
+            },
             modifier = Modifier.fillMaxWidth().testTag(tag),
         )
         // iOS `PersonalSiteAuditFieldCounter`: "34 / 120", red when over.
@@ -383,7 +431,7 @@ internal fun AuditField(
 
 /** The picked photo, drawn small (display only: what is uploaded is the picked file as it is). */
 @Composable
-internal fun PhotoPreview(file: File, tag: String) {
+internal fun PhotoPreview(file: File, tag: String, modifier: Modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp), scale: ContentScale = ContentScale.Fit) {
     val bitmap by produceState<android.graphics.Bitmap?>(null, file) {
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -399,8 +447,8 @@ internal fun PhotoPreview(file: File, tag: String) {
         Image(
             it.asImageBitmap(),
             contentDescription = null,
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).clip(RoundedCornerShape(12.dp)).testTag(tag),
+            contentScale = scale,
+            modifier = modifier.clip(RoundedCornerShape(12.dp)).testTag(tag),
         )
     }
 }

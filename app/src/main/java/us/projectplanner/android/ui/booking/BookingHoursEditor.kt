@@ -186,7 +186,7 @@ fun BookingHoursEditorContent(ui: BookingEditorUi, actions: BookingEditorActions
                             onClick = actions.onSave,
                             enabled = ui.review?.saving != true,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("bookingEditor.save"),
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(15.dp), // iOS `PPBottomActionBar`
                         ) {
                             Text(ui.saveLabel ?: stringResource(if (ui.review != null) R.string.booking_review_save else R.string.booking_edit_save), fontWeight = FontWeight.SemiBold)
                         }
@@ -885,7 +885,7 @@ fun RateSheetContent(sheet: RateSheet, actions: BookingEditorActions) {
         Button(
             onClick = actions.onRateSheetUse,
             modifier = Modifier.fillMaxWidth().height(50.dp).testTag("bookingEditor.rateSheet.use"),
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(15.dp), // iOS `PPBottomActionBar`
         ) {
             Text(
                 if (sheet.useTotal != null) stringResource(R.string.booking_edit_rate_use_total, sheet.useTitle, sheet.useTotal)

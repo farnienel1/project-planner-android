@@ -17,6 +17,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.OwnCorrectionInput
@@ -25,6 +26,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.bookingIdsForAccount
 import us.projectplanner.android.rulebook.canCreateOwnTimesheetRevision
+import us.projectplanner.android.rulebook.capitalizeTimesheetWeekday
 import us.projectplanner.android.rulebook.documentInstantsMs
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.hasActiveLineManager
@@ -33,6 +35,7 @@ import us.projectplanner.android.rulebook.leaveSlotClockRanges
 import us.projectplanner.android.rulebook.lineManagerSummary
 import us.projectplanner.android.rulebook.ownTimesheetCorrectionOption
 import us.projectplanner.android.rulebook.parsePayrollTimePolicyState
+import us.projectplanner.android.rulebook.paymentRunScheduleRows
 import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.signedTimesheetChangeDetails
 import us.projectplanner.android.rulebook.text
@@ -95,8 +98,29 @@ data class OwnSheetCards(
     val rulesUnavailable: Boolean = false,
 )
 
-/** "Payment Runs and Payouts": the organisation's current run (`activePaymentRunSummary`) and its note to everyone. */
-data class SheetPayRuns(val label: String, val note: String?)
+/** "Payment Runs and Payouts" (iOS `paymentSummary`, web `PaymentRunsBox`): each run ([runs]; null: the rules gave no answer) and the organisation's note to everyone. */
+data class SheetPayRuns(val runs: List<SheetPayRun>?, val note: String?)
+
+/**
+ * One payment run: the [days] of the month it runs from and to, or a weekly one's [week] in the rulebook's words
+ * (`paymentRunScheduleRows`), then the day of the month ([payoutDay]) or the weekday ([payoutWeekday]) it is paid on; neither:
+ * no payment date is set for it.
+ */
+data class SheetPayRun(val days: Pair<String, String>? = null, val week: String? = null, val payoutDay: String? = null, val payoutWeekday: String? = null)
+
+/** The runs of the parsed settings [invoicing] (`parseInvoicing`), as iOS and web list them. Null: no answer. */
+internal suspend fun RulebookEngine.sheetPayRuns(invoicing: JsonObject): List<SheetPayRun>? {
+    fun day(value: JsonElement?) = (value as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
+    val specific = invoicing.text("paymentDateMode") == "specific_dates"
+    val dates = invoicing["paymentDates"] as? JsonArray
+    val weekday = if (specific) null else capitalizeTimesheetWeekday(invoicing.text("recurringPaymentDay").orEmpty()) ?: return null
+    fun run(index: Int, days: Pair<String, String>?, week: String?) = SheetPayRun(days, week, if (specific) day(dates?.getOrNull(index)) else null, weekday)
+    if (invoicing.text("paymentRunMode") != "date_ranges") return paymentRunScheduleRows(invoicing)?.mapIndexed { i, row -> run(i, null, row.text) }
+    return (invoicing["paymentRunDateRanges"] as? JsonArray).orEmpty().mapIndexedNotNull { i, range ->
+        val row = range as? JsonObject ?: return@mapIndexedNotNull null
+        run(i, (day(row["startDay"]) ?: return@mapIndexedNotNull null) to (day(row["endDay"]) ?: return@mapIndexedNotNull null), null)
+    }
+}
 
 /** What the cards are worked out from, as `PayData.sheet` read it for the page. */
 data class OwnCardsInput(

@@ -29,6 +29,7 @@ import us.projectplanner.android.data.SheetLabour
 import us.projectplanner.android.data.SheetLabourLine
 import us.projectplanner.android.data.SheetLabourTotals
 import us.projectplanner.android.data.SheetLineRate
+import us.projectplanner.android.data.SheetPayRun
 import us.projectplanner.android.data.SheetPayRuns
 import us.projectplanner.android.data.SheetSigning
 import us.projectplanner.android.data.SignOffer
@@ -224,7 +225,7 @@ internal object DemoCompany {
             sheetLines, SheetLabourTotals("£900.00", null, "£900.00", "Extras (price work & expenses)", "£0.00", "£0.00"), notices = emptyList(), mustSignAgain = false,
         ),
         cards = OwnSheetCards(status = OwnSheetStatus("Your turn: sign your timesheet", "action")),
-        payRuns = SheetPayRuns("Mon 7 Dec – Sun 13 Dec · paid Fri 18 Dec", null),
+        payRuns = SheetPayRuns(listOf(SheetPayRun(week = "In arrears: Monday to Sunday (of the previous week)", payoutWeekday = "Friday")), null),
         signing = SheetSigning(counterSigned = true, offer = SignOffer.Open(again = false, page = signPage)),
     )
 

@@ -58,6 +58,8 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.files.KeepFilledForm
+import us.projectplanner.android.ui.files.asFilled
+import us.projectplanner.android.ui.files.readFilled
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.tabs.MainTab
@@ -199,22 +201,22 @@ class MyProfileViewModel @Inject constructor(
 
     fun mobileChanged(text: String) = editState.update { it.copy(mobile = text, mobileNote = null) }
 
-    /**
-     * The mobile number typed and not saved, for `KeepFilledForm`: Android may close the app behind the photo's camera (known
-     * issue #810). The VAT and UTR numbers are not kept: they are sensitive, and would be written to the phone with the page.
-     */
-    fun filled(): String? = editState.value.takeIf { !it.saving }?.mobile
+    /** What is typed and not saved, for `KeepFilledForm`; never the VAT and UTR numbers ([FilledProfile]). */
+    fun filled(): String? = editState.value.takeIf { !it.saving }?.filled()?.asFilled()
 
     /** [filled] back. A number typed since stays. */
-    fun reopen(filled: String) = editState.update { if (it.saving || it.mobile != null) it else it.copy(mobile = filled) }
+    fun reopen(filled: String) {
+        val before = readFilled<FilledProfile>(filled) ?: return
+        editState.update { if (it.saving) it else it.back(before) }
+    }
 
-    fun vatChanged(text: String) = editState.update { it.copy(vat = it.typed(it.vat, text), billingNote = null) }
+    fun vatChanged(text: String) = editState.update { it.copy(vat = it.typed(it.vat, text), billingNote = it.billingNoteAfter(vat = true)) }
 
-    fun utrChanged(text: String) = editState.update { it.copy(utr = it.typed(it.utr, text), billingNote = null) }
+    fun utrChanged(text: String) = editState.update { it.copy(utr = it.typed(it.utr, text), billingNote = it.billingNoteAfter(utr = true)) }
 
-    fun vatRemoved(removed: Boolean) = editState.update { it.copy(vat = SensitiveDraft(removed = removed), billingNote = null) }
+    fun vatRemoved(removed: Boolean) = editState.update { it.copy(vat = SensitiveDraft(removed = removed), billingNote = it.billingNoteAfter(vat = true)) }
 
-    fun utrRemoved(removed: Boolean) = editState.update { it.copy(utr = SensitiveDraft(removed = removed), billingNote = null) }
+    fun utrRemoved(removed: Boolean) = editState.update { it.copy(utr = SensitiveDraft(removed = removed), billingNote = it.billingNoteAfter(utr = true)) }
 
     /**
      * iOS `saveProfile`: the mobile number (when changed), then the billing details (when changed). Each is one rulebook
@@ -226,7 +228,9 @@ class MyProfileViewModel @Inject constructor(
         val p = (profile.value as? AccountLoad.Ready)?.value ?: return
         val start = editState.value
         if (start.saving || !start.dirty(p)) return
-        editState.update { it.copy(saving = true, mobileNote = null, billingNote = null) }
+        // A number that was not kept is still to be entered after a Save of the mobile number alone.
+        val notKept = start.billingNoteKept(p)
+        editState.update { it.copy(saving = true, mobileNote = null, billingNote = notKept) }
         val generation = discards
         viewModelScope.launch {
             var mobileDraft = start.mobile
@@ -234,7 +238,7 @@ class MyProfileViewModel @Inject constructor(
             var utr = start.utr
             var queued = start.queued
             var mobileNote: ProfileNote? = null
-            var billingNote: ProfileNote? = null
+            var billingNote: ProfileNote? = notKept
             val results = mutableListOf<OwnSave>()
             try {
                 if (start.mobileDirty(p)) {
@@ -681,6 +685,11 @@ private fun NoteLine(note: ProfileNote, mobile: Boolean, tag: String) {
         ProfileNote.SavedOffline -> SaveNoteLine(stringResource(R.string.profile_saved_offline), ok = true, tag = tag)
         is ProfileNote.TooLong -> SaveNoteLine(stringResource(R.string.profile_billing_too_long, note.max), ok = false, tag = tag)
         ProfileNote.RulesUnavailable -> SaveNoteLine(stringResource(R.string.engine_failed), ok = false, tag = tag)
+        is ProfileNote.NotKept -> SaveNoteLine(
+            stringResource(if (note.vat && note.utr) R.string.profile_billing_not_kept_both else if (note.vat) R.string.profile_billing_not_kept_vat else R.string.profile_billing_not_kept_utr),
+            ok = false,
+            tag = tag,
+        )
         is ProfileNote.RowCopyFailed -> SaveNoteLine(
             stringResource(R.string.profile_row_copy_failed, note.reason ?: stringResource(R.string.profile_row_copy_no_rules)),
             ok = false,

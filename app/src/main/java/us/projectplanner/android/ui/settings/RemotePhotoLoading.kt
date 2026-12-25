@@ -4,6 +4,7 @@ import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.ConcurrentHashMap
 
 /** iOS `ProfilePhotoAvatarRetry.delays` (as web `AVATAR_RETRY_DELAYS_MS`): the waits after the 1st, 2nd and 3rd failure. */
 private val PHOTO_RETRY_MILLIS = listOf(5_000L, 30_000L, 120_000L)
@@ -22,6 +23,27 @@ internal suspend fun <T : Any> loadPhotoWithRetries(appInFront: suspend () -> Un
         val wait = PHOTO_RETRY_MILLIS.getOrNull(failures)
         failures += 1
         if (wait == null) appInFront() else withTimeoutOrNull(wait) { appInFront() }
+    }
+}
+
+/**
+ * Where each stored photo link opens now, for every place that shows the photo (iOS `ProfilePhotoAvatarCache.currentURL`).
+ * In memory only; the stored link itself is never changed.
+ *
+ * @param freshLink the link Storage gives now for a stored one's file, null when there is none.
+ */
+internal class PhotoLinks(private val freshLink: suspend (String) -> String?) {
+    private val current = ConcurrentHashMap<String, String>()
+
+    /**
+     * One attempt at the photo [stored]: [load] from the link that opened last (at first the stored one), then once from
+     * the fresh link when that did not open; a fresh link that opened is kept (iOS `ProfilePhotoAvatar.load`).
+     */
+    suspend fun <T : Any> open(stored: String, load: suspend (String) -> T?): T? {
+        val start = current[stored] ?: stored
+        load(start)?.let { return it }
+        val fresh = freshLink(stored)?.takeIf { it != start } ?: return null
+        return load(fresh)?.also { current[stored] = fresh }
     }
 }
 

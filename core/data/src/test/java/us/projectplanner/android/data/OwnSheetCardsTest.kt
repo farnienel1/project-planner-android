@@ -270,6 +270,34 @@ class OwnSheetCardsTest {
         }
     }
 
+    // MARK: Payment Runs and Payouts
+
+    private suspend fun runs(invoicing: String, vararg more: Pair<String, JsonElement>) = CannedEngine(
+        mapOf<String, (JsonArray) -> JsonElement>("capitalizeTimesheetWeekday" to { a -> JsonPrimitive((a[0] as JsonPrimitive).content.replaceFirstChar(Char::uppercase)) }) +
+            more.associate { (name, value) -> name to { _: JsonArray -> value } },
+    ).sheetPayRuns(json(invoicing))
+
+    /** iOS `paymentSummary`, web `PaymentRunsBox`: every run, each with its own payment date when one is set for it. */
+    @Test fun everyRunIsListedWithItsPayout() = runTest {
+        val ranges = """"paymentRunMode":"date_ranges","paymentRunDateRanges":[{"startDay":"1","endDay":"15"},{"startDay":"16","endDay":"31"}]"""
+        assertEquals(
+            listOf(SheetPayRun("1" to "15", payoutDay = "20"), SheetPayRun("16" to "31")),
+            runs("""{$ranges,"paymentDateMode":"specific_dates","paymentDates":["20",""]}"""),
+        )
+        assertEquals(
+            listOf(SheetPayRun("1" to "15", payoutWeekday = "Friday"), SheetPayRun("16" to "31", payoutWeekday = "Friday")),
+            runs("""{$ranges,"paymentDateMode":"recurring_date","recurringPaymentDay":"friday"}"""),
+        )
+    }
+
+    /** A weekly run is `paymentRunScheduleRows`' sentence; without an answer nothing is guessed. */
+    @Test fun aWeeklyRunIsTheRulebooksSentence() = runTest {
+        val weekly = """{"paymentRunMode":"recurring_timeframe","paymentDateMode":"recurring_date","recurringPaymentDay":"friday"}"""
+        val row = Json.parseToJsonElement("""[{"label":"Run","text":"In arrears: Monday to Sunday (of the previous week)"}]""")
+        assertEquals(listOf(SheetPayRun(week = "In arrears: Monday to Sunday (of the previous week)", payoutWeekday = "Friday")), runs(weekly, "paymentRunScheduleRows" to row))
+        assertNull(runs(weekly))
+    }
+
     /** Known issue #792: a card with no answer is asked for again on a Try again; the sheet itself stays. */
     @Test fun tryAgainAsksForTheCardsAgain() = runTest(UnconfinedTestDispatcher()) {
         val retries = ReadRetries()

@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -183,10 +184,12 @@ class SubcontractorDocumentDialogsTest {
         assertEquals(listOf("cancel"), calls)
     }
 
-    @Test fun whileSavingSaveAndCancelAreOff() {
+    /** iOS `SubcontractorDocumentExpirySheet`: only Save is off while saving; Cancel closes the form and the save carries on. */
+    @Test fun whileSavingSaveIsOffAndCancelClosesTheForm() {
         editExpiry(ExpiryEdit("insurance", cover, saving = true))
         rule.onNodeWithTag("subdocs.editExpiry.save").assertIsNotEnabled()
-        rule.onNodeWithText("Cancel").assertIsNotEnabled()
         rule.onNodeWithTag("subdocs.editExpiry.expiry.toggle").assertIsNotEnabled()
+        rule.onNodeWithTag("subdocs.editExpiry.cancel").assertIsEnabled().performClick()
+        assertEquals("closed once, and nothing saved again", listOf("cancel"), calls)
     }
 }

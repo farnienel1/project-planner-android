@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.test.hasText
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.assertCornerRadius
 import us.projectplanner.android.ui.assertLiftedTile
 import us.projectplanner.android.ui.assertFamilyTile
 import us.projectplanner.android.ui.theme.PPFamily
@@ -153,6 +154,27 @@ class ScheduleContentTest {
         rule.onNodeWithText("Annual Leave - Full day").assertIsDisplayed()
     }
 
+    /** iOS `.fixedSize(vertical: true)`: a long place is shown whole, not cut to one line. */
+    @Test fun aLongPlaceIsShownWholeOnItsRow() {
+        val ui = ready(operative = false)
+        val long = "C-2026-000123-EXT Riverside Walk Apartments, Block C, second floor and the plant room"
+        rule.showUnderEachCondition(content = {
+            MyScheduleContent(ui.copy(days = ui.days.map { d -> d.copy(attendance = d.attendance.map { it.copy(title = long) }) }), onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {})
+        }) { _ ->
+            rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.booking.m1"))
+            rule.textOf("schedule.booking.m1.title").assertTextNotCut()
+        }
+    }
+
+    /** iOS posts `openHoliday`: the manager view's leave row opens Annual leave. */
+    @Test fun theManagerViewsLeaveRowOpensAnnualLeave() {
+        var opened = 0
+        rule.setContent { MyScheduleContent(ready(operative = false, selected = "2026-12-11"), onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}, onOpenLeave = { opened++ }) }
+        rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.leave.2026-12-11.open"))
+        rule.onNodeWithTag("schedule.leave.2026-12-11.open").performClick()
+        assertEquals(1, opened)
+    }
+
     @Test fun nobodyElseSeesALockedTile() {
         show(MyScheduleUi.Locked)
         rule.onNodeWithTag("schedule.locked").assertIsDisplayed()
@@ -252,14 +274,34 @@ class ScheduleContentTest {
     }
 
     @Test fun theJobGridUnderEachCondition() {
-        rule.showUnderEachCondition(content = { JobSchedulingContent(fullGrid(), onClose = {}, onShift = {}) }) {
+        rule.showUnderEachCondition(content = { JobSchedulingContent(fullGrid(), onClose = {}, onShift = {}) }) { condition ->
             for (tag in listOf("jobgrid.client", "jobgrid.type", "jobgrid.week", "jobgrid.stat.people")) {
                 rule.onNodeWithTag("jobgrid.page", useUnmergedTree = true).performScrollToNode(hasTestTag(tag))
                 rule.assertTextsNotCut(tag)
             }
             rule.onNodeWithTag("jobgrid.page").performScrollToNode(hasTestTag("jobgrid.row.mo"))
             rule.assertTextsNotCut("jobgrid.row.mo.role")
+            rule.onNodeWithTag("jobgrid.page").performScrollToNode(hasTestTag("jobgrid.row.sub:1"))
+            rule.assertTextsNotCut("jobgrid.row.sub:1.role")
+            if (condition.dark) rule.onNodeWithText("Sparks Ltd", useUnmergedTree = true).assertStandsOutInDark()
         }
+    }
+
+    /** iOS `schedulingWeekOverviewSection`: one card of 18 round the days, everybody booked and the firms, none for each. */
+    @Test fun theJobGridIsOneCardRoundEverybody() {
+        var ui by mutableStateOf(grid())
+        rule.setContent { JobSchedulingContent(ui, onClose = {}, onShift = {}) }
+        rule.assertCornerRadius("jobgrid.grid", 18.dp)
+        ui = fullGrid()
+        rule.waitForIdle()
+        for (tag in listOf("jobgrid.day.2026-12-08", "jobgrid.row.ollie", "jobgrid.row.mo", "jobgrid.row.sub:1")) {
+            rule.onNodeWithTag("jobgrid.page").performScrollToNode(hasTestTag(tag))
+            rule.onNode(hasTestTag(tag) and hasAnyAncestor(hasTestTag("jobgrid.grid"))).assertExists()
+        }
+        ui = grid().copy(people = emptyList())
+        rule.waitForIdle()
+        rule.onNodeWithTag("jobgrid.page").performScrollToNode(hasTestTag("jobgrid.empty"))
+        rule.onNode(hasTestTag("jobgrid.empty") and hasAnyAncestor(hasTestTag("jobgrid.grid"))).assertTextEquals("No operatives or managers booked this week")
     }
 
     /** Known issue #797: a booking this person may not make has no card, where iOS fades it with no word of why. */
@@ -299,6 +341,18 @@ class ScheduleContentTest {
     @Test fun theJobGridIsForSchedulers() {
         rule.setContent { JobSchedulingContent(JobSchedulingUi.Locked, onClose = {}, onShift = {}) }
         rule.onNodeWithText("You can't open scheduling").assertIsDisplayed()
+    }
+
+    /** The notice has no card, as iOS's `ContentUnavailableView`: whole and readable on the page itself. */
+    @Test fun theJobGridsNoticeUnderEachCondition() {
+        rule.showUnderEachCondition(content = { JobSchedulingContent(JobSchedulingUi.Locked, onClose = {}, onShift = {}) }) { condition ->
+            for (tag in listOf("jobgrid.locked.title", "jobgrid.locked.detail")) {
+                rule.onNodeWithTag("jobgrid.page").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+                if (condition.dark) rule.textOf(tag).assertStandsOutInDark()
+            }
+        }
     }
 
     /**

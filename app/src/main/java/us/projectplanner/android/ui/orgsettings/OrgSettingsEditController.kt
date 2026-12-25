@@ -155,6 +155,8 @@ data class OrgEditState(
     val warningsPreview: WarningsPreview? = null,
     val saving: OrgSettingsSave? = null,
     val notes: Map<OrgSettingsSave, OrgNote> = emptyMap(),
+    /** How many times Working hours were saved or scheduled since the app opened: the page goes back at each, as iOS `dismiss()`. */
+    val hoursSaves: Int = 0,
 ) {
     /** Whether [page]'s draft differs from the server's value in [base]. */
     fun dirty(page: OrgSettingsSave, base: OrgSettingsEditBase?): Boolean {
@@ -264,7 +266,7 @@ class OrgSettingsEditController(
             val waiting = it.notes.filterValues { note -> note is OrgNote.WaitingForServer }
             OrgEditState(
                 mayEdit = it.mayEdit, gates = it.gates, currencies = it.currencies, payChoices = it.payChoices, logoHint = it.logoHint, cutOffTimes = it.cutOffTimes,
-                saving = if (waiting.isEmpty()) null else it.saving, notes = waiting,
+                saving = if (waiting.isEmpty()) null else it.saving, notes = waiting, hoursSaves = it.hoursSaves,
             )
         }
         followers.forEach { it.cleared(mutable.value, base) }
@@ -633,7 +635,7 @@ class OrgSettingsEditController(
 
     /**
      * The payment runs draft changed. The run mode and its payment date setting stay as the draft has them: only
-     * [payRunMode] changes them, through the rulebook, so the pair never changes apart.
+     * [payRunMode] changes them together, through the rulebook, and [payDateMode] the second one, as the person picks it.
      */
     fun payRuns(draft: PayRunsDraft) {
         val current = currentPayRuns() ?: return
@@ -661,6 +663,15 @@ class OrgSettingsEditController(
             mutable.update { it.copy(payRuns = followPayRuns(switched, now, current), notes = it.notes - OrgSettingsSave.PayRuns) }
             refreshReminder()
         }
+    }
+
+    /** Step 3's two ways to set the payment date (iOS `dateModeButton`, web's `paymentDateMode` choice): [mode] as picked. */
+    fun payDateMode(mode: String) {
+        if (mutable.value.saving != null) return
+        val now = currentPayRuns() ?: return
+        if (mode == now.payDateMode) return
+        mutable.update { it.copy(payRuns = now.copy(payDateMode = mode), notes = it.notes - OrgSettingsSave.PayRuns) }
+        refreshReminder()
     }
 
     fun paymentDate(index: Int, text: String) {
@@ -968,6 +979,8 @@ class OrgSettingsEditController(
             val kept = r == SettingsSave.Saved || r == SettingsSave.NothingToSave
             var next = now.copy(saving = null, notes = now.notes + (page to note(r)))
             if (kept && !keepDraft) next = next.cleared(page)
+            // Not after "Cancel scheduled change", which keeps the page open (iOS `cancelScheduledChange`).
+            if (kept && !keepDraft && page == OrgSettingsSave.Hours) next = next.copy(hoursSaves = next.hoursSaves + 1)
             next
         }
         if (generation == discards && (r == SettingsSave.Saved || r == SettingsSave.NothingToSave) && !keepDraft) {

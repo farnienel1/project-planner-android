@@ -512,6 +512,17 @@ class SiteAuditCreateControllerTest {
         advanceUntilIdle()
         assertEquals("Door", fourth.ui.item!!.title)
         assertFalse(fourth.ui.canSaveItem)
+        assertEquals("the editor says why its photo is not there", "could not be read", fourth.ui.photoError)
+        fourth.photo(picked())
+        advanceUntilIdle()
+        assertNull("taken again", fourth.ui.photoError)
+        // The camera's new photo can be here before the form is: nothing is missing then.
+        val fifth = Rig(this)
+        fifth.form.open(job, filled = filled)
+        fifth.form.itemPhoto(picked(), fourth.ui.item!!.id)
+        advanceUntilIdle()
+        assertNull(fifth.ui.photoError)
+        assertTrue(fifth.ui.item!!.photo.isNotEmpty())
     }
 
     /** Once the phone has the draft the page keeps only which one it is (Android keeps little with a page). */

@@ -36,6 +36,14 @@ object TimesheetAmountEditLists {
 }
 
 /**
+ * `TIMESHEET_AMOUNT_EDIT_REFUSAL_MESSAGES.notFound`: "This entry is no longer on the timesheet." Also said of an entry that left
+ * the sheet while its form was closed (known issue #810). iOS twin: none yet.
+ */
+suspend fun RulebookEngine.timesheetEntryGoneMessage(): String? =
+    ((constant("TIMESHEET_AMOUNT_EDIT_REFUSAL_MESSAGES").valueOrNull() as? JsonObject)?.get("notFound") as? JsonPrimitive)
+        ?.takeIf { it.isString }?.content?.takeIf(String::isNotBlank)
+
+/**
  * `timesheetReviewAmountEdit({ sheet, list, entryId, newAmount, writerUserId, writerIsReviewer, reviewedAtMs })`:
  * `{ refusal, message, entry, sheet, reviewWrite, entryReviews, follows }`. [sheet] is the sheet as read (its entries from
  * `parseTimesheetEntries`, late extras from `parseTimesheetLateExtras`). [newAmount] is the typed amount: a number, or the

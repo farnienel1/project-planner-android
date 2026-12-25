@@ -97,6 +97,7 @@ import us.projectplanner.android.rulebook.payrollTimePolicyScheduleDateError
 import us.projectplanner.android.rulebook.payrollTimePolicyScheduleWriteFields
 import us.projectplanner.android.rulebook.permissionLevelOf
 import us.projectplanner.android.rulebook.scheduleOptionsWriteFields
+import us.projectplanner.android.rulebook.settingsClockOptions
 import us.projectplanner.android.rulebook.normalizeDocumentAbbreviation
 import us.projectplanner.android.rulebook.postcodeInputValue
 import us.projectplanner.android.rulebook.validateInvoicingSettings
@@ -278,7 +279,7 @@ internal fun typedDays(days: Double): String = days.toBigDecimal().stripTrailing
 data class PayRunsDraft(
     /** `date_ranges` or `recurring_timeframe`: changed only by [OrgSettingsSaves.withRunMode] (1.146.0, P116). */
     val runMode: String = "date_ranges",
-    /** `specific_dates` or `recurring_date`: always the one the rulebook pairs with [runMode] (`paymentRunModeChange`). */
+    /** `specific_dates` or `recurring_date`: the rulebook's pair for [runMode] when that changes (`paymentRunModeChange`), or as picked in step 3. */
     val payDateMode: String = "specific_dates",
     /** The two runs' start and end days, as typed. */
     val ranges: List<Pair<String, String>> = emptyList(),
@@ -567,7 +568,7 @@ interface OrgSettingsSaves {
 
     suspend fun payRunChoices(): PayRunChoices?
 
-    /** The cut-off times offered (iOS and web: every half hour), id = minutes of the day, title = `formatMaterialCutOffClock`. */
+    /** The cut-off times offered (`SETTINGS_CLOCK_OPTIONS`: every half hour), id = minutes of the day, title = `formatMaterialCutOffClock`. */
     suspend fun cutOffTimes(): List<OrgChoice>? = null
 
     /** [draft] with the leave year starting in [month]: the end follows (`leaveYearEndMonth`). Null: no answer. */
@@ -1244,7 +1245,7 @@ class OrganisationSettingsEditor(
         mapOf("materialCutOffHour" to JsonPrimitive(minutes / 60), "materialCutOffMinute" to JsonPrimitive(minutes % 60))
 
     override suspend fun cutOffTimes(): List<OrgChoice>? {
-        val times = (0 until 24 * 60 step CUT_OFF_STEP_MINUTES).toList()
+        val times = engine.settingsClockOptions() ?: return null
         val titles = engine.formatMaterialCutOffClocks(times.map { JsonObject(cutOffClock(it)) }) ?: return null
         return times.zip(titles) { minutes, title -> OrgChoice(minutes.toString(), title) }
     }
@@ -1507,8 +1508,6 @@ class OrganisationSettingsEditor(
         private const val DEADLINE = "timesheetDeadline"
         private const val NOTIFY = "notify"
 
-        /** The steps of the cut-off picker, the same on iOS (`materialCutOffTimeOptions`) and web (`MATERIAL_CUTOFF_TIME_OPTIONS`). */
-        const val CUT_OFF_STEP_MINUTES = 30
         private const val MISSING_MESSAGE = "EDIT_OF_MISSING_DOCUMENT_MESSAGE"
 
         /** iOS's currency preview amount (`OrgMoney.format(1250, …)`). Display only. */

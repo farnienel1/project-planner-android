@@ -97,6 +97,7 @@ import us.projectplanner.android.ui.booking.PendingSyncMark
 import us.projectplanner.android.ui.dates.ChooseDayDialog
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -122,7 +123,9 @@ fun MyScheduleScreen(
      * "Book more than one day", else the day shown.
      */
     onAddBooking: (List<String>) -> Unit = {},
-) = MySchedulePage(viewModel, open = { visit -> viewModel.open(session, shared, visit, dayKey) }, session, onClose, onOpenWarnings, onAddBooking)
+    /** The manager view's leave row: the Annual leave tab (iOS `openHoliday`). */
+    onOpenLeave: () -> Unit = {},
+) = MySchedulePage(viewModel, open = { visit -> viewModel.open(session, shared, visit, dayKey) }, session, onClose, onOpenWarnings, onAddBooking, onOpenLeave)
 
 /** [MyScheduleScreen] with how a visit opens and how a file is shared (tests answer for themselves). */
 @Composable
@@ -133,6 +136,7 @@ internal fun MySchedulePage(
     onClose: () -> Unit,
     onOpenWarnings: () -> Unit,
     onAddBooking: (List<String>) -> Unit = {},
+    onOpenLeave: () -> Unit = {},
     /** Opens the share sheet; false: none could be opened. */
     share: (Context, File) -> Boolean = ::shareCalendarFile,
 ) {
@@ -174,6 +178,7 @@ internal fun MySchedulePage(
                 notice = notice,
                 onNoticeShown = viewModel::noticeShown,
                 onAddBooking = onAddBooking,
+                onOpenLeave = onOpenLeave,
                 onToggleMultiDay = viewModel::toggleMultiDay,
                 onClearDays = viewModel::clearDays,
                 daysMessage = daysMessage,
@@ -219,6 +224,8 @@ internal fun MyScheduleContent(
     calendarNotice: WeekCalendarNotice? = null,
     onCalendarNoticeDone: () -> Unit = {},
     onCalendarShareAnyway: () -> Unit = {},
+    /** The manager view's leave row opens Annual leave (iOS posts `openHoliday`). */
+    onOpenLeave: () -> Unit = {},
 ) {
     var marker by remember { mutableStateOf<ClashMarkerUi?>(null) }
     // "Choose a day" (iOS `showingDayPicker`), kept across rotation.
@@ -273,7 +280,7 @@ internal fun MyScheduleContent(
                     if (ready.holidaysMissing) item(key = "holidaysMissing") {
                         Text(stringResource(R.string.holidays_not_counted), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("schedule.holidaysMissing"))
                     }
-                    if (ready.operative) operativeWeek(ready) { marker = it } else managerDay(ready, rowActions, onAddBooking, onAddToCalendar) { marker = it }
+                    if (ready.operative) operativeWeek(ready) { marker = it } else managerDay(ready, rowActions, onAddBooking, onAddToCalendar, onOpenLeave) { marker = it }
                 }
             }
             BookingEditNotice(notice, onNoticeShown, tag = "schedule.notice", modifier = Modifier.align(Alignment.BottomCenter))
@@ -366,8 +373,10 @@ private fun DayNavigator(ui: MyScheduleUi.Ready, onShift: (Int) -> Unit, onPickD
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    ScheduleFormat.dayTitle(ui.selectedKey), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).testTag("schedule.day"),
+                    // iOS `MyScheduleDayNavigatorCard`: `.title2` rounded bold, one line that shrinks; to 63 % as Daily overview's.
+                    ScheduleFormat.dayTitle(ui.selectedKey), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = IosLineLimitShrink(MaterialTheme.typography.headlineSmall.fontSize, minScale = 0.63f),
+                    modifier = Modifier.weight(1f, fill = false).testTag("schedule.day"),
                 )
                 Spacer(Modifier.width(6.dp))
                 Icon(Icons.Rounded.CalendarToday, contentDescription = null, tint = PPColor.OnNavySecondary, modifier = Modifier.size(16.dp))
@@ -500,16 +509,25 @@ private val StripGutter = 16.dp
 @Composable
 private fun Dot(colour: Color, tag: String) = Box(Modifier.size(6.dp).clip(CircleShape).background(colour).testTag(tag))
 
-private fun LazyListScope.managerDay(ui: MyScheduleUi.Ready, actions: RowActions, onAddBooking: (List<String>) -> Unit, onAddToCalendar: (String) -> Unit, onMarker: (ClashMarkerUi) -> Unit) {
+private fun LazyListScope.managerDay(ui: MyScheduleUi.Ready, actions: RowActions, onAddBooking: (List<String>) -> Unit, onAddToCalendar: (String) -> Unit, onOpenLeave: () -> Unit, onMarker: (ClashMarkerUi) -> Unit) {
     val day = ui.selected ?: return
     day.hours?.let { hours -> item(key = "hours-${day.dayKey}") { ScheduleHoursCard(day, hours, Modifier.padding(top = 8.dp)) } }
     if (day.leaveSlot != null) {
         item { SectionTitle(stringResource(R.string.schedule_annual_leave_section)) }
-        item { LeaveRow(day) }
+        item { LeaveRow(day, onOpenLeave) }
     }
     item { SectionTitle(stringResource(R.string.schedule_bookings_section)) }
     if (!day.hasBookings) {
-        item { EmptyCard(stringResource(R.string.schedule_no_bookings_day), "schedule.empty", radius = 20.dp) }
+        // iOS: the grey calendar tile, then the words.
+        item {
+            PPCard(radius = 20.dp, tag = "schedule.empty") {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconTile(Icons.Rounded.CalendarToday, PPFamily.System)
+                    Spacer(Modifier.width(13.dp))
+                    Text(stringResource(R.string.schedule_no_bookings_day), style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink2)
+                }
+            }
+        }
     } else {
         for (b in day.attendance) item(key = "a-${b.id}") { BookingRow(b, onMarker, actions, ui.pendingLabel) }
     }
@@ -601,10 +619,15 @@ private fun AddBookingButton(onClick: () -> Unit) {
     )
 }
 
+/** iOS's "Annual leave" row in the manager view: a button that opens Annual leave. */
 @Composable
-private fun LeaveRow(day: ScheduleDayUi) {
+private fun LeaveRow(day: ScheduleDayUi, onOpen: () -> Unit) {
     PPCard(tag = "schedule.leave.${day.dayKey}") {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen).heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 11.dp)
+                .testTag("schedule.leave.${day.dayKey}.open"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             IconTile(Icons.Rounded.WbSunny, PPFamily.Trade)
             Spacer(Modifier.width(12.dp))
             Text(
@@ -612,6 +635,7 @@ private fun LeaveRow(day: ScheduleDayUi) {
                 style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f),
             )
             Text(day.leaveSlot.orEmpty(), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3)
         }
     }
 }
@@ -701,7 +725,8 @@ internal fun BookingRow(b: ScheduleBookingUi, onMarker: (ClashMarkerUi) -> Unit,
                 Modifier.weight(1f)
                     .then(if (canEdit && actions != null) Modifier.clickable(role = Role.Button) { actions.onEdit(b) }.testTag("schedule.booking.${b.id}.open") else Modifier),
             ) {
-                Text(b.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // The whole place, over as many lines as it needs (iOS `.fixedSize(vertical: true)`); it was cut to one.
+                Text(b.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("schedule.booking.${b.id}.title"))
                 Text(if (b.start != null && b.end != null) stringResource(R.string.schedule_booking_subtitle, b.start, b.end, b.hoursLabel) else b.hoursLabel, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("schedule.booking.${b.id}.subtitle"))
                 if (b.pendingSync && pendingLabel != null) PendingSyncMark(pendingLabel, b.pendingChange, tag = "schedule.booking.${b.id}.pendingSync")
                 b.overtime?.let {
@@ -733,7 +758,7 @@ internal fun BookingRow(b: ScheduleBookingUi, onMarker: (ClashMarkerUi) -> Unit,
                 if (canDelete) {
                     val label = stringResource(R.string.booking_edit_delete_a11y)
                     IconButton(onClick = { actions.onDelete(b) }, modifier = Modifier.semantics { contentDescription = label }.testTag("schedule.booking.${b.id}.delete")) {
-                        Icon(Icons.Rounded.Delete, contentDescription = null, tint = PPInk.Ink3)
+                        Icon(Icons.Rounded.Delete, contentDescription = null, tint = PPInk.Ink2)
                     }
                 }
             }

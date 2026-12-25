@@ -73,6 +73,8 @@ data class PersonalAuditFormUi(
     val taken: Map<String, String> = emptyMap(),
     /** A photo that could not be added (the rulebook's words, or Android's for a location that could not be removed). */
     val photoError: String? = null,
+    /** Picked before Android closed the app and gone from the phone since: said above Save until each has been added again since ([PersonalAuditFormController.pickerOpened]). */
+    val photosGone: Int = 0,
     val progress: PersonalAuditProgress? = null,
     val notice: PersonalAuditNotice? = null,
     /** `OFFLINE_ONLINE_ONLY_MESSAGE` while `offlineAvailability("personal_site_audits.save")` blocks Save. */
@@ -129,17 +131,29 @@ class PersonalAuditFormController(
     /** Picked copies not in the draft yet (being checked, or waiting on Try again): deleted when the form closes. */
     private val unplaced = mutableSetOf<File>()
 
+    /**
+     * A picker was opened since the form came back. The photo whose camera Android closed the app behind arrives after that too,
+     * and is not one that was gone. Kept here, not on the page: the camera often turns the page round.
+     */
+    private var startedHere = false
+
+    fun pickerOpened() {
+        startedHere = true
+    }
+
     @Serializable
-    private data class Filled(val jobNumber: String, val jobName: String, val customTitle: String, val date: String, val type: String, val photos: List<FilledPhoto>)
+    private data class Filled(val jobNumber: String, val jobName: String, val customTitle: String, val date: String, val type: String, val photos: List<FilledPhoto>, val gone: Int = 0)
 
     @Serializable
     private data class FilledPhoto(val id: String, val file: FilledFile, val title: String, val location: String, val comments: String, val takenAtMs: Long)
 
     /** What the page keeps for when Android closes the app; null while the form is closed, being saved or saved. */
-    fun filled(): String? = _ui.value?.takeIf { it.canEdit }?.draft?.let { draft ->
+    fun filled(): String? = _ui.value?.takeIf { it.canEdit }?.let { ui ->
+        val draft = ui.draft
         Filled(
             draft.jobNumber, draft.jobName, draft.customTitle, draft.date, draft.type,
             draft.photos.map { FilledPhoto(it.id, FilledFile.of(it.source), it.title, it.location, it.comments, it.takenAtMs) },
+            ui.photosGone,
         ).asFilled()
     }
 
@@ -153,7 +167,9 @@ class PersonalAuditFormController(
                 photos = photos.mapNotNull { photo -> photo.file.source()?.let { PersonalAuditPhoto(photo.id, it, photo.title, photo.location, photo.comments, photo.takenAtMs) } },
             )
         }
-        _ui.value = PersonalAuditFormUi(words = null, draft = draft ?: PersonalAuditDraft())
+        val gone = if (before == null || draft == null) 0 else before.gone + before.photos.size - draft.photos.size
+        startedHere = false
+        _ui.value = PersonalAuditFormUi(words = null, draft = draft ?: PersonalAuditDraft(), photosGone = gone)
         load()
     }
 
@@ -253,7 +269,9 @@ class PersonalAuditFormController(
      * Checks one picked photo, removes its location and adds it (taken now). A photo the rulebook refuses, or whose
      * location could not be removed, is deleted and its refusal shown.
      */
-    fun addPhoto(source: UploadSource) {
+    fun addPhoto(source: UploadSource) = add(source, startedHere)
+
+    private fun add(source: UploadSource, startedHere: Boolean) {
         val asked = generation
         unplaced += source.file
         scope.launch {
@@ -273,7 +291,7 @@ class PersonalAuditFormController(
                         _ui.update { it?.copy(photoError = locationRefused) }
                     } else {
                         val photo = PersonalAuditPhoto(id = newId(), source = source, takenAtMs = nowMs())
-                        _ui.update { it?.copy(draft = it.draft.copy(photos = it.draft.photos + photo), photoError = null) }
+                        _ui.update { it?.copy(draft = it.draft.copy(photos = it.draft.photos + photo), photoError = null, photosGone = if (startedHere) (it.photosGone - 1).coerceAtLeast(0) else it.photosGone) }
                         refresh()
                     }
                 }
@@ -283,7 +301,7 @@ class PersonalAuditFormController(
                     _ui.update { it?.copy(photoError = checked.message) }
                 }
                 // Kept (in [unplaced]) for Try again; deleted if the form closes first.
-                UploadCheckResult.RulesUnavailable -> _ui.update { it?.copy(notice = PersonalAuditNotice.RulesUnavailable { addPhoto(source) }) }
+                UploadCheckResult.RulesUnavailable -> _ui.update { it?.copy(notice = PersonalAuditNotice.RulesUnavailable { add(source, startedHere) }) }
             }
         }
     }

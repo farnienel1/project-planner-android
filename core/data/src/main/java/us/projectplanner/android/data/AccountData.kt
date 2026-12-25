@@ -31,6 +31,7 @@ import us.projectplanner.android.rulebook.formatMoney
 import us.projectplanner.android.rulebook.unreadNotificationBadgeCount
 import us.projectplanner.android.rulebook.maskSensitiveValue
 import us.projectplanner.android.rulebook.notificationDestination
+import us.projectplanner.android.rulebook.notificationInboxQueryPlan
 import us.projectplanner.android.rulebook.notificationPreferenceCopy
 import us.projectplanner.android.rulebook.overlayPayProfile
 import us.projectplanner.android.rulebook.parseNotifications
@@ -154,20 +155,6 @@ data class InboxRow(
     /** `parseNotificationDocument`'s `deepLinkWeekStartMs`: the week a timesheet notice is about (iOS `deepLinkWeekStart`). */
     val weekStartMs: Long? = null,
 )
-
-/**
- * How many of the newest notifications are read. RULEBOOK §1 "Bounded downloads" says 150 and exports no constant for it
- * (proposal P718), so web (`INBOX_LISTENER_LIMIT`) and iOS name the number in the app too.
- */
-private const val INBOX_NEWEST = 150
-
-/**
- * [uid]'s newest [INBOX_NEWEST] notifications by `createdAt`, as web `notificationStore.loadNotifications` and iOS
- * `NotificationService.startNotificationsListenerIfNeeded` listen. Older ones are not read, so an old unread one no
- * longer keeps the bell's dot on (known issue #719).
- */
-internal fun inboxQuery(uid: String): List<PlannedQuery> =
-    listOf(PlannedQuery.Where("notifications", "userId", "==", listOf(uid), PlannedQuery.Newest("createdAt", INBOX_NEWEST)))
 
 /**
  * The signed-in person's own pages: Settings hub, My Profile, My notifications and the notifications inbox. Read only.
@@ -424,7 +411,7 @@ class AccountData(
     // MARK: Notifications inbox
 
     /**
-     * The inbox: the person's newest `notifications` rows ([inboxQuery]), read by `parseNotificationDocument`, kept by
+     * The inbox: the person's newest `notifications` rows (`notificationInboxQueryPlan`), read by `parseNotificationDocument`, kept by
      * `inboxNotificationVisibleToUser` with every id the person
      * goes by (`personIdSet`), ordered by `compareInboxNotificationsByCreatedAt` in the script
      * (`visibleSortedInboxNotifications`, in trips of 250 with the sort in the last), each with its `notificationDestination`.
@@ -464,8 +451,12 @@ class AccountData(
         }
     }
 
-    private fun inboxRead(): Flow<InboxRead> = combine(
-        listener.listen(session.organizationId, inboxQuery(session.uid)),
+    /** The rulebook says which rows to read; with no answer it is asked again ([untilAnswered]), and nothing is read meanwhile. */
+    private fun inboxRead(): Flow<InboxRead> = untilAnswered { engine.notificationInboxQueryPlan(session.uid) }
+        .flatMapLatest { plan -> if (plan == null) flowOf(InboxRead.RulesUnavailable) else inboxRead(plan) }
+
+    private fun inboxRead(plan: List<PlannedQuery>): Flow<InboxRead> = combine(
+        listener.listen(session.organizationId, plan),
         org.viewer,
         // Pull to refresh: the reader and the inbox rules are asked again; the same answer changes nothing.
         listener.askRounds(),

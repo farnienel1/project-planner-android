@@ -2,6 +2,8 @@ package us.projectplanner.android.ui.site
 
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.res.stringResource
@@ -119,7 +121,7 @@ internal fun LazyListScope.documentSearchBox(search: HsSearchTab<*>?, tag: Strin
 internal fun <T> LazyListScope.documentsFound(search: HsSearchTab<T>?, all: List<T>, tag: String, id: (T) -> String, row: @Composable (T) -> Unit) {
     val answer = search?.answer ?: HsSearchAnswer(found = PageState.Ready(all))
     stateItems(answer.found, "$tag.search") { found ->
-        if (found.isEmpty() && answer.words != null) item { Empty(answer.words.emptyTitle, answer.words.emptyMessage, "$tag.noMatch") }
+        if (found.isEmpty() && answer.words != null) item { Empty(answer.words.emptyTitle, answer.words.emptyMessage, "$tag.noMatch", Icons.Rounded.Search) }
         itemsIndexed(found, key = { index, document -> "$index-${id(document)}" }) { _, document -> row(document) }
     }
 }

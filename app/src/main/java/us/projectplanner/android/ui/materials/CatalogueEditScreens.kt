@@ -113,7 +113,7 @@ internal fun RulesRetry(tag: String, onRetry: () -> Unit) {
 @Composable
 internal fun CatalogueRemoveButton(blocked: String?, busy: Boolean, onRemove: () -> Unit) {
     Column(Modifier.padding(vertical = 6.dp)) {
-        PPCard(tag = "catalogueItem.remove", onClick = if (blocked == null && !busy) onRemove else null) {
+        PPCard(radius = 20.dp, tag = "catalogueItem.remove", onClick = if (blocked == null && !busy) onRemove else null) {
             Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 val tint = if (blocked == null && !busy) PPInk.Red else PPInk.Ink3
                 Icon(Icons.Rounded.Delete, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))

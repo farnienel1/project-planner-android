@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -166,15 +167,17 @@ internal fun ToolboxTalkPdfOutcome(pdfs: ToolboxTalkPdfs) {
 
 /** iOS `HSGhostButton(tint: HS.blue)`: "Download", "Download / share PDF", "Download blank template". */
 @Composable
-internal fun BlueGhostButton(label: String, icon: ImageVector, tag: String, onClick: () -> Unit) = Row(
-    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp).clip(RoundedCornerShape(14.dp)).background(HS.BlueBg)
+internal fun BlueGhostButton(
+    label: String, icon: ImageVector, tag: String, modifier: Modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp), onClick: () -> Unit,
+) = Row(
+    modifier.clip(RoundedCornerShape(14.dp)).background(HS.BlueBg)
         .clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),
     horizontalArrangement = Arrangement.Center,
     verticalAlignment = Alignment.CenterVertically,
 ) {
     Icon(icon, contentDescription = null, tint = HS.Blue)
     Spacer(Modifier.width(8.dp))
-    Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.textFor(HS.Blue))
+    Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.textFor(HS.Blue), textAlign = TextAlign.Center)
 }
 
 private const val TALK_PDF_TYPE = "application/pdf"

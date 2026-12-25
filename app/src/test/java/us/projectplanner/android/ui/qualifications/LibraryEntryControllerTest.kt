@@ -127,10 +127,22 @@ class LibraryEntryControllerTest {
         c.edit(gold)
         advanceUntilIdle()
         assertEquals(listOf<Pair<String?, String>>(null to "IPAF"), sent)
-        assertEquals("A qualification with this name already exists.", c.notSaved.value)
+        assertEquals(LibraryEntryProblem("IPAF", "A qualification with this name already exists."), c.notSaved.value)
         assertEquals(LibraryEntryUi(entry = gold, name = "ECS Gold Card"), c.ui.value)
         c.dismissNotSaved()
         assertNull(c.notSaved.value)
+    }
+
+    /** The delete's own: it names the entry as it is stored, whatever was typed over it. */
+    @Test fun aDeleteThatFailsOnceItsFormClosedNamesTheEntry() = runTest(StandardTestDispatcher()) {
+        val c = controller(delete = { QualificationOutcome.Refused("In use") })
+        c.edit(gold)
+        c.type("ECS")
+        c.askDelete()
+        c.delete()
+        c.cancel()
+        advanceUntilIdle()
+        assertEquals(LibraryEntryProblem("ECS Gold Card", "In use"), c.notSaved.value)
     }
 
     /** "Add" on the library page and in the picker: on, or off with the rulebook's words or that there were none. */

@@ -55,6 +55,9 @@ class AccountInboxTest {
         "personIdSet" to { a -> JsonArray(listOf(a[0].jsonObject.getValue("id"))) },
         "bookingIdsForAccount" to { JsonArray(emptyList()) },
         "ownReadIdsForAccount" to { JsonArray(emptyList()) },
+        "notificationInboxQueryPlan" to { a ->
+            json("""{"queries":[{"collection":"notifications","kind":"own","field":"userId","op":"==","values":[${a[0]}],"orderBy":"createdAt","direction":"desc","limit":150}]}""")
+        },
         "parseNotificationDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
         // A reminder is hidden until its own moment; anything else shows at once.
         "inboxNotificationVisibleToUser" to { a -> JsonPrimitive(a[0].shown(a[2].jsonPrimitive.long)) },
@@ -121,6 +124,21 @@ class AccountInboxTest {
         data.inbox.first { it is AccountLoad.Ready }
         val mine = listOf(PlannedQuery.Where("notifications", "userId", "==", listOf("ollie"), PlannedQuery.Newest("createdAt", 150)))
         assertEquals(listOf(mine, mine), store.asked)
+    }
+
+    /** No answer about what to read: the page says so and nothing is read, then it is asked again by itself. */
+    @Test fun withoutThePlanNothingIsReadAndItIsAskedAgain() = runTest(UnconfinedTestDispatcher()) {
+        val working = rules.toMutableMap().also { it -= "notificationInboxQueryPlan" }
+        val store = Store(MutableStateFlow(listOf(note("n1", start - minute))))
+        val data = account(store, working)
+        var inbox: AccountLoad<List<InboxRow>>? = null
+        backgroundScope.launch { data.inbox.collect { inbox = it } }
+        advanceTimeBy(500)
+        assertEquals(AccountLoad.RulesUnavailable, inbox)
+        assertEquals(emptyList<List<PlannedQuery>>(), store.asked)
+        working += rules
+        advanceTimeBy(minute)
+        assertEquals(listOf("n1"), ids(inbox))
     }
 
     // MARK: Pull to refresh

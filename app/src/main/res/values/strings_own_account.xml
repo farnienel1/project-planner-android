@@ -28,6 +28,10 @@
     <!-- Web My Profile (`SettingsScreen.tsx`, `taxIdsState` "failed"); also in Edit user. -->
     <string name="profile_billing_not_loaded">Billing details could not be loaded. Try again later.</string>
     <string name="profile_billing_too_long">UTR and VAT number can be up to %1$d characters each.</string>
+    <!-- Android's own words: the numbers are never kept with the page when Android closes the app behind the camera (known issue #810). -->
+    <string name="profile_billing_not_kept_vat">The VAT number you typed was not kept when the app closed, because it is private. Type it again.</string>
+    <string name="profile_billing_not_kept_utr">The UTR number you typed was not kept when the app closed, because it is private. Type it again.</string>
+    <string name="profile_billing_not_kept_both">The VAT and UTR numbers you typed were not kept when the app closed, because they are private. Type them again.</string>
     <string name="profile_vat_hint">VAT number (if registered)</string>
     <string name="profile_utr_hint">UTR number</string>
     <string name="profile_sensitive_saved_hint">Saved: %1$s — type to replace</string>

@@ -28,6 +28,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import us.projectplanner.android.data.PayRunChoices
 import us.projectplanner.android.data.PayRunsDraft
@@ -555,6 +556,23 @@ class OrgSettingsContentTest {
         assertEquals(listOf("thursday"), picked)
     }
 
+    /** iOS `paymentDateModePicker`: both choices show; the one the run mode does not use cannot be picked. */
+    @Test fun stepThreeOffersThePaymentDateTheRunModeUses() {
+        val picked = mutableListOf<String>()
+        var runs by mutableStateOf(payRunsBase.payRuns!!.copy(payDateMode = "recurring_date"))
+        rule.setContent { payPage(runs = runs, actions = OrgEditActions(payDateMode = { picked += it }))() }
+        val specific = "orgSettings.payRuns.dateMode.specific_dates"
+        val recurring = "orgSettings.payRuns.dateMode.recurring_date"
+        scrollPay(specific)
+        rule.onNodeWithTag(recurring).assertIsNamedRadioButton("Recurring payment date").assertIsNotEnabled()
+        rule.onNodeWithTag(specific).assertIsNamedRadioButton("Set payment date/s").assertIsNotSelected().performClick()
+        assertEquals(listOf("specific_dates"), picked)
+        rule.runOnIdle { runs = payRunsBase.payRuns!!.copy(runMode = "recurring_timeframe", payDateMode = "recurring_date") }
+        scrollPay(specific)
+        rule.onNodeWithTag(specific).assertIsNotEnabled()
+        rule.onNodeWithTag(recurring).assertIsEnabled().assertIsSelected()
+    }
+
     /** iOS `lineManagerReminderSection`: the days, the rulebook's summary and its note to admins. */
     @Test fun theReminderCardHasTheRulebooksWords() {
         rule.setContent(payPage(payRunsState.copy(reminderSummary = "Sent at 08:00, 2 days before payday.")))
@@ -631,7 +649,7 @@ class OrgSettingsContentTest {
             rule.onNodeWithTag(tag).assertUsable()
             rule.assertTextsNotCut(tag)
         }
-        for (box in listOf("run.0.start", "run.0.end", "payDate.1")) {
+        for (box in listOf("run.0.start", "run.0.end", "dateMode", "dateMode.specific_dates", "payDate.1")) {
             scrollPay("orgSettings.payRuns.$box")
             rule.onNodeWithTag("orgSettings.payRuns.$box").assertUsable()
         }
@@ -692,6 +710,22 @@ class OrgSettingsContentTest {
         rule.onNodeWithTag("orgSettings.leave.region").performClick()
         rule.onNodeWithTag("orgSettings.leave.region.GB-SCT").performClick()
         assertEquals("GB-SCT", drafts.last().regionId)
+    }
+
+    /** iOS `TextField("e.g. 25")` with "days" after it, and the usual limit in the empty "Most days carried over" box. */
+    @Test fun theLeaveBoxesShowTheirExamplesAndDays() {
+        var draft by mutableStateOf(leaveBase.leave!!.draft)
+        rule.setContent {
+            OrgSettingsEditContent(OrgSection.Leave, settings.copy(edit = leaveBase), OrgEditState(mayEdit = true, leave = draft), OrgEditActions(leave = { draft = it }), onBack = {})
+        }
+        scrollLeave("orgSettings.leave.days")
+        rule.onNodeWithText("days", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("orgSettings.leave.days").performTextReplacement("")
+        rule.onNodeWithTag("orgSettings.leave.days").performClick()
+        rule.onNodeWithText("e.g. 25", useUnmergedTree = true).assertIsDisplayed()
+        scrollLeave("orgSettings.leave.carryMax")
+        rule.onNodeWithTag("orgSettings.leave.carryMax").performClick()
+        rule.onNodeWithText("5", useUnmergedTree = true).assertIsDisplayed()
     }
 
     /** The rulebook's sentence for days it refuses (P678), whole on every phone, with what was typed still in the box. */

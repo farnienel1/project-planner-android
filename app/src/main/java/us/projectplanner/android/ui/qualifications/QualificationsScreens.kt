@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -69,6 +70,7 @@ import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.canManageOrganisationQualifications
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.IosRowChevron
 import us.projectplanner.android.ui.components.OverviewTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -296,11 +298,15 @@ internal fun QualificationLibraryContent(
             keeper.message?.let { item { QualificationsReason(it, "qualifications.message", PPInk.RedText) } }
             libraryBrowser(lib, query, "qualifications", onSearch, onChip) { row ->
                 PPCard(tag = "qualifications.card.${row.key}") {
-                    LibraryRowText(
-                        row,
+                    Row(
                         Modifier.fillMaxWidth().then(if (keeper.allowed) Modifier.clickable(enabled = keeper.enabled, role = Role.Button) { onEdit(row) } else Modifier)
                             .testTag("qualifications.row.${row.key}").padding(horizontal = 14.dp, vertical = 12.dp),
-                    )
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        LibraryRowText(row, Modifier.weight(1f))
+                        // iOS `templateRow`: the row opens the template's form.
+                        if (keeper.allowed) Box(Modifier.padding(start = 10.dp).testTag("qualifications.row.${row.key}.chevron")) { IosRowChevron() }
+                    }
                 }
             }
         }
@@ -332,6 +338,8 @@ internal fun LazyListScope.libraryBrowser(
     tag: String,
     onSearch: (String) -> Unit,
     onChip: (String) -> Unit,
+    /** A line between the chips and the rows (iOS `AssignQualificationsPickerView`'s hint). */
+    hint: (@Composable () -> Unit)? = null,
     row: @Composable (LibraryRowUi) -> Unit,
 ) {
     item { SearchField(query, stringResource(R.string.qualifications_search), "$tag.search", onChange = onSearch) }
@@ -352,6 +360,7 @@ internal fun LazyListScope.libraryBrowser(
             }
         }
     }
+    hint?.let { item { it() } }
     if (lib.rows.isEmpty()) {
         item {
             Text(

@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -31,6 +32,7 @@ import us.projectplanner.android.data.BookLabourLocation
 import us.projectplanner.android.data.BookLabourPlace
 import us.projectplanner.android.rulebook.BookLabourQuickSlot
 import us.projectplanner.android.rulebook.PersonDayHoursLine
+import us.projectplanner.android.ui.assertCornerRadius
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
@@ -425,6 +427,57 @@ class BookLabourContentTest {
         rule.setContent { BookLabourContent(selfReady(managed = emptyList()), BookLabourActions(), selfBooking = true) }
         on("bookYourself.noMyJobs").assertTextEquals("No projects or small works assigned to you.")
     }
+
+    /** iOS `BookingTarget.subtitle`: "Custom location" under the company's own places only, never in Book labour. */
+    @Test fun aPlaceOfTheCompanysOwnSaysCustomLocation() {
+        val places = listOf(BookLabourLocation("office", "Office", "office", null), BookLabourLocation("custom:Yard", "Yard", "custom", "Yard"))
+        var ui by mutableStateOf(selfReady().copy(locations = places))
+        rule.setContent { BookLabourContent(ui, BookLabourActions(), selfBooking = ui.selfBooking) }
+        on("bookLabourFlow.row.0.pickOtherLocation").assertTextEquals("Office")
+        on("bookLabourFlow.row.1.pickOtherLocation").assertTextEquals("Yard", "Custom location")
+        ui = ready(step = BookLabourStep.Other).copy(locations = places)
+        on("bookLabourFlow.row.1.pickOtherLocation").assertTextEquals("Yard")
+    }
+
+    /** iOS `ManagerSelfBookingJobListView`: the client under the job, where Book labour has the place. */
+    @Test fun bookYourselfsJobListNamesTheClient() {
+        val job = BookLabourJobUi("job-1", "C1", "One Riverside Walk", locality = null, client = "Acme Homes")
+        rule.setContent { BookLabourContent(ready(step = BookLabourStep.Jobs(false), jobs = listOf(job), jobsTotal = 1).copy(selfBooking = true), BookLabourActions(), selfBooking = true) }
+        on("bookLabourFlow.job.job-1").assertTextEquals("C1", "One Riverside Walk", "Acme Homes")
+    }
+
+    /** iOS `ManagerSelfBookingJobListView`: each job on a card of its own, corners of 12; Book labour's list is one card. */
+    @Test fun bookYourselfGivesEachJobACardOfItsOwn() {
+        val tapped = mutableListOf<String>()
+        var ui by mutableStateOf(selfJobs(ownJobs))
+        rule.setContent { BookLabourContent(ui, BookLabourActions(onJob = { tapped += it }), selfBooking = ui.selfBooking) }
+        for (job in ownJobs) {
+            val row = on("bookLabourFlow.job.${job.id}").assertUsable()
+            rule.assertCornerRadius("bookLabourFlow.jobCard.${job.id}", 12.dp)
+            row.performClick()
+        }
+        assertEquals(listOf("job-1", "job-2"), tapped)
+        ui = selfJobs(emptyList())
+        rule.waitForIdle()
+        on("bookLabourFlow.noMatches").assertTextEquals("No matches")
+        ui = selfJobs(ownJobs).copy(selfBooking = false)
+        rule.waitForIdle()
+        on("bookLabourFlow.job.job-1").assertUsable()
+        rule.onNodeWithTag("bookLabourFlow.jobCard.job-1").assertDoesNotExist()
+    }
+
+    @Test fun bookYourselfsJobsUnderEachCondition() {
+        rule.showUnderEachCondition(content = { BookLabourContent(selfJobs(ownJobs), BookLabourActions(), selfBooking = true) }) { condition ->
+            for (job in ownJobs) {
+                on("bookLabourFlow.job.${job.id}").assertUsable()
+                rule.assertTextsNotCut("bookLabourFlow.job.${job.id}")
+            }
+            if (condition.dark) rule.onNodeWithText("Mill Lane", useUnmergedTree = true).assertStandsOutInDark()
+        }
+    }
+
+    private val ownJobs = listOf(BookLabourJobUi("job-1", "C1", "One Riverside Walk", "Leeds"), BookLabourJobUi("job-2", "C2", "Mill Lane", null))
+    private fun selfJobs(jobs: List<BookLabourJobUi>) = ready(step = BookLabourStep.Jobs(false), jobs = jobs, jobsTotal = 2).copy(selfBooking = true)
 
     @Test fun bookYourselfUnderEachCondition() {
         rule.showUnderEachCondition(content = { BookLabourContent(selfReady(), BookLabourActions(), selfBooking = true) }) { condition ->

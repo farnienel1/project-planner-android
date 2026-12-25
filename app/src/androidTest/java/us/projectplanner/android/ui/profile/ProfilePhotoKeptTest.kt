@@ -1,9 +1,14 @@
 package us.projectplanner.android.ui.profile
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.MainScope
 import org.junit.Assert.assertEquals
@@ -15,6 +20,10 @@ import us.projectplanner.android.data.ProfilePhotoOutcome
 import us.projectplanner.android.data.ProfilePhotoSaving
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
 import java.io.File
 
 /** Known issue #810: a profile photo whose square was being chosen when Android closed the app. */
@@ -44,5 +53,32 @@ class ProfilePhotoKeptTest {
         rule.runOnIdle { now.cancelCrop() }
         tester.emulateSavedInstanceStateRestore()
         rule.runOnIdle { assertNull("Cancel", now.ui.value.cropping) }
+    }
+
+    @Test fun aPhotoGoneFromThePhoneIsSaid() {
+        val photo = File.createTempFile("profile", ".jpg", rule.activity.cacheDir).apply { writeText("a photo") }
+        lateinit var now: ProfilePhotoChange
+        val tester = StateRestorationTester(rule)
+        tester.setContent {
+            val change = remember { ProfilePhotoChange(MainScope(), Unused) { null }.also { now = it } }
+            rememberProfilePhotoSource(change)
+            ProfilePhotoDialogs(change.ui.collectAsState().value, null, {}, {}, change::dismissAlert, "photo")
+        }
+        rule.runOnIdle { now.crop(photo) }
+        // The page keeps where it is, not the photo: Android may clear the app's cache meanwhile.
+        rule.runOnIdle { photo.delete() }
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("photo.message").assertTextEquals("The photo you picked is no longer on this phone, so nothing was changed. Choose it again.")
+        rule.onNodeWithTag("photo.ok").performClick()
+        rule.onNodeWithTag("photo.message").assertDoesNotExist()
+    }
+
+    @Test fun aPhotoGoneFromThePhoneIsSaidWholeUnderEachCondition() {
+        rule.showUnderEachCondition(content = { ProfilePhotoDialogs(ProfilePhotoUi(alert = PhotoAlert.Gone), null, {}, {}, {}, "photo") }) { condition ->
+            rule.onNodeWithTag("photo.message").assertIsDisplayed()
+            rule.assertTextsNotCut("photo.message")
+            if (condition.dark) rule.textOf("photo.message").assertStandsOutInDark()
+            rule.onNodeWithTag("photo.ok").assertIsDisplayed()
+        }
     }
 }

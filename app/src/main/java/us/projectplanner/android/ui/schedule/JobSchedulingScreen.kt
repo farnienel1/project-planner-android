@@ -41,6 +41,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -72,6 +73,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.SectionTitle
+import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFamily
@@ -172,29 +174,14 @@ internal fun JobSchedulingContent(
     ) {
         when (ui) {
             JobSchedulingUi.Locked -> item {
-                PPCard(tag = "jobgrid.locked") {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconTile(Icons.Rounded.Lock, PPFamily.System)
-                        Spacer(Modifier.width(12.dp))
-                        Column {
-                            Text(stringResource(R.string.jobgrid_locked_title), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                            Text(stringResource(R.string.jobgrid_locked), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
-                        }
-                    }
-                }
+                // iOS: the system's `ContentUnavailableView`, no card (ProjectDetailView.swift:719–723).
+                UnavailableNotice(Icons.Rounded.Lock, stringResource(R.string.jobgrid_locked_title), "jobgrid.locked", detail = stringResource(R.string.jobgrid_locked))
             }
             JobSchedulingUi.NotFound -> item { EmptyCard(stringResource(R.string.jobgrid_not_found), "jobgrid.notFound") }
             else -> stateItems(state, "jobgrid") { r ->
                 if (r.mayBookPeople || r.mayBookSub) item(key = "bookingActions") { BookingActionCards(r.mayBookPeople, onBookPeople, r.mayBookSub, onBookSub) }
                 if (r.bookingUnanswered) item(key = "bookingUnanswered") { RulesUnavailableRow("jobgrid.booking", wordsTag = "jobgrid.bookingRulesUnavailable") }
-                item { DayHeader(r) }
-                item { GridSection(stringResource(R.string.jobgrid_people), r.people.size.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.jobgrid_people_count, it, it) }) }
-                if (r.people.isEmpty()) item { EmptyCard(stringResource(R.string.jobgrid_empty), "jobgrid.empty") }
-                for (row in r.people) item(key = "p-${row.key}") { GridRowCard(row, r.todayKey, onTile) }
-                if (r.subcontractors.isNotEmpty()) {
-                    item { GridSection(stringResource(R.string.jobgrid_subcontractors), "${r.subcontractors.size}") }
-                    for (row in r.subcontractors) item(key = "s-${row.key}") { GridRowCard(row, r.todayKey, onTile) }
-                }
+                item { WeekCard(r, onTile) }
                 item { Legend(r.legend) }
                 if (r.holidaysMissing) item {
                     Text(stringResource(R.string.holidays_not_loaded), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("jobgrid.holidaysMissing"))
@@ -276,36 +263,58 @@ private fun BookingActionCard(
     }
 }
 
+/** iOS `schedulingWeekOverviewSection`: one card round the day header, everybody booked and the firms (`ppBookingCard(padding: 12)`). */
 @Composable
-private fun GridRowCard(row: GridRowUi, todayKey: String, onTile: (String, String) -> Unit) {
-    PPCard(tag = "jobgrid.row.${row.key}") {
-        Column(Modifier.padding(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                GridInitials(row)
-                Spacer(Modifier.width(8.dp))
-                Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (row.unresolved) {
-                    Spacer(Modifier.width(6.dp))
-                    Text(row.chip ?: stringResource(R.string.jobgrid_unresolved), style = MaterialTheme.typography.labelSmall, color = PPInk.AmberText, modifier = Modifier.testTag("jobgrid.row.${row.key}.unresolved"))
-                } else {
-                    row.role?.let { Spacer(Modifier.width(8.dp)); GridRolePill(it, Modifier.testTag("jobgrid.row.${row.key}.role")) }
-                }
+private fun WeekCard(r: JobSchedulingUi.Ready, onTile: (String, String) -> Unit) {
+    PPCard(radius = 18.dp, tag = "jobgrid.grid") {
+        Column(Modifier.padding(12.dp)) {
+            DayHeader(r)
+            GridSection(stringResource(R.string.jobgrid_people), r.people.size.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.jobgrid_people_count, it, it) })
+            if (r.people.isEmpty()) {
+                Text(
+                    stringResource(R.string.jobgrid_empty), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2,
+                    modifier = Modifier.fillMaxWidth().padding(12.dp).testTag("jobgrid.empty"),
+                )
             }
-            Row(Modifier.padding(top = 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (tile in row.tiles) {
-                    // A tile opens Edit booking (or the chooser) only when the rulebook lets this person edit (iOS
-                    // `ScheduleGridTapGate`); an empty tile of a person's row opens Quick Add (S6) when the rulebook books
-                    // them from it; an empty tile of a firm's row opens Schedule subcontractor when a new firm booking is
-                    // allowed (S8, through [GridTileUi.opens]). An empty tile draws no text: TalkBack reads the rulebook's
-                    // `scheduleEmptyDayLabel` (iOS `SchedulingV2BookingCell`).
-                    val spoken = tile.emptyLabel?.let { label -> Modifier.semantics { contentDescription = label } } ?: Modifier
-                    val tap = when {
-                        tile.opens -> Modifier.clickable(role = Role.Button) { onTile(row.key, tile.dayKey) }
-                        tile.quickAdd -> Modifier.clickable(role = Role.Button) { onTile(row.key, tile.dayKey) }
-                        else -> Modifier
-                    }.then(spoken)
-                    Tile(tile, tile.dayKey == todayKey, Modifier.weight(1f).testTag("jobgrid.row.${row.key}.${tile.dayKey}").then(tap))
-                }
+            for (row in r.people) key("p-${row.key}") { GridRow(row, r.todayKey, onTile) }
+            if (r.subcontractors.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                GridSection(stringResource(R.string.jobgrid_subcontractors), "${r.subcontractors.size}")
+                for (row in r.subcontractors) key("s-${row.key}") { GridRow(row, r.todayKey, onTile) }
+            }
+        }
+    }
+}
+
+/** iOS `schedulingPersonGridRow`: the person over their seven days. */
+@Composable
+private fun GridRow(row: GridRowUi, todayKey: String, onTile: (String, String) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).testTag("jobgrid.row.${row.key}")) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            GridInitials(row)
+            Spacer(Modifier.width(8.dp))
+            Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            if (row.unresolved) {
+                Spacer(Modifier.width(6.dp))
+                Text(row.chip ?: stringResource(R.string.jobgrid_unresolved), style = MaterialTheme.typography.labelSmall, color = PPInk.AmberText, modifier = Modifier.testTag("jobgrid.row.${row.key}.unresolved"))
+            } else {
+                row.role?.let { Spacer(Modifier.width(8.dp)); GridRolePill(it, Modifier.testTag("jobgrid.row.${row.key}.role")) }
+            }
+        }
+        Row(Modifier.padding(top = 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (tile in row.tiles) {
+                // A tile opens Edit booking (or the chooser) only when the rulebook lets this person edit (iOS
+                // `ScheduleGridTapGate`); an empty tile of a person's row opens Quick Add (S6) when the rulebook books
+                // them from it; an empty tile of a firm's row opens Schedule subcontractor when a new firm booking is
+                // allowed (S8, through [GridTileUi.opens]). An empty tile draws no text: TalkBack reads the rulebook's
+                // `scheduleEmptyDayLabel` (iOS `SchedulingV2BookingCell`).
+                val spoken = tile.emptyLabel?.let { label -> Modifier.semantics { contentDescription = label } } ?: Modifier
+                val tap = when {
+                    tile.opens -> Modifier.clickable(role = Role.Button) { onTile(row.key, tile.dayKey) }
+                    tile.quickAdd -> Modifier.clickable(role = Role.Button) { onTile(row.key, tile.dayKey) }
+                    else -> Modifier
+                }.then(spoken)
+                Tile(tile, tile.dayKey == todayKey, Modifier.weight(1f).testTag("jobgrid.row.${row.key}.${tile.dayKey}").then(tap))
             }
         }
     }

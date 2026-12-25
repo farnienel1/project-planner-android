@@ -5,7 +5,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -14,13 +16,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.CheckBox
@@ -30,17 +35,16 @@ import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SnackbarHost
@@ -59,18 +63,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.TaskDraft
 import us.projectplanner.android.ui.booking.RevampColors
+import us.projectplanner.android.ui.components.EqualOrStacked
 import us.projectplanner.android.ui.components.LocalOnNavy
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -107,6 +119,12 @@ internal fun TaskFormContent(
     onKeepEditing: () -> Unit = {},
     uploading: Boolean = false,
     attachments: (@Composable () -> Unit)? = null,
+    /** Edit: a checklist line's box tapped, by the line's id. */
+    onToggleItem: (String) -> Unit = {},
+    /** Edit: "Delete task", where [TaskFormUi.deleteLabel] offers it. */
+    onDelete: () -> Unit = {},
+    /** The task is being deleted: neither Save nor Delete can be tapped. */
+    deleting: Boolean = false,
 ) {
     val draft = ui.draft
     var picking by rememberSaveable { mutableStateOf(false) }
@@ -123,7 +141,7 @@ internal fun TaskFormContent(
             TextButton(onClick = onCancel, modifier = Modifier.testTag("taskForm.cancel")) {
                 Text(ui.word("cancel"), color = Color.White)
             }
-            TextButton(onClick = onSave, enabled = !ui.busy && !uploading, modifier = Modifier.testTag("taskForm.save")) {
+            TextButton(onClick = onSave, enabled = !ui.busy && !uploading && !deleting, modifier = Modifier.testTag("taskForm.save")) {
                 Text(
                     if (ui.busy) stringResource(R.string.task_edit_saving) else ui.word(if (ui.editingId == null) "create" else "save"),
                     color = if (!ui.busy) Color.White else PPColor.OnNavySecondary,
@@ -132,6 +150,7 @@ internal fun TaskFormContent(
             }
         },
     ) {
+        if (ui.editingId == null) item { NewTaskHero() }
         item { SectionTitle(ui.word("titleLabel")) }
         item { Column {
             PPCard {
@@ -203,6 +222,7 @@ internal fun TaskFormContent(
                 draft.items.forEachIndexed { index, line ->
                     if (index > 0) RowDivider(start = 14.dp)
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (ui.editingId != null) FormTick(line.title, line.id in ui.ticked, enabled = !ui.busy, tag = "taskForm.item.$index.tick") { onToggleItem(line.id) }
                         Column(Modifier.weight(1f)) {
                             FormField(line.title, stringResource(R.string.task_edit_item_placeholder), ui.limits["itemMax"], "taskForm.item.$index", singleLine = true) { onChangeItem(line.id, it) }
                         }
@@ -236,6 +256,14 @@ internal fun TaskFormContent(
                 HelperText(ui.word("statusCompletedHint"))
             } }
         }
+        // iOS `EditProjectTaskView` (:5404–5416): the last thing on the form, where `taskAccess.canDelete`; it asks first.
+        ui.deleteLabel?.let { label ->
+            item {
+                PPCard(Modifier.padding(top = 16.dp), radius = 16.dp, tag = "taskForm.delete", onClick = onDelete.takeIf { !ui.busy && !uploading && !deleting }) {
+                    Text(if (deleting) stringResource(R.string.task_edit_deleting) else label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = if (ui.busy || uploading || deleting) PPInk.Ink2 else PPInk.RedText, modifier = Modifier.padding(16.dp))
+                }
+            }
+        }
         item { Spacer(Modifier.height(32.dp)) }
     }
     if (picking) {
@@ -266,9 +294,9 @@ internal fun TaskFormContent(
 }
 
 /**
- * The complete step as a page (iOS `TaskCompletionPopupView`): the checklist to tick, the hint while items are left, the
- * [proof] of work, notes for the manager, then Save progress and Complete task (each greyed out as `taskCompleteStep`
- * says). It can always be left, as on the iPhone.
+ * The complete step as a page (iOS `TaskCompletionPopupView`): the checklist to tick, the [proof] of work and notes for the
+ * manager; Save progress and Complete task (each greyed out as `taskCompleteStep` says) stay at the bottom, the hint under
+ * them while items are left. It can always be left, as on the iPhone.
  */
 @Composable
 internal fun TaskCompleteContent(
@@ -284,15 +312,16 @@ internal fun TaskCompleteContent(
     proof: (@Composable () -> Unit)? = null,
 ) {
     val word = { key: String -> ui.copy[key].orEmpty() }
-    PPPage(plainBar = true, title = word("title"), tag = "taskComplete", onBack = onBack, inlineTitle = true) {
+    PageWithBar(bar = { room -> TaskCompleteBar(ui, uploading, room, onSaveProgress, onComplete) }) { PPPage(plainBar = true, title = word("title"), tag = "taskComplete", onBack = onBack, inlineTitle = true) {
         hero?.let { (title, job) -> item { CompleteHero(title, job) } }
         if (ui.step.showChecklist) {
-            item { SectionTitle(stringResource(R.string.task_edit_checklist_done, ui.step.done, ui.step.total)) }
+            item { ChecklistHeader(stringResource(R.string.task_edit_checklist_count, ui.step.done, ui.step.total), "taskComplete.checklist.header", PPInk.Ink2, required = true) }
             item {
                 PPCard(radius = 18.dp, tag = "taskComplete.checklist") {
+                    ChecklistBar(ui.step.done, ui.step.total, "taskComplete.checklist.bar", Modifier.padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 4.dp))
                     ui.items.forEachIndexed { index, line ->
                         if (index > 0) RowDivider(start = 44.dp)
-                        val ticked = ui.ticks.any { it.equals(line.id, ignoreCase = true) }
+                        val ticked = line.id in ui.ticked
                         Row(
                             // Toggleable, so TalkBack says whether the line is ticked.
                             Modifier.fillMaxWidth().toggleable(value = ticked, enabled = !ui.busy, role = Role.Checkbox) { onToggle(line.id) }
@@ -323,7 +352,7 @@ internal fun TaskCompleteContent(
                 }
             }
         }
-        ui.step.hint?.let { hint -> item { HelperText(hint, "taskComplete.hint") } }
+        if (ui.step.showChecklist) item { HelperText(word(TaskEditController.CHECKLIST_HELPER), "taskComplete.helper") }
         proof?.let { files -> item { files() } }
         item { SectionTitle(word("notesLabel")) }
         item {
@@ -331,72 +360,144 @@ internal fun TaskCompleteContent(
                 FormField(ui.notes, word("notesPlaceholder"), ui.notesMax, "taskComplete.notes", singleLine = false, onChange = onNotes)
             }
         }
-        item {
-            // One button per line, so neither label is squeezed at the largest text on a small phone.
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
-                    onClick = onSaveProgress,
-                    enabled = !ui.busy && !uploading && ui.step.saveProgressEnabled,
-                    shape = CircleShape,
-                    modifier = Modifier.fillMaxWidth().testTag("taskComplete.saveProgress"),
-                ) { Text(word("saveProgress")) }
-                Button(
-                    onClick = onComplete,
-                    enabled = !ui.busy && !uploading && ui.step.completeEnabled,
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = PPInk.Green),
-                    modifier = Modifier.fillMaxWidth().testTag("taskComplete.confirm"),
-                ) { Text(word("confirm"), fontWeight = FontWeight.SemiBold) }
-            }
-        }
         item { Spacer(Modifier.height(24.dp)) }
+    } }
+}
+
+/** The complete step's fixed buttons (iOS `bottomBar`): Save progress and Complete task side by side, one above the other where a word would split, then what is left to tick. */
+@Composable
+private fun TaskCompleteBar(ui: TaskCompleteUi, uploading: Boolean, room: Dp, onSaveProgress: () -> Unit, onComplete: () -> Unit) {
+    val free = !ui.busy && !uploading
+    // The keyboard open on a small phone at the largest text: the hint gives its room to what is being typed.
+    val tight = room < 360.dp && LocalDensity.current.fontScale > 1.3f
+    FixedBar("taskComplete.bar") {
+        EqualOrStacked(10.dp, Modifier.fillMaxWidth()) {
+            BarButton(ui.copy["saveProgress"].orEmpty(), null, main = false, enabled = free && ui.step.saveProgressEnabled, tag = "taskComplete.saveProgress", onClick = onSaveProgress)
+            BarButton(ui.copy["confirm"].orEmpty(), Icons.Rounded.CheckCircle, main = true, enabled = free && ui.step.completeEnabled, tag = "taskComplete.confirm", onClick = onComplete)
+        }
+        ui.step.hint?.takeUnless { tight }?.let { Text(it, fontSize = 12.sp, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().testTag("taskComplete.hint")) }
+    }
+}
+
+/** [page] with [bar] fixed under it (iOS `.safeAreaInset(edge: .bottom)`); the bar is told the height the two share. */
+@Composable
+internal fun PageWithBar(bar: @Composable (room: Dp) -> Unit, page: @Composable () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val room = maxHeight
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f)) { page() }
+            bar(room)
+        }
+    }
+}
+
+/** A bar fixed at the bottom of a page: the card colour, a hairline on top, above the phone's own navigation bar. */
+@Composable
+private fun FixedBar(tag: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().background(RevampColors.Surface).testTag(tag)) {
+        Box(Modifier.fillMaxWidth().height(0.5.dp).background(RevampColors.Border))
+        Column(Modifier.navigationBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+    }
+}
+
+/** One of a [FixedBar]'s buttons (iOS 15 semibold, corners of 14): the [main] one white on blue, grey while it is off; the other blue on the card colour with a border. */
+@Composable
+private fun BarButton(label: String, icon: ImageVector?, main: Boolean, enabled: Boolean, tag: String, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    val ink = if (!enabled) PPInk.Ink2 else if (main) Color.White else PPInk.BlueText
+    Row(
+        Modifier.heightIn(min = 48.dp).clip(shape)
+            .background(if (!main) RevampColors.Surface else if (enabled) RevampColors.BlueFill else RevampColors.DisabledFill)
+            .then(if (main) Modifier else Modifier.border(1.dp, RevampColors.SearchBorder, shape))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick).testTag(tag).padding(horizontal = 12.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        icon?.let { Icon(it, contentDescription = null, tint = ink, modifier = Modifier.size(18.dp)) }
+        Text(label, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = ink, textAlign = TextAlign.Center)
+    }
+}
+
+/** "CHECKLIST", "REQUIRED" on the complete step (iOS :5803–5825), and [count] at the right. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ChecklistHeader(count: String, tag: String, countColour: Color, required: Boolean = false) {
+    FlowRow(
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 8.dp).testTag(tag),
+        horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        val words = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.8.sp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(R.string.task_checklist_caps), style = words, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
+            if (required) Text(
+                stringResource(R.string.task_edit_required), fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium, color = RevampColors.RequiredPillFg,
+                modifier = Modifier.align(Alignment.CenterVertically).clip(CircleShape).background(RevampColors.RequiredPillBg).padding(horizontal = 7.dp, vertical = 2.dp).testTag("$tag.required"),
+            )
+        }
+        Text(count, style = words.copy(letterSpacing = 0.sp), fontWeight = FontWeight.SemiBold, color = countColour, modifier = Modifier.testTag("$tag.count"))
+    }
+}
+
+/** iOS's bar over a checklist (:5826–5846, :7023–7043): 5 pt, the ticked share in blue, 8 at least. [done] of [total] is the rulebook's (`taskCompleteStep`), drawn only. */
+@Composable
+internal fun ChecklistBar(done: Int, total: Int, tag: String, modifier: Modifier = Modifier) {
+    val share = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
+    Box(modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(RevampColors.Border).testTag(tag)) {
+        Box(Modifier.widthIn(min = 8.dp).fillMaxWidth(share).height(5.dp).clip(CircleShape).background(Brush.horizontalGradient(listOf(RevampColors.Blue, RevampColors.BlueLight))).testTag("$tag.done"))
     }
 }
 
 /**
- * The task page's buttons: the rulebook's actions (Start, Complete, Reopen; the primary one filled), then Edit and
- * Delete task where `taskAccess` allows. Offline every button is greyed out with the rulebook's online-only words.
+ * The task page's buttons, fixed at the bottom (iOS `carryOutLabelButton`): the rulebook's actions (Start, Complete,
+ * Reopen), the primary one filled. The iPhone has the primary one only; Android keeps the others `taskActions` offers
+ * beside it, as web does. Offline each is greyed out with the rulebook's online-only words, which also say why the "…"
+ * menu's Edit and Delete task are off ([TaskMoreMenu]).
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun TaskActionBar(
-    ui: TaskActionsUi,
-    busy: Boolean,
-    onAction: (String) -> Unit,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    val enabled = ui.blocked == null && !busy
-    if (ui.actions.isEmpty() && !ui.canEdit && !ui.canDelete) return
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("task.actions")) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+internal fun TaskActionBar(ui: TaskActionsUi, busy: Boolean, onAction: (String) -> Unit) {
+    val said = ui.blocked?.takeIf { ui.actions.isNotEmpty() || ui.canEdit || ui.canDelete }
+    if (ui.actions.isEmpty() && said == null) return
+    FixedBar("task.actions") {
+        if (ui.actions.isNotEmpty()) EqualOrStacked(10.dp, Modifier.fillMaxWidth()) {
             ui.actions.forEach { (action, label) ->
-                if (action == ui.primary) {
-                    Button(onClick = { onAction(action) }, enabled = enabled, shape = CircleShape, modifier = Modifier.testTag("task.action.$action")) {
-                        Text(label, fontWeight = FontWeight.SemiBold)
-                    }
-                } else {
-                    OutlinedButton(onClick = { onAction(action) }, enabled = enabled, shape = CircleShape, modifier = Modifier.testTag("task.action.$action")) {
-                        Text(label)
-                    }
-                }
-            }
-            if (ui.canEdit) {
-                OutlinedButton(onClick = onEdit, enabled = enabled, shape = CircleShape, modifier = Modifier.testTag("task.edit")) {
-                    Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(ui.editLabel)
-                }
-            }
-            if (ui.canDelete) {
-                OutlinedButton(onClick = onDelete, enabled = enabled, shape = CircleShape, modifier = Modifier.testTag("task.delete")) {
-                    Icon(Icons.Rounded.Delete, contentDescription = null, tint = if (enabled) PPInk.Red else PPInk.Ink3, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(ui.deleteLabel, color = if (enabled) PPInk.RedText else PPInk.Ink2)
-                }
+                val main = action == ui.primary
+                BarButton(if (main && busy) stringResource(R.string.task_edit_saving) else label, actionIcon(action), main, enabled = ui.blocked == null && !busy, tag = "task.action.$action") { onAction(action) }
             }
         }
-        ui.blocked?.let { Text(it, fontSize = 12.sp, color = PPInk.Ink2, modifier = Modifier.padding(top = 6.dp).testTag("task.actions.offline")) }
+        said?.let { Text(it, fontSize = 12.sp, color = PPInk.Ink2, modifier = Modifier.testTag("task.actions.offline")) }
+    }
+}
+
+/** iOS's symbol for each of the rulebook's actions: `play.fill`, `checkmark.circle.fill`, `arrow.uturn.backward`. */
+private fun actionIcon(action: String): ImageVector? = when (action) {
+    "start" -> Icons.Rounded.PlayArrow
+    "complete" -> Icons.Rounded.CheckCircle
+    "reopen" -> Icons.AutoMirrored.Rounded.Undo
+    else -> null
+}
+
+/** The "…" in the task page's bar (iOS :6706–6730): Edit, then Delete task in red, each where `taskAccess` allows; off while offline or saving. */
+@Composable
+internal fun TaskMoreMenu(ui: TaskActionsUi, busy: Boolean, onEdit: () -> Unit, onDelete: () -> Unit) {
+    if (!ui.canEdit && !ui.canDelete) return
+    val enabled = ui.blocked == null && !busy
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, modifier = Modifier.size(48.dp).testTag("task.more")) {
+            Box(
+                Modifier.size(36.dp).clip(CircleShape).background(RevampColors.Surface).border(0.5.dp, RevampColors.SearchBorder, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Rounded.MoreHoriz, contentDescription = stringResource(R.string.task_more_actions), tint = PPInk.Ink, modifier = Modifier.size(20.dp)) }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (ui.canEdit) DropdownMenuItem(
+                text = { Text(ui.editLabel) }, enabled = enabled, onClick = { open = false; onEdit() },
+                leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) }, modifier = Modifier.testTag("task.edit"),
+            )
+            if (ui.canDelete) DropdownMenuItem(
+                text = { Text(ui.deleteLabel, color = if (enabled) PPInk.RedText else PPInk.Ink2) }, enabled = enabled, onClick = { open = false; onDelete() },
+                leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = if (enabled) PPInk.Red else PPInk.Ink3) }, modifier = Modifier.testTag("task.delete"),
+            )
+        }
     }
 }
 
@@ -414,7 +515,8 @@ internal fun NewTaskButton(label: String, onClick: () -> Unit) {
 internal fun TaskAlertDialog(alert: TaskAlert, onDismiss: () -> Unit, onRetry: () -> Unit) {
     when (alert) {
         is TaskAlert.RulesUnavailable -> AlertDialog(
-            onDismissRequest = onDismiss,
+            // A form brought back waits behind it (#810): only its buttons close it, never a tap beside it or Back.
+            onDismissRequest = {},
             text = { Text(stringResource(R.string.engine_failed), modifier = Modifier.testTag("task.alert.rulesUnavailable")) },
             confirmButton = { TextButton(onClick = onRetry, modifier = Modifier.testTag("task.alert.retry")) { Text(stringResource(R.string.try_again)) } },
             dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.task_edit_ok)) } },
@@ -425,6 +527,7 @@ internal fun TaskAlertDialog(alert: TaskAlert, onDismiss: () -> Unit, onRetry: (
             text = { Text(alert.message, modifier = Modifier.testTag("task.alert.message")) },
             confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("task.alert.ok")) { Text(stringResource(R.string.task_edit_ok)) } },
         )
+        is TaskAlert.FilesGone -> TaskAlertDialog(TaskAlert.Failed(pluralStringResource(R.plurals.files_picked_gone, alert.count, alert.count)), onDismiss, onRetry)
     }
 }
 
@@ -597,7 +700,49 @@ internal fun TaskFormHost(c: TaskEditController, ui: TaskFormUi) {
         onKeepEditing = c::keepEditing,
         uploading = files?.uploading == true,
         attachments = files?.let { { TaskFilesHost(c.files, it, enabled = !ui.busy) } },
+        onToggleItem = c::toggleFormTick,
+        onDelete = { ui.editingId?.let { c.askDelete(it, ui.opened.title) } },
+        deleting = c.busy.collectAsStateWithLifecycle().value,
     )
+    val confirm = c.deleteConfirm.collectAsStateWithLifecycle().value?.takeIf { it.taskId == ui.editingId }
+    if (confirm != null) TaskDeleteDialog(confirm, onDelete = { c.delete(confirm.taskId) }, onCancel = c::cancelDelete)
+}
+
+/** New task's heading (iOS `heroCard`, ProjectDetailView.swift:4311–4356): a checklist on a blue square with a plus at its corner. */
+@Composable
+private fun NewTaskHero() {
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp).fillMaxWidth().clip(shape).background(RevampColors.Surface).border(0.5.dp, RevampColors.Border, shape)
+            .padding(horizontal = 18.dp, vertical = 16.dp).testTag("taskForm.hero"),
+        horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(56.dp).testTag("taskForm.hero.icon")) {
+            Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(RevampColors.InitialsFill), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Checklist, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+            }
+            Box(
+                Modifier.align(Alignment.BottomEnd).size(22.dp).clip(CircleShape).background(RevampColors.Surface).border(2.dp, RevampColors.Canvas, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Rounded.Add, contentDescription = null, tint = RevampColors.Blue, modifier = Modifier.size(14.dp)) }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(stringResource(R.string.task_edit_new_heading), fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, color = RevampColors.Ink)
+            Text(stringResource(R.string.task_edit_new_heading_note), fontSize = 12.sp, lineHeight = 16.sp, color = PPInk.Ink2)
+        }
+    }
+}
+
+/** The box before a checklist line on Edit (web `TaskForm`): TalkBack reads "<line> ticked" with whether it is. */
+@Composable
+private fun FormTick(title: String, ticked: Boolean, enabled: Boolean, tag: String, onToggle: () -> Unit) {
+    val label = stringResource(R.string.task_edit_item_ticked, title.ifBlank { stringResource(R.string.task_edit_item_unnamed) })
+    Box(
+        Modifier.size(48.dp).toggleable(value = ticked, enabled = enabled, role = Role.Checkbox) { onToggle() }.semantics { contentDescription = label }.testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(if (ticked) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank, contentDescription = null, tint = if (ticked) PPInk.Blue else PPInk.Slate, modifier = Modifier.size(24.dp))
+    }
 }
 
 /** iOS `completeHeroCard` (ProjectDetailView.swift:5752–5784): a checklist on a green square, the task's title and its job. */

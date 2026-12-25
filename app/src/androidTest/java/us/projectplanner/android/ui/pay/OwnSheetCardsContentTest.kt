@@ -1,13 +1,22 @@
 package us.projectplanner.android.ui.pay
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -15,6 +24,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -32,12 +43,19 @@ import us.projectplanner.android.data.SheetLabour
 import us.projectplanner.android.data.SheetLabourTotals
 import us.projectplanner.android.data.SheetLeaveLine
 import us.projectplanner.android.data.SheetNotice
+import us.projectplanner.android.data.SheetPayRun
 import us.projectplanner.android.data.SheetPayRuns
 import us.projectplanner.android.data.TimesheetEntryKinds
 import us.projectplanner.android.rulebook.OwnTimesheetCorrection
+import us.projectplanner.android.ui.assertCornerRadius
+import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
+import us.projectplanner.android.ui.theme.PPSystem
+import kotlin.math.abs
 
 /** The status, changes, versions, leave and payment cards of the person's own sheet (A65), with made-up rulebook answers. */
 @RunWith(AndroidJUnit4::class)
@@ -55,7 +73,7 @@ class OwnSheetCardsContentTest {
         byManager = changes.copy(heading = "Changed by your line manager", rows = changes.rows.take(1), showAllLabel = null),
         leave = listOf(SheetLeaveLine("h1", "2026-11-04", "Annual leave (morning)")),
     )
-    private val runs = SheetPayRuns("Sun 1 Nov – Sun 15 Nov · paid Fri 20 Nov", "Send every sheet by Monday noon.")
+    private val runs = SheetPayRuns(listOf(SheetPayRun("1" to "15", payoutDay = "20"), SheetPayRun("16" to "31")), "Send every sheet by Monday noon.")
 
     private fun sheet(cards: OwnSheetCards?, runs: SheetPayRuns? = this.runs) = SheetDetail(
         documentId = "sheet1", personName = "Sam Self", startDayKey = "2026-11-01", endDayKey = "2026-11-15", revisionLabel = "REV 1",
@@ -68,6 +86,19 @@ class OwnSheetCardsContentTest {
 
     private fun to(tag: String) = rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag(tag)).let { rule.onNodeWithTag(tag, useUnmergedTree = true) }
     private fun none(tag: String) = assertEquals(tag, 0, rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().size)
+
+    /** The iPhone's corners: 14 round the status card, 12 round the earlier versions and the pay runs (`timesheetCardChrome`, `paymentSummary`). */
+    @Test fun theCardsHaveThePhonesCorners() {
+        rule.setContent {
+            Column(Modifier.fillMaxSize().background(PPInk.Page).padding(top = 20.dp)) {
+                OwnStatusCard(cards.status!!)
+                EarlierVersionsCard(cards.earlierTitle, cards.earlier, "Europe/London")
+                SheetPayRunsCard(runs)
+            }
+        }
+        rule.assertCornerRadius("pay.sheet.statusCard", 14.dp)
+        for (tag in listOf("pay.sheet.earlier", "pay.sheet.payRuns")) rule.assertCornerRadius(tag, 12.dp)
+    }
 
     @Test fun whoseTurnWhatChangedAndTheVersionsShowInTheIPhonesOrder() {
         rule.setContent { SheetContent(PageState.Ready(sheet(cards)), onBack = {}) }
@@ -92,8 +123,57 @@ class OwnSheetCardsContentTest {
         rule.onNodeWithText("Annual leave (morning)", useUnmergedTree = true).assertExists()
         rule.onNodeWithText("No hours or pay", useUnmergedTree = true).assertExists()
         none("pay.sheet.labour.empty")
-        to("pay.sheet.payRuns.run").assertTextEquals("Sun 1 Nov – Sun 15 Nov · paid Fri 20 Nov")
+        to("pay.sheet.payRuns.run.0").assertTextEquals("• Run: 1 - 15")
+        to("pay.sheet.payRuns.payout.0").assertTextEquals("• Payout day 20")
+        to("pay.sheet.payRuns.run.1").assertTextEquals("• Run: 16 - 31")
+        none("pay.sheet.payRuns.payout.1")
+        none("pay.sheet.payRuns.noRules")
         to("pay.sheet.payRuns.note").assertTextEquals("Send every sheet by Monday noon.")
+    }
+
+    /** A weekly run in the rulebook's words, paid on the organisation's weekday. */
+    @Test fun aWeeklyRunSaysItsWeekAndItsPayday() {
+        rule.setContent { SheetContent(PageState.Ready(sheet(cards, SheetPayRuns(listOf(SheetPayRun(week = "In arrears: Monday to Sunday (of the previous week)", payoutWeekday = "Friday")), null))), onBack = {}) }
+        to("pay.sheet.payRuns.run.0").assertTextEquals("• In arrears: Monday to Sunday (of the previous week)")
+        to("pay.sheet.payRuns.payout.0").assertTextEquals("• Payout every Friday")
+    }
+
+    /** iOS `TimesheetTopCard`: whose turn it is, what changed and the notices are inside one card; the other cards are not. */
+    @Test fun whoseTurnWhatChangedAndTheNoticesAreOneCard() {
+        rule.setContent { SheetContent(PageState.Ready(sheet(cards)), onBack = {}) }
+        val inTop = hasAnyAncestor(hasTestTag("pay.sheet.topCard"))
+        val card = rule.onNodeWithTag("pay.sheet.topCard").getUnclippedBoundsInRoot()
+        val parts = listOf("pay.sheet.statusCard", "pay.sheet.changes", "pay.sheet.notices").map { tag ->
+            rule.onNode(hasTestTag(tag) and inTop, useUnmergedTree = true).assertExists().getUnclippedBoundsInRoot()
+        }
+        for (part in parts) assertEquals("a part is as wide as the card", card.right.value - card.left.value, part.right.value - part.left.value, 0.75f)
+        for ((above, below) in parts.zipWithNext()) assertTrue("the changes, then the notices, each under a line", below.top > above.bottom)
+        to("pay.sheet.earlier")
+        rule.onNode(hasTestTag("pay.sheet.earlier") and inTop, useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    /** iOS `TimesheetNextStepCard`'s bar of 4 down the left edge, and `TimesheetNoticesCard`'s dot of 8 before plain words. */
+    @Test fun theStatusHasItsColouredBarAndEachNoticeItsDot() {
+        rule.setContent {
+            Column(Modifier.fillMaxSize().background(PPInk.Page).padding(top = 20.dp)) {
+                OwnStatusCard(cards.status!!)
+                SheetNoticesCard(listOf(SheetNotice("change", "Please sign again."), SheetNotice("revedit", "You can change the bookings.", info = true)))
+            }
+        }
+        assertColour("pay.sheet.statusCard", PPSystem.Blue, 2.dp, 24.dp)
+        assertColour("pay.sheet.statusCard", PPInk.Card, 8.dp, 24.dp)
+        // The middle of the dot: 12 in and 10 down, 5 more to sit by the first line, then half of its 8.
+        for ((tag, colour) in listOf("pay.sheet.notice.change" to PPSystem.Orange, "pay.sheet.notice.revedit" to PPInk.Blue)) {
+            assertColour(tag, colour, 16.dp, 19.dp)
+            assertColour(tag, PPInk.Card, 6.dp, 19.dp)
+        }
+    }
+
+    private fun assertColour(tag: String, expected: Color, x: Dp, y: Dp) {
+        val pixels = rule.onNodeWithTag(tag).captureToImage().toPixelMap()
+        val at = with(rule.density) { pixels[x.roundToPx(), y.roundToPx()] }
+        val off = maxOf(abs(at.red - expected.red), abs(at.green - expected.green), abs(at.blue - expected.blue))
+        assertTrue("$tag is $at at $x, $y, not $expected", off < 0.02f)
     }
 
     /** A failed or late read of the leave is said under the period's lines, never shown as no leave. */
@@ -108,11 +188,12 @@ class OwnSheetCardsContentTest {
     }
 
     @Test fun aSheetWaitsForNoCardAndSaysWhatIsDoneElsewhere() {
-        var shown by mutableStateOf(sheet(null, SheetPayRuns("Run", null)))
+        var shown by mutableStateOf(sheet(null, SheetPayRuns(null, null)))
         rule.setContent { SheetContent(PageState.Ready(shown), onBack = {}) }
         rule.onNodeWithTag("pay.sheet.notice.change").assertIsDisplayed()
         none("pay.sheet.statusCard")
         to("pay.sheet.labour.empty").assertExists()
+        to("pay.sheet.payRuns.noRules").assertTextEquals("Couldn't load the rules — try again")
         none("pay.sheet.payRuns.note")
         shown = sheet(OwnSheetCards(status = OwnSheetStatus("Signed off", "done", generatePrompt = "Next: generate your timesheet")))
         rule.waitForIdle()
@@ -167,10 +248,14 @@ class OwnSheetCardsContentTest {
 
     @Test fun theCardsStayReadableAtTheLargestTextInDarkModeAndOnASmallPhone() = rule.showUnderEachCondition(content = {
         SheetContent(PageState.Ready(sheet(correcting("reviewAndSignAgain").copy(leaveNotLoaded = true))), onBack = {})
-    }) {
-        for (tag in listOf("pay.sheet.statusCard", "pay.sheet.correct", "pay.sheet.earlier", "pay.sheet.leave.h1", "pay.sheet.leave.notLoaded", "pay.sheet.payRuns")) {
+    }) { condition ->
+        for (tag in listOf("pay.sheet.topCard", "pay.sheet.statusCard", "pay.sheet.changes", "pay.sheet.notices", "pay.sheet.correct", "pay.sheet.earlier", "pay.sheet.leave.h1", "pay.sheet.leave.notLoaded", "pay.sheet.payRuns")) {
             to(tag).assertExists()
             rule.assertTextsNotCut(tag)
+        }
+        if (condition.dark) {
+            to("pay.sheet.notice.change").assertExists()
+            rule.textOf("pay.sheet.notice.change").assertStandsOutInDark()
         }
     }
 }

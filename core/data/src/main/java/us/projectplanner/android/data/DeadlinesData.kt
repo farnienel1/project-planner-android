@@ -24,6 +24,7 @@ import us.projectplanner.android.rulebook.deadlineDayText
 import us.projectplanner.android.rulebook.deadlineDependants
 import us.projectplanner.android.rulebook.deadlineDisplays
 import us.projectplanner.android.rulebook.deadlineHistoryLines
+import us.projectplanner.android.rulebook.deadlineStatusLabels
 import us.projectplanner.android.rulebook.deadlineList
 import us.projectplanner.android.rulebook.deadlineListWords
 import us.projectplanner.android.rulebook.deadlineMovedNotes
@@ -67,6 +68,8 @@ data class DeadlineRow(
     val dependants: DeadlineDependants = DeadlineDependants(),
     /** What this deadline itself waits on and what waits on it, of every deadline of the job ([deadlineLinks]). */
     val links: DeadlineLinks = DeadlineLinks(),
+    /** `deadlineStatusLabel`: the stored status in words, for the badge on its page (never the worked-out one in [display]). */
+    val storedStatusLabel: String = "",
 ) {
     val item: JsonObject get() = copy.item
 }
@@ -227,6 +230,7 @@ class DeadlinesData(
         val fileRefs = items.map { it.text("fileURL") }
         val fileLinks = engine.openableStoredFileRefs(fileRefs) ?: return no
         val histories = engine.deadlineHistoryLines(items, zone) ?: return no
+        val statuses = engine.deadlineStatusLabels(items) ?: return no
         val dependants = engine.deadlineDependants(read.map { it.item }, items.map { it.text("id").orEmpty() }, zone) ?: return no
         val links = deadlineLinks(engine, items, dependants, read.map { it.item }, now, zone) ?: return no
         val deadlineRows = ArrayList<DeadlineRow>()
@@ -234,7 +238,7 @@ class DeadlinesData(
             val display = displays[index]
             val due = item.text("dueDayKey")?.takeIf { it.isNotBlank() }?.let { engine.deadlineDayText(it, withYear = true) ?: return no } ?: ""
             val start = item.text("startDayKey")?.takeIf { it.isNotBlank() }?.let { engine.deadlineDayText(it, withYear = true) ?: return no } ?: ""
-            deadlineRows += DeadlineRow(copies[index], display, due, start, moved[index], fileLinks.getOrNull(index), histories[index], dependants[index], links[index])
+            deadlineRows += DeadlineRow(copies[index], display, due, start, moved[index], fileLinks.getOrNull(index), histories[index], dependants[index], links[index], statuses[index])
         }
         return DeadlinesState.Ready(
             job = job,

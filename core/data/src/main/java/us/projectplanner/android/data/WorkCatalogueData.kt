@@ -151,7 +151,8 @@ class WorkCatalogueData(
         if (viewer !is ViewerState.Ready || lists.any { it == null }) return CatalogueState.Loading
         val all = lists.map { it as Live.Rows }
         val (clients, jobs, managers, operatives, bookings) = all
-        // The visibility context as the works lists pass it (known issue #11: no tasks or deadlines yet).
+        // The visibility context as the works lists pass it, without tasks or deadlines: only staff open a client, and they
+        // see every job.
         val context = JsonObject(mapOf(
             "managers" to JsonArray(managers.items),
             "operatives" to JsonArray(operatives.items),

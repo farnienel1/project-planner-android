@@ -48,6 +48,27 @@ class MyProfileEditContentTest {
         assertEquals(1, typed.size)
     }
 
+    /** Known issue #810: typed when Android closed the app, never kept, and said in plain words on every phone. */
+    @Test fun aPrivateNumberThatWasNotKeptIsSaid() {
+        val tag = "settingsProfileDetail.billingMessage"
+        val shown = listOf(
+            ProfileNote.NotKept(vat = true, utr = false) to "The VAT number you typed was not kept when the app closed, because it is private. Type it again.",
+            ProfileNote.NotKept(vat = false, utr = true) to "The UTR number you typed was not kept when the app closed, because it is private. Type it again.",
+            ProfileNote.NotKept(vat = true, utr = true) to "The VAT and UTR numbers you typed were not kept when the app closed, because they are private. Type them again.",
+        )
+        val note = mutableStateOf(shown.first().first)
+        rule.showUnderEachCondition(content = { MyProfileContent(AccountLoad.Ready(profile()), onBack = {}, edit = ProfileEdit(billingNote = note.value)) }) { condition ->
+            for ((said, words) in shown) {
+                note.value = said
+                rule.waitForIdle()
+                rule.onNodeWithTag("settingsProfileDetail.page").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertTextEquals(words)
+                rule.textOf(tag).assertTextNotCut()
+                if (condition.dark) rule.textOf(tag).assertStandsOutInDark()
+            }
+        }
+    }
+
     @Test fun aChangedMobileTurnsSaveOn() {
         var saved = 0
         rule.setContent {

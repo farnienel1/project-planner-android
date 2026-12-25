@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -340,6 +341,10 @@ sealed interface MaterialHistory {
  * Every quote and order sent for a job, newest first: `materialSendRecords` where `projectId in jobIdQueryValues`
  * (iOS `listenMaterialSendRecords`), each through `parseMaterialSendRecordDocument`. Only listened to when the viewer's
  * role may see it (`canViewMaterialOrderHistory`, as iOS hides the history button); no answer is RulesUnavailable.
+ *
+ * Firestore answers from the phone first. Nothing kept there is not yet an answer (iOS asks the server only and shows
+ * its spinner until then), so it stays [ReadState.Loading] until the server answers, the read is refused or
+ * [offlineWaitMs] has passed: the page never says "Could not load history" while it is still loading (known issue #841).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class JobMaterialHistoryData(
@@ -348,13 +353,24 @@ class JobMaterialHistoryData(
     listener: PlannedListener,
     session: Session,
     jobId: String,
+    /** How long nothing kept on this phone waits for the server's answer. */
+    private val offlineWaitMs: Long = ComplianceData.OFFLINE_WAIT_MS,
 ) {
     private val sends: Flow<ReadState<MaterialHistory>> = listener.readRows(
         session.organizationId,
         jobQueries(engine, "materialSendRecords", jobId),
     ) { engine.parseMaterialSendRecords(it, session.timeZone) }
+        .transformLatest<Live, Live?> { live ->
+            // Offline with nothing kept, the listener only ever gives this. The server's answer cancels the wait.
+            if (live is Live.Rows && live.items.isEmpty() && live.fromCache && live.failedSources == 0) {
+                emit(null)
+                delay(offlineWaitMs)
+            }
+            emit(live)
+        }
         .mapLatest { live ->
             when (live) {
+                null -> ReadState.Loading
                 Live.RulesUnavailable -> ReadState.RulesUnavailable
                 is Live.Rows -> {
                     val records = live.items.sortedByDescending { (it["sentAtMs"] as? JsonPrimitive)?.content?.toDoubleOrNull() ?: 0.0 }

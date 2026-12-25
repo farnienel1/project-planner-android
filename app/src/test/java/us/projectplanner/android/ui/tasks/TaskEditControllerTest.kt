@@ -160,7 +160,7 @@ class TaskEditControllerTest {
         assertEquals(refs["today"]!!.jsonPrimitive.content, ui.draft.dueDayKey)
         assertEquals("2026-12-17", ui.draft.dueDayKey)
         assertEquals(refs["todayText"]!!.jsonPrimitive.content, ui.dueText)
-        assertEquals("P-104 · High Street", ui.jobLine)
+        assertEquals("P-104 High Street", ui.jobLine)
         assertEquals("New task", ui.copy["titleNew"])
         // `taskAssigneeCandidates`: the inactive operative is not offered.
         assertEquals(listOf(PersonChoice("m1", "Max Field")), ui.managers)
@@ -182,10 +182,10 @@ class TaskEditControllerTest {
             advanceUntilIdle()
             return c.form.value!!.jobLine
         }
-        assertEquals("S-104 · High Street", line("J1", "smallWorks"))
-        assertEquals("P-104 · High Street", line("J1", "projects"))
-        assertEquals("P-104 · High Street", line("J1", null))
-        assertEquals("an id the project has in other capitals", "S-105 · High Street", line("j1", "smallWorks"))
+        assertEquals("S-104 High Street", line("J1", "smallWorks"))
+        assertEquals("P-104 High Street", line("J1", "projects"))
+        assertEquals("P-104 High Street", line("J1", null))
+        assertEquals("an id the project has in other capitals", "S-105 High Street", line("j1", "smallWorks"))
     }
 
     /** iOS `TaskPeoplePickerSheet`: name, email or trade, together with the Trade filter; whoever is chosen stays. */
@@ -558,6 +558,132 @@ class TaskEditControllerTest {
         }
     }
 
+    /** Web `TaskForm`: the boxes on Edit start from the task's ticks, and Save changes sends what they say now. */
+    @Test fun theBoxesOnEditTickAndUntickThroughTheRulebook() = runTest {
+        val editing = FakeEditing()
+        val c = TaskEditController(engine(), editing, this, session, nowMs = { clock })
+        c.openEdit(board(), JsonObject(task + ("completedItemIds" to JsonArray(listOf(JsonPrimitive("i1"))))))
+        advanceUntilIdle()
+        assertEquals(listOf("i1"), c.form.value!!.ticks)
+        assertEquals("`taskItemTicked` says which boxes are ticked", setOf("i1"), c.form.value!!.ticked)
+        assertFalse(c.form.value!!.changed)
+        c.openEdit(board(), task)
+        advanceUntilIdle()
+        // Two taps, one straight after the other: both count.
+        c.toggleFormTick("i1")
+        c.toggleFormTick("i2")
+        advanceUntilIdle()
+        assertEquals(listOf("i1", "i2"), c.form.value!!.ticks)
+        assertEquals(setOf("i1", "i2"), c.form.value!!.ticked)
+        assertTrue("Cancel asks first", c.form.value!!.changed)
+        // No answer: the boxes stay as they are.
+        c.toggleFormTick("i9")
+        advanceUntilIdle()
+        assertTrue(c.alert.value is TaskAlert.RulesUnavailable)
+        assertEquals(listOf("i1", "i2"), c.form.value!!.ticks)
+        c.dismissAlert()
+        editing.answers += TaskSave.Saved
+        c.saveForm()
+        advanceUntilIdle()
+        assertEquals(task to listOf("i1", "i2"), editing.updated.single().let { (opened, draft) -> opened to draft.ticks })
+    }
+
+    /** A box tapped, then Save before the rulebook has answered: the tick is saved too, on Edit and on the complete step. */
+    @Test fun aTickStillWaitingWhenSaveIsPressedIsSaved() = runTest {
+        val editing = FakeEditing()
+        val c = TaskEditController(engine(), editing, this, session, nowMs = { clock })
+        c.openEdit(board(), task)
+        advanceUntilIdle()
+        editing.answers += TaskSave.Saved
+        c.toggleFormTick("i1")
+        c.toggleFormTick("i2")
+        c.saveForm()
+        advanceUntilIdle()
+        assertEquals(listOf("i1", "i2"), editing.updated.single().second.ticks)
+        assertNull(c.form.value)
+        c.openComplete(task, isAssignee = true)
+        advanceUntilIdle()
+        editing.answers += TaskSave.Saved
+        c.toggleTick("i1")
+        c.toggleTick("i2")
+        c.saveProgress()
+        advanceUntilIdle()
+        assertEquals(listOf("i1", "i2"), editing.completed.single().first)
+        assertNull(c.complete.value)
+    }
+
+    /** No answer for a box tapped just before Save: that is said, and nothing is saved without the tick. */
+    @Test fun aTickWithNoAnswerStopsTheSaveThatWaitedForIt() = runTest {
+        val editing = FakeEditing()
+        val c = TaskEditController(engine(), editing, this, session, nowMs = { clock })
+        c.openEdit(board(), task)
+        advanceUntilIdle()
+        c.toggleFormTick("i9")
+        c.saveForm()
+        advanceUntilIdle()
+        assertTrue(c.alert.value is TaskAlert.RulesUnavailable)
+        assertTrue(editing.updated.isEmpty())
+        assertFalse(c.form.value!!.busy)
+        // Read and closed: the next Save goes.
+        c.dismissAlert()
+        editing.answers += TaskSave.Saved
+        c.saveForm()
+        advanceUntilIdle()
+        assertEquals(1, editing.updated.size)
+    }
+
+    /** The Delete question goes with its form, on its way or already asked: the next task's form never opens with it. */
+    @Test fun theDeleteQuestionGoesWithItsForm() = runTest {
+        val c = TaskEditController(engine(), FakeEditing(), this, session, nowMs = { clock })
+        val mayDelete = board().copy(access = mapOf("canDelete" to true))
+        c.openEdit(mayDelete, task)
+        advanceUntilIdle()
+        c.askDelete("T1", "Fix gate")
+        c.cancelForm()
+        advanceUntilIdle()
+        assertNull(c.form.value)
+        assertNull(c.deleteConfirm.value)
+        c.openEdit(mayDelete, task)
+        advanceUntilIdle()
+        c.askDelete("T1", "Fix gate")
+        advanceUntilIdle()
+        assertEquals("T1", c.deleteConfirm.value!!.taskId)
+        c.cancelForm()
+        assertNull(c.deleteConfirm.value)
+    }
+
+    @Test fun newTaskHasNoBoxes() = runTest {
+        val c = TaskEditController(engine(), FakeEditing(), this, session, nowMs = { clock })
+        c.openNew(board(), "J1")
+        advanceUntilIdle()
+        c.toggleFormTick("i1")
+        advanceUntilIdle()
+        assertNull(c.form.value!!.draft.ticks)
+        assertNull(c.alert.value)
+    }
+
+    /** iOS `EditProjectTaskView`: Delete task on the form, where `taskAccess` says so; the form closes with its task. */
+    @Test fun editOffersDeleteTaskWhereTheRulebookLetsThem() = runTest {
+        val editing = FakeEditing()
+        val c = TaskEditController(engine(), editing, this, session, nowMs = { clock })
+        c.openEdit(board(), task)
+        advanceUntilIdle()
+        assertNull(c.form.value!!.deleteLabel)
+        c.openEdit(board().copy(access = mapOf("canDelete" to true)), task)
+        advanceUntilIdle()
+        assertEquals("Delete task", c.form.value!!.deleteLabel)
+        editing.answers += TaskSave.Failed("Only an admin can delete a task.")
+        c.delete("T1")
+        advanceUntilIdle()
+        assertEquals("still there to edit", "T1", c.form.value!!.editingId)
+        c.dismissAlert()
+        editing.answers += TaskSave.Saved
+        c.delete("T1")
+        advanceUntilIdle()
+        assertNull(c.form.value)
+        assertEquals("Task deleted", c.toast.value)
+    }
+
     @Test fun anEditWithNoRulebookAnswerStaysOpenAndOffersTryAgain() = runTest {
         val editing = FakeEditing()
         val c = TaskEditController(engine(), editing, this, session, nowMs = { clock })
@@ -582,6 +708,7 @@ class TaskEditControllerTest {
         advanceUntilIdle()
         assertFalse(c.complete.value!!.step.completeEnabled)
         assertEquals("Tick 2 more to complete", c.complete.value!!.step.hint)
+        assertEquals("Assignees tick every item before they can complete the task.", c.complete.value!!.copy[TaskEditController.CHECKLIST_HELPER])
         c.toggleTick("i1")
         advanceUntilIdle()
         c.toggleTick("i2")
@@ -620,6 +747,7 @@ class TaskEditControllerTest {
         assertFalse(ui.busy || ui.step.completeEnabled)
         assertEquals("Lock the gate", ui.items.last().title)
         assertEquals(listOf("i1", "i2"), ui.ticks)
+        assertEquals(setOf("i1", "i2"), ui.ticked)
         assertEquals("judged against the lines as they are stored now, and the rest of the task as the step opened it", JsonObject(task + now), ui.task)
     }
 
@@ -823,7 +951,7 @@ class TaskEditControllerTest {
     @Test fun tryAgainOnTheButtonsAsksTheRulesAgain() = runTest {
         val engine = engine()
         val retries = MutableStateFlow(0)
-        val ready = TaskDetailState.Ready(board(), task, createdDay = null, completedDay = null, ticked = emptyList(), reassignNote = "")
+        val ready = TaskDetailState.Ready(board(), task, createdDay = null, completedAt = null, ticked = emptyList(), reassignNote = "")
         val seen = mutableListOf<TaskActionsState>()
         val job = launch {
             TaskDetailViewModel.actionsOf(flowOf(ready), MutableStateFlow(engine), MutableStateFlow(true), retries) { null }.collect { seen += it }

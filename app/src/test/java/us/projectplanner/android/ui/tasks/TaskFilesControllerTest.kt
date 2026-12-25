@@ -267,5 +267,9 @@ class TaskFilesControllerTest {
         assertEquals("https://files.test/b.jpg", again.ui.value!!.files.first().key)
         assertEquals(DeadlineAudit("A-7", "Riser cupboard"), again.ui.value!!.audit)
         assertTrue(again.changed)
+        assertEquals("the one gone from the phone is said", TaskAlert.FilesGone(1), alerts.single())
+        alerts.clear()
+        assertTrue(files().open("T1", "J1", task, proof = false, before = again.filled()))
+        assertTrue("nothing to say", alerts.isEmpty())
     }
 }

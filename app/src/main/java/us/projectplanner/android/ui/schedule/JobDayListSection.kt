@@ -60,7 +60,7 @@ internal fun toneColours(tone: String?): Pair<Color, Color>? = when (tone) {
 @Composable
 internal fun JobDayCard(day: JobDayUi, open: Boolean, pendingLabel: String?, onToggle: () -> Unit, onRow: (JobDayRowUi) -> Unit) {
     val tag = "jobgrid.dayList.${day.dayKey}"
-    PPCard(tag = tag) {
+    PPCard(radius = 12.dp, tag = tag) {
         Row(
             Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = stringResource(if (open) R.string.jobdays_close else R.string.jobdays_open), onClick = onToggle)
                 .padding(12.dp).testTag("$tag.header"),

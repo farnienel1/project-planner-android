@@ -64,22 +64,26 @@ class AccountActionsControllerTest {
         }
     }
 
-    private class Giving(var answer: AppAccessResult) : AppAccessGiving {
+    internal class Giving(var answer: AppAccessResult) : AppAccessGiving {
         val given = mutableListOf<String>()
         var hold: CompletableDeferred<Unit>? = null
         var resendProblem: String? = null
+        var holdResend: CompletableDeferred<Unit>? = null
         val resent = mutableListOf<UnsentInvite>()
-        override suspend fun giveAppAccess(session: Session, ghost: JsonObject, email: String): AppAccessResult {
+        /** A later ask, from the person's page opened anew, gets this answer too. */
+        var askedAgain = false
+        override suspend fun giveAppAccess(session: Session, ghost: JsonObject, email: String, passedOn: () -> Unit): AppAccessResult {
             given += email
             hold?.await()
             finished++
+            if (askedAgain) passedOn()
             return answer
         }
         var finished = 0
-        override suspend fun resendSetupEmail(invite: UnsentInvite): String? { resent += invite; return resendProblem }
+        override suspend fun resendSetupEmail(invite: UnsentInvite): String? { resent += invite; holdResend?.await(); return resendProblem }
     }
 
-    private object Words : AccountActionWords {
+    internal object Words : AccountActionWords {
         override fun resetSent(email: String) = "sent to $email"
         override fun resetNotSent(why: String) = "not sent: $why"
         override fun invited(email: String) = "invited $email"
@@ -93,7 +97,7 @@ class AccountActionsControllerTest {
     }
 
     private fun ready(ghost: Boolean = false, passwordSet: Boolean = true, canEdit: Boolean = true, level: String = "operative", superAdmin: Boolean = false, admin: Boolean = true, change: SuperAdminChange? = null): EditUserState.Ready {
-        val person = json("""{"id":"o1","email":"${if (ghost) "" else "o1@x.test"}","passwordSet":$passwordSet,"inviteEmailHint":"hint@x.test"}""")
+        val person = json("""{"id":"o1","displayName":"Gus Ghost","email":"${if (ghost) "" else "o1@x.test"}","passwordSet":$passwordSet,"inviteEmailHint":"hint@x.test"}""")
         return EditUserState.Ready(
             summary = PersonState.Ready(person, "Operative", "", "active", "—", "Mia Manager", ProfilePay.Hidden, emptyList(), false, 0, false),
             stored = person, person = person, roster = emptyList(), storedRoster = emptyList(), members = null,
@@ -266,6 +270,60 @@ class AccountActionsControllerTest {
         giving.hold!!.complete(Unit)
         runCurrent()
         assertEquals(1, giving.finished)
+    }
+
+    /** The page left before the answer: what did not go is told over the page the person is on, naming whose invitation. */
+    @Test
+    fun aFailureAfterThePageIsLeftIsToldWithWhoseInvitationItWas() = runTest {
+        val unsent = given.copy(emailProblem = "500")
+        for ((answer, why) in listOf(unsent to "email not sent: 500", AppAccessResult.Refused("EMAIL IN USE") to "EMAIL IN USE", given to null)) for (page in listOf("open", "left", "session over")) {
+            val giving = Giving(answer).apply { hold = CompletableDeferred() }
+            val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+            var open = true
+            val late = mutableListOf<Triple<String, String, UnsentInvite?>>()
+            val c = AccountActionsController(
+                scope, session, Engine(true), MutableStateFlow(ready(ghost = true)), giving, { AuthResult.Done }, MutableStateFlow(true), Words,
+                pageOpen = { open }, late = { person, said, invite -> late += Triple(person, said, invite) },
+            )
+            runCurrent()
+            c.openAppAccess()
+            c.giveAppAccess()
+            runCurrent()
+            c.closeAppAccess()
+            if (page == "left") open = false
+            if (page == "session over") scope.cancel()
+            giving.hold!!.complete(Unit)
+            runCurrent()
+            assertEquals("$answer, $page", listOfNotNull(why?.takeIf { page != "open" }?.let { Triple("Gus Ghost", it, unsent.invite.takeIf { answer == unsent }) }), late)
+            if (page != "session over") assertEquals("the left page's own note, which its person opened again (a new page) does not have", why ?: "invited gus@x.test", c.ui.value.note)
+            if (page == "left" && answer == unsent) {
+                giving.resendProblem = "501"
+                c.sendSetupEmailAgain()
+                runCurrent()
+                assertEquals("the email sent again", Triple("Gus Ghost", "email not sent: 501", unsent.invite), late.last())
+            }
+            scope.cancel()
+        }
+    }
+
+    /** The page left, opened again and asked again: the one answer is the new page's to tell, not told over it as well. */
+    @Test
+    fun aFailurePassedOnToTheirPageOpenedAgainIsNotToldByTheOneLeft() = runTest {
+        for (askedAgain in listOf(false, true)) {
+            val giving = Giving(AppAccessResult.Refused("EMAIL IN USE")).apply { hold = CompletableDeferred(); this.askedAgain = askedAgain }
+            val late = mutableListOf<String>()
+            val c = AccountActionsController(
+                backgroundScope, session, Engine(true), MutableStateFlow(ready(ghost = true)), giving, { AuthResult.Done }, MutableStateFlow(true), Words,
+                pageOpen = { false }, late = { _, said, _ -> late += said },
+            )
+            runCurrent()
+            c.openAppAccess()
+            c.giveAppAccess()
+            runCurrent()
+            giving.hold!!.complete(Unit)
+            runCurrent()
+            assertEquals("asked again: $askedAgain", if (askedAgain) emptyList<String>() else listOf("EMAIL IN USE"), late)
+        }
     }
 
     @Test

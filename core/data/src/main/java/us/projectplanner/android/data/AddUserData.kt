@@ -73,6 +73,7 @@ import us.projectplanner.android.rulebook.userMissingLevel
 import us.projectplanner.android.rulebook.usersWithSameName
 import us.projectplanner.android.rulebook.validateLeaveYearMonths
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * What the Add user wizard reads before it opens (parity A57), as iOS `AddUserView` reads `UserStore`: the roster and
@@ -316,7 +317,8 @@ sealed interface AppAccessResult {
 
 /** Edit user's "Give app access" (an admin, a ghost not yet invited). */
 interface AppAccessGiving {
-    suspend fun giveAppAccess(session: Session, ghost: JsonObject, email: String): AppAccessResult
+    /** [passedOn]: called before the answer comes back when somebody who asked later gets this same answer: it is theirs to tell. */
+    suspend fun giveAppAccess(session: Session, ghost: JsonObject, email: String, passedOn: () -> Unit = {}): AppAccessResult
     suspend fun resendSetupEmail(invite: UnsentInvite): String?
 }
 
@@ -512,25 +514,54 @@ class UserAdder(
      * [ghost] is their `users` document as stored, with its `id`.
      *
      * One at a time for each person: the box may be closed, and the page left and opened again, while one is on its way.
-     * Asked again meanwhile, the answer is that one's (its email is in it), so nobody is invited twice.
+     * Asked again meanwhile, the answer is that one's (its email is in it), so nobody is invited twice. The one
+     * exception: that one was refused with nothing written, and this is another email. Then this one is sent.
      */
-    override suspend fun giveAppAccess(session: Session, ghost: JsonObject, email: String): AppAccessResult {
+    override suspend fun giveAppAccess(session: Session, ghost: JsonObject, email: String, passedOn: () -> Unit): AppAccessResult {
         if (!connection.value) return AppAccessResult.Offline
         val ghostId = ghost.text("id") ?: return AppAccessResult.RulesUnavailable
-        val mine = CompletableDeferred<AppAccessResult>()
-        givingAccess.putIfAbsent(ghostId, mine)?.let { return it.await() }
+        val mine = Giving(Ask(email, passedOn))
+        while (true) {
+            val before = givingAccess.putIfAbsent(ghostId, mine) ?: break
+            before.waiting += mine.ask
+            val answer = try { before.answer.await() } finally { before.waiting -= mine.ask }
+            if (before.answers(mine.ask, answer)) return answer
+            givingAccess.remove(ghostId, before)
+        }
         try {
-            return sendAppAccess(session, ghost, ghostId, email).also { mine.complete(it) }
+            return sendAppAccess(session, ghost, ghostId, email).also(mine::answered)
         } catch (e: Throwable) {
-            mine.completeExceptionally(e)
+            mine.answer.completeExceptionally(e)
             throw e
         } finally {
             givingAccess.remove(ghostId, mine)
         }
     }
 
+    /** Somebody asking for an invitation: the [email] as typed, and what to call when a later one gets the same answer. */
+    private class Ask(val email: String, val passedOn: () -> Unit)
+
+    /** An invitation on its way for [ask], who asked meanwhile (in turn), and its answer once it has come. */
+    private class Giving(val ask: Ask) {
+        val waiting = CopyOnWriteArrayList<Ask>()
+        val answer = CompletableDeferred<AppAccessResult>()
+
+        /** Whether [result] is [other]'s answer too; if not, [other]'s own email is sent now. */
+        fun answers(other: Ask, result: AppAccessResult): Boolean {
+            // One whose save was not confirmed may still arrive: another beside it could invite the person twice.
+            val nothingWritten = result is AppAccessResult.Refused && result.message != NOT_CONFIRMED_MESSAGE
+            return !nothingWritten || ask.email == other.email
+        }
+
+        /** All who get [result] but the last to ask hear that it is passed on, before any of them has it. */
+        fun answered(result: AppAccessResult) {
+            (listOf(ask) + waiting.filter { answers(it, result) }).dropLast(1).forEach { it.passedOn() }
+            answer.complete(result)
+        }
+    }
+
     /** The invitations of [giveAppAccess] on their way, by the ghost's id. */
-    private val givingAccess = ConcurrentHashMap<String, CompletableDeferred<AppAccessResult>>()
+    private val givingAccess = ConcurrentHashMap<String, Giving>()
 
     private suspend fun sendAppAccess(session: Session, ghost: JsonObject, ghostId: String, email: String): AppAccessResult {
         val rules = AppAccessResult.RulesUnavailable

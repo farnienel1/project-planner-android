@@ -155,8 +155,8 @@ data class BookLabourPersonUi(
     val ticked: Boolean,
 )
 
-/** One bookable job on the Projects / Small works list. */
-data class BookLabourJobUi(val id: String, val jobNumber: String, val siteName: String, val locality: String?)
+/** One bookable job on the Projects / Small works list; [client] only in Book yourself in (iOS `ManagerSelfBookingJobListView`). */
+data class BookLabourJobUi(val id: String, val jobNumber: String, val siteName: String, val locality: String?, val client: String? = null)
 
 /**
  * Book yourself in's "My projects and small works" row (iOS `ManagerSelfBookingLocationPickerSheet.BookingTarget`): the
@@ -424,7 +424,8 @@ class BookLabourModel(
                     id = job.text("id") ?: return unavailable,
                     jobNumber = job.text("jobNumber").orEmpty(),
                     siteName = job.text("siteName").orEmpty(),
-                    locality = source.locality(job)?.ifBlank { null },
+                    locality = if (selfBooking) null else source.locality(job)?.ifBlank { null },
+                    client = if (selfBooking) clientName(job) else null,
                 )
             }
         }
@@ -436,7 +437,7 @@ class BookLabourModel(
                     BookYourselfJobUi(
                         id = job.text("id") ?: return unavailable,
                         title = jobTitle(job),
-                        client = ((job["client"] as? JsonObject)?.text("name"))?.ifBlank { null },
+                        client = clientName(job),
                         smallWorks = small,
                     )
                 }
@@ -613,6 +614,9 @@ class BookLabourModel(
 
     private fun jobTitle(job: JsonObject): String =
         listOf(job.text("jobNumber").orEmpty(), job.text("siteName").orEmpty()).filter(String::isNotBlank).joinToString(" ")
+
+    /** iOS `BookingTarget.subtitle`: the client's name as the job stores it; none when it is empty. */
+    private fun clientName(job: JsonObject): String? = (job["client"] as? JsonObject)?.text("name")?.ifBlank { null }
 
     private fun jobPlace(job: JsonObject, smallWorks: Boolean) = BookLabourPlace(
         locationType = if (smallWorks) SMALL_WORK_LOCATION else PROJECT_LOCATION,

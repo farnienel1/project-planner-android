@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
@@ -178,7 +179,6 @@ class EditUserContentTest {
             rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.rowNotice"))
             rule.onNodeWithTag("editUser.rowNotice").assertTextContains(notice)
             rule.textOf("editUser.rowNotice").assertTextNotCut()
-            rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.saveFooter"))
             rule.onNodeWithTag("editUser.saveFooter").assertUsable()
         }
         rule.onNodeWithTag("editUser.saveFooter").performClick()
@@ -247,6 +247,74 @@ class EditUserContentTest {
         assertEquals(listOf("toggle siteAudit true", "type", "deactivate", "save"), actions.calls)
     }
 
+    /** iOS `editUserSaveFooter`: why Save will not go through stands above Save, in sight at the top of the page and at its end. */
+    @Test fun whySaveWillNotGoThroughStandsOverSaveAtTheFoot() {
+        val why = "Choose a line manager before saving."
+        rule.showUnderEachCondition(content = {
+            EditUserContent(PageState.Ready(ui(hasChanges = true).copy(blockingMessage = why, saveBlocked = true)), NoEditUserActions, onCancel = {})
+        }) { condition ->
+            listOf("editUser.name", "editUser.activeAction").forEach { place ->
+                rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag(place))
+                rule.onNodeWithTag("editUser.saveBlockingMessage").assertIsDisplayed().assertTextContains(why)
+                rule.textOf("editUser.saveBlockingMessage").assertTextNotCut()
+                rule.onNodeWithTag("editUser.saveFooter").assertIsNotEnabled()
+            }
+            if (condition.dark) rule.textOf("editUser.saveBlockingMessage").assertStandsOutInDark()
+        }
+    }
+
+    /** iOS `ManageUserExpandablePermissionToggleRow`: the name shows and hides what it is; only the switch changes it. */
+    @Test fun aPermissionsNameShowsWhatItIsAndOnlyTheSwitchChangesIt() {
+        val actions = Recorder()
+        rule.setContent { EditUserContent(PageState.Ready(ui()), actions, onCancel = {}) }
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.permission.siteAudit"))
+        rule.onNodeWithTag("editUser.permission.siteAudit.help").assertDoesNotExist()
+        rule.onNodeWithTag("editUser.permission.siteAudit.text").performClick()
+        rule.onNodeWithTag("editUser.permission.siteAudit.help").assertExists()
+        rule.onNodeWithTag("editUser.permission.siteAudit.text").performClick()
+        rule.onNodeWithTag("editUser.permission.siteAudit.help").assertDoesNotExist()
+        assertEquals(emptyList<String>(), actions.calls)
+        rule.onNodeWithTag("editUser.permission.siteAudit").performClick()
+        assertEquals(listOf("toggle siteAudit true"), actions.calls)
+    }
+
+    /** iOS `lockedPermissionTap`: the row's own note, else the administrator's words, else "… is always on for managers." */
+    @Test fun aLockedPermissionSaysWhyWhenItsSwitchIsTapped() {
+        val locked = PermissionToggleRow("materials", "Materials", "Orders materials.", true, false, true, null)
+        val noted = PermissionToggleRow("annualLeaveSelfBook", "Annual Leave Management", "Books their own.", true, false, false, "Only somebody else can change this.")
+        var level by mutableStateOf(TypeSheet.MANAGER)
+        rule.setContent {
+            EditUserContent(PageState.Ready(ui(loaded().copy(level = level, permissionRows = listOf(locked, noted)))), NoEditUserActions, onCancel = {})
+        }
+        fun tapSays(field: String, why: String) {
+            rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.permission.$field"))
+            rule.onNodeWithTag("editUser.permission.$field.locked").performClick()
+            rule.onNodeWithTag("editUser.adminLocked").assertTextEquals(why)
+            rule.onNodeWithText("OK").performClick()
+        }
+        tapSays("materials", "Materials is always on for managers.")
+        tapSays("annualLeaveSelfBook", "Only somebody else can change this.")
+        level = TypeSheet.ADMIN
+        rule.waitForIdle()
+        tapSays("materials", "Admins have every permission.")
+    }
+
+    /** iOS `editUser.payLoading`: nothing is saved before the person's pay is read. */
+    @Test fun whileThePayIsReadThePageSaysSoAndSaveWaits() {
+        var pay by mutableStateOf<ProfilePay>(ProfilePay.Loading)
+        rule.setContent {
+            val own = loaded()
+            EditUserContent(PageState.Ready(ui(own.copy(summary = own.summary.copy(pay = pay)), hasChanges = true)), NoEditUserActions, onCancel = {})
+        }
+        rule.onNodeWithTag("editUser.payLoading").assertIsDisplayed()
+        rule.onNodeWithText("Loading pay…").assertIsDisplayed()
+        rule.onNodeWithTag("editUser.saveFooter").assertIsNotEnabled()
+        pay = ProfilePay.Hidden
+        rule.waitForIdle()
+        rule.onNodeWithTag("editUser.payLoading").assertDoesNotExist()
+        rule.onNodeWithTag("editUser.saveFooter").assertUsable()
+    }
+
     @Test fun aLockedLineManagerSaysWhy() {
         rule.setContent { EditUserContent(PageState.Ready(ui(loaded(canChangeLineManager = false))), NoEditUserActions, onCancel = {}) }
         rule.onNodeWithTag("editUser.lineManagers").assertIsNotEnabled()
@@ -303,10 +371,12 @@ class EditUserContentTest {
             rule.onNodeWithTag("editUser.name").assertUsable().assertTextNotCut()
             listOf("editUser.detail.email", "editUser.detail.mobile", "editUser.lineManagers", "editUser.dayRate", "editUser.trade",
                 "editUser.annualLeaveAllowance", "editUser.permission.materials", "editUser.permission.siteAudit",
-                "editUser.changeUserType", "editUser.activeAction", "editUser.saveFooter").forEach { tag ->
+                "editUser.changeUserType", "editUser.activeAction").forEach { tag ->
                 rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).assertUsable()
             }
+            // iOS `safeAreaInset(edge: .bottom)`: Save is in sight wherever the page is.
+            rule.onNodeWithTag("editUser.saveFooter").assertUsable()
             if (condition.dark) {
                 rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.detail.email"))
                 rule.textOf("editUser.detail.email").assertStandsOutInDark()
@@ -455,6 +525,38 @@ class EditUserContentTest {
         }
         assertEquals(listOf("reset", "report", "access", "again"), calls)
         rule.onNodeWithTag("editUser.accountNote").assertTextNotCut()
+    }
+
+    /** A set-up email that failed once the page was left: the alert over any page says whose invitation. */
+    @Test fun aLateInvitationAlertNamesThePerson() {
+        val why = "App access was given, but the set-up email was not sent: 500."
+        val failed = LateInvitations.Failed(1, "a1", "org1", "Gus Ghost", why, UnsentInvite("org1", "gus@x.test", "i1"))
+        val pressed = mutableListOf<String>()
+        rule.showUnderEachCondition(content = { LateInvitationAlert(failed, online = true, onSendAgain = { pressed += "again" }, onOk = { pressed += "ok" }) }) { _ ->
+            rule.onNodeWithTag("lateInvitation.title").assertTextEquals("Invitation: Gus Ghost").assertTextNotCut()
+            rule.onNodeWithTag("lateInvitation.message").assertTextEquals(why).assertTextNotCut()
+            rule.textOf("lateInvitation.sendAgain").assertTextEquals("Send the email again").assertTextNotCut()
+            pressed.clear()
+            rule.onNodeWithTag("lateInvitation.sendAgain").assertUsable().performClick()
+            rule.onNodeWithTag("lateInvitation.ok").assertUsable().performClick()
+            rule.runOnIdle { assertEquals(listOf("again", "ok"), pressed) }
+        }
+    }
+
+    /** "Send the email again" is there only while there is an email to send, and greyed out offline and on its way; OK never is. */
+    @Test fun aLateInvitationIsSentAgainOnlyWhileItCanBe() {
+        val unsent = LateInvitations.Failed(1, "a1", "org1", "Gus Ghost", "WHY", UnsentInvite("org1", "gus@x.test", "i1"))
+        var failed by mutableStateOf(unsent)
+        var online by mutableStateOf(false)
+        rule.setContent { LateInvitationAlert(failed, online, onSendAgain = {}, onOk = {}) }
+        rule.onNodeWithTag("lateInvitation.sendAgain").assertIsNotEnabled()
+        rule.runOnIdle { online = true; failed = unsent.copy(sending = true) }
+        rule.onNodeWithTag("lateInvitation.sendAgain").assertIsNotEnabled()
+        rule.textOf("lateInvitation.sendAgain").assertTextEquals("Sending…")
+        rule.onNodeWithTag("lateInvitation.ok").assertIsEnabled()
+        rule.runOnIdle { failed = unsent.copy(unsent = null) }
+        rule.onNodeWithTag("lateInvitation.sendAgain").assertDoesNotExist()
+        rule.onNodeWithTag("lateInvitation.ok").assertIsEnabled()
     }
 
     @Test fun theAccountActionsAreGreyedOutOfflineButTheReportOpens() {
