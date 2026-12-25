@@ -27,6 +27,7 @@ import us.projectplanner.android.data.BookLabourDraftSet
 import us.projectplanner.android.data.BookLabourLeaveCover
 import us.projectplanner.android.data.BookLabourLocation
 import us.projectplanner.android.data.BookLabourPlace
+import us.projectplanner.android.data.BookLabourPlaceSearch
 import us.projectplanner.android.data.BookLabourSnapshot
 import us.projectplanner.android.data.BookLabourSource
 import us.projectplanner.android.data.BookLabourState
@@ -63,6 +64,7 @@ import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.secondBookingAddLabel
 import us.projectplanner.android.rulebook.secondBookingCancelLabel
 import us.projectplanner.android.rulebook.secondBookingPrompt
+import us.projectplanner.android.rulebook.selfBookingSearchPlaceholder
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.weekendWeekdayMixMessage
 import us.projectplanner.android.ui.booking.BookingEditorController
@@ -254,11 +256,16 @@ sealed interface BookLabourUi {
         val offline: Boolean,
         /** My Schedule's "Book yourself in" (iOS `ManagerSelfBookingLocationPickerSheet`), not Book labour. */
         val selfBooking: Boolean = false,
-        /** Book yourself in: the bookable jobs the viewer manages, projects first (`isJobManager`). */
+        /** Book yourself in: the bookable jobs the viewer manages, projects first (`isJobManager`), that the search keeps. */
         val managedJobs: List<BookYourselfJobUi> = emptyList(),
-        /** Book yourself in: how many projects and small works may be booked ("N active"). */
-        val projectsCount: Int = 0,
-        val smallWorksCount: Int = 0,
+        /** Book yourself in's search on its first page (`selfBookingPlaceSearch`): what is typed, and the empty box's words. */
+        val placeSearch: String = "",
+        val placeSearchPlaceholder: String = "",
+        /** The rulebook's words where [managedJobs] would be, when it is empty. */
+        val ownJobsMessage: String? = null,
+        /** Book yourself in: how many projects and small works the search keeps ("2 active"). */
+        val projectsCountText: String = "",
+        val smallWorksCountText: String = "",
         /** The clock page, on [BookLabourStep.Clock]. */
         val clock: BookLabourClockUi? = null,
         /** Book yourself in's hours page, on [BookLabourStep.Slot]. */
@@ -300,6 +307,10 @@ class BookLabourModel(
          */
         val party: List<BookLabourCandidate> = emptyList(),
         val search: String = "",
+        /** Book yourself in's first page: what is typed in its own box. */
+        val placeSearch: String = "",
+        /** Book yourself in's job list, as opened: the jobs that box found, until something is typed on the list itself. */
+        val jobsAsFound: Boolean = false,
         val saving: Boolean = false,
         /** The clock page's hours once changed (`bookLabourOperativeDraft`'s `draft`); null: as the rulebook opens them. */
         val clock: BookLabourDraftSet? = null,
@@ -418,7 +429,12 @@ class BookLabourModel(
         if (step is BookLabourStep.Jobs) {
             val all = if (step.smallWorks) snap.smallWorks else snap.projects
             jobsTotal = all.size
-            val shown = if (d.search.isBlank()) all else source.search(all, d.search.trim()) ?: return unavailable
+            val shown = when {
+                // What the first page's "2 active" counted (iOS opens `filteredProjects`); the list's own search looks at more.
+                d.jobsAsFound -> (source.placeSearch(snap, otherAllowed, d.placeSearch) ?: return unavailable).let { if (step.smallWorks) it.smallWorks else it.projects }
+                d.search.isBlank() -> all
+                else -> source.search(all, d.search.trim()) ?: return unavailable
+            }
             jobs = shown.map { job ->
                 BookLabourJobUi(
                     id = job.text("id") ?: return unavailable,
@@ -430,10 +446,15 @@ class BookLabourModel(
             }
         }
         var managedJobs = emptyList<BookYourselfJobUi>()
+        var found: BookLabourPlaceSearch? = null
+        var placeholder = ""
         if (selfBooking && step == BookLabourStep.Destination) {
+            val kept = source.placeSearch(snap, otherAllowed, d.placeSearch) ?: return unavailable
+            found = kept
+            placeholder = engine.selfBookingSearchPlaceholder() ?: return unavailable
             // iOS `managedTargets`: "C1 One" and the client's name as the job stores them.
-            managedJobs = listOf(false to snap.projects, true to snap.smallWorks).flatMap { (small, list) ->
-                list.filter { managed(snap, it.text("id").orEmpty(), small) }.map { job ->
+            managedJobs = listOf(false to kept.ownProjects, true to kept.ownSmallWorks).flatMap { (small, list) ->
+                list.map { job ->
                     BookYourselfJobUi(
                         id = job.text("id") ?: return unavailable,
                         title = jobTitle(job),
@@ -478,7 +499,7 @@ class BookLabourModel(
             party = party.map { personUi(it, false) },
             otherEnabled = otherEnabled,
             otherNote = otherNote,
-            locations = if (otherAllowed) snap.locations else emptyList(),
+            locations = found?.locations ?: if (otherAllowed) snap.locations else emptyList(),
             jobs = jobs,
             jobsTotal = jobsTotal,
             search = d.search,
@@ -489,8 +510,11 @@ class BookLabourModel(
             offline = snap.failedSources > 0,
             selfBooking = selfBooking,
             managedJobs = managedJobs,
-            projectsCount = snap.projects.size,
-            smallWorksCount = snap.smallWorks.size,
+            placeSearch = d.placeSearch,
+            placeSearchPlaceholder = placeholder,
+            ownJobsMessage = found?.ownJobsMessage,
+            projectsCountText = found?.projectsCountText.orEmpty(),
+            smallWorksCountText = found?.smallWorksCountText.orEmpty(),
             clock = clock,
             hours = hours,
         )
@@ -587,10 +611,14 @@ class BookLabourModel(
 
     fun openJobs(smallWorks: Boolean) {
         if ((draft.value.step as? BookLabourStep.Jobs)?.smallWorks == smallWorks) return
-        draft.update { it.copy(step = BookLabourStep.Jobs(smallWorks), search = "") }
+        // Book yourself in opens on what its first page found, with the same words in the list's own box.
+        draft.update { it.copy(step = BookLabourStep.Jobs(smallWorks), search = it.placeSearch, jobsAsFound = selfBooking) }
     }
 
-    fun search(text: String) = draft.update { it.copy(search = text) }
+    fun search(text: String) = draft.update { it.copy(search = text, jobsAsFound = false) }
+
+    /** Book yourself in: typed in the first page's box. */
+    fun placeSearch(text: String) = draft.update { it.copy(placeSearch = text) }
 
     /** A place on Other picked. */
     fun pickLocation(id: String) {
@@ -773,7 +801,8 @@ class BookLabourModel(
         val snap = snapshot ?: return
         // Book yourself in's hours page opens afresh for each place (iOS makes a new `ManagerSelfBookingEntryView`).
         ownShown = null
-        draft.update { it.copy(step = BookLabourStep.Slot(place, back), search = "", clockField = null, own = null, ownError = null) }
+        // Back from it, a job list is as it was left there, as iOS's.
+        draft.update { it.copy(step = BookLabourStep.Slot(place, back), search = if (selfBooking) it.search else "", clockField = null, own = null, ownError = null) }
         if (selfBooking) return
         val covers = partyOf(snap, draft.value).map { it.leaveCover }
         val first = covers.firstOrNull()

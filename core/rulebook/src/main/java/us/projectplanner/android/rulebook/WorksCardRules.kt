@@ -2,6 +2,7 @@ package us.projectplanner.android.rulebook
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
@@ -60,6 +61,62 @@ suspend fun RulebookEngine.jobManagerDisplayName(job: JsonObject, roster: JsonOb
 /** `worksListSearch(jobs, query)`: the jobs the search keeps, in order (every job for an empty query). */
 suspend fun RulebookEngine.worksListSearch(jobs: List<JsonObject>, query: String): List<JsonObject>? =
     call("worksListSearch", args(JsonArray(jobs), JsonPrimitive(query))).valueOrNull().objects()
+
+/** What `selfBookingPlaceSearch` keeps of each list on "Book yourself in"'s first page, in the order given. */
+data class SelfBookingPlaceSearch(
+    val locations: List<JsonObject>,
+    val ownProjects: List<JsonObject>,
+    val ownSmallWorks: List<JsonObject>,
+    /** Under "My projects and small works" with none of the person's own jobs left (also when they have some and none matches). */
+    val ownJobsMessage: String?,
+    val projects: List<JsonObject>,
+    val smallWorks: List<JsonObject>,
+    /** "2 active": what "Projects" and "Small works" say, and open on. */
+    val projectsCountText: String,
+    val smallWorksCountText: String,
+)
+
+/**
+ * `selfBookingPlaceSearch({ locations, ownProjects, ownSmallWorks, projects, smallWorks, query })` (RULEBOOK §10, 1.178.0,
+ * P774): the rows of "Book yourself in"'s first page whose title holds what is typed. A place is `{ id, title }`, a job
+ * `{ id, jobNumber, siteName }`. iOS: the filters inside `ManagerSelfBookingLocationPickerSheet` (`MyScheduleView.swift`),
+ * which this replaces. Null: no answer.
+ */
+suspend fun RulebookEngine.selfBookingPlaceSearch(
+    locations: List<JsonObject>,
+    ownProjects: List<JsonObject>,
+    ownSmallWorks: List<JsonObject>,
+    projects: List<JsonObject>,
+    smallWorks: List<JsonObject>,
+    query: String,
+): SelfBookingPlaceSearch? {
+    val asked = JsonObject(mapOf(
+        "locations" to JsonArray(locations),
+        "ownProjects" to JsonArray(ownProjects),
+        "ownSmallWorks" to JsonArray(ownSmallWorks),
+        "projects" to JsonArray(projects),
+        "smallWorks" to JsonArray(smallWorks),
+        "query" to JsonPrimitive(query),
+    ))
+    val kept = call("selfBookingPlaceSearch", args(asked)).valueOrNull() as? JsonObject ?: return null
+    val message = kept["ownJobsMessage"] ?: return null
+    return SelfBookingPlaceSearch(
+        locations = kept["locations"].objects() ?: return null,
+        ownProjects = kept["ownProjects"].objects() ?: return null,
+        ownSmallWorks = kept["ownSmallWorks"].objects() ?: return null,
+        ownJobsMessage = if (message is JsonNull) null else message.asText() ?: return null,
+        projects = kept["projects"].objects() ?: return null,
+        smallWorks = kept["smallWorks"].objects() ?: return null,
+        projectsCountText = kept["projectsCountText"].asText() ?: return null,
+        smallWorksCountText = kept["smallWorksCountText"].asText() ?: return null,
+    )
+}
+
+/** `SELF_BOOKING_SEARCH_PLACEHOLDER`: the grey words in that page's empty search box. Null: no answer. */
+suspend fun RulebookEngine.selfBookingSearchPlaceholder(): String? = constant("SELF_BOOKING_SEARCH_PLACEHOLDER").valueOrNull().asText()
+
+/** `SELF_BOOKING_NO_OWN_JOBS_MESSAGE`: what [SelfBookingPlaceSearch.ownJobsMessage] says. Null: no answer. */
+suspend fun RulebookEngine.selfBookingNoOwnJobsMessage(): String? = constant("SELF_BOOKING_NO_OWN_JOBS_MESSAGE").valueOrNull().asText()
 
 /** What one job card shows, all from the rulebook. */
 data class WorksCard(

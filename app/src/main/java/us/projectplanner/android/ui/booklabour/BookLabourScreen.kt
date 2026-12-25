@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -51,7 +52,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -65,6 +69,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
@@ -126,6 +131,8 @@ data class BookLabourActions(
     val onOther: () -> Unit = {},
     val onJobs: (smallWorks: Boolean) -> Unit = {},
     val onSearch: (String) -> Unit = {},
+    /** Book yourself in's first page: typed in its box. */
+    val onPlaceSearch: (String) -> Unit = {},
     val onLocation: (String) -> Unit = {},
     val onJob: (String) -> Unit = {},
     val onSlot: (String) -> Unit = {},
@@ -201,6 +208,7 @@ fun BookLabourScreen(
                 onOther = m::openOther,
                 onJobs = m::openJobs,
                 onSearch = m::search,
+                onPlaceSearch = m::placeSearch,
                 onLocation = m::pickLocation,
                 onJob = m::pickJob,
                 onSlot = m::pickSlot,
@@ -576,20 +584,36 @@ private fun listRadius(r: BookLabourUi.Ready): Dp = if (r.selfBooking) 12.dp els
 
 /**
  * Book yourself in's first page (iOS `ManagerSelfBookingLocationPickerSheet`, `MyScheduleView.swift:2296–2373`): the day,
- * "Company locations" (`enabledScheduleLocations`, only when `canBookOtherLocationsFor` allows), "My projects and small
- * works" (the bookable jobs `isJobManager` says the viewer manages) and "Jobs" (Projects / Small works, each "N active",
- * opening the searchable list). The rows and counts are the model's; nothing is decided here.
+ * the search box, "Company locations" (`enabledScheduleLocations`, only when `canBookOtherLocationsFor` allows), "My
+ * projects and small works" (the bookable jobs `isJobManager` says the viewer manages) and "Jobs" (Projects / Small works,
+ * each "2 active", opening the searchable list). `selfBookingPlaceSearch` says what the search keeps of each; the three
+ * headings always stay. The rows and counts are the model's; nothing is decided here.
  */
 private fun androidx.compose.foundation.lazy.LazyListScope.selfPickerItems(r: BookLabourUi.Ready, actions: BookLabourActions) {
     item {
         Text(r.dayLine, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("bookYourself.day"))
     }
+    item {
+        // The words being typed live here: the page answers a moment later, and must not take a letter back.
+        var typed by remember { mutableStateOf(r.placeSearch) }
+        OutlinedTextField(
+            value = typed,
+            onValueChange = {
+                typed = it
+                actions.onPlaceSearch(it)
+            },
+            leadingIcon = { Icon(Icons.Rounded.Search, null) },
+            placeholder = { Text(r.placeSearchPlaceholder) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("bookYourself.search"),
+        )
+    }
     item { GroupTitle(stringResource(R.string.book_yourself_company_locations)) }
     if (r.locations.isNotEmpty()) item { LocationList(r, actions) }
     item { GroupTitle(stringResource(R.string.book_yourself_my_jobs)) }
-    if (r.managedJobs.isEmpty()) {
-        item { EmptyCard(stringResource(R.string.book_yourself_no_my_jobs), "bookYourself.noMyJobs", radius = listRadius(r)) }
-    } else item {
+    r.ownJobsMessage?.let { message -> item { EmptyCard(message, "bookYourself.noMyJobs", radius = listRadius(r)) } }
+    if (r.managedJobs.isNotEmpty()) item {
         PPCard(radius = listRadius(r), tag = "bookYourself.myJobs") {
             r.managedJobs.forEachIndexed { i, job ->
                 if (i > 0) HorizontalDivider(Modifier.padding(start = 16.dp), color = PPInk.Line)
@@ -616,7 +640,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.selfPickerItems(r: Bo
                 leading = { IconTile(Icons.Rounded.Folder, PPInk.Green, PPInk.GreenTint, size = 32.dp) },
             ) {
                 Text(stringResource(R.string.book_labour_projects), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                Text(stringResource(R.string.book_yourself_active_count, r.projectsCount), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2)
+                Text(r.projectsCountText, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2)
             }
             HorizontalDivider(Modifier.padding(start = 16.dp), color = PPInk.Line)
             ListRow(
@@ -625,7 +649,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.selfPickerItems(r: Bo
                 leading = { IconTile(Icons.Rounded.Construction, PPInk.Amber, PPInk.AmberTint, size = 32.dp) },
             ) {
                 Text(stringResource(R.string.book_labour_small_works), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                Text(stringResource(R.string.book_yourself_active_count, r.smallWorksCount), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2)
+                Text(r.smallWorksCountText, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2)
             }
         }
     }
