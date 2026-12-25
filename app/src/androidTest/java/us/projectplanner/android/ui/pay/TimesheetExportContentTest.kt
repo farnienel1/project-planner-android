@@ -112,6 +112,8 @@ class TimesheetExportContentTest {
         show({ TimesheetExportActions(ui = TimesheetExportUi(exporting = true), options = open) })
         to("pay.users.export.taxIds").assertIsNotEnabled()
         to("pay.users.export.button").assertIsNotEnabled().assertTextContains("Sending timesheets…")
+        // The button says it: not a second time above the list.
+        none("pay.users.export.sending")
     }
 
     /** An exported sheet leaves Signed off at once and takes the button with it, before its email is out: the words stay, on every list, and when they come back. */

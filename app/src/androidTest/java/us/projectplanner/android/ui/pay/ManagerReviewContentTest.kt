@@ -562,6 +562,17 @@ class ManagerReviewContentTest {
         rule.onNodeWithTag("pay.manager.signOff.waiting").assertDoesNotExist()
     }
 
+    /** iOS `operativeHasSigned`: before the person has signed, the button stays grey whatever is read. */
+    @Test fun aSheetThePersonHasNotSignedWaitsForNothingUnderTheButton() {
+        val waiting = managed.copy(
+            wait = ManagerWait("Loading bookings…", failed = false), lines = emptyList(), totals = null, notices = emptyList(), canReview = false,
+            signOff = ManagerSignOff.Open(again = false, enabled = false, decisionsPending = false),
+        )
+        show(sheet(waiting).copy(operativeSigned = false))
+        onSheet("pay.manager.signOff").assertIsNotEnabled()
+        rule.onNodeWithTag("pay.manager.signOff.waiting").assertDoesNotExist()
+    }
+
     @Test fun whatTheButtonWaitsForHoldsUnderEachPhoneCondition() {
         val waiting = managed.copy(
             wait = ManagerWait("Loading bookings…", failed = false), lines = emptyList(), totals = null, notices = emptyList(), canReview = false,

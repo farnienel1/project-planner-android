@@ -79,8 +79,12 @@ class PasswordResetSenderTest {
         )
         assertEquals(notSent, staffReset(PasswordResetAnswer.Response(502, "<html>")))
         assertEquals("an answer that does not say it was sent", notSent, staffReset(PasswordResetAnswer.Response(200, "<html>")))
-        assertEquals(notSent, staffReset(PasswordResetAnswer.Unclear))
         assertEquals(AuthResult.Offline, staffReset(PasswordResetAnswer.NoConnection))
+    }
+
+    /** No answer in time, or a broken one: the email may have gone, so it is never called unsent. */
+    @Test fun aResetTheWebsiteDidNotConfirmIsNotCalledUnsent() = runTest {
+        assertEquals(AuthResult.Failed(StaffPasswordResetSender.UNCONFIRMED, unconfirmed = true), staffReset(PasswordResetAnswer.Unclear))
     }
 
     @Test fun withoutASignInNothingIsAsked() = runTest {
@@ -94,6 +98,9 @@ class PasswordResetSenderTest {
         val sent = ByteArrayOutputStream()
         val headers = mutableMapOf<String, String>()
         var closed = false
+
+        /** The length the body is sent with, once: a body kept for a second try has none (-1). */
+        val fixedLength get() = fixedContentLength
 
         override fun setRequestProperty(key: String, value: String) { headers[key] = value }
         override fun getOutputStream() = sent
@@ -118,6 +125,7 @@ class PasswordResetSenderTest {
         assertEquals("https://projectplanner.us/api/auth/password-reset", asked.url.toString())
         assertEquals("POST", asked.requestMethod)
         assertEquals("""{"email":"a@example.com"}""", asked.sent.toString("UTF-8"))
+        assertEquals("never posted twice by the phone's own client", asked.sent.size(), asked.fixedLength)
         assertEquals("no sign-in token", mapOf("Content-Type" to "application/json"), asked.headers)
         assertFalse(asked.instanceFollowRedirects)
         assertTrue(asked.closed)
@@ -125,11 +133,12 @@ class PasswordResetSenderTest {
 
     @Test fun aStaffResetGoesToItsOwnRouteWithTheSignInToken() = runBlocking {
         lateinit var used: FakeConnection
-        val route = WebPasswordResetRoute(open = { url -> FakeConnection(url, 200, """{"ok":true}""").also { used = it } }, endpoint = StaffPasswordResetSender.ENDPOINT)
+        val route = WebPasswordResetRoute(open = { url -> FakeConnection(url, 200, """{"ok":true}""").also { used = it } }, endpoint = StaffPasswordResetSender.ENDPOINT, timeoutMs = StaffPasswordResetSender.TIMEOUT_MS)
         assertEquals(PasswordResetAnswer.Response(200, """{"ok":true}"""), route.post("""{"userId":"u-1"}""", "token-1"))
         assertEquals("https://projectplanner.us/api/users/send-password-reset", used.url.toString())
         assertEquals(mapOf("Content-Type" to "application/json", "Authorization" to "Bearer token-1"), used.headers)
         assertFalse(used.instanceFollowRedirects)
+        assertEquals("the website gives its own email 20 s, then sends Firebase's", 45_000, used.readTimeout)
     }
 
     @Test fun aRequestThatNeverLeftIsOfflineAndOneThatBrokeIsUnclear() = runBlocking {

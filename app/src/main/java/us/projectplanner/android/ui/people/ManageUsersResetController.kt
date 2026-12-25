@@ -59,7 +59,7 @@ class ManageUsersResetController(
             val said = when (result) {
                 AuthResult.Done -> words.sent(address)
                 AuthResult.Offline -> words.offline()
-                is AuthResult.Failed -> words.notSent(result.message)
+                is AuthResult.Failed -> if (result.unconfirmed) result.message else words.notSent(result.message)
             }
             state.value = RowResetUi(said = said)
         }

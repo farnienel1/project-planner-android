@@ -47,6 +47,10 @@ class ManageUsersResetControllerTest {
         controller.send("o1", "o1@x.test")
         runCurrent()
         assertEquals("not sent: too many", controller.ui.value.said)
+        answer = AuthResult.Failed("It may be on its way.", unconfirmed = true)
+        controller.send("o1", "o1@x.test")
+        runCurrent()
+        assertEquals("never after \"not sent\"", "It may be on its way.", controller.ui.value.said)
         answer = AuthResult.Offline
         controller.send("o1", "o1@x.test")
         runCurrent()

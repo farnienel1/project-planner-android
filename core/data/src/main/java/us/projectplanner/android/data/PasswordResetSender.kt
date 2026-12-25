@@ -95,7 +95,7 @@ class StaffPasswordResetSender(
         val answer = when (val sent = post(request.toString(), token)) {
             is PasswordResetAnswer.Response -> sent
             PasswordResetAnswer.NoConnection -> return AuthResult.Offline
-            PasswordResetAnswer.Unclear -> return NOT_SENT
+            PasswordResetAnswer.Unclear -> return AuthResult.Failed(UNCONFIRMED, unconfirmed = true)
         }
         val body = runCatching { Json.parseToJsonElement(answer.body) as? JsonObject }.getOrNull()
         if (answer.status in 200..299) return if ((body?.get("ok") as? JsonPrimitive)?.booleanOrNull == true) AuthResult.Done else NOT_SENT
@@ -107,9 +107,18 @@ class StaffPasswordResetSender(
         /** The website's `/api/users/send-password-reset`, on the host that does not redirect. */
         const val ENDPOINT = "https://projectplanner.us/api/users/send-password-reset"
 
+        /**
+         * Longer than the website's own steps: it gives the app's email 20 s (`EMAIL_FUNCTION_TIMEOUT_MS`) and only then sends
+         * Firebase's, so giving up sooner would call an email that is on its way unsent.
+         */
+        const val TIMEOUT_MS = 45_000
+
+        /** Said by itself: the email may have gone, and pressing again sends another (as [INVITE_EMAIL_UNCONFIRMED]). */
+        const val UNCONFIRMED = "The website did not confirm the send, so the email may be on its way. Ask them to check their inbox before you send it again."
+
         /** Signed in with [auth], asking the website itself. */
         fun of(auth: FirebaseAuth): StaffPasswordResetSender {
-            val route = WebPasswordResetRoute(endpoint = ENDPOINT)
+            val route = WebPasswordResetRoute(endpoint = ENDPOINT, timeoutMs = TIMEOUT_MS)
             return StaffPasswordResetSender(
                 idToken = { auth.currentUser?.getIdToken(false)?.await()?.token },
                 post = { body, token -> route.post(body, token) },
@@ -123,11 +132,12 @@ class StaffPasswordResetSender(
 /**
  * `POST` to one of the website's reset routes ([endpoint]), on the host that does not redirect (as
  * [FirebaseAccountDeletionBackend]: `www.` answers with a redirect), never following one, with one limit for the whole
- * request. [open] is the phone's own HTTP client, a fake in the tests: no test may call the website.
+ * request ([timeoutMs]). [open] is the phone's own HTTP client, a fake in the tests: no test may call the website.
  */
 class WebPasswordResetRoute(
     private val open: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
     private val endpoint: String = ENDPOINT,
+    private val timeoutMs: Int = TIMEOUT_MS,
 ) : PasswordResetRoute {
     override suspend fun post(body: String): PasswordResetAnswer = send(body, token = null)
 
@@ -142,7 +152,7 @@ class WebPasswordResetRoute(
         }
         val work = CoroutineScope(Dispatchers.IO).async { exchange(connection, body, token) }
         return try {
-            withTimeoutOrNull(TIMEOUT_MS.toLong()) { work.await() } ?: PasswordResetAnswer.Unclear
+            withTimeoutOrNull(timeoutMs.toLong()) { work.await() } ?: PasswordResetAnswer.Unclear
         } finally {
             work.cancel()
             connection.disconnect()
@@ -153,12 +163,15 @@ class WebPasswordResetRoute(
         connection.requestMethod = "POST"
         connection.instanceFollowRedirects = false
         connection.connectTimeout = TIMEOUT_MS
-        connection.readTimeout = TIMEOUT_MS
+        connection.readTimeout = timeoutMs
         connection.useCaches = false
         connection.doOutput = true
+        // Not kept for a second try: the phone's own client would post it again by itself when a connection breaks, and that is a second email.
+        val bytes = body.toByteArray(Charsets.UTF_8)
+        connection.setFixedLengthStreamingMode(bytes.size)
         connection.setRequestProperty("Content-Type", "application/json")
         if (token != null) connection.setRequestProperty("Authorization", "Bearer $token")
-        connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        connection.outputStream.use { it.write(bytes) }
         val status = connection.responseCode
         val stream = if (status in 200..299) connection.inputStream else connection.errorStream
         PasswordResetAnswer.Response(status, stream?.bufferedReader()?.use { it.readText() }.orEmpty())

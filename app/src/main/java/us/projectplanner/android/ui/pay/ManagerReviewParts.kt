@@ -170,8 +170,9 @@ internal fun LazyListScope.managerReviewItems(
         ManagerSignOff.None -> Unit
         ManagerSignOff.Done -> reviewSignOff(sheet, managed.correction)
         is ManagerSignOff.Open -> item {
-            // What could not be read is said with Retry in the Breakdown card, as the iPhone says it in its top card.
-            SignOffPart(signOff, review.ui, actions, waiting = managed.wait?.message.takeIf { sheetFailure(sheet) == null })
+            // What could not be read is said with Retry in the Breakdown card, as the iPhone says it in its top card. Before the
+            // person has signed, the button stays grey whatever is read, so nothing is said to be awaited (iOS `operativeHasSigned`).
+            SignOffPart(signOff, review.ui, actions, waiting = managed.wait?.message.takeIf { sheet.operativeSigned && sheetFailure(sheet) == null })
         }
     }
 }

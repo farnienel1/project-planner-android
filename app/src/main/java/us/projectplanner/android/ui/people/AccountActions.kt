@@ -206,7 +206,7 @@ class AccountActionsController(
             val said = when (result) {
                 AuthResult.Done -> words.resetSent(email)
                 AuthResult.Offline -> offlineWords
-                is AuthResult.Failed -> words.resetNotSent(result.message)
+                is AuthResult.Failed -> if (result.unconfirmed) result.message else words.resetNotSent(result.message)
             }
             it.copy(note = said, unsent = null)
         }
