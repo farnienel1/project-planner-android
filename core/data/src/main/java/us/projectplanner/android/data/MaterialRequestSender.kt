@@ -133,7 +133,8 @@ interface MaterialEmailSending {
  *   The request id is the send record's id. While an earlier press of the same email is not confirmed, or is still being
  *   recorded, it is that press's id: the function never emails it twice (iOS `MaterialRequestRetryIds`), and one email
  *   has one record, also when Quote or Order is pressed, the page left, opened again and the button pressed again
- *   (iOS gives each press its own record).
+ *   (iOS gives each press its own record). The same email is the same words for the same lines: two days' lists of a job
+ *   can read alike and are two emails (iOS compares the words only).
  * - **Trying again by itself**: `materialSendRetryStep` after a dropped connection or an unconfirmed send, with the same
  *   request id (iOS `MaterialRequestSendRetry`); no answer from it stops.
  * - **After a send**: each line's `materialSendStatusUpdate(status, requestType, now)` (this phone's time, as iOS) as a
@@ -160,8 +161,11 @@ class MaterialRequestSender(
 ) : MaterialEmailSending {
     override val connection: StateFlow<Boolean> get() = online
 
-    /** Request ids of emails not confirmed and recorded yet, by content signature (iOS `MaterialRequestRetryIds`). */
+    /** Request ids of emails not confirmed and recorded yet, by their lines' ids and content signature (iOS `MaterialRequestRetryIds`). */
     private val retryIds = HashMap<String, String>()
+
+    /** The id kept for this email; [id], kept from now on, when there is none. */
+    private fun keptId(signature: String, id: String): String = synchronized(retryIds) { retryIds.getOrPut(signature) { id } }
 
     override suspend fun maySend(session: Session): Boolean? {
         val role = engine.taskViewerRole(session.userDocument) ?: return null
@@ -229,15 +233,18 @@ class MaterialRequestSender(
             senderPhone = session.user.text("mobileNumber"),
             requestId = freshId,
         )
-        val signature = MaterialRequestEmailPayload.contentSignature(draft)
-        val requestId = synchronized(retryIds) { retryIds.getOrPut(signature) { freshId } }
+        val signature = input.lines.map { it.text("id") }.toString() + MaterialRequestEmailPayload.contentSignature(draft)
+        val requestId = keptId(signature, freshId)
         val request = draft.copy(requestId = requestId)
 
         // Once the email request leaves, it and the records of it always finish, even if the person leaves the page
         // (the screen's scope is cancelled): otherwise a sent email could have no status, record or message. Because
         // nothing can cancel it, the transport has its own limit ([SEND_LIMIT_MS]): past it the press is "not
         // confirmed" (the request id is kept, so Send again never emails it twice), never a spinner for ever.
-        return withContext(NonCancellable) { when (val answer = sendWithRetries(request)) {
+        return withContext(NonCancellable) { when (val answer = sendWithRetries(request).also {
+            // Not known to be sent: an earlier press of it may have dropped the id meanwhile, and Send again is still this email.
+            if (it !is MaterialEmailAnswer.Sent) keptId(signature, requestId)
+        }) {
             is MaterialEmailAnswer.Sent -> {
                 if (answer.deduped) log("materials/send: already sent earlier with this request id; not sent again")
                 if (answer.failed.isNotEmpty()) log("materials/send: addresses refused: ${answer.failed.size}")
