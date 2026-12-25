@@ -573,6 +573,8 @@ internal fun ClaimFormDialog(
 ) {
     val priceWork = kind == "priceWork"
     val context = LocalContext.current
+    // What is copied outlives this page, so it never holds on to it.
+    val app = context.applicationContext
     val unreadable = stringResource(R.string.pay_claims_file_unreadable)
     val noCamera = stringResource(R.string.pay_claims_no_camera)
     // The camera's file is kept across the activity being recreated while the camera is open.
@@ -604,7 +606,7 @@ internal fun ClaimFormDialog(
         uri ?: return
         // Save waits from here until the pick is in (#179 review), the copy included.
         form.addEvidence { refused ->
-            val picked = pickedFacts(context, uri)
+            val picked = pickedFacts(app, uri)
             if (picked == null) {
                 refused(unreadable)
                 return@addEvidence null
@@ -613,7 +615,7 @@ internal fun ClaimFormDialog(
             if (picked.size != null && !form.mayCopy(picked.name, picked.type, picked.size)) return@addEvidence null
             // The form redraws a photo once the rulebook has read its type.
             // A file the picker gives no name keeps an empty name: `payeClaimEvidenceWriteFields` then names it.
-            val copied = copyPicked(context, uri, claimFolder, "claim", picked.name)
+            val copied = copyPicked(app, uri, claimFolder, "claim", picked.name)
             if (copied == null) refused(unreadable)
             copied?.let {
                 PendingClaimEvidence(

@@ -162,8 +162,8 @@ class TaskFilesController(
     /** Moves or copies a picked file here, with the form: turning the phone does not lose it. */
     fun bring(work: suspend (wanted: () -> Boolean) -> Unit) = coming.bring(work)
 
-    /** Something was picked or taken off. */
-    val changed: Boolean get() = open.let { it != null && (it.picks.isNotEmpty() || it.kept != it.opened) }
+    /** Something was picked, a file still on its way included, or taken off. */
+    val changed: Boolean get() = open.let { it != null && (it.picks.isNotEmpty() || it.kept != it.opened || _ui.value?.coming == true) }
 
     /** [Filled] of the page that is open; null: none is. */
     fun filled(): Filled? = open?.let { o ->
@@ -242,16 +242,20 @@ class TaskFilesController(
 
     fun pick(source: UploadSource) {
         val at = open?.taskId ?: return
-        coming.bring {
+        coming.bring { wanted ->
             val result = attaching.intake.take(source)
+            // Closed meanwhile: not for the next form, not even one on the same task.
+            if (!wanted()) return@bring attaching.intake.drop(source)
             if (result !is PickResult.Ready) return@bring say(result) { pick(source) }
             val file = result.file
             val now = open?.takeIf { it.taskId == at && !uploading } ?: return@bring attaching.intake.drop(source)
-            val refused = engine.taskAttachmentRefusal(
+            val counted = engine.taskAttachmentRefusal(
                 file.name, file.contentType, source.file.length(),
                 existingFiles = now.storedProof + now.kept.images.size + (if (now.kept.document != null) 1 else 0) + now.picks.size,
                 existingDocuments = (if (now.kept.document != null) 1 else 0) + now.picks.count { !it.file.isImage },
-            ) ?: return@bring say(PickResult.RulesUnavailable) { pick(source) }
+            )
+            if (!wanted()) return@bring attaching.intake.drop(source)
+            val refused = counted ?: return@bring say(PickResult.RulesUnavailable) { pick(source) }
             // The form moved on while the rulebook answered: this file was counted for a form that is gone.
             if (open !== now) return@bring pick(source)
             refused.value?.let { attaching.intake.drop(source); return@bring alert(TaskAlert.Failed(it)) }

@@ -1,16 +1,36 @@
 package us.projectplanner.android.ui.profile
 
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.core.app.ActivityOptionsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.SupervisorJob
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -26,8 +46,9 @@ import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 import java.io.File
+import kotlin.coroutines.CoroutineContext
 
-/** Known issue #810: a profile photo whose square was being chosen when Android closed the app. */
+/** A profile photo while the page goes: its square being chosen when Android closed the app (known issue #810), or still being copied. */
 @RunWith(AndroidJUnit4::class)
 class ProfilePhotoKeptTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
@@ -54,6 +75,51 @@ class ProfilePhotoKeptTest {
         rule.runOnIdle { now.cancelCrop() }
         tester.emulateSavedInstanceStateRestore()
         rule.runOnIdle { assertNull("Cancel", now.ui.value.cropping) }
+    }
+
+    /** Work given to it waits for [go], then runs on the main thread. */
+    private class Held : CoroutineDispatcher() {
+        private val waiting = mutableListOf<Runnable>()
+        @Volatile private var going = false
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            if (going) Dispatchers.Main.dispatch(context, block) else waiting += block
+        }
+        fun go() {
+            going = true
+            waiting.forEach { it.run() }
+        }
+    }
+
+    /** A phone whose library gives [photo] at once. */
+    private fun phoneWith(photo: File) = object : ActivityResultRegistryOwner {
+        override val activityResultRegistry: ActivityResultRegistry = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+                dispatchResult(requestCode, Activity.RESULT_OK, Intent().setData(Uri.fromFile(photo)))
+            }
+        }
+    }
+
+    /** The phone is turned while a picked photo is copied: Android makes the page again, and the photo still comes. */
+    @Test fun aLibraryPhotoOnItsWayWhenThePageGoesStillComes() {
+        val picked = File.createTempFile("library", ".jpg", rule.activity.cacheDir).apply { writeText("a photo") }
+        val held = Held()
+        val change = ProfilePhotoChange(CoroutineScope(SupervisorJob() + held), Unused) { null }
+        val phone = phoneWith(picked)
+        var page by mutableStateOf(true)
+        rule.setContent {
+            if (page) CompositionLocalProvider(LocalActivityResultRegistryOwner provides phone) {
+                TextButton(onClick = rememberProfilePhotoSource(change).library) { Text("Library") }
+            }
+        }
+        rule.onNodeWithText("Library").performClick()
+        rule.runOnIdle { assertNull("on its way", change.ui.value.cropping) }
+        page = false
+        rule.onNodeWithText("Library").assertDoesNotExist()
+        rule.runOnUiThread { held.go() }
+        rule.waitUntil(5_000) { change.ui.value.cropping != null }
+        assertEquals("a photo", change.ui.value.cropping!!.readText())
+        rule.runOnUiThread { change.close() }
+        picked.delete()
     }
 
     @Test fun aPhotoGoneFromThePhoneIsSaid() {

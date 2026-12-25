@@ -98,11 +98,16 @@ class DeadlineEditControllerTest {
     private class Uploads : AttachmentUploads {
         var checked: UploadCheckResult = UploadCheckResult.Allowed("application/pdf")
         var hold: CompletableDeferred<Unit>? = null
+        /** While it is set, a picked file is still being checked. */
+        var checking: CompletableDeferred<Unit>? = null
         val outcomes = ArrayDeque<AttachmentOutcome>()
         val sent = mutableListOf<Pair<AttachmentPlace, String>>()
         val back = mutableListOf<StoredUpload>()
         override suspend fun checkBeforeCopy(kind: String, fileName: String, declaredType: String?, sizeBytes: Long) = checked.takeIf { sizeBytes > 10 }
-        override suspend fun check(kind: String, source: UploadSource) = checked
+        override suspend fun check(kind: String, source: UploadSource): UploadCheckResult {
+            checking?.await()
+            return checked
+        }
         override suspend fun upload(session: Session, place: AttachmentPlace, source: UploadSource, stallMs: Long?, onSent: (Long) -> Unit): AttachmentOutcome {
             sent += place to source.fileName
             hold?.await()
@@ -151,6 +156,40 @@ class DeadlineEditControllerTest {
         assertEquals(false, wanted)
         assertFalse(c.fileComing.value)
         assertNull(c.form.value!!.fileName)
+    }
+
+    /** A file that is slow to come is let go by picking another: the one picked last is kept, whichever comes last. */
+    @Test fun theFilePickedLastIsTheDeadlines() = runTest {
+        val c = attaching()
+        c.openEdit("D-1")
+        runCurrent()
+        val slow = CompletableDeferred<Unit>()
+        var wanted: Boolean? = null
+        c.bringFile { stillWanted -> slow.await(); wanted = stillWanted() }
+        runCurrent()
+        c.bringFile { c.pickFile(picked("second.pdf")) }
+        runCurrent()
+        assertFalse("Save does not wait for the first", c.fileComing.value)
+        assertEquals("second.pdf", c.form.value!!.fileName)
+        slow.complete(Unit)
+        runCurrent()
+        assertEquals(false, wanted)
+        assertEquals("second.pdf", c.form.value!!.fileName)
+
+        // The same for one that is here and still being checked.
+        val checking = CompletableDeferred<Unit>()
+        uploads.checking = checking
+        val third = picked("third.pdf")
+        c.pickFile(third)
+        runCurrent()
+        uploads.checking = null
+        c.pickFile(picked("fourth.pdf"))
+        runCurrent()
+        checking.complete(Unit)
+        runCurrent()
+        assertEquals("fourth.pdf", c.form.value!!.fileName)
+        assertFalse("its copy is gone", third.file.exists())
+        assertFalse(c.fileComing.value)
     }
 
     /** The file goes up first and the deadline is saved with its link; a refused save tried again never sends it twice. */

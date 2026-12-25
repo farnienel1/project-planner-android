@@ -15,7 +15,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -27,6 +26,7 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -108,6 +108,9 @@ internal class ProfilePhotoChange(
     private val state = MutableStateFlow(ProfilePhotoUi())
     val ui: StateFlow<ProfilePhotoUi> = state.asStateFlow()
 
+    /** The library's photo on its way ([libraryPhoto]). */
+    private var coming: Job? = null
+
     /**
      * Change (or the camera on the photo) was tapped: the source dialog opens when the rulebook allows the change now
      * (`offlineAvailability`, online only); offline the alert says `OFFLINE_ONLINE_ONLY_MESSAGE` instead. iOS opens the
@@ -138,8 +141,26 @@ internal class ProfilePhotoChange(
         }
     }
 
-    /** A photo was picked or taken and copied to [file]: its square is chosen first (iOS `allowsEditing = true`). */
+    /**
+     * A photo was picked from the library: [copy] copies it to the app (null: it could not be read), then its square is chosen.
+     * Here and not on the page: Android makes the page again when the phone is turned, and a photo on its way was lost then.
+     * One picked or taken meanwhile takes its place ([copy], cancelled, leaves no file behind).
+     */
+    fun libraryPhoto(copy: suspend () -> File?) {
+        coming?.cancel()
+        coming = scope.launch {
+            val file = copy()
+            if (file != null) chooseSquare(file) else photoUnreadable()
+        }
+    }
+
+    /** A photo was taken: its square is chosen first (iOS `allowsEditing = true`). */
     fun crop(file: File) {
+        coming?.cancel()
+        chooseSquare(file)
+    }
+
+    private fun chooseSquare(file: File) {
         state.value.cropping?.delete()
         state.update { it.copy(cropping = file) }
     }
@@ -252,7 +273,6 @@ internal class ProfilePhotoSource(val takePhoto: (() -> Unit)?, val library: () 
 @Composable
 internal fun rememberProfilePhotoSource(change: ProfilePhotoChange): ProfilePhotoSource {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val noCamera = stringResource(R.string.profile_photo_no_camera)
     KeepFilledForm(now = change::filled, reopen = change::reopen)
     // The camera's file is kept across the activity being recreated while the camera is open.
@@ -265,10 +285,9 @@ internal fun rememberProfilePhotoSource(change: ProfilePhotoChange): ProfilePhot
     }
     val library = rememberPhonePicker(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
         uri ?: return@rememberPhonePicker
-        scope.launch {
-            val copied = copyPicked(context, uri, { File(context.cacheDir, PHOTO_FOLDER).apply { mkdirs() } }, "profile", "")
-            if (copied != null) change.crop(copied) else change.photoUnreadable()
-        }
+        // The copy may outlast this page.
+        val app = context.applicationContext
+        change.libraryPhoto { copyPicked(app, uri, { File(app.cacheDir, PHOTO_FOLDER).apply { mkdirs() } }, "profile", "") }
     }
     // iOS offers "Take Photo" only when `UIImagePickerController.isSourceTypeAvailable(.camera)`.
     val hasCamera = context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
