@@ -25,7 +25,8 @@ sealed interface AuthResult {
     /** No internet. The screen shows the rulebook's `OFFLINE_ONLINE_ONLY_MESSAGE`. */
     data object Offline : AuthResult
 
-    data class Failed(val message: String) : AuthResult
+    /** [unconfirmed]: an email that may have gone all the same, so [message] is said by itself, never after "was not sent". */
+    data class Failed(val message: String, val unconfirmed: Boolean = false) : AuthResult
 }
 
 /** What Change password came to (parity A21). */

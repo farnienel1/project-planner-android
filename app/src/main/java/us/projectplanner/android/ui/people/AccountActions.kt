@@ -164,8 +164,8 @@ class AccountActionsController(
     private val engine: RulebookEngine,
     states: Flow<EditUserState>,
     private val giving: AppAccessGiving,
-    /** Firebase's own reset email, web's fallback; the app's own email through the website is known issue #783. */
-    private val reset: suspend (String) -> AuthResult,
+    /** The app's own reset email to the person with this id, through the website (`StaffPasswordResetSender`). */
+    private val reset: suspend (userId: String) -> AuthResult,
     online: Flow<Boolean>,
     private val words: AccountActionWords,
     /** As [EditUserController]'s: until the page closes. An email being sent runs in [scope]. */
@@ -224,15 +224,17 @@ class AccountActionsController(
     private val offlineWords get() = loaded.value?.onlineOnlyMessage ?: words.rules
 
     override fun sendPasswordReset() {
-        val email = loaded.value?.person?.text("email")?.trim()?.ifEmpty { null } ?: return
+        val person = loaded.value?.person ?: return
+        val id = person.text("id") ?: return
+        val email = person.text("email")?.trim()?.ifEmpty { null } ?: return
         if (!ui.value.passwordReset) return
         once {
-            val result = reset(email)
+            val result = reset(id)
             Feedback.saved(result == AuthResult.Done)
             val said = when (result) {
                 AuthResult.Done -> words.resetSent(email)
                 AuthResult.Offline -> offlineWords
-                is AuthResult.Failed -> words.resetNotSent(result.message)
+                is AuthResult.Failed -> if (result.unconfirmed) result.message else words.resetNotSent(result.message)
             }
             it.copy(note = said, unsent = null)
         }

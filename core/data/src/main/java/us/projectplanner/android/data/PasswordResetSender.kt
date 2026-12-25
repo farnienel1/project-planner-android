@@ -1,8 +1,11 @@
 package us.projectplanner.android.data
 
+import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -15,6 +18,7 @@ import java.net.HttpURLConnection
 import java.net.NoRouteToHostException
 import java.net.URL
 import java.net.UnknownHostException
+import kotlin.coroutines.cancellation.CancellationException
 
 /** What the website's reset route answered. */
 sealed interface PasswordResetAnswer {
@@ -66,37 +70,108 @@ class PasswordResetSender(private val route: PasswordResetRoute, private val fir
 }
 
 /**
- * `POST /api/auth/password-reset`, no sign-in token, on the host that does not redirect (as
+ * "Send password reset" for somebody else, on Edit user and on a row of Manage users (parity A56, A55): the website's own
+ * route for it, as its `userStore.sendPasswordReset`. The website checks that the sender may edit the person, reads the
+ * address it has stored for them, writes and sends the app's own email (Firebase's when that fails) and says what came of
+ * it, so the phone sends no second one. The iPhone still sends Firebase's own email here.
+ * No Firestore write and no business rule here.
+ */
+class StaffPasswordResetSender(
+    /** The sender's Firebase ID token; null when nobody is signed in. */
+    private val idToken: suspend () -> String?,
+    private val post: suspend (body: String, token: String) -> PasswordResetAnswer,
+) {
+    suspend fun send(organizationId: String, userId: String): AuthResult {
+        val token = try {
+            idToken()?.ifBlank { null }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: FirebaseNetworkException) {
+            return AuthResult.Offline
+        } catch (_: Exception) {
+            null
+        } ?: return NOT_SENT
+        val request = JsonObject(mapOf("organizationId" to JsonPrimitive(organizationId), "userId" to JsonPrimitive(userId)))
+        val answer = when (val sent = post(request.toString(), token)) {
+            is PasswordResetAnswer.Response -> sent
+            PasswordResetAnswer.NoConnection -> return AuthResult.Offline
+            PasswordResetAnswer.Unclear -> return AuthResult.Failed(UNCONFIRMED, unconfirmed = true)
+        }
+        val body = runCatching { Json.parseToJsonElement(answer.body) as? JsonObject }.getOrNull()
+        if (answer.status in 200..299) return if ((body?.get("ok") as? JsonPrimitive)?.booleanOrNull == true) AuthResult.Done else NOT_SENT
+        // The route's own words, as the website shows them ("You cannot send a password reset to this person.").
+        return body?.text("error")?.trim()?.ifEmpty { null }?.let(AuthResult::Failed) ?: NOT_SENT
+    }
+
+    companion object {
+        /** The website's `/api/users/send-password-reset`, on the host that does not redirect. */
+        const val ENDPOINT = "https://projectplanner.us/api/users/send-password-reset"
+
+        /**
+         * Longer than the website's own steps: it gives the app's email 20 s (`EMAIL_FUNCTION_TIMEOUT_MS`) and only then sends
+         * Firebase's, so giving up sooner would call an email that is on its way unsent.
+         */
+        const val TIMEOUT_MS = 45_000
+
+        /** Said by itself: the email may have gone, and pressing again sends another (as [INVITE_EMAIL_UNCONFIRMED]). */
+        const val UNCONFIRMED = "The website did not confirm the send, so the email may be on its way. Ask them to check their inbox before you send it again."
+
+        /** Signed in with [auth], asking the website itself. */
+        fun of(auth: FirebaseAuth): StaffPasswordResetSender {
+            val route = WebPasswordResetRoute(endpoint = ENDPOINT, timeoutMs = TIMEOUT_MS)
+            return StaffPasswordResetSender(
+                idToken = { auth.currentUser?.getIdToken(false)?.await()?.token },
+                post = { body, token -> route.post(body, token) },
+            )
+        }
+
+        private val NOT_SENT = AuthResult.Failed(AuthRepository.RESET_FAILED)
+    }
+}
+
+/**
+ * `POST` to one of the website's reset routes ([endpoint]), on the host that does not redirect (as
  * [FirebaseAccountDeletionBackend]: `www.` answers with a redirect), never following one, with one limit for the whole
- * request. [open] is the phone's own HTTP client, a fake in the tests: no test may call the website.
+ * request ([timeoutMs]). [open] is the phone's own HTTP client, a fake in the tests: no test may call the website.
  */
 class WebPasswordResetRoute(
     private val open: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
+    private val endpoint: String = ENDPOINT,
+    private val timeoutMs: Int = TIMEOUT_MS,
 ) : PasswordResetRoute {
-    override suspend fun post(body: String): PasswordResetAnswer {
+    override suspend fun post(body: String): PasswordResetAnswer = send(body, token = null)
+
+    /** With the sender's sign-in [token], for a route that asks who it is ([StaffPasswordResetSender]). */
+    suspend fun post(body: String, token: String): PasswordResetAnswer = send(body, token)
+
+    private suspend fun send(body: String, token: String?): PasswordResetAnswer {
         val connection = try {
-            open(URL(ENDPOINT))
+            open(URL(endpoint))
         } catch (_: IOException) {
             return PasswordResetAnswer.NoConnection
         }
-        val work = CoroutineScope(Dispatchers.IO).async { exchange(connection, body) }
+        val work = CoroutineScope(Dispatchers.IO).async { exchange(connection, body, token) }
         return try {
-            withTimeoutOrNull(TIMEOUT_MS.toLong()) { work.await() } ?: PasswordResetAnswer.Unclear
+            withTimeoutOrNull(timeoutMs.toLong()) { work.await() } ?: PasswordResetAnswer.Unclear
         } finally {
             work.cancel()
             connection.disconnect()
         }
     }
 
-    private fun exchange(connection: HttpURLConnection, body: String): PasswordResetAnswer = try {
+    private fun exchange(connection: HttpURLConnection, body: String, token: String?): PasswordResetAnswer = try {
         connection.requestMethod = "POST"
         connection.instanceFollowRedirects = false
         connection.connectTimeout = TIMEOUT_MS
-        connection.readTimeout = TIMEOUT_MS
+        connection.readTimeout = timeoutMs
         connection.useCaches = false
         connection.doOutput = true
+        // Not kept for a second try: the phone's own client would post it again by itself when a connection breaks, and that is a second email.
+        val bytes = body.toByteArray(Charsets.UTF_8)
+        connection.setFixedLengthStreamingMode(bytes.size)
         connection.setRequestProperty("Content-Type", "application/json")
-        connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        if (token != null) connection.setRequestProperty("Authorization", "Bearer $token")
+        connection.outputStream.use { it.write(bytes) }
         val status = connection.responseCode
         val stream = if (status in 200..299) connection.inputStream else connection.errorStream
         PasswordResetAnswer.Response(status, stream?.bufferedReader()?.use { it.readText() }.orEmpty())
@@ -111,7 +186,7 @@ class WebPasswordResetRoute(
     }
 
     companion object {
-        /** The route on the host web's hand-off note names for the phone apps. */
+        /** The public route, on the host web's hand-off note names for the phone apps: no sign-in token. */
         const val ENDPOINT = "https://projectplanner.us/api/auth/password-reset"
 
         /** As the app's other requests to the website. */

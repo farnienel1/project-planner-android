@@ -619,15 +619,17 @@ class AnnualLeaveDataTest {
     private val NEVER_MS = 3_600_000L
 
     /**
-     * Offline with no saved pay record: the page shows at once; only the balance waits, then says so.
+     * Offline with no saved pay record: the page shows at once; only the balance waits, then counts the whole year as the
+     * website and the iPhone do (`payProfileRead` false, known issue #30), never the stripped users document.
      *
      * Two parts, because the balance's wait runs on the clock while the page's first build takes as long as the engine
      * does: with a 1 s wait, a slow first build (a cold engine on a busy emulator) can finish after the wait is over,
-     * so its first page already says "unavailable". That is right (the page still never waited), so the first part
+     * so its first page already has the figure. That is right (the page still never waited), so the first part
      * proves "never held" with a wait that can't end during the test, and the second checks where a short wait ends.
      */
     @Test fun anOfflinePayRecordNeverHoldsThePage() = runTest(timeout = 120.seconds) {
-        val docs = christmas() + (payPath to listOf(doc("ollie", "employmentType" to "paye")))
+        // The users document holds no employment type, as while `privatePay` is on: read as it is, there would be no allowance.
+        val docs = christmas() + ("users" to stored().getValue("users")) + (payPath to listOf(doc("ollie", "employmentType" to "paye")))
         val switchesOn = flowOf(PlatformConfigSnapshot(privatePayOn, fromCache = false, failed = false))
         val offline = Listener(docs, cacheFirst = setOf(payPath), offline = true)
 
@@ -638,10 +640,12 @@ class AnnualLeaveDataTest {
         assertEquals(LeaveBalance.Loading, shown.balance)
         assertTrue("the leave shows while the balance waits", shown.mine.any { it.record.text("id") == "h-xmas" })
 
-        // After a short wait the balance says the pay record can't be had; the leave is still shown and no figure ever was.
-        val states = statesUntil(data("ollie", docs, offline, config = switchesOn, waitMs = 1_000)) { ready(it)?.balance == LeaveBalance.PayRecordUnavailable }
+        // After a short wait the pay record counts as not read: the rulebook's balance over the whole year.
+        val states = statesUntil(data("ollie", docs, offline, config = switchesOn, waitMs = 1_000)) { ready(it)?.balance is LeaveBalance.Shown }
         assertTrue("the leave still shows", ready(states.last())!!.mine.any { it.record.text("id") == "h-xmas" })
-        assertTrue("never a figure without the pay record", states.none { ready(it)?.balance is LeaveBalance.Shown })
+        val balance = (ready(states.last())!!.balance as LeaveBalance.Shown).balance
+        assertEquals(JsonPrimitive(true), balance["hasAllowance"])
+        assertEquals(19.5, (balance["remaining"] as JsonPrimitive).content.toDouble(), 0.0001)
     }
 
     /** The pay record only in the phone's cache at first: the balance waits for the server, never "no pay record". */
@@ -650,7 +654,6 @@ class AnnualLeaveDataTest {
         val data = data("ollie", docs, Listener(docs, cacheFirst = setOf(payPath), serverDelayMs = 300),
             config = flowOf(PlatformConfigSnapshot(privatePayOn, fromCache = false, failed = false)))
         val states = statesUntil(data) { ready(it)?.balance is LeaveBalance.Shown }
-        assertTrue(states.none { ready(it)?.balance == LeaveBalance.PayRecordUnavailable })
         assertEquals(19.5, ((ready(states.last())!!.balance as LeaveBalance.Shown).balance["remaining"] as JsonPrimitive).content.toDouble(), 0.0001)
     }
 
@@ -666,11 +669,11 @@ class AnnualLeaveDataTest {
         assertTrue(data.state(0).first { ready(it)?.balance is LeaveBalance.Shown } is AnnualLeaveState.Ready)
     }
 
-    /** No answer on the switches within the wait: still not "off" (which would show a figure), but said so. */
-    @Test fun switchesThatNeverAnswerHideTheBalance() = runTest(timeout = 120.seconds) {
+    /** No answer on the switches within the wait: the users document's own fields, as the website and the iPhone (#30). */
+    @Test fun switchesThatNeverAnswerReadTheUsersDocument() = runTest(timeout = 120.seconds) {
         val data = data("ollie", christmas(), config = flowOf(PlatformConfigSnapshot(null, fromCache = true, failed = false)), waitMs = 1_000)
-        val states = statesUntil(data) { ready(it)?.balance == LeaveBalance.PayRecordUnavailable }
-        assertTrue(states.none { ready(it)?.balance is LeaveBalance.Shown })
+        val states = statesUntil(data) { ready(it)?.balance is LeaveBalance.Shown }
+        assertEquals(19.5, ((ready(states.last())!!.balance as LeaveBalance.Shown).balance["remaining"] as JsonPrimitive).content.toDouble(), 0.0001)
     }
 
     private val adjusted = christmas() + ("annualLeaveAdjustments" to listOf(

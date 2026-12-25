@@ -832,7 +832,8 @@ internal fun UserTimesheetsContent(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag("pay.users.section.${tab.name.lowercase()}"),
                 )
             }
-            timesheetExportMessage(export)
+            // `timesheetExportSection` draws the button under Signed off once it knows whether it may be pressed.
+            timesheetExportMessage(export, buttonSaysSo = tab == UserTimesheetsTab.Signed && rows.isNotEmpty() && export?.options != null)
             if (tab == UserTimesheetsTab.Exported) {
                 exportedList(users, exportedUi, timeZone, export) { UserSheetRow(it, timeZone, users.todayKey, onOpen) }
             } else if (rows.isEmpty()) item {

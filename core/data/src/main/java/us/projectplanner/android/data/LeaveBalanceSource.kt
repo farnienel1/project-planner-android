@@ -47,12 +47,21 @@ internal sealed interface LeavePayRecord {
     data object Loading : LeavePayRecord
     data object RulesUnavailable : LeavePayRecord
 
-    /** The switches or the pay record could not be had in time (offline, refused): no balance, with a notice. */
-    data object Unavailable : LeavePayRecord
     data object Off : LeavePayRecord
 
-    /** [profile]: `parsePayProfileDocument`'s answer, null when the server says none exists. */
-    data class On(val profile: JsonObject?) : LeavePayRecord
+    /**
+     * [profile]: `parsePayProfileDocument`'s answer, null when the server says none exists. [read] false ([Unread]): it
+     * could not be read (refused, or no answer in time).
+     */
+    data class On(val profile: JsonObject?, val read: Boolean = true) : LeavePayRecord
+
+    companion object {
+        /**
+         * The pay record could not be read: `payProfileRead` false, for which the rulebook counts the whole year (RULEBOOK
+         * 1.40.0, "unreadable → the whole year counts"). The website and the iPhone show that balance with no notice.
+         */
+        val Unread: LeavePayRecord = On(profile = null, read = false)
+    }
 }
 
 /** A person's leave adjustments as `parseAnnualLeaveAdjustmentDocument` read them (iOS `AnnualLeaveAdjustmentsModel`). */
@@ -82,18 +91,18 @@ internal class LeavePayRecords(
     private val waitMs: Long,
 ) {
     /**
-     * The switches: a copy (cached or the server's) or the server's "none". A cache miss is unknown, never "off"; if
-     * nothing better comes within [waitMs] they stay unknown and the balance says so (iOS
-     * `AnnualLeaveEmploymentModel.waitForSwitches` waits the same 5 s, then reads them as off: known issue #30).
+     * The switches: a copy (cached or the server's) or the server's "none". A cache miss is not an answer; if nothing
+     * better comes within [waitMs], `securitySwitchOn` is asked with no document, as the website (`securitySwitchesReady`,
+     * 3 s) and the iPhone (`AnnualLeaveEmploymentModel.waitForSwitches`, the same 5 s) do, and as [LeaveReportData]. The
+     * real answer still replaces it when it comes (known issue #30).
      */
     private val gate: Flow<PayGate> = platformConfig
         .map { if (it.failed || it.config != null || !it.fromCache) Switches.Known(it.config) else Switches.Waiting }
-        .orAfter(waitMs, Switches.Unknown) { it is Switches.Known }
+        .orAfter(waitMs, Switches.Known(null)) { it is Switches.Known }
         .distinctUntilChanged()
         .mapLatest { switches ->
             when (switches) {
                 Switches.Waiting -> PayGate.Waiting
-                Switches.Unknown -> PayGate.Unknown
                 is Switches.Known -> when (engine.securitySwitchOn(switches.config, organizationId, "privatePay")) {
                     null -> PayGate.RulesUnavailable
                     false -> PayGate.Off
@@ -106,11 +115,10 @@ internal class LeavePayRecords(
 
     private sealed interface Switches {
         data object Waiting : Switches
-        data object Unknown : Switches
         data class Known(val config: JsonObject?) : Switches
     }
 
-    private enum class PayGate { Waiting, Unknown, RulesUnavailable, Off, On }
+    private enum class PayGate { Waiting, RulesUnavailable, Off, On }
 
     /**
      * The pay record of the person who goes by [ids] (their id, then their former ids): nothing while `privatePay` is
@@ -121,7 +129,6 @@ internal class LeavePayRecords(
         .flatMapLatest { gate ->
             when (gate) {
                 PayGate.Waiting -> flowOf(LeavePayRecord.Loading)
-                PayGate.Unknown -> flowOf(LeavePayRecord.Unavailable)
                 PayGate.RulesUnavailable -> flowOf(LeavePayRecord.RulesUnavailable)
                 PayGate.Off -> flowOf(LeavePayRecord.Off)
                 PayGate.On -> {
@@ -129,7 +136,7 @@ internal class LeavePayRecords(
                     if (paths.isEmpty() || paths.any { it == null }) flowOf(LeavePayRecord.RulesUnavailable)
                     else listener.listenPayProfiles(paths.filterNotNull())
                         .mapLatest(::payRecordOf)
-                        .orAfter(waitMs, LeavePayRecord.Unavailable) { it !is LeavePayRecord.Loading }
+                        .orAfter(waitMs, LeavePayRecord.Unread) { it !is LeavePayRecord.Loading }
                 }
             }
         }
@@ -137,12 +144,12 @@ internal class LeavePayRecords(
 
     private suspend fun payRecordOf(reads: List<PlannedRows>): LeavePayRecord = when (val answer = payProfileAnswer(reads)) {
         PayProfileAnswer.Waiting -> LeavePayRecord.Loading
-        // The read failed (iOS `payProfileRead` false); the balance says so rather than guess.
-        PayProfileAnswer.Unread -> LeavePayRecord.Unavailable
+        // The read failed (web and iOS `payProfileRead` false): the rulebook says what counts.
+        PayProfileAnswer.Unread -> LeavePayRecord.Unread
         is PayProfileAnswer.Answered -> {
             val stored = answer.document
             if (stored == null) LeavePayRecord.On(null)
-            else engine.parsePayProfileDocument(stored.id, stored.data)?.let(LeavePayRecord::On) ?: LeavePayRecord.RulesUnavailable
+            else engine.parsePayProfileDocument(stored.id, stored.data)?.let { LeavePayRecord.On(it) } ?: LeavePayRecord.RulesUnavailable
         }
     }
 
@@ -168,13 +175,12 @@ internal class LeavePayRecords(
     /**
      * [payRecord] for several people at once, in the order of [people] (each their id, then their former ids): one
      * listener over all their `payProfiles` documents, not one per person (Annual leave → Team). A person whose own
-     * record could not be read is [LeavePayRecord.Unavailable]; the others are not held up by them.
+     * record could not be read is [LeavePayRecord.Unread]; the others are not held up by them.
      */
     fun payRecords(people: List<List<String>>): Flow<List<LeavePayRecord>> = gate
         .flatMapLatest { gate ->
             when (gate) {
                 PayGate.Waiting -> flowOf(people.map { LeavePayRecord.Loading })
-                PayGate.Unknown -> flowOf(people.map { LeavePayRecord.Unavailable })
                 PayGate.RulesUnavailable -> flowOf(people.map { LeavePayRecord.RulesUnavailable })
                 PayGate.Off -> flowOf(people.map { LeavePayRecord.Off })
                 PayGate.On -> {
@@ -182,7 +188,7 @@ internal class LeavePayRecords(
                     // The listener leaves out an id that is not a document id, so it is left out here too: the places must match.
                     val ids = people.flatten().filter { it.isNotEmpty() && '/' !in it }.distinct()
                     if (collection == null) flowOf(people.map { LeavePayRecord.RulesUnavailable })
-                    else if (ids.isEmpty()) flowOf(people.map { LeavePayRecord.Unavailable })
+                    else if (ids.isEmpty()) flowOf(people.map { LeavePayRecord.Unread })
                     else waiting(listener.listen(organizationId, listOf(PlannedQuery.Documents(collection, ids)))) { rows, waited -> payRecordsOf(rows, people, ids, waited) }
                 }
             }
@@ -191,13 +197,13 @@ internal class LeavePayRecords(
 
     /**
      * [people]'s records from one answer, each as [payRecord] reads one ([payProfileAnswer]: a refusal under an old login
-     * means none is stored there, under the current one it is a failed read). [waited]: still not known is unavailable.
+     * means none is stored there, under the current one it is a failed read). [waited]: still not known counts as not read.
      */
     private suspend fun payRecordsOf(rows: PlannedRows, people: List<List<String>>, ids: List<String>, waited: Boolean): List<LeavePayRecord> {
         val stored = rows.documents.associateBy { it.id }
         val places = ids.withIndex().associate { (i, id) -> id to i }
         return people.map { own ->
-            if (own.isEmpty()) return@map LeavePayRecord.Unavailable
+            if (own.isEmpty()) return@map LeavePayRecord.Unread
             val reads = own.mapIndexed { i, id ->
                 val answer = places[id]?.let(rows::source) ?: SourceAnswer.Failed
                 val unread = answer == SourceAnswer.Failed || (answer == SourceAnswer.Refused && i == 0)
@@ -207,7 +213,7 @@ internal class LeavePayRecords(
                 )
             }
             val record = payRecordOf(reads)
-            if (waited && record == LeavePayRecord.Loading) LeavePayRecord.Unavailable else record
+            if (waited && record == LeavePayRecord.Loading) LeavePayRecord.Unread else record
         }
     }
 
@@ -259,7 +265,7 @@ internal class LeavePayRecords(
 internal object LeaveBalanceInputs {
     /** The balance's `employment` input: not known yet, no answer from the engine, or the value. */
     sealed interface Employment {
-        /** The pay record is not known yet (loading, or could not be had): the balance waits or says so. */
+        /** The pay record is not known yet: the balance waits. */
         data object Waiting : Employment
         data object NoAnswer : Employment
         /** `JsonNull` when the rule says the record is unreadable (the whole year counts). */
@@ -281,15 +287,19 @@ internal object LeaveBalanceInputs {
         LeavePayRecord.Off -> Employment.Known(stored)
         is LeavePayRecord.On -> engine.annualLeaveEmploymentInput(employmentInput(pay, stored))?.let { Employment.Known(it.value ?: JsonNull) } ?: Employment.NoAnswer
         LeavePayRecord.RulesUnavailable -> Employment.NoAnswer
-        LeavePayRecord.Loading, LeavePayRecord.Unavailable -> Employment.Waiting
+        LeavePayRecord.Loading -> Employment.Waiting
     }
 
-    /** What `annualLeaveEmploymentInput` is asked while `privatePay` is on and the pay record was read. */
+    /**
+     * What `annualLeaveEmploymentInput` is asked while `privatePay` is on. With `payProfileRead` false it answers null, and
+     * `annualLeaveBalance` without `employment` counts the whole year (web `loadLeaveEmployment`, iOS
+     * `AnnualLeaveEmploymentModel.load`).
+     */
     fun employmentInput(pay: LeavePayRecord.On, stored: JsonObject): JsonObject = JsonObject(mapOf(
         "person" to stored,
         "payProfile" to (pay.profile ?: JsonNull),
         "privatePay" to JsonPrimitive(true),
-        "payProfileRead" to JsonPrimitive(true),
+        "payProfileRead" to JsonPrimitive(pay.read),
     ))
 
     /**
@@ -386,18 +396,16 @@ internal object LeaveBalanceInputs {
     }
 
     /**
-     * Which balance to show: never a figure without the pay record, the bank holidays of its own leave years (a month
-     * browsed elsewhere does not count) or the adjustments (iOS review r306 #9). [compute] is [shown]; null from it is
-     * returned as null (no answer).
+     * Which balance to show: never a figure before the pay record has answered or could not be read, nor without the bank
+     * holidays of its own leave years (a month browsed elsewhere does not count) or the adjustments (iOS review r306 #9).
+     * [compute] is [shown]; null from it is returned as null (no answer).
      */
     suspend fun decide(
-        pay: LeavePayRecord,
         base: Map<String, JsonElement>?,
         rangeStatus: HolidayStatus?,
         adjustments: LeaveAdjustments?,
         compute: suspend (List<JsonObject>) -> LeaveBalance.Shown?,
     ): LeaveBalance? = when {
-        pay is LeavePayRecord.Unavailable -> LeaveBalance.PayRecordUnavailable
         base == null || rangeStatus == null -> LeaveBalance.Loading
         rangeStatus == HolidayStatus.Loading -> LeaveBalance.Loading
         rangeStatus == HolidayStatus.Missing -> LeaveBalance.HolidaysMissing

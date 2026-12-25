@@ -336,12 +336,6 @@ class AnnualLeaveContentTest {
         rule.onNodeWithTag("leave.day.2026-12-11").assertIsDisplayed()
     }
 
-    @Test fun withoutThePayRecordTheBalanceIsANotice() {
-        show(ready().copy(balance = BalanceUi.PayRecordUnavailable))
-        rule.onNodeWithTag("leave.balance").assertDoesNotExist()
-        rule.onNodeWithTag("leave.balance.payUnavailable").assertIsDisplayed()
-    }
-
     /** Review fix: a figure missing from the rulebook's answer is never shown as 0. */
     @Test fun aMissingFigureIsCouldntLoadTheRules() {
         val answer = JsonObject(mapOf(

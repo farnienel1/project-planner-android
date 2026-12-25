@@ -22,7 +22,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.R
 import us.projectplanner.android.data.AccountTypeSyncNotice
 import us.projectplanner.android.data.AddUserData
-import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.EditUserData
 import us.projectplanner.android.data.PayRateNotice
 import us.projectplanner.android.data.PeopleData
@@ -35,6 +34,7 @@ import us.projectplanner.android.data.ProfileQualification
 import us.projectplanner.android.data.RosterRow
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SignUpEmailResender
+import us.projectplanner.android.data.StaffPasswordResetSender
 import us.projectplanner.android.data.UserAdder
 import us.projectplanner.android.data.UserDeleter
 import us.projectplanner.android.data.offline.Connectivity
@@ -271,7 +271,7 @@ class ManageUsersViewModel @Inject constructor(
     connectivity: Connectivity,
     private val deleteNotices: UserDeleteNotices,
     private val deleter: UserDeleter,
-    private val auth: AuthRepository,
+    private val passwordResets: StaffPasswordResetSender,
     private val signUpEmails: SignUpEmailResender,
     @ApplicationContext private val context: Context,
 ) : ViewModel(), StartsAgain {
@@ -346,7 +346,7 @@ class ManageUsersViewModel @Inject constructor(
         val editData = EditUserData(shared.engine, shared.listener, session, people, shared.organization(session))
         rowDelete.value = ManageUsersDeleteController(viewModelScope, session, { editData.state(it, payHistory = false) }, shared.engine::deleteUserQuestion, deleter, deleteNotices, online)
         rowReset.value = ManageUsersResetController(
-            viewModelScope, people.passwordResettable, auth::sendPasswordReset, people.signUpResendable, { signUpEmails.resendSignUpEmail(session, it) }, online, rowEmailWords(shared.engine),
+            viewModelScope, people.passwordResettable, { passwordResets.send(session.organizationId, it) }, people.signUpResendable, { signUpEmails.resendSignUpEmail(session, it) }, online, rowEmailWords(shared.engine),
         )
     }
 

@@ -2,14 +2,21 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
@@ -89,9 +96,47 @@ class PayProfileReadsTest {
     }
 
     @Test fun theLeaveBalanceNeverTakesARefusedCurrentProfileForNone() = runTest {
-        assertEquals(LeavePayRecord.Unavailable, leavePay(Listener(refused = setOf("ann"))))
-        assertEquals(LeavePayRecord.Unavailable, leavePay(Listener(refused = setOf("ann", "old-ann"))))
-        assertEquals("an older profile does not stand in", LeavePayRecord.Unavailable, leavePay(Listener(refused = setOf("ann"), answers = mapOf("old-ann" to stored))))
+        assertEquals(LeavePayRecord.Unread, leavePay(Listener(refused = setOf("ann"))))
+        assertEquals(LeavePayRecord.Unread, leavePay(Listener(refused = setOf("ann", "old-ann"))))
+        assertEquals("an older profile does not stand in", LeavePayRecord.Unread, leavePay(Listener(refused = setOf("ann"), answers = mapOf("old-ann" to stored))))
+    }
+
+    /** Known issue #30: `payProfileRead` false, and the rulebook's null is a balance asked with no `employment`, as web and iOS. */
+    @Test fun aPayRecordThatCouldNotBeReadIsTheRulebooksToAnswer() = runTest {
+        val asked = mutableListOf<JsonElement>()
+        val rules = CannedEngine(mapOf("annualLeaveEmploymentInput" to { a -> asked.add(a[0]); JsonNull }))
+        val person = figuresObj("employmentType" to "paye")
+        val employment = LeaveBalanceInputs.employment(rules, LeavePayRecord.Unread, person)
+        val input = JsonObject(mapOf("person" to person, "payProfile" to JsonNull, "privatePay" to JsonPrimitive(true), "payProfileRead" to JsonPrimitive(false)))
+        assertEquals(listOf<JsonElement>(input), asked)
+        assertEquals(LeaveBalanceInputs.Employment.Known(JsonNull), employment)
+        assertFalse("employment" in LeaveBalanceInputs.base(person, figuresObj(), JsonNull, "2026-12-08", "Europe/London"))
+        // Still on its way: the balance waits, and nothing is asked.
+        assertEquals(LeaveBalanceInputs.Employment.Waiting, LeaveBalanceInputs.employment(rules, LeavePayRecord.Loading, person))
+        assertEquals(1, asked.size)
+    }
+
+    /** The switches never answer: after the wait `securitySwitchOn` is asked with no document, as web and iOS; a later answer replaces it. */
+    @Test fun switchesThatDoNotAnswerInTimeAreAskedWithNoDocument() = runTest {
+        val asked = mutableListOf<JsonElement>()
+        val rules = CannedEngine(mapOf(
+            "securitySwitchOn" to { a -> asked.add(a[0]); JsonPrimitive(a[0] != JsonNull) },
+            "payProfilePath" to { a -> JsonPrimitive("organizations/org-1/payProfiles/" + (a[1] as JsonPrimitive).content) },
+            "parsePayProfileDocument" to { a -> figuresObj("subjectId" to a[0], "fields" to a[1]) },
+        ))
+        val config = MutableStateFlow(PlatformConfigSnapshot(null, fromCache = true, failed = false))
+        val records = LeavePayRecords(rules, Listener(answers = mapOf("ann" to stored)), "org-1", config, backgroundScope, waitMs = 1_000)
+        val seen = mutableListOf<LeavePayRecord>()
+        backgroundScope.launch { records.payRecord(listOf("ann")).collect { seen.add(it) } }
+        advanceTimeBy(900)
+        assertEquals("a cache miss is not an answer", setOf<LeavePayRecord>(LeavePayRecord.Loading), seen.toSet())
+        assertTrue(asked.isEmpty())
+        advanceTimeBy(200)
+        assertEquals(LeavePayRecord.Off, seen.last())
+        assertEquals(listOf<JsonElement>(JsonNull), asked)
+        config.value = PlatformConfigSnapshot(figuresObj("privatePay" to true), fromCache = false, failed = false)
+        runCurrent()
+        assertTrue((seen.last() as LeavePayRecord.On).profile != null)
     }
 
     private fun viewer(role: String) = Session("mia", "mia@test.example", "org-1", "TEST", "UTC", role, figuresObj("id" to "mia"), figuresObj("role" to role))
