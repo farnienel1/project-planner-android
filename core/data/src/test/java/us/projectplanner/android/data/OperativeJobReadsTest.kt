@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -111,6 +112,9 @@ class OperativeJobReadsTest {
         val deadlines = MutableStateFlow(deadlines)
         val operatives = MutableStateFlow(PlannedRows(emptyList(), fromCache = false, failedSources = 0))
 
+        /** The jobs whose documents have said nothing yet. */
+        val unread = MutableStateFlow(emptySet<String>())
+
         /** Every listener started, by collection. */
         val started = mutableListOf<String>()
 
@@ -122,10 +126,18 @@ class OperativeJobReadsTest {
                 "bookings" -> bookings.filterNotNull()
                 "tasks" -> tasks.filterNotNull()
                 "operatives" -> operatives
-                "projects" -> flowOf(PlannedRows(jobs.filter { query !is PlannedQuery.Documents || it.id in query.ids }, fromCache = false, failedSources = 0))
+                "projects" -> if (query is PlannedQuery.Documents) unread.map { documents(query.ids, it) } else flowOf(PlannedRows(jobs, fromCache = false, failedSources = 0))
                 else -> none
             }
         }
+
+        /** One source for each id, as [FirestorePlannedListener] reads them: the list grows as each one answers. */
+        private fun documents(ids: List<String>, unread: Set<String>): PlannedRows {
+            val states = PlannedSourceStates(ids.size)
+            ids.forEachIndexed { i, id -> if (id !in unread) states.snapshot(i, jobs.filter { it.id == id }, fromCache = false, pendingWrites = false) }
+            return states.rows()
+        }
+
         override fun listenUsers(organizationId: String) = none
         override fun listenOrganization(organizationId: String) = none
         override fun listenDocument(path: String): Flow<PlannedRows> {
@@ -232,6 +244,36 @@ class OperativeJobReadsTest {
         rig.listener.tasks.value = tasked
         runCurrent()
         assertEquals(setOf("job-booked", "job-task"), jobs(rig.seen.asFlow().everyJobNamed().first() as Live.Rows))
+    }
+
+    /**
+     * A task names a job new to this phone (a push opens it): the documents of the jobs come one at a time, and the first is
+     * not the whole list. Until the new one has answered no page may say there is no such job, and a single look-up waits.
+     */
+    @Test fun aJobNamedButNotReadYetIsStillToCome() = runTest {
+        val rig = Rig(this, bookings = booked)
+        assertFalse("the booked job is all there is", rig.last().moreToCome)
+        rig.listener.unread.value = setOf("job-task")
+        rig.listener.tasks.value = tasked
+        runCurrent()
+        assertEquals("the first document", setOf("job-booked"), jobs(rig.last()))
+        assertTrue("another is on its way", rig.last().moreToCome && rig.last().fromCache)
+        assertEquals("not looked up yet", emptyList<Live>(), flowOf(rig.last()).everyJobNamed().toList())
+        assertEquals("the job's page", JobDetailState.Loading, JobDetailData.missing(rig.last(), online = false, waited = false))
+        rig.listener.unread.value = emptySet()
+        runCurrent()
+        assertEquals(setOf("job-booked", "job-task"), jobs(rig.last()))
+        assertFalse("nothing more to come", rig.last().moreToCome)
+    }
+
+    /** The bookings are read by several queries when the person has many ids: the first one's jobs are not all of them. */
+    @Test fun whileSomeBookingsAreStillToComeMoreJobsMayBeNamed() = runTest {
+        val rig = Rig(this, bookings = booked.copy(fromCache = true, serverAnswered = false, everySourceSpoke = false))
+        assertEquals(setOf("job-booked"), jobs(rig.last()))
+        assertTrue(rig.last().moreToCome && rig.last().fromCache)
+        rig.listener.bookings.value = booked
+        runCurrent()
+        assertFalse(rig.last().moreToCome)
     }
 
     /** The phone's own copy first (empty on a new phone), then the server: the shorter list is never the whole one. */

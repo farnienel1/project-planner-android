@@ -79,6 +79,10 @@ sealed interface MyScheduleState {
         val markers: Map<String, JsonObject>,
         /** The jobs and the place each booking is at ("P-104 Acme House", "Office"), by booking id. Display only. */
         val places: Map<String, String>,
+        /**
+         * Some of the rows are only this phone's saved ones. The jobs are not counted: an operative's are not up to date
+         * until their tasks and deadlines have answered too, which says nothing of the week's bookings.
+         */
         val fromCache: Boolean,
         val failedSources: Int,
         /**
@@ -328,7 +332,7 @@ class MyScheduleData(
             days = days,
             markers = markers,
             places = places,
-            fromCache = rows.any { it.fromCache },
+            fromCache = rows.any { it !== jobs && it.fromCache },
             failedSources = rows.sumOf { it.failedSources },
             labourDocuments = labourDocuments,
             managerDocuments = managerDocuments,

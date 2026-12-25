@@ -220,8 +220,8 @@ class JobDetailData(
     internal companion object {
         /**
          * The job is not among [jobs]: "not found" only when it can't still be on its way. For [WarningsData.WAIT_FOR_SERVER_MS]
-         * at most ([waited] after that) the page is loading instead: while a list that names an operative's jobs has said
-         * nothing, and, [online], while the server has not answered for all of [jobs].
+         * at most ([waited] after that) the page is loading instead: while a list that names an operative's jobs, or a job it
+         * names, has said nothing, and, [online], while the server has not answered for all of [jobs].
          */
         fun missing(jobs: Live.Rows, online: Boolean, waited: Boolean): JobDetailState =
             if (!waited && (jobs.moreToCome || online && jobs.fromCache)) JobDetailState.Loading else JobDetailState.NotFound

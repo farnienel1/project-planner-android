@@ -30,6 +30,24 @@ class PlannedSourceStatesTest {
         assertEquals(listOf("a", "b"), rows.documents.map { it.id })
     }
 
+    /** One source for each of an operative's jobs: the first document is a list without the others. */
+    @Test
+    fun everySourceSpokeOnlyWhenEachHasSaidSomething() {
+        val s = PlannedSourceStates(3)
+        (0..2).forEach(s::attached)
+        s.snapshot(0, docs("a"), fromCache = false, pendingWrites = false)
+        assertFalse(s.rows().everySourceSpoke)
+        s.failed(1)
+        assertFalse("one still says nothing", s.rows().everySourceSpoke)
+        s.snapshot(2, docs(), fromCache = true, pendingWrites = false)
+        assertTrue("a failure and this phone's copy count", s.rows().everySourceSpoke)
+        assertFalse("which is not the server's answer", s.rows().serverAnswered)
+        s.attached(1)
+        assertTrue("asked again: it has spoken", s.rows().everySourceSpoke)
+        s.waiting(1)
+        assertFalse("another read in its place has not", s.rows().everySourceSpoke)
+    }
+
     @Test
     fun ownUnconfirmedWriteKeepsTheServerAnswerButFlagsPendingWrites() {
         val s = PlannedSourceStates(1)

@@ -135,6 +135,7 @@ internal class PlannedSourceStates(private val size: Int) {
             refused = denied.any { it },
             signalLost = (0 until size).any { server[it] && saved[it] && !failed[it] },
             skipped = skipped.filterNotNull(),
+            everySourceSpoke = latest.all { it != null },
         )
     }
 }
