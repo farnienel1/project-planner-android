@@ -2,8 +2,8 @@
 
 For the owner. The items left on your launch checklist that only a person with a phone can settle, in one list.
 
-- **Time:** a little under 45 minutes, if you go straight through, plus 10 minutes to get ready and about 8 minutes
-  for the newest work, steps 61 to 63 [Guessing: nobody has timed it yet].
+- **Time:** a little under 45 minutes, if you go straight through, plus 10 minutes to get ready, about 8 minutes for
+  the newest work, steps 61 to 63, and about 15 on an older phone, steps 64 to 70 [Guessing: nobody has timed it yet].
 - **The core flows come first.** After step 35 (about 27 minutes) you can stop and do the rest another day.
 - **The order is operative, manager, admin.** The operative asks for leave and signs a timesheet, the manager approves
   them, and the admin sees the result. That way you sign in only three times.
