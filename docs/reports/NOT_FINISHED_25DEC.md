@@ -12,21 +12,21 @@ the website has.
 | | Screens |
 |---|---|
 | All screens on the list | 82 |
-| ✅ Match the iPhone | **65** (79%) |
-| 🟡 Partly done | **17** |
+| ✅ Match the iPhone | **66** (80%) |
+| 🟡 Partly done | **16** |
 
 ✅ means built, tested by the computer and compared with the iPhone. **You have not tried any of them on a real phone yet.**
 
-**What the 17 wait for.** Website version 1.178.0 brought the rules for ten of them this morning (25 December), and eight of the ten now have
-everything it allows; the search on the people pages is still being built. That new work still has to go through its tests.
+**What the 16 wait for.** Website version 1.178.0 brought the rules for ten screens this morning (25 December). Payment runs is finished with it,
+seven more have everything it allows, and the search on the people pages is still being built. That new work still has to go through its tests.
 
 | Waits for | How many | Which |
 |---|---|---|
 | Claude, now | 1 | Managers and Operatives |
-| An answer from you | 6 | My Schedule; Qualifications; My Timesheets; Payment runs; Variations; Site audits |
+| An answer from you | 4 | My Schedule; Qualifications; Variations; Site audits |
 | Claude, now; then website version 1.179.0 | 1 | Manage users |
 | The website's rules only | 1 | Notifications |
-| The website's rules **and** an answer from you | 7 | Edit user; Review Timesheet; Tasks; Deadlines; Insurance and accreditations; Health & Safety; Company details |
+| The website's rules **and** an answer from you | 8 | My Timesheets; Edit user; Review Timesheet; Tasks; Deadlines; Insurance and accreditations; Health & Safety; Company details |
 | A step only you can do | 1 | Error reports (switch on Crashlytics in Firebase) |
 
 Website version 1.179.0 is expected this morning too. It brings rules for Tasks, Deadlines, Materials, My Timesheets, Manage users and Edit user, but
@@ -239,8 +239,8 @@ rules that have no version yet.
 
 ### A user would notice these too
 
-Some screens stay "partly done" until these are answered: Qualifications (12 and 13), My Timesheets (10 and 15) and My Schedule (26). The others hold
-up no screen.
+Three screens stay "partly done" until these are answered, because Android doesn't do there what the iPhone does: Qualifications (12 and 13),
+My Timesheets (10) and My Schedule (26). The others hold up no screen.
 
 | # | Question | Website | iPhone | Android now | I recommend |
 |---|---|---|---|---|---|
@@ -260,4 +260,4 @@ up no screen.
 | 23 | Book labour on a day that is all paid at a higher rate: does it start with the unpaid break taken off? | Not checked | No: it starts with "No break" | Yes, as the rulebook has it | As the rulebook |
 | 24 | Two clashing nights in one run of night work: one warning or two? | Two | One | One in the number at the top, two in the list | One |
 | 25 | Is light or dark mode kept for the phone, or for each person and company? | For the browser | For each person and company | For the phone | For the phone |
-| 26 | When bank holidays can't be loaded, do My Schedule and the leave pages say so? | Not checked | No, it counts without them | Yes, with a notice | Yes |
+| 26 | When bank holidays can't be loaded, do My Schedule and the leave pages say so? | My Schedule: no. Leave pages: not checked | My Schedule: no. The annual leave page: yes, in red | Yes, with a notice | Yes |
