@@ -111,6 +111,8 @@ class ManagerSheetTest {
             "claimEvidenceCountText" to { _ -> JsonPrimitive("1 piece of evidence") },
             // The canned amounts are whole pence already.
             "roundPennies" to { a -> a[0] },
+            // The hours as the rulebook writes them ("8"): these lines hold whole hours only.
+            "formatOverviewHours" to { a -> JsonPrimitive(a[0].jsonPrimitive.content.removeSuffix(".0")) },
         ) + cannedMakeChangesRules + changes.associate { (name, answer) -> name to { _: JsonArray -> answer } }
         return base.mapValues { (name, answer) -> { a: JsonArray -> asked.getOrPut(name) { mutableListOf() } += a; answer(a) } }
     }
