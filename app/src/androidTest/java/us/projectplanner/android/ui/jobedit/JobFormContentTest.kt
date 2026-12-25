@@ -23,9 +23,11 @@ import us.projectplanner.android.data.FormManager
 import us.projectplanner.android.data.JobFormInput
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
 
 @RunWith(AndroidJUnit4::class)
 class JobFormContentTest {
@@ -181,6 +183,18 @@ class JobFormContentTest {
         rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.managersReadOnly"))
         rule.onNodeWithTag("jobForm.managersReadOnly").assertIsDisplayed()
         rule.onNodeWithTag("jobForm.managers.add").assertDoesNotExist()
+    }
+
+    /** The managers nobody here may change stand on the page with no card, as on the iPhone: whole and readable on every phone. */
+    @Test fun theReadOnlyManagersUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            JobFormContent(ready(creating = false, canChangeManagers = false), creating = false, smallWorks = false, actions = actions)
+        }) { condition ->
+            rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.managersReadOnly"))
+            rule.onNodeWithTag("jobForm.managersReadOnly").assertUsable()
+            rule.assertTextsNotCut("jobForm.managersReadOnly")
+            if (condition.dark) rule.textOf("jobForm.managersReadOnly").assertStandsOutInDark()
+        }
     }
 
     @Test fun aPinnedEditShowsWhereItIsPinned() {

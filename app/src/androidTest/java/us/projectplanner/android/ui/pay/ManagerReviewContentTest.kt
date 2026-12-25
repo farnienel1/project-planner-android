@@ -27,6 +27,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -70,6 +71,7 @@ import us.projectplanner.android.rulebook.ReviewedBooking
 import us.projectplanner.android.rulebook.RevisionDraft
 import us.projectplanner.android.rulebook.TimesheetAmountEditLists
 import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertCornerRadius
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
@@ -897,14 +899,27 @@ class ManagerReviewContentTest {
         }
     }
 
+    /** iOS `ManagerTimesheetSignOffView`: the heading and who signs on the page, a card of 12 round the signature alone. */
+    @Test fun theSignOffPagesCardIsRoundTheSignatureOnly() {
+        rule.setContent { ManagerSignContent(managed, SheetReviewUi(), onBack = {}, onSign = {}) }
+        rule.assertCornerRadius("pay.managerSign.card", 12.dp)
+        val inTheCard = hasAnyAncestor(hasTestTag("pay.managerSign.card"))
+        rule.onNode(hasTestTag("pay.sign.pad") and inTheCard, useUnmergedTree = true).assertExists()
+        words("pay.managerSign.words", "Manager sign-off")
+        rule.onNode(hasText("Manager sign-off") and inTheCard, useUnmergedTree = true).assertDoesNotExist()
+        rule.onNode(hasTestTag("pay.managerSign.as") and inTheCard, useUnmergedTree = true).assertDoesNotExist()
+    }
+
     @Test fun theSignOffPageStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         rule.showUnderEachCondition(content = { ManagerSignContent(managed, SheetReviewUi(), onBack = {}, onSign = {}) }) { condition ->
             onSign("pay.managerSign.as")
+            rule.assertTextsNotCut("pay.managerSign.words")
+            onSign("pay.managerSign.card").assertUsable()
             rule.assertTextsNotCut("pay.managerSign.card")
             onSign("pay.managerSign.confirm").assertUsable()
             rule.assertTextsNotCut("pay.managerSign.confirm")
             if (condition.dark) {
-                onSign("pay.managerSign.as")
+                onSign("pay.managerSign.words")
                 rule.onNode(hasText("Manager sign-off"), useUnmergedTree = true).assertStandsOutInDark()
             }
         }

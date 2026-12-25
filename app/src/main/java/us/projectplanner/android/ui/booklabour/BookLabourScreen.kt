@@ -785,7 +785,6 @@ private fun ListRow(tag: String, onClick: () -> Unit, leading: @Composable () ->
 
 // MARK: - Jobs
 
-@OptIn(ExperimentalLayoutApi::class)
 private fun androidx.compose.foundation.lazy.LazyListScope.jobItems(r: BookLabourUi.Ready, smallWorks: Boolean, actions: BookLabourActions) {
     if (r.jobsTotal == 0) {
         item {
@@ -813,40 +812,53 @@ private fun androidx.compose.foundation.lazy.LazyListScope.jobItems(r: BookLabou
     }
     item { GroupTitle(stringResource(if (smallWorks) R.string.book_labour_active_small_works else R.string.book_labour_active_projects, r.jobs.size)) }
     item {
-        PPCard(radius = listRadius(r), tag = "bookLabourFlow.jobs") {
-            if (r.jobs.isEmpty()) {
-                Text(
-                    stringResource(R.string.book_labour_no_matches),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = PPInk.Ink2,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp).testTag("bookLabourFlow.noMatches"),
-                )
+        if (r.selfBooking) {
+            // iOS `ManagerSelfBookingJobListView`: each job on a card of its own, corners of 12.
+            Column(Modifier.testTag("bookLabourFlow.jobs")) {
+                if (r.jobs.isEmpty()) PPCard(radius = 12.dp) { NoMatches() }
+                r.jobs.forEach { job -> PPCard(radius = 12.dp, tag = "bookLabourFlow.jobCard.${job.id}") { JobRow(job, smallWorks, actions) } }
             }
+        } else PPCard(tag = "bookLabourFlow.jobs") {
+            if (r.jobs.isEmpty()) NoMatches()
             r.jobs.forEachIndexed { i, job ->
                 if (i > 0) HorizontalDivider(Modifier.padding(start = 16.dp), color = PPInk.Line)
-                ListRow(
-                    tag = "bookLabourFlow.job.${job.id}",
-                    onClick = { actions.onJob(job.id) },
-                    leading = {
-                        if (smallWorks) IconTile(Icons.Rounded.Construction, PPInk.Amber, PPInk.AmberTint, size = 32.dp)
-                        else IconTile(Icons.Rounded.Folder, PPInk.Green, PPInk.GreenTint, size = 32.dp)
-                    },
-                ) {
-                    // Side by side as iOS; the site name moves under a long job number, and a number wider than the row is drawn
-                    // smaller, rather than split mid-word (look only).
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            job.jobNumber, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = if (smallWorks) PPInk.AmberText else PPInk.BlueText,
-                            autoSize = WholeWordsAutoSize(MaterialTheme.typography.bodyMedium.fontSize, minScale = 1f, lines = Int.MAX_VALUE),
-                        )
-                        Text(job.siteName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
-                    }
-                    (job.client ?: job.locality)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2) }
-                }
+                JobRow(job, smallWorks, actions)
             }
         }
+    }
+}
+
+@Composable
+private fun NoMatches() = Text(
+    stringResource(R.string.book_labour_no_matches),
+    style = MaterialTheme.typography.bodyMedium,
+    fontWeight = FontWeight.Medium,
+    color = PPInk.Ink2,
+    textAlign = TextAlign.Center,
+    modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp).testTag("bookLabourFlow.noMatches"),
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun JobRow(job: BookLabourJobUi, smallWorks: Boolean, actions: BookLabourActions) {
+    ListRow(
+        tag = "bookLabourFlow.job.${job.id}",
+        onClick = { actions.onJob(job.id) },
+        leading = {
+            if (smallWorks) IconTile(Icons.Rounded.Construction, PPInk.Amber, PPInk.AmberTint, size = 32.dp)
+            else IconTile(Icons.Rounded.Folder, PPInk.Green, PPInk.GreenTint, size = 32.dp)
+        },
+    ) {
+        // Side by side as iOS; the site name moves under a long job number, and a number wider than the row is drawn
+        // smaller, rather than split mid-word (look only).
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                job.jobNumber, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = if (smallWorks) PPInk.AmberText else PPInk.BlueText,
+                autoSize = WholeWordsAutoSize(MaterialTheme.typography.bodyMedium.fontSize, minScale = 1f, lines = Int.MAX_VALUE),
+            )
+            Text(job.siteName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
+        }
+        (job.client ?: job.locality)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2) }
     }
 }
 

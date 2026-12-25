@@ -404,6 +404,16 @@ class PayContentTest {
         rule.onNodeWithText("Manager approved: Mia Manager · 8 Dec 2026").assertIsDisplayed()
     }
 
+    /** "Signed off" and its note stand on the page with no card round them, as on the iPhone: whole and readable on every phone. */
+    @Test fun signedOffHoldsUnderEachPhoneCondition() {
+        rule.showUnderEachCondition(content = { SheetContent(PageState.Ready(reviewSheet(canDecide = false, managerSigned = true)), onBack = {}) }) { condition ->
+            rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.signedOffNote"))
+            rule.onNodeWithTag("pay.review.signedOff").assertUsable()
+            rule.assertTextsNotCut("pay.review.signedOff")
+            if (condition.dark) rule.onNodeWithTag("pay.review.signedOffNote").assertStandsOutInDark()
+        }
+    }
+
     @Test fun aSaveRefusalIsShownInTheRulebooksWords() {
         rule.setContent {
             SheetContent(PageState.Ready(reviewSheet()), onBack = {}, review = SheetReviewActions(SheetReviewUi(message = "Connect to the internet to change this")))

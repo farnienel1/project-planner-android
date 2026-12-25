@@ -613,15 +613,18 @@ internal fun ManagerSignContent(managed: ManagerSheet, ui: SheetReviewUi, onBack
     val saving = ui.busy == SIGN_KEY
     PPPage(title = stringResource(R.string.pay_manager_sign_title), tag = "pay.managerSign", onBack = onBack, systemBar = true) {
         item {
-            PPCard(radius = 14.dp, tag = "pay.managerSign.card") {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(stringResource(R.string.pay_manager_sign_heading), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
-                    Text(
-                        stringResource(R.string.pay_manager_sign_as, managed.signerName.ifBlank { stringResource(R.string.pay_line_manager_fallback) }),
-                        style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("pay.managerSign.as"),
-                    )
-                    TimesheetSignaturePad(pad, label = stringResource(R.string.pay_review_manager_signature))
-                }
+            // iOS: the heading and who signs straight on the page, only the pad on a card (`TimesheetSignaturePad`, corners of 12).
+            Column(Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 9.dp).testTag("pay.managerSign.words"), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text(stringResource(R.string.pay_manager_sign_heading), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+                Text(
+                    stringResource(R.string.pay_manager_sign_as, managed.signerName.ifBlank { stringResource(R.string.pay_line_manager_fallback) }),
+                    style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("pay.managerSign.as"),
+                )
+            }
+        }
+        item {
+            PPCard(radius = 12.dp, tag = "pay.managerSign.card") {
+                Column(Modifier.padding(12.dp)) { TimesheetSignaturePad(pad, label = stringResource(R.string.pay_review_manager_signature)) }
             }
         }
         ui.message?.takeIf { ui.entryKey == SIGN_KEY }?.let { message ->
