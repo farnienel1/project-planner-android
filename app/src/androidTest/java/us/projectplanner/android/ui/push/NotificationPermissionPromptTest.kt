@@ -104,4 +104,41 @@ class NotificationPermissionPromptTest {
         rule.waitForIdle()
         assertEquals(1, asked)
     }
+
+    /**
+     * Fails without the fix: the phone's prompt pauses the app, the app lock's privacy cover goes up and comes down around it,
+     * and the prompt just put away with Back was there again, each time.
+     */
+    @Test fun withTheAppLockOnAPromptPutAwayDoesNotComeStraightBack() {
+        val covering = mutableStateOf(false)
+        rule.setContent {
+            CompositionLocalProvider(LocalAppLockCovering provides covering.value) {
+                NotificationPermissionPrompt(granted = { false }, request = { asked++ })
+            }
+        }
+        rule.waitForIdle()
+        assertEquals(1, asked)
+        repeat(2) {
+            rule.runOnIdle { covering.value = true }
+            rule.runOnIdle { notificationPromptClosed(context, granted = false, refused = false) }
+            rule.runOnIdle { covering.value = false }
+            rule.waitForIdle()
+            assertEquals(1, asked)
+        }
+    }
+
+    /** Fails without the fix: allowed in the phone's settings after Back, then turned off there, and the app asked again. */
+    @Test fun allowedSinceAndTurnedOffLaterItDoesNotAskAgain() {
+        prefs.edit().putBoolean(PROMPT_ASKED, true).putBoolean(PROMPT_PUT_AWAY, true).commit()
+        val opening = mutableIntStateOf(1)
+        var allowed = true
+        rule.setContent { key(opening.intValue) { NotificationPermissionPrompt(granted = { allowed }, request = { asked++ }) } }
+        rule.waitForIdle()
+        rule.runOnIdle {
+            allowed = false
+            opening.intValue++
+        }
+        rule.waitForIdle()
+        assertEquals(0, asked)
+    }
 }
