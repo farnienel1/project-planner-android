@@ -303,6 +303,22 @@ class SiteAuditContentTest {
         assertEquals(listOf(parsed to job), shared)
     }
 
+    /** iOS `canEdit`: the card with its chevron and "Edit Site Audit" both open the form; neither is there without the right, and nobody deletes one. */
+    @Test fun whoMayChangeAnAuditIsOfferedIt() {
+        var ready by mutableStateOf(page.copy(audits = listOf(audit.copy(mayChange = true))))
+        var opened = 0
+        rule.setContent { SiteAuditDetailContent(PageState.Ready(ready), "a1", onBack = {}, onOpenPhoto = {}, onEdit = { opened++ }) }
+        rule.onNodeWithText("Edit Site Audit").assertIsDisplayed()
+        rule.onNodeWithTag("siteAuditDetail.edit").performClick()
+        rule.onNodeWithTag("siteAuditDetail.card").performClick()
+        assertEquals(2, opened)
+        rule.onNodeWithContentDescription("Edit audit details", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("Delete", substring = true).assertDoesNotExist()
+        rule.runOnIdle { ready = page }
+        rule.onNodeWithTag("siteAuditDetail.edit").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Edit audit details", useUnmergedTree = true).assertDoesNotExist()
+    }
+
     @Test fun preparingDisablesShare() {
         rule.setContent { SiteAuditDetailContent(PageState.Ready(page), "a1", onBack = {}, onOpenPhoto = {}, report = SiteAuditReportUi(preparing = true)) }
         rule.onNodeWithText("Preparing…").assertIsDisplayed()
@@ -443,9 +459,9 @@ class SiteAuditContentTest {
 
     @Test fun aSavedAuditStaysUsableUnderEachCondition() {
         val item = audit.items.first().copy(comments = "The frame has moved and the door sticks", takenText = "7 Dec 2026")
-        val shown = page.copy(audits = listOf(audit.copy(reference = "SA-P1-1796634000", items = listOf(item))))
+        val shown = page.copy(audits = listOf(audit.copy(reference = "SA-P1-1796634000", items = listOf(item), mayChange = true)))
         rule.showUnderEachCondition(content = { SiteAuditDetailContent(PageState.Ready(shown), "a1", onBack = {}, onOpenPhoto = {}) }) { condition ->
-            for (tag in listOf("siteAuditDetail.card", "siteAuditDetail.share", "siteAuditDetail.summary", "siteAuditDetail.item.i1")) {
+            for (tag in listOf("siteAuditDetail.card", "siteAuditDetail.share", "siteAuditDetail.edit", "siteAuditDetail.summary", "siteAuditDetail.item.i1")) {
                 rule.onNodeWithTag("siteAuditDetail.page").performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).assertUsable()
                 rule.assertTextsNotCut(tag)

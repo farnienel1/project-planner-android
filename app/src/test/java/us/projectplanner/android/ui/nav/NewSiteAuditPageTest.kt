@@ -32,4 +32,12 @@ class NewSiteAuditPageTest {
         // The same form after a rotation or a saved page stack.
         assertEquals(second, Page.decode(second.encode()))
     }
+
+    /** Changed twice: the second form opens the audit as it is stored by then, not on the first one's "Audit updated". */
+    @Test fun twoChangesOfOneAuditAreTwoForms() {
+        val (first, second) = twoInARow { nav.openSiteAuditChange("a1", "projects") }
+        assertEquals(Routes.SITE_AUDIT_CREATE, second.route)
+        assertNotEquals(first.encode(), second.encode())
+        assertEquals(listOf("a1", "projects"), listOf(second.arg("audit"), second.arg("kind")))
+    }
 }

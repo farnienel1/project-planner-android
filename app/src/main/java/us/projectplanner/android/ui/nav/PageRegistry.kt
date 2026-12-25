@@ -234,7 +234,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             onCreate = { draft -> if (draft == null) nav.openNewSiteAudit() else nav.open(Routes.SITE_AUDIT_CREATE, "draft" to draft) },
         )
         Routes.SITE_AUDIT_CREATE -> SiteAuditCreateScreen(
-            hiltViewModel(key = page.encode()), session, shared, page.arg("job"), page.arg("kind"), page.arg("draft"), onClose = nav::back,
+            hiltViewModel(key = page.encode()), session, shared, page.arg("job"), page.arg("kind"), page.arg("draft"), page.arg("audit"), onClose = nav::back,
             onOpenAudit = { audit, job -> nav.open(Routes.SITE_AUDIT_DETAIL, "id" to audit, "job" to job.id, "kind" to job.kind) },
         )
         Routes.SITE_AUDIT_JOBS -> page.arg("kind")?.takeIf { it in JOB_KINDS }?.let { kind ->
@@ -253,7 +253,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             val id = page.arg("id")
             val job = jobArgs(page, "job")
             if (id == null || job == null) PageNotOpened(page)
-            else SiteAuditDetailScreen(hiltViewModel(key = page.encode()), session, shared, id, job.first, job.second, onBack = nav::back)
+            else SiteAuditDetailScreen(hiltViewModel(key = page.encode()), session, shared, id, job.first, job.second, onBack = nav::back, onEdit = { nav.openSiteAuditChange(id, job.second) })
         }
         Routes.PERSONAL_SITE_AUDITS -> PersonalSiteAuditsScreen(
             hiltViewModel(key = page.encode()), session, shared, onBack = nav::back,
@@ -483,6 +483,10 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
  */
 internal fun Navigator.openNewSiteAudit(jobId: String? = null, kind: String? = null) =
     open(Routes.SITE_AUDIT_CREATE, "job" to jobId, "kind" to kind, "new" to UUID.randomUUID().toString())
+
+/** "Edit audit" for the saved audit [id] of a job of [kind], with an id of its own as [openNewSiteAudit]: each time it opens as it is stored then. */
+internal fun Navigator.openSiteAuditChange(id: String, kind: String) =
+    open(Routes.SITE_AUDIT_CREATE, "audit" to id, "kind" to kind, "new" to UUID.randomUUID().toString())
 
 /** The job collections a page can read; a missing or unknown kind never falls back to one of them. */
 private val JOB_KINDS = setOf("projects", "smallWorks")

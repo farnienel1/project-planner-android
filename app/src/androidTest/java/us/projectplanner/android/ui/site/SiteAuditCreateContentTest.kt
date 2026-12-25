@@ -14,6 +14,8 @@ import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.assertIsSelected
@@ -68,7 +70,12 @@ class SiteAuditCreateContentTest {
         labels = mapOf("customTitle" to "Title (optional)", "title" to "Title", "comments" to "Comments", "assignee" to "Assignee", "location" to "Location", "annotations" to "Annotations"),
         dateText = "24 Dec 2026",
         counters = mapOf("customTitle" to SiteAuditFieldCounter("0 / 200", over = false, blocksSave = false)),
+        mayHide = true,
     )
+    private val stored = item.copy(photo = "", fileName = "", imageUrl = "https://files.test/door.jpg")
+
+    /** A saved audit being changed. */
+    private val changing = base.copy(draft = draft.copy(id = "FORM", items = listOf(stored)), opened = draft.copy(items = listOf(stored)), changing = true, jobLocked = true, savedPhotos = mapOf(stored.imageUrl!! to null))
 
     /** Records what was asked, and applies the changes so the page moves as in the app. */
     private inner class Recorder(first: SiteAuditCreateUi) : SiteAuditCreateActions {
@@ -586,5 +593,97 @@ class SiteAuditCreateContentTest {
         rule.onNodeWithTag("siteAudits.row.g1").assertDoesNotExist()
         rule.onNodeWithTag("siteAudits.chip.Pre-Start").performScrollTo().performClick()
         rule.onNodeWithTag("siteAudits.empty").assertExists()
+    }
+
+    /** P701: the switch is there for who may turn it off (`canSetSiteAuditVisibility`), and for nobody else, as on the iPhone. */
+    @Test fun theSwitchVisibleToOperatives() {
+        val r = show(base)
+        scroll("siteAuditCreate", "siteAuditCreate.visible")
+        rule.onNodeWithTag("siteAuditCreate.visible").assertIsOn().performClick().assertIsOff()
+        assertEquals(false, r.ui.draft!!.visibleToOperatives)
+        rule.runOnIdle { r.ui = r.ui.copy(mayHide = false) }
+        rule.onNodeWithTag("siteAuditCreate.visible").assertDoesNotExist()
+        rule.onNodeWithText("Visibility").assertDoesNotExist()
+    }
+
+    /** P702: "Edit audit", Items, Save: no preview, no other job, and the author as stored. */
+    @Test fun aSavedAuditIsChanged() {
+        val r = show(changing)
+        rule.onNodeWithText("Edit audit").assertIsDisplayed()
+        scroll("siteAuditCreate", "siteAuditCreate.job")
+        rule.onNodeWithTag("siteAuditCreate.job").assertHasNoClickAction()
+        scroll("siteAuditCreate", "siteAuditCreate.author")
+        rule.onNodeWithTag("siteAuditCreate.author").assertHasNoClickAction()
+        rule.onNodeWithText("Pat Paye").assertExists()
+        rule.onNodeWithTag("siteAuditCreate.next").performClick()
+        rule.runOnIdle { r.ui = r.ui.copy(step = SiteAuditStep.Items) }
+        rule.onNodeWithTag("siteAuditItems.count", useUnmergedTree = true).assertTextEquals("1 item · Not saved until you submit")
+        rule.onNodeWithTag("siteAuditItems.preview").assertDoesNotExist()
+        rule.onNodeWithTag("siteAuditItems.save").assertIsEnabled().performClick()
+        assertEquals(listOf("next", "submit"), r.asked)
+        rule.runOnIdle { r.ui = r.ui.copy(submitting = true) }
+        rule.onNodeWithTag("siteAuditItems.save").assertIsNotEnabled()
+        rule.onNodeWithText("Saving…").assertIsDisplayed()
+        for (tag in listOf("siteAuditItems.add", "siteAuditItems.multiAdd")) rule.onNodeWithTag(tag).assertIsNotEnabled()
+        rule.runOnIdle { r.ui = r.ui.copy(submitting = false, notice = SiteAuditNotice.NotSaved("No answer")) }
+        scroll("siteAuditItems", "siteAuditCreate.error")
+        rule.onNodeWithTag("siteAuditCreate.notice").assertTextEquals("This audit could not be saved. Check the connection and try again.")
+        rule.onNodeWithTag("siteAuditCreate.error").assertTextEquals("Last error: No answer")
+    }
+
+    /** A stored photo on its way, or one that could not be read, is not asked for again; it can be taken again. */
+    @Test fun aSavedPhotoThatIsNotHereYet() {
+        val open = changing.copy(step = SiteAuditStep.Items, item = stored, itemReady = true)
+        val r = show(open.copy(savedPhotos = emptyMap()))
+        scroll("siteAuditItem", "siteAuditItem.photoLoading")
+        rule.onNodeWithTag("siteAuditItem.addPhoto").assertDoesNotExist()
+        rule.onNodeWithTag("siteAuditItem.take").assertIsEnabled()
+        rule.onNodeWithTag("siteAuditItem.save").assertIsEnabled()
+        rule.runOnIdle { r.ui = open }
+        scroll("siteAuditItem", "siteAuditItem.photoUnread")
+        rule.onNodeWithTag("siteAuditItem.photoLoading").assertDoesNotExist()
+        rule.onNodeWithTag("siteAuditItem.addPhoto").assertDoesNotExist()
+    }
+
+    @Test fun aChangedAuditSaysSoAndSharesItsPdf() {
+        var shared = 0
+        val r = show(changing.copy(step = SiteAuditStep.Submitted, sent = true), SiteAuditSendState.Saved, SiteAuditSendActions(sharePdf = { shared++ }))
+        rule.onNodeWithText("Audit updated").assertIsDisplayed()
+        rule.onNodeWithTag("siteAuditSubmitted.text").assertTextEquals("Changes saved")
+        rule.onNodeWithTag("siteAuditSubmitted.open").assertDoesNotExist()
+        rule.onNodeWithTag("siteAuditSubmitted.share").performClick()
+        rule.onNodeWithTag("siteAuditSubmitted.done").performClick()
+        assertEquals(1, shared)
+        assertEquals(listOf("closed"), r.asked)
+    }
+
+    @Test fun aSavedAuditThatCannotBeOpened() {
+        val r = show(SiteAuditCreateUi(changing = true, notice = SiteAuditNotice.NotOpened(gone = true)))
+        rule.onNodeWithText("Edit audit").assertIsDisplayed()
+        rule.onNodeWithTag("siteAuditCreate.notice").assertTextEquals("This audit is no longer here.")
+        rule.runOnIdle { r.ui = r.ui.copy(notice = SiteAuditNotice.NotOpened(gone = false)) }
+        rule.onNodeWithTag("siteAuditCreate.notice").assertTextEquals("This audit could not be read. Check the connection, then open it again.")
+    }
+
+    @Test fun changingASavedAuditUnderEachCondition() {
+        val pages = listOf(
+            Triple(changing, "siteAuditCreate", listOf("siteAuditCreate.author", "siteAuditCreate.visible")),
+            Triple(changing.copy(step = SiteAuditStep.Items, notice = SiteAuditNotice.NotSaved(null)), "siteAuditItems", listOf("siteAuditCreate.notice", "siteAuditItems.row.i1")),
+            Triple(changing.copy(step = SiteAuditStep.Items, item = stored, itemReady = true), "siteAuditItem", listOf("siteAuditItem.photoUnread", "siteAuditItem.take")),
+            Triple(changing.copy(step = SiteAuditStep.Submitted, sent = true), "siteAuditSubmitted", listOf("siteAuditSubmitted.text", "siteAuditSubmitted.share", "siteAuditSubmitted.done")),
+        )
+        var page by mutableStateOf(pages.first())
+        rule.showUnderEachCondition(content = { SiteAuditCreateContent(page.first, Recorder(page.first), onClose = {}, sending = SiteAuditSendState.Saved) }) {
+            for (shown in pages) {
+                rule.runOnIdle { page = shown }
+                rule.waitForIdle()
+                for (tag in shown.third) {
+                    scroll(shown.second, tag)
+                    rule.onNodeWithTag(tag).assertIsDisplayed()
+                    rule.assertTextsNotCut(tag)
+                }
+                if (shown.second == "siteAuditItems") rule.onNodeWithTag("siteAuditItems.save").assertIsDisplayed()
+            }
+        }
     }
 }

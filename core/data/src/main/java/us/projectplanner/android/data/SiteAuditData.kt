@@ -26,6 +26,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SiteAuditListStats
 import us.projectplanner.android.rulebook.WorksListAnswerCache
 import us.projectplanner.android.rulebook.calendarDaysBetween
+import us.projectplanner.android.rulebook.canEditSiteAudits
 import us.projectplanner.android.rulebook.canOpenSiteAudit
 import us.projectplanner.android.rulebook.dayKeyTextEach
 import us.projectplanner.android.rulebook.dayKeysInOrganizationZone
@@ -90,6 +91,8 @@ data class SiteAuditView(
     val chip: String = type,
     /** `siteAuditReferenceCode`: "SA-J1042-1796000000", as its report prints it. */
     val reference: String = "",
+    /** This person may change it (`canEditSiteAudit`). */
+    val mayChange: Boolean = false,
 )
 
 /**
@@ -180,7 +183,8 @@ class SiteAuditData(
         val operative = viewer.operativeMode() ?: return SiteState.RulesUnavailable
         val visible = engine.siteAuditsVisibleToViewer(rows.items, operative, viewer.personIds()) ?: return SiteState.RulesUnavailable
         val job = (engine.jobWithId(jobs.jobsKindFirst(kind), jobId) ?: return SiteState.RulesUnavailable).value
-        val views = siteAuditViews(engine, visible, session.timeZone) ?: return SiteState.RulesUnavailable
+        val mayChange = engine.mayChangeSiteAudits(session, visible) ?: return SiteState.RulesUnavailable
+        val views = siteAuditViews(engine, visible, session.timeZone)?.mapIndexed { at, view -> view.copy(mayChange = mayChange[at]) } ?: return SiteState.RulesUnavailable
         val stats = engine.siteAuditListStats(visible) ?: return SiteState.RulesUnavailable
         val newestFirst = views.sortedByDescending { it.createdAtMs ?: Long.MIN_VALUE }
         val lastSubmitted = newestFirst.firstOrNull()?.createdAtMs?.let { submitted(it) ?: return SiteState.RulesUnavailable }
@@ -203,6 +207,11 @@ class SiteAuditData(
         return SentMoment(atMs, day, engine.calendarDaysBetween(day, today) ?: return null)
     }
 }
+
+/** Whether [session]'s person may change each of [audits], as they are stored or as the reader gives them (`canEditSiteAudit`). */
+internal suspend fun RulebookEngine.mayChangeSiteAudits(session: Session, audits: List<JsonObject>): List<Boolean>? = canEditSiteAudits(
+    audits.map { it["createdByUserId"] }, session.userDocument, session.uid, session.user["formerUserIds"], JsonPrimitive(session.organizationId), homeOrganizationOf(session.userDocument),
+)
 
 /**
  * A job's `siteAudits`, live, each through `parseSiteAuditDocument`: `projectId in jobIdQueryValues([jobId])`, because an

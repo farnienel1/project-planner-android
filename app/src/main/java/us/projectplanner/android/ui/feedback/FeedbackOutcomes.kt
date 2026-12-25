@@ -89,9 +89,10 @@ object FeedbackOutcomes {
         else -> refused
     }
 
-    /** A new site audit on a job is kept on the phone first (iOS `Feedback.saved(true, pendingSync: true)`), then sent. */
+    /** A new site audit on a job is kept on the phone first (iOS `Feedback.saved(true, pendingSync: true)`), then sent; a changed one is saved. */
     fun siteAudit(result: SiteAuditSubmit): SaveFeedback = when (result) {
         SiteAuditSubmit.Kept -> offline
+        SiteAuditSubmit.Saved -> saved
         else -> refused
     }
 

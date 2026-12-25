@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FindInPage
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.IosShare
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.rounded.ViewInAr
 import androidx.compose.material.icons.rounded.Warning
 import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -70,6 +72,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -612,13 +616,13 @@ internal fun auditTypeColour(type: String): Pair<Color, Color> = when (type.lowe
 
 /**
  * iOS `SiteAuditAuditListCard`: the type's tile, its name and pill, the job, who made it and how many photos; [onClick] null
- * (no chevron) on the audit's own page. In the list Android adds the audit's title and its day, so two audits of one type
- * can be told apart (known issue #900).
+ * on the audit's own page, where the card has its chevron only for who may change it ([onEdit]). In the list Android adds
+ * the audit's title and its day, so two audits of one type can be told apart (known issue #900).
  */
 @Composable
-private fun AuditCard(audit: SiteAuditView, onClick: (() -> Unit)? = null) {
+private fun AuditCard(audit: SiteAuditView, onEdit: (() -> Unit)? = null, onClick: (() -> Unit)? = null) {
     val (colour, tint) = auditTypeColour(audit.chip)
-    PPCard(radius = 20.dp, tag = if (onClick == null) "siteAuditDetail.card" else "siteAudits.row.${audit.id}", onClick = onClick) {
+    PPCard(radius = 20.dp, tag = if (onClick == null) "siteAuditDetail.card" else "siteAudits.row.${audit.id}", onClick = onClick ?: onEdit) {
         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
             AuditTypeTile(audit.chip, 40.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -635,6 +639,11 @@ private fun AuditCard(audit: SiteAuditView, onClick: (() -> Unit)? = null) {
                 }
             }
             if (onClick != null) IosRowChevron()
+            if (onEdit != null) {
+                // iOS `.accessibilityLabel("Edit audit details")`.
+                val label = stringResource(R.string.site_audit_change_label)
+                Box(Modifier.semantics { contentDescription = label }) { IosRowChevron() }
+            }
         }
     }
 }
@@ -659,10 +668,10 @@ private fun IconInfoRow(icon: ImageVector, family: PPFamily, label: String, valu
     }
 }
 
-// MARK: - A submitted audit (iOS SiteAuditDetailView, read only)
+// MARK: - A submitted audit (iOS SiteAuditDetailView)
 
 @Composable
-fun SiteAuditDetailScreen(viewModel: JobSiteAuditsViewModel, session: Session, shared: SessionDataViewModel, auditId: String, jobId: String, kind: String, onBack: () -> Unit) {
+fun SiteAuditDetailScreen(viewModel: JobSiteAuditsViewModel, session: Session, shared: SessionDataViewModel, auditId: String, jobId: String, kind: String, onBack: () -> Unit, onEdit: () -> Unit) {
     LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId, kind) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -685,6 +694,7 @@ fun SiteAuditDetailScreen(viewModel: JobSiteAuditsViewModel, session: Session, s
             onShareAnyway = { controller?.shareAnyway() },
             onCancelShare = { controller?.cancelShare() },
             photos = AuditPagePhotos(pictures, viewModel::showPhoto, viewModel::releasePhoto),
+            onEdit = onEdit,
         )
         // Before the report sheet, which opens over it from its "…" (iOS `.fileReportSheet($viewerReportTarget)`).
         viewing?.let { FileViewerDialog(it, onReport = { target -> reporting = target }) { viewing = null } }
@@ -709,6 +719,8 @@ internal fun SiteAuditDetailContent(
     onShareAnyway: () -> Unit = {},
     onCancelShare: () -> Unit = {},
     photos: AuditPagePhotos = AuditPagePhotos(),
+    /** Opens the audit's form; offered on the card and beside "Share" to who may change it ([SiteAuditView.mayChange]). */
+    onEdit: () -> Unit = {},
 ) {
     val audit = (state as? PageState.Ready)?.value?.audits?.firstOrNull { it.id == auditId }
     PPPage(
@@ -723,9 +735,10 @@ internal fun SiteAuditDetailContent(
                 item { EmptyCard(stringResource(R.string.site_audit_not_found), "siteAuditDetail.notFound") }
                 return@stateItems
             }
-            item { AuditCard(shown) }
-            // iOS `SiteAuditDetailView`: "Share" ("Preparing…" while the PDF is made) above the summary.
-            item { ShareReportRow(report, onShare = { onShare(shown.audit, page.reportJob) }) }
+            val edit = onEdit.takeIf { shown.mayChange }
+            item { AuditCard(shown, onEdit = edit) }
+            // iOS `SiteAuditDetailView`: "Share" ("Preparing…" while the PDF is made) and "Edit Site Audit" above the summary.
+            item { ShareReportRow(report, onShare = { onShare(shown.audit, page.reportJob) }, onEdit = edit) }
             item { SectionTitle(stringResource(R.string.site_audit_summary)) }
             item {
                 PPCard(tag = "siteAuditDetail.summary") {
@@ -790,16 +803,30 @@ private fun AuditHeader(audit: SiteAuditView) {
 }
 
 @Composable
-private fun ShareReportRow(report: SiteAuditReportUi, onShare: () -> Unit) {
+private fun ShareReportRow(report: SiteAuditReportUi, onShare: () -> Unit, onEdit: (() -> Unit)?) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
-        Button(
-            onClick = onShare,
-            enabled = !report.preparing,
-            modifier = Modifier.fillMaxWidth().testTag("siteAuditDetail.share"),
-        ) {
-            Icon(Icons.Rounded.IosShare, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(if (report.preparing) R.string.site_audit_preparing else R.string.site_audit_share))
+        val share: @Composable (Modifier) -> Unit = { place ->
+            Button(onClick = onShare, enabled = !report.preparing, contentPadding = IconButtonPadding, modifier = place.testTag("siteAuditDetail.share")) {
+                Icon(Icons.Rounded.IosShare, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(if (report.preparing) R.string.site_audit_preparing else R.string.site_audit_share))
+            }
+        }
+        val edit: @Composable (Modifier) -> Unit = { place ->
+            if (onEdit != null) FilledTonalButton(onClick = onEdit, contentPadding = IconButtonPadding, modifier = place.testTag("siteAuditDetail.edit")) {
+                ButtonIcon(Icons.Rounded.Edit)
+                Text(stringResource(R.string.site_audit_change), textAlign = TextAlign.Center)
+            }
+        }
+        if (onEdit == null) share(Modifier.fillMaxWidth())
+        else if (LocalDensity.current.fontScale <= SIDE_BY_SIDE_MAX_SCALE) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                share(Modifier.weight(1f))
+                edit(Modifier.weight(1f))
+            }
+        } else {
+            share(Modifier.fillMaxWidth())
+            edit(Modifier.fillMaxWidth())
         }
         when (val notice = report.notice) {
             is SiteAuditReportNotice.RulesUnavailable -> Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
