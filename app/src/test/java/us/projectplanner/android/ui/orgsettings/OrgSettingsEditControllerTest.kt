@@ -520,6 +520,25 @@ class OrgSettingsEditControllerTest {
         assertEquals(typed, c.state.value.hours)
     }
 
+    /** Hours waiting for the server stay on the page with what was typed; only the server's late yes goes back. */
+    @Test fun hoursWaitingForTheServerGoBackOnlyOnceItSaysYes() = scope {
+        for ((answer, backs) in listOf(SettingsSave.Saved to 1, SettingsSave.Failed("Not saved") to 0)) {
+            val (c, saves) = controller()
+            val late = CompletableDeferred<SettingsSave>()
+            saves.answer = SettingsSave.WaitingForServer(ServerConfirmation { late.await() })
+            c.hoursField(listOf("saturday", "breakPaid"), JsonPrimitive(false))
+            c.save(OrgSettingsSave.Hours)
+            assertEquals("still waiting", 0, c.state.value.hoursSaves)
+            assertEquals(OrgSettingsSave.Hours, c.state.value.saving)
+            val typed = c.state.value.hours
+            assertTrue("what was typed is kept", typed != null)
+            late.complete(answer)
+            assertNull(c.state.value.saving)
+            assertEquals("$answer", backs, c.state.value.hoursSaves)
+            assertEquals("$answer", if (backs == 0) typed else null, c.state.value.hours)
+        }
+    }
+
     @Test fun scheduleItemsAreAddedAsTheRulebookCleansThem() = scope {
         val (c, saves) = controller()
         c.newItem(" Yard ")

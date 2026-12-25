@@ -356,6 +356,8 @@ class VariationEditorContentTest {
         rule.onNodeWithText("Electrician").assertDoesNotExist()
         rule.onNodeWithTag("variationTrades.row.0").performClick()
         rule.onNodeWithTag("variationTrades.custom").performClick()
+        // iOS `focusedField = .customTrade` (VariationEditorSheet.swift:1490).
+        rule.onNodeWithTag("variationTrades.name").assertIsFocused()
         rule.onNodeWithTag("variationTrades.add").assertIsNotEnabled()
         rule.onNodeWithTag("variationTrades.name").performTextInput("Roofer")
         rule.onNodeWithTag("variationTrades.add").performClick()

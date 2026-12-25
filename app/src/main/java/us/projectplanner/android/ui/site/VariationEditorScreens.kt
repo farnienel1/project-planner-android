@@ -904,17 +904,19 @@ internal fun VariationTradesContent(trades: List<String>, onChoose: (String) -> 
     var query by rememberSaveable { mutableStateOf("") }
     var adding by rememberSaveable { mutableStateOf(false) }
     var typed by rememberSaveable { mutableStateOf("") }
+    // iOS `focusedField = .customTrade`: the keyboard opens on the name once, when "+ Custom trade" is tapped.
+    var nameAsked by remember { mutableStateOf(false) }
     val shown = if (query.isBlank()) trades else trades.filter { it.contains(query.trim(), ignoreCase = true) }
     PPPage(title = stringResource(R.string.variation_editor_all_trades), tag = "variationTrades", onBack = onClose, inlineTitle = true, plainBar = true) {
         item { Column(Modifier.padding(16.dp)) { Field(query, stringResource(R.string.variation_editor_search_trades), "variationTrades.search") { query = it } } }
         item {
             Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (adding) {
-                    Field(typed, stringResource(R.string.variation_editor_trade_name), "variationTrades.name", onDone = { onAdd(typed) }, spoken = stringResource(R.string.variation_editor_trade_name_spoken)) { typed = it }
+                    Field(typed, stringResource(R.string.variation_editor_trade_name), "variationTrades.name", onDone = { onAdd(typed) }, spoken = stringResource(R.string.variation_editor_trade_name_spoken), focus = nameAsked, onFocused = { nameAsked = false }) { typed = it }
                     Row { ComposerButton(stringResource(R.string.variation_editor_add), true, "variationTrades.add", enabled = typed.isNotBlank()) { onAdd(typed) } }
                     Quiet(stringResource(R.string.variation_editor_trade_note), "variationTrades.note")
                 } else {
-                    DashedButton(stringResource(R.string.variation_editor_custom_trade), "variationTrades.custom") { adding = true }
+                    DashedButton(stringResource(R.string.variation_editor_custom_trade), "variationTrades.custom") { adding = true; nameAsked = true }
                 }
             }
         }

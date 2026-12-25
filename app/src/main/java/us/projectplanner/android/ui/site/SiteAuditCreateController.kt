@@ -24,7 +24,6 @@ import us.projectplanner.android.data.SiteAuditSending
 import us.projectplanner.android.data.SiteAuditSubmit
 import us.projectplanner.android.data.UploadCheckResult
 import us.projectplanner.android.data.UploadSource
-import us.projectplanner.android.data.personalAuditTakenTexts
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SiteAuditFieldCounter
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
@@ -75,8 +74,6 @@ data class SiteAuditCreateUi(
     val dateText: String = "",
     /** `siteAuditFieldCounter` of `customTitle` and of the open item's fields. */
     val counters: Map<String, SiteAuditFieldCounter> = emptyMap(),
-    /** Each photo's "Taken" day, by item id. */
-    val taken: Map<String, String> = emptyMap(),
     /** Why it cannot be submitted yet, in the rulebook's words; null when it can. */
     val problem: String? = null,
     /** Picked photos still being checked. */
@@ -487,17 +484,15 @@ internal class SiteAuditCreateController(
             val fields = listOf("customTitle" to draft.customTitle) + item?.let {
                 listOf("title" to it.title, "comments" to it.comments, "assignee" to it.assignee, "location" to it.location, "annotations" to it.annotations)
             }.orEmpty()
-            val photos = (draft.items + listOfNotNull(item?.takeIf { it.photo.isNotEmpty() })).associateBy { it.id }.values.toList()
             val counters = engine.siteAuditFieldCounters(fields)
             val dateText = engine.dayKeyTextEach(listOf(draft.date))?.single()
-            val taken = personalAuditTakenTexts(engine, photos.map { it.takenAtMs }, session.timeZone)
             val problem = sender.problem(draft)
             val itemProblem = item?.let { sender.problem(draft.copy(customTitle = "", items = listOf(it))) }
             _ui.update {
-                if (counters == null || dateText == null || taken == null || problem == null || (item != null && itemProblem == null)) it.copy(retry = { clearRetry(); refresh() })
+                if (counters == null || dateText == null || problem == null || (item != null && itemProblem == null)) it.copy(retry = { clearRetry(); refresh() })
                 else it.copy(
                     counters = fields.map { (field, _) -> field }.zip(counters).toMap(), dateText = dateText,
-                    taken = photos.map { photo -> photo.id }.zip(taken).toMap(), problem = problem.value,
+                    problem = problem.value,
                     itemReady = itemProblem != null && itemProblem.value == null,
                 )
             }

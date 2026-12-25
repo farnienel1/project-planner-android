@@ -116,8 +116,10 @@ import us.projectplanner.android.data.SiteState
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.organizationLogoUrl
 import us.projectplanner.android.data.siteAuditJob
+import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canOpenSiteAudit
+import us.projectplanner.android.rulebook.personalSiteAuditSectionLabel
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GradientIconTile
@@ -304,6 +306,14 @@ class SiteAuditHubViewModel @Inject constructor(private val engine: RulebookEngi
         .mapLatest { open -> open != null && engine.canOpenSiteAudit(open.userDocument) == true }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
+    /** The name of the person's own audits (`PERSONAL_SITE_AUDIT_SECTION_LABEL`), asked again when the rulebook is ready. */
+    val personal: StateFlow<PageState<String>> = engine.state
+        .mapLatest<EngineState, PageState<String>> { now ->
+            if (now == EngineState.Starting) PageState.Loading
+            else engine.personalSiteAuditSectionLabel()?.let { PageState.Ready(it) } ?: PageState.RulesUnavailable
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
+
     val drafts: StateFlow<List<SiteAuditDraft>> = session
         .flatMapLatest { open -> open?.let(sender::drafts) ?: flowOf(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -325,9 +335,10 @@ class SiteAuditHubViewModel @Inject constructor(private val engine: RulebookEngi
 fun SiteAuditHubScreen(viewModel: SiteAuditHubViewModel, session: Session, onBack: () -> Unit, onBrowse: (String) -> Unit, onPersonal: () -> Unit, onCreate: (draft: String?) -> Unit) {
     LaunchedEffect(session) { viewModel.open(session) }
     val canCreate by viewModel.canCreate.collectAsStateWithLifecycle()
+    val personal by viewModel.personal.collectAsStateWithLifecycle()
     val drafts by viewModel.drafts.collectAsStateWithLifecycle()
     val states by viewModel.states.collectAsStateWithLifecycle()
-    SiteAuditHubContent(onBack, onBrowse, onPersonal, session.timeZone, drafts, states, onCreate = if (canCreate) ({ onCreate(null) }) else null, onDraft = onCreate, onDelete = viewModel::delete)
+    SiteAuditHubContent(onBack, onBrowse, onPersonal, personal, session.timeZone, drafts, states, onCreate = if (canCreate) ({ onCreate(null) }) else null, onDraft = onCreate, onDelete = viewModel::delete)
 }
 
 /** The Site audit hub: start an audit ([onCreate], null for somebody who may not), browse, one's own, and [drafts]. */
@@ -336,6 +347,8 @@ internal fun SiteAuditHubContent(
     onBack: () -> Unit,
     onBrowse: (String) -> Unit,
     onPersonal: () -> Unit,
+    /** `PERSONAL_SITE_AUDIT_SECTION_LABEL`. */
+    personal: PageState<String>,
     timeZone: String,
     drafts: List<SiteAuditDraft> = emptyList(),
     states: Map<String, SiteAuditSendState> = emptyMap(),
@@ -375,7 +388,12 @@ internal fun SiteAuditHubContent(
                 RowDivider()
                 MenuRow(stringResource(R.string.site_audit_small_works), Icons.Rounded.Construction, "siteAudit.smallWorks", onClick = { onBrowse("smallWorks") }, subtitle = stringResource(R.string.site_audit_small_works_subtitle), family = PPFamily.Trade, titleWeight = FontWeight.Normal)
                 RowDivider()
-                MenuRow(stringResource(R.string.site_audit_personal), Icons.Rounded.Person, "siteAudit.personal", onClick = onPersonal, subtitle = stringResource(R.string.site_audit_personal_subtitle), family = PPFamily.Plan, titleWeight = FontWeight.Normal)
+                val personalName = when (personal) {
+                    PageState.Loading -> ""
+                    PageState.RulesUnavailable -> stringResource(R.string.engine_failed)
+                    is PageState.Ready -> personal.value
+                }
+                MenuRow(personalName, Icons.Rounded.Person, "siteAudit.personal", onClick = onPersonal, subtitle = stringResource(R.string.site_audit_personal_subtitle), family = PPFamily.Plan, titleWeight = FontWeight.Normal)
             }
         }
     }
