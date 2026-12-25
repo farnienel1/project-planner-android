@@ -30,6 +30,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteAuditDraft
+import us.projectplanner.android.data.SiteAuditDraftItem
 import us.projectplanner.android.data.SiteAuditDraftJob
 import us.projectplanner.android.data.SiteAuditDraftOwner
 import us.projectplanner.android.data.SiteAuditDraftStore
