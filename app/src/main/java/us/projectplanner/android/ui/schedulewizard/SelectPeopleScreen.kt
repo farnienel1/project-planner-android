@@ -70,7 +70,7 @@ import us.projectplanner.android.ui.theme.PPSystem
 /*
  * Select people (iOS SelectOperativesView.swift), pushed from Schedule booking's "Add people": the search, the filter,
  * the people with a tick each, the "remove them" blocks, and each person's rows for the chosen days (✓ ✕ Replace).
- * Save keeps the ticked people; Back keeps the booking as it was.
+ * Save keeps the ticked people, and so does Back, as on the iPhone.
  */
 
 @Composable
@@ -89,7 +89,9 @@ internal fun SelectPeopleContent(
     onDecide: (String, String) -> Unit,
     onTrade: (String) -> Unit = {},
 ) {
-    var expanded by rememberSaveable { mutableStateOf(ArrayList<String>()) }
+    // Whose days are open. Somebody ticked with a clash or leave opens at once, because Save waits for an answer to each day,
+    // and folds again when unticked (iOS `toggleSelection`). Whoever is ticked already is open when the page opens.
+    var expanded by rememberSaveable { mutableStateOf(ArrayList(picker.rows.filter { it.selected && it.rows.isNotEmpty() }.map { it.person.key })) }
     PPPage(
         title = stringResource(R.string.select_people_title),
         tag = "selectOperatives",
@@ -159,7 +161,10 @@ internal fun SelectPeopleContent(
                 }
             }
             else -> for (row in picker.rows) item(key = row.person.key) {
-                PersonRow(row, check, open = row.person.key in expanded, onToggle = onToggle, onDecide = onDecide, onExpand = {
+                PersonRow(row, check, open = row.person.key in expanded, onToggle = { key ->
+                    expanded = ArrayList(if (!row.selected && row.rows.isNotEmpty()) expanded - key + key else expanded - key)
+                    onToggle(key)
+                }, onDecide = onDecide, onExpand = {
                     val key = row.person.key
                     expanded = ArrayList(if (key in expanded) expanded - key else expanded + key)
                 })

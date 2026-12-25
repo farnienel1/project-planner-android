@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -66,6 +67,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -109,6 +111,7 @@ import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.ppDynamic
+import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -205,6 +208,19 @@ internal fun JobFormContent(ui: JobFormUi, creating: Boolean, smallWorks: Boolea
     var settingPin by rememberSaveable { mutableStateOf(false) }
     // iOS `addressFieldsExpanded`: setting a pin folds a new job's address away behind a row that shows it again.
     var addressOpen by rememberSaveable { mutableStateOf(true) }
+    // Why a save was refused stands under the form's last box, as on the iPhone (`EditProjectView.swift` :170,
+    // `CreateProjectView.swift` :172), often out of sight of Save and Create: the page goes there, once for each refusal and not
+    // again when the phone is turned.
+    val list = rememberLazyListState()
+    val refused = ready?.error
+    var refusalShown by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(refused) {
+        val news = refused != null && !refusalShown
+        refusalShown = refused != null
+        if (!news) return@LaunchedEffect
+        val last = snapshotFlow { list.layoutInfo.totalItemsCount }.first { it > 0 } - 1
+        list.animateScrollToItem(last)
+    }
     Column(Modifier.fillMaxSize().background(PPInk.Page)) {
         Box(Modifier.weight(1f)) {
             PPPage(
@@ -213,6 +229,7 @@ internal fun JobFormContent(ui: JobFormUi, creating: Boolean, smallWorks: Boolea
                 barStays = !creating,
                 title = title,
                 tag = "jobForm",
+                listState = list,
                 onBack = null,
                 inlineTitle = true,
                 actions = {

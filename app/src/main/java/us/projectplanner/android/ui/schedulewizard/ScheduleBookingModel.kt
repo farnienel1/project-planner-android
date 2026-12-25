@@ -792,15 +792,20 @@ class ScheduleBookingModel(
         p?.copy(selected = if (key in p.selected) p.selected - key else p.selected + key)
     }
 
-    /** Back: Select people closes, nothing changes. */
-    fun closePicker() {
-        picking.value = null
-    }
+    /**
+     * Back: Select people closes and the ticked people stay, as on the iPhone, where a tick is the booking's own at once
+     * (`SelectOperativesView`'s `$selectedOperatives`). Whoever still has a clash to answer is asked about on the booking page,
+     * whose Confirm waits for it.
+     */
+    fun closePicker() = keepPicked()
 
     /** "Save" on Select people: the ticked people are the booking's. */
     fun savePicker() {
+        if (_picker.value?.canSave == true) keepPicked()
+    }
+
+    private fun keepPicked() {
         val p = picking.value ?: return
-        if (_picker.value?.canSave != true) return
         draft.update { d -> d.copy(people = p.selected, decisions = d.decisions.filterKeys { id -> id.substringBefore('|') in p.selected }) }
         picking.value = null
     }
@@ -835,8 +840,9 @@ class ScheduleBookingModel(
             val trade = p.trade.isEmpty() || person.trade?.contains(p.trade) == true
             matches && trade && when (p.filter) {
                 PeopleFilter.ALL -> true
-                // Free only when the rulebook said so: with no clash answer nobody is listed as available.
-                PeopleFilter.AVAILABLE -> (!planning || rowsAnswer != null) && theirs.isEmpty()
+                // Free only when the rulebook said so: with no clash answer nobody is listed as available. Whoever is ticked
+                // stays in the list, to be unticked, as on the iPhone (`SelectOperativesView.filteredPeople`).
+                PeopleFilter.AVAILABLE -> (!planning || rowsAnswer != null) && (theirs.isEmpty() || person.key in p.selected)
                 PeopleFilter.ON_JOB -> person.onJob
                 PeopleFilter.ANNUAL_LEAVE -> theirs.any { it.leave != null }
             }

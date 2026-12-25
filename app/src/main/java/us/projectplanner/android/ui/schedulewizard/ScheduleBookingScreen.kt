@@ -51,6 +51,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -177,9 +178,9 @@ fun ScheduleBookingScreen(
         onConfirm = m::confirm,
     )
     val p = picker
-    if (p != null) {
+    PageUnderPicker(picking = p != null, picker = {
         BackHandler { m.closePicker() }
-        SelectPeopleContent(
+        if (p != null) SelectPeopleContent(
             picker = p,
             check = (ui as? ScheduleBookingUi.Ready)?.let { checkDaysOf(it, emptyList()) },
             removeLabel = (ui as? ScheduleBookingUi.Ready)?.removeLabel.orEmpty(),
@@ -192,7 +193,7 @@ fun ScheduleBookingScreen(
             onDecide = m::decide,
             onTrade = m::trade,
         )
-    } else {
+    }) {
         Box(Modifier.fillMaxSize()) {
             ScheduleBookingContent(ui, actions)
             // The Hours sheet over the screen (iOS presents `OperativeCustomHoursSheet` as a sheet).
@@ -201,6 +202,16 @@ fun ScheduleBookingScreen(
     }
     ScheduleAlertHost(alert, onDone = m::alertDone)
     confirmed?.let { text -> BookingConfirmationSheet(text.title, text.message, onClose = m::confirmationClosed) }
+}
+
+/**
+ * Select people in place of the booking page while [picking]. The page comes back where it was, with the same steps folded and the
+ * same days open: on the iPhone Select people is a sheet over it.
+ */
+@Composable
+internal fun PageUnderPicker(picking: Boolean, picker: @Composable () -> Unit, page: @Composable () -> Unit) {
+    val kept = rememberSaveableStateHolder()
+    if (picking) picker() else kept.SaveableStateProvider("page", page)
 }
 
 /** The alerts over the screen, one at a time (iOS `.alert`s). */
@@ -272,6 +283,16 @@ internal fun ScheduleBookingContent(ui: ScheduleBookingUi, actions: ScheduleBook
     }
     val ready = ui as? ScheduleBookingUi.Ready
     var expanded by rememberSaveable { mutableStateOf(ArrayList<String>()) }
+    // iOS `reconcileMainConflictExpansion`: whoever has a clash or leave to answer opens to those days by themselves, when they are
+    // added and when new days or hours cause it. Folded by hand, they stay folded until there is something new to answer.
+    var seen by rememberSaveable { mutableStateOf(ArrayList<String>()) }
+    val marks = ready?.people?.map { it.key to clashMarks(it.rows) }
+    LaunchedEffect(marks) {
+        if (marks == null) return@LaunchedEffect
+        val opened = marks.filter { (key, theirs) -> key !in expanded && theirs.any { it !in seen } }.map { it.first }
+        if (opened.isNotEmpty()) expanded = ArrayList(expanded + opened)
+        seen = ArrayList(marks.flatMap { it.second })
+    }
     var folded by rememberSaveable { mutableStateOf(ArrayList<Int>()) }
     val fold: (Int) -> Unit = { folded = ArrayList(folded + it) }
     val unfold: (Int) -> Unit = { step -> folded = ArrayList(folded.filter { it != step }) }
@@ -687,6 +708,9 @@ private fun InitialsAvatar(name: String, size: Dp) {
         Text(initials, color = Color.White, style = LocalTextStyle.current.copy(fontSize = fontSize, lineHeight = fontSize * 1.2f), fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
     }
 }
+
+/** What there is to answer in [rows]: each row, and each still without an answer (its answer can be cleared by new days or hours). */
+private fun clashMarks(rows: List<WizardConflictRow>): List<String> = rows.flatMap { if (it.resolved) listOf(it.requestId) else listOf(it.requestId, "?${it.requestId}") }
 
 /** Red while a row is undecided, orange once every row has a decision (iOS `triangle`). */
 private fun triangle(rows: List<WizardConflictRow>): Color? = when {
