@@ -125,7 +125,8 @@ suspend fun RulebookEngine.canViewPersonPay(viewer: JsonObject, subject: JsonObj
 /** [canViewPersonPay] for each of [subjects], in order, in trips ([batchInTrips]); null when any had no answer. */
 suspend fun RulebookEngine.canViewPeoplePay(viewer: JsonObject, subjects: List<JsonObject>, roster: List<JsonObject>, context: String): List<Boolean>? {
     val options = JsonObject(mapOf("context" to JsonPrimitive(context)))
-    return batchInTrips(subjects.map { RuleCall("canViewPersonPay", args(viewer, it, JsonArray(roster), options)) }).map { it.valueOrNull().bool() ?: return null }
+    val all = JsonArray(roster)
+    return batchInTrips(subjects.map { RuleCall("canViewPersonPay", args(viewer, it, all, options)) }).map { it.valueOrNull().bool() ?: return null }
 }
 
 // MARK: Pay (§8)

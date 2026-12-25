@@ -48,6 +48,7 @@ import us.projectplanner.android.rulebook.canViewPayeClaims
 import us.projectplanner.android.rulebook.canWritePayeClaim
 import us.projectplanner.android.rulebook.capitalizeTimesheetWeekday
 import us.projectplanner.android.rulebook.claimEvidenceCountText
+import us.projectplanner.android.rulebook.canViewPeoplePay
 import us.projectplanner.android.rulebook.canViewPersonPay
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.exportedTimesheetHistorySubjects
@@ -113,6 +114,7 @@ import us.projectplanner.android.rulebook.timesheetLineAmountsShown
 import us.projectplanner.android.rulebook.priceWorkJobNumberText
 import us.projectplanner.android.rulebook.parseTimesheetRevisionDocId
 import us.projectplanner.android.rulebook.parseTimesheetStatusFields
+import us.projectplanner.android.rulebook.parseTimesheetStatusFieldsEach
 import us.projectplanner.android.rulebook.payeClaimListRows
 import us.projectplanner.android.rulebook.payeClaimReportReady
 import us.projectplanner.android.rulebook.payeClaimReportRows
@@ -1175,9 +1177,11 @@ class PayData(
         }
         // Money (the versions' totals, a row's price work and expenses) only where the viewer may see the person's pay, as on the sheet itself.
         val waiting = listed.filter { it.bucket == "awaiting" || it.bucket == "signed" }
-        val paid = (exportedSheets.map { it.second } + waiting.map { it.personId }).distinct().filter { id ->
-            engine.canViewPersonPay(session.user, b.user(id) ?: JsonObject(mapOf("id" to JsonPrimitive(id))), b.users, "timesheetReview") ?: return unavailable
-        }.toSet()
+        // Everybody together, not a question to the rules for each person (known issue #1421).
+        val moneyOf = (exportedSheets.map { it.second } + waiting.map { it.personId }).distinct()
+        val mayPay = engine.canViewPeoplePay(session.user, moneyOf.map { b.user(it) ?: JsonObject(mapOf("id" to JsonPrimitive(it))) }, b.users, "timesheetReview")
+            ?: return unavailable
+        val paid = moneyOf.filterIndexed { i, _ -> mayPay[i] }.toSet()
         val byDocument = sheets.associateBy { it.documentId }
         val figures = if (live == null || b.currency == null) emptyMap() else {
             val shown = waiting.filter { it.personId in paid }.map { team(byDocument.getValue(it.documentId), it.personId) }
@@ -1192,8 +1196,8 @@ class PayData(
         val versions = b.currency?.let { currency ->
             exportedList.versions(chains.filter { it.shown.text("documentId") in shownIds }, currency) ?: return unavailable
         }.orEmpty()
-        val exported = exportedSheets.map { (sheet, person) ->
-            val fields = engine.parseTimesheetStatusFields(sheet.data) ?: return unavailable
+        val fieldsOfEach = engine.parseTimesheetStatusFieldsEach(exportedSheets.map { it.first.data }) ?: return unavailable
+        val exported = exportedSheets.zip(fieldsOfEach) { (sheet, person), fields ->
             val row = b.user(person)
             SheetRow(
                 key = sheet.documentId,

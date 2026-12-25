@@ -244,7 +244,7 @@ class HomeFiguresBuilder(private val engine: RulebookEngine, private val session
     ): us.projectplanner.android.rulebook.HomePendingTasks? {
         // Always passed: whose qualifications count is the rulebook's (`permissionLevelOf(user)`), not Kotlin's.
         val qualifications = run {
-            val rows = inputs.operatives.map { engine.qualificationExpiryOperative(it) ?: return null }
+            val rows = engine.qualificationExpiryOperatives(inputs.operatives) ?: return null
             JsonObject(mapOf(
                 "referenceIso" to JsonPrimitive(DailyOverviewInput.iso(inputs.nowMs)),
                 "timeZone" to JsonPrimitive(session.timeZone),

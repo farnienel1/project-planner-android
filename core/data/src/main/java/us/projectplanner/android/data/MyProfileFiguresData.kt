@@ -322,7 +322,7 @@ class MyProfileFiguresBuilder(
      */
     private suspend fun operativeRows(operatives: List<JsonObject>): List<JsonObject>? {
         operativeRowsCache?.takeIf { it.first == operatives }?.let { return it.second }
-        val rows = operatives.map { engine.qualificationExpiryOperative(it) ?: return null }
+        val rows = engine.qualificationExpiryOperatives(operatives) ?: return null
         operativeRowsCache = operatives to rows
         return rows
     }

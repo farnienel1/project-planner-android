@@ -56,6 +56,9 @@ class VariationTrackerRulesTest {
         val job = json("""{"managerIds":["u1"]}""")
         assertEquals(true, engine.isJobManager(json("""{"ids":["u1"],"email":"a@x.test"}"""), job, emptyList()))
         assertEquals(false, engine.isJobManager(json("""{"ids":["u2"],"email":"a@x.test"}"""), job, emptyList()))
+        assertEquals("a list, in order", listOf(false, true), engine.isJobManagerEach(
+            json("""{"ids":["u1"],"email":"a@x.test"}"""), listOf(json("""{"managerIds":["u2"]}"""), job), emptyList(),
+        ))
     }
 
     @Test fun thePlanKeepsTheStoredOrderAndLeavesRemovedOnesOut() = runTest {

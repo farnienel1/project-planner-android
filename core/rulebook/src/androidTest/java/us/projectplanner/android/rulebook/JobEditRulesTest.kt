@@ -38,6 +38,9 @@ class JobEditRulesTest {
         assertEquals(true, engine.canChangeJobManagers(boss, "smallWorks"))
         assertEquals(true, engine.canEditJob(boss, objOf("""{"managerIds":["boss"]}"""), "projects", emptyList()))
         assertEquals(false, engine.canEditJob(boss, objOf("""{"managerIds":["x"]}"""), "projects", emptyList()))
+        assertEquals("a list, in order", listOf(false, true), engine.canEditJobEach(
+            boss, listOf(objOf("""{"managerIds":["x"]}""") to "projects", objOf("""{"managerIds":["boss"]}""") to "projects"), emptyList(),
+        ))
     }
 
     @Test fun candidatesAreActiveManagersAndAdminsByName() = runTest {
@@ -124,6 +127,11 @@ class JobEditRulesTest {
         assertEquals("SW1X 9HR", engine.formatPostcodeForSave("sw1x9hr"))
         assertEquals("SW1X 9HR", engine.formatPostcodeForDisplay("Sw1× 9Hr"))
         assertEquals("1 St, London, SW7 1DR", engine.formatSiteAddress(objOf("""{"addressLine1":"1 St","addressLine2":"","townCity":"London","postcode":"sw71dr"}""")))
+        val jobs = listOf(
+            objOf("""{"addressLine1":"2 St","townCity":"Leeds"}"""),
+            objOf("""{"addressLine1":"1 St","addressLine2":"","townCity":"London","postcode":"sw71dr"}"""),
+        )
+        assertEquals("a list, in order", jobs.map { engine.formatSiteAddress(it) }, engine.formatSiteAddressEach(jobs))
         assertEquals("1 High St, London SW1X 9HR", engine.tidyUkPostcodesInText("1 High St, London sw1× 9hr"))
         assertEquals("1 High Street", engine.tidyUkPostcodesInText("1 High Street"))
         assertEquals("a list, in order", listOf("1 High St, London SW1X 9HR", "1 High Street"), engine.tidyUkPostcodesInTexts(listOf("1 High St, London sw1x9hr", "1 High Street")))

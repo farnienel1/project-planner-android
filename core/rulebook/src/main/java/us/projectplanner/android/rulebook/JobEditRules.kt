@@ -38,6 +38,13 @@ suspend fun RulebookEngine.canChangeJobManagers(viewer: JsonObject, kind: String
 suspend fun RulebookEngine.canEditJob(viewer: JsonObject, job: JsonObject, kind: String, managers: List<JsonObject>): Boolean? =
     call("canEditJob", args(viewer, job, JsonPrimitive(kind), JsonArray(managers))).valueOrNull().asBool()
 
+/** [canEditJob] for each of [jobs] (with its kind), in order, in trips sized by the managers each call carries; null when any had no answer. */
+suspend fun RulebookEngine.canEditJobEach(viewer: JsonObject, jobs: List<Pair<JsonObject, String>>, managers: List<JsonObject>): List<Boolean>? {
+    val all = JsonArray(managers)
+    return batchInTrips(jobs.map { (job, kind) -> RuleCall("canEditJob", args(viewer, job, JsonPrimitive(kind), all)) }, tripSizeCarrying(all))
+        .map { it.valueOrNull().asBool() ?: return null }
+}
+
 /** One `jobManagerCandidates` row: the person's live users document [id], every id they go by, email, name, level. */
 data class JobManagerCandidate(val id: String, val userIds: List<String>, val email: String, val name: String, val level: String)
 
@@ -135,6 +142,10 @@ suspend fun RulebookEngine.formatPostcodeForSave(text: String): String? =
 /** `formatSiteAddress(job)`: the one-line address of the lines (`siteAddress`, kept for older builds). */
 suspend fun RulebookEngine.formatSiteAddress(job: JsonObject): String? =
     call("formatSiteAddress", args(job)).valueOrNull().asText()
+
+/** [formatSiteAddress] of each of [jobs], in order, in trips ([batchInTrips]); null when any had no answer. */
+suspend fun RulebookEngine.formatSiteAddressEach(jobs: List<JsonObject>): List<String>? =
+    batchInTrips(jobs.map { RuleCall("formatSiteAddress", args(it)) }).map { it.valueOrNull().asText() ?: return null }
 
 /**
  * `openMapsForProject(job)` (jobLocation.ts, P49, owner decision 14 Dec: the website's rule): the link a job's Maps

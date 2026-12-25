@@ -29,7 +29,7 @@ import us.projectplanner.android.rulebook.canScheduleOperatives
 import us.projectplanner.android.rulebook.customHoursPrefillForDays
 import us.projectplanner.android.rulebook.enabledScheduleLocations
 import us.projectplanner.android.rulebook.englishDayKeyText
-import us.projectplanner.android.rulebook.isJobManager
+import us.projectplanner.android.rulebook.isJobManagerEach
 import us.projectplanner.android.rulebook.multiPersonBookingBlocks
 import us.projectplanner.android.rulebook.projectLocalityText
 import us.projectplanner.android.rulebook.rosterPeople
@@ -360,12 +360,11 @@ class BookLabourData(
         val managedJobs = if (!selfBooking) emptySet() else {
             // `isJobManager` reads `managers` rows as `{ id, email }` (as the variation tracker passes them).
             val catalogue = day.managers.map { JsonObject(mapOf("id" to (it["id"] ?: JsonNull), "email" to (it["email"] ?: JsonNull))) }
-            val managed = LinkedHashSet<ManagedJob>()
-            for ((collection, list) in listOf(PROJECTS to projects, SMALL_WORKS to smallWorks)) for (job in list) {
-                val id = job.text("id") ?: continue
-                if (engine.isJobManager(viewer, job, catalogue) ?: return unavailable) managed += ManagedJob(collection, id)
-            }
-            managed
+            // Every job in one go, not a question to the rules for each job (known issue #1421).
+            val jobs = listOf(PROJECTS to projects, SMALL_WORKS to smallWorks)
+                .flatMap { (collection, list) -> list.mapNotNull { job -> job.text("id")?.let { ManagedJob(collection, it) to job } } }
+            val manages = engine.isJobManagerEach(viewer, jobs.map { it.second }, catalogue) ?: return unavailable
+            jobs.filterIndexed { n, _ -> manages[n] }.mapTo(LinkedHashSet()) { it.first }
         }
         return BookLabourState.Ready(BookLabourSnapshot(
             dayKey = dayKey,

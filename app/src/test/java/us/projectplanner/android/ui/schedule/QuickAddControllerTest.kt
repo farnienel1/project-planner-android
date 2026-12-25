@@ -77,12 +77,12 @@ class QuickAddControllerTest {
     private fun minutes(text: String?): Int? = text?.split(":")?.takeIf { it.size == 2 }?.let { (h, m) -> h.toInt() * 60 + m.toInt() }
 
     /** The packed script's answers for the inputs these tests give (1.128.0, default working hours). */
-    private fun rules(silent: Set<String> = emptySet()) = Rules { function, args ->
+    private fun rules(silent: Set<String> = emptySet(), weekdaySlots: String = """["FULL DAY","CUSTOM"]""") = Rules { function, args ->
         if (function in silent) return@Rules null
         val first = args.getOrNull(0).content()
         when (function) {
             "englishDayKeyText" -> if (first == SATURDAY) "\"Saturday 19 Dec\"" else "\"Wednesday 16 Dec\""
-            "allowedTimeSlotsOnDay" -> if (first == SATURDAY) """["CUSTOM"]""" else """["FULL DAY","CUSTOM"]"""
+            "allowedTimeSlotsOnDay" -> if (first == SATURDAY) """["CUSTOM"]""" else weekdaySlots
             "namedSlotKind" -> when (first) {
                 "FULL DAY" -> "\"FULL_DAY\""
                 "CUSTOM", "CUSTOM_HOURS" -> "\"CUSTOM\""
@@ -317,6 +317,28 @@ class QuickAddControllerTest {
         assertTrue(h.closed.isEmpty())
         gate.complete(Unit)
         assertEquals(1, saver.saved.size)
+        assertEquals(listOf(QuickAddClosed(null, null)), h.closed)
+    }
+
+    /** On a slow phone Save can be tapped before the sheet is worked out again for the slot just tapped: it saved the slot before it. */
+    @Test
+    fun aSaveRightAfterAnotherSlotNeverBooksTheSlotBeforeIt() = runTest {
+        val saver = Saver(plan = { plan() }, report = { BookingSaveReport(outcome(BookingSaveOutcomeText.CONFIRMED, closes = true)) })
+        val h = backgroundScope.harness(saver = saver, engine = rules(weekdaySlots = """["FULL DAY","AM","PM","CUSTOM"]"""))
+        runCurrent()
+        assertEquals("FULL DAY", h.controller.ready().selected)
+        // Both taps land before the sheet is worked out for AM.
+        h.controller.select("AM")
+        h.controller.save()
+        runCurrent()
+        assertTrue(saver.saved.isEmpty())
+        assertTrue(h.closed.isEmpty())
+        val r = h.controller.ready()
+        assertEquals("AM", r.selected)
+        assertTrue(r.canSave)
+        h.controller.save()
+        runCurrent()
+        assertEquals("AM", saver.saved.single().requests.single().timeSlot)
         assertEquals(listOf(QuickAddClosed(null, null)), h.closed)
     }
 

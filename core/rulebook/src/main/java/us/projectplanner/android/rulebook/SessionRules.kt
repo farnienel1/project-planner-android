@@ -192,8 +192,9 @@ suspend fun RulebookEngine.parseUsers(
     documents: List<StoredDocument>,
     annualLeaveDefaults: JsonObject?,
     timeZone: String,
+    kept: KeptReads? = null,
 ): List<JsonObject>? =
-    readEach("parseUserDocument", documents, listOf(userReaderOptions(annualLeaveDefaults, timeZone)))
+    readEach("parseUserDocument", documents, listOf(userReaderOptions(annualLeaveDefaults, timeZone)), kept = kept)
 
 /** The users reader's options, as iOS builds them: `timeZone`, and `annualLeaveDefaults` only when there is a map. */
 private fun userReaderOptions(annualLeaveDefaults: JsonObject?, timeZone: String) = JsonObject(buildMap<String, JsonElement> {
