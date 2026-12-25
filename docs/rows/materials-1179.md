@@ -1,0 +1,7 @@
+# Rows from branch materials-1179
+
+The Materials points of rulebook 1.179.0. Known issue 1090 is in `tester-jobs.md` on the branch `tester-jobs`, not in this one, and a row may stand in one file only: when the two are joined, its **Left** sentences (the job's address on top of Materials' Send list) end as "**Fixed there too** (branch `materials-1179`): the page shows `siteAddress` through `tidyUkPostcodesInText`; the email, the order's record and the WhatsApp message keep the stored text, as on the iPhone (`MaterialsSendListSheet.swift` :683, `MaterialsWhatsAppSheet.swift` :52)", and nothing is left to do in its last cell.
+
+## docs/ANDROID_KNOWN_ISSUES.md
+
+| 820 | ~~A material line stored with no day (neither `dayKey` nor `date`) is on no day of a job's Materials page (A48), but still counts for "materials not sent yet"~~ **Fixed** (rulebook 1.179.0, branch `materials-1179`): `parseMaterialLineDocument` answers the day it was added, in the company's time zone, and the page, its day strip, the day the list opens on and the Send list all go by that `dayKey` | [Certain, by reading; P782] As the iPhone (`FirebaseBackend.materialItem`). An edit of such a line stores a day only when the person picks another one. A line with no date of any kind (not even when it was added) is still on no day, and no date is stored for it; the iPhone shows it today | Owner: may such a line stand on today, as on the iPhone? [Likely] there is none: every app stores when a line was added |

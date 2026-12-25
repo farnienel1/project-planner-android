@@ -9,7 +9,9 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -45,6 +47,7 @@ class MaterialSendListDataTest {
         private fun answer(function: String, args: JsonArray): RuleAnswer {
             if (function in silent) return RuleAnswer.NoAnswer("silent: $function")
             if (function == "MATERIAL_STATUS_LABELS") return RuleAnswer.Value(statusLabels)
+            if (function == "tidyUkPostcodesInText") tidied[args.single().jsonPrimitive.content]?.let { return RuleAnswer.Value(JsonPrimitive(it)) }
             val hit = calls.firstOrNull { it["function"]!!.jsonPrimitive.content == function && it["args"] == args }
                 ?: return RuleAnswer.NoAnswer("not canned: $function $args")
             return RuleAnswer.Value(hit["answer"]!!)
@@ -54,6 +57,8 @@ class MaterialSendListDataTest {
     private companion object {
         /** `MATERIAL_STATUS_LABELS`, as the rulebook gives it (1.176.0); `MaterialsRulesTest` asks the real one. */
         val statusLabels = Json.parseToJsonElement("""{"draft":"Draft","sentForQuote":"Sent for quote","ordered":"Ordered"}""")
+        /** `tidyUkPostcodesInText`, as the rulebook answers it; `JobEditRulesTest` asks the real one. */
+        val tidied = mapOf("1 High Street" to "1 High Street", "1 High St, London sw1x9hr" to "1 High St, London SW1X 9HR")
     }
 
     private fun engine(silent: Set<String> = emptySet()) = Canned(rows("calls"), silent)
@@ -92,6 +97,27 @@ class MaterialSendListDataTest {
         val state = MaterialSendListData.assemble(engine(), sources(), "other", "2026-12-10", delivery) as ReadState.Ready
         assertEquals("", state.value.jobNumber)
         assertEquals("", state.value.siteAddress)
+    }
+
+    /** The page shows the postcode tidied (iOS `displaySiteAddress`); what is sent keeps the stored address. No answer: no guess. */
+    @Test fun theAddressIsTidiedForThePageAndKeptAsStored() = runTest {
+        val jobs = live(rows("jobs").map { JsonObject(it + ("siteAddress" to JsonPrimitive("1 High St, London sw1x9hr"))) })
+        val list = (MaterialSendListData.assemble(engine(), sources(jobs = jobs), "j1", "2026-12-10", delivery) as ReadState.Ready).value
+        assertEquals("1 High St, London sw1x9hr", list.siteAddress)
+        assertEquals("1 High St, London SW1X 9HR", list.siteAddressShown)
+        val silent = engine(setOf("tidyUkPostcodesInText"))
+        assertEquals(ReadState.RulesUnavailable, MaterialSendListData.assemble(silent, sources(), "j1", "2026-12-10", delivery))
+        val noJob = MaterialSendListData.assemble(silent, sources(), "other", "2026-12-10", delivery) as ReadState.Ready
+        assertEquals("no address, nothing to ask", "", noJob.value.siteAddressShown)
+    }
+
+    /** P782, known issue #820: the day is the reader's `dayKey`, also for a line with no `date`; one with no day at all is on none. */
+    @Test fun aLineStoredWithoutADayIsOnTheReadersDay() = runTest {
+        val line = rows("lines").first()
+        val added = JsonObject(line + mapOf("id" to JsonPrimitive("m-added"), "dateMs" to JsonNull, "dayKey" to JsonPrimitive("2026-12-10")))
+        val none = JsonObject(line + mapOf("id" to JsonPrimitive("m-none"), "dateMs" to JsonNull, "addedAtMs" to JsonNull, "dayKey" to JsonNull))
+        val state = MaterialSendListData.assemble(engine(), sources(lines = live(listOf(added, none))), "j1", "2026-12-10", delivery) as ReadState.Ready
+        assertEquals(listOf("m-added"), state.value.lines.map { it.text("id") })
     }
 
     @Test fun waitsForEverySource() = runTest {

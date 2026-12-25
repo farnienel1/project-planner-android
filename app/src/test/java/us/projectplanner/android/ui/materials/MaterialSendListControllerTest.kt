@@ -56,6 +56,7 @@ class MaterialSendListControllerTest {
         jobNumber = listJson["jobNumber"]!!.jsonPrimitive.content,
         siteName = listJson["siteName"]!!.jsonPrimitive.content,
         siteAddress = listJson["siteAddress"]!!.jsonPrimitive.content,
+        siteAddressShown = listJson["siteAddress"]!!.jsonPrimitive.content,
         lines = listJson["lines"]!!.jsonArray.map { it.jsonObject },
         wholesalers = listJson["wholesalers"]!!.jsonArray.map { it.jsonObject },
         countryCode = listJson["countryCode"]!!.jsonPrimitive.content,
@@ -441,6 +442,19 @@ class MaterialSendListControllerTest {
         add(c, "Sam Again", "sam@supplies.test")
         assertNull(c.email.value.tooMany)
         assertEquals(4, c.email.value.added.size)
+    }
+
+    /** iOS: `displaySiteAddress` on the page, `project.siteAddress` in the order (`MaterialsSendListSheet.swift` :216 and :683). */
+    @Test fun thePageShowsTheTidiedAddressAndTheEmailHasTheStoredOne() = runTest {
+        val job = list.copy(siteAddress = "1 High St, London sw1x9hr", siteAddressShown = "1 High St, London SW1X 9HR")
+        assertEquals("1 High St, London SW1X 9HR", sendListUi(job, "Europe/London").siteAddress)
+        val email = FakeEmail()
+        val c = emailController(email)
+        advanceUntilIdle()
+        c.toggleContact("c1")
+        c.beginSend(MaterialRequestType.Quote, job, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertEquals("1 High St, London sw1x9hr", email.sent.single().siteAddress)
     }
 
     @Test fun withoutTheOneOffRuleNothingIsAddedOrSent() = runTest {
