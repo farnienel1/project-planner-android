@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.people
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,7 +23,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -79,6 +79,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,7 +89,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -203,15 +208,18 @@ internal fun EditUserContent(
 ) {
     val tag = "editUser"
     val ready = (ui as? PageState.Ready)?.value
+    // A new reason starts at its first line.
+    val reasonScroll = remember(ready?.blockingMessage) { ScrollState(0) }
+    val reasonCut by remember(reasonScroll) { derivedStateOf { reasonScroll.more > 0 } }
     BoxWithConstraints(Modifier.fillMaxSize().background(PPInk.Page)) {
         // What the bar may take of the page: with the keyboard open on a small phone, large text would leave no room to type.
         val barAtMost = maxOf(maxHeight * SAVE_BAR_SHARE, SAVE_BAR_LEAST)
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
-                EditUserPage(ui, ready, actions, onCancel, onQualifications, remaining, account, accountActions, onLeaveReport, refresh, photo, tag)
+                EditUserPage(ui, ready, actions, onCancel, onQualifications, remaining, account, accountActions, onLeaveReport, refresh, photo, reasonCut, tag)
             }
             // iOS `.safeAreaInset(edge: .bottom) { editUserSaveFooter }`: always in sight, above the keyboard too.
-            if (ready != null && ready.loaded.canEdit && (ready.hasChanges || ready.blockingMessage != null)) SaveBar(ready, actions, tag, barAtMost)
+            if (ready != null && ready.loaded.canEdit && (ready.hasChanges || ready.blockingMessage != null)) SaveBar(ready, actions, tag, barAtMost, reasonScroll)
         }
     }
     ready?.let { EditUserDialogs(it, actions, tag) }
@@ -228,17 +236,18 @@ private val SAVE_BAR_LEAST = 96.dp
 
 /**
  * iOS `editUserSaveFooter`: why Save will not go through in red, then Save, under a hairline at the foot of the page (the
- * bar's Save stays). No taller than [atMost]: Save is always whole, and a longer reason scrolls over it.
+ * bar's Save stays). No taller than [atMost]: Save is always whole, and a longer reason scrolls over it with a scroll bar
+ * beside it; the page then says it whole too ([editUserItems]).
  */
 @Composable
-private fun SaveBar(ui: EditUserUi, actions: EditUserActions, tag: String, atMost: Dp) {
+private fun SaveBar(ui: EditUserUi, actions: EditUserActions, tag: String, atMost: Dp, reasonScroll: ScrollState) {
     Column(Modifier.fillMaxWidth().background(PPInk.Card).navigationBarsPadding().imePadding().testTag("$tag.saveBar")) {
         RowDivider(start = 0.dp)
         Column(Modifier.fillMaxWidth().heightIn(max = atMost).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ui.blockingMessage?.let {
                 Text(
                     it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText,
-                    modifier = Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()).testTag("$tag.saveBlockingMessage"),
+                    modifier = Modifier.weight(1f, fill = false).fillMaxWidth().scrollBar(reasonScroll, PPInk.Ink3).verticalScroll(reasonScroll).testTag("$tag.saveBlockingMessage"),
                 )
             }
             Box(
@@ -249,6 +258,20 @@ private fun SaveBar(ui: EditUserUi, actions: EditUserActions, tag: String, atMos
                 Text(stringResource(if (ui.saving) R.string.edit_user_saving else R.string.edit_user_save), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
             }
         }
+    }
+}
+
+/** How far this can scroll in all, in pixels: 0 when everything is in sight, and before it is laid out (`maxValue` has no limit then). */
+private val ScrollState.more: Int get() = maxValue.takeIf { it != Int.MAX_VALUE } ?: 0
+
+/** A thin bar just right of what [scroll] moves, in its margin, as long as there is more than is in sight. */
+private fun Modifier.scrollBar(scroll: ScrollState, colour: Color): Modifier = drawWithContent {
+    drawContent()
+    val more = scroll.more
+    if (more > 0) {
+        val length = (size.height * size.height / (size.height + more)).coerceAtLeast(8.dp.toPx()).coerceAtMost(size.height)
+        val top = (size.height - length) * scroll.value / more
+        drawRoundRect(colour, Offset(size.width + 6.dp.toPx(), top), Size(4.dp.toPx(), length), CornerRadius(2.dp.toPx()))
     }
 }
 
@@ -265,6 +288,7 @@ private fun EditUserPage(
     onLeaveReport: () -> Unit,
     refresh: PageRefresh?,
     photo: EditUserPhoto,
+    reasonCut: Boolean,
     tag: String,
 ) {
     PPPage(
@@ -290,7 +314,7 @@ private fun EditUserPage(
             }
             return@PPPage
         }
-        stateItems(ui, tag) { value -> editUserItems(value, actions, tag, onQualifications, remaining, account, accountActions, onLeaveReport, refresh, photo) }
+        stateItems(ui, tag) { value -> editUserItems(value, actions, tag, onQualifications, remaining, account, accountActions, onLeaveReport, refresh, photo, reasonCut) }
     }
 }
 
@@ -305,6 +329,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
     onLeaveReport: () -> Unit,
     refresh: PageRefresh?,
     photo: EditUserPhoto,
+    /** The reason over Save is longer than its room there. */
+    reasonCut: Boolean,
 ) {
     val loaded = ui.loaded
     // These three come and go above the cards while somebody types: each always has its place in the list (empty when there
@@ -382,6 +408,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
     // iOS says it here as well as over Save (`lineManagerValidationMessage`, ManageUsersView.swift:2711).
     if (loaded.canEdit) ui.lineManagerMessage?.let { message ->
         item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("$tag.lineManagerMessage")) }
+    }
+    // A refused save's own message, where the foot has no room for the whole of it (a phone on its side with the keyboard open).
+    if (reasonCut && loaded.canEdit) ui.blockingMessage?.takeIf { it != ui.lineManagerMessage }?.let { message ->
+        item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("$tag.refusedMessage")) }
     }
     // RULEBOOK §11: saved, but their own roster row not; Save stays on to copy it again.
     ui.rowNotice?.let { message ->

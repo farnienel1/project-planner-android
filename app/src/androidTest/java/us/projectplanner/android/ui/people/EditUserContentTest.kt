@@ -11,8 +11,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -25,6 +27,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -33,7 +36,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -41,6 +46,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import us.projectplanner.android.data.TradePick
@@ -71,6 +77,7 @@ import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.LocalAskAgain
+import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.keepKeyboardDown
@@ -78,6 +85,7 @@ import us.projectplanner.android.ui.profile.PhotoAlert
 import us.projectplanner.android.ui.profile.ProfilePhotoUi
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
+import kotlin.math.abs
 
 /**
  * Edit user, the line managers picker and Change user type (parity A56, A60) for fixed states: what shows, what is
@@ -284,24 +292,62 @@ class EditUserContentTest {
         }
     }
 
-    /** What a keyboard leaves of a small phone, at the largest text: a long reason scrolls over Save, and the page keeps its room. */
-    @Test fun withTheKeyboardOpenAtTheLargestTextThereIsRoomToType() {
-        val why = List(4) { "Choose a line manager before saving." }.joinToString(" ")
-        rule.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
-                Box(Modifier.size(320.dp).consumeWindowInsets(WindowInsets.systemBars)) {
-                    EditUserContent(PageState.Ready(ui(hasChanges = true).copy(blockingMessage = why, saveBlocked = true)), NoEditUserActions, onCancel = {})
-                }
+    /** Edit user in what a keyboard leaves of a phone ([room]), at the largest text. */
+    private fun showInRoom(room: DpSize, page: () -> EditUserUi) = rule.setContent {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+            Box(Modifier.size(room).consumeWindowInsets(WindowInsets.systemBars)) {
+                EditUserContent(PageState.Ready(page()), NoEditUserActions, onCancel = {})
             }
         }
-        val room = rule.onNodeWithTag("editUser.page").getBoundsInRoot().height
-        assertTrue("room to type: $room", room >= 180.dp)
-        rule.onNodeWithTag("editUser.saveBlockingMessage").assertIsDisplayed().assertTextContains(why)
-        val save = rule.onNodeWithTag("editUser.saveFooter").assertIsDisplayed().getBoundsInRoot().height
-        assertTrue("Save is whole: $save", save >= 48.dp)
     }
 
-    /** iOS `editUserFormSections`: the missing line manager is said inside the page too; a refused save is not. */
+    private fun assertALineInSight(tag: String) {
+        val node = rule.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        assertTrue("$tag is a text", node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts) == true)
+        val line = layouts.first().getLineBottom(0)
+        assertTrue("$tag: ${node.boundsInRoot.height} px in sight, its first line is $line px", node.boundsInRoot.height >= line)
+    }
+
+    /** Whether the scroll bar is drawn in the margin right of the reason over Save. */
+    private fun reasonHasScrollBar(): Boolean {
+        val bar = rule.onNodeWithTag("editUser.saveBar").captureToImage().toPixelMap()
+        val x = bar.width - with(rule.density) { 8.dp.roundToPx() }
+        val ink = PPInk.Ink3
+        return (0 until bar.height).any { y -> bar[x, y].let { maxOf(abs(it.red - ink.red), abs(it.green - ink.green), abs(it.blue - ink.blue)) < 0.02f } }
+    }
+
+    /** At the largest text a long reason scrolls over Save, with a bar that shows it does, and the page keeps its room and says it whole. */
+    @Test fun withTheKeyboardOpenAtTheLargestTextThereIsRoomToType() {
+        var page by mutableStateOf(ui(hasChanges = true).copy(blockingMessage = LONGEST_REASON, saveBlocked = false))
+        showInRoom(DpSize(320.dp, 320.dp)) { page }
+        val room = rule.onNodeWithTag("editUser.page").getBoundsInRoot().height
+        assertTrue("room to type: $room", room >= 180.dp)
+        rule.onNodeWithTag("editUser.saveBlockingMessage").assertTextContains(LONGEST_REASON)
+        assertALineInSight("editUser.saveBlockingMessage")
+        assertTrue("a scroll bar beside the long reason", reasonHasScrollBar())
+        val save = rule.onNodeWithTag("editUser.saveFooter").assertIsDisplayed().getBoundsInRoot().height
+        assertTrue("Save is whole: $save", save >= 48.dp)
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.refusedMessage"))
+        rule.onNodeWithTag("editUser.refusedMessage").assertTextEquals(LONGEST_REASON)
+
+        page = page.copy(blockingMessage = "Try again.")
+        rule.waitForIdle()
+        assertFalse("nothing to scroll in a short reason", reasonHasScrollBar())
+        rule.onNodeWithTag("editUser.refusedMessage").assertDoesNotExist()
+    }
+
+    /** A phone on its side with the keyboard open: over Save there is no room for a line, so a refused save is read inside the page. */
+    @Test fun inAVeryLowPageARefusedSaveIsReadInsideThePage() {
+        showInRoom(DpSize(560.dp, 180.dp)) { ui(hasChanges = true).copy(blockingMessage = LONGEST_REASON, saveBlocked = false) }
+        val save = rule.onNodeWithTag("editUser.saveFooter").assertIsDisplayed().getBoundsInRoot().height
+        assertTrue("Save is whole: $save", save >= 48.dp)
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.refusedMessage"))
+        rule.onNodeWithTag("editUser.refusedMessage").assertTextEquals(LONGEST_REASON)
+        assertALineInSight("editUser.refusedMessage")
+    }
+
+    /** iOS `editUserFormSections`: the missing line manager is said inside the page too; a refused save only where the foot cannot show it whole. */
     @Test fun theMissingLineManagerIsSaidInsideThePageToo() {
         val why = "Choose a line manager before saving."
         var page by mutableStateOf(ui(hasChanges = true).copy(blockingMessage = why, lineManagerMessage = why, saveBlocked = true))
@@ -794,5 +840,11 @@ class EditUserContentTest {
         rule.onNodeWithTag("changeUserType.page").performScrollToNode(hasTestTag("changeUserType.retry"))
         rule.onNodeWithTag("changeUserType.retry").performClick()
         assertEquals(2, asks)
+    }
+
+    private companion object {
+        /** The longest reason a save is refused with: `LINE_MANAGER_REPORTS_BLOCK_MESSAGE` and the people's names, as `UserEditor.blockMessage` puts them. */
+        const val LONGEST_REASON = "This user is the line manager for the users below. Give each of them another line manager first, then try again." +
+            "\n\n• Olly Operative\n• Alexandra Featherstone\n• Pat Pending"
     }
 }

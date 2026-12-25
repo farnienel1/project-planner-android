@@ -5,10 +5,15 @@ import com.google.firebase.Timestamp
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -23,10 +28,14 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.organizationSessionUser
 import us.projectplanner.android.rulebook.text
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -68,12 +77,13 @@ class PeopleDataTest {
 
     /**
      * [failing] collections and document paths whose reads fail (a refused or offline read: no documents, one failed
-     * source); [held] single documents that answer only once their gate opens.
+     * source); [held] single documents that answer only once their gate opens; [retryAsks] says when somebody asks again.
      */
     private class Listener(
         private val stored: Map<String, List<StoredDocument>>,
         private val failing: Set<String> = emptySet(),
         private val held: Map<String, CompletableDeferred<Unit>> = emptyMap(),
+        override val retryAsks: Flow<Unit>? = null,
     ) : PlannedListener {
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
             if (queries.any { it.collection in failing }) flowOf(PlannedRows(emptyList(), false, 1))
@@ -97,6 +107,8 @@ class PeopleDataTest {
         failing: Set<String> = emptySet(),
         held: Map<String, CompletableDeferred<Unit>> = emptyMap(),
         otherCompany: OrganizationSessionInputs? = null,
+        rules: RulebookEngine = engine,
+        asks: Flow<Unit>? = null,
     ): Pair<PeopleData, EditUserData> {
         val account = (docs.getValue("users") + docs["users/$uid"].orEmpty()).first { it.id == uid }.data
         // In a second company the session has the rulebook's copy of them, as the app's own.
@@ -108,11 +120,11 @@ class PeopleDataTest {
         ))) as RuleAnswer.Value).json as JsonObject
         val level = (engine.call("permissionLevelOf", JsonArray(listOf(raw))) as RuleAnswer.Value).json.let { (it as JsonPrimitive).content }
         val session = Session(uid, person.text("email"), "orgA", "Acme Build", zone, level, person, raw, otherCompany = otherCompany)
-        val listener = Listener(docs, failing, held)
+        val listener = Listener(docs, failing, held, asks)
         val scope = CoroutineScope(Dispatchers.Default)
-        val org = OrganizationData(engine, listener, session, flowOf(config), flowOf(emptyList()), scope, nowMs = now)
-        val people = PeopleData(engine, org, listener, session, flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)), scope, nowMs = now)
-        return people to EditUserData(engine, listener, session, people, org)
+        val org = OrganizationData(rules, listener, session, flowOf(config), flowOf(emptyList()), scope, nowMs = now)
+        val people = PeopleData(rules, org, listener, session, flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)), scope, nowMs = now)
+        return people to EditUserData(rules, listener, session, people, org)
     }
 
     private suspend fun people(uid: String, docs: Map<String, List<StoredDocument>> = stored()): PeopleState.Ready {
@@ -321,15 +333,20 @@ class PeopleDataTest {
         assertNull("a refused read is never an empty history", refused)
     }
 
+    /** The people of [stored] and Bo, the Super Admin, each with an email but Gus and Pat. */
+    private fun withEmails(): List<StoredDocument> {
+        val boss = doc("boss", "organizationId" to "orgA", "role" to "admin", "adminAccess" to true, "isSuperAdmin" to true, "firstName" to "Bo", "surname" to "Boss", "passwordSet" to true, "isActive" to true)
+        return (stored().getValue("users") + boss).map { user ->
+            if (user.id == "gus" || user.id == "pat") user else StoredDocument(user.id, JsonObject(user.data + ("email" to JsonPrimitive("${user.id}@example.test"))))
+        }
+    }
+
     /**
      * Manage Users' password key (`passwordResettable`): the people with a login who have set a password whom Edit user lets
      * the viewer edit, so the list and the page never disagree. Pat has set none, Gus has no login.
      */
     @Test fun thePasswordKeyIsForWhomEditUserLetsTheViewerEdit() = runTest(timeout = 120.seconds) {
-        val boss = doc("boss", "organizationId" to "orgA", "role" to "admin", "adminAccess" to true, "isSuperAdmin" to true, "firstName" to "Bo", "surname" to "Boss", "passwordSet" to true, "isActive" to true)
-        val users = (stored().getValue("users") + boss).map { user ->
-            if (user.id == "gus" || user.id == "pat") user else StoredDocument(user.id, JsonObject(user.data + ("email" to JsonPrimitive("${user.id}@example.test"))))
-        }
+        val users = withEmails()
         for (viewer in listOf("ada", "mia")) {
             val (people, edit) = pages(viewer, stored() + ("users" to users))
             val editable = listOf("ada", "boss", "mia", "ollie").filter { id ->
@@ -340,6 +357,38 @@ class PeopleDataTest {
             assertTrue("$viewer: the operative", "ollie" in offered)
             assertFalse("$viewer: never the Super Admin", "boss" in offered)
         }
+    }
+
+    /** The rulebook's first answer to who has the password key is missing: nobody has it until somebody asks again. */
+    @Test fun aMissingAnswerToThePasswordKeyIsAskedForAgain() = runTest(timeout = 120.seconds) {
+        val docs = stored() + ("users" to withEmails())
+        val whole = pages("ada", docs).first.passwordResettable.first { it.isNotEmpty() }
+        val silent = AtomicBoolean(true)
+        val put = AtomicInteger()
+        val rules = object : RulebookEngine by engine {
+            override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> {
+                if (calls.none { it.function == "editUserAccess" }) return engine.batch(calls)
+                put.incrementAndGet()
+                return if (silent.get()) calls.map { RuleAnswer.NoAnswer("no answer yet") } else engine.batch(calls)
+            }
+        }
+        val asks = MutableSharedFlow<Unit>()
+        val people = pages("ada", docs, rules = rules, asks = asks).first
+        val offered = MutableStateFlow<Set<String>?>(null)
+        val reading = CoroutineScope(Dispatchers.Default)
+        reading.launch { people.passwordResettable.collect { offered.value = it } }
+        withContext(Dispatchers.Default) {
+            // Every list has arrived once the question is no longer put again: from here on only an ask can bring the answer.
+            var before: Int
+            do { before = put.get(); delay(1_500) } while (before == 0 || put.get() != before)
+            assertEquals("no answer: nobody has the key", emptySet<String>(), offered.value)
+            silent.set(false)
+            delay(500)
+            assertEquals("nobody has asked again", before, put.get())
+            asks.emit(Unit)
+        }
+        assertEquals(whole, offered.first { !it.isNullOrEmpty() })
+        reading.cancel()
     }
 
     /** A member whose document stores no company is at home here, as on web and iPhone: their own level, and Edit user opens. */
