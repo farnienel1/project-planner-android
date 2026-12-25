@@ -3,13 +3,15 @@
 **DRAFT for the owner to approve.** Nothing here has been sent to Google Play. Written 24 Dec 2026 from the app as it is
 on branch `finish-batch-10` (rulebook 1.167.0). It names only what the app does today; the table at the end says where
 each claim comes from. Prices and the free trial are left out, because the app sells nothing and has no billing link
-(your decision of 8 Dec).
+(your decision of 8 Dec). The word counts and pictures were checked on 25 Dec 2026 against Google's help pages; the claims
+were not checked again.
 
 The icon and the banner are in `docs/release/play/`. Phone screenshots: `docs/release/play/screenshots/` (six). They are
 the app's own pages, drawn by our test tool with a made-up company and people, not taken on a phone. You may replace them
 with ones from your phone; use the test company, never real people.
 
-Paste each block as it stands into Play Console, Store listing [Likely: Google renames its menus].
+Paste each block as it stands into Play Console: **Grow users**, **Store presence**, **Store listings** [Likely: Google
+renames its menus].
 
 ## App name (Play allows 30 characters)
 
@@ -22,7 +24,7 @@ The same name as on the phone and on the website.
 ## Short description (Play allows 80 characters)
 
 ```text
-Scheduling, timesheets, materials and health & safety for contractors.
+Scheduling, timesheets, materials and health & safety for contractors
 ```
 
 ## Full description (Play allows 4000 characters)
@@ -89,6 +91,33 @@ You can delete your account in the app, under Settings.
 
 Needs Android 10 or later.
 ```
+
+## Alt text (one line for each picture, at most 140 characters)
+
+| Picture | Paste this |
+|---|---|
+| `icon-512.png` | Project Planner app icon |
+| `feature-1024x500.png` | The name Project Planner beside three rising bars and a tick |
+| `1-home.png` | Home page with today's active projects, tasks due, people on site and warnings |
+| `2-my-schedule.png` | My Schedule with one person's bookings for the week |
+| `3-daily-overview.png` | Daily Overview showing who is booked on each job today |
+| `4-job.png` | One project with its details and the pages that belong to it |
+| `5-timesheet.png` | A timesheet with the job, hours and pay for each day |
+| `6-warnings.png` | Warnings about double bookings, leave clashes and unbooked people |
+
+## The files against Google's limits (measured 25 Dec 2026)
+
+| File | What Google allows | Ours | |
+|---|---|---|---|
+| App name | 30 characters | 15 | Fits |
+| Short description | 80 characters; no full stop after a single sentence | 69 | Fits |
+| Full description | 4000 characters | About 2680 | Fits |
+| `icon-512.png` | 512 x 512, 32-bit PNG, at most 1024 KB | 512 x 512, 32-bit PNG, 20 KB | Fits |
+| `feature-1024x500.png` | 1024 x 500, JPEG or 24-bit PNG with no see-through parts | 1024 x 500, 24-bit PNG, 49 KB | Fits |
+| Six screenshots | 2 to 8; JPEG or 24-bit PNG with no see-through parts; each side 320 to 3840; at most 8 MB; the long side at most 2.3 times the short one | 1236 x 2472 (2 times), 24-bit PNG, 197 to 402 KB | Fits |
+
+One thing our pictures don't do: Google shows an app in its large "recommended" rows only when it has four or more pictures of
+exactly 9:16 (1080 x 1920 or larger). Ours are 1:2. That matters only after the public launch, and can wait.
 
 ## Questions for the owner
 
