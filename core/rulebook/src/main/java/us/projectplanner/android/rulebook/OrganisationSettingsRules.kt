@@ -170,6 +170,35 @@ suspend fun RulebookEngine.paymentRunScheduleRows(settings: JsonObject): List<Pa
 suspend fun RulebookEngine.paymentRunGlanceLines(settings: JsonObject): List<String>? =
     (answer("paymentRunGlanceLines", settings) as? JsonArray)?.map { it.asText() ?: return null }
 
+/** One day of the month under the two payment runs: [state] is one of [PAYMENT_RUN_DAY_STATES], as the rulebook writes it. */
+data class PaymentRunDay(val day: Int, val state: String)
+
+const val PAYMENT_RUN_DAY_ONE = "one"
+const val PAYMENT_RUN_DAY_TWO = "two"
+const val PAYMENT_RUN_DAY_BOTH = "both"
+const val PAYMENT_RUN_DAY_NONE = "none"
+private val PAYMENT_RUN_DAY_STATES = setOf(PAYMENT_RUN_DAY_ONE, PAYMENT_RUN_DAY_TWO, PAYMENT_RUN_DAY_BOTH, PAYMENT_RUN_DAY_NONE)
+
+/** The month strip: each day's run, the words under them ("✓ Every day covered once") and whether every day is in just one run. */
+data class PaymentRunCoverage(val days: List<PaymentRunDay>, val text: String, val complete: Boolean)
+
+/**
+ * `paymentRunMonthCoverage(settings)` (1.178.0, P788): the days 1–31 under the two date ranges as they are being chosen.
+ * Answered(null) for weekly runs, which have no strip. iOS still does this in Swift (`PaymentRunMonthCoverage`).
+ */
+suspend fun RulebookEngine.paymentRunMonthCoverage(settings: JsonObject): Answered<PaymentRunCoverage>? {
+    val given = answer("paymentRunMonthCoverage", settings) ?: return null
+    if (given == JsonNull) return Answered(null)
+    val strip = given as? JsonObject ?: return null
+    val days = strip["days"].objects()?.map { row ->
+        PaymentRunDay(
+            day = (row["day"] as? JsonPrimitive)?.intOrNull ?: return null,
+            state = row["state"].asText()?.takeIf { it in PAYMENT_RUN_DAY_STATES } ?: return null,
+        )
+    } ?: return null
+    return Answered(PaymentRunCoverage(days, strip.text("text") ?: return null, strip.flag("complete") ?: return null))
+}
+
 /** `monthDayOrdinal(day)`: "15th". iOS: `CanonicalBusinessEngine.monthDayOrdinal`. */
 suspend fun RulebookEngine.monthDayOrdinal(day: JsonElement): String? =
     answer("monthDayOrdinal", day).asText()
@@ -227,6 +256,35 @@ suspend fun RulebookEngine.payePaydayDays(): List<Int>? {
     val first = constant("PAYE_PAYDAY_MIN").day() ?: return null
     val last = constant("PAYE_PAYDAY_MAX").day() ?: return null
     return (first..last).toList()
+}
+
+/** A PAYE payday that is saved and not in force yet: the day of the month, and the first day it counts from. */
+data class PaydayChange(val day: Int, val fromDayKey: String)
+
+/**
+ * `payePaydayPendingChange(orgDocument, todayKey)` (1.178.0, P788): the change that has not started yet, the last one when
+ * several wait; Answered(null) when none does. iOS reads it out of `payePaydayHistory` on the page.
+ */
+suspend fun RulebookEngine.payePaydayPendingChange(organization: JsonObject, todayKey: String): Answered<PaydayChange>? {
+    val given = answer("payePaydayPendingChange", organization, JsonPrimitive(todayKey)) ?: return null
+    if (given == JsonNull) return Answered(null)
+    val change = given as? JsonObject ?: return null
+    return Answered(PaydayChange((change["day"] as? JsonPrimitive)?.intOrNull ?: return null, change.text("effectiveFromDayKey") ?: return null))
+}
+
+/**
+ * `payePaydayShortMonthNote(day)` (1.178.0, P788) for each of [days]: the line under a payday that not every month has, by
+ * day; a day that every month has is not in the map. iOS writes the line on the page.
+ */
+suspend fun RulebookEngine.payePaydayShortMonthNotes(days: List<Int>): Map<Int, String>? {
+    if (days.isEmpty()) return emptyMap()
+    val answers = batchInTrips(days.map { RuleCall("payePaydayShortMonthNote", args(JsonPrimitive(it))) })
+    val notes = mutableMapOf<Int, String>()
+    days.zip(answers) { day, answer ->
+        val note = answer.valueOrNull() ?: return null
+        if (note != JsonNull) notes[day] = note.asText() ?: return null
+    }
+    return notes
 }
 
 /** `enabledScheduleLocations(options)`: `[{ id, title, locationType }]`. iOS: `CanonicalBusinessEngine.enabledScheduleLocations`. */

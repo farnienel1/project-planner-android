@@ -27,6 +27,7 @@ import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.formatMaterialCutOffClock
 import us.projectplanner.android.rulebook.formatMoney
 import us.projectplanner.android.rulebook.formatOverviewHours
+import us.projectplanner.android.rulebook.formatPayePayrunDay
 import us.projectplanner.android.rulebook.lineManagerReminderSummary
 import us.projectplanner.android.rulebook.monthDayOrdinal
 import us.projectplanner.android.rulebook.parseAnnualLeaveDefaults
@@ -36,6 +37,7 @@ import us.projectplanner.android.rulebook.parseWarningDetection
 import us.projectplanner.android.rulebook.payePayday
 import us.projectplanner.android.rulebook.payePaydayBanner
 import us.projectplanner.android.rulebook.payePaydayHelp
+import us.projectplanner.android.rulebook.payePaydayPendingChange
 import us.projectplanner.android.rulebook.payePayrunLabel
 import us.projectplanner.android.rulebook.payePayrunPeriod
 import us.projectplanner.android.rulebook.payrollPolicyHistoryRows
@@ -148,7 +150,12 @@ data class PayRunsView(
     val payeBanner: String? = null,
     /** [rangeDays] without the runs that have a day not set yet ([PaymentRunRange.hasDays]): the hub's "1-15 · 16-31", as iOS. */
     val listedDays: List<Pair<Int, Int>> = rangeDays,
+    /** `payePaydayPendingChange`: a PAYE payday saved but not in force yet; null when none waits. */
+    val payePending: PaydayPending? = null,
 )
+
+/** The day of the month the PAYE payday moves to, and the day it does so in the rulebook's words ("26 Nov", `formatPayePayrunDay`). */
+data class PaydayPending(val day: Int, val from: String)
 
 /** One run of `parseInvoicing`'s `paymentRunDateRanges`: its days, "1st – 15th", and whether the rulebook has words for both. */
 internal data class PaymentRunRange(val days: Pair<Int, Int>, val words: String, val hasDays: Boolean)
@@ -352,6 +359,7 @@ class OrganisationSettingsData(
         val runs = engine.paymentRunRanges(invoicing) ?: return unavailable
         val payDates = (invoicing["paymentDates"] as? JsonArray)?.map { engine.monthDayOrdinal(it) ?: return unavailable } ?: return unavailable
         val payePeriod = engine.payePayrunPeriod(org, today) ?: return unavailable
+        val payePending = engine.payePaydayPendingChange(org, today) ?: return unavailable
         val payRuns = PayRunsView(
             current = runLabel,
             runMode = invoicing.text("paymentRunMode") ?: return unavailable,
@@ -368,6 +376,7 @@ class OrganisationSettingsData(
             payeHelp = engine.payePaydayHelp() ?: return unavailable,
             payeBanner = (engine.payePaydayBanner(org, loaded = true, viewerIsAdmin = true) ?: return unavailable).value,
             listedDays = runs.filter { it.hasDays }.map { it.days },
+            payePending = payePending.value?.let { PaydayPending(it.day, engine.formatPayePayrunDay(it.fromDayKey) ?: return unavailable) },
         )
 
         // The editors' starting values. One with no rulebook answer holds back only its editor (null), never the

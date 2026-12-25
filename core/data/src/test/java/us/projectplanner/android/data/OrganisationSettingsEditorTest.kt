@@ -26,6 +26,8 @@ import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.LineManagerReminderWords
+import us.projectplanner.android.rulebook.PaymentRunCoverage
+import us.projectplanner.android.rulebook.PaymentRunDay
 
 /*
  * The Organisation settings saves' routing (wave 6 slice 1) with a stand-in engine (WriteFakes.kt, OutboxFakes.kt). The
@@ -772,6 +774,26 @@ class OrganisationSettingsEditorTest {
         assertNull(editor(CannedEngine(builders + rows("from", "to"))).payRunWeek(draft))
     }
 
+    /** P788: the month strip of the unsaved date ranges; a weekly run's "nothing" is not the same as no answer. */
+    @Test fun theStripIsAskedOfTheDraft() = runTest {
+        // Its words are the end days as they were handed over: a number bare, a text in quotes.
+        fun strip(state: String) = mapOf<String, (JsonArray) -> JsonElement>("paymentRunMonthCoverage" to { a ->
+            val given = a[0].jsonObject
+            val ends = given.getValue("paymentRunDateRanges").jsonArray.map { it.jsonObject.getValue("endDay").jsonPrimitive }
+                .joinToString { if (it.isString) "'${it.content}'" else it.content }
+            if (given["paymentRunMode"] == JsonPrimitive("recurring_timeframe")) JsonNull
+            else json("""{"days":[{"day":1,"state":"$state"}],"text":"$ends","complete":false}""")
+        })
+        val draft = payRuns.copy(ranges = listOf("1" to "20", "21" to "31"))
+        assertEquals(
+            Answered(PaymentRunCoverage(listOf(PaymentRunDay(1, "both")), "20, 31", complete = false)),
+            editor(CannedEngine(builders + strip("both"))).payRunCoverage(draft),
+        )
+        assertEquals(Answered<PaymentRunCoverage>(null), editor(CannedEngine(builders + strip("both"))).payRunCoverage(draft.copy(runMode = "recurring_timeframe")))
+        assertNull("no answer", editor(CannedEngine(builders)).payRunCoverage(draft))
+        assertNull("a state this app does not know is no answer", editor(CannedEngine(builders + strip("three"))).payRunCoverage(draft))
+    }
+
     /** The words and numbers of the page's cards, as the packed rulebook has them (checked on the emulator in OrganisationSettingsRulesTest). */
     private val pageWords = mapOf<String, (JsonArray) -> JsonElement>(
         "LINE_MANAGER_REMINDER_DAYS_OPTIONS" to { _ -> json("""{"days":[1,2,3]}""")["days"]!! },
@@ -782,6 +804,7 @@ class OrganisationSettingsEditorTest {
         "PAYE_PAYDAY_CONTROL_LABEL" to { _ -> JsonPrimitive("SET") },
         "PAYE_PAYDAY_MIN" to { _ -> JsonPrimitive(3) },
         "PAYE_PAYDAY_MAX" to { _ -> JsonPrimitive(5) },
+        "payePaydayShortMonthNote" to { a -> if (a[0] == JsonPrimitive(5)) JsonPrimitive("SHORT") else JsonNull },
     )
 
     @Test fun thePagesChoicesAndWordsAreTheRulebooks() = runTest {
@@ -791,6 +814,7 @@ class OrganisationSettingsEditorTest {
         assertEquals("every day of a month, in its words", (1..31).map { OrgChoice("$it", "${it}th") }, choices.monthDays)
         assertEquals(LineManagerReminderWords("LABEL", "DAYS", "HELP", "NOTE"), choices.reminder)
         assertEquals("the rulebook's own first and last day", "SET" to listOf(3, 4, 5), choices.payeLabel to choices.payeDays)
+        assertEquals("only the days with a note", mapOf(5 to "SHORT"), choices.payeShortMonthNotes)
         for (missing in pageWords.keys + "monthDayOrdinal" + "capitalizeTimesheetWeekday") {
             assertNull("$missing has no answer", editor(CannedEngine(builders + pageWords - missing)).payRunChoices())
         }

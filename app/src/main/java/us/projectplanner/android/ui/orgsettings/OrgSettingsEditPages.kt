@@ -672,13 +672,20 @@ private fun LazyListScope.payRunsPage(settings: OrganisationSettings, edit: OrgE
                     ChoiceRow(stringResource(R.string.org_pay_end_day), weekdays, d.recurringEnd, "$tag.end", enabled, valueColor = MenuBlue) { actions.payRuns(d.copy(recurringEnd = it)) }
                     edit.payRunWeek?.let { WeeklyRunNote(it, "$tag.week") }
                 }
-                else -> d.ranges.forEachIndexed { index, (start, end) ->
-                    if (index > 0) CardDivider()
-                    fun withRange(pair: Pair<String, String>) = d.copy(ranges = d.ranges.toMutableList().also { it[index] = pair })
-                    RunDaysRow(
-                        index, choices.monthDays, start, end, "$tag.run.$index", enabled,
-                        onStart = { actions.payRuns(withRange(it to end)) }, onEnd = { actions.payRuns(withRange(start to it)) },
-                    )
+                else -> {
+                    d.ranges.forEachIndexed { index, (start, end) ->
+                        if (index > 0) CardDivider()
+                        fun withRange(pair: Pair<String, String>) = d.copy(ranges = d.ranges.toMutableList().also { it[index] = pair })
+                        RunDaysRow(
+                            index, choices.monthDays, start, end, "$tag.run.$index", enabled,
+                            onStart = { actions.payRuns(withRange(it to end)) }, onEnd = { actions.payRuns(withRange(start to it)) },
+                        )
+                    }
+                    when (val strip = edit.payRunStrip) {
+                        is PayRunStrip.Days -> MonthStrip(strip.coverage, "$tag.strip")
+                        PayRunStrip.RulesUnavailable -> NoRulesLine("$tag.strip.noRules")
+                        null -> Unit
+                    }
                 }
             }
         }

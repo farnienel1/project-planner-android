@@ -187,6 +187,19 @@ class AccountDataTest {
         assertEquals("the line manager reminder's default", 2, runs.reminderDays)
     }
 
+    /** P788: a payday saved for a later payrun is said with its first day, by the organisation's today (8 Dec). */
+    @Test fun aPaydayChangeThatHasNotStartedIsShown() = runTest(timeout = 120.seconds) {
+        suspend fun runsWith(vararg history: Pair<Int, String>): PayRunsView {
+            val stored = mapOf("payePayday" to history.last().first, "payePaydayHistory" to history.map { (day, from) -> mapOf("day" to day, "effectiveFrom" to from) })
+            val (data, session) = account("ada", withOrganisation("invoicing" to stored))
+            return ready(settingsOf(data, session)).payRuns
+        }
+        val waiting = runsWith(16 to "2026-10-26", 25 to "2026-12-17")
+        assertEquals(PaydayPending(25, "17 Dec"), waiting.payePending)
+        assertEquals("PAYE payrun: 17 Nov – 16 Dec · paid 16 Dec", waiting.paye)
+        assertEquals("in force since today", null, runsWith(16 to "2026-10-26", 25 to "2026-12-08").payePending)
+    }
+
     private fun withOrganisation(vararg pairs: Pair<String, Any?>) =
         stored() + ("organization" to listOf(doc("orgA", "name" to "Acme Build", "countryCode" to "GB", *pairs)))
 
