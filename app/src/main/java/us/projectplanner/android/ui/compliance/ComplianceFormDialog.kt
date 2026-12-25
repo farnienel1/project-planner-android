@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -128,8 +130,9 @@ internal fun ComplianceFormDialog(
                     OutlinedButton(onClick = onClose, enabled = !form.saving, modifier = Modifier.weight(1f).testTag("orgCompliance.form.cancel")) { Text(labels["cancel"].orEmpty()) }
                     // iOS: a spinner in Save's place while saving (`InsuranceAccreditationsView.swift:589`).
                     if (form.saving) {
+                        val saving = stringResource(R.string.compliance_saving)
                         Box(Modifier.weight(1f).heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(Modifier.size(24.dp).testTag("orgCompliance.form.saving"), strokeWidth = 2.dp)
+                            CircularProgressIndicator(Modifier.size(24.dp).semantics { contentDescription = saving }.testTag("orgCompliance.form.saving"), strokeWidth = 2.dp)
                         }
                     } else {
                         Button(onClick = onSave, enabled = saveOffline == null, modifier = Modifier.weight(1f).testTag("orgCompliance.form.save")) {

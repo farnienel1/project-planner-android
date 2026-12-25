@@ -19,6 +19,8 @@
     <string name="compliance_add_to">Add to %1$s</string>
     <string name="compliance_choose_file">Choose a file</string>
     <string name="compliance_change_file">Change file</string>
+    <!-- TalkBack: the spinner in Save's place. -->
+    <string name="compliance_saving">Saving</string>
     <string name="compliance_optional">%1$s (optional)</string>
     <string name="compliance_choose_file_first">Choose a file.</string>
     <string name="compliance_not_saved">This document could not be saved. Try again.</string>

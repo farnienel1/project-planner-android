@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -498,6 +499,12 @@ internal fun SubcontractorsContent(
     }
 }
 
+/** At most half of the room left in its row, so a long name leaves the email its place; a short one takes only what it needs. */
+private fun Modifier.atMostHalf(): Modifier = layout { measurable, constraints ->
+    val placed = measurable.measure(constraints.copy(minWidth = 0, maxWidth = constraints.maxWidth / 2))
+    layout(placed.width, placed.height) { placed.placeRelative(0, 0) }
+}
+
 @Composable
 private fun FirmCard(firm: FirmUi, tag: String, onClick: () -> Unit) {
     val colours = tradeColours(firm.trade)
@@ -526,10 +533,13 @@ private fun FirmCard(firm: FirmUi, tag: String, onClick: () -> Unit) {
                                 Text(firmInitials(person.name), color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.SemiBold)
                             }
                             Spacer(Modifier.width(8.dp))
-                            Text(person.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                person.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = if (person.email == null) Modifier else Modifier.atMostHalf(),
+                            )
                             person.email?.let {
                                 Spacer(Modifier.width(8.dp))
-                                Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                             }
                         }
                     }
