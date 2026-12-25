@@ -67,7 +67,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * A certificate that is slow to come out of the picker (a cloud drive) and the form ([QualificationsEditorViewModel]): Save
- * waits for it, and Cancel lets go of it. On Robolectric, for the picker's file; the rulebook's answers are stand-ins.
+ * waits for it, and Cancel, taking the qualification off or another file lets go of it. On Robolectric, for the picker's file; the rulebook's answers are stand-ins.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -211,5 +211,49 @@ class QualificationsEditorViewModelTest {
         // The next one is this form's own.
         model.attach("Q1", PickedFile("next.pdf").arrive().uri)
         assertTrue(model.form { it.hasChanges && it.preparing.isEmpty() }.canSave)
+    }
+
+    /** Its row gone, and Save grey with nothing on the page to say why. */
+    @Test fun aQualificationTakenOffIsWaitedForNoLonger() = runTest {
+        val model = model()
+        val slow = PickedFile("late.pdf")
+        val copying = model.pick("Q1", slow)
+        model.form { it.preparing == setOf("Q1") }
+        model.remove("Q1")
+        val left = model.form { it.preparing.isEmpty() }
+        assertEquals(listOf("Q2"), left.rows.map { it.id })
+        assertTrue(left.canSave)
+
+        slow.arrive()
+        copying.join()
+        val after = model.form { it.hasChanges }
+        assertTrue(after.canSave)
+        assertNull("nothing is said of it", after.problem)
+        assertEquals("nor is its copy kept", emptyList<String>(), File(app.cacheDir, "qualification-certificates").list().orEmpty().toList())
+    }
+
+    /** One that never comes: "Remove Certificate" lets go of it and another takes its place, the rest of the form kept. */
+    @Test fun aCertificateThatNeverComesIsLetGoWithoutLosingTheRest() = runTest {
+        val model = model()
+        model.setExpiryDay("Q2", "2027-01-01")
+        val stuck = PickedFile("stuck.pdf")
+        val copying = model.pick("Q1", stuck)
+        assertFalse(model.form { it.preparing == setOf("Q1") }.canSave)
+        model.removeCertificate("Q1")
+        val left = model.form { it.preparing.isEmpty() }
+        assertTrue(left.canSave)
+        assertEquals("2027-01-01", left.rows.first { it.id == "Q2" }.expiryDayKey)
+
+        // Picked again while a second one is stuck too: the one picked last is the one.
+        val second = PickedFile("second.pdf")
+        val secondCopying = model.pick("Q1", second)
+        model.attach("Q1", PickedFile("third.pdf").arrive().uri)
+        assertTrue(model.form { it.preparing.isEmpty() && it.rows.first().pending != null }.canSave)
+        stuck.arrive()
+        second.arrive()
+        copying.join()
+        secondCopying.join()
+        assertEquals("only the last one's copy is kept", 1, File(app.cacheDir, "qualification-certificates").list().orEmpty().size)
+        assertTrue(model.form { it.hasChanges }.canSave)
     }
 }

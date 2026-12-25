@@ -326,13 +326,23 @@ class QualificationsContentTest {
     /** A certificate picked from a cloud drive takes a while to copy: Save pressed meanwhile went without it. */
     @Test fun aCertificateStillBeingCopiedIsSaidAndSaveWaitsForIt() {
         var shown by mutableStateOf(form(gold, ipaf).copy(hasChanges = true, preparing = setOf("Q1")))
-        rule.setContent { MyQualificationsContent(listed(shown), onBack = {}) }
+        val actions = Recorder()
+        rule.setContent { MyQualificationsContent(listed(shown), onBack = {}, actions = actions) }
         rule.onNodeWithTag("myQualifications.save").assertIsNotEnabled()
+        rule.onNodeWithTag("myQualifications.reading").assertDoesNotExist()
         reach("myQualifications", "row.Q1.preparing").assertIsDisplayed()
-        rule.onNodeWithTag("myQualifications.row.Q1.upload").assertIsNotEnabled()
         rule.onNodeWithTag("myQualifications.row.Q2.preparing").assertDoesNotExist()
-        shown = shown.copy(preparing = emptySet())
+        // One that never comes: another file, or none.
+        reach("myQualifications", "row.Q1.upload").performClick()
+        reach("myQualifications", "row.Q1.removeCertificate").performClick()
+        assertEquals(listOf("upload Q1", "removeCertificate Q1"), actions.calls)
+        // "Filter list" leaves its row out: said above the list, or nothing would tell why Save is grey.
+        shown = shown.copy(rows = listOf(ipaf), filter = "ip")
+        reach("myQualifications", "reading").assertTextEquals("Reading the file…")
+        shown = shown.copy(rows = listOf(gold, ipaf), filter = "", preparing = emptySet())
         rule.onNodeWithTag("myQualifications.row.Q1.preparing").assertDoesNotExist()
+        rule.onNodeWithTag("myQualifications.row.Q1.removeCertificate").assertDoesNotExist()
+        rule.onNodeWithTag("myQualifications.reading").assertDoesNotExist()
         rule.onNodeWithTag("myQualifications.save").assertIsEnabled()
     }
 
