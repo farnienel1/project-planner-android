@@ -73,6 +73,21 @@ class PersonalSiteAuditCreateContentTest {
         }
     }
 
+    /** The camera's photo is on its way: the form says so and Save waits for it. */
+    @Test fun aPhotoOnItsWayIsSaidAndSaveWaits() {
+        val coming = "personalAuditCreate.photoComing"
+        rule.showUnderEachCondition(content = {
+            PersonalSiteAuditCreateContent(ready.copy(photosComing = 1), onClose = {}, onEdit = {}, onEditPhoto = { _, _ -> }, onRemovePhoto = {}, onTakePhoto = {}, onChoosePhoto = {}, onSave = {})
+        }) { condition ->
+            scrollTo(coming)
+            rule.onNodeWithTag(coming).assertTextEquals("Preparing\u2026")
+            rule.assertTextsNotCut(coming)
+            if (condition.dark) rule.textOf(coming).assertStandsOutInDark()
+            scrollTo("personalAuditCreate.save")
+            rule.onNodeWithTag("personalAuditCreate.save").assertIsNotEnabled()
+        }
+    }
+
     private fun show(ui: PersonalAuditFormUi?, onSave: () -> Unit = {}, onTake: () -> Unit = {}, onChoose: () -> Unit = {}, onClose: () -> Unit = {}, onEdit: ((PersonalAuditDraft) -> PersonalAuditDraft) -> Unit = {}, onRemove: (String) -> Unit = {}) {
         rule.setContent {
             PersonalSiteAuditCreateContent(
