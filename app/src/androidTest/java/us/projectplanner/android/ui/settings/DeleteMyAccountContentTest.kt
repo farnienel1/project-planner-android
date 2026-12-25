@@ -69,6 +69,17 @@ class DeleteMyAccountContentTest {
         rule.onNodeWithTag("deleteMyAccount.submit").assertIsNotEnabled()
     }
 
+    /** Opened offline: what the page waits for cannot come, and it says why the button is grey. */
+    @Test fun openedOfflineNothingSpins() {
+        var blocked by mutableStateOf<String?>("Connect to the internet to change this")
+        rule.setContent { DeleteMyAccountContent(DeleteAccountForm(), blocked = blocked, onBack = {}) }
+        scrollTo("deleteMyAccount.offline")
+        rule.onNodeWithTag("deleteMyAccount.loading").assertDoesNotExist()
+        rule.runOnIdle { blocked = null }
+        scrollTo("deleteMyAccount.loading")
+        rule.onNodeWithTag("deleteMyAccount.loading").assertIsDisplayed()
+    }
+
     @Test fun offlineTheButtonIsGreyWithTheRulebooksMessage() {
         rule.setContent { DeleteMyAccountContent(ready, blocked = "Connect to the internet to change this", onBack = {}) }
         scrollTo("deleteMyAccount.submit")

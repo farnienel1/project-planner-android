@@ -78,9 +78,22 @@ private object ResetColor {
 @Composable
 fun PasswordResetScreen(viewModel: SignInViewModel, initialEmail: String, onClose: () -> Unit) {
     val ui by viewModel.reset.collectAsStateWithLifecycle()
-    var email by rememberSaveable { mutableStateOf(initialEmail) }
     BackHandler(onBack = onClose)
-    PasswordResetContent(ui, email, onEmailChange = { email = it }, onSend = { viewModel.sendReset(email) }, onClose = onClose)
+    PasswordResetPage(ui, initialEmail, onEmail = viewModel::onEmail, onSend = viewModel::sendReset, onClose = onClose)
+}
+
+/** The page with its email box, which is the sign-in page's too (iOS `PasswordResetView(email: $email)`): [onEmail] keeps it there. */
+@Composable
+internal fun PasswordResetPage(ui: ResetUi, initialEmail: String, onEmail: (String) -> Unit, onSend: (String) -> Unit, onClose: () -> Unit) {
+    var email by rememberSaveable { mutableStateOf(initialEmail) }
+    PasswordResetContent(
+        ui, email,
+        onEmailChange = {
+            email = it
+            onEmail(it)
+        },
+        onSend = { onSend(email) }, onClose = onClose,
+    )
 }
 
 /** The reset page for a given [ui] and typed [email] (no view model, no Firebase): what [PasswordResetScreen] shows. */

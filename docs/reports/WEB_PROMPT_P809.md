@@ -28,7 +28,7 @@ toolboxIssueSignOffProgress({ issues, signatures }): { issueId: string; signedCo
   there (`normalizeDocumentId`);
 - signed is `normalizeHSSignatureStatus(status) === 'signed'`.
 
-**Please decide two things**, and say them in the RULEBOOK (§21):
+**Please decide two things**, and say them in the RULEBOOK (§39, and §21 for the job's totals):
 
 1. **Out of how many.** Recommended: the signature rows, as `toolboxTalksToSign`, the job's own totals and both phones do.
    Then web's list changes, and `recipientUserIds` is not needed. The other way is web's larger of the two; then
@@ -42,4 +42,5 @@ toolboxIssueSignOffProgress({ issues, signatures }): { issueId: string; signedCo
 **Contract samples:** some signed; none signed; everyone signed; an issue without rows; a scheduled issue; ids in another
 letter case; a status in another spelling; and whichever way is chosen, a person missing a row and a person with two.
 
-Then please move web's `HsSignedProgress` onto it. The iPhone and Android read it after their next rulebook sync.
+Then please move web's `HsTrackingIssueCard` (the Tracking list) and `HsSignedProgress` (a talk's page) onto it, both in
+`components/projects/features/hsTalkScreens.tsx`. The iPhone and Android read it after their next rulebook sync.

@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -86,6 +87,17 @@ class PasswordResetContentTest {
         assertEquals(1, calls.sends)
         rule.onNodeWithTag("passwordReset.cancel").assert(hasRole(Role.Button)).assertTextContains("Cancel").performClick()
         assertEquals(1, calls.closes)
+    }
+
+    /** iOS `PasswordResetView(email: $email)`: an email put right here is in the sign-in page's box after Cancel. */
+    @Test fun theEmailTypedHereGoesBackToTheSignInPage() {
+        var signInEmail = "sam@example.co"
+        val sent = mutableListOf<String>()
+        rule.setContent { PasswordResetPage(ResetUi(), signInEmail, onEmail = { signInEmail = it }, onSend = { sent += it }, onClose = {}) }
+        rule.onNodeWithTag("passwordReset.emailAddress").performTextReplacement("sam@example.com")
+        rule.onNodeWithTag("passwordReset.sendResetLink").performClick()
+        assertEquals("sam@example.com", signInEmail)
+        assertEquals(listOf("sam@example.com"), sent)
     }
 
     @Test fun theKeyboardsDoneKeySends() {
