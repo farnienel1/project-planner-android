@@ -2,15 +2,19 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.rulebook.DeadlineCopy
@@ -18,6 +22,7 @@ import us.projectplanner.android.rulebook.DeadlineDependants
 import us.projectplanner.android.rulebook.DeadlineHistoryLine
 import us.projectplanner.android.rulebook.DeadlineListChoices
 import us.projectplanner.android.rulebook.DeadlineListWords
+import us.projectplanner.android.rulebook.DeadlinePersonRow
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.deadlineCreatedAts
 import us.projectplanner.android.rulebook.deadlineDayText
@@ -28,16 +33,13 @@ import us.projectplanner.android.rulebook.deadlineStatusLabels
 import us.projectplanner.android.rulebook.deadlineList
 import us.projectplanner.android.rulebook.deadlineListWords
 import us.projectplanner.android.rulebook.deadlineMovedNotes
+import us.projectplanner.android.rulebook.deadlinePeopleForJob
 import us.projectplanner.android.rulebook.deadlineReopenLabel
 import us.projectplanner.android.rulebook.deadlineShortDayText
 import us.projectplanner.android.rulebook.deadlinesDocumentId
 import us.projectplanner.android.rulebook.liveCollection
 import us.projectplanner.android.rulebook.parseDeadlineItems
-import us.projectplanner.android.rulebook.personSignatureName
-import us.projectplanner.android.rulebook.rosterPeople
-import us.projectplanner.android.rulebook.rosterSegments
 import us.projectplanner.android.rulebook.scopedDeadlines
-import us.projectplanner.android.rulebook.staffTradeLabels
 import us.projectplanner.android.rulebook.staffTradeTypes
 import us.projectplanner.android.rulebook.text
 
@@ -186,6 +188,8 @@ class DeadlinesData(
     private val collection: String,
     scope: CoroutineScope,
     nowMs: () -> Long = System::currentTimeMillis,
+    /** How long opening the form waits for the lists its people come from; then it says so, with Try again. */
+    private val listsWaitMs: Long = 8_000L,
 ) : DeadlinesPage {
     private val midnight: Flow<Long> = organizationMidnights(engine, session.timeZone, nowMs)
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
@@ -274,33 +278,40 @@ class DeadlinesData(
     )
 
     /**
-     * What the form offers. Trades as the iPhone: "General", then the rulebook's trades (`STAFF_TRADE_TYPES`). People: the
-     * roster (`rosterPeople`, one per email) that `rosterSegment` calls active, so also somebody with no app login, by the
-     * name a report gives them (`personSignatureName`), with their trade under it (`staffTradeLabel`), else their email, as
-     * the website, so two people of one name are told apart. The rulebook has no function for either choice yet (web proposals
-     * P631, P633), and both apps keep their own. Null: no answer.
+     * What the form offers. Trades as the iPhone: "General", then the rulebook's trades (`STAFF_TRADE_TYPES`; the rulebook has no
+     * list for a deadline yet, web proposal P633). People: `deadlinePeopleForJob` (1.181.0, P631, P632), those on this job first,
+     * over what the phone holds of the company's bookings, as the iPhone. Null: no answer, or one of its lists has not come or
+     * could not be read, which must never read as "nobody on this job".
      */
     suspend fun formChoices(state: DeadlinesState.Ready): DeadlineFormChoices? {
         val trades = engine.staffTradeTypes() ?: return null
-        val people = engine.rosterPeople(state.roster)?.people ?: return null
-        val segments = engine.rosterSegments(people) ?: return null
-        val active = people.zip(segments).filter { it.second == ACTIVE }.map { it.first }
-        val trade = engine.staffTradeLabels(active) ?: return null
+        val people = jobPeople(state.roster) ?: return null
         return DeadlineFormChoices(
             trades = (listOf(GENERAL_TRADE) + trades.map { it.label }).distinct(),
-            people = active.zip(trade).mapNotNull { (person, trade) ->
-                val id = person.text("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                DeadlinePerson(id, engine.personSignatureName(person) ?: return null, trade.takeUnless { it == NO_TRADE } ?: person.text("email").orEmpty())
-            }.filter { it.name.isNotBlank() }.sortedBy { it.name.lowercase() },
+            people = people.map { DeadlinePerson(it.id, it.name, it.subtitle, it.isLive) },
         )
     }
+
+    private suspend fun jobPeople(users: List<JsonObject>): List<DeadlinePersonRow>? = coroutineScope {
+        // Read beside the lists. No answer in time is a read that failed: null.
+        val claimed = async { withTimeoutOrNull(listsWaitMs) { claimedEmailsOnce(listener, session.organizationId) } }
+        val lists = withTimeoutOrNull(listsWaitMs) {
+            combine(listOf<Flow<Live?>>(org.operatives, org.managers, org.bookings, org.managerBookings, org.tasks)) { it.toList() }
+                .first { all -> all.any { it.cannotTell() } || all.all { it is Live.Rows && it.serverAnswered } }
+        }
+        if (lists == null || lists.any { it.cannotTell() }) {
+            claimed.cancel()
+            return@coroutineScope null
+        }
+        val (operatives, managers, bookings, managerBookings, tasks) = lists.map { (it as Live.Rows).items }
+        engine.deadlinePeopleForJob(jobId, users, claimed.await(), operatives, managers, bookings, managerBookings, tasks)
+    }
+
+    /** No answer from the rules, or a list the server did not give: it cannot say who is not on the job. */
+    private fun Live?.cannotTell(): Boolean = this is Live.RulesUnavailable || this is Live.Rows && failedSources > 0
 
     companion object {
         /** The trade a new deadline opens with, first in the iPhone's and the website's list. */
         const val GENERAL_TRADE = "General"
-        private const val ACTIVE = "active"
-
-        /** `staffTradeLabel`'s answer for somebody with no trade. */
-        private const val NO_TRADE = "—"
     }
 }

@@ -40,7 +40,11 @@
     <string name="deadline_form_due">Due</string>
     <string name="deadline_form_choose_day">Choose a day</string>
     <string name="deadline_form_who">Who</string>
-    <string name="deadline_form_search_people">Search people</string>
+    <string name="deadline_form_select_live">Select all live users</string>
+    <string name="deadline_form_clear_live">Clear live</string>
+    <string name="deadline_form_live_people">Booked or tasked on this job</string>
+    <string name="deadline_form_extra_people">Add extra people</string>
+    <string name="deadline_form_search_people">Search everyone else</string>
     <string name="deadline_form_no_people">No people available to assign yet.</string>
     <string name="deadline_form_trade">Trade</string>
     <string name="deadline_form_flags">Priority and reminders</string>

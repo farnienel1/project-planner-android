@@ -391,18 +391,31 @@ class TasksDataTest {
         assertEquals(listOf("d1"), data.list(state, state.words.noFilters.copy(tab = "thisWeek"))!!.listed())
     }
 
-    /** What the New deadline form offers: "General" and the rulebook's trades, and the active people by name. */
+    /** What the New deadline form offers: "General" and the rulebook's trades, and the people, those on the job first (1.181.0, P631, P632). */
     @Test fun theDeadlineFormsChoices() = runTest(timeout = 120.seconds) {
+        // On the clock: the form waits so long for its lists, and a test's own time would run out before the rules answer.
+        suspend fun DeadlinesData.choices(state: DeadlinesState.Ready) = withContext(Dispatchers.Default) { formChoices(state) }
         val data = deadlines(world("admin-uid", "admin"), "p-booked")
         val state = data.ready()
-        val choices = data.formChoices(state)!!
+        val choices = data.choices(state)!!
         assertEquals("General", choices.trades.first())
         assertTrue("Electrician" in choices.trades)
-        // By name, with the email under it for somebody with no trade.
-        assertEquals(listOf(DeadlinePerson("op-uid", "Al Op", "op@example.test"), DeadlinePerson("admin-uid", "Bo Boss", "boss@example.test")), choices.people)
+        // Al has a booking and a task here under his Operatives row.
+        assertEquals(listOf(DeadlinePerson("op-uid", "Al Op", "On this job", isLive = true), DeadlinePerson("admin-uid", "Bo Boss", "Staff")), choices.people)
         // Their trade when they have one.
         val trained = state.copy(roster = state.roster.map { if (it.text("id") == "op-uid") JsonObject(it + ("tradeTypeCustom" to JsonPrimitive("Asbestos survey"))) else it })
-        assertEquals(listOf("Asbestos survey", "boss@example.test"), data.formChoices(trained)!!.people.map { it.line })
+        assertEquals(listOf("On this job · Asbestos survey", "Staff"), data.choices(trained)!!.people.map { it.line })
+        // Nobody is on a job nobody is booked or tasked on: everybody by name.
+        val empty = deadlines(world("admin-uid", "admin"), "p-other")
+        assertEquals(listOf("op-uid" to false, "admin-uid" to false), empty.choices(empty.ready())!!.people.map { it.id to it.isLive })
+    }
+
+    /** The company's tasks have not come: that is no answer, never "nobody on this job". */
+    @Test fun aListThatHasNotComeIsNoAnswer() = runTest(timeout = 120.seconds) {
+        val w = world("admin-uid", "admin", tasksSilent = true)
+        val data = DeadlinesData(engine, w.org, w.listener, w.session, "p-booked", "projects", w.scope, nowMs = now, listsWaitMs = 500)
+        val state = data.ready()
+        assertNull(withContext(Dispatchers.Default) { data.formChoices(state) })
     }
 
     /**

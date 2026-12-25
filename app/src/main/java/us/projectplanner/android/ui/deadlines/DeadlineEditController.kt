@@ -150,6 +150,13 @@ data class DeadlineFormUi(
     /** The file the deadline will have, by name; null: none. */
     val fileName: String? get() = picked?.name ?: opened?.item?.text("fileName")?.takeIf { it.isNotBlank() }
 
+    /** The people on this job (`deadlinePeopleForJob`), and whether every one of them is ticked. */
+    private val live: List<String> get() = people.filter { it.isLive }.map { it.id }
+    val allLive: Boolean get() = fields.people.containsAll(live)
+
+    /** "Select all live users", or "Clear live" while they all are ticked (iOS `whoSection`): whoever else is ticked stays. */
+    fun liveTapped(): DeadlineFormFields = fields.copy(people = if (allLive) fields.people - live.toSet() else (fields.people + live).distinct())
+
     /**
      * The floors as the form was filled with them while nobody has touched them: the chips and "Custom" would put them in
      * another order, and the first one is what older apps show. Else as picked and typed.
