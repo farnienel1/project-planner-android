@@ -408,6 +408,29 @@ class OperativeJobReadsTest {
         return shown
     }
 
+    /** Both of Site audits' lists show the address `tidyUkPostcodesInText` gives (iOS `displaySiteAddress`), never the stored text; a blank one has none. */
+    @Test fun theSiteAuditJobsShowTheirAddressTidied() = runTest {
+        val rig = Rig(this, bookings = booked, tasks = tasked, rules = auditRules + mapOf<String, (JsonArray) -> JsonElement>(
+            "canOpenSiteAudit" to { JsonPrimitive(true) },
+            "parseJobDocument" to { a ->
+                val address = if (a[0] == JsonPrimitive("job-task")) " " else "1 High St, London SW1X9HR"
+                JsonObject(mapOf("id" to a[0], "collection" to a[2].jsonObject.getValue("kind"), "siteAddress" to JsonPrimitive(address)))
+            },
+            "tidyUkPostcodesInText" to { a ->
+                assertEquals("a blank one is not asked about", JsonPrimitive("1 High St, London SW1X9HR"), a[0])
+                JsonPrimitive("1 High St, London SW1X 9HR")
+            },
+        ))
+        val works = WorksListData(rig.engine, rig.org, rig.listener, rig.session, "projects", backgroundScope, nowMs = { now })
+        val audits = SiteAuditJobsData(rig.engine, rig.org, rig.listener, rig.session, "projects", backgroundScope, works.list, nowMs = { now })
+        val lists = mutableMapOf<String, List<SiteAuditJob>>()
+        backgroundScope.launch { audits.browse.collect { if (it is SiteState.Ready) lists["the hub"] = it.value.jobs } }
+        backgroundScope.launch { audits.create.collect { if (it is SiteState.Ready) lists["a new audit"] = it.value.jobs } }
+        runCurrent()
+        val shown = mapOf("job-booked" to "1 High St, London SW1X 9HR", "job-task" to null)
+        assertEquals(mapOf("the hub" to shown, "a new audit" to shown), lists.mapValues { (_, jobs) -> jobs.associate { it.id to it.address } })
+    }
+
     /** As [aKeptListIsNotShownToAViewerWhoHasChanged], for Site audits' own list of jobs. */
     @Test fun theSiteAuditJobsAreNotShownToAViewerWhoHasChanged() = runTest {
         var people = sam
