@@ -56,6 +56,7 @@ class EditUserPayContentTest {
         override fun setRate(text: String) { calls += "rate $text" }
         override fun closeQuestion() { calls += "close" }
         override fun confirmEmployment() { calls += "confirm" }
+        override fun confirmSelfBookOff() { calls += "self book off" }
         override fun startPayChange(dayKey: String) { calls += "start $dayKey" }
     }
 
@@ -139,6 +140,17 @@ class EditUserPayContentTest {
         rule.onNodeWithTag("editUser.employmentConfirm.yes").performClick()
         rule.onNodeWithTag("editUser.payQuestion.cancel").performClick()
         assertEquals(listOf("confirm", "close"), calls)
+    }
+
+    /** iOS "Turn off Annual Leave Management?" (ManageUsersView.swift:2567). */
+    @Test fun turningOffTheirOwnLeaveIsAskedFirst() {
+        rule.showUnderEachCondition(content = { PayQuestionDialog(PayQuestion.SelfBookOff, actions, "editUser") }) { _ ->
+            rule.onNodeWithText("Turn off Annual Leave Management?").assertExists()
+            rule.onNodeWithTag("editUser.selfBookOff").assertTextEquals("Their existing annual leave stays as it is. From now on, their new annual leave will be sent as a request for approval.")
+            rule.onNodeWithTag("editUser.payQuestion.cancel").assertUsable().performClick()
+            rule.onNodeWithTag("editUser.selfBookOff.yes").assertUsable().performClick()
+        }
+        assertEquals(listOf("close", "self book off"), calls.take(2))
     }
 
     @Test fun itsDayIsTodayTomorrowOrPicked() {

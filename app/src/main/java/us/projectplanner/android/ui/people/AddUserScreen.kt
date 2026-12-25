@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.people
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -131,6 +133,9 @@ private const val TAG = "addUser"
 internal fun AddUserContent(ui: PageState<AddUserUi>, actions: AddUserActions, onClose: () -> Unit) {
     val ready = (ui as? PageState.Ready)?.value
     var pickingLineManagers by rememberSaveable { mutableStateOf(false) }
+    // The phone's Back is the wizard's own Back after the first step, as on Book labour: it closed the page and what was
+    // typed was lost. While the person is being added it closes the page, as Cancel does (known issue #886).
+    BackHandler(enabled = ready != null && ready.step > 1 && ready.form.created == null && !ready.form.saving) { actions.back() }
     Column(Modifier.fillMaxSize().background(PPInk.Page)) {
         Box(Modifier.weight(1f)) { WizardPage(ui, actions, onClose) { pickingLineManagers = true } }
         if (ready != null && ready.form.created == null) Footer(ready, actions)
@@ -160,6 +165,8 @@ internal fun AddUserContent(ui: PageState<AddUserUi>, actions: AddUserActions, o
 @Composable
 private fun WizardPage(ui: PageState<AddUserUi>, actions: AddUserActions, onClose: () -> Unit, onPickLineManagers: () -> Unit) {
     val ready = (ui as? PageState.Ready)?.value
+    // Each step opens at its top (on the iPhone the header stays over the scrolled step); a turn of the phone keeps the place.
+    val list = rememberSaveable(ready?.step ?: 1, ready?.form?.created != null, saver = LazyListState.Saver) { LazyListState() }
     PPPage(
         title = stringResource(R.string.add_user_title),
         tag = TAG,
@@ -183,6 +190,7 @@ private fun WizardPage(ui: PageState<AddUserUi>, actions: AddUserActions, onClos
             }
         },
         header = { if (ready != null && ready.form.created == null) WizardHeader(ready) },
+        listState = list,
     ) {
         stateItems(ui, TAG) { value ->
             val created = value.form.created
@@ -333,7 +341,7 @@ private fun TypeStep(ui: AddUserUi, actions: AddUserActions) {
 
 @Composable
 private fun GhostToggleCard(ui: AddUserUi, actions: AddUserActions) {
-    var open by remember { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf(false) }
     Card {
         ToggleRow(
             Icons.Rounded.PersonSearch, PPInk.Amber, PPInk.AmberTint, ui.ghostWords.toggleLabel, ui.ghostWords.toggleHelp,

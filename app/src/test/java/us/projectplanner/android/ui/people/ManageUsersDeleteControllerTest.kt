@@ -233,7 +233,7 @@ class ManageUsersDeleteControllerTest {
     }
 
     @Test
-    fun aKeptWithoutRecordDeleteLeavesItsNoticeForThisOrganisation() = runTest {
+    fun aKeptWithoutRecordDeleteLeavesItsNoticeForWhoDeleted() = runTest {
         val run = start(deleting = FakeDeleting(UserDeleteResult.Deleted(notice = "NOTICE")))
         run.controller.longPress("o1")
         runCurrent()
@@ -241,7 +241,7 @@ class ManageUsersDeleteControllerTest {
         runCurrent()
         run.controller.confirm()
         runCurrent()
-        assertEquals("NOTICE", run.notices.noticeFor("org1").first())
+        assertEquals("NOTICE", run.notices.first(session).first()?.text)
         assertNull(run.controller.ui.value.error)
     }
 

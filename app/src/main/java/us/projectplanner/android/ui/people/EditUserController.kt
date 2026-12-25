@@ -47,6 +47,7 @@ import us.projectplanner.android.rulebook.ProfileSaveStep
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.accountTypePermissions
 import us.projectplanner.android.rulebook.addCalendarDayKeys
+import us.projectplanner.android.rulebook.canSelfBookAnnualLeave
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.deleteUserQuestion
 import us.projectplanner.android.rulebook.englishDayKeyText
@@ -111,13 +112,19 @@ data class EditUserDraft(
     val rowActive: Boolean = false,
 )
 
-/** What Edit user asks before a pay change is saved (iOS `EditUserDialogModifier`). */
+/** What Edit user asks before a change is saved (iOS `EditUserDialogModifier`): nearly always about their pay. */
 sealed interface PayQuestion {
     /** "Change Employment Type?" to [type]. */
     data class ConfirmEmployment(val type: String) : PayQuestion
 
     /** "When should … start?": Today, Tomorrow or a day picked. */
     data class EmploymentStart(val type: String, val days: StartDays) : PayQuestion
+
+    /**
+     * "Turn off Annual Leave Management?": the person's new leave becomes a request from this save on (iOS
+     * `ManageUsersLeaveCopy.selfBookOffMessage`); Continue saves ([EditUserActions.confirmSelfBookOff]).
+     */
+    data object SelfBookOff : PayQuestion
 
     /** "Day rate change": Today or Tomorrow. */
     data class RateStart(val days: StartDays) : PayQuestion
@@ -235,12 +242,24 @@ interface EditUserRules {
     /** `payRateRequiredError` for the person as [change] would leave them ([payRateRequired]). */
     suspend fun rateRequired(pay: EditPay?, change: EditPayChange?): Answered<String>? = Answered(null)
 
+    /**
+     * The save ends the person booking their own leave as approved: `canSelfBookAnnualLeave` says so of them as stored
+     * ([before]) and no longer as the draft leaves them ([after]). iOS `willDisableAnnualLeaveSelfBookOnSave`. Null
+     * without an answer.
+     */
+    suspend fun stopsSelfBooking(before: JsonObject, after: JsonObject, roster: List<JsonObject>): Boolean? = false
+
     /** `deleteUserQuestion(person)`: the words asked before a delete; null without an answer. */
     suspend fun deleteQuestion(person: JsonObject): DeleteUserQuestion? = null
 }
 
 class EngineEditUserRules(private val engine: RulebookEngine, private val nowMs: () -> Long = System::currentTimeMillis) : EditUserRules {
     override suspend fun lineManagerLabel(person: JsonObject, roster: List<JsonObject>): String? = engine.lineManagerSummaryLabel(person, roster)
+
+    override suspend fun stopsSelfBooking(before: JsonObject, after: JsonObject, roster: List<JsonObject>): Boolean? {
+        if (!(engine.canSelfBookAnnualLeave(before, roster) ?: return null)) return false
+        return engine.canSelfBookAnnualLeave(after, roster)?.not()
+    }
 
     override suspend fun deleteQuestion(person: JsonObject): DeleteUserQuestion? = engine.deleteUserQuestion(person)
 
@@ -372,6 +391,8 @@ interface EditUserActions {
     fun setRate(text: String) = Unit
     /** Cancel on a [PayQuestion], or OK on "PAYE day rate". */
     fun closeQuestion() = Unit
+    /** Continue on "Turn off Annual Leave Management?": the save goes on. */
+    fun confirmSelfBookOff() = Unit
     /** "Confirm Change": asks when the new employment type starts. */
     fun confirmEmployment() = Unit
     /** The day the change starts (`YYYY-MM-DD`): the save goes. */
@@ -426,7 +447,7 @@ class EditUserController(
     states: Flow<EditUserState>,
     /** Delete user's writes; null where the page cannot delete (the button is then not offered). */
     private val deleting: UserDeleting? = null,
-    /** Where a delete's notice goes: Manage users shows it once Edit user has closed (iOS `userStore.deleteNotice`). */
+    /** Where a delete's notice goes: told over whatever page is open once Edit user has closed ([UserDeleteNoticeHost]). */
     private val deleteNotices: UserDeleteNotices? = null,
     /** For how long the page listens and asks: the app's until it closes (`whileOpen`). A save runs in [scope], whatever this says. */
     sharing: SharingStarted = SharingStarted.Eagerly,
@@ -722,25 +743,36 @@ class EditUserController(
     private fun editedLeave(change: (LeaveEntitlementChange) -> LeaveEntitlementChange) = edited { it.copy(leave = change(it.leave)) }
 
     /** iOS `saveChanges`. */
-    override fun save() {
+    override fun save() = save(selfBookOffTold = false)
+
+    override fun confirmSelfBookOff() {
+        if (asking.value.question != PayQuestion.SelfBookOff) return
+        closeQuestion()
+        save(selfBookOffTold = true)
+    }
+
+    private fun save(selfBookOffTold: Boolean) {
         val loaded = latest.value as? EditUserState.Ready ?: return
         if (saving.value) return
         // Only what the page offers: Save is on (`canSave`: may edit, a change, online, nothing blocking).
         if ((ui.value as? PageState.Ready)?.value?.canSave != true) return
         val edit = edit(loaded, draft.value)
-        if (!edit.checksRate) return run(edit, closeOnSave = true)
-        // iOS `saveChanges`: the rate check, then what the change starts from, then the save.
+        val asksSelfBook = edit.toggles != null && !selfBookOffTold
+        if (!edit.checksRate && !asksSelfBook) return run(edit, closeOnSave = true)
+        // iOS `saveChanges`: the rate check, their own leave turned off, then what the change starts from, then the save.
         saving.value = true
         val change = edit.pay
         val newType = change?.employmentType
         scope.launch {
-            val required = rules.rateRequired(loaded.pay, change)
+            val required = if (edit.checksRate) rules.rateRequired(loaded.pay, change) else Answered<String>(null)
             val refused = required?.value
             val days = if (change != null) rules.startDays(session.timeZone) else null
+            val stopsSelfBook = if (asksSelfBook) rules.stopsSelfBooking(loaded.person, UserEditor.draftPerson(loaded.person, edit, null), loaded.roster) else false
             saving.value = false
             when {
-                required == null || (change != null && days == null) -> refusal.value = RULES_UNAVAILABLE
+                required == null || stopsSelfBook == null || (change != null && days == null) -> refusal.value = RULES_UNAVAILABLE
                 refused != null -> refuseRate(refused)
+                stopsSelfBook == true -> asking.update { it.copy(question = PayQuestion.SelfBookOff) }
                 newType != null -> asking.update { it.copy(question = PayQuestion.ConfirmEmployment(newType)) }
                 days != null -> asking.update { it.copy(question = PayQuestion.RateStart(days)) }
                 else -> run(edit, closeOnSave = true)
@@ -864,9 +896,9 @@ class EditUserController(
 
     /**
      * iOS `EditUserView.deleteUser`: the delete, then the page always closes (the person is gone, so the page could only
-     * say "Person not found"); a kept-without-record delete leaves its notice for Manage users ([deleteNotices], iOS
-     * `userStore.deleteNotice` on `ManageUsersView`). A refused or failed delete keeps the page open with the message
-     * above Save (iOS `saveErrorMessage`).
+     * say "Person not found"). What was not removed, or not kept, is told over the page it was opened from, whichever that is
+     * ([deleteNotices], [UserDeleteNoticeHost]; iOS `deleteStopped` on this page, `userStore.deleteNotice` on `ManageUsersView`).
+     * A refused or failed delete keeps the page open with the message above Save (iOS `saveErrorMessage`).
      */
     override fun confirmDelete() {
         val loaded = latest.value as? EditUserState.Ready ?: return
@@ -879,7 +911,7 @@ class EditUserController(
             Feedback.saved(FeedbackOutcomes.personDelete(result))
             when (result) {
                 is UserDeleteResult.Deleted -> {
-                    result.notice?.let { deleteNotices?.post(session.organizationId, it) }
+                    result.notice?.let { deleteNotices?.post(session, it) }
                     _closed.value = true
                 }
                 is UserDeleteResult.Refused -> refusal.value = result.message

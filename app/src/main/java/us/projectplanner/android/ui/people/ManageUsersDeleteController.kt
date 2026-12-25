@@ -141,7 +141,7 @@ class ManageUsersDeleteController(
             confirming = null
             val error = when (result) {
                 is UserDeleteResult.Deleted -> {
-                    result.notice?.let { notices.post(session.organizationId, it) }
+                    result.notice?.let { notices.post(session, it) }
                     null
                 }
                 is UserDeleteResult.Refused -> result.message

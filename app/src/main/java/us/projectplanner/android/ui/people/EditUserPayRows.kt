@@ -248,6 +248,13 @@ internal fun PayQuestionDialog(question: PayQuestion, actions: EditUserActions, 
             },
             confirmButton = { TextButton(onClick = actions::closeQuestion, modifier = Modifier.testTag("$tag.notKept.ok")) { Text(stringResource(R.string.edit_user_ok)) } },
         )
+        PayQuestion.SelfBookOff -> AlertDialog(
+            onDismissRequest = actions::closeQuestion,
+            title = { Text(stringResource(R.string.edit_user_self_book_off_title)) },
+            text = { Text(stringResource(R.string.edit_user_self_book_off_message), Modifier.testTag("$tag.selfBookOff")) },
+            confirmButton = { TextButton(onClick = actions::confirmSelfBookOff, modifier = Modifier.testTag("$tag.selfBookOff.yes")) { Text(stringResource(R.string.edit_user_self_book_off_continue)) } },
+            dismissButton = cancel,
+        )
         is PayQuestion.ConfirmEmployment -> AlertDialog(
             onDismissRequest = actions::closeQuestion,
             title = { Text(stringResource(R.string.edit_user_employment_confirm_title)) },

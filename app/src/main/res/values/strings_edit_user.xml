@@ -117,6 +117,10 @@
     <string name="edit_user_rate_hint">Leave blank if not set</string>
     <string name="edit_user_previous_rates">Previous day rates</string>
     <string name="edit_user_rate_not_set">Not set</string>
+    <!-- iOS `ManageUsersLeaveCopy.selfBookOffMessage`. -->
+    <string name="edit_user_self_book_off_title">Turn off Annual Leave Management?</string>
+    <string name="edit_user_self_book_off_message">Their existing annual leave stays as it is. From now on, their new annual leave will be sent as a request for approval.</string>
+    <string name="edit_user_self_book_off_continue">Continue</string>
     <string name="edit_user_employment_confirm_title">Change Employment Type?</string>
     <string name="edit_user_employment_confirm_message">You are changing employment type to %1$s. This affects timesheet access and day-rate handling.</string>
     <string name="edit_user_employment_confirm">Confirm Change</string>
