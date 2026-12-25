@@ -880,7 +880,8 @@ class VariationEditorControllerTest {
         c.pickEvidence(roof)
 
         val back = again(c)
-        assertEquals("every box, line and file", c.ui.copy(suggestions = emptyList(), toast = null), back.ui.copy(suggestions = emptyList(), toast = null))
+        // Where the cursor was asked to go is a moment, not something typed.
+        assertEquals("every box, line and file", c.ui.copy(suggestions = emptyList(), toast = null, focus = null), back.ui.copy(suggestions = emptyList(), toast = null))
         assertEquals(listOf("Scaffolder", "Electrician", "Plumber"), back.ui.trades)
         // One of the photos is gone from the phone: only that one is left out, and the form says so.
         roof.file.delete()
