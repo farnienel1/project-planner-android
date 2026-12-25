@@ -103,6 +103,7 @@ import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.ui.applock.AppLockMainWindowCover
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
+import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.filereport.FileReportMenu
@@ -311,8 +312,8 @@ private fun InAnotherApp(ref: String, shown: ViewerPhase.OtherApp, onOpen: (File
     // null: not tried yet; false: no app on the phone can open it.
     var opened by rememberSaveable(ref) { mutableStateOf<Boolean?>(null) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(shown) {
-        // The person may have left the app while the file came: it opens when they are back, never over another app.
+    ShareOnceUnlocked(shown) {
+        // The person may have left the app while the file came: it opens when they are back, never over another app or the lock.
         if (opened == null) lifecycle.withResumed { opened = onOpen(shown.file, shown.mimeType) }
     }
     Column(

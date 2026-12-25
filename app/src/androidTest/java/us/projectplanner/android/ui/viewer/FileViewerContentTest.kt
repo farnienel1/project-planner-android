@@ -190,6 +190,26 @@ class FileViewerContentTest {
         assertFalse(shown.exists())
     }
 
+    /** A Word document that came while the app was away: the phone's app for it would open over the lock. */
+    @Test fun aFileForAnotherAppOpensOnceAfterTheUnlock() {
+        val file = word()
+        var opened = 0
+        var covering by mutableStateOf(true)
+        rule.setContent {
+            CompositionLocalProvider(LocalAppLockCovering provides covering) {
+                FileViewerContent(plan, ViewerPhase.OtherApp(file, wordType), onClose = {}, onRetry = {}, onShare = { _, _ -> }, onOpen = { _, _ -> ++opened > 0 })
+            }
+        }
+        rule.waitForIdle()
+        assertEquals("not over the lock", 0, opened)
+        for (unlock in 1..2) {
+            rule.runOnIdle { covering = false }
+            rule.waitForIdle()
+            assertEquals("once, not after every unlock", 1, opened)
+            rule.runOnIdle { covering = true }
+        }
+    }
+
     @Test fun aFileForAnotherAppStaysUsableUnderEachCondition() {
         val file = word()
         var opened = 0
