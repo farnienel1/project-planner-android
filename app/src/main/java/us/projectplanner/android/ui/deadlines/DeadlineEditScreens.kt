@@ -71,6 +71,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
+import us.projectplanner.android.data.DeadlinePerson
 import us.projectplanner.android.data.DeadlineSave
 import us.projectplanner.android.rulebook.DeadlineDependants
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
@@ -213,18 +214,7 @@ internal fun DeadlineFormContent(
                     shown.forEachIndexed { index, person ->
                         if (index > 0) RowDivider(start = 58.dp)
                         val on = person.id in f.people
-                        Row(
-                            Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox) { onChange(f.copy(people = if (on) f.people - person.id else f.people + person.id)) }
-                                .padding(horizontal = 14.dp, vertical = 12.dp).testTag("deadlineForm.person.${person.id}"),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (on) IconTile(Icons.Rounded.CheckCircle, PPInk.Blue, PPInk.BlueTint, size = 32.dp) else IconTile(Icons.Rounded.RadioButtonUnchecked, PPInk.Ink3, PPInk.SlateTint, size = 32.dp)
-                            Spacer(Modifier.width(12.dp))
-                            Column {
-                                Text(person.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                                if (person.line.isNotEmpty()) Text(person.line, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
-                            }
-                        }
+                        PersonLine(person, on) { onChange(f.copy(people = if (on) f.people - person.id else f.people + person.id)) }
                     }
                 }
             }
@@ -254,6 +244,21 @@ internal fun DeadlineFormContent(
             picking = null
             onChange(if (day == PickingDay.Start) f.copy(startDayKey = it) else f.copy(dueDayKey = it))
         }
+    }
+}
+
+/** Somebody the deadline can be for, ticked when it is. */
+@Composable
+private fun PersonLine(person: DeadlinePerson, on: Boolean, onToggle: () -> Unit) = Row(
+    Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox) { onToggle() }
+        .padding(horizontal = 14.dp, vertical = 12.dp).testTag("deadlineForm.person.${person.id}"),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    if (on) IconTile(Icons.Rounded.CheckCircle, PPInk.Blue, PPInk.BlueTint, size = 32.dp) else IconTile(Icons.Rounded.RadioButtonUnchecked, PPInk.Ink3, PPInk.SlateTint, size = 32.dp)
+    Spacer(Modifier.width(12.dp))
+    Column {
+        Text(person.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+        if (person.line.isNotEmpty()) Text(person.line, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
     }
 }
 

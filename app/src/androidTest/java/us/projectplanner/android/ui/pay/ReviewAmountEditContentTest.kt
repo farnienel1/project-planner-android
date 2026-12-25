@@ -316,4 +316,16 @@ class ReviewAmountEditContentTest {
         }
         assertEquals(List(PhoneCondition.entries.size) { "80.00" }, saved)
     }
+
+    /** Why the amount was refused, in the box. */
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Test fun aRefusedAmountIsReadUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            Surface(color = BottomSheetDefaults.ContainerColor) { AmountEditBody(wall, "£", onCancel = {}, onSave = {}, message = "Enter an amount of 0 or more.") }
+        }) { condition ->
+            rule.onNodeWithTag("pay.review.amountEdit.message").assertUsable().assertTextNotCut()
+            if (condition.dark) rule.onNodeWithTag("pay.review.amountEdit.message").assertStandsOutInDark()
+            rule.onNodeWithTag("pay.review.amountEdit.save").assertUsable()
+        }
+    }
 }
