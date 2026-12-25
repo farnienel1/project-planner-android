@@ -1,13 +1,21 @@
 package us.projectplanner.android.ui.compliance
 
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.rounded.FolderZip
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.UploadFile
 import us.projectplanner.android.ui.components.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -16,6 +24,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -23,6 +32,8 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.data.ComplianceEditor
+import us.projectplanner.android.data.ComplianceShareLinkRow
+import us.projectplanner.android.data.ComplianceSharer
 import us.projectplanner.android.data.ComplianceZipper
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.ui.applock.ShareOnceUnlocked
@@ -34,6 +45,7 @@ import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
+import us.projectplanner.android.ui.materials.sensitiveClip
 import us.projectplanner.android.ui.viewer.shareViewerFile
 import java.io.File
 import androidx.compose.foundation.background
@@ -61,9 +73,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -94,6 +110,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteState
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.safeExternalUrl
+import us.projectplanner.android.ui.components.BesideOrUnder
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -121,12 +138,13 @@ class InsuranceAccreditationsViewModel @Inject constructor(
     private val files: FileLinks,
     private val editor: ComplianceEditor,
     private val zipper: ComplianceZipper,
+    private val sharer: ComplianceSharer,
     @ApplicationContext private val context: Context,
 ) : ViewModel(), StartsAgain {
     private val data = MutableStateFlow<ComplianceData?>(null)
     private val _controller = MutableStateFlow<ComplianceController?>(null)
 
-    /** Upload, Edit details, Replace file, Remove and Download zip (wave 6 slice 3); null until [open]. */
+    /** Upload, Edit details, Replace file, Remove, Download zip and the share links; null until [open]. */
     val controller: StateFlow<ComplianceController?> = _controller.asStateFlow()
 
     /** Picked files waiting for Save (`cache/compliance-picks`): their own folder, so no sweep removes a pick while its form is open. */
@@ -150,7 +168,7 @@ class InsuranceAccreditationsViewModel @Inject constructor(
         engine = shared.engine
         data.value = ComplianceData(shared.engine, shared.listener, session, viewModelScope)
         val controller = ComplianceController(
-            shared.engine, editor, zipper, session, viewModelScope,
+            shared.engine, editor, zipper, sharer, session, viewModelScope,
             stripLocation = { file, type -> withContext(Dispatchers.IO) { stripPhotoLocation(file, type) } },
         )
         _controller.value = controller
@@ -280,6 +298,11 @@ fun InsuranceAccreditationsScreen(session: Session, shared: SessionDataViewModel
     val unreadable = stringResource(R.string.compliance_unreadable)
     val page = (state as? SiteState.Ready)?.value
     val allowed = rememberOnceTrue(page?.allowed == true)
+    // iOS `.task`: the links are read when an admin opens the page, and here again once the connection is back.
+    LaunchedEffect(controller, allowed, ui.linksReachable) { if (allowed && ui.linksReachable) controller?.loadLinks() }
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    val clipLabel = stringResource(R.string.compliance_copy_link)
     // Only once the page is read, is theirs and has a form to give the file to: Android may have closed the app behind the
     // picker (known issue #810).
     val picker = controller?.takeIf { allowed }?.let { c ->
@@ -309,6 +332,11 @@ fun InsuranceAccreditationsScreen(session: Session, shared: SessionDataViewModel
             isTicked = { entry -> controller?.key(entry)?.let { it in ui.selected } == true },
             chosenCount = { p -> controller?.chosen(p)?.size ?: 0 },
             onZip = { page?.let { controller?.downloadZip(it) } },
+            onCreateLink = { page?.let { controller?.createLink(it) } },
+            onCopyLink = { url -> scope.launch { clipboard.setClipEntry(ClipEntry(sensitiveClip(clipLabel, url))) } },
+            onShareLink = { url -> shareLink(context, url) },
+            onTurnOffLink = { controller?.turnOffLink(it) },
+            onReloadLinks = { controller?.loadLinks() },
         ),
     )
     val labels = page?.labels.orEmpty()
@@ -335,6 +363,16 @@ fun InsuranceAccreditationsScreen(session: Session, shared: SessionDataViewModel
             },
             dismissButton = { TextButton(onClick = { controller?.cancelRemove() }) { Text(labels["cancel"].orEmpty()) } },
         )
+    }
+}
+
+/** iOS `ShareLink`: the phone's share sheet with the address as text. */
+private fun shareLink(context: Context, url: String) {
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
+    try {
+        context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: ActivityNotFoundException) {
+        // No app can take it: nothing happens, as iOS's share sheet with no targets.
     }
 }
 
@@ -368,13 +406,19 @@ class ComplianceActionsUi(
     val isTicked: (ComplianceEntryView) -> Boolean = { false },
     val chosenCount: (CompliancePage) -> Int = { 0 },
     val onZip: () -> Unit = {},
+    val onCreateLink: () -> Unit = {},
+    /** With the new link's address, as [onShareLink]. */
+    val onCopyLink: (String) -> Unit = {},
+    val onShareLink: (String) -> Unit = {},
+    val onTurnOffLink: (ComplianceShareLinkRow) -> Unit = {},
+    val onReloadLinks: () -> Unit = {},
 )
 
 /**
- * iOS `InsuranceAccreditationsView` for one state (tests): subtitle, the three stat chips, the tick line and Download
- * zip, one block per section with Upload and its rows (tick box, title, issuer · reference · cover, the status in its
- * tone, and the actions menu: View, Edit details, Replace file, Remove). Left out until web P110 (owner Q41): Create
- * share link and the active share links (known issue #75).
+ * iOS `InsuranceAccreditationsView` for one state (tests): subtitle, the three stat chips, the tick line with Download
+ * zip and Create share link and the link just made, one block per section with Upload and its rows (tick box, title,
+ * issuer · reference · cover, the status in its tone, and the actions menu: View, Edit details, Replace file, Remove), and
+ * the active share links with Turn off.
  */
 @Composable
 internal fun InsuranceAccreditationsContent(
@@ -408,36 +452,119 @@ internal fun InsuranceAccreditationsContent(
                     Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("orgCompliance.message"))
                 }
             }
-            item { ZipBar(page, ui, actions) }
+            item { ShareAndZipBar(page, ui, actions) }
             page.sections.forEach { section ->
                 item(key = "section.${section.key}") { SectionHeader(section, page.labels["upload"].orEmpty(), ui.mayChange) { actions.onUpload(section) } }
                 item(key = "card.${section.key}") { SectionCard(section, page, ui, actions, opening, onView) }
             }
+            if (ui.links.isNotEmpty() || ui.linksProblem != null) item(key = "links") { LinksBlock(ui, actions) }
         }
     }
 }
 
-/** iOS `shareAndZipBar` without its share-link half: the tick line, Download zip, and the greyed reason when offline. */
+/** iOS `shareAndZipBar`: the tick line, Download zip, Create share link, the link just made, and the greyed reason when offline. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ZipBar(page: CompliancePage, ui: ComplianceUi, actions: ComplianceActionsUi) {
+private fun ShareAndZipBar(page: CompliancePage, ui: ComplianceUi, actions: ComplianceActionsUi) {
     val count = actions.chosenCount(page)
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp).testTag("orgCompliance.zipBar"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            if (count == 0) stringResource(R.string.compliance_tick_hint) else stringResource(R.string.compliance_selected, count),
+            if (count == 0) stringResource(R.string.compliance_tick_hint, page.shareLinkDays) else stringResource(R.string.compliance_selected, count),
             style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("orgCompliance.selection"),
         )
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Side by side as on the iPhone; one under the other where large text or a small phone has no room for both.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             OutlinedButton(onClick = actions.onZip, enabled = count > 0 && ui.mayZip, modifier = Modifier.testTag("orgCompliance.zip")) {
                 Icon(Icons.Rounded.FolderZip, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.compliance_download_zip), fontWeight = FontWeight.SemiBold)
             }
-            if (ui.zipping) CircularProgressIndicator(Modifier.size(20.dp).testTag("orgCompliance.zipping"), strokeWidth = 2.dp)
+            Button(
+                onClick = actions.onCreateLink, enabled = count > 0 && ui.mayShare, modifier = Modifier.testTag("orgCompliance.createLink"),
+                colors = ButtonDefaults.buttonColors(containerColor = PPInk.BrandFill, contentColor = Color.White),
+            ) {
+                Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.compliance_create_link), fontWeight = FontWeight.SemiBold)
+            }
+            if (ui.zipping || ui.sharing) CircularProgressIndicator(Modifier.size(20.dp).testTag(if (ui.zipping) "orgCompliance.zipping" else "orgCompliance.sharing"), strokeWidth = 2.dp)
         }
+        ui.createdLink?.let { CreatedLinkCard(it.url, page.shareLinkDays, actions) }
         when {
             ui.gateUnavailable -> RulesUnavailableRow("orgCompliance.offline", modifier = Modifier, style = MaterialTheme.typography.bodySmall, wordsTag = "orgCompliance.offline")
             ui.saveOffline != null -> Text(ui.saveOffline, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("orgCompliance.offline"))
             ui.zipOffline != null -> Text(ui.zipOffline, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("orgCompliance.offline"))
+            ui.shareOffline != null -> Text(ui.shareOffline, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("orgCompliance.offline"))
+        }
+    }
+}
+
+/** The link just made (iOS, under the buttons): its address, which can be read only now, with Copy link and Share. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CreatedLinkCard(url: String, days: Int, actions: ComplianceActionsUi) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(PPInk.Card).padding(10.dp).testTag("orgCompliance.createdLink"),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(stringResource(R.string.compliance_link_heading, days), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+        SelectionContainer {
+            Text(
+                url, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = PPInk.Ink, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("orgCompliance.createdLink.url"),
+            )
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TextButton(onClick = { actions.onCopyLink(url) }, modifier = Modifier.testTag("orgCompliance.createdLink.copy")) {
+                Text(stringResource(R.string.compliance_copy_link), fontWeight = FontWeight.SemiBold)
+            }
+            TextButton(onClick = { actions.onShareLink(url) }, modifier = Modifier.testTag("orgCompliance.createdLink.share")) {
+                Text(stringResource(R.string.compliance_share_link), fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+/**
+ * iOS `linksBlock`: the links that are on, each with Turn off. A row says how many documents it shares, as the iPhone and
+ * the website both do, and the rulebook's `complianceShareLinkStatusText` when it stopped. Until when it works and how often
+ * it was opened wait for the owner's words (Q83, known issue #1440).
+ */
+@Composable
+private fun LinksBlock(ui: ComplianceUi, actions: ComplianceActionsUi) {
+    Column(Modifier.fillMaxWidth().testTag("orgCompliance.links")) {
+        GroupTitle(stringResource(R.string.compliance_active_links, ui.links.size))
+        when (val problem = ui.linksProblem) {
+            null -> Unit
+            ComplianceProblem.RulesUnavailable -> RulesUnavailableRow("orgCompliance.links", onRetry = actions.onReloadLinks)
+            else -> Text(
+                problemText(problem), style = MaterialTheme.typography.bodySmall, color = PPInk.RedText,
+                modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp).testTag("orgCompliance.links.message"),
+            )
+        }
+        if (ui.links.isNotEmpty()) {
+            PPCard(tag = "orgCompliance.links.card") {
+                ui.links.forEachIndexed { index, link ->
+                    Box(
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp).testTag("orgCompliance.link.${link.id}"),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        BesideOrUnder(8.dp, Modifier.fillMaxWidth(), atEdge = true) {
+                            Column {
+                                Text(
+                                    pluralStringResource(R.plurals.compliance_link_documents, link.documentCount, link.documentCount),
+                                    style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink,
+                                )
+                                link.stopped?.let { Text(it, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.RedText) }
+                            }
+                            TextButton(onClick = { actions.onTurnOffLink(link) }, enabled = ui.mayShare, modifier = Modifier.testTag("orgCompliance.link.${link.id}.turnOff")) {
+                                Text(stringResource(R.string.compliance_turn_off), fontWeight = FontWeight.SemiBold, color = if (ui.mayShare) PPInk.RedText else PPInk.Ink2)
+                            }
+                        }
+                    }
+                    if (index < ui.links.lastIndex) RowDivider(start = 14.dp)
+                }
+            }
         }
     }
 }

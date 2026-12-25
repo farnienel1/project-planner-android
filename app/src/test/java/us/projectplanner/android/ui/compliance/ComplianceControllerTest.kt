@@ -24,6 +24,9 @@ import us.projectplanner.android.data.ComplianceDocumentType
 import us.projectplanner.android.data.ComplianceEditor
 import us.projectplanner.android.data.ComplianceEntryView
 import us.projectplanner.android.data.ComplianceSectionView
+import us.projectplanner.android.data.ComplianceShareAnswer
+import us.projectplanner.android.data.ComplianceShareLinkRow
+import us.projectplanner.android.data.ComplianceSharer
 import us.projectplanner.android.data.ComplianceZipper
 import us.projectplanner.android.data.DocumentRead
 import us.projectplanner.android.data.DocumentReader
@@ -39,6 +42,7 @@ import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.SinkOp
 import us.projectplanner.android.data.write.TransactionScope
 import us.projectplanner.android.data.write.WriteSink
+import us.projectplanner.android.rulebook.ComplianceShareLink
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
@@ -52,8 +56,8 @@ import kotlinx.coroutines.test.runCurrent
  * The Insurance & accreditations page's controller (parity A47) against hand-canned rulebook answers: the form opens
  * as iOS (first type and its label, the stored values), a type change renames an untouched name, the rulebook's form
  * check and "Choose a file." come before any upload, a refused pick shows `uploadAllowed`'s words, a save closes the
- * form, Remove waits for its confirm, offline greys every change with the rulebook's words, and the zip takes the ticked
- * documents in page order. The real answers: `OrgComplianceWriteRulesTest` (emulator).
+ * form, Remove waits for its confirm, offline greys every change with the rulebook's words, the zip takes the ticked
+ * documents in page order, and a share link is only there once the website said so. The real answers: `OrgComplianceWriteRulesTest` (emulator).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ComplianceControllerTest {
@@ -158,7 +162,22 @@ class ComplianceControllerTest {
         "ORG_COMPLIANCE_ZIP_TOO_LARGE_MESSAGE" to { _ -> JsonPrimitive("Too large.") },
         "orgComplianceZipEntryNames" to { a -> JsonArray((a[0] as JsonArray).map { it.jsonObject["fileName"]!! }) },
         "safeExternalUrl" to { a -> a[0] },
+        "orgComplianceShareSelection" to { a -> obj("refs" to (a[1] as JsonArray).map { obj("ref" to it) }, "error" to null) },
+        "orgComplianceDocumentRefKey" to { a -> a[0].jsonObject["ref"]!! },
+        "orgComplianceShareRequest" to { a -> obj("method" to "POST", "path" to "/${a[0].jsonObject["route"]!!.jsonPrimitive.content}", "body" to a[0]) },
+        "orgComplianceShareOutcome" to { a ->
+            val body = a[2] as? JsonObject
+            if (a[1] == JsonPrimitive(200)) obj("kind" to "ok", "message" to null, "link" to body?.get("link"), "links" to body?.get("links"))
+            else obj("kind" to "tryAgain", "message" to "That did not work. Try again.", "link" to null, "links" to null)
+        },
+        "complianceShareLinkStatusText" to { _ -> JsonNull },
     )
+
+    /** What the website is asked for ("create", "list", "revoke"), the links it has, and whether it answers. */
+    private val website = mutableListOf<String>()
+    private val shared = mutableListOf<String>()
+    private var websiteAnswers = true
+    private val address = "https://projectplanner.us/shared/compliance/token-1"
 
     private val session = Session("u1", "admin@example.test", "org1", "Acme", "Europe/London", "admin", obj("id" to "u1"), obj())
     private val tmp: File = kotlin.io.path.createTempDirectory("compliance-ctl").toFile().apply { deleteOnExit() }
@@ -196,7 +215,20 @@ class ComplianceControllerTest {
             { url, into -> zipped += url; into.writeText("x${counter.incrementAndGet()}"); DownloadAnswer(200, null) },
             gate, onlineFlow, { File(tmp, "work") }, { File(tmp, "share") }, io = StandardTestDispatcher(testScheduler),
         )
-        return Rig(ComplianceController(engine, editor, zipper, session, this, { f, t -> stripped += f.name to t; strip }, io = StandardTestDispatcher(testScheduler)), sink, store)
+        val sharer = ComplianceSharer(engine, gate, onlineFlow) { request, _ ->
+            val route = request.path.drop(1)
+            website += route
+            // The link is made even when its answer never comes.
+            if (route == "create") shared += "link-${shared.size + 1}"
+            if (route == "revoke" && websiteAnswers) shared -= request.body!!["id"]!!.jsonPrimitive.content
+            if (!websiteAnswers && route != "list") return@ComplianceSharer ComplianceShareAnswer.NONE
+            val body = obj(
+                "link" to if (route == "create") obj("id" to shared.last(), "url" to address) else null,
+                "links" to if (route == "list") shared.map { obj("id" to it, "state" to "active", "documents" to listOf("insurance:e1")) } else null,
+            )
+            ComplianceShareAnswer(200, body.toString())
+        }
+        return Rig(ComplianceController(engine, editor, zipper, sharer, session, this, { f, t -> stripped += f.name to t; strip }, io = StandardTestDispatcher(testScheduler)), sink, store)
     }
 
     private fun pick(name: String = "PL.pdf"): PickedComplianceFile {
@@ -486,6 +518,8 @@ class ComplianceControllerTest {
         val ui = r.controller.ui.value
         assertEquals("Connect to the internet to change this", ui.saveOffline)
         assertEquals("Connect to the internet to change this", ui.zipOffline)
+        assertEquals("Connect to the internet to change this", ui.shareOffline)
+        assertFalse(ui.mayShare)
         assertFalse(ui.mayChange)
         assertFalse(ui.mayZip)
     }
@@ -527,6 +561,77 @@ class ComplianceControllerTest {
         assertNull(r.controller.ui.value.zip)
     }
 
+    private val onePage = us.projectplanner.android.data.CompliancePage(
+        "t", "s", "h", true, "no", "View", us.projectplanner.android.data.ComplianceCounts(1, 0, 0, 0), "", listOf(insurance.copy(entries = listOf(pl))),
+        todayKey = "2026-12-11",
+    )
+
+    @Test
+    fun aShareLinkIsMadeListedAndTurnedOff() = runTest {
+        val r = rig()
+        r.controller.createLink(onePage)
+        advanceUntilIdle()
+        assertEquals("nothing is ticked", emptyList<String>(), website)
+        r.controller.toggle(pl)
+        r.controller.createLink(onePage)
+        assertTrue(r.controller.ui.value.sharing)
+        assertFalse("the zip waits, as on iOS", r.controller.ui.value.mayZip)
+        r.controller.createLink(onePage)
+        advanceUntilIdle()
+        val made = r.controller.ui.value
+        assertEquals("a second tap makes no second link", listOf("create", "list"), website)
+        assertEquals(ComplianceShareLink("link-1", address), made.createdLink)
+        assertEquals(listOf(ComplianceShareLinkRow("link-1", 1, null)), made.links)
+        assertFalse(made.sharing)
+        assertEquals("the ticks stay, as on iOS", setOf("insurance:e1"), made.selected)
+        r.controller.turnOffLink(made.links.single())
+        advanceUntilIdle()
+        assertEquals(listOf("create", "list", "revoke", "list"), website)
+        assertNull("its address goes with it", r.controller.ui.value.createdLink)
+        assertTrue(r.controller.ui.value.links.isEmpty())
+    }
+
+    /** No clear answer is never said to be a link; one that was made all the same is in the list, to turn off. */
+    @Test
+    fun withoutAClearAnswerNoLinkIsShownAndTheListIsReadAgain() = runTest {
+        val r = rig()
+        websiteAnswers = false
+        r.controller.toggle(pl)
+        r.controller.createLink(onePage)
+        advanceUntilIdle()
+        val ui = r.controller.ui.value
+        assertNull(ui.createdLink)
+        assertEquals(ComplianceProblem.Words("That did not work. Try again."), ui.problem)
+        assertEquals(listOf("create", "list"), website)
+        assertEquals(listOf("link-1"), ui.links.map { it.id })
+        r.controller.turnOffLink(ui.links.single())
+        advanceUntilIdle()
+        val after = r.controller.ui.value
+        assertEquals("not said to be off", listOf("link-1"), after.links.map { it.id })
+        assertEquals(ComplianceProblem.Words("That did not work. Try again."), after.linksProblem)
+        assertFalse(after.sharing)
+    }
+
+    /** Offline nothing is asked; the page closed keeps no address (iOS: the view's own state). */
+    @Test
+    fun offlineNoLinkIsAskedForAndTheClosedPageForgetsIt() = runTest {
+        val away = rig(online = false)
+        away.controller.loadLinks()
+        away.controller.toggle(pl)
+        away.controller.createLink(onePage)
+        advanceUntilIdle()
+        assertEquals(emptyList<String>(), website)
+        assertNull(away.controller.ui.value.linksProblem)
+        assertEquals(ComplianceProblem.Words("Connect to the internet to change this"), away.controller.ui.value.problem)
+
+        val r = rig()
+        r.controller.toggle(pl)
+        r.controller.createLink(onePage)
+        advanceUntilIdle()
+        r.controller.pageClosed()
+        assertNull(r.controller.ui.value.createdLink)
+        assertTrue(r.controller.ui.value.links.isEmpty())
+    }
 
     /** Known issue #810: Android closed the app behind the file picker, or later. */
     @Test

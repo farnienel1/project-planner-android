@@ -142,7 +142,8 @@ class StaffPasswordResetSender(
 }
 
 /**
- * `POST` to one of the website's reset routes ([endpoint]), on the host that does not redirect (as
+ * `POST` to one of the website's reset routes ([endpoint]), and the client of its other signed-in routes
+ * ([WebComplianceShareWebsite], which reads with [get] too), on the host that does not redirect (as
  * [FirebaseAccountDeletionBackend]: `www.` answers with a redirect), never following one, with one limit for the whole
  * request ([timeoutMs]). [open] is the phone's own HTTP client, a fake in the tests: no test may call the website.
  */
@@ -156,7 +157,10 @@ class WebPasswordResetRoute(
     /** With the sender's sign-in [token], for a route that asks who it is ([StaffPasswordResetSender]). */
     suspend fun post(body: String, token: String): PasswordResetAnswer = send(body, token)
 
-    private suspend fun send(body: String, token: String?): PasswordResetAnswer {
+    /** Reads [endpoint] with the reader's sign-in [token]: a `GET`, nothing sent with it. */
+    suspend fun get(token: String): PasswordResetAnswer = send(body = null, token)
+
+    private suspend fun send(body: String?, token: String?): PasswordResetAnswer {
         val connection = try {
             open(URL(endpoint))
         } catch (_: IOException) {
@@ -171,19 +175,21 @@ class WebPasswordResetRoute(
         }
     }
 
-    private fun exchange(connection: HttpURLConnection, body: String, token: String?): PasswordResetAnswer = try {
-        connection.requestMethod = "POST"
+    private fun exchange(connection: HttpURLConnection, body: String?, token: String?): PasswordResetAnswer = try {
+        connection.requestMethod = if (body == null) "GET" else "POST"
         connection.instanceFollowRedirects = false
         connection.connectTimeout = TIMEOUT_MS
         connection.readTimeout = timeoutMs
         connection.useCaches = false
-        connection.doOutput = true
-        // Not kept for a second try: the phone's own client would post it again by itself when a connection breaks, and that is a second email.
-        val bytes = body.toByteArray(Charsets.UTF_8)
-        connection.setFixedLengthStreamingMode(bytes.size)
-        connection.setRequestProperty("Content-Type", "application/json")
         if (token != null) connection.setRequestProperty("Authorization", "Bearer $token")
-        connection.outputStream.use { it.write(bytes) }
+        if (body != null) {
+            connection.doOutput = true
+            // Not kept for a second try: the phone's own client would post it again by itself when a connection breaks, and that is a second email.
+            val bytes = body.toByteArray(Charsets.UTF_8)
+            connection.setFixedLengthStreamingMode(bytes.size)
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.outputStream.use { it.write(bytes) }
+        }
         val status = connection.responseCode
         val stream = if (status in 200..299) connection.inputStream else connection.errorStream
         PasswordResetAnswer.Response(status, stream?.bufferedReader()?.use { it.readText() }.orEmpty())

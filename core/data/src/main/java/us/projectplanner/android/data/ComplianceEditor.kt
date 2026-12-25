@@ -31,6 +31,9 @@ import us.projectplanner.android.rulebook.orgComplianceUpdateWriteFields
 object ComplianceActions {
     const val SAVE = "compliance.save"
     const val ZIP = "compliance.zip"
+
+    /** Making and turning off a share link ([ComplianceSharer]). */
+    const val SHARE = "compliance.share"
 }
 
 /** The Storage upload kind of an insurance or accreditation file (`STORED_FILE_KINDS`). */
