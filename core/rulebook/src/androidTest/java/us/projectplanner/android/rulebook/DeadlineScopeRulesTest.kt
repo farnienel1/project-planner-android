@@ -89,6 +89,9 @@ class DeadlineScopeRulesTest {
             all.map { it.getValue("expected").jsonPrimitive.content } + "Not started",
             engine.deadlineStatusLabels(all.map { JsonObject(mapOf("status" to it.getValue("input"))) } + JsonObject(emptyMap())),
         )
+        // The four the app draws (iOS `DLStatus`); the contract samples two of its own.
+        val drawn = listOf("notStarted" to "Not started", "inProgress" to "In progress", "blocked" to "Blocked", "complete" to "Complete")
+        assertEquals(drawn.map { it.second }, engine.deadlineStatusLabels(drawn.map { (status, _) -> JsonObject(mapOf("status" to JsonPrimitive(status))) }))
         assertEquals(emptyList<String>(), engine.deadlineStatusLabels(emptyList()))
     }
 

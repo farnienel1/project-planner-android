@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasTestTag
@@ -34,6 +35,8 @@ import us.projectplanner.android.data.IssueRemoveOutcome
 import us.projectplanner.android.rulebook.ToolboxPickerGroup
 import us.projectplanner.android.rulebook.ToolboxPickerTalk
 import us.projectplanner.android.rulebook.ToolboxTalkPicker
+import us.projectplanner.android.ui.OnPhone
+import us.projectplanner.android.ui.SmallPhoneSize
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
@@ -499,7 +502,8 @@ class HealthSafetyContentTest {
     /** iOS `managerLibrary`: search, a chip a trade, the talks under their headings, each opening its page or issued from its row. */
     @Test fun managersReadAndIssueTalksFromTheLibrary() {
         rule.setContent { Library() }
-        rule.onNodeWithTag("healthSafety.tab.library").assertIsDisplayed()
+        rule.onNodeWithTag("healthSafety.tab.library").assertIsDisplayed().assertIsSelected()
+        rule.onNodeWithTag("healthSafety.tab.hub").assertIsNotSelected()
         rule.onNodeWithTag("healthSafety.library.count").assertTextEquals("2 talks")
         rule.onNodeWithTag("healthSafety.library.trade.Electrical").performClick()
         assertEquals("Electrical", browse.trade)
@@ -570,9 +574,22 @@ class HealthSafetyContentTest {
     @Test fun theLibraryTabStaysUsableUnderEachCondition() {
         rule.showUnderEachCondition(content = { Library() }) { _ ->
             reachRow("healthSafety.library.search").assertUsable()
+            for (button in listOf("healthSafety.library.blank", "healthSafety.library.upload")) {
+                reachRow(button).assertUsable()
+                rule.assertTextsNotCut(button)
+            }
             reachRow("healthSafety.library.talk.up-1").assertUsable()
             rule.assertTextsNotCut("healthSafety.library.talk.up-1")
             rule.onNodeWithTag("healthSafety.library.issue.up-1", useUnmergedTree = true).assertUsable()
+        }
+    }
+
+    /** The largest text at which the two buttons still stand side by side, on a small phone: "Download" is not broken. */
+    @Test fun theLibrarysTwoButtonsKeepTheirWordsWholeSideBySide() {
+        rule.setContent { OnPhone(1.3f, dark = false, size = SmallPhoneSize) { Library() } }
+        for (button in listOf("healthSafety.library.blank", "healthSafety.library.upload")) {
+            reachRow(button).assertUsable()
+            rule.assertTextsNotCut(button)
         }
     }
 

@@ -38,11 +38,12 @@ import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.site.HS
 import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.ViewerStyle
-import kotlin.math.abs
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.ui.assertFamilyTile
 import us.projectplanner.android.ui.theme.PPFamily
@@ -209,6 +210,20 @@ class DeadlinesContentTest {
         rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.fields"))
         rule.onNodeWithText("3 days before, and on the day").assertIsDisplayed()
         rule.onNodeWithText("Al Op").assertIsDisplayed()
+    }
+
+    /** iOS `badgeTone(for:)`: grey, teal, violet and green, by the stored status. */
+    @Test fun theStatusBadgeHasTheIPhonesColours() {
+        var status by mutableStateOf("notStarted")
+        rule.setContent { DeadlineDetailContent(inDetail(firstFix.copy(storedStatus = status)), "d1", onBack = {}) }
+        for ((key, ground) in listOf("notStarted" to PPInk.SlateTint, "inProgress" to HS.TealBg, "blocked" to PPInk.VioletTint, "complete" to PPInk.GreenTint)) {
+            rule.runOnIdle { status = key }
+            rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.status.badge"))
+            val badge = rule.onNodeWithTag("deadline.status.badge").captureToImage().toPixelMap()
+            val seen = badge[badge.width / 2, 2]
+            val off = maxOf(abs(seen.red - ground.red), abs(seen.green - ground.green), abs(seen.blue - ground.blue))
+            assertTrue("$key is drawn on $seen, not $ground", off < 0.02f)
+        }
     }
 
     /** iOS `detailsCard`: Location, Trade, Responsible and Reminder, each with its square; then web's two days. */

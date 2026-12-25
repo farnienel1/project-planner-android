@@ -46,6 +46,7 @@ import kotlinx.coroutines.withContext
 import us.projectplanner.android.R
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.viewer.FileViewerContent
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.ViewerPhase
@@ -177,7 +178,12 @@ internal fun BlueGhostButton(
 ) {
     Icon(icon, contentDescription = null, tint = HS.Blue)
     Spacer(Modifier.width(8.dp))
-    Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.textFor(HS.Blue), textAlign = TextAlign.Center)
+    // Beside another button on a small phone "Download" is wider than its room: smaller, never broken.
+    val style = MaterialTheme.typography.labelLarge
+    Text(
+        label, style = style, fontWeight = FontWeight.Bold, color = PPInk.textFor(HS.Blue), textAlign = TextAlign.Center,
+        autoSize = WholeWordsAutoSize(style.fontSize, minScale = 0.7f, lines = 3),
+    )
 }
 
 private const val TALK_PDF_TYPE = "application/pdf"

@@ -12,6 +12,7 @@ import us.projectplanner.android.ui.booking.RevampColors
 import us.projectplanner.android.ui.leave.LeavePalette
 import us.projectplanner.android.ui.offline.ListTint
 import us.projectplanner.android.ui.settings.ThemeChoice
+import us.projectplanner.android.ui.site.HS
 import us.projectplanner.android.ui.switchorg.TrialAmber
 import us.projectplanner.android.ui.theme.PPAppearance
 import us.projectplanner.android.ui.theme.DarkColors
@@ -175,6 +176,7 @@ class InkContrastTest {
         Triple("white on the hero's pane", { Color.White }, { over(LeavePalette.HeroPane, LeavePalette.LeaveFill) }),
         Triple("ink on LeavePalette.ApprovedHalfFill", { LeavePalette.Ink }, { LeavePalette.ApprovedHalfFill }),
         Triple("ink on LeavePalette.ApprovedTint", { LeavePalette.Ink }, { LeavePalette.ApprovedTint }),
+        Triple("HS.TealText on HS.TealBg", { HS.TealText }, { HS.TealBg }),
         Triple("OnAmberFill on LeavePalette.Amber", { PPInk.OnAmberFill }, { LeavePalette.Amber }),
         Triple("OnAmberFill on PPColor.WarningAmber", { PPInk.OnAmberFill }, { PPColor.WarningAmber }),
     )
