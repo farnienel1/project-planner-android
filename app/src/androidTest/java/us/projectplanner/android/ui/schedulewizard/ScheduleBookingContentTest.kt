@@ -35,6 +35,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.ScheduleDayHours
 import us.projectplanner.android.data.SchedulablePerson
 import us.projectplanner.android.rulebook.BookingConflictDecision
@@ -47,6 +48,7 @@ import us.projectplanner.android.ui.dates.PickerDay
 import us.projectplanner.android.ui.dates.PickerMonth
 import us.projectplanner.android.ui.dates.PickerWeekday
 import us.projectplanner.android.ui.materials.PageUnderSheet
+import us.projectplanner.android.ui.offline.WithSignal
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 import androidx.compose.ui.unit.sp
@@ -644,6 +646,20 @@ class ScheduleBookingContentTest {
             rule.assertTextsNotCut("selectOperatives.page")
             if (condition.dark) on("selectOperatives.row.max@x.test").let { rule.textOf("selectOperatives.row.max@x.test") }.assertStandsOutInDark()
         }
+    }
+
+    /** Known issue #1410. */
+    @Test fun peopleThatWereNotReadAreNotNoMatchingPeople() {
+        rule.setContent {
+            WithSignal(online = false) {
+                SelectPeopleContent(
+                    picker(selectedAnn = false, rows = false).copy(unread = NotRead.WAITING), check, "Remove",
+                    onBack = {}, onSave = {}, onSearch = {}, onFilter = {}, onToggle = {}, onRemove = {}, onDecide = { _, _ -> },
+                )
+            }
+        }
+        on("selectOperatives.notRead").assertExists()
+        rule.onNodeWithTag("selectOperatives.empty").assertDoesNotExist()
     }
 
     @Test fun noMatchingPeopleUnderEachCondition() {

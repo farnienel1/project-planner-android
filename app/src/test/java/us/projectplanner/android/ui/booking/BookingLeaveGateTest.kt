@@ -328,6 +328,27 @@ class BookingLeaveGateTest {
         assertFalse(gate.isOpen)
     }
 
+    /** Known issue 1314: the page was closed and opened again before the check had ended. Its question belongs to the visit before. */
+    @Test fun aCheckOfAnEarlierVisitAsksNothingInTheNextOne() = runTest {
+        val engine = Canned(pauseOn = "bookingLeaveConflicts")
+        val gate = BookingLeaveGate()
+        gate.hold()
+        var out: Outcome? = null
+        launch { out = runGate(gate, engine, labour, save("08:00", "11:00")) }
+        runCurrent()
+        assertTrue("the check is waiting on the engine", engine.waiting)
+        gate.closeForNewVisit()
+        engine.resume.complete(Unit)
+        advanceUntilIdle()
+        assertNull("nothing is asked in the new visit", gate.ui.value)
+        assertEquals("and nothing is saved unasked", 0 to 0, out!!.let { it.saved to it.rulesUnavailable })
+        assertFalse("a booking opens again", gate.isOpen)
+        // A save of the new visit is asked about as ever.
+        gate.hold()
+        runGate(gate, Canned(), labour, save("08:00", "11:00"))
+        assertEquals("op-1|$DAY|annual_leave", gate.ui.value!!.rows.single().id)
+    }
+
     /** With nothing to ask, the gate is free again once the check is done (and if the host's launch never ran). */
     @Test fun theGateIsFreeAfterAClearCheck() = runTest {
         val gate = BookingLeaveGate()

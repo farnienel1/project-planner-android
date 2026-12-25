@@ -216,14 +216,18 @@ class PeopleDataTest {
     }
 
     /**
-     * Known issue #877 with rulebook 1.179.0 (P796): with private pay off Vi's rate is on her account, so it is only to read
-     * here, with the sentence that says whose it is to change; Delete is not there; her mobile and photo are refused in the rulebook's words when they are sent ([UserEditor], [ProfilePhotoSaver]). VAT and
+     * Known issue #877 with rulebook 1.179.0 (P796): with private pay off Vi's rate is on her account, so it is her own company's:
+     * none is shown (1.184.0, P811), only the sentence that says where it is changed; Delete is not there; her mobile and photo are refused in the rulebook's words when they are sent ([UserEditor], [ProfilePhotoSaver]). VAT and
      * UTR are not shown (with the owner).
      */
     @Test fun aVisitorsPayTaxNumbersPhotoMobileAndAccountStayWithTheirOwnCompany() = runTest(timeout = 120.seconds) {
         val vi = visitorsPage("ada")
-        assertEquals(ProfilePay.Shown("self_employed", "day", "£200.00"), vi.summary.pay)
+        assertEquals(ProfilePay.Shown("self_employed", "day", null, "Change this in Vi's own company."), vi.summary.pay)
         assertEquals(false to "Change this in Vi's own company.", vi.pay!!.let { it.canChange to it.elsewhereMessage })
+        assertEquals(listOf(null, null), listOf(vi.pay!!.amount.amount, vi.pay!!.rateShown))
+        // The app's own list of people keeps what is stored, or a timesheet on this phone would be worked out without a rate.
+        val listed = pages("ada", withVisitor(), config = JsonObject(emptyMap())).first.people.first { it is PeopleState.Ready && "vi" in it.ids("operatives") } as PeopleState.Ready
+        assertEquals("200", listed.lists.getValue("operatives").first { it.person.text("id") == "vi" }.person["dayRate"].toString())
         assertEquals(SensitiveFields.OtherCompanys, vi.sensitive)
         assertEquals(listOf(true, true, false, false), listOf(vi.canChangePhoto, vi.canChangeMobile, vi.canDelete, vi.deleteAllowed))
         assertEquals("the row's rule is told what is so", false to JsonPrimitive(false), vi.linkedRow!!.let { it.privatePay to it.profile["isActive"] })
@@ -297,7 +301,7 @@ class PeopleDataTest {
         assertEquals(listOf(true, true, true), listOf(own.isSelf, own.superAdmin, own.canEdit))
         assertEquals("her own address is confirmed first (#1431)", false to true, own.canChangeEmail to own.canChangeOwnEmail)
         assertNull(own.superAdminChange)
-        assertEquals("not her own company's rate", ProfilePay.Shown("self_employed", "day", null), own.summary.pay)
+        assertEquals("not her own company's rate", ProfilePay.Shown("self_employed", "day", null, "Change this in Cat's own company."), own.summary.pay)
         assertEquals(false to "Change this in Cat's own company.", own.pay!!.let { it.canChange to it.elsewhereMessage })
         assertEquals(false to false, own.canDelete to own.deleteAllowed)
     }
@@ -308,7 +312,7 @@ class PeopleDataTest {
         assertEquals(false to false, vi.canEdit to vi.activeKnown)
         assertEquals(listOf(false, false, false, false), listOf(vi.canChangePhoto, vi.canChangeMobile, vi.canDelete, vi.deleteAllowed))
         assertEquals(false to false, vi.canChangeEmail to vi.canChangeOwnEmail)
-        assertEquals("only to read", false to null, vi.pay!!.let { it.canChange to it.elsewhereMessage })
+        assertEquals("told where it is changed too, as on the website", false to "Change this in Vi's own company.", vi.pay!!.let { it.canChange to it.elsewhereMessage })
     }
 
     /** Whether they are active here could not be read: the page guesses nothing. */
@@ -607,7 +611,7 @@ class PeopleDataTest {
         assertEquals(people("ada", docs).lists, lists.lists)
     }
 
-    // MARK: Parity A55, the pay-rate notice (`usersMissingPayRate` over the roster with its private-pay overlay)
+    // MARK: Parity A55, the pay-rate notice (`organizationUsersMissingPayRate` over the roster with its private-pay overlay)
 
     private suspend fun payNotice(uid: String, docs: Map<String, List<StoredDocument>> = stored(), config: JsonObject? = null, failing: Set<String> = emptySet()): PayRateNotice =
         data(uid, docs, config, failing).people
@@ -638,6 +642,20 @@ class PeopleDataTest {
     @Test fun withPrivatePayOnTheProfilesAreLaidOverFirst() = runTest(timeout = 120.seconds) {
         val profiles = listOf(doc("ollie", "payBasis" to "hourly", "hourlyRate" to 25), doc("gus", "payBasis" to "day", "dayRate" to 90))
         assertEquals(listOf("ada", "mia"), payNotice("ada", privatePayDocs(profiles), privatePay).ids())
+    }
+
+    /** 1.184.0 (P811): Vi's 200 a day is her own company's. Here she has a rate once this company's record says one. */
+    @Test fun aRateAtAnotherCompanyIsNoneHere() = runTest(timeout = 120.seconds) {
+        val docs = withVisitor().let { all ->
+            all + ("users/vi" to all.getValue("users/vi").map { StoredDocument(it.id, JsonObject(it.data + ("isActive" to JsonPrimitive(true)))) })
+        }
+        suspend fun viIsListed(listed: Boolean, config: JsonObject, vararg records: StoredDocument) = data("ada", docs + ("payProfiles" to records.toList()), config).people.first {
+            it is PeopleState.Ready && "vi" in it.ids("operatives") && (it.payRate as? PayRateNotice.Shown)?.people?.any { row -> row.text("id") == "vi" } == listed
+        }
+        viIsListed(true, privatePay)
+        viIsListed(false, privatePay, doc("vi", "payBasis" to "day", "dayRate" to 90))
+        // Private pay off: it can only be changed in her own company, so nobody is asked for it here.
+        viIsListed(false, JsonObject(emptyMap()))
     }
 
     @Test fun profilesThatCannotBeReadListNobody() = runTest(timeout = 120.seconds) {

@@ -31,6 +31,7 @@ import us.projectplanner.android.data.ComplianceZipper
 import us.projectplanner.android.data.DocumentRead
 import us.projectplanner.android.data.DocumentReader
 import us.projectplanner.android.data.DownloadAnswer
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.ObjectStore
 import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.Session
@@ -43,6 +44,7 @@ import us.projectplanner.android.data.write.SinkOp
 import us.projectplanner.android.data.write.TransactionScope
 import us.projectplanner.android.data.write.WriteSink
 import us.projectplanner.android.rulebook.ComplianceShareLink
+import us.projectplanner.android.rulebook.ComplianceShareLinkLine
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
@@ -170,7 +172,7 @@ class ComplianceControllerTest {
             if (a[1] == JsonPrimitive(200)) obj("kind" to "ok", "message" to null, "link" to body?.get("link"), "links" to body?.get("links"))
             else obj("kind" to "tryAgain", "message" to "That did not work. Try again.", "link" to null, "links" to null)
         },
-        "complianceShareLinkStatusText" to { _ -> JsonNull },
+        "orgComplianceShareLinkRowText" to { _ -> obj("text" to "1 document · Opened 1 time", "title" to "1 document", "detail" to "Opened 1 time", "warning" to null) },
     )
 
     /** What the website is asked for ("create", "list", "revoke"), the links it has, and whether it answers. */
@@ -508,6 +510,11 @@ class ComplianceControllerTest {
         assertEquals(second, form.file)
         assertTrue(second.source.file.exists())
         assertFalse(first.source.file.exists())
+        // With the page closed the app says it, once: the form, opened again, does not.
+        assertTrue(r.controller.failed.value != null)
+        r.controller.failedTold()
+        assertNull(r.controller.failed.value)
+        assertEquals(form.copy(problem = null), r.controller.ui.value.form)
     }
 
     @Test
@@ -581,7 +588,7 @@ class ComplianceControllerTest {
         val made = r.controller.ui.value
         assertEquals("a second tap makes no second link", listOf("create", "list"), website)
         assertEquals(ComplianceShareLink("link-1", address), made.createdLink)
-        assertEquals(listOf(ComplianceShareLinkRow("link-1", 1, null)), made.links)
+        assertEquals(listOf(ComplianceShareLinkRow("link-1", ComplianceShareLinkLine("1 document", "Opened 1 time", null))), made.links)
         assertFalse(made.sharing)
         assertEquals("the ticks stay, as on iOS", setOf("insurance:e1"), made.selected)
         r.controller.turnOffLink(made.links.single())
@@ -602,6 +609,8 @@ class ComplianceControllerTest {
         val ui = r.controller.ui.value
         assertNull(ui.createdLink)
         assertEquals(ComplianceProblem.Words("That did not work. Try again."), ui.problem)
+        val said: LateReason = LateReason.Words("That did not work. Try again.")
+        assertEquals("said over the app when the page has closed", said, r.controller.failed.value)
         assertEquals(listOf("create", "list"), website)
         assertEquals(listOf("link-1"), ui.links.map { it.id })
         r.controller.turnOffLink(ui.links.single())
@@ -609,12 +618,14 @@ class ComplianceControllerTest {
         val after = r.controller.ui.value
         assertEquals("not said to be off", listOf("link-1"), after.links.map { it.id })
         assertEquals(ComplianceProblem.Words("That did not work. Try again."), after.linksProblem)
+        assertEquals(said, r.controller.failed.value)
         assertFalse(after.sharing)
         assertEquals("the list is read again: it may be off", listOf("create", "list", "revoke", "list"), website)
         shared.clear()
         r.controller.turnOffLink(after.links.single())
         advanceUntilIdle()
         assertTrue("the website had turned it off", r.controller.ui.value.links.isEmpty())
+        assertNull(r.controller.failed.value)
         assertNull(r.controller.ui.value.linksProblem)
     }
 

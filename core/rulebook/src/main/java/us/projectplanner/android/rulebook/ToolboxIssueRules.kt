@@ -9,7 +9,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 
 // Issuing a toolbox talk (rulebook 1.162.0, P470; RULEBOOK §39; parity A54). Web lib/canonical/toolboxTalkLibrary.ts and
-// toolboxTalkIssuing.ts, and the scheduled talks of toolboxTalkSigning.ts (1.152.0, P360). iOS has no wrapper for any of
+// toolboxTalkIssuing.ts (with a RAMS to be signed, 1.184.0, P710), and the scheduled talks of toolboxTalkSigning.ts (1.152.0, P360). iOS has no wrapper for any of
 // them yet: it does the same in Swift (`HSIssueTalkSheet`, `HSAddRecipientsSheet`, `HSScheduledTalksView`,
 // `ProjectHealthSafetyViewModel.issueTalk` / `addRecipients`, `NotificationService.notifyToolboxTalkIssued`). Kotlin only
 // passes inputs and returns answers; a null return means the engine had no answer ("Couldn't load the rules — try again").
@@ -183,13 +183,15 @@ data class ToolboxPerson(val userId: String, val name: String, val trade: String
 
 data class ToolboxPeopleGroup(val trade: String, val people: List<ToolboxPerson>)
 
-/** `toolboxTalkRecipientChoices`' answer. */
+/** The answer of `toolboxTalkRecipientChoices` or `ramsRecipientChoices`. */
 data class ToolboxRecipientChoices(
-    /** The chips: "All", then "General" and the trades. [ToolboxIssueCopy.liveChip] is the app's to add. */
+    /** The chips: "All", then "General" and the trades. On a talk [ToolboxIssueCopy.liveChip] is the app's to add; a RAMS's have it. */
     val trades: List<String>,
     val groups: List<ToolboxPeopleGroup>,
     val eligibleUserIds: List<String>,
     val emptyText: String,
+    /** A RAMS only: said above the list when nobody booked on the job can sign. */
+    val bookedText: String? = null,
 )
 
 /** The lists `toolboxTalkRecipientChoices` reads: every users document of the organisation (never one per email), the Operatives and managers rows and both booking lists. */
@@ -212,6 +214,28 @@ suspend fun RulebookEngine.toolboxTalkRecipientChoices(
     alreadySentUserIds: List<String>,
     search: String,
     trade: String?,
+): ToolboxRecipientChoices? = recipientChoices("toolboxTalkRecipientChoices", sources, jobId, alreadySentUserIds, search, trade)
+
+/**
+ * `ramsRecipientChoices` (1.184.0, P710), with [toolboxTalkRecipientChoices]' input: who can be asked to sign a RAMS. The chips
+ * have "Live" after "All" already. [alreadySentUserIds]: the people on its request ([ramsSignatureRequest]). iOS:
+ * `HSAddRecipientsSheet` "Send RAMS for signatures" (no wrapper yet).
+ */
+suspend fun RulebookEngine.ramsRecipientChoices(
+    sources: ToolboxPeopleSources,
+    jobId: String,
+    alreadySentUserIds: List<String>,
+    search: String,
+    trade: String?,
+): ToolboxRecipientChoices? = recipientChoices("ramsRecipientChoices", sources, jobId, alreadySentUserIds, search, trade)
+
+private suspend fun RulebookEngine.recipientChoices(
+    function: String,
+    sources: ToolboxPeopleSources,
+    jobId: String,
+    alreadySentUserIds: List<String>,
+    search: String,
+    trade: String?,
 ): ToolboxRecipientChoices? {
     val input = JsonObject(mapOf(
         "users" to sources.users,
@@ -224,7 +248,7 @@ suspend fun RulebookEngine.toolboxTalkRecipientChoices(
         "search" to JsonPrimitive(search),
         "trade" to (trade?.let(::JsonPrimitive) ?: JsonNull),
     ))
-    val answer = call("toolboxTalkRecipientChoices", args(input)).valueOrNull() as? JsonObject ?: return null
+    val answer = call(function, args(input)).valueOrNull() as? JsonObject ?: return null
     return ToolboxRecipientChoices(
         trades = answer["trades"].asStrings() ?: return null,
         groups = (answer["groups"] as? JsonArray)?.map { row ->
@@ -244,6 +268,7 @@ suspend fun RulebookEngine.toolboxTalkRecipientChoices(
         } ?: return null,
         eligibleUserIds = answer["eligibleUserIds"].asStrings() ?: return null,
         emptyText = answer.text("emptyText") ?: return null,
+        bookedText = answer.text("bookedText"),
     )
 }
 
@@ -427,3 +452,37 @@ suspend fun RulebookEngine.toolboxTalkIssueWrite(input: JsonObject): ToolboxTalk
  */
 suspend fun RulebookEngine.toolboxTalkAddRecipientsWrite(input: JsonObject): ToolboxTalkWrite? =
     call("toolboxTalkAddRecipientsWrite", args(input)).valueOrNull().asToolboxTalkWrite()
+
+// MARK: - A RAMS to be signed
+
+/** `RAMS_SIGNATURE_COPY` (1.184.0, P710): the button on a RAMS and its sheet's words. iOS: the same, typed in Swift. */
+data class RamsSignatureCopy(val button: String, val heading: String, val intro: String)
+
+suspend fun RulebookEngine.ramsSignatureCopy(): RamsSignatureCopy? {
+    val copy = constant("RAMS_SIGNATURE_COPY").valueOrNull() as? JsonObject ?: return null
+    return RamsSignatureCopy(
+        button = copy.text("button") ?: return null,
+        heading = copy.text("heading") ?: return null,
+        intro = copy.text("intro") ?: return null,
+    )
+}
+
+/**
+ * `ramsSignatureRequest(issues, ramsDocumentId)` (1.184.0, P710): the request a RAMS has already, one of [issues]; [Maybe] of
+ * null when nobody has been asked. iOS: `issueRams`' `data.issues.first(where:)` (no wrapper yet).
+ */
+suspend fun RulebookEngine.ramsSignatureRequest(issues: List<JsonObject>, ramsDocumentId: String): Maybe<JsonObject>? =
+    when (val answer = call("ramsSignatureRequest", args(JsonArray(issues), JsonPrimitive(ramsDocumentId))).valueOrNull()) {
+        JsonNull -> Maybe(null)
+        is JsonObject -> Maybe(answer)
+        else -> null
+    }
+
+/**
+ * `ramsSignatureWrite(input)` (1.184.0, P710): one press of "Send for signatures". `input` is `{ stored (as for
+ * [toolboxTalkIssueWrite]), issueId (one per opened sheet), ramsDocument: { id }, recipientUserIds, sender, jobId,
+ * jobCollection, siteName, roster, nowMs }`. The first press makes the RAMS's one request, a later one adds the people it does
+ * not hold ([ToolboxTalkWrite.addedUserIds]). Its `notices` are always empty. iOS: `issueRams` (no wrapper yet).
+ */
+suspend fun RulebookEngine.ramsSignatureWrite(input: JsonObject): ToolboxTalkWrite? =
+    call("ramsSignatureWrite", args(input)).valueOrNull().asToolboxTalkWrite()

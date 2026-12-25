@@ -30,6 +30,7 @@ import us.projectplanner.android.rulebook.normalizeDocumentIds
 import us.projectplanner.android.rulebook.rosterPersonName
 import us.projectplanner.android.rulebook.mergeHealthSafetyRowCopies
 import us.projectplanner.android.rulebook.parseHealthSafetyDocument
+import us.projectplanner.android.rulebook.ramsDocumentStatuses
 import us.projectplanner.android.rulebook.staffTradeLabels
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.toolboxScheduledTalks
@@ -160,7 +161,7 @@ data class HsYourTalks(
 
 /**
  * A RAMS document. [url] is the file reference a viewer may open (`openableStoredFileRefs`: a link, or a reference that is
- * read through Storage; null: "No file"). [uploadedText] is `variationDateText`
+ * read through Storage; null: "No file"). [status] is `ramsDocumentStatus`' word. [uploadedText] is `variationDateText`
  * of [uploadedAtMs] in the organisation zone (null when there is no upload moment); its own page says the time too
  * ([uploadedTimeText], `savedReportTimeText`) and the [reviewText] day, when it has one.
  */
@@ -379,6 +380,7 @@ class HealthSafetyData(
                 talkFacts = talk?.takeIf { ramsId == null }?.let(HsTalkFacts::of),
             )
         }
+        val ramsStatuses = engine.ramsDocumentStatuses(ramsRows.map { it.text("status").orEmpty() }) ?: return Built(SiteState.RulesUnavailable)
         val issueViews = allIssues.filter { it.id !in waitingIds }
         val viewById = allIssues.associateBy { it.id }
         val ramsViews = ramsRows.mapIndexed { index, row ->
@@ -387,7 +389,7 @@ class HealthSafetyData(
                 title = row.text("title").orEmpty(),
                 trade = row.text("trade").orEmpty(),
                 version = sitePlainNumber(row.siteNumber("version") ?: 1.0),
-                status = row.text("status").orEmpty(),
+                status = ramsStatuses[index].text,
                 uploadedAtMs = row.siteLong("uploadedAtMs"),
                 uploadedText = momentTexts[issues.size + index].ifEmpty { null },
                 fileName = row.text("fileName"),

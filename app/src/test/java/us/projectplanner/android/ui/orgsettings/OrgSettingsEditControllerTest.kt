@@ -39,6 +39,7 @@ import us.projectplanner.android.data.SheetDeadlineEdit
 import us.projectplanner.android.data.LeaveDefaultsDraft
 import us.projectplanner.android.data.LeaveDefaultsBase
 import us.projectplanner.android.data.HoursPreview
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.OrgChoice
 import us.projectplanner.android.data.OrgSettingsEditBase
 import us.projectplanner.android.data.OrgSettingsSave
@@ -165,7 +166,11 @@ class OrgSettingsEditControllerTest {
             hold?.await()
             return answer
         }
-        override suspend fun saveCompany(session: Session, saved: JsonObject, draft: CompanyDraft): SettingsSave {
+        /** The address being looked up, before anything is written. */
+        var lookup: CompletableDeferred<Unit>? = null
+        override suspend fun saveCompany(session: Session, saved: JsonObject, draft: CompanyDraft, beforeWrite: () -> Unit): SettingsSave {
+            lookup?.await()
+            beforeWrite()
             written[OrgSettingsSave.Company] = draft
             return saved("company")
         }
@@ -1019,6 +1024,28 @@ class OrgSettingsEditControllerTest {
         assertEquals(true, c.state.value.mayEdit)
     }
 
+    /** Discarded while the address is still looked up: never written. Once the write is with Firestore, it goes on. */
+    @Test fun discardWhileTheAddressIsLookedUpWritesNothing() = scope {
+        val saves = FakeSaves().apply { lookup = CompletableDeferred() }
+        val (c, _) = controller(saves)
+        c.company(base().company.copy(name = "Acme Ltd"))
+        c.save(OrgSettingsSave.Company)
+        c.discard()
+        assertNull(c.state.value.saving)
+        saves.lookup!!.complete(Unit)
+        assertTrue(saves.calls.isEmpty())
+        assertTrue(c.state.value.notes.isEmpty())
+
+        saves.hold = CompletableDeferred()
+        saves.answer = SettingsSave.Invalid("No")
+        c.company(base().company.copy(name = "Acme Two"))
+        c.save(OrgSettingsSave.Company)
+        c.discard()
+        saves.hold!!.complete(Unit)
+        assertEquals(listOf("company"), saves.calls)
+        assertNull(c.state.value.saving)
+    }
+
     @Test fun aNonAdminNeverGetsAnEditor() = scope {
         val (c, _) = controller(FakeSaves().apply { admin = false })
         assertEquals(false, c.state.value.mayEdit)
@@ -1556,6 +1583,16 @@ class OrgSettingsEditControllerTest {
         val asked = asks
         tryAgain.emit(Unit)
         assertEquals("it has its answer", asked, asks)
+    }
+
+    /** Known issue #1410: "No active manager or admin users to exclude." was said of a people list this phone never read. */
+    @Test fun peopleToLeaveOutThatWereNotReadAreToldToThePage() = runTest(UnconfinedTestDispatcher()) {
+        val users = MutableStateFlow<Live>(Live.Rows(emptyList(), fromCache = true, failedSources = 0))
+        val seen = mutableListOf<AccountLoad<List<ExcludablePerson>>>()
+        backgroundScope.launch { exclusionList(users, null) { emptyList() }.collect { seen += it } }
+        assertEquals(AccountLoad.Ready(emptyList<ExcludablePerson>(), unread = NotRead.WAITING), seen.last())
+        users.value = Live.Rows(emptyList(), fromCache = false, failedSources = 0)
+        assertEquals("the server says there is nobody", AccountLoad.Ready(emptyList<ExcludablePerson>()), seen.last())
     }
 }
 

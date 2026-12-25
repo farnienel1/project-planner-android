@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.flow
 import us.projectplanner.android.data.OrganizationData
 import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.ui.components.RulesUnavailableRow
+import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import androidx.compose.foundation.background
@@ -447,7 +448,7 @@ private fun PlainRow(
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = PPInk.Ink),
                 // The field's own cursor is black, so it could not be seen on a dark card.
                 cursorBrush = SolidColor(PPInk.Blue),
-                modifier = Modifier.fillMaxWidth().testTag(tag),
+                modifier = Modifier.fillMaxWidth().spokenField(label, typed.text).testTag(tag),
             )
         }
     }

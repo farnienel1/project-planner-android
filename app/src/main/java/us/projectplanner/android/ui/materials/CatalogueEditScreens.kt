@@ -51,6 +51,11 @@ import us.projectplanner.android.data.CatalogueItemInput
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.spokenAsChosen
+import us.projectplanner.android.ui.components.spokenAsHeading
+import us.projectplanner.android.ui.components.spokenField
+import us.projectplanner.android.ui.components.spokenHint
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.theme.PPColor
 
 // The catalogue editor's screens (parity A50): iOS `MaterialCatalogueRootView`'s actions row and alerts,
@@ -284,7 +289,7 @@ internal fun CatalogueEditorContent(
                                 color = if (selected) MaterialsTheme.Primary else PPInk.Ink,
                                 modifier = Modifier.clip(RoundedCornerShape(10.dp))
                                     .background(if (selected) MaterialsTheme.PrimaryTint else PPInk.Card)
-                                    .clickable(role = Role.RadioButton) { onMeasure(m) }
+                                    .spokenAsChosen(selected).clickable(role = Role.RadioButton) { onMeasure(m) }
                                     .padding(horizontal = 12.dp, vertical = 6.dp).testTag("catalogueEditor.measure.$m"),
                             )
                         }
@@ -294,7 +299,7 @@ internal fun CatalogueEditorContent(
         }
         ui.serverWait?.let { item { ServerWaitNote(it, "catalogueEditor", Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) } }
         ui.contentError?.let { error ->
-            item { Text(error, fontSize = 13.sp, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("catalogueEditor.contentError")) }
+            item { Text(error, fontSize = 13.sp, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).spokenWhenItAppears().testTag("catalogueEditor.contentError")) }
         }
         item {
             Column(Modifier.padding(top = 10.dp)) {
@@ -310,7 +315,7 @@ internal fun CatalogueEditorContent(
 private fun SectionTitle(text: String) {
     Text(
         text.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2,
-        modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 6.dp),
+        modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 6.dp).spokenAsHeading(),
     )
 }
 
@@ -323,7 +328,7 @@ private fun UnitButton(option: UnitOption, selected: Boolean, modifier: Modifier
         modifier = modifier.clip(RoundedCornerShape(11.dp))
             .background(if (selected) MaterialsTheme.PrimaryTint else PPInk.Card)
             .border(if (selected) 1.5.dp else 0.5.dp, if (selected) MaterialsTheme.Primary else PPInk.Line, RoundedCornerShape(11.dp))
-            .clickable(role = Role.RadioButton, onClick = onClick)
+            .spokenAsChosen(selected).clickable(role = Role.RadioButton, onClick = onClick)
             .padding(vertical = 10.dp).testTag("catalogueEditor.unit.${option.unit}"),
     )
 }
@@ -344,7 +349,7 @@ private fun Field(label: String, value: String, required: Boolean = false, place
             keyboardOptions = materialKeyboard(KeyboardType.Text),
             shape = RoundedCornerShape(10.dp),
             colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
-            modifier = Modifier.fillMaxWidth().testTag(tag),
+            modifier = Modifier.fillMaxWidth().then(if (placeholder != null) Modifier.spokenField(label, value) else Modifier.spokenHint(label, value)).testTag(tag),
         )
     }
 }

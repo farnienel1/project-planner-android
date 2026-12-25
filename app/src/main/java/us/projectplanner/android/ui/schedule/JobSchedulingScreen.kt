@@ -76,7 +76,9 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.UnavailableNotice
+import us.projectplanner.android.ui.components.spokenByItsRow
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFamily
 
@@ -94,10 +96,12 @@ fun JobSchedulingScreen(
     onBookPeople: () -> Unit = {},
     /** "Book a sub", or an empty day of a firm's row: Schedule subcontractor for this job (S8). */
     onBookSub: () -> Unit = {},
+    /** The page this is drawn on, to know when it has closed ([us.projectplanner.android.ui.nav.OpenPages]). */
+    page: Page? = null,
 ) {
     // This visit of the page (kept across rotation and pages above it, new when the page is opened again).
     val visit = rememberSaveable { UUID.randomUUID().toString() }
-    LaunchedEffect(session, jobId, visit) { viewModel.open(session, shared, jobId, kind, visit, startDay) }
+    LaunchedEffect(session, jobId, visit) { viewModel.open(session, shared, jobId, kind, visit, startDay, shared.openPages.isOpen(page)) }
     val shown by viewModel.visit.collectAsStateWithLifecycle()
     val latest by viewModel.ui.collectAsStateWithLifecycle()
     // Until this visit has started, the view model may still hold the last visit's grid: never show it.
@@ -307,7 +311,11 @@ private fun GridRow(row: GridRowUi, todayKey: String, onTile: (String, String) -
                 // them from it; an empty tile of a firm's row opens Schedule subcontractor when a new firm booking is
                 // allowed (S8, through [GridTileUi.opens]). An empty tile draws no text: TalkBack reads the rulebook's
                 // `scheduleEmptyDayLabel` (iOS `SchedulingV2BookingCell`).
-                val spoken = tile.emptyLabel?.let { label -> Modifier.semantics { contentDescription = label } } ?: Modifier
+                // A tile with something on it says whose it is and which day first, as iOS `accessibilityText`.
+                val leave = tile.leave?.takeIf { it.isNotBlank() }?.let { stringResource(if (tile.leavePending) R.string.schedule_pending_annual_leave else R.string.schedule_annual_leave) }
+                val words = listOfNotNull(tile.headline, tile.caption, tile.standardText, tile.overtimeText, leave).distinct()
+                val label = tile.emptyLabel ?: words.takeIf { it.isNotEmpty() }?.let { (listOf(row.name, ScheduleFormat.fullDay(tile.dayKey)) + it).joinToString(", ") }
+                val spoken = if (label != null) Modifier.semantics(mergeDescendants = true) { contentDescription = label } else Modifier
                 val tap = when {
                     tile.opens -> Modifier.clickable(role = Role.Button) { onTile(row.key, tile.dayKey) }
                     tile.quickAdd -> Modifier.clickable(role = Role.Button) { onTile(row.key, tile.dayKey) }
@@ -338,15 +346,14 @@ private fun Tile(tile: GridTileUi, today: Boolean, modifier: Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        tile.headline?.let { Text(it, style = MaterialTheme.typography.labelMedium, fontWeight = if (today) FontWeight.ExtraBold else FontWeight.Bold, color = ink, maxLines = 2, textAlign = TextAlign.Center) }
-        tile.caption?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = ink, maxLines = 1) }
-        if (tile.tone == "split") tile.overtimeText?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = ink, maxLines = 1) }
+        tile.headline?.let { Text(it, style = MaterialTheme.typography.labelMedium, fontWeight = if (today) FontWeight.ExtraBold else FontWeight.Bold, color = ink, maxLines = 2, textAlign = TextAlign.Center, modifier = Modifier.spokenByItsRow()) }
+        tile.caption?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = ink, maxLines = 1, modifier = Modifier.spokenByItsRow()) }
+        if (tile.tone == "split") tile.overtimeText?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = ink, maxLines = 1, modifier = Modifier.spokenByItsRow()) }
         tile.leave?.takeIf { it.isNotBlank() }?.let {
-            // TalkBack reads the words, not the rulebook's short label ("AL"): "Annual Leave" or "Pending Annual Leave".
-            val spoken = stringResource(if (tile.leavePending) R.string.schedule_pending_annual_leave else R.string.schedule_annual_leave)
+            // The tile itself says "Annual Leave" or "Pending Annual Leave" (above), not the rulebook's short label ("AL").
             Text(
                 it, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PPInk.AmberText, maxLines = 1,
-                modifier = Modifier.clearAndSetSemantics { contentDescription = spoken },
+                modifier = Modifier.clearAndSetSemantics {},
             )
         }
     }

@@ -51,10 +51,14 @@ import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.ui.components.PPInkLight
 import us.projectplanner.android.R
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.RulesUnavailableRow
+import us.projectplanner.android.ui.components.spokenField
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 
 /** One job in the ⚙ My list picker: its id, and what the row shows (iOS: the site name, else the job number). */
 data class PickerRow(val id: String, val title: String, val jobNumber: String, val job: JsonObject) {
@@ -90,6 +94,8 @@ data class PickerSheet(
     val counts: Map<String, Int> = emptyMap(),
     /** `worksInTab` ids (lower-cased) per chip; `all` keeps every row. */
     val tabIds: Map<String, Set<String>> = emptyMap(),
+    /** There is no row because the jobs were not read: the sheet says so instead of "none", and there is nothing to save. */
+    val unread: NotRead? = null,
     /** The rows the chip and `worksListSearch` keep; null when the rules gave no answer. */
     val shown: List<PickerRow>? = emptyList(),
     /**
@@ -145,7 +151,7 @@ internal fun MyWorksPickerContent(kind: WorksKind, sheet: PickerSheet, title: St
             )
             TextButton(
                 onClick = actions.onSave,
-                enabled = sheet.ready && sheet.blocked == null,
+                enabled = sheet.ready && sheet.blocked == null && sheet.unread == null,
                 modifier = Modifier.testTag("myWorksPicker.save"),
             ) { Text(stringResource(R.string.works_picker_save), fontWeight = FontWeight.SemiBold) }
         }
@@ -190,7 +196,7 @@ internal fun MyWorksPickerContent(kind: WorksKind, sheet: PickerSheet, title: St
             }
             sheet.blocked?.let { message ->
                 item(key = "offline") {
-                    Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("myWorksPicker.offline"))
+                    Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).spokenWhenItAppears().testTag("myWorksPicker.offline"))
                 }
             }
             item(key = "chips") {
@@ -203,7 +209,7 @@ internal fun MyWorksPickerContent(kind: WorksKind, sheet: PickerSheet, title: St
                     ).forEach { (tab, label) ->
                         val selected = sheet.chip == tab
                         Text(
-                            stringResource(R.string.works_chip, stringResource(label), sheet.counts[tab] ?: 0),
+                            if (sheet.unread == null) stringResource(R.string.works_chip, stringResource(label), sheet.counts[tab] ?: 0) else stringResource(label),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             // iOS `WorksRevampFilterChip`: the card colour with a hairline when not picked, the words in ink.
@@ -225,6 +231,7 @@ internal fun MyWorksPickerContent(kind: WorksKind, sheet: PickerSheet, title: St
                 shown == null -> item(key = "rules") {
                     RulesUnavailableRow("myWorksPicker", modifier = Modifier.padding(16.dp))
                 }
+                sheet.unread != null -> item(key = "notRead") { NotReadCard(sheet.unread, "myWorksPicker") }
                 shown.isEmpty() -> item(key = "empty") {
                     Text(
                         stringResource(if (projects) R.string.works_picker_none_projects else R.string.works_picker_none_small_works),
@@ -296,7 +303,7 @@ private fun PickerSearch(projects: Boolean, query: String, onSearch: (String) ->
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
-            modifier = Modifier.fillMaxWidth().testTag("myWorksPicker.search"),
+            modifier = Modifier.fillMaxWidth().spokenField(stringResource(if (projects) R.string.works_picker_search_projects else R.string.works_picker_search_small_works), query).testTag("myWorksPicker.search"),
         )
     }
 }

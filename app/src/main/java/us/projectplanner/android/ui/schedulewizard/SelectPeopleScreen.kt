@@ -60,12 +60,17 @@ import us.projectplanner.android.ui.booking.TextThenControls
 import us.projectplanner.android.ui.booking.MultiPersonBlocks
 import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.LoadingRow
+import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PPSegment
 import us.projectplanner.android.ui.components.PPSegmentedControl
 import us.projectplanner.android.ui.components.StatusPill
+import us.projectplanner.android.ui.components.spokenByItsRow
+import us.projectplanner.android.ui.components.spokenHint
+import us.projectplanner.android.ui.components.spokenFor
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.theme.PPSystem
 
 /*
@@ -126,7 +131,7 @@ internal fun SelectPeopleContent(
                 leadingIcon = { Icon(Icons.Rounded.Search, null) },
                 placeholder = { Text(stringResource(R.string.select_people_search)) },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("selectOperatives.search"),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).spokenHint(stringResource(R.string.select_people_search), typed).testTag("selectOperatives.search"),
             )
         }
         item {
@@ -157,10 +162,11 @@ internal fun SelectPeopleContent(
             item { MultiPersonBlocks(blocks.map { blockUi(it) }, removeLabel, onRemove, Modifier.padding(16.dp)) }
         }
         if (picker.planUnavailable) item {
-            Text(stringResource(R.string.schedule_booking_plan_unavailable), color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp).testTag("selectOperatives.planUnavailable"))
+            Text(stringResource(R.string.schedule_booking_plan_unavailable), color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp).spokenWhenItAppears().testTag("selectOperatives.planUnavailable"))
         }
         when {
             picker.loading -> item { LoadingRow("selectOperatives") }
+            picker.unread != null -> item { NotReadCard(picker.unread, "selectOperatives") }
             picker.rows.isEmpty() -> item {
                 // iOS `emptyState` (SelectOperativesView.swift:219–233).
                 Column(Modifier.fillMaxWidth().padding(24.dp).testTag("selectOperatives.empty"), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -196,7 +202,7 @@ private fun TradePicker(picker: PickerUi, onTrade: (String) -> Unit) {
                 .heightIn(min = 48.dp).padding(horizontal = 8.dp).testTag("selectOperatives.trade"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(current, style = MaterialTheme.typography.bodyLarge, color = PPInk.BlueText, modifier = Modifier.weight(1f, fill = false))
+            Text(current, style = MaterialTheme.typography.bodyLarge, color = PPInk.BlueText, modifier = Modifier.spokenByItsRow().weight(1f, fill = false))
             Icon(Icons.Rounded.KeyboardArrowDown, null, tint = PPInk.BlueText)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -276,7 +282,7 @@ private fun PersonRow(
                 IconButton(onClick = onExpand, modifier = Modifier.testTag("selectOperatives.row.${person.key}.expand")) {
                     Icon(
                         if (open) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                        stringResource(if (open) R.string.schedule_booking_hide_clashes else R.string.schedule_booking_show_clashes),
+                        spokenFor(stringResource(if (open) R.string.schedule_booking_hide_clashes else R.string.schedule_booking_show_clashes), person.name),
                         tint = PPInk.Ink2,
                     )
                 }

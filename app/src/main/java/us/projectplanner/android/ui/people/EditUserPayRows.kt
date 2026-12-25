@@ -49,6 +49,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.spokenField
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 
 // The name, employment type and day rate on Edit user (parity A56): iOS `ManageUserNameEditRow`,
@@ -167,7 +168,7 @@ internal fun RateField(pay: EditPayUi, enabled: Boolean, actions: EditUserAction
         )
     }
     pay.rateError?.let {
-        Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 14.dp).testTag("$tag.payRateRequired"))
+        Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 14.dp).spokenWhenItAppears().testTag("$tag.payRateRequired"))
     }
     Text(pay.saveNote, fontSize = 11.sp, color = PPInk.Ink2, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 10.dp).testTag("$tag.payBasisNote"))
 }

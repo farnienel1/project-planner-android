@@ -64,6 +64,7 @@ import kotlinx.coroutines.withContext
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.spokenByItsRow
 
 /** What the picker has to draw: waiting for the rulebook, its month, or no answer. */
 private sealed interface MonthLoad {
@@ -332,9 +333,9 @@ private fun DayCell(
         Box(Modifier.sizeIn(minWidth = 40.dp, minHeight = 40.dp).clip(CircleShape).background(fill), contentAlignment = Alignment.Center) {
             Text(
                 day.number,
-                // Its text stays in the tree, so the screen tests can check it is drawn whole; TalkBack reads the cell's
-                // description ("Today, Tuesday, 15 December 2026") in its place.
-                modifier = Modifier.padding(4.dp),
+                // TalkBack reads the cell's description ("Today, Tuesday, 15 December 2026") in its place; the text stays in
+                // the tree, so the screen tests can check it is drawn whole.
+                modifier = Modifier.spokenByItsRow().padding(4.dp),
                 fontSize = 19.sp,
                 fontWeight = if (isSelected || isToday) FontWeight.SemiBold else FontWeight.Normal,
                 color = ink,
@@ -406,6 +407,7 @@ private fun MonthChooser(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 autoSize = IosLineLimitShrink(17.sp, minScale = TEXT_MIN_SCALE),
+                                modifier = Modifier.spokenByItsRow(),
                             )
                         }
                     }

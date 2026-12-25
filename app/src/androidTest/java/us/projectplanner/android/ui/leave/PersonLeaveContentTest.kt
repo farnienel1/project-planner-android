@@ -314,6 +314,14 @@ class PersonLeaveContentTest {
         rule.onNodeWithText("1 day").assertIsDisplayed()
     }
 
+    /** Known issue #1410: a report of leave this phone had never read said "0 days approved in 2026". */
+    @Test fun aReportOfLeaveThatWasNotReadIsNotNone() {
+        rule.setContent { WithSignal(online = false) { LeaveReportContent(report(rows = emptyList(), total = "0 days").copy(unread = NotRead.WAITING), onBack = {}, onYear = {}) } }
+        rule.onNodeWithTag("leaveReport.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("leaveReport.total").assertDoesNotExist()
+        rule.onNodeWithTag("leaveReport.empty").assertDoesNotExist()
+    }
+
     /** Q149, as the website and the iPhone: the report counts without them and says nothing of it. */
     @Test fun missingBankHolidaysOnTheReportStillGiveTheTotal() {
         showReport(PageState.Ready(report().value.copy(holidaysMissing = true)))

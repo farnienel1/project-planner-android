@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -23,6 +24,7 @@ import us.projectplanner.android.data.EditPayChange
 import us.projectplanner.android.data.EditUserState
 import us.projectplanner.android.data.LeaveEntitlement
 import us.projectplanner.android.data.LeaveEntitlementChange
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.LineManagerPick
 import us.projectplanner.android.data.NameEdit
 import us.projectplanner.android.data.OwnEmailAsking
@@ -133,8 +135,8 @@ sealed interface PayQuestion {
      */
     data object SelfBookOff : PayQuestion
 
-    /** "Day rate change": Today or Tomorrow. */
-    data class RateStart(val days: StartDays) : PayQuestion
+    /** "Day rate change": Today or Tomorrow. [employmentDay]: the day just chosen for a new employment type, saved with it. */
+    data class RateStart(val days: StartDays, val employmentDay: String? = null) : PayQuestion
 
     /** "PAYE day rate": a rate was typed for someone who is PAYE. */
     data object PayeRate : PayQuestion
@@ -167,7 +169,7 @@ data class EditPayUi(
     val previousRates: List<PreviousRate>,
     /** A rate is typed and not saved yet: the field keeps it; else it follows the stored one. */
     val rateEdited: Boolean = false,
-    /** Beside the rate, read only: why it can't be changed here ([EditPay.elsewhereMessage]). */
+    /** In the place of the rate: where it is changed ([EditPay.elsewhereMessage]). */
     val elsewhereMessage: String? = null,
 )
 
@@ -489,6 +491,21 @@ class EditUserController(
     val closed: StateFlow<Boolean> = _closed.asStateFlow()
 
     private val latest = MutableStateFlow<EditUserState>(EditUserState.Loading)
+
+    /** What was not saved or deleted, for the app to say once the page has closed ([us.projectplanner.android.ui.nav.SaysWhatFailed]). */
+    val failed: Flow<LateReason?> = refusal.map { words ->
+        val person = (latest.value as? EditUserState.Ready)?.let { nameOf(it.person) }
+        when (words) {
+            null -> null
+            RULES_UNAVAILABLE -> LateReason.NoRules(person)
+            else -> LateReason.Words(words, person)
+        }
+    }
+
+    /** [failed] is said over the app instead. */
+    fun failedTold() {
+        refusal.value = null
+    }
 
     private data class DeleteChrome(val confirm: Boolean = false, val busy: Boolean = false, val question: DeleteUserQuestion? = null)
 
@@ -869,8 +886,8 @@ class EditUserController(
     }
 
     /**
-     * The day chosen on either sheet. With both changed the employment type's day is asked for and the new rate starts
-     * today, as iOS (`runPersistUserEdits(dayRateEffectiveAt: nil, …)`).
+     * The day chosen on either sheet. With both changed each has its own day, asked one after the other, as the website: the
+     * rate starting today unasked could pay days before the new terms at the new rate (the iPhone still does that).
      */
     override fun startPayChange(dayKey: String) {
         val question = asking.value.question
@@ -889,12 +906,20 @@ class EditUserController(
             when {
                 rate == null -> refusal.value = RULES_UNAVAILABLE
                 rate.refused != null -> refuseRate(rate.refused)
-                else -> startPay(edit(loaded, d, rate.change), question is PayQuestion.EmploymentStart, dayKey, canSave)
+                else -> {
+                    val edit = edit(loaded, d, rate.change)
+                    when {
+                        question is PayQuestion.EmploymentStart && edit.pay?.employmentType != null && edit.pay?.rate != null && canSave ->
+                            asking.update { it.copy(question = PayQuestion.RateStart(question.days, employmentDay = dayKey)) }
+                        question is PayQuestion.EmploymentStart -> startPay(edit, employmentDay = dayKey, rateDay = null, canSave)
+                        else -> startPay(edit, (question as? PayQuestion.RateStart)?.employmentDay, rateDay = dayKey, canSave)
+                    }
+                }
             }
         }
     }
 
-    private fun startPay(edit: UserEdit, newType: Boolean, dayKey: String, canSave: Boolean) {
+    private fun startPay(edit: UserEdit, employmentDay: String?, rateDay: String?, canSave: Boolean) {
         val pay = edit.pay
         if (pay == null) {
             // Somebody else stored the same pay while the question was open: said, or the rest of the page is saved.
@@ -902,7 +927,7 @@ class EditUserController(
             if (!edit.hasChanges) return asking.update { it.copy(question = PayQuestion.AlreadySaved) }
         }
         if (!canSave) return
-        run(edit.copy(pay = if (newType) pay?.copy(employmentStartDay = dayKey) else pay?.copy(rateStartDay = dayKey)), closeOnSave = true)
+        run(edit.copy(pay = pay?.copy(employmentStartDay = employmentDay, rateStartDay = rateDay)), closeOnSave = true)
     }
 
     /** Deactivate user (after "Deactivate user?") or Reactivate user: saved at once, as iOS `toggleActiveStatus`. */

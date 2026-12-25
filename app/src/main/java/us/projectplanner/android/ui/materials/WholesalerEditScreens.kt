@@ -62,6 +62,8 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.ServerWaitNote
 import us.projectplanner.android.ui.components.namedAlertTitle
+import us.projectplanner.android.ui.components.spokenHint
+import us.projectplanner.android.ui.components.spokenFor
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
@@ -215,7 +217,7 @@ private fun EditorTextField(value: String, placeholder: String, tag: String, key
         keyboardOptions = materialKeyboard(keyboard),
         shape = RoundedCornerShape(10.dp),
         colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
-        modifier = Modifier.fillMaxWidth().testTag(tag),
+        modifier = Modifier.fillMaxWidth().spokenHint(placeholder, value).testTag(tag),
     )
 }
 
@@ -258,7 +260,7 @@ private fun ContactEditRow(
         if (canRemove) {
             var menu by remember { mutableStateOf(false) }
             Box {
-                val more = stringResource(R.string.wholesaler_contact_more)
+                val more = spokenFor(stringResource(R.string.wholesaler_contact_more), contact.name)
                 IconButton(onClick = { menu = true }, modifier = Modifier.testTag("$tag.more").semantics { contentDescription = more }) {
                     Icon(Icons.Rounded.MoreHoriz, contentDescription = null, tint = PPInk.Ink2)
                 }

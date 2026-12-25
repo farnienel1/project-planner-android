@@ -53,6 +53,28 @@ class OrganisationSettingsWriteWrappersTest {
         assertEquals(Answered<String>(null), engine.normalizeBankHolidayRegionId(null))
     }
 
+    // MARK: - Company details: the map (P111 e)
+
+    private val office = """"hasOfficeAddress":true,"officeAddressLine1":" 1 High Street ","officeAddressLine2":"Unit 4","officeCity":"Leeds","officeCounty":"","officePostcode":"LS1 1AA","countryCode":"GB""""
+
+    @Test fun theWholeOfficeAddressIsLookedUp() = runTest {
+        assertEquals(Answered("1 High Street, Unit 4, Leeds, LS1 1AA"), engine.companyMapCentreQuery(objOf("{$office}")))
+        assertEquals(Answered<String>(null), engine.companyMapCentreQuery(objOf("""{"hasOfficeAddress":false,"countryCode":"GB"}""")))
+    }
+
+    @Test fun aMapStaysOnlyWhileTheAddressAndCountryDo() = runTest {
+        val stored = objOf("""{$office,"defaultLatitude":53.79,"defaultLongitude":-1.54}""")
+        assertEquals(true, engine.companyMapCentreStays(objOf("{$office}"), stored))
+        assertEquals(false, engine.companyMapCentreStays(JsonObject(objOf("{$office}") + ("officeAddressLine1" to JsonPrimitive("2 High Street"))), stored))
+        assertEquals(false, engine.companyMapCentreStays(objOf("{$office}"), objOf("{$office}")))
+    }
+
+    @Test fun thePlaceFoundIsStoredElseTheCapital() = runTest {
+        assertEquals(objOf("""{"latitude":53.79,"longitude":-1.54}"""), engine.companyMapCentre(objOf("""{"latitude":53.79,"longitude":-1.54}"""), "GB"))
+        assertEquals(objOf("""{"latitude":51.5074,"longitude":-0.1278}"""), engine.companyMapCentre(null, "GB"))
+        assertEquals(objOf("""{"latitude":53.3498,"longitude":-6.2603}"""), engine.companyMapCentre(null, "ie"))
+    }
+
     @Test fun aNewCountryAsksForItsRegion() = runTest {
         val saved = objOf("""{"countryCode":"GB","bankHolidayRegionId":"GB-ENG"}""")
         assertEquals(

@@ -129,6 +129,11 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.keepsMoreThanTheBar
+import us.projectplanner.android.ui.components.spokenAsChosen
+import us.projectplanner.android.ui.components.spokenAsHeading
+import us.projectplanner.android.ui.components.spokenAsTicked
+import us.projectplanner.android.ui.components.spokenField
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.components.rememberTypedText
 import us.projectplanner.android.ui.files.KeepFilledForm
@@ -411,15 +416,15 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
     if (!loaded.ghost) permissionItems(ui, actions, tag)
     // iOS says it here as well as over Save (`lineManagerValidationMessage`, ManageUsersView.swift:2711).
     if (loaded.canEdit) ui.lineManagerMessage?.let { message ->
-        item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("$tag.lineManagerMessage")) }
+        item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).spokenWhenItAppears().testTag("$tag.lineManagerMessage")) }
     }
     // A refused save's own message, where the foot has no room for the whole of it (a phone on its side with the keyboard open).
     if (reasonCut && loaded.canEdit) ui.blockingMessage?.takeIf { it != ui.lineManagerMessage }?.let { message ->
-        item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("$tag.refusedMessage")) }
+        item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).spokenWhenItAppears().testTag("$tag.refusedMessage")) }
     }
     // RULEBOOK §11: saved, but their own roster row not; Save stays on to copy it again.
     ui.rowNotice?.let { message ->
-        item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("$tag.rowNotice")) }
+        item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).spokenWhenItAppears().testTag("$tag.rowNotice")) }
     }
     // `editUserAccess(...).sections` (1.128.0, P226): Change user type and Deactivate / Reactivate.
     val changeType = loaded.sections.changeUserType
@@ -505,7 +510,7 @@ private fun CameraButton(photo: EditUserPhoto, tag: String, modifier: Modifier) 
     // The finger's room (48) is wider than the disc (28): moved out by the difference, so the disc sits where the iPhone's does.
     Box(
         modifier.offset(12.dp, 12.dp).size(48.dp).clip(CircleShape)
-            .clickable(enabled = !photo.state.uploading, onClickLabel = label, role = Role.Button, onClick = photo.onChange)
+            .clickable(enabled = !photo.state.uploading, role = Role.Button, onClick = photo.onChange)
             .testTag("$tag.camera"),
         contentAlignment = Alignment.Center,
     ) {
@@ -602,18 +607,19 @@ private fun SetupCard(ui: EditUserUi, actions: EditUserActions, tag: String, onQ
         }
         val pay = loaded.summary.pay
         val editable = ui.pay?.takeIf { it.canChange }
+        val elsewhere = ui.pay?.elsewhereMessage
         if (editable != null) {
             RateField(editable, enabled = !ui.saving, actions, tag)
+            RowDivider(start = 58.dp)
+        } else if (elsewhere != null) {
+            // Whose pay it is to change (`homeCompanyEditRefusal`), and no rate: it is another company's (1.184.0, P811).
+            PayElsewhereRow(elsewhere, "$tag.payElsewhere")
             RowDivider(start = 58.dp)
         } else if (pay is ProfilePay.Shown) {
             val rate = pay.rate?.let {
                 if (pay.basis == "hourly") stringResource(R.string.person_rate_per_hour, it) else stringResource(R.string.person_rate_per_day, it)
             } ?: "—"
             StaticRow(Icons.Rounded.Payments, PPInk.RedText, PPInk.RedTint, stringResource(if (pay.basis == "hourly") R.string.person_hourly_rate else R.string.person_day_rate), rate, "$tag.dayRate")
-            // Whose pay it is to change (`homeCompanyEditRefusal`, 1.179.0): the sentence a save would be refused in.
-            ui.pay?.elsewhereMessage?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp).testTag("$tag.payElsewhere"))
-            }
             RowDivider(start = 58.dp)
         }
         // The trade (1.146.0, P303): editable where `editUserAccess(...).sections.trade`, the rulebook's list
@@ -675,7 +681,7 @@ private fun TradePicker(ui: EditUserUi, actions: EditUserActions, tag: String) {
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = PPInk.Ink, fontWeight = FontWeight.Medium),
                 cursorBrush = SolidColor(PPInk.Blue),
-                modifier = Modifier.fillMaxWidth().testTag("$tag.tradeCustom"),
+                modifier = Modifier.fillMaxWidth().spokenField(stringResource(R.string.edit_user_trade_custom_hint), typed.text).testTag("$tag.tradeCustom"),
             )
         }
     }
@@ -913,7 +919,7 @@ internal fun ChangeUserTypeSheet(sheet: TypeSheet, name: String, actions: EditUs
                         style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
                     )
                 }
-                sheet.message?.let { item { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 20.dp).testTag("$tag.message")) } }
+                sheet.message?.let { item { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 20.dp).spokenWhenItAppears().testTag("$tag.message")) } }
                 item {
                     val enabled = sheet.canApply
                     Box(
@@ -953,7 +959,7 @@ private fun KindPicker(selected: String, enabled: Boolean, onSelect: (String) ->
             val on = kind == selected
             Box(
                 Modifier.weight(1f).heightIn(min = 36.dp).clip(RoundedCornerShape(7.dp)).background(if (on) PPInk.Card else Color.Transparent)
-                    .clickable(enabled = enabled, role = Role.Tab) { onSelect(kind) }.padding(vertical = 8.dp).testTag("$tag.kind.$kind"),
+                    .spokenAsChosen(on).clickable(enabled = enabled, role = Role.Tab) { onSelect(kind) }.padding(vertical = 8.dp).testTag("$tag.kind.$kind"),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -1055,7 +1061,7 @@ private fun PickCard(selected: Boolean, tag: String, onClick: () -> Unit, conten
     Row(
         Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(shape).background(PPInk.Card)
             .border(1.dp, if (selected) LeavePalette.Leave else LeavePalette.Line, shape)
-            .clickable(role = Role.Checkbox, onClick = onClick).padding(12.dp).testTag(tag),
+            .spokenAsTicked(selected).clickable(role = Role.Checkbox, onClick = onClick).padding(12.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         content()
@@ -1080,7 +1086,7 @@ private fun kotlinx.serialization.json.JsonObject.textOrDash(key: String): Strin
 internal fun SectionTitle(text: String) {
     Text(
         text.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp, color = PPInk.Ink2,
-        modifier = Modifier.padding(start = 22.dp, end = 18.dp, top = 14.dp, bottom = 4.dp),
+        modifier = Modifier.padding(start = 22.dp, end = 18.dp, top = 14.dp, bottom = 4.dp).spokenAsHeading(),
     )
 }
 
@@ -1107,6 +1113,19 @@ internal fun StaticRow(icon: ImageVector, tint: Color, background: Color, label:
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(label, fontSize = 11.sp, color = PPInk.Ink2)
             Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** "Pay rate" with the rulebook's sentence in the place of an amount, whole however long the name in it is. */
+@Composable
+private fun PayElsewhereRow(message: String, tag: String) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconChip(Icons.Rounded.Payments, PPInk.RedText, PPInk.RedTint)
+        Spacer(Modifier.width(12.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(stringResource(R.string.person_pay_rate), fontSize = 11.sp, color = PPInk.Ink2)
+            Text(message, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.Ink, modifier = Modifier.testTag(tag))
         }
     }
 }

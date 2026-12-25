@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -23,6 +24,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.ui.assertIsHeading
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
@@ -60,6 +62,8 @@ class RoundedFontContentTest {
         assertEquals(FontWeight.Bold, layoutOf("12").layoutInput.style.fontWeight)
         assertEquals(PPFont.Rounded, layoutOf("PP").layoutInput.style.fontFamily)
         assertNotEquals(PPFont.Rounded, layoutOf("SS").layoutInput.style.fontFamily)
+        // The page's title and its section titles are headings for TalkBack, which jumps from one to the next.
+        for (title in listOf("Annual leave report", "Upcoming leave", "Approved clashes")) rule.onNodeWithText(title).assertIsHeading()
     }
 
     @Test fun aSystemTitlePageKeepsTheSystemFont() {

@@ -7,6 +7,7 @@ import us.projectplanner.android.rulebook.PaymentRunCoverage
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -261,6 +262,8 @@ class OrgSettingsEditController(
     fun discard() {
         discards++
         hoursBase = null
+        // The details while their address is looked up: nothing is written yet, and nothing will be.
+        detailsJob?.cancel()
         // The logo: a pick still being made, or an upload not yet handed to Firestore, stops here and writes nothing.
         pickJob?.cancel()
         logoJob?.cancel()
@@ -364,6 +367,9 @@ class OrgSettingsEditController(
 
     private var pickJob: Job? = null
     private var logoJob: Deferred<SettingsSave>? = null
+
+    /** The company's details while their address is looked up; null once the write is handed to Firestore. */
+    private var detailsJob: Deferred<SettingsSave>? = null
 
     /**
      * A logo was picked (iOS `PhotosPicker` / `fileImporter`). [copy] copies it into the app's cache (null: it could not
@@ -849,7 +855,7 @@ class OrgSettingsEditController(
                 val generation = discards
                 launchSave(page) {
                     // iOS `CompanyDetailsEditView.save`: the details first, then the logo.
-                    val details = if (draft != null) saves.saveCompany(s, b.companyDetails, draft) else SettingsSave.NothingToSave
+                    val details = if (draft != null) detailsStep(s, b.companyDetails, draft, generation) else SettingsSave.NothingToSave
                     if (logo == null) details else thenLogo(details) { fallback ->
                         if (draft != null) detailsSaved(generation)
                         logoStep(s, logo, generation, fallback)
@@ -872,6 +878,22 @@ class OrgSettingsEditController(
             }
             OrgSettingsSave.Warnings -> launchSave(page) { saves.saveWarnings(s, st.warnings!!) }
             OrgSettingsSave.Leave -> launchSave(page) { saves.saveLeaveDefaults(s, st.leave!!) }
+        }
+    }
+
+    /** The details' save, which Discard can stop while the address is looked up: discarded then, it writes nothing. */
+    private suspend fun detailsStep(session: Session, saved: JsonObject, draft: CompanyDraft, generation: Int): SettingsSave {
+        if (generation != discards) return SettingsSave.NothingToSave
+        return coroutineScope {
+            val job = async(start = CoroutineStart.LAZY) { saves.saveCompany(session, saved, draft) { detailsJob = null } }
+            detailsJob = job
+            try {
+                job.await()
+            } catch (e: CancellationException) {
+                if (job.isCancelled && isActive) SettingsSave.NothingToSave else throw e
+            } finally {
+                if (detailsJob === job) detailsJob = null
+            }
         }
     }
 

@@ -50,6 +50,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.spokenAsHeading
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.schedule.ScheduleFormat
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -207,7 +208,7 @@ private fun ReportCardTitle(text: String, icon: ImageVector, tint: Color) {
             text.uppercase(),
             style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.8.sp),
             fontWeight = FontWeight.SemiBold,
-            color = PPInk.Ink2,
+            color = PPInk.Ink2, modifier = Modifier.spokenAsHeading(),
         )
     }
 }

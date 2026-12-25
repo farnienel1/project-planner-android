@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.people
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -19,6 +20,7 @@ import us.projectplanner.android.data.EditPay
 import us.projectplanner.android.data.EditPayChange
 import us.projectplanner.android.data.EditUserState
 import us.projectplanner.android.data.NameEdit
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.OwnEmailAsking
 import us.projectplanner.android.data.OwnEmailRequest
 import us.projectplanner.android.data.PersonState
@@ -192,8 +194,21 @@ class EditUserPayTest {
         act(run) { confirmEmployment() }
         assertEquals(PayQuestion.EmploymentStart("paye", StartDays("2026-12-31", "2027-01-01")), run.ui.question)
         act(run) { startPayChange("2027-01-04") }
-        // iOS: with both changed only the type's day is asked for; the rate starts today.
-        assertEquals(EditPayChange("paye", "2027-01-04", Answered(220.0), null), run.editing.saves.single().pay)
+        // As the website: the rate has its own day. It started today, unasked, and paid the days before the new type at the new rate.
+        assertTrue("nothing is saved before the rate's day is chosen too", run.editing.saves.isEmpty())
+        assertEquals(PayQuestion.RateStart(StartDays("2026-12-31", "2027-01-01"), employmentDay = "2027-01-04"), run.ui.question)
+        act(run) { startPayChange("2027-01-01") }
+        assertEquals(EditPayChange("paye", "2027-01-04", Answered(220.0), "2027-01-01"), run.editing.saves.single().pay)
+        assertNull(run.ui.question)
+    }
+
+    @Test fun aNewTypeAloneAsksForOneDay() = runTest {
+        val run = start()
+        act(run) { setEmploymentType("paye") }
+        act(run) { save() }
+        act(run) { confirmEmployment() }
+        act(run) { startPayChange("2027-01-04") }
+        assertEquals(EditPayChange("paye", "2027-01-04", null, null), run.editing.saves.single().pay)
     }
 
     @Test fun cancelSavesNothingAndKeepsWhatWasPicked() = runTest {
@@ -481,6 +496,10 @@ class EditUserPayTest {
             assertTrue(run.editing.saves.isEmpty())
             assertEquals(listOf(words, "olly.op@x.test", "07700 900123"), run.ui.let { listOf(it.blockingMessage, it.email, it.mobile) })
             assertTrue("it can be sent again", run.ui.canSave && run.ui.question == null && !run.controller.closed.value)
+            // With the page closed the app says it, under whose page it was, and the page does not say it a second time.
+            assertEquals(if (words == noRules) LateReason.NoRules("Olly@x.test") else LateReason.Words(words, "Olly@x.test"), run.controller.failed.first())
+            act(run) { run.controller.failedTold() }
+            assertEquals(null, run.ui.blockingMessage)
         }
     }
 

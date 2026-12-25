@@ -107,7 +107,7 @@ sealed interface PeopleState {
         val unread: NotRead? = null,
         /** People whose user type was only partly saved (`accountTypeSyncState`). */
         val accountTypeSync: AccountTypeSyncNotice = AccountTypeSyncNotice.Loading,
-        /** Self-employed people with no pay rate (`usersMissingPayRate`), once the pay they show is known. */
+        /** Self-employed people with no pay rate (`organizationUsersMissingPayRate`), once the pay they show is known. */
         val payRate: PayRateNotice = PayRateNotice.Loading,
     ) : PeopleState
 }
@@ -123,8 +123,8 @@ sealed interface ProfilePay {
      */
     data object NotLoaded : ProfilePay
 
-    /** [employmentType] `normalizeEmploymentType` of the stored value (`paye`, `self_employed`); [basis] `day` or `hourly`; [rate] `formatMoney` of the rulebook's `rate`, null when none is set. */
-    data class Shown(val employmentType: String?, val basis: String, val rate: String?) : ProfilePay
+    /** [employmentType] `normalizeEmploymentType` of the stored value (`paye`, `self_employed`); [basis] `day` or `hourly`; [rate] `formatMoney` of the rulebook's `rate`, null when none is set. [elsewhereMessage]: the rate is another company's, never shown here, and this says where it is changed ([payChangedElsewhere]). */
+    data class Shown(val employmentType: String?, val basis: String, val rate: String?, val elsewhereMessage: String? = null) : ProfilePay
 }
 
 /** One qualification on a profile (`personQualifications`), its expiry day and `qualificationExpiryRows` tone. */
@@ -185,8 +185,8 @@ sealed interface PersonState {
  * `rosterListFor`), `rosterSegment`, `ghostBadgeLabel`, `userLevelLabel`, `lineManagerSummary`, `usersMissingLevel`,
  * `usersMissingLineManager`, `canManageOperatives`, `canViewPersonPay`, `payEditorStartingValues`, `formatMoney`,
  * `operativeRowsForPerson`, `personQualifications` and `qualificationExpiryRows`; the pay-rate notice through
- * `usersMissingPayRate` and `PAY_RATE_REQUIRED_MESSAGE` over the roster with its private-pay overlay
- * ([RosterPayOverlay]: `securitySwitchOn`, `payProfileReadPlan`, `parsePayProfileDocument`, `overlayPayProfile`).
+ * `organizationUsersMissingPayRate` and `PAY_RATE_REQUIRED_MESSAGE` over the roster and its private pay profiles
+ * ([RosterPayOverlay]: `securitySwitchOn`, `payProfileReadPlan`, `parsePayProfileDocument`).
  * Kotlin decides nothing.
  *
  * The search box and the filter sheets are [PeopleFinder]'s. Not here: every write (add, delete, resend invite, password
@@ -344,7 +344,7 @@ class PeopleData(
     private val accountTypeSyncNotice = AccountTypeSyncNoticeBuilder(engine, session.organizationId)
 
     private val overlay = RosterPayOverlay(engine, listener, session, platformConfig, waitMs)
-    private val payRateNotice = PayRateNoticeBuilder(engine, session.timeZone)
+    private val payRateNotice = PayRateNoticeBuilder(engine, session)
 
     /**
      * The roster's pay profiles for the pay-rate notice ([RosterPayOverlay], the reader the Payrun Snapshot uses).
@@ -363,15 +363,12 @@ class PeopleData(
             .distinctUntilChanged()
 
     /**
-     * What the two async notices wait for; [organization] the organisation document, null when none or not read;
-     * [roster] the organisation's users (`rosterPeople`'s input for the same-email ids of the user type notice), null until
+     * What the two async notices wait for; [roster] the organisation's users (`rosterPeople`'s input for the same-email ids of the user type notice), null until
      * everybody on it has been asked for ([wholeUsers]).
      */
     private data class Notices(
         val members: MembersRead,
         val pay: RosterPayProfiles,
-        val stored: List<StoredDocument>,
-        val organization: JsonObject?,
         val roster: List<JsonObject>?,
     )
 
@@ -385,9 +382,8 @@ class PeopleData(
         else org.wholeRoster.map { (it as? Live.Rows)?.items }.onStart { emit(null) }.distinctUntilChanged()
 
     // Starts with both notices loading, so the lists never wait for the organisation document or the pay profiles.
-    private val notices: Flow<Notices> = combine(members, rosterPay, storedDocuments, organizationDocument, wholeUsers) { m, p, docs, live, users ->
-        Notices(m, p, docs, (live as Live.Rows).items.firstOrNull(), users)
-    }.onStart { emit(Notices(MembersRead.Unread, RosterPayProfiles.Loading, emptyList(), null, null)) }
+    private val notices: Flow<Notices> = combine(members, rosterPay, wholeUsers) { m, p, users -> Notices(m, p, users) }
+        .onStart { emit(Notices(MembersRead.Unread, RosterPayProfiles.Loading, null)) }
 
     val people: Flow<PeopleState> = combine(lists, notices) { state, n -> state to n }
         .mapLatestAgain(org.asked, ::noticeMissing) { (state, n) ->
@@ -450,12 +446,12 @@ class PeopleData(
         KINDS.flatMap { ready.lists[it].orEmpty() }.filter { it.segment == SEGMENT_ACTIVE }.map { it.person }.distinctBy { it.text("id") }
 
     /**
-     * iOS `ManageUsersView.usersMissingPayRate`: admins only; the active people on the lists, with the pay they show
-     * (the private-pay overlay once read), through `usersMissingPayRate`. Kotlin decides nothing ([PayRateNoticeBuilder]).
+     * iOS `ManageUsersView.usersMissingPayRate`: admins only; the active people on the lists, with the pay this company gives
+     * them, through `organizationUsersMissingPayRate`. Kotlin decides nothing ([PayRateNoticeBuilder]).
      */
     private suspend fun payRate(ready: PeopleState.Ready, n: Notices): PayRateNotice {
         if (!ready.viewerIsAdmin) return PayRateNotice.Hidden
-        return payRateNotice.notice(activePeople(ready), n.stored, n.pay, organizationAnnualLeaveDefaultsMap(n.organization))
+        return payRateNotice.notice(activePeople(ready), n.pay)
     }
 
     private suspend fun buildPeople(users: Live, claims: Claims, roster: StoredRoster): PeopleState {
@@ -613,10 +609,12 @@ class PeopleData(
                     val basis = if (stored.text("payBasis") == "hourly") "hourly" else "day"
                     val amount = shown.number("rate")
                     val currency = engine.resolveOrganizationCurrency(orgDoc.items.firstOrNull()) ?: return unavailable
+                    val elsewhere = engine.payChangedElsewhere(session, id, own, person.text("firstName"), privatePay == true) ?: return unavailable
                     ProfilePay.Shown(
                         employmentType = engine.normalizeEmploymentType(shown.text("employmentType")) ?: return unavailable,
                         basis = basis,
                         rate = amount?.let { engine.formatMoney(it, currency) ?: return unavailable },
+                        elsewhereMessage = elsewhere.value,
                     )
                 }
             }

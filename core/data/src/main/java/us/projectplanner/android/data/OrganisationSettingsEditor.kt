@@ -66,6 +66,9 @@ import us.projectplanner.android.rulebook.weekendCountsAsHours
 import us.projectplanner.android.rulebook.weekendDayPreview
 import us.projectplanner.android.rulebook.companyDetailsValidationError
 import us.projectplanner.android.rulebook.companyDetailsWriteFields
+import us.projectplanner.android.rulebook.companyMapCentre
+import us.projectplanner.android.rulebook.companyMapCentreQuery
+import us.projectplanner.android.rulebook.companyMapCentreStays
 import us.projectplanner.android.rulebook.COMPANY_LOGO_UPLOAD_KIND
 import us.projectplanner.android.rulebook.companyLogoStoragePath
 import us.projectplanner.android.rulebook.companyLogoWriteFields
@@ -633,7 +636,8 @@ interface OrgSettingsSaves {
      */
     suspend fun payRunCheck(draft: PayRunsDraft): Answered<String>? = null
 
-    suspend fun saveCompany(session: Session, saved: JsonObject, draft: CompanyDraft): SettingsSave
+    /** [beforeWrite] is called once the address has been looked up, just before the write goes to Firestore: until then a cancel writes nothing. */
+    suspend fun saveCompany(session: Session, saved: JsonObject, draft: CompanyDraft, beforeWrite: () -> Unit = {}): SettingsSave
 
     /**
      * Company details' logo as picked: `uploadAllowed('company_logo')` on its bytes (a photo also `photoPrepareRefusal`),
@@ -698,7 +702,7 @@ interface OrgSettingsSaves {
  * as iOS awaits `updateData` / `runTransaction`, so a refusal is never shown as saved.
  *
  * `updateOrganizationWarningDetectionSettings` (:5455). The company logo (P111 (b)) is
- * [saveCompanyLogo], the annual leave defaults [saveLeaveDefaults]. Not here: the map centre (P111 (e)). Known issue #73 lists every difference.
+ * [saveCompanyLogo], the annual leave defaults [saveLeaveDefaults], the map centre (P111 (e)) [mapCentre]. Known issue #73 lists every difference.
  */
 class OrganisationSettingsEditor(
     private val engine: RulebookEngine,
@@ -709,6 +713,8 @@ class OrganisationSettingsEditor(
     /** The company logo's upload and download link (P111 b); without them the logo cannot be changed. */
     private val uploader: StorageUploader? = null,
     private val links: FileLinks? = null,
+    /** Where the office address is, for the company's map (P111 e); without it a save leaves the map as stored. */
+    private val addresses: AddressSearch? = null,
 ) : OrgSettingsSaves {
     /** Whether [page]'s Save may be pressed now ([OfflineGate] for its id). */
     override suspend fun saveGate(page: OrgSettingsSave, online: Boolean): ActionGate = gate.gate(page.actionId, online)
@@ -1000,8 +1006,8 @@ class OrganisationSettingsEditor(
     /**
      * The `CompanyDetailsInput` iOS `CanonicalBusinessEngine.companyDetailsInput` builds: the address only with an office
      * address, the region normalised (`normalizeBankHolidayRegionId`), and the saved country and region as `previous`
-     * (`companyDetailsRegionPrompt`). No `defaultLatitude` / `defaultLongitude` and no `companyLogoURL`: the builder leaves
-     * both as stored (known issue #73).
+     * (`companyDetailsRegionPrompt`). No `companyLogoURL`: the builder leaves it as stored. `defaultLatitude` /
+     * `defaultLongitude` come from [mapCentre] on the save.
      */
     suspend fun companyInput(draft: CompanyDraft, saved: JsonObject): JsonObject? {
         val region = engine.normalizeBankHolidayRegionId(draft.regionId.ifEmpty { null }) ?: return null
@@ -1032,13 +1038,31 @@ class OrganisationSettingsEditor(
      * partial update. [saved] is `parseCompanyDetails` of the live organisation (its country and region are the builder's
      * `previous`).
      */
-    override suspend fun saveCompany(session: Session, saved: JsonObject, draft: CompanyDraft): SettingsSave {
+    override suspend fun saveCompany(session: Session, saved: JsonObject, draft: CompanyDraft, beforeWrite: () -> Unit): SettingsSave {
         refusal(session, OrgSettingsSave.Company)?.let { return it }
         val input = companyInput(draft, saved) ?: return SettingsSave.RulesUnavailable
         val error = engine.companyDetailsValidationError(input) ?: return SettingsSave.RulesUnavailable
         error.value?.let { return SettingsSave.Invalid(it) }
-        val write = RulebookWrite.fromAnswer(engine.companyDetailsWriteFields(input)) ?: return SettingsSave.RulesUnavailable
+        val centre = mapCentre(input, saved) ?: return SettingsSave.RulesUnavailable
+        val write = RulebookWrite.fromAnswer(engine.companyDetailsWriteFields(JsonObject(input + centre))) ?: return SettingsSave.RulesUnavailable
+        beforeWrite()
         return write(session, write)
+    }
+
+    /**
+     * Where the company's map opens after this save (iOS `resolveMapCenter`): nothing when the rulebook leaves it
+     * (`companyMapCentreStays`), else the place of the office address (`companyMapCentreQuery`), or the country's capital
+     * when the phone finds none (`companyMapCentre`). Null when the engine has no answer.
+     */
+    private suspend fun mapCentre(input: JsonObject, saved: JsonObject): Map<String, JsonElement>? {
+        val search = addresses ?: return emptyMap()
+        val country = (input["countryCode"] as? JsonPrimitive)?.content.orEmpty()
+        if (engine.companyMapCentreStays(input, saved) ?: return null) return emptyMap()
+        val address = engine.companyMapCentreQuery(input) ?: return null
+        val place = address.value?.let { search.find(it, country) }
+            ?.let { JsonObject(mapOf("latitude" to JsonPrimitive(it.latitude), "longitude" to JsonPrimitive(it.longitude))) }
+        val centre = engine.companyMapCentre(place, country) ?: return null
+        return mapOf("defaultLatitude" to (centre["latitude"] ?: return null), "defaultLongitude" to (centre["longitude"] ?: return null))
     }
 
     // MARK: Company logo

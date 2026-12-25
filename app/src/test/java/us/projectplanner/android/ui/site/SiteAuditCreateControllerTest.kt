@@ -19,6 +19,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -27,11 +28,15 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.R
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteAuditDraft
+import us.projectplanner.android.data.SiteAuditDraftItem
 import us.projectplanner.android.data.SiteAuditDraftJob
 import us.projectplanner.android.data.SiteAuditDraftOwner
 import us.projectplanner.android.data.SiteAuditDraftStore
+import us.projectplanner.android.data.SiteAuditOpened
 import us.projectplanner.android.data.SiteAuditSendState
 import us.projectplanner.android.data.SiteAuditSending
 import us.projectplanner.android.data.SiteAuditSubmit
@@ -51,7 +56,7 @@ import us.projectplanner.android.rulebook.SiteAuditPhotoSpec
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SiteAuditCreateControllerTest {
-    private class Engine(var silent: Boolean = false, var photoSpec: Boolean = true, var photoStamp: Boolean = true) : RulebookEngine {
+    private class Engine(var silent: Boolean = false, var mayHide: Boolean = true, var photoSpec: Boolean = true, var photoStamp: Boolean = true) : RulebookEngine {
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
@@ -59,6 +64,7 @@ class SiteAuditCreateControllerTest {
             fun text(at: Int) = args[at].jsonPrimitive.content
             val answer: JsonElement = when (function) {
                 "SITE_AUDIT_TYPES" -> JsonArray(listOf("Pre-Start", "General", "Variations", "Snags").map(::JsonPrimitive))
+                "canSetSiteAuditVisibility" -> JsonPrimitive(mayHide)
                 "siteAuditTypeChip" -> JsonPrimitive(text(0).ifEmpty { "General" })
                 "SITE_AUDIT_FIELD_LABELS" -> JsonObject(mapOf("customTitle" to JsonPrimitive("Title (optional)"), "title" to JsonPrimitive("Title")))
                 "dayKeyInOrganizationZone" -> JsonPrimitive("2026-12-24")
@@ -66,7 +72,7 @@ class SiteAuditCreateControllerTest {
                 "SITE_AUDIT_PHOTO_SPEC" -> if (photoSpec) JsonObject(mapOf("maxLongEdge" to JsonPrimitive(1280), "quality" to JsonPrimitive(0.72))) else return RuleAnswer.NoAnswer("no spec")
                 "siteAuditPhotoStampText" -> if (photoStamp) JsonPrimitive("${text(0)} in ${text(1)}") else return RuleAnswer.NoAnswer("no stamp")
                 "taskDateText" -> JsonPrimitive("text ${text(0)}")
-                "siteAuditFieldCounter" -> text(1).length.let { n -> JsonObject(mapOf("label" to JsonPrimitive("$n / 10"), "over" to JsonPrimitive(n > 10), "blocksSave" to JsonPrimitive(n > 10))) }
+                "siteAuditFieldCounter" -> text(1).length.let { n -> JsonObject(mapOf("label" to JsonPrimitive("$n / 10"), "over" to JsonPrimitive(n > 10), "blocksSave" to JsonPrimitive(n > 10 && args.getOrNull(2)?.jsonObject?.get("stored") != args[1]))) }
                 else -> return RuleAnswer.NoAnswer("not canned: $function")
             }
             return RuleAnswer.Value(answer)
@@ -82,13 +88,22 @@ class SiteAuditCreateControllerTest {
         var photo: UploadCheckResult = UploadCheckResult.Allowed("image/jpeg")
         override fun drafts(session: Session): Flow<List<SiteAuditDraft>> = MutableStateFlow(emptyList())
         /** As the rulebook: every photo needs a title. */
-        override suspend fun problem(draft: SiteAuditDraft): Answered<String>? =
+        override suspend fun problem(draft: SiteAuditDraft, changed: SiteAuditDraft?): Answered<String>? =
             Answered("Each photo needs a title before the audit can be saved.".takeIf { draft.items.any { it.title.isBlank() } })
         override suspend fun checkPhoto(source: UploadSource): UploadCheckResult = photo
         override suspend fun checkPhotoBeforeCopy(fileName: String, declaredType: String?, sizeBytes: Long): UploadCheckResult? = null
         override suspend fun submit(session: Session, draft: SiteAuditDraft): SiteAuditSubmit = answer.also { submitted += draft }
         override fun retry(session: Session, id: String) = Unit
         override suspend fun discard(session: Session, id: String) = Unit
+        /** What [openSaved] gives, and each change saved: the audit as it was opened, and as it is now. */
+        var saved: SiteAuditOpened = SiteAuditOpened.Gone
+        val changes = mutableListOf<Pair<SiteAuditDraft, SiteAuditDraft>>()
+        var saving: CompletableDeferred<Unit>? = null
+        override suspend fun openSaved(session: Session, id: String, kind: String): SiteAuditOpened = saved
+        override suspend fun change(session: Session, opened: SiteAuditDraft, draft: SiteAuditDraft): SiteAuditSubmit {
+            saving?.await()
+            return answer.also { changes += opened to draft }
+        }
     }
 
     private val folder = Files.createTempDirectory("site-audit-form").toFile()
@@ -112,10 +127,14 @@ class SiteAuditCreateControllerTest {
 
         /** Set: a photo is not drawn again before this is done. */
         var drawing: CompletableDeferred<Unit>? = null
+        /** What the app says once the page has closed. */
+        var failed: LateReason? = null
         val form = SiteAuditCreateController(
             engine, sending, store, session, scope = test, persistIn = test,
             redraw = { file, spec, stamp -> drawing?.await(); drawnAt += spec; stamps += stamp; if (drawable) file.writeText("drawn again"); drawable },
             unreadable = "could not be read", photoNotKept = "photo not kept", photoTitle = "Photo item", nowMs = { now }, newId = { "id${++made}" },
+            savedPhoto = { link -> File(link.substringAfter("//")).takeIf { "gone" !in link } },
+            failed = { failed = it },
         )
         val ui get() = form.ui.value
         suspend fun kept() = store.drafts(owner).first()
@@ -952,5 +971,218 @@ class SiteAuditCreateControllerTest {
         assertFalse(again.ui.jobLocked)
         again.form.edit { it.copy(job = job) }
         assertTrue(again.ui.canGoToItems)
+    }
+
+    // MARK: Hidden from operatives, and a saved audit changed (P701, P702)
+
+    @Test fun whoMayHideAnAuditIsTheRulebooks() = runTest {
+        for (mayHide in listOf(true, false)) {
+            val r = Rig(this)
+            r.engine.mayHide = mayHide
+            r.form.open(job)
+            advanceUntilIdle()
+            assertEquals(mayHide, r.ui.mayHide)
+            assertTrue("visible until it is turned off", r.ui.draft!!.visibleToOperatives)
+        }
+    }
+
+    private val saved = SiteAuditDraft(
+        "A1", "Old type", "2026-12-20", "", job, "Plant room, north side",
+        listOf(
+            SiteAuditDraftItem("i1", "", "", takenAtMs = 0, place = 0, title = "Door", imageUrl = "https://one"),
+            SiteAuditDraftItem("i2", "", "", takenAtMs = 0, place = 1, title = "Window", imageUrl = "https://gone"),
+        ),
+        nextPlace = 2, visibleToOperatives = false,
+    )
+
+    private fun TestScope.changing(answer: SiteAuditSubmit = SiteAuditSubmit.Saved): Rig = Rig(this).also { r ->
+        r.sending.saved = SiteAuditOpened.Ready(saved, JsonObject(emptyMap()))
+        r.sending.answer = answer
+        r.form.openSaved("A1", "projects")
+        advanceUntilIdle()
+    }
+
+    @Test fun aSavedAuditOpensAsItIsStored() = runTest {
+        val r = changing()
+        assertEquals(SiteAuditStep.Details, r.ui.step)
+        assertTrue(r.ui.changing && r.ui.jobLocked)
+        assertEquals(saved, r.ui.draft!!.copy(id = "A1"))
+        assertFalse("the form has a folder of its own", r.ui.draft!!.id == "A1")
+        assertEquals("a type of an old app stays a choice", listOf("Old type", "Pre-Start", "General", "Variations", "Snags"), r.ui.types)
+        // A stored text longer than the limit may stay as it is.
+        assertFalse(r.ui.counters["customTitle"]!!.blocksSave)
+        val (first, second) = r.ui.draft!!.items
+        assertEquals(File("one"), r.form.photo(first))
+        assertTrue(r.ui.photoUnread(second) && !r.ui.photoUnread(first) && !r.ui.photoOnItsWay(second))
+        // No author stored: the form does not ask for one it cannot save.
+        r.form.next()
+        assertEquals(SiteAuditStep.Items, r.ui.step)
+        assertTrue(r.ui.canSubmit)
+    }
+
+    @Test fun aChangeIsSavedFromTheItemsPageAndNeverKeptAsADraft() = runTest {
+        val r = changing()
+        r.form.edit { it.copy(customTitle = "Roof", visibleToOperatives = true) }
+        r.form.next()
+        r.form.openItem("i1")
+        advanceUntilIdle()
+        assertTrue("its stored photo counts", r.ui.canSaveItem)
+        r.form.editItem { it.copy(title = "Fire door") }
+        advanceUntilIdle()
+        r.form.saveItem()
+        r.form.openItem("i2")
+        r.photo(picked())
+        advanceUntilIdle()
+        r.form.saveItem()
+        r.form.multiAdd(listOf({ picked("three.jpg") }))
+        advanceUntilIdle()
+        assertTrue(r.kept().isEmpty())
+        r.form.submit()
+        advanceUntilIdle()
+        val (opened, next) = r.sending.changes.single()
+        assertEquals(saved, opened)
+        assertEquals(listOf("Roof", true), listOf(next.customTitle, next.visibleToOperatives))
+        assertEquals(listOf("Fire door", "Window", "Photo item"), next.items.map { it.title })
+        assertEquals("only a photo taken again loses its link", listOf("https://one", null, null), next.items.map { it.imageUrl })
+        assertEquals(listOf(false, true, true), next.items.map { it.photo.isNotEmpty() })
+        assertEquals(listOf(0, 1, 2), next.items.map { it.place })
+        assertEquals(SiteAuditStep.Submitted, r.ui.step)
+        assertEquals(SiteAuditSendState.Saved, r.ui.sending(emptyMap()))
+        assertTrue(r.sending.submitted.isEmpty())
+        // Android closes the app on that page: it comes back there.
+        val again = Rig(this, kept = r.store)
+        again.form.openSaved("A1", "projects", r.form.filled())
+        advanceUntilIdle()
+        assertEquals(SiteAuditStep.Submitted to "A1", again.ui.step to again.ui.opened!!.id)
+    }
+
+    /** Somebody else took off an item this person changed: it is saved, and the page says what was not, also after Android closed the app. */
+    @Test fun aSavedChangeSaysWhatWasNotSaved() = runTest {
+        val words = "Somebody else took off an item you changed, so your change to it was not saved. The rest was saved."
+        val r = changing(SiteAuditSubmit.SavedExcept(words))
+        r.form.next()
+        advanceUntilIdle()
+        r.form.submit()
+        advanceUntilIdle()
+        assertEquals(SiteAuditStep.Submitted to words, r.ui.step to r.ui.dropped)
+        assertEquals(SiteAuditSendState.Saved, r.ui.sending(emptyMap()))
+        val again = Rig(this, kept = r.store)
+        again.form.openSaved("A1", "projects", r.form.filled())
+        advanceUntilIdle()
+        assertEquals(SiteAuditStep.Submitted to words, again.ui.step to again.ui.dropped)
+    }
+
+    @Test fun nothingMovesWhileAChangeIsSaved() = runTest {
+        val r = changing()
+        r.form.next()
+        r.sending.saving = CompletableDeferred()
+        r.form.submit()
+        advanceUntilIdle()
+        assertTrue(r.ui.submitting)
+        assertTrue("Back waits", r.form.back())
+        r.form.removeItem("i1")
+        r.form.openItem("i1")
+        r.form.newItem()
+        r.form.multiAdd(listOf({ picked() }))
+        advanceUntilIdle()
+        assertEquals(SiteAuditStep.Items, r.ui.step)
+        assertEquals(2 to 0, r.ui.draft!!.items.size to r.ui.adding)
+        assertNull(r.ui.item)
+        r.sending.saving!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(1, r.sending.changes.size)
+    }
+
+    /** The change was gone without a word: a new audit is on the phone by then, a changed one is kept by its page only. */
+    @Test fun aChangeBeingSavedComesBackWhenAndroidClosedTheApp() = runTest {
+        val r = changing()
+        r.form.edit { it.copy(customTitle = "Roof") }
+        r.form.next()
+        r.form.multiAdd(listOf({ picked() }))
+        advanceUntilIdle()
+        r.sending.saving = CompletableDeferred()
+        r.form.submit()
+        advanceUntilIdle()
+        assertTrue(r.ui.submitting)
+        val filled = r.form.filled()
+        val again = Rig(this, kept = r.store)
+        again.form.openSaved("A1", "projects", filled)
+        advanceUntilIdle()
+        assertEquals(r.ui.draft, again.ui.draft)
+        assertEquals(saved to SiteAuditStep.Items, again.ui.opened to again.ui.step)
+        assertTrue("it can be saved again", again.ui.canSubmit)
+        // The server had it after all: its photo has gone from the phone, and the audit is read again as it now is.
+        assertTrue(again.form.photo(again.ui.draft!!.items.last())!!.delete())
+        val landed = Rig(this, kept = r.store)
+        landed.sending.saved = SiteAuditOpened.Ready(saved.copy(customTitle = "Roof"), JsonObject(emptyMap()))
+        landed.form.openSaved("A1", "projects", filled)
+        advanceUntilIdle()
+        assertEquals(listOf("Roof", 2), landed.ui.draft!!.let { listOf(it.customTitle, it.items.size) })
+        assertEquals(SiteAuditStep.Details, landed.ui.step)
+        r.sending.saving!!.complete(Unit)
+        advanceUntilIdle()
+    }
+
+    @Test fun aChangeThatIsNotSavedStaysInTheForm() = runTest {
+        val answers = listOf(
+            SiteAuditSubmit.Refused("Connect to the internet to change this") to SiteAuditNotice.Text("Connect to the internet to change this"),
+            SiteAuditSubmit.NotSaved("server words") to SiteAuditNotice.NotSaved("server words"),
+            SiteAuditSubmit.NotAllowed to SiteAuditNotice.NotAllowed,
+            SiteAuditSubmit.RulesUnavailable to null,
+        )
+        for ((answer, notice) in answers) {
+            val r = changing(answer)
+            r.form.next()
+            r.form.removeItem("i2")
+            advanceUntilIdle()
+            r.form.submit()
+            advanceUntilIdle()
+            assertEquals(SiteAuditStep.Items, r.ui.step)
+            assertEquals(notice, r.ui.notice)
+            val about = r.ui.draft!!.customTitle
+            val late = when (answer) {
+                is SiteAuditSubmit.Refused -> LateReason.Words(answer.message, about)
+                is SiteAuditSubmit.NotSaved -> LateReason.Own(R.string.site_audit_last_error, about, "server words")
+                SiteAuditSubmit.NotAllowed -> LateReason.Own(R.string.personal_audit_cannot_save, about)
+                else -> LateReason.NoRules(about)
+            }
+            assertEquals("said over the app when the page has closed", late, r.failed)
+            assertEquals(answer == SiteAuditSubmit.RulesUnavailable, r.ui.retry != null)
+            assertEquals(1, r.ui.draft!!.items.size)
+            r.form.removeItem("i1")
+            advanceUntilIdle()
+            assertFalse("an audit keeps at least one item, as on the iPhone", r.ui.canSubmit)
+        }
+    }
+
+    @Test fun aHalfChangedAuditComesBackWhenAndroidClosedTheApp() = runTest {
+        val r = changing()
+        r.form.edit { it.copy(customTitle = "Roof") }
+        r.form.next()
+        r.form.multiAdd(listOf({ picked() }))
+        advanceUntilIdle()
+        val again = Rig(this, kept = r.store)
+        again.form.openSaved("A1", "projects", r.form.filled())
+        advanceUntilIdle()
+        assertEquals(r.ui.draft, again.ui.draft)
+        assertEquals(saved to SiteAuditStep.Items, again.ui.opened to again.ui.step)
+        assertTrue(again.form.photo(again.ui.draft!!.items.last())!!.exists())
+    }
+
+    @Test fun anAuditThatCannotBeOpenedSaysWhy() = runTest {
+        val cases = listOf(
+            SiteAuditOpened.Gone to SiteAuditNotice.NotOpened(gone = true), SiteAuditOpened.NotRead to SiteAuditNotice.NotOpened(gone = false),
+            SiteAuditOpened.NotAllowed to SiteAuditNotice.NotAllowed, SiteAuditOpened.RulesUnavailable to null,
+        )
+        for ((read, notice) in cases) {
+            val r = Rig(this)
+            r.sending.saved = read
+            r.form.openSaved("A1", "projects")
+            advanceUntilIdle()
+            assertNull(r.ui.draft)
+            assertTrue(r.ui.changing)
+            assertEquals(notice, r.ui.notice)
+            assertEquals(notice == null, r.ui.retry != null)
+        }
     }
 }

@@ -1,10 +1,13 @@
 package us.projectplanner.android.ui.materials
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -20,6 +23,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.R
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.MaterialEmailSending
 import us.projectplanner.android.data.MaterialSendInput
 import us.projectplanner.android.data.MaterialSendList
@@ -36,7 +41,10 @@ import us.projectplanner.android.rulebook.MaterialWhatsAppRecipient
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.nav.OpenPages
+import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.nav.SessionModels
 
 /**
@@ -616,6 +624,100 @@ class MaterialSendListControllerTest {
         assertNull(c.email.value.sent)
         c.dismissSendError()
         assertNull(c.email.value.error)
+    }
+
+    /** Known issue #1182: an order that failed after Back told nobody. [MaterialSendListController.failed] is what the app says then. */
+    @Test fun aSendThatDidNotGoIsKnownToTheAppUnderTheJobsName() = runTest {
+        val job = list.siteName
+        val said = mapOf(
+            // Never the page's "Send again is safe": the list opened anew can make another email of it.
+            MaterialSendResult.Unconfirmed("Send again is safe") to LateReason.Own(R.string.materials_email_unconfirmed_late, job),
+            MaterialSendResult.Unconfirmed(null) to LateReason.Own(R.string.materials_email_unconfirmed_late, job),
+            MaterialSendResult.StillSending to LateReason.Own(R.string.materials_email_unconfirmed_late, job),
+            MaterialSendResult.OnlineOnly("No signal") to LateReason.Words("No signal", job),
+            MaterialSendResult.NotSignedIn to LateReason.Own(R.string.materials_email_not_signed_in, job),
+            MaterialSendResult.NotConfigured to LateReason.Own(R.string.materials_email_not_configured, job),
+            MaterialSendResult.Refused("Not you") to LateReason.Words("Not you", job),
+            MaterialSendResult.EmailRefused("bad address") to LateReason.Own(R.string.materials_email_not_sent, job, "bad address"),
+            MaterialSendResult.RulesUnavailable to LateReason.NoRules(job),
+            MaterialSendResult.Sent(1, 2) to null,
+            MaterialSendResult.Sent(1, 2, listOf("bob@w.test", "ann@w.test")) to LateReason.Own(R.string.materials_email_refused_late, job, "bob@w.test, ann@w.test"),
+        )
+        for ((result, why) in said) {
+            val c = emailController(FakeEmail(result = result))
+            advanceUntilIdle()
+            c.toggleContact("c1")
+            assertNull(c.failed.first())
+            c.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
+            assertEquals(MaterialRequestType.Quote, c.email.value.pressed)
+            advanceUntilIdle()
+            assertEquals(result.toString(), why, c.failed.first())
+            c.failedTold()
+            assertNull(c.failed.first())
+        }
+    }
+
+    /** Press, Back, and only then the answer: said once over the app, and never while the page is open. */
+    @Test fun anOrderThatFailsAfterBackIsSaidOnceOverTheApp() = runTest {
+        val answer = CompletableDeferred<Unit>()
+        val email = object : MaterialEmailSending by FakeEmail() {
+            override suspend fun send(session: Session, input: MaterialSendInput): MaterialSendResult {
+                answer.await()
+                return MaterialSendResult.EmailRefused("bad address")
+            }
+        }
+        val c = MaterialSendListController(engine(), this, sender, email, session).also { it.listReady(list) }
+        val model = object : SaysWhatFailed {
+            override val failed = c.failed
+            override fun failedTold() = c.failedTold()
+        }
+        val page = Page(Routes.JOB_MATERIAL_SEND_LIST, mapOf("id" to "j1"))
+        val pages = OpenPages().apply { now(listOf(page)) }
+        val said = mutableListOf<LateReason>()
+        pages.sayWhatFailed(model, backgroundScope, page) { said += it }
+        advanceUntilIdle()
+        runCurrent()
+        c.toggleContact("c1")
+        c.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        runCurrent()
+        pages.now(emptyList())
+        runCurrent()
+        assertTrue(said.isEmpty())
+        answer.complete(Unit)
+        advanceUntilIdle()
+        runCurrent()
+        assertEquals(listOf<LateReason>(LateReason.Own(R.string.materials_email_not_sent, list.siteName, "bad address")), said)
+        assertNull(c.email.value.error)
+    }
+
+    /** An order to two wholesalers, stopped once its page was left. */
+    @Test fun twoWholesalersAreSaidOverTheAppToo() = runTest {
+        val c = emailController(FakeEmail())
+        advanceUntilIdle()
+        c.toggleLine("m2")
+        c.toggleContact("c1")
+        c.toggleContact("c3")
+        c.beginSend(MaterialRequestType.Order, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertEquals(LateReason.Words("Orders can only go to one wholesaler at a time.", list.siteName), c.failed.first())
+        c.failedTold()
+        assertNull(c.email.value.oneWholesaler)
+    }
+
+    /** The page was left before "Review materials" could ask: nothing goes, and the app says so. */
+    @Test fun aReviewNobodyIsLeftToAnswerSendsNothingAndIsSaid() = runTest {
+        val email = FakeEmail()
+        val c = emailController(email)
+        advanceUntilIdle()
+        c.toggleContact("c1")
+        c.beginSend(MaterialRequestType.Order, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertEquals(LateReason.Own(R.string.materials_email_review_left, list.siteName), c.failed.first())
+        c.failedTold()
+        assertNull(c.email.value.review)
+        assertNull(c.failed.first())
+        assertTrue(email.sent.isEmpty())
     }
 
     /** Known issue #817: the send list of the same job and day still said "sent" when it was opened again. */

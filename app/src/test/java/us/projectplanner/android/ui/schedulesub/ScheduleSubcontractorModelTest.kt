@@ -26,6 +26,8 @@ import org.junit.Test
 import us.projectplanner.android.data.BankHoliday
 import us.projectplanner.android.data.BankHolidayYears
 import us.projectplanner.android.data.BookingSaveOutcome
+import us.projectplanner.android.data.LateReason
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.ScheduleHoursPrefill
 import us.projectplanner.android.data.SubcontractorDayTimes
@@ -143,7 +145,7 @@ class ScheduleSubcontractorModelTest {
 
     private class Harness(val model: ScheduleSubcontractorModel, val closed: MutableList<List<String>>)
 
-    private fun CoroutineScope.harness(source: Source = Source(), saver: SubcontractorBookingSaving = Saver(), online: Boolean = true, calendarRules: RulebookEngine = engine(), asked: Flow<Unit>? = null, refusedAfterLeaving: () -> Unit = {}): Harness {
+    private fun CoroutineScope.harness(source: Source = Source(), saver: SubcontractorBookingSaving = Saver(), online: Boolean = true, calendarRules: RulebookEngine = engine(), asked: Flow<Unit>? = null, pageOpen: () -> Boolean = { true }, refusedAfterLeaving: (LateReason) -> Unit = {}): Harness {
         val closed = mutableListOf<List<String>>()
         val model = ScheduleSubcontractorModel(
             engine = engine(),
@@ -155,6 +157,7 @@ class ScheduleSubcontractorModelTest {
             scope = this,
             asked = asked,
             refusedAfterLeaving = refusedAfterLeaving,
+            pageOpen = pageOpen,
             onClose = { closed += it },
         )
         model.start()
@@ -184,6 +187,14 @@ class ScheduleSubcontractorModelTest {
         assertEquals(QuickChips.READY, ui.quickChips)
         assertEquals(SubBlocked.NoFirm, ui.blocked)
         assertTrue(ui.selectedDays.isEmpty())
+    }
+
+    /** Known issue #1410. */
+    @Test
+    fun firmsThatWereNotReadAreToldToThePage() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source()
+        source.state.value = ScheduleSubcontractorState.Ready(snapshot(emptyList()).copy(firmsUnread = NotRead.WAITING))
+        assertEquals(NotRead.WAITING, backgroundScope.harness(source).model.ready().firmsUnread)
     }
 
     @Test
@@ -540,7 +551,7 @@ class ScheduleSubcontractorModelTest {
 
     @Test
     fun aSaveRefusedAfterThePageWasLeftIsSaidOverTheApp() = runTest(UnconfinedTestDispatcher()) {
-        var refusals = 0
+        val refusals = mutableListOf<LateReason>()
         val refused = finished(BookingSaveOutcomeText.NOT_SAVED, "Booking not saved", "Missing or insufficient permissions.", clears = false)
         for (outcome in listOf(refused, CONFIRMED)) {
             val server = CompletableDeferred<Unit>()
@@ -549,7 +560,7 @@ class ScheduleSubcontractorModelTest {
                 server.await()
                 SubcontractorSaveReport(outcome, if (outcome == refused) emptyList() else request.days.map { it.dayKey })
             }
-            val h = visit.harness(saver = slow, refusedAfterLeaving = { refusals++ })
+            val h = visit.harness(saver = slow, refusedAfterLeaving = { refusals += it })
             h.model.ready()
             h.model.selectFirm("F1")
             advanceUntilIdle()
@@ -560,7 +571,33 @@ class ScheduleSubcontractorModelTest {
             advanceUntilIdle()
             assertNull(h.model.alert.value)
         }
-        assertEquals("the refusal, not the booking made", 1, refusals)
+        assertEquals("the refusal with its reason, not the booking made", listOf<LateReason>(LateReason.Words("Missing or insufficient permissions.")), refusals)
+    }
+
+    /** Back, and the page never opened again: the page being closed is what counts. While it is open it says it itself. */
+    @Test
+    fun aSaveRefusedOnceItsPageHasClosedIsSaidOverTheAppAndOnlyThen() = runTest(UnconfinedTestDispatcher()) {
+        val refused = finished(BookingSaveOutcomeText.NOT_SAVED, "Booking not saved", "Missing or insufficient permissions.", clears = false)
+        for (closes in listOf(true, false)) {
+            val refusals = mutableListOf<LateReason>()
+            var open = true
+            val server = CompletableDeferred<Unit>()
+            val slow = SubcontractorBookingSaving { _, _ ->
+                server.await()
+                SubcontractorSaveReport(refused, emptyList())
+            }
+            val h = backgroundScope.harness(saver = slow, pageOpen = { open }, refusedAfterLeaving = { refusals += it })
+            h.model.ready()
+            h.model.selectFirm("F1")
+            advanceUntilIdle()
+            h.model.confirm()
+            advanceUntilIdle()
+            open = !closes
+            server.complete(Unit)
+            advanceUntilIdle()
+            assertEquals("closed $closes", if (closes) listOf<LateReason>(LateReason.Words("Missing or insufficient permissions.")) else emptyList(), refusals)
+            assertEquals("closed $closes", !closes, h.model.alert.value != null)
+        }
     }
 
     /** The firms can be read before the people are: Confirm would have said "This booking could not be saved." */

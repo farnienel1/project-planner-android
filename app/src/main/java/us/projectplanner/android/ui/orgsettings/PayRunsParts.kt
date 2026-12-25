@@ -67,6 +67,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPInkLight
 import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.components.RulesUnavailableRow
+import us.projectplanner.android.ui.components.spokenByItsRow
 import us.projectplanner.android.ui.settings.SettingsCard
 import us.projectplanner.android.ui.settings.SettingsColor
 import us.projectplanner.android.ui.settings.SettingsText
@@ -396,7 +397,7 @@ private fun PayeDays(days: List<Int>, picked: String, tag: String, enabled: Bool
                             .semantics { contentDescription = name }.testTag("$tag.$day"),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(day.toString(), style = SettingsText.Subheadline, fontWeight = FontWeight.SemiBold, color = if (selected) Color.White else PPInk.Ink)
+                        Text(day.toString(), style = SettingsText.Subheadline, fontWeight = FontWeight.SemiBold, color = if (selected) Color.White else PPInk.Ink, modifier = Modifier.spokenByItsRow())
                     }
                 }
                 repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }

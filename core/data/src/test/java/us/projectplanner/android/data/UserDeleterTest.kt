@@ -55,6 +55,8 @@ class UserDeleterTest {
         val documents: Map<String, JsonObject?> = emptyMap(),
         val rows: Map<String, List<StoredDocument>> = emptyMap(),
         val failing: Set<String> = emptySet(),
+        /** Documents the security rules will not show. */
+        val denied: Set<String> = emptySet(),
     ) : UserDeleteReads {
         val asked = mutableListOf<String>()
         /** The documents read, in order. */
@@ -62,6 +64,7 @@ class UserDeleterTest {
         override suspend fun document(path: String): ServerRead<JsonObject?> {
             asked += path
             if (path in failing) return ServerRead.Failed("unavailable", "offline")
+            if (path in denied) return ServerRead.Failed("permission-denied", "not allowed")
             return ServerRead.Found(documents[path])
         }
         override suspend fun query(collectionPath: String, equals: List<Pair<String, String>>, inField: String?, inValues: List<String>, limit: Long?): ServerRead<List<StoredDocument>> {
@@ -526,6 +529,63 @@ class UserDeleterTest {
             listOf("users/o1", "users/o1/private/taxIds", "users/o1/orgMemberships/org1", "organizations/org1/userEmails/o1@x.test", "organizations/org1"),
             s.sink.paths()[1],
         )
+    }
+
+    /** A server the account batch reaches, whose answer is lost: Firestore sends it again, and the rules refuse the second. [saved]: whether the first was saved. */
+    private suspend fun afterALostAnswer(saved: Boolean): Pair<UserDeleteResult, Setup> {
+        val company = "organizations/org1"
+        val stored = defaultReads().documents.toMutableMap()
+        stored[company] = json("""{"members":{"a1":"admin","o1":"operative"}}""")
+        val denied = mutableSetOf<String>()
+        val s = setup(reads = Reads(stored, defaultReads().rows, denied = denied))
+        s.sink.onUpdate = { path ->
+            if (path == "users/o1") {
+                // Of an account that is gone the rules show nothing, not even that it is.
+                denied += listOf("users/o1", "users/o1/private/taxIds", "users/o1/orgMemberships/org1")
+                if (saved) stored[company] = json("""{"members":{"a1":"admin"}}""")
+                s.sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+            } else if (path == "$company/operatives/r1" || path.startsWith("invitations/")) {
+                s.sink.answerAtOnce = Result.success(Unit)
+            }
+        }
+        return s.deleter.delete(session, loaded()) to s
+    }
+
+    /** GitHub's emulator, 25 Dec 2026: the person was deleted and the app said they were not. */
+    @Test
+    fun aDeleteWhoseAnswerWasLostIsDone() = runTest {
+        val (result, s) = afterALostAnswer(saved = true)
+        assertEquals(UserDeleteResult.Deleted(null), result)
+        assertEquals("the account is not sent again", 1, s.sink.paths().count { "users/o1" in it })
+        assertEquals("their jobs are cleared too", 1, s.jobs.size)
+    }
+
+    /** An account that cannot be read is not proof that it is gone: the company still lists them. */
+    @Test
+    fun aRefusedDeleteIsNotCalledDoneWhileTheCompanyStillListsThem() = runTest {
+        val (result, s) = afterALostAnswer(saved = false)
+        assertTrue("$result", result is UserDeleteResult.Failed)
+        assertTrue(s.jobs.isEmpty())
+    }
+
+    /** Refused while their account still stands (an invited person, whom the company does not list), or while the server cannot be read: not done. */
+    @Test
+    fun aRefusedDeleteStaysRefusedWithTheirAccountThereOrNothingRead() = runTest {
+        for (failing in listOf(emptySet(), setOf("organizations/org1/userEmails/o1@x.test"))) {
+            // The company's list has lost them, so only their account, or the read that fails, says it was not saved.
+            val stored = defaultReads().documents + ("organizations/org1" to json("""{"members":{"a1":"admin"}}"""))
+            val denied = mutableSetOf<String>()
+            val failsLater = mutableSetOf<String>()
+            val s = setup(reads = Reads(stored, defaultReads().rows, failing = failsLater, denied = denied))
+            s.sink.onUpdate = {
+                failsLater += failing
+                if (failing.isNotEmpty()) denied += "users/o1"
+                s.sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+            }
+            val result = s.deleter.delete(session, loaded())
+            assertTrue("$failing $result", result is UserDeleteResult.Failed)
+            assertTrue(s.jobs.isEmpty())
+        }
     }
 
     @Test

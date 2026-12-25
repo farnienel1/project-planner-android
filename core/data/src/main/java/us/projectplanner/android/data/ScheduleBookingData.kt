@@ -118,6 +118,8 @@ data class ScheduleBookingSnapshot(
     val downloadUnanswered: Boolean = false,
     /** The small works whose id one of the [jobs] has too ([Live.Rows.twinSmallWorks]), for a booking on one of them ([jobOfBooking]). */
     val twinSmallWorks: List<JsonObject> = emptyList(),
+    /** [people] has nobody in it and the people list was not read ([NotRead]). */
+    val peopleUnread: NotRead? = null,
 )
 
 sealed interface ScheduleBookingState {
@@ -330,6 +332,7 @@ class ScheduleBookingData(
             holidayStatus = years.status(setOf(year, year + 1)),
             downloadUnanswered = downloadUnanswered,
             twinSmallWorks = jobs.twinSmallWorks,
+            peopleUnread = storedRows.notRead().takeIf { people.isEmpty() },
         ))
     }
 

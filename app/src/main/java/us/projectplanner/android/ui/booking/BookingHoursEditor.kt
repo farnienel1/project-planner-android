@@ -83,6 +83,8 @@ import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSegmentedPillsSelected
 import us.projectplanner.android.ui.components.RulesUnavailableRow
+import us.projectplanner.android.ui.components.spokenByItsRow
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.widestWord
 import us.projectplanner.android.ui.pay.TotalsRow
 import us.projectplanner.android.ui.components.EqualOrStacked
@@ -474,7 +476,7 @@ private fun SheetContent(ui: BookingEditorUi, actions: BookingEditorActions) {
                     Row(verticalAlignment = Alignment.Top, modifier = Modifier.testTag("bookingEditor.error")) {
                         Icon(Icons.Rounded.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(error.text(), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.RedText)
+                        Text(error.text(), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.RedText, modifier = Modifier.spokenWhenItAppears())
                     }
                 }
             }
@@ -770,7 +772,7 @@ private fun RateCardView(card: RateCard, actions: BookingEditorActions) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     val ink = if (chip.selected) Color.White else MaterialTheme.colorScheme.onSurface
-                    Text(stringResource(R.string.booking_edit_rate_title, chip.title), fontWeight = FontWeight.Bold, color = ink)
+                    Text(stringResource(R.string.booking_edit_rate_title, chip.title), fontWeight = FontWeight.Bold, color = ink, modifier = Modifier.spokenByItsRow())
                     // Full white on the brand fill: at 85 % it is 3.8:1 in dark mode (known issue #23).
                     Text(caption, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ink, modifier = Modifier.alpha(if (chip.selected) 1f else 0.85f), maxLines = 1)
                 }

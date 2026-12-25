@@ -51,6 +51,7 @@ import us.projectplanner.android.ui.booking.RevampColors
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.LastUpdatedLabel
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.spokenAsHeading
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.PPFont
@@ -174,7 +175,7 @@ private fun placeLook(kind: String): Pair<Painter, PPFamily> = when (kind) {
 @Composable
 private fun SectionHeader(title: String, trailing: String? = null) {
     Row(Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, top = 24.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, modifier = Modifier.weight(1f))
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, modifier = Modifier.weight(1f).spokenAsHeading())
         trailing?.let { Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.testTag("dailyOverview.sectionCount")) }
     }
 }

@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
 import us.projectplanner.android.data.MaterialSuggestion
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -74,6 +75,8 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.ServerWaitNote
 import us.projectplanner.android.ui.components.namedAlertTitle
+import us.projectplanner.android.ui.components.spokenField
+import us.projectplanner.android.ui.components.spokenHint
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.theme.PPColor
 
@@ -132,7 +135,7 @@ internal fun MaterialLineEditorContent(
             if (ui.suggestionsUnavailable) {
                 item { RulesUnavailableRow("materialLine.suggestions", modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
             } else {
-                item { Suggestions(form.query, ui.suggestions, onPick, onUseCustom) }
+                item { Suggestions(form.query, ui.suggestions, ui.catalogueUnread, onPick, onUseCustom) }
             }
         }
         if (matched == null) item { Hint() }
@@ -182,7 +185,7 @@ internal fun MaterialLineEditorContent(
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 shape = RoundedCornerShape(11.dp),
                 colors = fieldColors(),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("materialLine.notes"),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).spokenHint(stringResource(R.string.material_line_notes_placeholder), form.notes).testTag("materialLine.notes"),
             )
         }
         ui.serverWait?.let { item { ServerWaitNote(it, "materialLine", Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) } }
@@ -224,7 +227,7 @@ private fun SearchField(query: String, onSearch: (String) -> Unit) {
             focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card,
             focusedBorderColor = MaterialsTheme.Primary, unfocusedBorderColor = MaterialsTheme.Primary,
         ),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("materialLine.search"),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).spokenHint(stringResource(R.string.material_line_search), query).testTag("materialLine.search"),
     )
 }
 
@@ -267,12 +270,13 @@ private fun RoundButton(icon: ImageVector, label: String, tint: Color, backgroun
     ) { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(14.dp)) }
 }
 
-/** iOS `suggestionsList`: "N matches" / "No items match", each prediction, then "Use “…” as custom item". */
+/** iOS `suggestionsList`: "N matches" / "No items match", each prediction, then "Use “…” as custom item". [unread]: nothing found in a catalogue nobody read. */
 @Composable
-private fun Suggestions(query: String, suggestions: List<MaterialSuggestion>, onPick: (MaterialSuggestion) -> Unit, onUseCustom: () -> Unit) {
+private fun Suggestions(query: String, suggestions: List<MaterialSuggestion>, unread: NotRead?, onPick: (MaterialSuggestion) -> Unit, onUseCustom: () -> Unit) {
     PPCard(radius = 20.dp, tag = "materialLine.suggestions") {
         Text(
-            if (suggestions.isEmpty()) stringResource(R.string.material_line_no_match) else stringResource(R.string.material_line_matches, suggestions.size),
+            if (suggestions.isEmpty() && unread != null) stringResource(if (unread == NotRead.FAILED) R.string.list_not_read_failed else R.string.list_not_read)
+            else if (suggestions.isEmpty()) stringResource(R.string.material_line_no_match) else stringResource(R.string.material_line_matches, suggestions.size),
             fontSize = 12.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink2,
             modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp).testTag("materialLine.suggestions.count"),
         )
@@ -373,7 +377,7 @@ private fun QuantityRow(ui: MaterialLineEditorUi, units: List<UnitOption>, onCha
                     keyboardOptions = KeyboardOptions(keyboardType = if (unit?.decimalQuantity == true) KeyboardType.Decimal else KeyboardType.Number),
                     shape = RoundedCornerShape(11.dp),
                     colors = fieldColors(),
-                    modifier = Modifier.fillMaxWidth().testTag("materialLine.quantity"),
+                    modifier = Modifier.fillMaxWidth().spokenField(stringResource(R.string.material_line_quantity), form.quantity).testTag("materialLine.quantity"),
                 )
             }
             Column(Modifier.weight(1f)) {
@@ -400,7 +404,7 @@ private fun QuantityRow(ui: MaterialLineEditorUi, units: List<UnitOption>, onCha
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         shape = RoundedCornerShape(11.dp),
                         colors = fieldColors(),
-                        modifier = Modifier.fillMaxWidth().testTag("materialLine.contentAmount"),
+                        modifier = Modifier.fillMaxWidth().spokenField(stringResource(R.string.material_line_whats_in_one), form.contentAmount).testTag("materialLine.contentAmount"),
                     )
                 }
                 Column(Modifier.weight(1f)) {
@@ -485,7 +489,7 @@ private fun Field(
             keyboardOptions = materialKeyboard(keyboard),
             shape = RoundedCornerShape(10.dp),
             colors = fieldColors(),
-            modifier = Modifier.fillMaxWidth().testTag(tag),
+            modifier = Modifier.fillMaxWidth().then(if (label != null) Modifier.spokenField(label, value) else Modifier.spokenHint(placeholder, value)).testTag(tag),
         )
     }
 }

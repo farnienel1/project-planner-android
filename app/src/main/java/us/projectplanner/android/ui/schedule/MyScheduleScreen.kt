@@ -90,6 +90,8 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.RulesUnavailableRow
+import us.projectplanner.android.ui.components.spokenAsChosen
+import us.projectplanner.android.ui.components.spokenFor
 import us.projectplanner.android.ui.home.CalendarStub
 import us.projectplanner.android.ui.booking.BookingEditNotice
 import us.projectplanner.android.ui.booking.BookingEditRouting
@@ -427,7 +429,7 @@ private fun WeekStrip(ui: MyScheduleUi.Ready, onSelect: (String) -> Unit) {
                     .background(if (on) Color.White else PPColor.OnNavyFill, shape)
                     .border(if (picked) 2.dp else 0.5.dp, if (picked) PPColor.Glow else PPColor.OnNavyStroke, shape)
                     .clickable(role = Role.Tab) { onSelect(day.dayKey) }
-                    .then(if (ui.multiDays != null) Modifier.semantics { selected = picked } else Modifier)
+                    .spokenAsChosen(if (ui.multiDays != null) picked else on)
                     .testTag("schedule.strip.${day.dayKey}"),
                 contentAlignment = Alignment.Center,
             ) {
@@ -447,8 +449,8 @@ private fun WeekStrip(ui: MyScheduleUi.Ready, onSelect: (String) -> Unit) {
                         color = if (on) PPColor.Navy else Color.White, textAlign = TextAlign.Center,
                     )
                     Row(Modifier.height(6.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        if (day.leaveSlot != null) Dot(PPFamily.Trade.top, "schedule.strip.${day.dayKey}.leave")
-                        if (day.hasBookings) Dot(PPColor.Glow, "schedule.strip.${day.dayKey}.booked")
+                        if (day.leaveSlot != null) Dot(PPFamily.Trade.top, stringResource(R.string.schedule_annual_leave), "schedule.strip.${day.dayKey}.leave")
+                        if (day.hasBookings) Dot(PPColor.Glow, stringResource(R.string.schedule_strip_booked), "schedule.strip.${day.dayKey}.booked")
                     }
                 }
             }
@@ -507,7 +509,8 @@ private fun OnNavyPill(text: String, icon: ImageVector, tag: String, onClick: ()
 private val StripGutter = 16.dp
 
 @Composable
-private fun Dot(colour: Color, tag: String) = Box(Modifier.size(6.dp).clip(CircleShape).background(colour).testTag(tag))
+private fun Dot(colour: Color, spoken: String, tag: String) =
+    Box(Modifier.size(6.dp).clip(CircleShape).background(colour).semantics { contentDescription = spoken }.testTag(tag))
 
 private fun LazyListScope.managerDay(ui: MyScheduleUi.Ready, actions: RowActions, onAddBooking: (List<String>) -> Unit, onAddToCalendar: (String) -> Unit, onOpenLeave: () -> Unit, onMarker: (ClashMarkerUi) -> Unit) {
     val day = ui.selected ?: return
@@ -779,7 +782,7 @@ internal fun BookingRow(b: ScheduleBookingUi, onMarker: (ClashMarkerUi) -> Unit,
                 }
                 Spacer(Modifier.weight(1f))
                 if (canDelete) {
-                    val label = stringResource(R.string.booking_edit_delete_a11y)
+                    val label = spokenFor(stringResource(R.string.booking_edit_delete_a11y), b.title)
                     IconButton(onClick = { actions.onDelete(b) }, modifier = Modifier.semantics { contentDescription = label }.testTag("schedule.booking.${b.id}.delete")) {
                         Icon(Icons.Rounded.Delete, contentDescription = null, tint = PPInk.Ink2)
                     }

@@ -93,6 +93,7 @@ class BookingSaverTest {
     }
     private var openOrganization: String? = "o1"
     private var signedIn: String? = "u1"
+    private var clock = 1_765_700_000_000L
 
     private fun TestScope.saver(
         engine: CannedEngine,
@@ -104,7 +105,7 @@ class BookingSaverTest {
         return BookingSaver(
             engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 15_000), store, notices, online,
             scope = backgroundScope, signedSheets = sheets, replaceFollowUps = followUps, openOrganizationId = { openOrganization },
-            now = { 1_765_700_000_000L }, newId = { ids.removeFirst() }, signedInUid = { signedIn },
+            now = { clock }, newId = { ids.removeFirst() }, signedInUid = { signedIn },
         ) to store
     }
 
@@ -470,18 +471,45 @@ class BookingSaverTest {
         assertEquals(listOf("ID-2", "ID-3", "ID-2", "ID-3"), sink.sets.map { it.first.substringAfterLast('/') })
     }
 
-    /** What a page asks before it reads the stored bookings: an earlier save's are all there by then. */
+    /** What a page asks before it reads the stored bookings: an earlier save has written all of its own by then, and names them. */
     @Test fun waitingForEarlierSavesEndsOnceTheyHaveWrittenEverything() = runTest {
         val (saver, _) = saver(engine())
-        saver.waitForEarlierSaves()
+        assertEquals(emptySet<String>(), saver.waitForEarlierSaves(session))
         assertEquals("nothing on its way: at once", 0L, testScheduler.currentTime)
         sink.answerAtOnce = null
         launch { saver.save(session, input("TWO_PEOPLE")) }
         runCurrent()
         assertEquals(1, sink.sets.size)
-        saver.waitForEarlierSaves()
+        assertEquals(setOf("ID-2", "ID-3"), saver.waitForEarlierSaves(session))
         assertEquals(2, sink.sets.size)
         assertEquals(3_000L, testScheduler.currentTime)
+    }
+
+    /** What a save is made from is read in its own turn, told what the one before has just kept. Nothing to save writes nothing. */
+    @Test fun aSaveReadsWhatItSavesOnceTheOneBeforeHasEnded() = runTest {
+        sink.answerAtOnce = null
+        val (saver, _) = saver(engine())
+        launch { saver.save(session, input("TWO_PEOPLE")) }
+        runCurrent()
+        val told = mutableListOf<Pair<Set<String>, Int>>()
+        val report = saver.save(session) { kept ->
+            told += kept to sink.sets.size
+            null
+        }
+        assertEquals(listOf(setOf("ID-2", "ID-3") to 2), told)
+        assertEquals(BookingSaveOutcome.RulesUnavailable, report.outcome)
+        assertEquals(2, sink.sets.size)
+    }
+
+    /** Named for ten seconds, by when every list has heard of them, and never to another organisation. */
+    @Test fun whatASaveKeptIsNamedForAShortTimeInItsOwnOrganisation() = runTest {
+        val (saver, _) = saver(engine())
+        saver.save(session, input("TWO_PEOPLE"))
+        assertEquals(emptySet<String>(), saver.waitForEarlierSaves(session.copy(organizationId = "o2")))
+        clock += 10_000
+        assertEquals(setOf("ID-2", "ID-3"), saver.waitForEarlierSaves(session))
+        clock += 1
+        assertEquals(emptySet<String>(), saver.waitForEarlierSaves(session))
     }
 
     // MARK: - Not yet, nothing to do

@@ -2,6 +2,8 @@ package us.projectplanner.android.ui.schedulewizard
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.doubleOrNull
+import us.projectplanner.android.data.LateReason
+import us.projectplanner.android.data.lateReason
 import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.ui.booking.breakdownOf
 import us.projectplanner.android.ui.booking.Timeline
@@ -35,6 +37,7 @@ import us.projectplanner.android.data.BookingSaveOutcome
 import us.projectplanner.android.data.BookingSaveReport
 import us.projectplanner.android.data.BookingSaving
 import us.projectplanner.android.data.HolidayStatus
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.SchedulablePerson
 import us.projectplanner.android.data.ScheduleBookingData
 import us.projectplanner.android.data.ScheduleBookingSelection
@@ -44,6 +47,7 @@ import us.projectplanner.android.data.ScheduleBookingState
 import us.projectplanner.android.data.ScheduleDayHours
 import us.projectplanner.android.data.ScheduleHoursChoice
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.holding
 import us.projectplanner.android.data.jobWithId
 import us.projectplanner.android.rulebook.BookingConflictDecision
 import us.projectplanner.android.rulebook.BookingLeaveConflict
@@ -288,6 +292,8 @@ data class PickerUi(
     val trades: List<StaffTradeType> = emptyList(),
     /** The trade picked; "" for all. */
     val trade: String = "",
+    /** There is nobody to choose because the people were not read: not "No matching people". */
+    val unread: NotRead? = null,
 )
 
 /**
@@ -311,7 +317,9 @@ class ScheduleBookingModel(
     /** Somebody pressed Try again ([us.projectplanner.android.data.PlannedListener.retryAsks]). */
     private val asked: Flow<Unit>? = null,
     /** Something was not saved and the person has left the page (it was opened again since): the app-wide "Change not saved". */
-    private val refusedAfterLeaving: () -> Unit = {},
+    private val refusedAfterLeaving: (LateReason) -> Unit = {},
+    /** Whether this visit's page is still open ([us.projectplanner.android.ui.nav.OpenPages]): Back closes it, and the save goes on. */
+    private val pageOpen: () -> Boolean = { true },
     /** The screen closes; [bookedDays] are the days just booked (the job's week moves to the first), or empty. */
     private val onClose: (bookedDays: List<String>) -> Unit = {},
 ) {
@@ -352,7 +360,9 @@ class ScheduleBookingModel(
     /** The Hours sheet while it is open (iOS `operativeCustomHoursPick`). */
     val sheet: StateFlow<WizardHoursSheet?> = _sheet.asStateFlow()
 
-    @Volatile private var snapshot: ScheduleBookingSnapshot? = null
+    /** The bookings, people and jobs as last read. */
+    private val stored = MutableStateFlow<ScheduleBookingSnapshot?>(null)
+    private val snapshot: ScheduleBookingSnapshot? get() = stored.value
     @Volatile private var lastPlan: BookingSavePlan? = null
     @Volatile private var lastExisting: List<BookingSaveExisting> = emptyList()
     private var hoursAlertShown = false
@@ -383,7 +393,7 @@ class ScheduleBookingModel(
             ScheduleBookingState.NotFound -> return ScheduleBookingUi.NotFound
             is ScheduleBookingState.Ready -> state.snapshot
         }
-        snapshot = snap
+        stored.value = snap
         val unavailable = ScheduleBookingUi.RulesUnavailable
         val month = calendar.month(d.month ?: d.days.firstOrNull() ?: snap.todayKey)
         val quick = engine.scheduleQuickSelectOptions() ?: return unavailable
@@ -858,7 +868,7 @@ class ScheduleBookingModel(
         }
         val blocks = chosen?.blocks?.map { b -> WizardBlock(b.personKey, b.name, b.dayKeys.map { engine.timesheetChangeDayLabel(it) ?: return null }, b.message) }
         val canSave = d.days.isNotEmpty() && !unavailable && !loading && (chosen == null || (chosen.blocks.isEmpty() && chosen.unresolvedRequestIds.isEmpty()))
-        return PickerUi(p.search, p.filter, loading, shown, blocks, unavailable, canSave, trades, p.trade)
+        return PickerUi(p.search, p.filter, loading, shown, blocks, unavailable, canSave, trades, p.trade, snap.peopleUnread)
     }
 
     // MARK: - Save
@@ -874,23 +884,33 @@ class ScheduleBookingModel(
         if (ready.selectedDays != d.days || ready.people.map { it.key } != here) return
         draft.update { it.copy(saving = true) }
         scope.launch {
+            // Opened again before its turn, so nothing was saved: no answer of the rulebook's was missing.
+            var left = false
             // Once started, every booking is written even if Back is pressed and the page opened again meanwhile, as Book labour.
             val report = withContext(NonCancellable) {
-                // Another page's save may still be writing: its days are read after it, so none is booked twice.
-                saver.waitForEarlierSaves()
-                // Left meanwhile: this page's bookings are no longer kept up to date, so nothing is saved on them.
-                val input = if (this@launch.isActive) inputNow(d) else null
-                if (input == null) BookingSaveReport(BookingSaveOutcome.RulesUnavailable) else saver.save(session, input)
+                // Another page's save may still be writing: the bookings are read in this save's turn, once they hold what
+                // that one kept, so no day is booked twice.
+                saver.save(session) { kept ->
+                    // Left before its turn, or while its list was waited for: this page's bookings are no longer kept up to
+                    // date, so nothing is saved on them.
+                    left = !this@launch.isActive
+                    if (left) return@save null
+                    val snap = stored.holding(kept) { listOf(it.labour, it.schedule) }
+                    left = !this@launch.isActive
+                    if (left) return@save null
+                    snap?.let { inputOn(it, d) }
+                }
             }
             Feedback.play(FeedbackDecision.bookingSave(report.outcome))
-            // This visit is over: the page opened since is left alone, and what was not saved is said over the app.
-            if (isActive) finished(report, d) else if (report.outcome.leavesSomethingUnsaved) refusedAfterLeaving()
+            // This visit is over, or its page has closed: a page opened since is left alone, and what was not saved is said
+            // over the app, with the reason.
+            if (!left && isActive && pageOpen()) finished(report, d)
+            else (if (left) LateReason.Booking else report.outcome.lateReason())?.let(refusedAfterLeaving)
         }
     }
 
-    /** What [d] saves, on the bookings stored now. Null: no answer. */
-    private suspend fun inputNow(d: Draft): BookingSaveInput? {
-        val snap = snapshot ?: return null
+    /** What [d] saves, on the bookings [snap] holds. Null: no answer. */
+    private suspend fun inputOn(snap: ScheduleBookingSnapshot, d: Draft): BookingSaveInput? {
         val picked = d.people.mapNotNull { key -> snap.people.firstOrNull { it.key == key } }
         val shared = shared(d) ?: return null
         return source.input(snap, session, ScheduleBookingSelection(d.days, picked, shared, overridesOf(d, picked)), d.decisions, saver)

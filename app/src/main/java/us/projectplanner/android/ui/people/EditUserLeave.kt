@@ -57,6 +57,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.components.spokenField
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.swiftDecimals
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import java.text.DateFormatSymbols
@@ -198,7 +199,7 @@ internal fun LeaveEntitlementFields(ui: LeaveEntitlementUi, remaining: LeaveRema
                 Text("→", style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink2)
                 MonthMenu(stringResource(R.string.edit_user_leave_to), ui.endMonth, enabled, "$tag.leaveEnd", actions::setLeaveEndMonth)
             }
-            ui.yearError?.let { Text(it, style = body, color = PPInk.RedText, modifier = Modifier.testTag("$tag.leaveYearError")) }
+            ui.yearError?.let { Text(it, style = body, color = PPInk.RedText, modifier = Modifier.spokenWhenItAppears().testTag("$tag.leaveYearError")) }
         }
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp)

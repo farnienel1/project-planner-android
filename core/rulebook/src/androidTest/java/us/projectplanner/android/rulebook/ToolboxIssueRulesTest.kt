@@ -100,31 +100,69 @@ class ToolboxIssueRulesTest {
         assertEquals(first.addedUserIds, late.addedUserIds)
     }
 
+    // MARK: A RAMS to be signed (1.184.0, P710)
+
+    @Test fun everyRamsWriteSampleAnswersAsTheContractAndTellsNobody() = runTest {
+        samples("ramsSignatureWrite").forEach { sample ->
+            val answer = engine.ramsSignatureWrite(sample.args()[0].jsonObject)
+            assertWrite(sample, answer)
+            assertEquals(sample.name(), emptyList<JsonObject>(), answer!!.notices)
+        }
+    }
+
+    @Test fun theRequestOfARamsIsTheContracts() = runTest {
+        samples("ramsSignatureRequest").forEach { sample ->
+            val (issues, id) = sample.args()
+            assertEquals(sample.name(), Maybe(sample["expected"] as? JsonObject), engine.ramsSignatureRequest(issues.jsonArray.map { it.jsonObject }, id.jsonPrimitive.content))
+        }
+    }
+
+    @Test fun theWordsOfARamsToBeSignedArePacked() = runTest {
+        val copy = engine.ramsSignatureCopy()!!
+        assertEquals(listOf("Send for signatures", "Send RAMS for signatures"), listOf(copy.button, copy.heading))
+        assertTrue(copy.intro, copy.intro.startsWith("Choose everyone who must sign this RAMS."))
+    }
+
     // MARK: The people
 
     @Test fun everyPeopleSampleAnswersAsTheContract() = runTest {
         samples("toolboxTalkRecipientChoices").forEach { sample ->
-            val input = sample.input()
-            val expected = sample.expected()
-            val answer = engine.toolboxTalkRecipientChoices(
-                ToolboxPeopleSources(input.array("users"), input.array("operatives"), input.array("managers"), input.array("bookings"), input.array("managerSiteBookings")),
-                jobId = input.words("jobId").orEmpty(),
-                alreadySentUserIds = input.texts("alreadySentUserIds"),
-                search = input.words("search").orEmpty(),
-                trade = input.words("trade"),
-            )
-            val wanted = ToolboxRecipientChoices(
-                trades = expected.texts("trades"),
-                groups = expected.objects("groups").map { group ->
-                    ToolboxPeopleGroup(group.words("trade")!!, group.objects("people").map { person ->
-                        ToolboxPerson(person.words("userId")!!, person.words("name")!!, person.words("trade")!!, person.getValue("live").jsonPrimitive.boolean)
-                    })
-                },
-                eligibleUserIds = expected.texts("eligibleUserIds"),
-                emptyText = expected.words("emptyText")!!,
-            )
-            assertEquals(sample.name(), wanted, answer)
+            assertPeople(sample, sample.input()) { sources, job, sent, search, trade -> engine.toolboxTalkRecipientChoices(sources, job, sent, search, trade) }
         }
+    }
+
+    /** P710 (1.184.0): "Live" is among the chips, and `bookedText` is said when nobody booked can sign. */
+    @Test fun everySampleOfWhoSignsARamsAnswersAsTheContract() = runTest {
+        samples("ramsRecipientChoices").forEach { sample ->
+            assertPeople(sample, sample.args()[0].jsonObject) { sources, job, sent, search, trade -> engine.ramsRecipientChoices(sources, job, sent, search, trade) }
+        }
+    }
+
+    private suspend fun assertPeople(
+        sample: JsonObject,
+        input: JsonObject,
+        ask: suspend (ToolboxPeopleSources, String, List<String>, String, String?) -> ToolboxRecipientChoices?,
+    ) {
+        val expected = sample.expected()
+        val answer = ask(
+            ToolboxPeopleSources(input.array("users"), input.array("operatives"), input.array("managers"), input.array("bookings"), input.array("managerSiteBookings")),
+            input.words("jobId").orEmpty(),
+            input.texts("alreadySentUserIds"),
+            input.words("search").orEmpty(),
+            input.words("trade"),
+        )
+        val wanted = ToolboxRecipientChoices(
+            trades = expected.texts("trades"),
+            groups = expected.objects("groups").map { group ->
+                ToolboxPeopleGroup(group.words("trade")!!, group.objects("people").map { person ->
+                    ToolboxPerson(person.words("userId")!!, person.words("name")!!, person.words("trade")!!, person.getValue("live").jsonPrimitive.boolean)
+                })
+            },
+            eligibleUserIds = expected.texts("eligibleUserIds"),
+            emptyText = expected.words("emptyText")!!,
+            bookedText = expected.words("bookedText"),
+        )
+        assertEquals(sample.name(), wanted, answer)
     }
 
     @Test fun everySelectedTextSampleAnswersAsTheContract() = runTest {

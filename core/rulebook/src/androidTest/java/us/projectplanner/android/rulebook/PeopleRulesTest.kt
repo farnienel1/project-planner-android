@@ -2,6 +2,7 @@ package us.projectplanner.android.rulebook
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -96,16 +97,44 @@ class PeopleRulesTest {
         )
         // No rate (a missing employment type reads as self-employed); an hourly basis with 0 per hour counts as none
         // even with a day rate; one person's former-id row with a rate covers them; ids come back trimmed; no id, no row.
-        assertEquals(listOf("se1", "none", "hr0", "pad"), engine.usersMissingPayRate(pay))
-        assertEquals(emptyList<String>(), engine.usersMissingPayRate(emptyList()))
+        suspend fun missing(roster: List<JsonObject>, vararg profiles: JsonObject, privatePay: Boolean = false) =
+            engine.organizationUsersMissingPayRate("org1", privatePay, roster, profiles.toList())
+        assertEquals(listOf("se1", "none", "hr0", "pad"), missing(pay))
+        assertEquals(emptyList<String>(), missing(emptyList()))
         assertEquals("Set a day rate or hourly rate — self-employed people are paid from it.", engine.payRateRequiredMessage())
-        // A users document stripped by private pay reads as no rate; with its pay profile laid over, it has one.
-        val stripped = objOf("""{"firstName":"Sam","employmentType":"self_employed","isActive":true,"passwordSet":true,"role":"operative","permissions":{"operativeMode":true}}""")
+        // A users document stripped by private pay reads as no rate; with its pay profile, under a former id, it has one.
+        val stripped = objOf("""{"firstName":"Sam","employmentType":"self_employed","isActive":true,"passwordSet":true,"role":"operative","permissions":{"operativeMode":true},"formerUserIds":["inv-sam"]}""")
         val profile = answered(engine.parsePayProfileDocument("inv-sam", objOf("""{"payBasis":"day","dayRate":180,"firstName":"x"}""")))
         val strippedRow = answered(engine.parseUsers(listOf(StoredDocument("sam", stripped)), null, "Europe/London"))
-        assertEquals(listOf("sam"), engine.usersMissingPayRate(strippedRow))
-        val laid = answered(engine.overlayPayProfile(stripped, profile))
-        assertEquals(emptyList<String>(), engine.usersMissingPayRate(answered(engine.parseUsers(listOf(StoredDocument("sam", laid)), null, "Europe/London"))))
+        assertEquals(listOf("sam"), missing(strippedRow, privatePay = true))
+        assertEquals(emptyList<String>(), missing(strippedRow, profile, privatePay = true))
+    }
+
+    private fun contract(function: String) = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+        .filter { it.getValue("function").jsonPrimitive.content == function }.also { assertTrue(function, it.isNotEmpty()) }
+
+    /** 1.184.0 (P811): a rate at another company is none here, and is not asked for where it can't be given. */
+    @Test fun whoHasNoRateHereIsTheContracts() = runTest {
+        for (sample in contract("organizationUsersMissingPayRate")) {
+            val input = sample.getValue("input").jsonObject
+            fun rows(name: String) = (input[name] as? JsonArray).orEmpty().map { it.jsonObject }
+            val answer = engine.organizationUsersMissingPayRate(
+                input.getValue("organizationId").jsonPrimitive.content, input["privatePay"] == JsonPrimitive(true), rows("roster"), rows("payProfiles"),
+            )
+            assertEquals(sample.getValue("name").jsonPrimitive.content, sample.getValue("expected").jsonArray.map { it.jsonPrimitive.content }, answer)
+        }
+    }
+
+    /** 1.184.0 (P811): every "another company" sample, with private pay on and off. */
+    @Test fun whatAPayPageStartsFromIsTheContracts() = runTest {
+        for (sample in contract("payEditorStartingValues")) {
+            val args = sample.getValue("args").jsonArray
+            val options = args[2].jsonObject
+            // Android always gives the open company.
+            val organizationId = options["organizationId"]?.jsonPrimitive?.content ?: continue
+            val answer = engine.payEditorStartingValues(args[0].jsonObject, args[1] as? JsonObject, options["privatePay"] == JsonPrimitive(true), organizationId)
+            assertEquals(sample.getValue("name").jsonPrimitive.content, sample.getValue("expected"), answer)
+        }
     }
 
     @Test fun whoManagesOperativesAndSubcontractors() = runTest {
@@ -178,8 +207,11 @@ class PeopleRulesTest {
         assertEquals(null to "paye", none.number("rate") to none.text("employmentType"))
         assertEquals(21.0, inB("""{"userId":"sam","payBasis":"hourly","hourlyRate":21}""").number("rate"))
         assertEquals("a record here without a rate does not bring the other one back", null, inB("""{"userId":"sam","employmentType":"self_employed"}""").number("rate"))
-        // Their own company, an account that names none, and private pay off: as before.
-        for ((person, organization, switch) in listOf(Triple(sam, "company-a", true), Triple(JsonObject(sam - "organizationId"), "company-b", true), Triple(sam, "company-b", false))) {
+        // 1.184.0: nor with private pay off here.
+        val off = answered(engine.payEditorStartingValues(sam, null, privatePay = false, organizationId = "company-b"))
+        assertEquals(none["record"] to null, off["record"] to off.number("rate"))
+        // Their own company, private pay on or off, and an account that names none: as before.
+        for ((person, organization, switch) in listOf(Triple(sam, "company-a", true), Triple(sam, "company-a", false), Triple(JsonObject(sam - "organizationId"), "company-b", true))) {
             val start = answered(engine.payEditorStartingValues(person, null, switch, organization))
             assertEquals(person, start["record"])
             assertEquals(180.0, start.number("rate"))

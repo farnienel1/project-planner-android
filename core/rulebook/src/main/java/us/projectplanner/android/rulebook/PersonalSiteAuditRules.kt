@@ -47,13 +47,17 @@ suspend fun RulebookEngine.siteAuditFieldLabels(): Map<String, String>? =
 data class SiteAuditFieldCounter(val label: String, val over: Boolean, val blocksSave: Boolean)
 
 /**
- * `siteAuditFieldCounter(field, value)` for many (field, value) pairs, in order: the "34 / 120" under each field. Null
- * when any answer is missing. iOS: `CanonicalBusinessEngine.siteAuditFieldCounter(field:value:)`
+ * `siteAuditFieldCounter(field, value)` for many (field, value) pairs, in order: the "34 / 120" under each field. [stored]:
+ * the text a saved audit has in a field, which never blocks as long as it is left as it is. Null when any answer is missing. iOS: `CanonicalBusinessEngine.siteAuditFieldCounter(field:value:)`
  * (`PersonalSiteAuditFieldCounter`).
  */
-suspend fun RulebookEngine.siteAuditFieldCounters(fields: List<Pair<String, String>>): List<SiteAuditFieldCounter>? {
+suspend fun RulebookEngine.siteAuditFieldCounters(fields: List<Pair<String, String>>, stored: Map<String, String> = emptyMap()): List<SiteAuditFieldCounter>? {
     if (fields.isEmpty()) return emptyList()
-    return batch(fields.map { (field, value) -> RuleCall("siteAuditFieldCounter", args(JsonPrimitive(field), JsonPrimitive(value))) }).map { answer ->
+    val calls = fields.map { (field, value) ->
+        val was = stored[field]?.let { listOf(JsonObject(mapOf("stored" to JsonPrimitive(it)))) }.orEmpty()
+        RuleCall("siteAuditFieldCounter", JsonArray(listOf<JsonElement>(JsonPrimitive(field), JsonPrimitive(value)) + was))
+    }
+    return batch(calls).map { answer ->
         val row = answer.valueOrNull() as? JsonObject ?: return null
         val label = row["label"].textValue() ?: return null
         SiteAuditFieldCounter(

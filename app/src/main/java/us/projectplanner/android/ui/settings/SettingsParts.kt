@@ -63,6 +63,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.TwoSides
 import us.projectplanner.android.ui.components.nameInitials
+import us.projectplanner.android.ui.components.spokenAsHeading
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.PPColor
@@ -160,7 +161,7 @@ fun SettingsSectionTitle(text: String, top: Dp = 14.dp, tag: String? = null) {
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.8.sp,
         color = PPInk.Ink2,
-        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = top, bottom = 8.dp)
+        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = top, bottom = 8.dp).spokenAsHeading()
             .then(if (tag != null) Modifier.testTag(tag) else Modifier),
     )
 }

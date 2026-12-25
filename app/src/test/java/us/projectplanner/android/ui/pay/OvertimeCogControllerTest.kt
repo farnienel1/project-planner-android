@@ -114,9 +114,9 @@ class OvertimeCogControllerTest {
     )
 
     /** [job]: the page's own, which ends when the person signs out or changes company. */
-    private fun TestScope.page(engine: Engine, sink: WriteSink = NoSink, job: Job = Job(backgroundScope.coroutineContext[Job])): OvertimeController {
+    private fun TestScope.page(engine: Engine, sink: WriteSink = NoSink, job: Job = Job(backgroundScope.coroutineContext[Job]), mine: Boolean = true): OvertimeController {
         val page = OvertimePage(
-            personId = "u1", personName = "Pat Paye", visible = true, mine = true, rangeStart = "2026-11-26", rangeEnd = "2026-12-25", rangeTitle = "26 Nov – 25 Dec",
+            personId = "u1", personName = "Pat Paye", visible = true, mine = mine, rangeStart = "2026-11-26", rangeEnd = "2026-12-25", rangeTitle = "26 Nov – 25 Dec",
             organization = obj("""{"countryCode":"GB"}"""), timeZone = "Europe/London", requests = listOf(obj("""{"id":"r1"}""")),
         )
         val session = Session("u1", "pat@example.test", "org1", "Acme", "Europe/London", "operative", obj("""{"id":"u1"}"""), JsonObject(emptyMap()))
@@ -234,6 +234,23 @@ class OvertimeCogControllerTest {
         silent.startAgain()
         runCurrent()
         assertNull(silent.state.value.message)
+    }
+
+    /** A right taken away, or a request that goes, in the moment before the tap (known issue 1061). */
+    @Test fun aSaveTheAppDoesNotAllowSaysSo() = runTest {
+        val taps = listOf<Triple<String, Boolean, (OvertimeController) -> Unit>>(
+            Triple("Send for approval", false) { page -> page.send() },
+            Triple("Withdraw request", false) { page -> page.withdraw("r1") },
+            Triple("Withdraw a request that has gone", true) { page -> page.withdraw("gone") },
+            Triple("Generate overtime report", false) { page -> page.generate() },
+        )
+        for ((what, mine, tap) in taps) {
+            val page = page(Engine(writes), mine = mine)
+            tap(page)
+            runCurrent()
+            assertEquals(what, OvertimeMessage.Kind.NotAllowed, page.state.value.message)
+            assertEquals("$what: the buttons are free again", false, page.state.value.busy)
+        }
     }
 
     private val direct = OvertimeLineItem(line.line, booking, OvertimeWork.DIRECT)

@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.compliance
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.mapLatest
+import us.projectplanner.android.R
 import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
@@ -27,6 +28,7 @@ import us.projectplanner.android.data.ComplianceSharer
 import us.projectplanner.android.data.ComplianceZipItem
 import us.projectplanner.android.data.ComplianceZipOutcome
 import us.projectplanner.android.data.ComplianceZipper
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UploadCheckResult
 import us.projectplanner.android.data.UploadSource
@@ -175,6 +177,32 @@ class ComplianceController(
 ) {
     private val _ui = MutableStateFlow(ComplianceUi())
     val ui: StateFlow<ComplianceUi> = _ui.asStateFlow()
+
+    private val _failed = MutableStateFlow<LateReason?>(null)
+
+    /**
+     * A document not saved or removed, or a share link not made or turned off, for the app to say once the page has closed
+     * ([us.projectplanner.android.ui.nav.SaysWhatFailed]). Not the zip, nor links that could not be read: they change nothing.
+     */
+    val failed: StateFlow<LateReason?> = _failed.asStateFlow()
+
+    /** [failed] is said over the app instead. */
+    fun failedTold() {
+        _failed.value = null
+        _ui.update { it.copy(form = it.form?.copy(problem = null), problem = null, linksProblem = null) }
+    }
+
+    /** [problem] as the app says it when no page is left, in the page's own words (`problemText`). */
+    private fun late(problem: ComplianceProblem?, about: String?): LateReason? = when (problem) {
+        is ComplianceProblem.Words -> LateReason.Words(problem.text, about)
+        ComplianceProblem.RulesUnavailable -> LateReason.NoRules(about)
+        ComplianceProblem.ChooseFile -> LateReason.Own(R.string.compliance_choose_file_first, about)
+        is ComplianceProblem.SaveFailed ->
+            problem.message?.takeIf { it.isNotBlank() }?.let { LateReason.Words(it, about) } ?: LateReason.Own(R.string.compliance_not_saved, about)
+        ComplianceProblem.LocationNotRemoved -> LateReason.Own(R.string.pay_claims_location_not_removed, about)
+        is ComplianceProblem.ZipTooMany, is ComplianceProblem.ZipNotDownloaded, is ComplianceProblem.ZipCannotOpen, null -> null
+    }
+
     private var saving: Job? = null
     /**
      * The file the save under way is uploading, kept until that save ends (known issue #138). iOS's save takes its own
@@ -375,6 +403,7 @@ class ComplianceController(
         val form = _ui.value.form ?: return
         if (!form.mayPressSave) return
         _ui.update { it.copy(form = form.copy(saving = true, problem = null)) }
+        _failed.value = null
         uploading = form.file
         saving = scope.launch {
             val problem = run(form)
@@ -390,6 +419,7 @@ class ComplianceController(
                 val current = ui.form ?: return@update ui
                 if (problem == null) ui.copy(form = null) else ui.copy(form = current.copy(saving = false, problem = problem))
             }
+            _failed.value = late(problem, form.title)
         }
     }
 
@@ -462,11 +492,13 @@ class ComplianceController(
     fun confirmRemove() {
         val entry = _ui.value.removing ?: return
         _ui.update { it.copy(removing = null) }
+        _failed.value = null
         scope.launch {
             val outcome = editor.remove(session, entry.section, entry.id)
             Feedback.saved(FeedbackOutcomes.compliance(outcome))
             val problem = problemOf(outcome)
             _ui.update { it.copy(problem = problem, selected = if (problem == null) it.selected - key(entry) else it.selected) }
+            _failed.value = late(problem, entry.title)
         }
     }
 
@@ -525,6 +557,8 @@ class ComplianceController(
         loadingLinks = scope.launch {
             if ((quiet || _ui.value.linksRead) && sharer.gate() != ActionGate.Enabled) return@launch
             val result = sharer.list(session)
+            // The list no longer has it: it was turned off after all, so there is nothing to say over the app.
+            if (notOff != null && result is ComplianceShareResult.Done && result.value.none { it.id == notOff }) _failed.value = null
             _ui.update {
                 when {
                     result is ComplianceShareResult.Done ->
@@ -541,6 +575,7 @@ class ComplianceController(
         val chosen = chosen(page)
         if (chosen.isEmpty() || !_ui.value.mayShare) return
         _ui.update { it.copy(sharing = true, problem = null) }
+        _failed.value = null
         val asked = visit
         scope.launch {
             val result = sharer.create(session, page.documents, chosen.map(::key))
@@ -549,6 +584,7 @@ class ComplianceController(
                 if (result is ComplianceShareResult.Done) it.copy(sharing = false, createdLink = result.value.takeIf { visit == asked })
                 else it.copy(sharing = false, problem = problemOf(result))
             }
+            _failed.value = late(problemOf(result), about = null)
             if (result is ComplianceShareResult.Done) loadLinks()
             // Without a clear answer it is never said to be made, but it may be there and on: the list then has it, to turn off.
             else if (result is ComplianceShareResult.Said && result.maybeDone) loadLinks(quiet = true)
@@ -559,6 +595,7 @@ class ComplianceController(
     fun turnOffLink(link: ComplianceShareLinkRow) {
         if (!_ui.value.mayShare) return
         _ui.update { it.copy(sharing = true) }
+        _failed.value = null
         scope.launch {
             val result = sharer.revoke(session, link.id)
             val off = result is ComplianceShareResult.Done
@@ -567,6 +604,7 @@ class ComplianceController(
                 if (off) ui.copy(sharing = false, createdLink = ui.createdLink?.takeIf { it.id != link.id }, links = ui.links.filter { it.id != link.id }, linksProblem = null)
                 else ui.copy(sharing = false, linksProblem = problemOf(result))
             }
+            _failed.value = late(problemOf(result), about = null)
             if (off) loadLinks()
             // It may be off all the same: the list says so.
             else if (result is ComplianceShareResult.Said && result.maybeDone) loadLinks(quiet = true, notOff = link.id)

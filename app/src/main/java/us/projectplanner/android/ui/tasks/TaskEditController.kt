@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.tasks
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -15,6 +16,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.DailyOverviewInput
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.TaskBoardState
 import us.projectplanner.android.data.TaskDraft
@@ -254,6 +256,25 @@ class TaskEditController(
     private val _cardWrites = MutableStateFlow(TaskCardWrites())
     /** The Start / Reopen taps of the hub's cards ([actOnCard]). */
     val cardWrites: StateFlow<TaskCardWrites> = _cardWrites
+
+    /** The titles of the tasks whose cards were acted on, for [failed] to name one. */
+    private val cardTitles = HashMap<String, String>()
+
+    /** What the page says of a change that was not saved: the alert, else a card's line ([us.projectplanner.android.ui.nav.SaysWhatFailed]). */
+    val failed: Flow<LateReason?> = combine(_alert, _cardWrites) { alert, cards ->
+        when (alert) {
+            is TaskAlert.Failed -> LateReason.Words(alert.message, alert.title)
+            is TaskAlert.RulesUnavailable -> LateReason.NoRules()
+            is TaskAlert.FilesGone -> null
+            null -> cards.refused.entries.firstOrNull()?.let { (id, words) -> LateReason.Words(words, cardTitles[id]) }
+        }
+    }
+
+    /** [failed] is said over the app instead. */
+    fun failedTold() {
+        dismissAlert()
+        _cardWrites.update { it.copy(refused = emptyMap()) }
+    }
 
     // MARK: - When Android closes the app
 
@@ -653,6 +674,7 @@ class TaskEditController(
         val (action, _, isAssignee) = offered
         if (action == "complete") return openComplete(task, isAssignee)
         if (taskId in _cardWrites.value.saving) return
+        cardTitles[taskId] = task.text("title").orEmpty()
         _cardWrites.update { TaskCardWrites(it.saving + taskId, it.refused - taskId) }
         scope.launch {
             val result = editing.act(session, task, action, isAssignee)

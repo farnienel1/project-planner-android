@@ -308,10 +308,8 @@ class DeadlineRulesEmulatorTest {
             .map { it.id to FirestoreJson.document(it.data) }.filter { job.name in it.second.text("message").orEmpty() }
 
     /**
-     * The app gives an operative no change to make and writes nothing for them: this is the app's check alone. The security
-     * rules of rulebook 1.183.0 refuse such a write too (RULEBOOK §16, known issue #605, proposal P635); the ones before them
-     * let any member of the company write `deadlines_…` and `deadlineAssignments`. A test that the server itself refuses it
-     * comes when the owner has published them (known issue #1471).
+     * The app gives an operative no change to make and writes nothing for them: this is the app's check alone.
+     * [theServerRefusesAnOperativeToo] is the server's.
      */
     @Test fun anOperativeChangesNothing() = runBlocking<Unit> {
         rig()
@@ -329,6 +327,20 @@ class DeadlineRulesEmulatorTest {
             theirs.withNotices { it.reopen(theirs.session, mine.job, stored) },
         )
         assertEquals(List(6) { DeadlineSave.NotAllowed }, answers)
+        assertEquals("the deadline stands as it was", stored, mine.read().single())
+    }
+
+    /** An app that takes an operative for a manager is refused by the security rules (1.183.0, RULEBOOK §16, known issue #605). */
+    @Test fun theServerRefusesAnOperativeToo() = runBlocking<Unit> {
+        rig()
+        val mine = site(manager)
+        val id = newId()
+        val taken = Site(operative, rig().session(manager).copy(uid = operative.uid), mine.job)
+        assertEquals(DeadlineSave.Failed("permission-denied"), taken.editor.create(taken.session, mine.job, newId(), draft()))
+        assertEquals(emptyList<DeadlineCopy>(), mine.read())
+        assertEquals(DeadlineSave.Saved(id), mine.editor.create(mine.session, mine.job, id, draft()))
+        val stored = mine.read().single()
+        assertEquals(DeadlineSave.Failed("permission-denied"), taken.editor.progress(taken.session, mine.job, stored, 75))
         assertEquals("the deadline stands as it was", stored, mine.read().single())
     }
 

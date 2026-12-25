@@ -108,6 +108,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.StartTitleStyle
+import us.projectplanner.android.ui.components.spokenAsHeading
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
@@ -1127,7 +1128,7 @@ private fun CardTitle(text: String) {
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.4.sp,
         color = PPInk.Ink2,
-        modifier = Modifier.padding(start = 22.dp, end = 18.dp, top = 12.dp, bottom = 4.dp),
+        modifier = Modifier.padding(start = 22.dp, end = 18.dp, top = 12.dp, bottom = 4.dp).spokenAsHeading(),
     )
 }
 
@@ -1158,6 +1159,8 @@ private fun DetailsCard(p: PersonUi.Ready, tag: String) {
                     if (pay.basis == "hourly") add(Detail(Icons.Rounded.CurrencyPound, stringResource(R.string.person_hourly_rate), stringResource(R.string.person_rate_per_hour, rate), "rate"))
                     else add(Detail(Icons.Rounded.CurrencyPound, stringResource(R.string.person_day_rate), stringResource(R.string.person_rate_per_day, rate), "rate"))
                 }
+                // Another company's rate is not shown: this says where it is changed (`homeCompanyEditRefusal`, 1.184.0, P811).
+                pay.elsewhereMessage?.let { add(Detail(Icons.Rounded.CurrencyPound, stringResource(R.string.person_pay_rate), it, "payElsewhere")) }
             }
         }
         add(Detail(Icons.Rounded.Groups, stringResource(R.string.person_line_manager), p.lineManager, "lineManager"))
@@ -1171,8 +1174,8 @@ private fun DetailsCard(p: PersonUi.Ready, tag: String) {
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text(row.label, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2)
-                    // iOS `ManageUserDetailStaticRow`: 13 medium, at most two lines.
-                    Text(row.value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    // iOS `ManageUserDetailStaticRow`: 13 medium, at most two lines; the sentence about the pay whole.
+                    Text(row.value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.Ink, maxLines = if (row.key == "payElsewhere") Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

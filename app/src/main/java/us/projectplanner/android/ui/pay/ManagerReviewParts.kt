@@ -78,6 +78,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.RulesUnavailableRow
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.site.SignaturePng
 import us.projectplanner.android.ui.site.rememberSignaturePad
 
@@ -498,7 +499,7 @@ private fun SignOffPart(signOff: ManagerSignOff.Open, ui: SheetReviewUi, actions
         )
         // The Sign Off page closes when the sheet changed since it opened: why is said here.
         ui.message?.takeIf { ui.entryKey == SIGN_KEY }?.let { message ->
-            Text(message, color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("pay.manager.signOff.message"))
+            Text(message, color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.spokenWhenItAppears().testTag("pay.manager.signOff.message"))
         }
         GreenButton(
             stringResource(if (signOff.again) R.string.pay_manager_sign_again else R.string.pay_manager_sign_off),
@@ -657,7 +658,7 @@ internal fun ManagerSignContent(managed: ManagerSheet, ui: SheetReviewUi, onBack
             }
         }
         ui.message?.takeIf { ui.entryKey == SIGN_KEY }?.let { message ->
-            item { Text(message, color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("pay.managerSign.message")) }
+            item { Text(message, color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).spokenWhenItAppears().testTag("pay.managerSign.message")) }
         }
         held?.let { reason ->
             item { ReasonOrRetry(reason, "pay.managerSign.held", Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodyMedium) }

@@ -73,6 +73,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.OvertimeCardView
 import us.projectplanner.android.data.OvertimeChoiceLook
 import us.projectplanner.android.data.OvertimeLineView
@@ -87,12 +88,14 @@ import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.LoadingRow
+import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.OvertimeTile
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StatusPill
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.nav.startsAgainAfter
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -138,7 +141,7 @@ internal fun OvertimeWorkContent(ui: OvertimeUi, c: OvertimePageActions, onBack:
         when (val page = ui.page) {
             PayLoad.Loading -> item { LoadingRow("overtime.lines") }
             PayLoad.RulesUnavailable -> rulesMissing(c)
-            is PayLoad.Ready -> body(page.value, ui, c)
+            is PayLoad.Ready -> body(page.value, page.unread, ui, c)
         }
     }
     ui.confirm?.let { confirm ->
@@ -165,7 +168,7 @@ private fun LazyListScope.rulesMissing(c: OvertimePageActions) {
     }
 }
 
-private fun LazyListScope.body(page: OvertimePage, ui: OvertimeUi, c: OvertimePageActions) {
+private fun LazyListScope.body(page: OvertimePage, unread: NotRead?, ui: OvertimeUi, c: OvertimePageActions) {
     if (page.payFailed) {
         item { Note(stringResource(R.string.pay_own_details_failed), "overtime.lines.payFailed") }
         return
@@ -180,9 +183,10 @@ private fun LazyListScope.body(page: OvertimePage, ui: OvertimeUi, c: OvertimePa
     }
     val view = ui.view ?: return
     val labels = ui.labels ?: return
-    if (page.incomplete) item { Note(stringResource(R.string.ot_incomplete), "overtime.lines.incomplete", PPInk.RedText) }
+    if (page.incomplete && unread == null) item { Note(stringResource(R.string.ot_incomplete), "overtime.lines.incomplete", PPInk.RedText) }
     ui.offlineMessage?.let { item { Note(it, "overtime.lines.offline", PPInk.Ink2) } }
-    if (page.lines.isEmpty()) item { EmptyCard(page.emptyMessage, "overtime.lines.empty") }
+    if (unread != null) item { NotReadCard(unread, "overtime.lines") }
+    else if (page.lines.isEmpty()) item { EmptyCard(page.emptyMessage, "overtime.lines.empty") }
     items(view.lines.size) { i -> LineCard(view.lines[i], ui, c) }
     if (page.lines.isNotEmpty()) {
         item { Note(stringResource(R.string.pay_total_hours, page.totalLabel, page.totalText), "overtime.lines.total", PPInk.Ink) }
@@ -241,7 +245,7 @@ private fun MessageText(message: OvertimeMessage, c: OvertimePageActions) {
         OvertimeMessage.Kind.NothingOutside -> Note(stringResource(R.string.ot_nothing_outside), "overtime.message", PPInk.Ink)
         OvertimeMessage.Kind.NotAllowed -> Note(stringResource(R.string.ot_not_allowed), "overtime.message", PPInk.Ink)
         OvertimeMessage.Kind.RulesUnavailable -> Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("overtime.message.rulesUnavailable")) {
-            Text(stringResource(R.string.engine_failed), color = PPInk.RedText)
+            Text(stringResource(R.string.engine_failed), color = PPInk.RedText, modifier = Modifier.spokenWhenItAppears())
             TextButton(onClick = c::retry) { Text(stringResource(R.string.try_again)) }
         }
     }
@@ -516,7 +520,7 @@ private fun CogHours(preview: JsonObject?, changed: Boolean, error: String?) {
             error?.let {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.Rounded.Warning, contentDescription = null, tint = PPInk.RedText, modifier = Modifier.size(16.dp))
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("overtime.cog.error"))
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, fontWeight = FontWeight.SemiBold, modifier = Modifier.spokenWhenItAppears().testTag("overtime.cog.error"))
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {

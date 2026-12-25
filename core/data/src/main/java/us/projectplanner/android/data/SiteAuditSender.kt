@@ -7,6 +7,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.flow.Flow
@@ -32,6 +33,7 @@ import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.offline.OutboxRetryTimer
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
+import us.projectplanner.android.data.write.StoredRows
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -39,13 +41,18 @@ import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.canOpenSiteAudit
 import us.projectplanner.android.rulebook.fileDeletePermission
+import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.parseSiteAudits
 import us.projectplanner.android.rulebook.personalSiteAuditValidationError
+import us.projectplanner.android.rulebook.siteAuditEditError
 import us.projectplanner.android.rulebook.siteAuditFieldLimitError
 import us.projectplanner.android.rulebook.siteAuditPhotoObjectPath
+import us.projectplanner.android.rulebook.siteAuditVisibilityToSave
 import us.projectplanner.android.rulebook.siteAuditWriteFields
 import us.projectplanner.android.rulebook.taskViewerRole
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.uploadFileExtension
 
 /** What Submit came to. */
@@ -64,6 +71,33 @@ sealed interface SiteAuditSubmit {
 
     /** The phone could not keep it (no space). Nothing was sent. */
     data object NotKept : SiteAuditSubmit
+
+    /** A changed audit is on the server ([SiteAuditSending.change]). */
+    data object Saved : SiteAuditSubmit
+
+    /** As [Saved], but not what this person changed on an item somebody else took off meanwhile: [message] says so, in the rulebook's words. */
+    data class SavedExcept(val message: String) : SiteAuditSubmit
+
+    /** A changed audit did not reach the server: [message] in its words, if any. What was changed is still in the form. */
+    data class NotSaved(val message: String?) : SiteAuditSubmit
+}
+
+/** A saved audit as its form opens it ([SiteAuditSending.openSaved]). */
+sealed interface SiteAuditOpened {
+    /** [draft]: what is stored, under the audit's own id. [audit]: the same as `parseSiteAuditDocument` reads it, for its PDF. */
+    data class Ready(val draft: SiteAuditDraft, val audit: JsonObject) : SiteAuditOpened
+
+    /** This person may not change it. */
+    data object NotAllowed : SiteAuditOpened
+
+    /** It is not there any more. */
+    data object Gone : SiteAuditOpened
+
+    /** Neither the server nor this phone's copy could be read. */
+    data object NotRead : SiteAuditOpened
+
+    /** No rulebook answer: "Couldn't load the rules — try again". */
+    data object RulesUnavailable : SiteAuditOpened
 }
 
 /** Where a submitted audit is (iOS `SiteAuditUploadState`). */
@@ -99,7 +133,7 @@ sealed interface SiteAuditForReport {
     data object Gone : SiteAuditForReport
 }
 
-/** A new site audit's checks and sending, so its screens are tested with a fake. */
+/** A site audit's checks and sending, so its screens are tested with a fake. */
 interface SiteAuditSending {
     /** Each submitted audit's state, by id, since the app started. */
     val states: StateFlow<Map<String, SiteAuditSendState>>
@@ -109,8 +143,11 @@ interface SiteAuditSending {
 
     fun drafts(session: Session): Flow<List<SiteAuditDraft>>
 
-    /** Why [draft] cannot be submitted, in the rulebook's words; `.value` null when it can. Null without an answer. */
-    suspend fun problem(draft: SiteAuditDraft): Answered<String>?
+    /**
+     * Why [draft] cannot be submitted, in the rulebook's words; `.value` null when it can. Null without an answer.
+     * [changed]: the saved audit it was opened from, when it changes one.
+     */
+    suspend fun problem(draft: SiteAuditDraft, changed: SiteAuditDraft? = null): Answered<String>?
 
     /**
      * The pick-time check of a photo that is drawn again before it is kept: its type and bytes (`uploadAllowed` for
@@ -129,6 +166,16 @@ interface SiteAuditSending {
 
     /** Deletes a draft, or a submitted audit that was not saved, with its photos. */
     suspend fun discard(session: Session, id: String)
+
+    /** The saved audit [id] of a job of [kind], to be changed. */
+    suspend fun openSaved(session: Session, id: String, kind: String): SiteAuditOpened
+
+    /**
+     * Saves what is different between [opened] ([openSaved]) and [draft] to the audit [opened] is. [draft]'s own id is only
+     * its folder on this phone, where the photos taken for it are; an item keeps `imageUrl` until its photo is taken again.
+     * Answers when the server has.
+     */
+    suspend fun change(session: Session, opened: SiteAuditDraft, draft: SiteAuditDraft): SiteAuditSubmit
 }
 
 /**
@@ -153,6 +200,13 @@ interface SiteAuditSending {
  *
  * Discard deletes the photos already up only where `fileDeletePermission` allows and only when the server says the audit
  * was not saved. Photos and documents are only ever sent as the person who made the audit ([signedIn]).
+ *
+ * **Changing a saved audit** ([change]; P702, iOS `submitAudit` with `existingAudit`, web `siteAuditStore`) is never kept
+ * for later: what `offlineAvailability` answers for an action its table does not name, "onlineOnly". `siteAuditEditError`
+ * checks it, new photos go up under names of their own, and one transaction writes [siteAuditChange] over the audit read
+ * again from the server, if `canEditSiteAudit` still says so. An audit deleted meanwhile is never made again. The photos
+ * of a change that was not saved are deleted as above; one lost with an item a colleague took off is told
+ * (`siteAuditDroppedItemsText`).
  */
 class SiteAuditSender(
     private val engine: RulebookEngine,
@@ -217,7 +271,8 @@ class SiteAuditSender(
      * The rulebook has no check named for a job's audit (web proposal P702), so its words come from the personal audit's,
      * asked about one item at a time: its cap on photos and its job fields' limits are the personal audit's only.
      */
-    override suspend fun problem(draft: SiteAuditDraft): Answered<String>? {
+    override suspend fun problem(draft: SiteAuditDraft, changed: SiteAuditDraft?): Answered<String>? {
+        if (changed != null) return engine.siteAuditEditError(changed.edit(), draft.edit())
         val asked = draft.items.map { listOf(it) }.ifEmpty { listOf(emptyList()) }
         for (items in asked) {
             val shape = JsonObject(
@@ -254,10 +309,11 @@ class SiteAuditSender(
         }
         val problem = problem(draft) ?: return SiteAuditSubmit.RulesUnavailable
         problem.value?.let { return SiteAuditSubmit.Refused(it) }
+        val visible = engine.siteAuditVisibilityToSave(session.userDocument, draft.visibleToOperatives, stored = null) ?: return SiteAuditSubmit.RulesUnavailable
         val now = nowMs()
         val kept = store.save(
             SiteAuditDraftOwner(session),
-            draft.copy(createdAtMs = draft.createdAtMs ?: now, submittedAtMs = now, updatedAtMs = now),
+            draft.copy(createdAtMs = draft.createdAtMs ?: now, submittedAtMs = now, updatedAtMs = now, visibleToOperatives = visible),
         )
         if (!kept) return SiteAuditSubmit.NotKept
         start(session, draft.id, SyncWriteTrigger.USER_ACTION)
@@ -314,29 +370,36 @@ class SiteAuditSender(
         for ((index, item) in draft.items.withIndex()) {
             if (item.imageUrl != null) continue
             say(id, SiteAuditSendState.Uploading(index + 1, draft.items.size))
-            val source = UploadSource(store.photo(owner, id, item.photo), item.fileName, item.declaredType, photo = true)
-            var path: String? = null
-            val outcome = withTimeoutOrNull(photoLimitMs) {
-                uploader.upload(UPLOAD_KIND, source, onStarting = { path = it }) { photoPath(session, id, created, item, it) }
-            }
-            val refusal = when (outcome) {
-                is UploadOutcome.Uploaded -> null
-                is UploadOutcome.Refused -> return SiteAuditSendState.NotSent(outcome.message)
-                UploadOutcome.RulesUnavailable -> return none
-                is UploadOutcome.Failed -> SiteAuditSendState.NotSent(outcome.message)
-                null -> SiteAuditSendState.NotSent()
-            }
-            // Read also after a refusal: this very photo may be up already, from a try whose answer was lost (§29).
-            val url = path?.let { link(it) }
-            if (url == null) return refusal ?: SiteAuditSendState.NotSent()
+            val sent = sendPhoto(session, id, id, created, item)
+            val url = sent.url ?: return sent.refusal
             draft = store.update(owner, id) { kept ->
-                kept.copy(items = kept.items.map { if (it.id == item.id) it.copy(imageUrl = url, imagePath = path) else it })
+                kept.copy(items = kept.items.map { if (it.id == item.id) it.copy(imageUrl = url, imagePath = sent.path) else it })
             } ?: return if (store.load(owner, id) == null) null else SiteAuditSendState.NotSent()
             if (signedIn() != session.uid) return null
         }
         say(id, SiteAuditSendState.Saving)
         // Once it is on its way to the server, a sign-out or Discard waits for the answer.
         return withContext(NonCancellable) { write(session, draft, created, trigger) }
+    }
+
+    /** A photo that went up: its name and its link; no [url]: why not. */
+    private class PhotoSent(val path: String?, val url: String?, val refusal: SiteAuditSendState.NotSent)
+
+    /** Sends the photo of [item], kept in the [folder] of a draft, for the audit [id]. */
+    private suspend fun sendPhoto(session: Session, folder: String, id: String, created: Long, item: SiteAuditDraftItem): PhotoSent {
+        val source = UploadSource(store.photo(SiteAuditDraftOwner(session), folder, item.photo), item.fileName, item.declaredType, photo = true)
+        var path: String? = null
+        val outcome = withTimeoutOrNull(photoLimitMs) {
+            uploader.upload(UPLOAD_KIND, source, onStarting = { path = it }) { photoPath(session, id, created, item, it) }
+        }
+        val refusal = when (outcome) {
+            is UploadOutcome.Refused -> return PhotoSent(null, null, SiteAuditSendState.NotSent(outcome.message))
+            UploadOutcome.RulesUnavailable -> return PhotoSent(null, null, SiteAuditSendState.NotSent(rulesUnavailable = true))
+            is UploadOutcome.Failed -> SiteAuditSendState.NotSent(outcome.message)
+            is UploadOutcome.Uploaded, null -> SiteAuditSendState.NotSent()
+        }
+        // Read also after a refusal: this very photo may be up already, from a try whose answer was lost (§29).
+        return PhotoSent(path, path?.let { link(it) }, refusal)
     }
 
     private suspend fun photoPath(session: Session, id: String, created: Long, item: SiteAuditDraftItem, extension: String): String? =
@@ -355,7 +418,11 @@ class SiteAuditSender(
         val job = draft.job ?: return none
         val dayStart = engine.organizationDayStartMs(draft.date, session.timeZone) ?: return none
         val moments = SiteAuditMoments(writer::timestamp)
-        val audit = document(session, draft, job, dayStart, created, moments::at) { it.imageUrl.orEmpty() }
+        // Who hides it is asked again while their own company is open; else it goes as they chose it at Submit.
+        val open = opened.value?.takeIf { SiteAuditDraftOwner(it) == SiteAuditDraftOwner(session) }
+        val visible = if (open == null) draft.visibleToOperatives
+        else engine.siteAuditVisibilityToSave(open.userDocument, draft.visibleToOperatives, stored = null) ?: return none
+        val audit = document(session, draft.copy(visibleToOperatives = visible), job, dayStart, created, moments::at) { it.imageUrl.orEmpty() }
         val fields = RulebookWrite.fromAnswer(engine.siteAuditWriteFields(null, audit))?.set?.takeIf { it.isNotEmpty() } ?: return none
         val path = path(session.organizationId, draft.id)
         val result = writer.transaction(session.uid, trigger) {
@@ -386,23 +453,8 @@ class SiteAuditSender(
             "date" to at(dayStart),
             "createdAt" to at(created),
             "createdByUserId" to JsonPrimitive(session.uid),
-            // What both apps start with and what a missing value is read as. Who may turn it off is not in the rulebook (P701).
-            "visibleToOperatives" to JsonPrimitive(true),
-            "items" to JsonArray(draft.items.map { item ->
-                JsonObject(
-                    mapOf(
-                        "id" to JsonPrimitive(item.id),
-                        "title" to JsonPrimitive(item.title),
-                        "location" to JsonPrimitive(item.location),
-                        "assignee" to JsonPrimitive(item.assignee),
-                        "comments" to JsonPrimitive(item.comments),
-                        "annotations" to JsonPrimitive(item.annotations),
-                        "imageURL" to JsonPrimitive(link(item)),
-                        "imageCapturedAt" to at(item.takenAtMs),
-                        "createdAt" to at(item.takenAtMs),
-                    ),
-                )
-            }),
+            "visibleToOperatives" to JsonPrimitive(draft.visibleToOperatives),
+            "items" to JsonArray(draft.items.map { siteAuditItemRow(it, link(it), at) }),
         ),
     )
 
@@ -418,7 +470,7 @@ class SiteAuditSender(
         val created = draft.createdAtMs ?: return SiteAuditForReport.Gone
         val dayStart = engine.organizationDayStartMs(draft.date, session.timeZone) ?: return SiteAuditForReport.RulesUnavailable
         val copies = store.copyPhotos(owner, id, newFile) ?: return SiteAuditForReport.Gone
-        val fields = document(session, draft, job, dayStart, created, ::storedMoment) { copies[it.id]?.path.orEmpty() }
+        val fields = document(session, draft, job, dayStart, created, ::instant) { copies[it.id]?.path.orEmpty() }
         val audit = engine.parseSiteAudits(listOf(StoredDocument(draft.id, fields)), session.timeZone)?.singleOrNull()
         if (audit == null) {
             copies.values.forEach { it.delete() }
@@ -426,11 +478,6 @@ class SiteAuditSender(
         }
         return SiteAuditForReport.Ready(audit, job)
     }
-
-    /** A moment as a stored Timestamp is read ([FirestoreJson]). */
-    private fun storedMoment(epochMs: Long) = JsonObject(
-        mapOf("seconds" to JsonPrimitive(Math.floorDiv(epochMs, 1_000L)), "nanoseconds" to JsonPrimitive(Math.floorMod(epochMs, 1_000L) * 1_000_000L)),
-    )
 
     override suspend fun discard(session: Session, id: String) {
         stop(id)
@@ -446,13 +493,110 @@ class SiteAuditSender(
         if (photos.isNotEmpty()) deletePhotos(session, id, photos)
     }
 
-    /** Only when the server says the audit was never saved: its photos would otherwise be gone from a saved audit. */
-    private suspend fun deletePhotos(session: Session, id: String, photos: List<String>) {
-        if (reader.serverOnly(path(session.organizationId, id)) != DocumentRead.Missing) return
+    /**
+     * Only when the server says the audit was never saved: its photos would otherwise be gone from a saved audit. Of a saved
+     * one, those [unused] finds in it.
+     */
+    private suspend fun deletePhotos(session: Session, id: String, all: List<String>, unused: (JsonObject) -> List<String> = { emptyList() }) {
+        val photos = when (val read = reader.serverOnly(path(session.organizationId, id))) {
+            DocumentRead.Missing -> all
+            is DocumentRead.Found -> unused(FirestoreJson.document(read.data)).ifEmpty { return }
+            is DocumentRead.Failed -> return
+        }
         val role = engine.taskViewerRole(session.userDocument) ?: return
         val now = nowMs()
         val allowed = photos.filter { engine.fileDeletePermission(it, session.organizationId, session.uid, role, now, null) == true }
         uploader.deleteEach(allowed) { signedIn() == session.uid }
+    }
+
+    // MARK: Changing a saved audit
+
+    override suspend fun openSaved(session: Session, id: String, kind: String): SiteAuditOpened {
+        val stored = when (val read = reader.serverThenCache(path(session.organizationId, id))) {
+            is DocumentRead.Found -> FirestoreJson.document(read.data)
+            DocumentRead.Missing -> return SiteAuditOpened.Gone
+            is DocumentRead.Failed -> return SiteAuditOpened.NotRead
+        }
+        val none = SiteAuditOpened.RulesUnavailable
+        if (!(engine.mayChangeSiteAudits(session, listOf(stored))?.single() ?: return none)) return SiteAuditOpened.NotAllowed
+        val audit = engine.parseSiteAudits(listOf(StoredDocument(id, stored)), session.timeZone)?.singleOrNull() ?: return none
+        val view = siteAuditViews(engine, listOf(audit), session.timeZone)?.single() ?: return none
+        val items = view.items.mapIndexed { place, item ->
+            SiteAuditDraftItem(
+                item.id, photo = "", fileName = "", takenAtMs = 0, place = place, title = item.title, comments = item.comments,
+                assignee = item.assignee, location = item.location, annotations = item.annotations, imageUrl = item.photoUrl,
+            )
+        }
+        val job = SiteAuditDraftJob(audit.text("projectId").orEmpty(), kind, view.jobNumber, view.jobName)
+        return SiteAuditOpened.Ready(
+            SiteAuditDraft(
+                id, view.type, view.dayKey.orEmpty(), view.authorName, job, view.customTitle, items, nextPlace = items.size,
+                visibleToOperatives = audit.flag("visibleToOperatives") ?: return none,
+            ),
+            audit,
+        )
+    }
+
+    /** In the app's scope: a page that closes meanwhile leaves nothing half done. */
+    override suspend fun change(session: Session, opened: SiteAuditDraft, draft: SiteAuditDraft): SiteAuditSubmit = scope.async { changed(session, opened, draft) }.await()
+
+    private suspend fun changed(session: Session, opened: SiteAuditDraft, draft: SiteAuditDraft): SiteAuditSubmit {
+        when (val g = gate.gate(CHANGE_ACTION, online.value)) {
+            ActionGate.Enabled -> Unit
+            is ActionGate.Disabled -> return SiteAuditSubmit.Refused(g.message)
+            ActionGate.RulesUnavailable -> return SiteAuditSubmit.RulesUnavailable
+        }
+        val problem = problem(draft, opened) ?: return SiteAuditSubmit.RulesUnavailable
+        problem.value?.let { return SiteAuditSubmit.Refused(it) }
+        // Every photo sent, by its name: its link, or null when that was not heard.
+        val sent = linkedMapOf<String, String?>()
+        val now = nowMs()
+        val result = try {
+            val links = mutableMapOf<String, String>()
+            var refusal: SiteAuditSendState.NotSent? = null
+            for (item in draft.items.filter { it.photo.isNotEmpty() }) {
+                if (signedIn() != session.uid) return SiteAuditSubmit.NotSaved(null)
+                val photo = sendPhoto(session, draft.id, opened.id, now, item)
+                photo.path?.let { sent[it] = photo.url }
+                if (photo.url == null) { refusal = photo.refusal; break }
+                links[item.id] = photo.url
+            }
+            val stopped = refusal
+            when {
+                stopped == null -> writeChange(session, opened, draft.copy(items = draft.items.map { it.copy(imageUrl = links[it.id] ?: it.imageUrl) }))
+                stopped.rulesUnavailable -> SiteAuditSubmit.RulesUnavailable
+                else -> SiteAuditSubmit.NotSaved(stopped.message)
+            }
+        } finally {
+            if (sent.isNotEmpty()) withContext(NonCancellable) {
+                deletePhotos(session, opened.id, sent.keys.toList()) { audit ->
+                    val shown = audit.siteRows("items").map { it.text("imageURL") }
+                    sent.filterValues { it == null || it !in shown }.keys.toList()
+                }
+            }
+        }
+        if (result == SiteAuditSubmit.Saved || result is SiteAuditSubmit.SavedExcept) store.remove(SiteAuditDraftOwner(session), draft.id)
+        return result
+    }
+
+    private suspend fun writeChange(session: Session, opened: SiteAuditDraft, next: SiteAuditDraft): SiteAuditSubmit {
+        if (signedIn() != session.uid) return SiteAuditSubmit.NotSaved(null)
+        val path = path(session.organizationId, opened.id)
+        val result = writer.transaction<SiteAuditSubmit>(session.uid, SyncWriteTrigger.USER_ACTION) {
+            // Deleted meanwhile: never made again.
+            val stored = read(path) ?: return@transaction SiteAuditSubmit.Refused(engine.textConstant(MISSING_MESSAGE) ?: noAnswer())
+            if (!(engine.mayChangeSiteAudits(session, listOf(stored))?.single() ?: noAnswer())) return@transaction SiteAuditSubmit.NotAllowed
+            val change = engine.siteAuditChange(session, stored, opened, next) ?: noAnswer()
+            val (set, tokens) = StoredRows.tokenized(change.write.set) { seconds, nanos -> timestamp(seconds, nanos) }
+            update(path, RulebookWrite(set as JsonObject, change.write.remove), withMetadata = true, tokens = tokens)
+            change.dropped?.let { SiteAuditSubmit.SavedExcept(it) } ?: SiteAuditSubmit.Saved
+        }
+        return when (result) {
+            is TransactionResult.Committed -> result.value
+            TransactionResult.RulesUnavailable -> SiteAuditSubmit.RulesUnavailable
+            TransactionResult.NotAllowed -> SiteAuditSubmit.NotSaved(null)
+            is TransactionResult.Failed -> SiteAuditSubmit.NotSaved(result.message.takeIf { it.isNotBlank() })
+        }
     }
 
     private suspend fun stop(id: String) {
@@ -492,6 +636,12 @@ class SiteAuditSender(
     companion object {
         /** `OFFLINE_ACTIONS` id of submitting a new site audit (allowed offline). iOS `OfflinePolicy` `site_audit.submit`. */
         const val OFFLINE_ACTION = "site_audit.submit"
+
+        /** Changing a saved audit. Not in `OFFLINE_ACTIONS`, so `offlineAvailability` answers "onlineOnly". */
+        const val CHANGE_ACTION = "site_audit.edit"
+
+        /** Web's words for an edit of a document that is gone. */
+        private const val MISSING_MESSAGE = "EDIT_OF_MISSING_DOCUMENT_MESSAGE"
 
         /** The Storage upload kind of a job audit's photo (`STORED_FILE_KINDS`): photos only, 10 MB. */
         const val UPLOAD_KIND = "site_audit_photo"

@@ -12,6 +12,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import us.projectplanner.android.data.AccountDeleter
 import us.projectplanner.android.data.AccountDeletionRunner
+import us.projectplanner.android.data.AddressSearch
 import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.PasswordResetSender
 import us.projectplanner.android.data.StaffPasswordResetSender
@@ -165,6 +166,7 @@ import us.projectplanner.android.data.OwnTimesheetSaver
 import us.projectplanner.android.data.TimesheetEntryAmountEditor
 import us.projectplanner.android.data.TimesheetSubmittedNotifier
 import us.projectplanner.android.data.PersonalSiteAuditEditor
+import us.projectplanner.android.data.PhoneAddressSearch
 import us.projectplanner.android.data.AttachmentUploader
 import us.projectplanner.android.data.StorageUploader
 import us.projectplanner.android.data.SubcontractorDocumentEditor
@@ -1476,7 +1478,9 @@ object DataModule {
         connectivity: Connectivity,
         uploader: StorageUploader,
         links: FileLinks,
-    ): OrgSettingsSaves = OrganisationSettingsEditor(engine, writer, gate, connectivity.isOnline, uploader = uploader, links = links)
+        addresses: AddressSearch,
+    ): OrgSettingsSaves =
+        OrganisationSettingsEditor(engine, writer, gate, connectivity.isOnline, uploader = uploader, links = links, addresses = addresses)
 
     /** Public holidays from Nager.Date (no key), saved in the app's cache folder for offline use, as iOS does. */
     @Provides @Singleton
@@ -1489,4 +1493,8 @@ object DataModule {
     /** The site map's postcode lookups on postcodes.io (no key; only the postcode is sent), as iOS and web. */
     @Provides @Singleton
     fun providePostcodeLookup(@ApplicationContext context: Context, engine: RulebookEngine): PostcodeLookup = PostcodeLookup(engine, context.filesDir)
+
+    /** Where a company's address is, for its map: the phone's own map service (no key), as the iPhone asks Apple's. */
+    @Provides @Singleton
+    fun provideAddressSearch(@ApplicationContext context: Context): AddressSearch = PhoneAddressSearch(context)
 }

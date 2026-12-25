@@ -14,17 +14,10 @@
     <string name="compliance_tick_hint">Tick documents to download them as a zip or share them with a %1$d-day link.</string>
     <string name="compliance_selected">%1$d selected</string>
     <string name="compliance_download_zip">Download zip</string>
-    <!-- Share links: iOS shareAndZipBar and linksBlock (Swift). What a link's line says besides its documents waits for the owner (Q83). -->
+    <!-- Share links: iOS shareAndZipBar and linksBlock (Swift). A link's line and the words of its card are the rulebook's. -->
     <string name="compliance_create_link">Create share link</string>
-    <string name="compliance_link_heading">Share link (works for %1$d days, read only)</string>
-    <string name="compliance_copy_link">Copy link</string>
-    <string name="compliance_share_link">Share</string>
     <string name="compliance_active_links_unread">Active share links</string>
     <string name="compliance_active_links">Active share links · %1$d</string>
-    <plurals name="compliance_link_documents">
-        <item quantity="one">%1$d document</item>
-        <item quantity="other">%1$d documents</item>
-    </plurals>
     <string name="compliance_turn_off">Turn off</string>
     <string name="compliance_select">Select %1$s</string>
     <string name="compliance_actions">Actions for %1$s</string>

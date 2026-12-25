@@ -121,11 +121,16 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.spokenAsTicked
+import us.projectplanner.android.ui.components.spokenHint
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.PPFont
 import javax.inject.Inject
+import kotlinx.coroutines.flow.Flow
+import us.projectplanner.android.data.LateReason
+import us.projectplanner.android.ui.nav.SaysWhatFailed
 
 // MARK: - Send list (WhatsApp part)
 
@@ -169,7 +174,7 @@ internal fun sendListUi(list: MaterialSendList, timeZone: String): SendListUi = 
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class MaterialSendListViewModel @Inject constructor(private val emailSending: MaterialEmailSending, private val wholesalers: WholesalerEditor) : ViewModel() {
+class MaterialSendListViewModel @Inject constructor(private val emailSending: MaterialEmailSending, private val wholesalers: WholesalerEditor) : ViewModel(), SaysWhatFailed {
     /** The phone's connection: Quote and Order are online only. */
     val online: StateFlow<Boolean> = emailSending.connection
 
@@ -179,6 +184,13 @@ class MaterialSendListViewModel @Inject constructor(private val emailSending: Ma
     private val data = MutableStateFlow<Pair<MaterialSendListData, String>?>(null)
     private val _controller = MutableStateFlow<MaterialSendListController?>(null)
     val controller: StateFlow<MaterialSendListController?> = _controller
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]): the send goes on after Back. */
+    override val failed: Flow<LateReason?> get() = _controller.flatMapLatest { it?.failed ?: flowOf(null) }
+
+    override fun failedTold() {
+        _controller.value?.failedTold()
+    }
 
     /** The list as read (for the controller's actions and its ticks), and the page's state. */
     internal val list: StateFlow<ReadState<MaterialSendList>> = data
@@ -513,7 +525,7 @@ private fun OneOffSection(email: SendEmailUi, actions: SendEmailActions, onTypin
                     singleLine = true,
                     placeholder = { Text(stringResource(R.string.materials_email_name_hint)) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next, capitalization = KeyboardCapitalization.Sentences),
-                    modifier = Modifier.fillMaxWidth().onFocusChanged { nameFocused = it.isFocused }.testTag("materialsSendList.nameForEmailGreeting"),
+                    modifier = Modifier.fillMaxWidth().onFocusChanged { nameFocused = it.isFocused }.spokenHint(stringResource(R.string.materials_email_name_hint), email.name).testTag("materialsSendList.nameForEmailGreeting"),
                 )
                 OutlinedTextField(
                     value = email.email,
@@ -522,7 +534,7 @@ private fun OneOffSection(email: SendEmailUi, actions: SendEmailActions, onTypin
                     placeholder = { Text(stringResource(R.string.materials_email_email_hint)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done, capitalization = KeyboardCapitalization.None),
                     keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-                    modifier = Modifier.fillMaxWidth().onFocusChanged { emailFocused = it.isFocused }.testTag("materialsSendList.email"),
+                    modifier = Modifier.fillMaxWidth().onFocusChanged { emailFocused = it.isFocused }.spokenHint(stringResource(R.string.materials_email_email_hint), email.email).testTag("materialsSendList.email"),
                 )
                 email.needsName?.let {
                     // An email without a name is not sent until it has one, in the rulebook's words.
@@ -612,7 +624,7 @@ private fun SendFooter(
             ) {
                 Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.materials_email_quote), fontWeight = FontWeight.SemiBold)
+                SendLabel(R.string.materials_email_quote, email, MaterialRequestType.Quote)
             }
             Button(
                 onClick = actions.onOrder,
@@ -623,7 +635,7 @@ private fun SendFooter(
             ) {
                 Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.materials_email_order), fontWeight = FontWeight.SemiBold)
+                SendLabel(R.string.materials_email_order, email, MaterialRequestType.Order)
             }
         }
         // Why neither can be pressed, in the rulebook's words (the iPhone only greys them).
@@ -647,6 +659,12 @@ private fun SendFooter(
         )
     }
 }
+
+/** [label], or "Sending…" on the button that was pressed until its answer is there: a try can take a minute. */
+@Composable
+private fun SendLabel(label: Int, email: SendEmailUi, type: MaterialRequestType) = Text(
+    stringResource(if (email.sending && email.pressed == type) R.string.materials_email_sending else label), fontWeight = FontWeight.SemiBold,
+)
 
 /** iOS `MaterialsSendConfirmationView` for a send that went ("Quote sent" / "Order placed", "Sent to … · …", Done). */
 @Composable
@@ -730,7 +748,7 @@ private fun ProjectCard(list: SendListUi, selection: SendListSelection, linesOpe
                         val selected = line.id in selection.lineIds
                         Row(
                             Modifier.fillMaxWidth().alpha(if (selected) 1f else 0.6f)
-                                .clickable(role = Role.Checkbox) { onToggleLine(line.id) }.testTag("materialsSendList.line.${line.id}"),
+                                .spokenAsTicked(selected).clickable(role = Role.Checkbox) { onToggleLine(line.id) }.testTag("materialsSendList.line.${line.id}"),
                             verticalAlignment = Alignment.Top,
                         ) {
                             CheckMark(selected, "materialsSendList.line.${line.id}.check")
@@ -795,7 +813,7 @@ private fun WholesalerGroup(w: WholesalerUi, open: Boolean, ticked: Set<String>,
         w.contacts.forEach { contact ->
             val selected = contact.id in ticked
             Row(
-                Modifier.fillMaxWidth().clickable(role = Role.Checkbox) { onToggleContact(contact.id) }
+                Modifier.fillMaxWidth().spokenAsTicked(selected).clickable(role = Role.Checkbox) { onToggleContact(contact.id) }
                     .padding(start = 56.dp, end = 12.dp, top = 9.dp, bottom = 9.dp).testTag("materialsSendList.contact.${contact.id}"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -958,7 +976,7 @@ private fun RecipientCard(ui: WhatsAppUi, onRecipient: (String) -> Unit, onPhone
                 singleLine = true,
                 placeholder = { Text(stringResource(R.string.materials_whatsapp_mobile)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                modifier = Modifier.fillMaxWidth().testTag("materialsWhatsApp.mobile"),
+                modifier = Modifier.fillMaxWidth().spokenHint(stringResource(R.string.materials_whatsapp_mobile), ui.phone).testTag("materialsWhatsApp.mobile"),
             )
             if (ui.offersSaveMobile) {
                 TextButton(onClick = onSaveMobile, enabled = !ui.savingMobile, modifier = Modifier.testTag("materialsWhatsApp.saveMobile")) {

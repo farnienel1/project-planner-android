@@ -29,6 +29,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.ui.booking.BreakWarning
 import us.projectplanner.android.ui.booking.Segment
 import us.projectplanner.android.ui.booking.TimeField
@@ -56,6 +57,7 @@ import us.projectplanner.android.data.BookingSaveRequest
 import us.projectplanner.android.data.BookingSaving
 import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.ManagedJob
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.ScheduleHoursChoice
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.Answered
@@ -72,6 +74,7 @@ import us.projectplanner.android.rulebook.PersonDayHoursLine
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
 
 /**
  * Book labour without Android (S7; iOS `BookLabourFlowView`): the list's states, single and multi-select, Other's gate,
@@ -333,14 +336,18 @@ class BookLabourModelTest {
         )
     }
 
+    /** A list of stored bookings that has heard of [ids]. */
+    private fun heard(vararg ids: String) =
+        Live.Rows(emptyList(), fromCache = false, failedSources = 0, stored = ids.map { StoredDocument(it, JsonObject(emptyMap())) })
+
     private class Saver(var plan: (BookingSaveInput) -> BookingSavePlan?, var report: (BookingSaveInput) -> BookingSaveReport) : BookingSaving {
         val saved = mutableListOf<BookingSaveInput>()
         /** A slow connection: when set, a save waits for it. */
         var hold: CompletableDeferred<Unit>? = null
-        /** How long a save goes on once it has written everything (virtual time). */
-        var endsAfter = 0L
+        /** What the save before has just kept, as the next one is told it. */
+        var kept = emptySet<String>()
         private val oneSave = Mutex()
-        override suspend fun waitForEarlierSaves() = oneSave.withLock { }
+        override suspend fun waitForEarlierSaves(session: Session) = oneSave.withLock { kept }
         /** How long the rulebook takes to answer a plan (virtual time): a slow phone. */
         var planTakes = 0L
         override suspend fun plan(input: BookingSaveInput, timeZone: String, newGroupId: String?): BookingSavePlan? {
@@ -348,10 +355,11 @@ class BookLabourModelTest {
             return plan(input)
         }
         override suspend fun existing(collection: String, id: String, stored: JsonObject, mayDelete: Boolean, timeZone: String): Answered<BookingSaveExisting>? = null
-        override suspend fun save(session: Session, input: BookingSaveInput): BookingSaveReport = oneSave.withLock {
+        override suspend fun save(session: Session, read: suspend (kept: Set<String>) -> BookingSaveInput?): BookingSaveReport = oneSave.withLock {
+            val input = read(kept) ?: return@withLock BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
             hold?.await()
             saved += input
-            report(input).also { if (endsAfter > 0) delay(endsAfter) }
+            report(input)
         }
     }
 
@@ -380,9 +388,9 @@ class BookLabourModelTest {
 
     private class Harness(val model: BookLabourModel, val closed: MutableList<Boolean>)
 
-    private fun CoroutineScope.harness(source: Source, saver: Saver, refusedAfterLeaving: () -> Unit = {}): Harness {
+    private fun CoroutineScope.harness(source: Source, saver: Saver, pageOpen: () -> Boolean = { true }, refusedAfterLeaving: (LateReason) -> Unit = {}): Harness {
         val closed = mutableListOf<Boolean>()
-        val model = BookLabourModel(Canned(), source, saver, session, MutableStateFlow(true), this, refusedAfterLeaving = refusedAfterLeaving) { closed += it }
+        val model = BookLabourModel(Canned(), source, saver, session, MutableStateFlow(true), this, refusedAfterLeaving = refusedAfterLeaving, pageOpen = pageOpen) { closed += it }
         model.start()
         return Harness(model, closed)
     }
@@ -402,6 +410,15 @@ class BookLabourModelTest {
         assertEquals(listOf(listOf("Operative"), listOf("Manager")), ui.people.map { it.roleChips })
         assertEquals("Wednesday 16 Dec", ui.dayLine)
         assertFalse(ui.multiSelect)
+    }
+
+    /** Known issue #1410: a people list this phone never read said "Everyone is booked", unread jobs "No live projects". */
+    @Test
+    fun peopleAndJobsThatWereNotReadAreToldToThePage() = runTest(UnconfinedTestDispatcher()) {
+        val unread = snapshot(candidates = emptyList()).copy(peopleUnread = NotRead.WAITING, jobsUnread = NotRead.FAILED)
+        val ui = backgroundScope.harness(Source(unread), noClash()).model.ready()
+        assertEquals(NotRead.WAITING, ui.unread)
+        assertEquals(NotRead.FAILED, ui.jobsUnread)
     }
 
     @Test
@@ -866,13 +883,16 @@ class BookLabourModelTest {
         assertEquals("the page opened since stays open", emptyList<Boolean>(), h.closed)
     }
 
-    /** The page opened again while the save before is still writing: its own save is planned on what that one wrote. */
+    /**
+     * The page opened again while the save before is still writing: its own save is planned on what that one wrote, once the
+     * page's list has heard of it, a moment after that save has ended.
+     */
     @Test
     fun aBookingMadeWhileTheSaveBeforeItIsStillWritingPlansOnWhatItWrote() = runTest(UnconfinedTestDispatcher()) {
         val source = Source(snapshot())
-        val saver = noClash().apply { hold = CompletableDeferred(); endsAfter = 5 }
+        val saver = noClash().apply { hold = CompletableDeferred() }
         saver.report = {
-            source.state.value = BookLabourState.Ready(snapshot().copy(now = 1L))
+            saver.kept = setOf("B-1")
             BookingSaveReport(CONFIRMED)
         }
         val visit = CoroutineScope(backgroundScope.coroutineContext + Job(backgroundScope.coroutineContext[Job]))
@@ -882,20 +902,54 @@ class BookLabourModelTest {
         bookMaxToTheOffice(backgroundScope.harness(source, saver))
         assertEquals("the second has read nothing yet", 1, source.inputSnapshots.size)
         saver.hold!!.complete(Unit)
-        advanceTimeBy(100)
+        advanceTimeBy(300)
+        assertEquals("the first has ended, and the second waits for its list", listOf(0L), source.inputSnapshots.map { it.now })
+        source.state.value = BookLabourState.Ready(snapshot().copy(now = 1L, schedule = heard("B-1")))
         runCurrent()
-        assertEquals(listOf(0L, 1L), source.inputSnapshots.map { it.now })
+        assertEquals("read once, not again when it saves", listOf(0L, 1L), source.inputSnapshots.map { it.now })
         assertEquals(2, saver.saved.size)
+    }
+
+    /** A booking arrived between the plan and the save's turn: what is saved is read again, on the list as it is then. */
+    @Test
+    fun aSaveReadsTheBookingsAgainWhenTheyChangedWhileItWasPlanned() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source(snapshot())
+        val saver = noClash().apply { planTakes = 1_000 }
+        bookMaxToTheOffice(backgroundScope.harness(source, saver))
+        assertEquals(listOf(0L), source.inputSnapshots.map { it.now })
+        source.state.value = BookLabourState.Ready(snapshot().copy(now = 1L))
+        advanceTimeBy(1_001)
+        assertEquals(listOf(0L, 1L), source.inputSnapshots.map { it.now })
+        assertEquals(1, saver.saved.size)
+    }
+
+    /** Save, then the page left and opened again before anything is written: nothing is saved, and the app says so (as Schedule booking). */
+    @Test
+    fun aSaveLeftBeforeItWritesSavesNothingAndSaysSo() = runTest(UnconfinedTestDispatcher()) {
+        // While the rulebook works out its plan; and while an earlier save is still writing.
+        for (saver in listOf(noClash().apply { planTakes = 1_000 }, noClash().apply { hold = CompletableDeferred() })) {
+            var refusals = 0
+            val earlier = saver.hold
+            if (earlier != null) bookMaxToTheOffice(backgroundScope.harness(Source(snapshot()), saver))
+            val visit = CoroutineScope(backgroundScope.coroutineContext + Job(backgroundScope.coroutineContext[Job]))
+            bookMaxToTheOffice(visit.harness(Source(snapshot()), saver) { refusals++ })
+            assertEquals(0, refusals)
+            visit.cancel()
+            earlier?.complete(Unit)
+            advanceTimeBy(1_001)
+            assertEquals("said once", 1, refusals)
+            assertEquals("only the earlier one", if (earlier == null) 0 else 1, saver.saved.size)
+        }
     }
 
     @Test
     fun aSaveRefusedAfterThePageWasLeftIsSaidOverTheApp() = runTest(UnconfinedTestDispatcher()) {
-        var refusals = 0
+        val refusals = mutableListOf<LateReason>()
         val refused = outcome(BookingSaveOutcomeText.NOT_SAVED, "Booking not saved", "Max is on leave")
         for (result in listOf(refused, CONFIRMED)) {
             val saver = Saver(plan = { plan() }, report = { BookingSaveReport(result) }).apply { hold = CompletableDeferred() }
             val visit = CoroutineScope(backgroundScope.coroutineContext + Job(backgroundScope.coroutineContext[Job]))
-            val h = visit.harness(Source(snapshot()), saver) { refusals++ }
+            val h = visit.harness(Source(snapshot()), saver) { refusals += it }
             bookMaxToTheOffice(h)
             visit.cancel()
             saver.hold!!.complete(Unit)
@@ -903,7 +957,66 @@ class BookLabourModelTest {
             assertEquals(1, saver.saved.size)
             assertNull(h.model.alert.value)
         }
-        assertEquals("the refusal, not the booking made", 1, refusals)
+        assertEquals("the refusal with its reason, not the booking made", listOf<LateReason>(LateReason.Words("Max is on leave")), refusals)
+    }
+
+    /** Back, and the page never opened again: the page being closed is what counts. While it is open it says it itself. */
+    @Test
+    fun aSaveRefusedOnceItsPageHasClosedIsSaidOverTheAppAndOnlyThen() = runTest(UnconfinedTestDispatcher()) {
+        for (closes in listOf(true, false)) {
+            val refusals = mutableListOf<LateReason>()
+            var open = true
+            val saver = Saver(plan = { plan() }, report = { BookingSaveReport(outcome(BookingSaveOutcomeText.NOT_SAVED, "Booking not saved", "Max is on leave")) })
+                .apply { hold = CompletableDeferred() }
+            val h = backgroundScope.harness(Source(snapshot()), saver, pageOpen = { open }) { refusals += it }
+            bookMaxToTheOffice(h)
+            open = !closes
+            saver.hold!!.complete(Unit)
+            advanceUntilIdle()
+            assertEquals("closed $closes", if (closes) listOf<LateReason>(LateReason.Words("Max is on leave")) else emptyList(), refusals)
+            assertEquals("closed $closes", !closes, h.model.alert.value != null)
+        }
+    }
+
+    /** The page closed while Save was still getting ready: a refusal or a question nobody can see is said over the app, once. */
+    @Test
+    fun aBookingStoppedBeforeItsSaveOnceThePageHasClosedIsSaidOverTheApp() = runTest(UnconfinedTestDispatcher()) {
+        val block = MultiPersonBookingBlock(max.userId, max.name, listOf(DAY), "Already booked that day")
+        for (closes in listOf(true, false)) for (question in listOf(true, false)) {
+            val refusals = mutableListOf<LateReason>()
+            var open = true
+            val saver = Saver(
+                plan = { open = !closes; if (question) plan(listOf(clash(it))) else plan(blocks = listOf(block)) },
+                report = { BookingSaveReport(CONFIRMED) },
+            )
+            val h = backgroundScope.harness(Source(snapshot()), saver, pageOpen = { open }) { refusals += it }
+            bookMaxToTheOffice(h)
+            val case = "closed $closes, question $question"
+            assertTrue(case, saver.saved.isEmpty())
+            assertEquals(case, if (closes) listOf<LateReason>(LateReason.Booking) else emptyList(), refusals)
+            assertEquals(case, !closes && !question, h.model.alert.value != null)
+        }
+    }
+
+    /** "Another booking this day" asked once the page has closed: nobody can answer it. */
+    @Test
+    fun anotherBookingThisDayIsNotAskedOnceThePageHasClosed() = runTest(UnconfinedTestDispatcher()) {
+        val refusals = mutableListOf<LateReason>()
+        var open = true
+        val saver = Saver(plan = { open = false; plan() }, report = { BookingSaveReport(CONFIRMED) })
+        val model = BookLabourModel(
+            Canned(prompt = ASK), Source(selfSnapshot()), saver, session, MutableStateFlow(true), backgroundScope, selfBooking = true,
+            refusedAfterLeaving = { refusals += it }, pageOpen = { open },
+        ) {}
+        model.start()
+        model.ready()
+        model.pickLocation("office")
+        advanceUntilIdle()
+        model.bookSlot("PM")
+        advanceUntilIdle()
+        assertNull(model.secondBooking.value)
+        assertTrue(saver.saved.isEmpty())
+        assertEquals(listOf<LateReason>(LateReason.Booking), refusals)
     }
 
     /** Ann, whose day already holds a booking, on the clock page of the job, and Save tapped. */

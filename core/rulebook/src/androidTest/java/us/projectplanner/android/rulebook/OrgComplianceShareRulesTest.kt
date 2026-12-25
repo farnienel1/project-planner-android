@@ -3,7 +3,6 @@ package us.projectplanner.android.rulebook
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -65,13 +64,26 @@ class OrgComplianceShareRulesTest {
         assertEquals("tryAgain", engine.orgComplianceShareOutcome(ComplianceShareRoute.CREATE, 0, null)?.kind)
     }
 
-    @Test fun whyALinkStopped() = runTest {
-        val samples = samples("complianceShareLinkStatusText")
-        assertEquals(
-            samples.map { sample -> sample.getValue("expected").takeUnless { it is JsonNull }?.jsonPrimitive?.content },
-            engine.complianceShareLinkStatusTexts(samples.map { it.args()[0].jsonObject }),
-        )
-        assertEquals(emptyList<String?>(), engine.complianceShareLinkStatusTexts(emptyList()))
+    /** Until when it works, in the company's time zone, how often it was opened, and why it stopped. */
+    @Test fun whatTheLineOfALinkSays() = runTest {
+        for (sample in samples("orgComplianceShareLinkRowText")) {
+            val (link, zone) = sample.args()
+            val expected = sample.getValue("expected").jsonObject
+            assertEquals(
+                sample.name(),
+                listOf(ComplianceShareLinkLine(expected.string("title")!!, expected.string("detail")!!, expected.string("warning"))),
+                engine.orgComplianceShareLinkRowTexts(listOf(link.jsonObject), zone.jsonPrimitive.content),
+            )
+        }
+        assertEquals(emptyList<ComplianceShareLinkLine>(), engine.orgComplianceShareLinkRowTexts(emptyList(), "Europe/London"))
+        // Each link has its own line, in their order.
+        val link = samples("orgComplianceShareLinkRowText").first().args()[0].jsonObject
+        val stopped = JsonObject(link + ("creatorStopped" to JsonPrimitive(true)))
+        assertEquals(listOf(null, "Stopped — creator is no longer an admin"), engine.orgComplianceShareLinkRowTexts(listOf(link, stopped), "Europe/London")!!.map { it.warning })
+    }
+
+    @Test fun whatTheCardOfANewLinkSays() = runTest {
+        assertEquals(ComplianceShareCard("Share link (works for 7 days, read only)", "Copy link", "Share"), engine.orgComplianceShareCreatedCard())
     }
 
     @Test fun whichDocumentsMayGoInALink() = runTest {

@@ -3,6 +3,8 @@ package us.projectplanner.android.ui.schedule
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +31,7 @@ import us.projectplanner.android.data.BookingSaveOutcome
 import us.projectplanner.android.data.BookingSaveReport
 import us.projectplanner.android.data.BookingSaveRequest
 import us.projectplanner.android.data.BookingSaving
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.QuickAddPerson
 import us.projectplanner.android.data.SchedulablePerson
@@ -51,6 +54,7 @@ import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.ScheduleQuickAddTarget
+import us.projectplanner.android.rulebook.StoredDocument
 
 /**
  * Quick Add without Android (slice S6; iOS `ScheduleQuickAddSheet` and `ProjectDetailView.commitQuickAdd`): the chips
@@ -218,12 +222,12 @@ class QuickAddControllerTest {
         val gate: CompletableDeferred<Unit>? = null,
     ) : BookingSaving {
         val saved = mutableListOf<BookingSaveInput>()
-        /** Another page's save still writing: when set, a save waits for it. */
-        var earlier: CompletableDeferred<Unit>? = null
-        override suspend fun waitForEarlierSaves() { earlier?.await() }
+        /** Another page's save still writing: when set, a save waits for it, and is then told what it kept. */
+        var earlier: CompletableDeferred<Set<String>>? = null
         override suspend fun plan(input: BookingSaveInput, timeZone: String, newGroupId: String?) = plan(input)
         override suspend fun existing(collection: String, id: String, stored: JsonObject, mayDelete: Boolean, timeZone: String): Answered<BookingSaveExisting>? = null
-        override suspend fun save(session: Session, input: BookingSaveInput): BookingSaveReport {
+        override suspend fun save(session: Session, read: suspend (kept: Set<String>) -> BookingSaveInput?): BookingSaveReport {
+            val input = read(earlier?.await().orEmpty()) ?: return BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
             saved += input
             gate?.await()
             return report(input)
@@ -263,10 +267,15 @@ class QuickAddControllerTest {
         saver: Saver = Saver(plan = { plan() }, report = { BookingSaveReport(outcome(BookingSaveOutcomeText.CONFIRMED, closes = true)) }),
         day: String = WEDNESDAY,
         engine: RulebookEngine = rules(),
+        pageOpen: () -> Boolean = { true },
+        refusedAfterLeaving: (LateReason) -> Unit = {},
         asked: Flow<Unit>? = null,
     ): Harness {
         val closed = mutableListOf<QuickAddClosed?>()
-        val controller = QuickAddController(engine, source, saver, session, "Ann Ay", listOf("U-1", "OP-1"), day, MutableStateFlow(true), this, asked = asked) { closed += it }
+        val controller = QuickAddController(
+            engine, source, saver, session, "Ann Ay", listOf("U-1", "OP-1"), day, MutableStateFlow(true), this,
+            asked = asked, refusedAfterLeaving = refusedAfterLeaving, pageOpen = pageOpen,
+        ) { closed += it }
         return Harness(controller, closed)
     }
 
@@ -346,7 +355,7 @@ class QuickAddControllerTest {
     @Test
     fun aSaveWaitsForTheOneBeforeItAndReadsTheBookingsAgain() = runTest(UnconfinedTestDispatcher()) {
         val source = Source()
-        val earlier = CompletableDeferred<Unit>()
+        val earlier = CompletableDeferred<Set<String>>()
         val saver = Saver(plan = { plan() }, report = { BookingSaveReport(outcome(BookingSaveOutcomeText.CONFIRMED, closes = true)) })
         saver.earlier = earlier
         val h = backgroundScope.harness(source, saver)
@@ -354,14 +363,46 @@ class QuickAddControllerTest {
         h.controller.save()
         runCurrent()
         assertTrue(saver.saved.isEmpty())
-        // The earlier save's bookings reach the phone's own listener (`now` 1), then it ends.
-        source.state.value = ScheduleBookingState.Ready(snapshot().copy(now = 1L))
+        // The earlier save ends; the phone's own list hears of its booking a moment later (`now` 1).
+        earlier.complete(setOf("B-1"))
         runCurrent()
-        earlier.complete(Unit)
+        assertTrue("it waits for its list", saver.saved.isEmpty())
+        val heard = Live.Rows(emptyList(), fromCache = false, failedSources = 0, stored = listOf(StoredDocument("B-1", JsonObject(emptyMap()))))
+        source.state.value = ScheduleBookingState.Ready(snapshot().copy(now = 1L, labour = heard))
         runCurrent()
         assertEquals(1, saver.saved.size)
         assertEquals("the save's own read, the last", 1L, source.inputSnapshots.last().now)
         assertEquals(listOf(QuickAddClosed(null, null)), h.closed)
+    }
+
+    /**
+     * Refused once the sheet was cancelled (the grid still open), once the page was left, or once it was opened again: the
+     * booking runs to its end and the reason is said over the app. An open sheet says it itself.
+     */
+    @Test
+    fun aRefusalWithNoSheetToSayItOnIsSaidOverTheApp() = runTest(UnconfinedTestDispatcher()) {
+        for (left in listOf("cancelled", "page closed", "opened again", "stays")) for (kind in listOf(BookingSaveOutcomeText.NOT_SAVED, BookingSaveOutcomeText.CONFIRMED)) {
+            val case = "$left, $kind"
+            val refusals = mutableListOf<LateReason>()
+            var open = true
+            val gate = CompletableDeferred<Unit>()
+            val saver = Saver(plan = { plan() }, report = { BookingSaveReport(outcome(kind, closes = kind == BookingSaveOutcomeText.CONFIRMED)) }, gate = gate)
+            val visit = CoroutineScope(backgroundScope.coroutineContext + Job(backgroundScope.coroutineContext[Job]))
+            val h = visit.harness(saver = saver, pageOpen = { open }, refusedAfterLeaving = { refusals += it })
+            h.controller.ready()
+            h.controller.save()
+            when (left) {
+                "cancelled" -> h.controller.cancel()
+                "page closed" -> open = false
+                "opened again" -> visit.cancel()
+            }
+            gate.complete(Unit)
+            runCurrent()
+            assertEquals(case, 1, saver.saved.size)
+            val said = left != "stays" && kind == BookingSaveOutcomeText.NOT_SAVED
+            assertEquals(case, if (said) listOf<LateReason>(LateReason.Words("Message $kind")) else emptyList(), refusals)
+            if (left == "stays" && kind == BookingSaveOutcomeText.NOT_SAVED) assertEquals(QuickAddMessage.Text("Message $kind"), h.controller.ready().message)
+        }
     }
 
     @Test

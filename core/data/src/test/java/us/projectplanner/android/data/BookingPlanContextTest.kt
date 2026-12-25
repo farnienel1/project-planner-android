@@ -63,7 +63,7 @@ class BookingPlanContextTest {
         override suspend fun plan(input: BookingSaveInput, timeZone: String, newGroupId: String?): BookingSavePlan? = error("not asked")
         override suspend fun existing(collection: String, id: String, stored: JsonObject, mayDelete: Boolean, timeZone: String) =
             Answered(BookingSaveExisting(id, collection, "OP-1", MONDAY, "FULL DAY", mayDelete = mayDelete))
-        override suspend fun save(session: Session, input: BookingSaveInput): BookingSaveReport = error("not asked")
+        override suspend fun save(session: Session, read: suspend (kept: Set<String>) -> BookingSaveInput?): BookingSaveReport = error("not asked")
     }
 
     private fun live(collection: String, vararg bookings: Pair<String, String?>): Live.Rows {

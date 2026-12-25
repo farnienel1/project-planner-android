@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -111,7 +112,10 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
+import us.projectplanner.android.data.FetchOutcome
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteAuditDraft
 import us.projectplanner.android.data.SiteAuditDraftItem
@@ -120,6 +124,7 @@ import us.projectplanner.android.data.SiteAuditForReport
 import us.projectplanner.android.data.SiteAuditJob
 import us.projectplanner.android.data.SiteAuditJobChoice
 import us.projectplanner.android.data.SiteAuditJobsData
+import us.projectplanner.android.data.SiteAuditOpened
 import us.projectplanner.android.data.SiteAuditSendState
 import us.projectplanner.android.data.SiteAuditSender
 import us.projectplanner.android.data.SiteState
@@ -135,6 +140,7 @@ import us.projectplanner.android.ui.components.MenuRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.RulesUnavailableRow
@@ -142,12 +148,16 @@ import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.clearOfTheSides
 import us.projectplanner.android.ui.components.keepsMoreThanTheBar
+import us.projectplanner.android.ui.components.spokenByItsRow
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
 import us.projectplanner.android.ui.files.rememberFilledForm
 import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.materials.PageUnderSheet
+import us.projectplanner.android.ui.nav.SaysWhatFailed
+import us.projectplanner.android.ui.pay.claims.fetchAuditPhoto
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
@@ -164,8 +174,18 @@ class SiteAuditCreateViewModel @Inject constructor(
     private val sender: SiteAuditSender,
     private val fetcher: StoredFileFetcher,
     @ApplicationContext private val context: Context,
-) : ViewModel() {
+) : ViewModel(), SaysWhatFailed {
     private var form: SiteAuditCreateController? = null
+    private val _failed = MutableStateFlow<LateReason?>(null)
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]): a push that is tapped closes it while it saves. */
+    override val failed: StateFlow<LateReason?> = _failed
+
+    override fun failedTold() {
+        _failed.value = null
+        form?.failedTold()
+    }
+
     private val sources = MutableStateFlow<Map<String, SiteAuditJobsData>>(emptyMap())
 
     /** The jobs to pick from, by kind (`projects`, `smallWorks`). */
@@ -196,10 +216,10 @@ class SiteAuditCreateViewModel @Inject constructor(
     fun filled(): String? = form?.filled()
 
     /**
-     * The form of this page: a new audit (on the job [jobId] of [kind] when opened from one), or the kept draft [draftId];
-     * [filled] when Android closed the app with it open.
+     * The form of this page: a new audit (on the job [jobId] of [kind] when opened from one), the kept draft [draftId], or the
+     * saved audit [auditId] of a job of [kind] to be changed; [filled] when Android closed the app with it open.
      */
-    internal fun form(session: Session, shared: SessionDataViewModel, jobId: String?, kind: String?, draftId: String?, filled: String?): SiteAuditCreateController {
+    internal fun form(session: Session, shared: SessionDataViewModel, jobId: String?, kind: String?, draftId: String?, auditId: String?, filled: String?): SiteAuditCreateController {
         form?.let { return it }
         val jobs = listOf("projects", "smallWorks")
             .associateWith { SiteAuditJobsData(shared.engine, shared.organization(session), shared.listener, session, it, viewModelScope) }
@@ -211,6 +231,8 @@ class SiteAuditCreateViewModel @Inject constructor(
             unreadable = context.getString(R.string.pay_claims_file_unreadable),
             photoNotKept = context.getString(R.string.site_audit_photo_not_kept),
             photoTitle = context.getString(R.string.site_audit_photo_item),
+            savedPhoto = { link -> (fetcher.fetchAuditPhoto(link) as? FetchOutcome.Fetched)?.file },
+            failed = { _failed.value = it },
         )
         form = made
         val images = SiteAuditReportImages(shared.engine, fetcher)
@@ -224,6 +246,7 @@ class SiteAuditCreateViewModel @Inject constructor(
             organizationName = session.organizationName,
             logoUrl = { organizationLogoUrl(shared.engine, shared.listener, session.organizationId, SiteAuditReportController.LOGO_TIMEOUT_MS) },
         )
+        if (auditId != null) return made.apply { openSaved(auditId, kind.orEmpty(), filled) }
         viewModelScope.launch {
             // A job this person may not add an audit on is left out, so they pick one of theirs instead.
             val job = if (jobId == null || kind == null || filled != null) null
@@ -239,17 +262,27 @@ class SiteAuditCreateViewModel @Inject constructor(
         return made
     }
 
-    /** The submitted audit [id] and its job, for its PDF. A job not among the ones they may pick is drawn without its client, as iOS without a job. */
-    internal suspend fun forReport(session: Session, shared: SessionDataViewModel, id: String): SiteAuditReportAsk =
-        when (val made = sender.forReport(session, id) { File(folder(), "pdf-${UUID.randomUUID()}.photo") }) {
+    /**
+     * The submitted audit [id] and its job, for its PDF; [changed]: a saved one that was changed, as the server has it now. A
+     * job not among the ones they may pick is drawn without its client, as iOS without a job.
+     */
+    internal suspend fun forReport(session: Session, shared: SessionDataViewModel, id: String, changed: SiteAuditDraft?): SiteAuditReportAsk {
+        if (changed != null) return when (val saved = sender.openSaved(session, changed.id, changed.job?.kind.orEmpty())) {
+            is SiteAuditOpened.Ready -> SiteAuditReportAsk.Ready(saved.audit, changed.job?.let { reportJob(shared, it) })
+            SiteAuditOpened.RulesUnavailable -> SiteAuditReportAsk.RulesUnavailable
+            SiteAuditOpened.Gone, SiteAuditOpened.NotAllowed, SiteAuditOpened.NotRead -> SiteAuditReportAsk.Failed
+        }
+        return when (val made = sender.forReport(session, id) { File(folder(), "pdf-${UUID.randomUUID()}.photo") }) {
             SiteAuditForReport.Gone -> SiteAuditReportAsk.Failed
             SiteAuditForReport.RulesUnavailable -> SiteAuditReportAsk.RulesUnavailable
-            is SiteAuditForReport.Ready -> {
-                val jobs = withTimeoutOrNull(JOB_LIMIT_MS) { sources.value[made.job.kind]?.create?.first { it is SiteState.Ready } } as? SiteState.Ready
-                val job = jobs?.let { choice -> shared.engine.siteAuditJob(choice.value, made.job.id)?.let { choice.value.reportJobs[it.id] } }
-                SiteAuditReportAsk.Ready(made.audit, job)
-            }
+            is SiteAuditForReport.Ready -> SiteAuditReportAsk.Ready(made.audit, reportJob(shared, made.job))
         }
+    }
+
+    private suspend fun reportJob(shared: SessionDataViewModel, job: SiteAuditDraftJob): JsonObject? {
+        val jobs = withTimeoutOrNull(JOB_LIMIT_MS) { sources.value[job.kind]?.create?.first { it is SiteState.Ready } } as? SiteState.Ready
+        return jobs?.let { choice -> shared.engine.siteAuditJob(choice.value, job.id)?.let { choice.value.reportJobs[it.id] } }
+    }
 
     fun retry(session: Session, id: String) = sender.retry(session, id)
 
@@ -302,7 +335,7 @@ internal class SiteAuditSendActions(
 /** The most photos one Multi-add takes (iOS `maxSelectionCount: 20`). A phone without Android's photo picker lets any number be picked. */
 internal const val MOST_PHOTOS_AT_ONCE = 20
 
-/** "New site audit" (parity A53), from the hub, a job's "+ Add" or a kept draft. */
+/** "New site audit" (parity A53), from the hub, a job's "+ Add" or a kept draft; "Edit audit" for the saved audit [auditId]. */
 @Composable
 fun SiteAuditCreateScreen(
     viewModel: SiteAuditCreateViewModel,
@@ -311,11 +344,12 @@ fun SiteAuditCreateScreen(
     jobId: String?,
     kind: String?,
     draftId: String?,
+    auditId: String?,
     onClose: () -> Unit,
     onOpenAudit: (audit: String, job: SiteAuditDraftJob) -> Unit,
 ) {
     val filled = rememberFilledForm { viewModel.filled() }
-    val form = remember(viewModel) { viewModel.form(session, shared, jobId, kind, draftId, filled.take()) }
+    val form = remember(viewModel) { viewModel.form(session, shared, jobId, kind, draftId, auditId, filled.take()) }
     val ui by form.ui.collectAsStateWithLifecycle()
     val projects by viewModel.projects.collectAsStateWithLifecycle()
     val smallWorks by viewModel.smallWorks.collectAsStateWithLifecycle()
@@ -376,9 +410,10 @@ fun SiteAuditCreateScreen(
     val maker by viewModel.report.collectAsStateWithLifecycle()
     val report by remember(maker) { maker?.ui ?: MutableStateFlow(SiteAuditReportUi()) }.collectAsStateWithLifecycle()
     // iOS "Submit & generate PDF": made at once, from the photos on the phone, while they upload; not once they have gone.
-    val submitted = draft?.id?.takeIf { ui.step == SiteAuditStep.Submitted && !ui.sent }
+    // A changed audit is saved by then: from what the server has.
+    val submitted = draft?.id?.takeIf { ui.step == SiteAuditStep.Submitted && (!ui.sent || ui.opened != null) }
     LaunchedEffect(submitted, maker) {
-        if (submitted != null && report == SiteAuditReportUi()) maker?.make { viewModel.forReport(session, shared, submitted) }
+        if (submitted != null && report == SiteAuditReportUi()) maker?.make { viewModel.forReport(session, shared, submitted, ui.opened) }
     }
     // iOS `ShareSheet(activityItems: [pdfURL])`: the drawn PDF, once.
     ShareOnceUnlocked(report.share) { file ->
@@ -416,7 +451,7 @@ fun SiteAuditCreateScreen(
             retry = { draft?.let { viewModel.retry(session, it.id) } },
             discard = { draft?.let { viewModel.discard(session, it.id, onClose) } },
             open = { draft?.job?.let { onOpenAudit(draft.id, it) } },
-            sharePdf = { draft?.let { maker?.shareMade { viewModel.forReport(session, shared, it.id) } } },
+            sharePdf = { draft?.let { maker?.shareMade { viewModel.forReport(session, shared, it.id, ui.opened) } } },
             shareAnyway = { maker?.shareAnyway() },
             cancelShare = { maker?.cancelShare() },
         ),
@@ -442,13 +477,13 @@ internal fun SiteAuditCreateContent(
     val draft = ui.draft
     val item = ui.item
     when {
-        draft == null -> PPPage(stringResource(R.string.site_audit_create_title), "siteAuditCreate", onClose) {
-            if (ui.retry != null) lines(ui) else stateItems(PageState.Loading, "siteAuditCreate") { _: Unit -> }
+        draft == null -> PPPage(createTitle(ui), "siteAuditCreate", onClose) {
+            if (ui.retry != null || ui.notice != null) lines(ui) else stateItems(PageState.Loading, "siteAuditCreate") { _: Unit -> }
             if (ui.opensAfterPhotos) item {
                 WaitingLine(stringResource(R.string.site_audit_opens_after_photos), stringResource(R.string.site_audit_open_without_photos), "siteAuditCreate.photosComing", actions::openWithoutPhotos)
             }
         }
-        ui.step == SiteAuditStep.Submitted -> SubmittedPage(draft, sending, send, report, onClose)
+        ui.step == SiteAuditStep.Submitted -> SubmittedPage(draft, sending, send, report, changed = ui.opened != null, ui.dropped, onClose)
         else -> {
             val choosing = item == null && picking && !ui.jobLocked
             if (item != null) ItemPage(ui, item, actions, pickers)
@@ -474,11 +509,14 @@ internal fun SiteAuditCreateContent(
     }
 }
 
+@Composable
+private fun createTitle(ui: SiteAuditCreateUi) = stringResource(if (ui.changing) R.string.site_audit_change_title else R.string.site_audit_create_title)
+
 /** The bar's "Next", "Preview", "Save" (iOS `SiteAuditToolbarPill`). */
 @Composable
 internal fun BarPill(text: String, tag: String, enabled: Boolean = true, label: String? = null, onClick: () -> Unit) {
     TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.testTag(tag).then(if (label == null) Modifier else Modifier.semantics { contentDescription = label })) {
-        Text(text, color = if (enabled) Color.White else PPColor.OnNavySecondary, fontWeight = FontWeight.SemiBold)
+        Text(text, color = if (enabled) Color.White else PPColor.OnNavySecondary, fontWeight = FontWeight.SemiBold, modifier = if (label == null) Modifier else Modifier.spokenByItsRow())
     }
 }
 
@@ -507,6 +545,11 @@ private fun StopLines(ui: SiteAuditCreateUi) {
         is SiteAuditNotice.Text -> AuditLine(notice.message, "siteAuditCreate.notice", PPInk.Red)
         SiteAuditNotice.NotAllowed -> AuditLine(stringResource(R.string.personal_audit_cannot_save), "siteAuditCreate.notice", PPInk.Red)
         SiteAuditNotice.NotKept -> AuditLine(stringResource(R.string.site_audit_not_kept), "siteAuditCreate.notice", PPInk.Red)
+        is SiteAuditNotice.NotSaved -> {
+            AuditLine(stringResource(R.string.personal_audit_failed), "siteAuditCreate.notice", PPInk.Red)
+            notice.message?.let { AuditLine(stringResource(R.string.site_audit_last_error, it), "siteAuditCreate.error", PPInk.Red) }
+        }
+        is SiteAuditNotice.NotOpened -> AuditLine(stringResource(if (notice.gone) R.string.site_audit_not_found else R.string.site_audit_not_read), "siteAuditCreate.notice", PPInk.Red)
         null -> Unit
     }
 }
@@ -567,7 +610,7 @@ internal fun ButtonIcon(icon: ImageVector, tag: String = "") {
 @Composable
 private fun DetailsPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: SiteAuditCreateActions, onClose: () -> Unit, onPickJob: () -> Unit) {
     PPPage(
-        title = stringResource(R.string.site_audit_create_title), tag = "siteAuditCreate", onBack = onClose, barStays = true,
+        title = createTitle(ui), tag = "siteAuditCreate", onBack = onClose, barStays = true,
         actions = { BarPill(stringResource(R.string.site_audit_next), "siteAuditCreate.next", ui.canGoToItems, onClick = actions::next) },
     ) {
         item { SectionTitle(stringResource(R.string.site_audit_type)) }
@@ -592,18 +635,32 @@ private fun DetailsPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: S
                         }
                     }
                     AuditIconRow(Icons.Rounded.Edit, PPInk.Blue) { AuditField(ui.labels["customTitle"].orEmpty(), draft.customTitle, stringResource(R.string.personal_audit_title_hint), ui.counters["customTitle"], "siteAuditCreate.customTitle", true) { text -> actions.edit { it.copy(customTitle = text) } } }
-                    AuditIconRow(Icons.Rounded.Person, AuditRowPink) { AuditField(stringResource(R.string.site_audit_author), draft.authorName, null, null, "siteAuditCreate.author", true) { text -> actions.edit { it.copy(authorName = text) } } }
+                    AuditIconRow(Icons.Rounded.Person, AuditRowPink) {
+                        // `siteAuditEditFields` leaves the author of a saved audit alone.
+                        if (ui.opened != null) LabelledValue(stringResource(R.string.site_audit_author), draft.authorName, "siteAuditCreate.author")
+                        else AuditField(stringResource(R.string.site_audit_author), draft.authorName, null, null, "siteAuditCreate.author", true) { text -> actions.edit { it.copy(authorName = text) } }
+                    }
                     AuditIconRow(Icons.Rounded.CalendarToday, PPInk.Violet) { AuditDayField(stringResource(R.string.site_audit_date), draft.date, ui.dateText, "siteAuditCreate.date", true) { day -> actions.edit { it.copy(date = day) } } }
                 }
             }
         }
-        item { SectionTitle(stringResource(R.string.site_audit_visibility)) }
-        item {
-            PPCard(radius = 20.dp, tag = "siteAuditCreate.visibility") {
-                AuditIconRow(Icons.Rounded.Visibility, PPInk.Green) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                        Text(stringResource(R.string.site_audit_visible), color = PPInk.Ink)
-                        Text(stringResource(R.string.site_audit_visible_note), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+        // iOS shows this only to who may turn it off (`canManageSiteAuditOperativeVisibility`).
+        if (ui.mayHide) {
+            item { SectionTitle(stringResource(R.string.site_audit_visibility)) }
+            item {
+                PPCard(radius = 20.dp, tag = "siteAuditCreate.visibility") {
+                    AuditIconRow(Icons.Rounded.Visibility, PPInk.Green) {
+                        Row(
+                            Modifier.fillMaxWidth().toggleable(value = draft.visibleToOperatives, role = Role.Switch) { on -> actions.edit { it.copy(visibleToOperatives = on) } }
+                                .padding(horizontal = 16.dp, vertical = 12.dp).testTag("siteAuditCreate.visible"),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(R.string.site_audit_visible), color = PPInk.Ink)
+                                Text(stringResource(R.string.site_audit_visible_note), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                            }
+                            PPSwitch(checked = draft.visibleToOperatives, onCheckedChange = null)
+                        }
                     }
                 }
             }
@@ -685,7 +742,11 @@ private fun ItemsPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: Sit
     val rows = ui.rows
     PPPage(
         title = stringResource(R.string.site_audit_items), tag = "siteAuditItems", onBack = { actions.back() }, barStays = true,
-        actions = { BarPill(stringResource(R.string.site_audit_preview), "siteAuditItems.preview", ui.canPreview, onClick = actions::next) },
+        actions = {
+            // iOS: a saved audit has no preview step, so Save is here.
+            if (ui.opened != null) BarPill(stringResource(if (ui.submitting) R.string.own_saving else R.string.site_audit_save_item), "siteAuditItems.save", ui.canSubmit, onClick = actions::submit)
+            else BarPill(stringResource(R.string.site_audit_preview), "siteAuditItems.preview", ui.canPreview, onClick = actions::next)
+        },
     ) {
         item {
             PPCard(radius = 20.dp, tag = "siteAuditItems.audit") {
@@ -698,8 +759,8 @@ private fun ItemsPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: Sit
                             style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
                         )
                         Text(
-                            if (rows.isEmpty()) stringResource(R.string.site_audit_started_by, draft.authorName)
-                            else stringResource(R.string.site_audit_saved_here, pluralStringResource(R.plurals.site_audit_item_total, rows.size, rows.size)),
+                            if (rows.isEmpty() && ui.opened == null) stringResource(R.string.site_audit_started_by, draft.authorName)
+                            else stringResource(if (ui.opened == null) R.string.site_audit_saved_here else R.string.site_audit_not_saved_yet, pluralStringResource(R.plurals.site_audit_item_total, rows.size, rows.size)),
                             style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("siteAuditItems.count"),
                         )
                     }
@@ -708,8 +769,8 @@ private fun ItemsPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: Sit
         }
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = actions::newItem, contentPadding = IconButtonPadding, modifier = Modifier.weight(1f).testTag("siteAuditItems.add")) { ButtonIcon(Icons.Rounded.Add); Text(stringResource(R.string.site_audit_add_item)) }
-                OutlinedButton(onClick = pickers.many, contentPadding = IconButtonPadding, modifier = Modifier.weight(1f).testTag("siteAuditItems.multiAdd")) { ButtonIcon(Icons.Rounded.PhotoLibrary); Text(stringResource(R.string.site_audit_multi_add)) }
+                Button(onClick = actions::newItem, enabled = !ui.submitting, contentPadding = IconButtonPadding, modifier = Modifier.weight(1f).testTag("siteAuditItems.add")) { ButtonIcon(Icons.Rounded.Add); Text(stringResource(R.string.site_audit_add_item)) }
+                OutlinedButton(onClick = pickers.many, enabled = !ui.submitting, contentPadding = IconButtonPadding, modifier = Modifier.weight(1f).testTag("siteAuditItems.multiAdd")) { ButtonIcon(Icons.Rounded.PhotoLibrary); Text(stringResource(R.string.site_audit_multi_add)) }
             }
         }
         if (ui.adding > 0) item { AuditLine(pluralStringResource(R.plurals.site_audit_loading_photos, ui.adding, ui.adding), "siteAuditItems.loading", PPInk.Ink2) }
@@ -748,7 +809,7 @@ private fun ItemsPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: Sit
                 // iOS lists every photo picked at once; one still loading cannot be opened, only deleted, which lets the rest go on.
                 val item = row.item ?: SiteAuditDraftItem(row.id, photo = "", fileName = "", takenAtMs = 0, place = 0, title = stringResource(R.string.site_audit_photo_item))
                 val open = { actions.openItem(row.id) }
-                ItemCard(index + 1, item, actions.photo(item), onClick = open.takeIf { row.item != null }, loading = row.item == null) {
+                ItemCard(index + 1, item, actions.photo(item), onClick = open.takeIf { row.item != null }, loading = row.item == null || ui.photoOnItsWay(item)) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         IconButton(onClick = { actions.removeItem(row.id) }, modifier = Modifier.testTag("siteAuditItems.row.${row.id}.delete")) {
                             Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.site_audit_delete_item, index + 1), tint = PPInk.RedText)
@@ -813,7 +874,10 @@ private fun ItemPage(ui: SiteAuditCreateUi, item: SiteAuditDraftItem, actions: S
                 Box(Modifier.fillMaxWidth().padding(14.dp)) { PhotoPreview(photo, "siteAuditItem.photo") }
             }
         }
-        if (photo == null) item {
+        // A saved audit's own photo, before it is here: it has one, so nothing asks for it.
+        if (ui.photoOnItsWay(item)) item { AuditLine(stringResource(R.string.site_audit_loading_photo), "siteAuditItem.photoLoading", PPInk.Ink2) }
+        if (ui.photoUnread(item)) item { AuditLine(stringResource(R.string.personal_audit_photo_failed), "siteAuditItem.photoUnread", PPInk.Red) }
+        if (photo == null && item.imageUrl == null) item {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp).aspectRatio(4f / 3f).clip(RoundedCornerShape(20.dp)).background(PPInk.BlueTint)
                     .clickable(enabled = mayPick, role = Role.Button, onClick = pickers.take).testTag("siteAuditItem.addPhoto"),
@@ -950,12 +1014,12 @@ internal fun siteAuditSendText(state: SiteAuditSendState?): String = when (state
 }
 
 @Composable
-private fun SubmittedPage(draft: SiteAuditDraft, state: SiteAuditSendState?, send: SiteAuditSendActions, report: SiteAuditReportUi, onDone: () -> Unit) {
+private fun SubmittedPage(draft: SiteAuditDraft, state: SiteAuditSendState?, send: SiteAuditSendActions, report: SiteAuditReportUi, changed: Boolean, dropped: String?, onDone: () -> Unit) {
     var asking by rememberSaveable { mutableStateOf(false) }
     val saved = state == SiteAuditSendState.Saved
     val busy = state is SiteAuditSendState.Uploading || state == SiteAuditSendState.Saving
     PPPage(
-        title = stringResource(R.string.site_audit_submitted), tag = "siteAuditSubmitted", onBack = onDone,
+        title = stringResource(if (changed) R.string.site_audit_changed else R.string.site_audit_submitted), tag = "siteAuditSubmitted", onBack = onDone,
         subtitle = draft.job?.let { jobLine(it.jobNumber, it.siteName) },
     ) {
         item {
@@ -969,13 +1033,14 @@ private fun SubmittedPage(draft: SiteAuditDraft, state: SiteAuditSendState?, sen
                 Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Text(siteAuditSendText(state), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.testTag("siteAuditSubmitted.text"))
+                        Text(if (changed) stringResource(R.string.site_audit_changes_saved) else siteAuditSendText(state), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.testTag("siteAuditSubmitted.text"))
                     }
                     if (state is SiteAuditSendState.NotSent) {
                         val why = if (state.rulesUnavailable) stringResource(R.string.engine_failed) else state.message?.let { stringResource(R.string.site_audit_last_error, it) }
-                        if (why != null) Text(why, style = MaterialTheme.typography.bodyMedium, color = PPInk.RedText, modifier = Modifier.testTag("siteAuditSubmitted.error"))
+                        if (why != null) Text(why, style = MaterialTheme.typography.bodyMedium, color = PPInk.RedText, modifier = Modifier.spokenWhenItAppears().testTag("siteAuditSubmitted.error"))
                     }
-                    if (!saved || report.made == null) Text(stringResource(if (saved) R.string.site_audit_open_note else R.string.site_audit_kept_note), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
+                    if (dropped != null) Text(dropped, style = MaterialTheme.typography.bodyMedium, color = PPInk.RedText, modifier = Modifier.testTag("siteAuditSubmitted.dropped"))
+                    if (!changed && (!saved || report.made == null)) Text(stringResource(if (saved) R.string.site_audit_open_note else R.string.site_audit_kept_note), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
                 }
             }
         }
@@ -983,8 +1048,9 @@ private fun SubmittedPage(draft: SiteAuditDraft, state: SiteAuditSendState?, sen
         item {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 // Once it is saved and its photos have left the phone, a PDF that was not made here is shared from the audit's page.
-                if (!saved || report.made != null || report.preparing) SharePdfButton(report, send.sharePdf)
-                if (saved) Button(onClick = send.open, modifier = Modifier.fillMaxWidth().testTag("siteAuditSubmitted.open")) { Text(stringResource(R.string.site_audit_open)) }
+                if (changed || !saved || report.made != null || report.preparing) SharePdfButton(report, if (changed) R.string.hsp_failed else R.string.site_audit_pdf_failed, send.sharePdf)
+                // Done goes back to the changed audit's own page.
+                if (saved && !changed) Button(onClick = send.open, modifier = Modifier.fillMaxWidth().testTag("siteAuditSubmitted.open")) { Text(stringResource(R.string.site_audit_open)) }
                 if (state is SiteAuditSendState.NotSent) {
                     Button(onClick = send.retry, modifier = Modifier.fillMaxWidth().testTag("siteAuditSubmitted.retry")) { Text(stringResource(R.string.site_audit_retry_upload)) }
                 }
@@ -1031,7 +1097,7 @@ internal fun fileSizeText(bytes: Long): String {
 }
 
 @Composable
-private fun SharePdfButton(report: SiteAuditReportUi, onShare: () -> Unit) {
+private fun SharePdfButton(report: SiteAuditReportUi, failed: Int, onShare: () -> Unit) {
     Button(onClick = onShare, enabled = !report.preparing, modifier = Modifier.fillMaxWidth().testTag("siteAuditSubmitted.share")) {
         Icon(Icons.Rounded.IosShare, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
@@ -1039,7 +1105,7 @@ private fun SharePdfButton(report: SiteAuditReportUi, onShare: () -> Unit) {
     }
     when (val notice = report.notice) {
         is SiteAuditReportNotice.RulesUnavailable -> RulesUnavailableRow("siteAuditSubmitted.share", onRetry = notice.retry, modifier = Modifier, style = MaterialTheme.typography.bodyMedium)
-        SiteAuditReportNotice.Failed -> Text(stringResource(R.string.site_audit_pdf_failed), color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("siteAuditSubmitted.share.failed"))
+        SiteAuditReportNotice.Failed -> Text(stringResource(failed), color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.spokenWhenItAppears().testTag("siteAuditSubmitted.share.failed"))
         null -> Unit
     }
 }

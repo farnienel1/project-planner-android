@@ -31,4 +31,6 @@
     <string name="tbi_sending">Sending…</string>
     <string name="tbi_not_sent">The talk was not sent. Try again.</string>
     <string name="tbi_not_sent_reason">The talk was not sent. %1$s Try again.</string>
+    <string name="tbi_rams_not_sent">The RAMS was not sent. Try again.</string>
+    <string name="tbi_rams_not_sent_reason">The RAMS was not sent. %1$s Try again.</string>
 </resources>

@@ -70,6 +70,9 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.SectionTitle
+import us.projectplanner.android.ui.components.spokenAsChosen
+import us.projectplanner.android.ui.components.spokenHint
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
@@ -424,7 +427,7 @@ private fun AdjustForm(form: AdjustFormUi, reason: String, actions: AdjustAction
             minLines = 2,
             maxLines = 4,
             shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth().testTag("personLeave.adjust.reason"),
+            modifier = Modifier.fillMaxWidth().spokenHint(copy.reasonLabel, reason).testTag("personLeave.adjust.reason"),
         )
         if (form.previewMissing) {
             RulesUnavailableRow("personLeave.adjust.preview", modifier = Modifier, color = PPInk.RedText, style = MaterialTheme.typography.bodySmall, wordsTag = "personLeave.adjust.previewMissing")
@@ -444,7 +447,7 @@ private fun AdjustForm(form: AdjustFormUi, reason: String, actions: AdjustAction
             else -> form.error
         }
         if (error != null) {
-            Text(error, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag("personLeave.adjust.error"))
+            Text(error, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.spokenWhenItAppears().testTag("personLeave.adjust.error"))
         } else if (rulesMissing) {
             RulesUnavailableRow("personLeave.adjust", modifier = Modifier, color = PPInk.RedText, style = MaterialTheme.typography.bodySmall, wordsTag = "personLeave.adjust.error")
         }
@@ -492,7 +495,7 @@ internal fun LeaveReportContent(ui: PageState<LeaveReportPage>, onBack: () -> Un
                             color = if (on) PPColor.Navy else Color.White,
                             modifier = Modifier.defaultMinSize(minHeight = 34.dp).clip(CircleShape).background(if (on) Color.White else PPColor.OnNavyFill)
                                 .then(if (on) Modifier else Modifier.border(0.5.dp, PPColor.OnNavyStroke, CircleShape))
-                                .clickable(role = Role.Tab) { onYear(year.startDayKey) }
+                                .spokenAsChosen(on).clickable(role = Role.Tab) { onYear(year.startDayKey) }
                                 .padding(horizontal = 16.dp, vertical = 7.dp)
                                 .testTag("leaveReport.year.${year.startDayKey.take(4)}"),
                         )

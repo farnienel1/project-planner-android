@@ -115,6 +115,8 @@ data class MyWorksPicker(
      * `MyWorksPickerFilter.tabMembership` keeps them. `all` keeps every row.
      */
     val tabIds: Map<String, Set<String>> = emptyMap(),
+    /** [rows] has nothing in it because the jobs were not read (known issue 1410). */
+    val unread: NotRead? = null,
 )
 
 /** The picker's chips, in iOS order (`MyWorksPickerFilter.chips`). */
@@ -306,6 +308,7 @@ class WorksListData(
                     val inTab = pickerTabs.tabs[tab] ?: return WorksListState.RulesUnavailable
                     inTab.mapNotNull { job -> (job["id"] as? JsonPrimitive)?.content?.lowercase() }.toSet()
                 },
+                unread = jobs.copy(items = pickerJobs).notRead(),
             )
         }
         // Every card the list can show (the tabs are parts of `visible`; the My list may hold others), in one batch.

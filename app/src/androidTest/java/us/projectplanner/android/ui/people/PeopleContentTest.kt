@@ -455,6 +455,17 @@ class PeopleContentTest {
         rule.onNodeWithTag("userProfile.detail.employment").assertDoesNotExist()
     }
 
+    /** 1.184.0 (P811): a rate that is another company's is not shown; the page says where it is changed, whole on every phone. */
+    @Test fun aRateOfAnotherCompanyIsNotShownAndThePageSaysWhereItIsChanged() {
+        val words = "Change this in Christopher's own company."
+        rule.showUnderEachCondition(content = { PersonContent(PageState.Ready(profile(ProfilePay.Shown("self_employed", "day", null, words))), {}) }) {
+            rule.onNodeWithTag("userProfile.page").performScrollToNode(hasTestTag("userProfile.detail.payElsewhere"))
+            rule.onNodeWithText("Pay rate").assertIsDisplayed()
+            rule.onNodeWithText(words).assertTextNotCut()
+            rule.onNodeWithTag("userProfile.detail.rate").assertDoesNotExist()
+        }
+    }
+
     @Test fun payThatCouldNotBeReadIsSaidNotLeftOut() {
         rule.setContent { PersonContent(PageState.Ready(profile(ProfilePay.NotLoaded)), {}) }
         rule.onNodeWithTag("userProfile.page").performScrollToNode(hasTestTag("userProfile.detail.pay"))

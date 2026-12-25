@@ -147,6 +147,7 @@ class ComplianceDataTest {
         assertEquals("No trade accreditations yet", page.sections[1].emptyTitle)
         // What a share link is made of: the documents as the rulebook read them, and how long it works.
         assertEquals(7, page.shareLinkDays)
+        assertEquals("Share link (works for 7 days, read only)", page.shareCard.heading)
         assertEquals(3, (page.documents["insurance"] as kotlinx.serialization.json.JsonArray).size)
     }
 

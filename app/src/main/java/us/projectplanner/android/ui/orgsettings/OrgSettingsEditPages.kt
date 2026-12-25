@@ -452,7 +452,6 @@ private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditB
             }
         }
     }
-    // iOS adds where the map centres with no office address: Android does not set the map centre yet (P111 (e)).
     item { SettingsFooter(stringResource(R.string.company_details_office_footer)) }
     companyLogoSection(edit, actions, tag, logoUrl, enabled)
 }

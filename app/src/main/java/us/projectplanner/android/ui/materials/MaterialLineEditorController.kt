@@ -18,6 +18,7 @@ import us.projectplanner.android.data.MaterialLineSave
 import us.projectplanner.android.data.MaterialSuggestion
 import us.projectplanner.android.data.MaterialSuggestionPool
 import us.projectplanner.android.data.MaterialSuggestions
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.ReadState
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.fromServer
@@ -128,6 +129,8 @@ data class MaterialLineEditorUi(
     val suggestions: List<MaterialSuggestion> = emptyList(),
     /** The predictions had no rulebook answer: "Couldn't load the rules — try again" where they would be. */
     val suggestionsUnavailable: Boolean = false,
+    /** The catalogue was not read ([NotRead]): nothing found in it is not "No items match". */
+    val catalogueUnread: NotRead? = null,
     /** Offline: the rulebook's `OFFLINE_ONLINE_ONLY_MESSAGE`, and Save is greyed out (iOS `OfflinePolicy.isEnabled`). */
     val blocked: String? = null,
     /** A save is on its way: Save is greyed out. */
@@ -201,6 +204,7 @@ class MaterialLineEditorController(
 
     /** The predictions' pool as last given ([setPool]); null without a rulebook answer. */
     private var pool: MaterialSuggestionPool? = MaterialSuggestionPool.Empty
+    private var catalogueUnread: NotRead? = null
     private var ranking: Job? = null
 
     init {
@@ -302,10 +306,12 @@ class MaterialLineEditorController(
 
     /**
      * The predictions' pool (the catalogue and the job's past lines), given again whenever either changes. Null: no
-     * rulebook answer. An opened catalogue line is matched to its item as soon as the item is there.
+     * rulebook answer. An opened catalogue line is matched to its item as soon as the item is there. [catalogueUnread]: the
+     * catalogue is not in it, because it was not read.
      */
-    fun setPool(pool: MaterialSuggestionPool?) {
+    fun setPool(pool: MaterialSuggestionPool?, catalogueUnread: NotRead? = null) {
         this.pool = pool
+        this.catalogueUnread = catalogueUnread
         _editor.update { ui -> ui?.copy(form = match(ui.form, ui.opened)) }
         rank()
     }
@@ -331,7 +337,7 @@ class MaterialLineEditorController(
         val current = pool
         ranking = scope.launch {
             val ranked = if (current == null) null else suggestions.rank(query, current)
-            _editor.update { it?.copy(suggestions = ranked.orEmpty(), suggestionsUnavailable = ranked == null) }
+            _editor.update { it?.copy(suggestions = ranked.orEmpty(), suggestionsUnavailable = ranked == null, catalogueUnread = catalogueUnread) }
         }
     }
 

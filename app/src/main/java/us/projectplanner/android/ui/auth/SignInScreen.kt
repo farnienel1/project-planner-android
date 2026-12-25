@@ -76,6 +76,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.BuildConfig
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.openOrSay
+import us.projectplanner.android.ui.components.spokenField
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 
 /** iOS `LoginBrand` (AuthenticationView.swift): the sign-in screen's own colours, always dark. */
 private object LoginBrand {
@@ -145,6 +147,7 @@ fun SignInContent(
                 LoginField(
                     value = ui.email,
                     onValueChange = onEmail,
+                    label = stringResource(R.string.email),
                     placeholder = stringResource(R.string.email_placeholder),
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.None,
@@ -163,6 +166,7 @@ fun SignInContent(
                     LoginField(
                         value = ui.password,
                         onValueChange = onPassword,
+                        label = stringResource(R.string.password),
                         placeholder = stringResource(R.string.password_placeholder),
                         visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
@@ -204,7 +208,7 @@ fun SignInContent(
                         .background(LoginBrand.errorBase.copy(alpha = 0.10f))
                         .border(1.dp, LoginBrand.errorBase.copy(alpha = 0.20f), shape)
                         .padding(12.dp)
-                        .testTag("signIn.error"),
+                        .spokenWhenItAppears().testTag("signIn.error"),
                 )
                 Spacer(Modifier.height(12.dp))
             }
@@ -377,6 +381,8 @@ private fun FieldGroup(label: String, content: @Composable (focused: MutableInte
 private fun LoginField(
     value: String,
     onValueChange: (String) -> Unit,
+    /** The words over the field, for TalkBack. */
+    label: String,
     placeholder: String,
     keyboardOptions: KeyboardOptions,
     keyboardActions: KeyboardActions,
@@ -395,7 +401,8 @@ private fun LoginField(
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
         interactionSource = focused,
-        modifier = modifier,
+        // A hidden password is never said, only that this is its field.
+        modifier = modifier.spokenField(label, if (visualTransformation == VisualTransformation.None) value else ""),
         decorationBox = { inner ->
             Box(contentAlignment = Alignment.CenterStart) {
                 if (value.isEmpty()) Text(placeholder, color = LoginBrand.textSecondary, fontSize = 17.sp, maxLines = 1)

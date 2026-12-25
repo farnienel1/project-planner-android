@@ -79,10 +79,11 @@ class BookLabourDataTest {
         "holidayBookings" to listOf(amLeave("h-ann", "ann-uid"), amLeave("h-ollie", "ollie-uid"), amLeave("h-mia", "mia-uid"), amLeave("h-pat", "pat-uid")),
     )
 
-    private class Listener(private val stored: Map<String, List<StoredDocument>>) : PlannedListener {
+    /** [unanswered]: collections nothing is kept of, and the server has not answered for (no signal). */
+    private class Listener(private val stored: Map<String, List<StoredDocument>>, private val unanswered: Set<String> = emptySet()) : PlannedListener {
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
-            flowOf(PlannedRows(queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id }, false, 0))
-        override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), false, 0))
+            flowOf(PlannedRows(queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id }, queries.any { it.collection in unanswered }, 0))
+        override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), "users" in unanswered, 0))
         override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), false, 0))
         override fun listenDocument(path: String) = flowOf(PlannedRows(stored[path].orEmpty(), false, 0))
     }
@@ -92,7 +93,7 @@ class BookLabourDataTest {
         override suspend fun plan(input: BookingSaveInput, timeZone: String, newGroupId: String?): BookingSavePlan? = error("not asked")
         override suspend fun existing(collection: String, id: String, stored: JsonObject, mayDelete: Boolean, timeZone: String): Answered<BookingSaveExisting>? =
             error("not asked")
-        override suspend fun save(session: Session, input: BookingSaveInput): BookingSaveReport = error("not asked")
+        override suspend fun save(session: Session, read: suspend (kept: Set<String>) -> BookingSaveInput?): BookingSaveReport = error("not asked")
     }
 
     private suspend fun adminSession(): Session {
@@ -109,8 +110,9 @@ class BookLabourDataTest {
         days: List<String> = listOf(day),
         focused: List<String> = emptyList(),
         waiting: List<OutboxEntry> = emptyList(),
+        unanswered: Set<String> = emptySet(),
     ): Pair<BookLabourData, BookLabourSnapshot> {
-        val listener = Listener(stored)
+        val listener = Listener(stored - unanswered, unanswered)
         val scope = CoroutineScope(Dispatchers.Default)
         val now = { Instant.parse("2026-12-07T21:00:00Z").toEpochMilli() }
         val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(listOf("2026-12-07", day, "2026-12-09")), scope)
@@ -121,6 +123,16 @@ class BookLabourDataTest {
         val state = withContext(Dispatchers.Default) { data.state().first { it != BookLabourState.Loading } }
         assertTrue("got $state", state is BookLabourState.Ready)
         return data to (state as BookLabourState.Ready).snapshot
+    }
+
+    /** Known issue #1410: with neither list read, the page said "Everyone is booked" and "No live projects". */
+    @Test fun peopleAndJobsThatWereNotReadAreToldToThePage() = runTest(timeout = 120.seconds) {
+        val (_, snap) = ready(adminSession(), unanswered = setOf("users", "projects", "smallWorks"))
+        assertEquals(NotRead.WAITING, snap.peopleUnread)
+        assertEquals(NotRead.WAITING, snap.jobsUnread)
+        val (_, read) = ready(adminSession())
+        assertNull(read.peopleUnread)
+        assertNull(read.jobsUnread)
     }
 
     @Test fun theHalfDayRowsAreOfferedAndBookedAsTheRulebookSays() = runTest(timeout = 120.seconds) {

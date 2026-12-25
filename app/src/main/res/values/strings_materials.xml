@@ -121,4 +121,6 @@
     <string name="materials_whatsapp_copied">Message copied.</string>
     <string name="materials_whatsapp_opened">WhatsApp opened with your order message prepared. Press Send in WhatsApp yourself — this does not mark the order as sent.</string>
     <string name="materials_whatsapp_open_failed">Unable to open WhatsApp. Copy the message and paste it there.</string>
+    <!-- The day strip's dot for a day with materials, for TalkBack. -->
+    <string name="materials_day_has_lines">Has materials</string>
 </resources>

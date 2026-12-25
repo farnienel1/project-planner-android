@@ -54,6 +54,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.schedule.ScheduleFormat
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
@@ -104,7 +105,7 @@ internal fun PayrunSnapshotContent(
             }
             is PayrunSnapshotUiState.Stopped -> item {
                 Column(Modifier.padding(24.dp)) {
-                    Text(state.message, color = PPInk.RedText, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("payrunSnapshot.stopped"))
+                    Text(state.message, color = PPInk.RedText, fontWeight = FontWeight.SemiBold, modifier = Modifier.spokenWhenItAppears().testTag("payrunSnapshot.stopped"))
                     Spacer(Modifier.height(8.dp))
                     Button(onClick = onRetry, modifier = Modifier.testTag("payrunSnapshot.stoppedRetry")) { Text(stringResource(R.string.try_again)) }
                 }
@@ -138,7 +139,7 @@ internal fun PayrunSnapshotContent(
                     if (ui.waitsForBookings) item { LoadingRow("payrunSnapshot.rows") }
                     else if (ui.rowsFailedMessage != null) item {
                         Column(Modifier.padding(horizontal = 20.dp)) {
-                            Text(ui.rowsFailedMessage, color = PPInk.RedText, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("payrunSnapshot.rowsFailed"))
+                            Text(ui.rowsFailedMessage, color = PPInk.RedText, fontWeight = FontWeight.SemiBold, modifier = Modifier.spokenWhenItAppears().testTag("payrunSnapshot.rowsFailed"))
                             Spacer(Modifier.height(8.dp))
                             Button(onClick = onRetry, modifier = Modifier.testTag("payrunSnapshot.rowsRetry")) { Text(stringResource(R.string.try_again)) }
                         }

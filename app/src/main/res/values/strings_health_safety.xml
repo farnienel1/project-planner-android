@@ -11,8 +11,7 @@
     <string name="hs_tab_other">Other</string>
     <string name="hs_issued_talks">Issued talks</string>
     <string name="hs_nothing_sent">Nothing sent yet</string>
-    <!-- iOS: "Send RAMS or issue a toolbox talk so …". Android sends no RAMS out to be signed (known issue #706), so it does not say so (#866). -->
-    <string name="hs_nothing_sent_message">Issue a toolbox talk so signatures can be tracked. The percentage is signed signatures out of everyone those documents were sent to.</string>
+    <string name="hs_nothing_sent_message">Send RAMS or issue a toolbox talk so signatures can be tracked. The percentage is signed signatures out of everyone those documents were sent to.</string>
     <string name="hs_week">W/C %1$s</string>
     <string name="hs_sent">Sent %1$s</string>
     <string name="hs_status_signed">Signed</string>

@@ -36,6 +36,7 @@ import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.IosRowChevron
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.spokenAsHeading
 
 /*
  * The manager side of Health & Safety (parity A54). iOS: `HSComponents.swift` — `HSSectionHeader` (with its trailing
@@ -58,7 +59,7 @@ internal fun HsSectionHeader(title: String, tag: String, trailing: String? = nul
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
             color = PPInk.Ink,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).spokenAsHeading(),
         )
         detail?.let {
             Spacer(Modifier.width(8.dp))

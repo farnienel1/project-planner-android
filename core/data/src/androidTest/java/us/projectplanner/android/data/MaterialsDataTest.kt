@@ -466,6 +466,27 @@ class MaterialsDataTest {
         assertEquals(MyQualifications.NotLinked(words), ready(MyQualificationsData(engine, org(session), session).state))
     }
 
+    /**
+     * 1.184.0 (#658), as the iPhone: Ollie signs in with a new login and email now, and his entry still opens, for himself and
+     * from Edit user, whether it is found by its stored link or by the login he had before.
+     */
+    @Test fun anEntryUnderAnEarlierLoginOpens() = runTest(timeout = 120.seconds) {
+        val row = stored.getValue("operatives").single()
+        val people = stored.getValue("users").map {
+            if (it.id == "ollie") StoredDocument("ollie", JsonObject(it.data + ("email" to JsonPrimitive("new@example.test")) + ("formerUserIds" to JsonArray(listOf(JsonPrimitive("ollie-old")))))) else it
+        }
+        val linked = StoredDocument("op-ollie", JsonObject(row.data + ("linkedUserId" to JsonPrimitive("ollie"))))
+        for (entry in listOf(linked, StoredDocument("ollie-old", row.data))) {
+            val rows = Listener(stored + ("users" to people) + ("operatives" to listOf(entry)))
+            for (viewer in listOf("ollie", "ada")) {
+                val session = session(viewer)
+                val org = OrganizationData(engine, rows, session, MutableStateFlow(null), flowOf(emptyList()), scope, nowMs = now)
+                val page = ready(MyQualificationsData(engine, org, session, "ollie").state)
+                assertEquals("$viewer opens ${entry.id}", entry.id, (page as? MyQualifications.Listed)?.operativeId)
+            }
+        }
+    }
+
     /** Staff can: an admin's own page, and somebody else's from Edit user, start empty and the first save makes the row (P674). */
     @Test fun anAdminStartsARowForSomebodyWithNone() = runTest(timeout = 120.seconds) {
         val session = session("ada")

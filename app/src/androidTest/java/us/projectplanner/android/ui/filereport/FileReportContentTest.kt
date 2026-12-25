@@ -387,6 +387,8 @@ class FileReportContentTest {
         rule.waitForIdle()
         rule.onNodeWithTag("siteAuditDetail.page").performScrollToNode(hasTestTag("siteAuditDetail.item.i1.photo"))
         rule.onNodeWithTag("siteAuditDetail.item.i1.photo", useUnmergedTree = true).performClick()
+        // The viewer looks at the file on a thread of its own, which the rule does not wait for.
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("fileViewer.failed")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("This file can't be opened. Check your connection and try again.").assertIsDisplayed()
         rule.onNodeWithTag("fileViewer.more").performClick()
         rule.onNodeWithTag("fileViewer.more.report").performClick()

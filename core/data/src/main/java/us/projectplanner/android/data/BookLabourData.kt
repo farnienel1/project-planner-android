@@ -151,6 +151,10 @@ data class BookLabourSnapshot(
     val daySettings: Map<String, JsonObject> = mapOf(dayKey to settings),
     /** The small works whose id one of the [jobs] has too ([Live.Rows.twinSmallWorks]), for a booking on one of them ([jobOfBooking]). */
     val twinSmallWorks: List<JsonObject> = emptyList(),
+    /** Nobody to book, and the people list was not read ([NotRead]). */
+    val peopleUnread: NotRead? = null,
+    /** No [jobs] at all, and they were not read. */
+    val jobsUnread: NotRead? = null,
 )
 
 sealed interface BookLabourState {
@@ -393,6 +397,8 @@ class BookLabourData(
             dayKeys = days,
             daySettings = days.associateWith { daySettings.getValue(it) },
             twinSmallWorks = day.twinSmallWorks,
+            peopleUnread = day.usersUnread,
+            jobsUnread = day.jobsUnread,
         ))
     }
 

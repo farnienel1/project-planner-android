@@ -295,7 +295,9 @@ class WarningsContentTest {
         val sort = rule.onNodeWithTag("warnings.sort").getUnclippedBoundsInRoot()
         // Under the navy header (its 20 dp bottom padding below the hero), then iOS's 6 + 20: `PPContentSheet`'s
         // `.padding(.top, 6)` and the stack's `.padding(.top, 20)` (PPHomeComponents.swift:78–92).
-        assertEquals(46f, (filters.top - hero.bottom).value, 0.5f)
+        // Between them stands the row of "Last updated", one pixel high while it is empty (`standingItem`).
+        val standing = with(rule.density) { 1.toDp() }.value
+        assertEquals(46f + standing, (filters.top - hero.bottom).value, 0.5f)
         assertEquals(14f, (sort.top - filters.bottom).value, 0.5f)
         assertEquals(16f, filters.left.value, 0.5f)
         // All six of iOS's chips, in its order (owner ruling 16 Dec; WarningsRevampViews.swift:10–17).

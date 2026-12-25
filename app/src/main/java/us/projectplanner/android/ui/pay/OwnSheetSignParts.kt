@@ -76,6 +76,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.site.SignaturePadState
 import us.projectplanner.android.ui.site.SignaturePng
 import us.projectplanner.android.ui.site.rememberSignaturePad
@@ -165,7 +166,7 @@ internal fun LazyListScope.ownSheetSigning(sheet: SheetDetail, signing: SheetSig
         SignWarning(stringResource(if (signing.counterSigned) R.string.pay_sign_note_counter_signed else R.string.pay_sign_note_self_signed), "pay.sheet.signNote")
     }
     actions.ui.message?.takeUnless { actions.ui.untilSigned && signing.offer == SignOffer.Signed }?.let { message ->
-        item { Text(message, color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("pay.sheet.signMessage")) }
+        item { Text(message, color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).spokenWhenItAppears().testTag("pay.sheet.signMessage")) }
     }
     when (val offer = signing.offer) {
         is SignOffer.Held -> item {
@@ -236,7 +237,7 @@ private fun SignWarning(text: String, tag: String) {
         verticalAlignment = Alignment.Top,
     ) {
         Icon(Icons.Rounded.Warning, contentDescription = null, tint = PPInk.Red, modifier = Modifier.size(20.dp))
-        Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag(tag))
+        Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.spokenWhenItAppears().testTag(tag))
     }
 }
 
@@ -329,7 +330,7 @@ internal fun SignTimesheetContent(
         }
         item { SignWarning(stringResource(R.string.pay_sign_statement), "pay.sign.statement") }
         ui.message?.let { message ->
-            item { Text(message, color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("pay.sign.message")) }
+            item { Text(message, color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).spokenWhenItAppears().testTag("pay.sign.message")) }
         }
         held?.let { reason ->
             item { ReasonOrRetry(reason, "pay.sign.held", Modifier.padding(horizontal = 20.dp, vertical = 6.dp), style = MaterialTheme.typography.bodyMedium) }

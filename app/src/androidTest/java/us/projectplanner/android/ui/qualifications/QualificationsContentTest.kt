@@ -318,9 +318,12 @@ class QualificationsContentTest {
         var shown by mutableStateOf(changed)
         var mine by mutableStateOf(true)
         var height by mutableStateOf(800)
-        rule.setContent { key(mine, height) { PhoneOf(height) { MyQualificationsContent(listed(shown), onBack = {}, mine = mine) } } }
-        for (tall in listOf(800, 568)) for (page in listOf("myQualifications", "personQualifications")) {
+        // With "Last updated" over it too, whose row is always there (#1370).
+        var stale by mutableStateOf(false)
+        rule.setContent { key(mine, height, stale) { PhoneOf(height) { MyQualificationsContent(listed(shown).copy(offline = stale), onBack = {}, mine = mine) } } }
+        for (old in listOf(false, true)) for (tall in listOf(800, 568)) for (page in listOf("myQualifications", "personQualifications")) {
             shown = changed
+            stale = old
             height = tall
             mine = page == "myQualifications"
             rule.waitForIdle()

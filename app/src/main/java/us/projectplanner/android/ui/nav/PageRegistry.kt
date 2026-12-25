@@ -14,6 +14,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Text
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.viewModelScope
 import java.util.UUID
 import androidx.lifecycle.ViewModel
 import us.projectplanner.android.ui.schedule.JobSchedulingViewModel
@@ -117,6 +118,15 @@ import us.projectplanner.android.ui.jobview.JobVisibilityScreen
 private inline fun <reified M> listModel(page: Page, shared: SessionDataViewModel, part: String = "", noinline its: (Page) -> Boolean = { it == page }): M
     where M : ViewModel, M : StartsAgain = hiltViewModel<M>(key = page.encode() + part).startsAgainAfter(shared.openPages, its)
 
+/** [model], and what it could not save is said over the app when its [page] has closed by then ([SaysWhatFailed]). */
+@Composable
+private fun <M> sayingWhatFailed(page: Page, shared: SessionDataViewModel, session: Session, model: M): M where M : ViewModel, M : SaysWhatFailed {
+    LaunchedEffect(model) {
+        shared.openPages.sayWhatFailed(model, model.viewModelScope, page) { why -> shared.lateRefusals.refusedFor(session.uid, why) }
+    }
+    return model
+}
+
 /**
  * Draws a pushed [Page]. Each feature adds one branch here and keeps its screen in its own package, with its own
  * strings file (`res/values/strings_<feature>.xml`), so parallel work only meets on this one `when`.
@@ -179,27 +189,27 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         }
         // On since rulebook 1.128.0 (web P226, `editUserAccess`); `PeopleFeatures.editUser`, known issue #150.
         Routes.EDIT_USER -> if (!PeopleFeatures.editUser) PageNotOpened(page) else {
-            val vm: EditUserViewModel = hiltViewModel(key = page.encode())
+            val vm: EditUserViewModel = sayingWhatFailed(page, shared, session, hiltViewModel(key = page.encode()))
             val id = page.arg("id").orEmpty()
             EditUserScreen(
                 session, shared, vm, id, onBack = nav::back, onQualifications = { nav.open(Routes.PERSON_QUALIFICATIONS, "id" to id) },
                 onLeaveReport = { nav.open(Routes.LEAVE_REPORT, "id" to id) }, page = page,
             )
         }
-        Routes.PERSON_QUALIFICATIONS -> PersonQualificationsScreen(session, shared, listModel(page, shared), page.arg("id").orEmpty(), onBack = nav::back)
+        Routes.PERSON_QUALIFICATIONS -> PersonQualificationsScreen(session, shared, sayingWhatFailed(page, shared, session, listModel(page, shared)), page.arg("id").orEmpty(), onBack = nav::back)
         // Who may open these three is the rulebook's (`canOpenClients`, `canOpenJobTypes`): ClientsScreens.kt asks before it
         // reads anything, and closes a page it refuses.
         Routes.CLIENTS -> ClientsScreen(
-            session, shared, listModel(page, shared), onBack = nav::back,
+            session, shared, sayingWhatFailed(page, shared, session, listModel(page, shared)), onBack = nav::back,
             onClient = { nav.open(Routes.CLIENT, "id" to it) },
         )
         Routes.CLIENT -> ClientDetailScreen(
-            session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back,
+            session, shared, sayingWhatFailed(page, shared, session, hiltViewModel(key = page.encode())), page.arg("id").orEmpty(), onBack = nav::back,
             onJob = { nav.open(Routes.JOB, "id" to it.row.id, "kind" to it.kind.key) }, page = page,
         )
         // "from" = "jobForm": "Manage job types…" on a job form, which is not behind the page's own gate (RULEBOOK §35).
         Routes.JOB_TYPES -> JobTypesScreen(
-            session, shared, listModel(page, shared), onBack = nav::back, fromJobForm = page.arg("from") == "jobForm",
+            session, shared, sayingWhatFailed(page, shared, session, listModel(page, shared)), onBack = nav::back, fromJobForm = page.arg("from") == "jobForm",
         )
         Routes.SUBCONTRACTORS -> {
             val vm: SubcontractorsViewModel = listModel(page, shared)
@@ -211,20 +221,20 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         }
         Routes.JOB_VARIATIONS -> jobArgs(page)?.let { (id, kind) ->
             VariationsListScreen(
-                listModel(page, shared), session, shared, id, kind, onBack = nav::back,
+                sayingWhatFailed(page, shared, session, listModel(page, shared)), session, shared, id, kind, onBack = nav::back,
                 onTracker = { nav.open(Routes.VARIATION_TRACKER, "id" to id, "kind" to kind) },
             ) { variation ->
                 nav.open(Routes.VARIATION, "id" to variation, "job" to id, "kind" to kind)
             }
         } ?: PageNotOpened(page)
         Routes.VARIATION_TRACKER -> jobArgs(page)?.let { (id, kind) ->
-            VariationTrackerScreen(listModel(page, shared), session, shared, id, kind, onBack = nav::back)
+            VariationTrackerScreen(sayingWhatFailed(page, shared, session, listModel(page, shared)), session, shared, id, kind, onBack = nav::back)
         } ?: PageNotOpened(page)
         Routes.VARIATION -> {
             val id = page.arg("id")
             val job = jobArgs(page, "job")
             if (id == null || job == null) PageNotOpened(page)
-            else VariationDetailScreen(listModel(page, shared), session, shared, id, job.first, job.second, onBack = nav::back)
+            else VariationDetailScreen(sayingWhatFailed(page, shared, session, listModel(page, shared)), session, shared, id, job.first, job.second, onBack = nav::back)
         }
         Routes.SITE_AUDIT -> SiteAuditHubScreen(
             hiltViewModel(key = page.encode()), session,
@@ -234,7 +244,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             onCreate = { draft -> if (draft == null) nav.openNewSiteAudit() else nav.open(Routes.SITE_AUDIT_CREATE, "draft" to draft) },
         )
         Routes.SITE_AUDIT_CREATE -> SiteAuditCreateScreen(
-            hiltViewModel(key = page.encode()), session, shared, page.arg("job"), page.arg("kind"), page.arg("draft"), onClose = nav::back,
+            sayingWhatFailed(page, shared, session, hiltViewModel(key = page.encode())), session, shared, page.arg("job"), page.arg("kind"), page.arg("draft"), page.arg("audit"), onClose = nav::back,
             onOpenAudit = { audit, job -> nav.open(Routes.SITE_AUDIT_DETAIL, "id" to audit, "job" to job.id, "kind" to job.kind) },
         )
         Routes.SITE_AUDIT_JOBS -> page.arg("kind")?.takeIf { it in JOB_KINDS }?.let { kind ->
@@ -253,7 +263,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             val id = page.arg("id")
             val job = jobArgs(page, "job")
             if (id == null || job == null) PageNotOpened(page)
-            else SiteAuditDetailScreen(hiltViewModel(key = page.encode()), session, shared, id, job.first, job.second, onBack = nav::back)
+            else SiteAuditDetailScreen(hiltViewModel(key = page.encode()), session, shared, id, job.first, job.second, onBack = nav::back, onEdit = { nav.openSiteAuditChange(id, job.second) })
         }
         Routes.PERSONAL_SITE_AUDITS -> PersonalSiteAuditsScreen(
             hiltViewModel(key = page.encode()), session, shared, onBack = nav::back,
@@ -279,7 +289,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             val id = page.arg("id")
             val day = page.arg("day")
             if (id == null || day == null) PageNotOpened(page)
-            else MaterialSendListScreen(session, shared, hiltViewModel(key = page.encode()), id, day, onBack = nav::back, kind = page.arg("kind"))
+            else MaterialSendListScreen(session, shared, sayingWhatFailed(page, shared, session, hiltViewModel(key = page.encode())), id, day, onBack = nav::back, kind = page.arg("kind"))
         }
         Routes.JOB_MATERIAL_HISTORY -> JobMaterialHistoryScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
         Routes.MATERIAL_CATALOGUE -> MaterialCatalogueScreen(
@@ -294,8 +304,11 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             onWholesaler = { nav.open(Routes.WHOLESALER, "id" to it) },
         )
         Routes.WHOLESALER -> WholesalerScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
-        Routes.QUALIFICATIONS -> QualificationsHubScreen(session, shared, listModel(page, shared), listModel(page, shared, part = ".mine"), onBack = nav::back)
-        Routes.MY_QUALIFICATIONS -> MyQualificationsScreen(session, shared, listModel(page, shared), onBack = nav::back)
+        Routes.QUALIFICATIONS -> QualificationsHubScreen(
+            session, shared, sayingWhatFailed(page, shared, session, listModel(page, shared)),
+            sayingWhatFailed(page, shared, session, listModel(page, shared, part = ".mine")), onBack = nav::back,
+        )
+        Routes.MY_QUALIFICATIONS -> MyQualificationsScreen(session, shared, sayingWhatFailed(page, shared, session, listModel(page, shared)), onBack = nav::back)
         Routes.MY_SCHEDULE -> MyScheduleScreen(
             session, shared, hiltViewModel(), dayKey = page.arg("dayKey"),
             onClose = nav::back, onOpenWarnings = { nav.open(Routes.WARNINGS) },
@@ -309,6 +322,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
                 session, shared, hiltViewModel(key = "jobScheduling:$jobId:${page.arg("kind")}"), jobId = jobId, kind = page.arg("kind"), startDay = page.arg("dayKey"), onClose = nav::back,
                 onBookPeople = { nav.open(Routes.SCHEDULE_BOOKING, "id" to jobId, "kind" to page.arg("kind").orEmpty()) },
                 onBookSub = { nav.open(Routes.SCHEDULE_SUBCONTRACTOR, "id" to jobId, "kind" to page.arg("kind").orEmpty()) },
+                page = page,
             )
         }
         Routes.SCHEDULE_BOOKING -> {
@@ -318,7 +332,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             val grid: JobSchedulingViewModel = hiltViewModel(key = "jobScheduling:$jobId:${page.arg("kind")}")
             ScheduleBookingScreen(
                 session, shared, hiltViewModel(key = page.encode()), jobId = jobId, kind = page.arg("kind"),
-                onClose = nav::back, onBooked = { days -> days.minOrNull()?.let(grid::showWeekOf) },
+                onClose = nav::back, onBooked = { days -> days.minOrNull()?.let(grid::showWeekOf) }, page = page,
             )
         }
         Routes.BOOK_LABOUR -> {
@@ -326,7 +340,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             // the people it names first (`focusedUserIds`).
             BookLabourScreen(
                 session, shared, hiltViewModel(key = page.encode()), dayKey = page.arg("dayKey").orEmpty(), onClose = nav::back,
-                focusedUserIds = page.arg("focus")?.split(",")?.filter(String::isNotBlank).orEmpty(),
+                focusedUserIds = page.arg("focus")?.split(",")?.filter(String::isNotBlank).orEmpty(), page = page,
             )
         }
         Routes.BOOK_YOURSELF -> {
@@ -337,6 +351,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
                 session, shared, hiltViewModel(key = page.encode()), dayKey = dayKey, onClose = nav::back,
                 selfBooking = true,
                 dayKeys = page.arg("days")?.split(",")?.filter(String::isNotBlank)?.takeIf { it.isNotEmpty() } ?: listOf(dayKey),
+                page = page,
             )
         }
         Routes.SCHEDULE_SUBCONTRACTOR -> {
@@ -346,7 +361,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             val grid: JobSchedulingViewModel = hiltViewModel(key = "jobScheduling:$jobId:${page.arg("kind")}")
             ScheduleSubcontractorScreen(
                 session, shared, hiltViewModel(key = page.encode()), jobId = jobId, kind = page.arg("kind"),
-                onClose = nav::back, onBooked = { days -> days.minOrNull()?.let(grid::showWeekOf) },
+                onClose = nav::back, onBooked = { days -> days.minOrNull()?.let(grid::showWeekOf) }, page = page,
             )
         }
         Routes.WARNINGS -> WarningsScreen(session, shared, hiltViewModel(), onClose = nav::back)
@@ -414,11 +429,11 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         }
         Routes.NOTICE_JOB -> NoticeJobPage(page, session, shared, hiltViewModel(key = page.encode()))
         Routes.JOB_CREATE -> JobFormScreen(
-            session, shared, hiltViewModel(key = page.encode()), jobId = null, kind = page.arg("kind").orEmpty(),
+            session, shared, sayingWhatFailed(page, shared, session, hiltViewModel(key = page.encode())), jobId = null, kind = page.arg("kind").orEmpty(),
             onClose = nav::back, onManageJobTypes = { nav.open(Routes.JOB_TYPES, "from" to "jobForm") }, page = page,
         )
         Routes.JOB_EDIT -> JobFormScreen(
-            session, shared, hiltViewModel(key = page.encode()), jobId = page.arg("id").orEmpty(), kind = page.arg("kind").orEmpty(),
+            session, shared, sayingWhatFailed(page, shared, session, hiltViewModel(key = page.encode())), jobId = page.arg("id").orEmpty(), kind = page.arg("kind").orEmpty(),
             onClose = nav::back, onManageJobTypes = { nav.open(Routes.JOB_TYPES, "from" to "jobForm") }, page = page,
         )
         Routes.JOB_LOCATION -> JobLocationScreen(
@@ -427,24 +442,26 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         )
         // The list chosen belongs to the job's page on the iPhone (`ProjectDetailView`): it stays while that one is open.
         Routes.JOB_TASKS -> JobTasksScreen(
-            session, shared, listModel(page, shared) { it == page || (it.route == Routes.JOB && it.arg("id") == page.arg("id")) }, page.arg("id").orEmpty(),
+            session, shared,
+            sayingWhatFailed(page, shared, session, listModel(page, shared) { it == page || (it.route == Routes.JOB && it.arg("id") == page.arg("id")) }),
+            page.arg("id").orEmpty(),
             onBack = nav::back,
             onOpenTask = { nav.open(Routes.TASK, "id" to it) },
             kind = page.arg("kind"),
         )
-        Routes.TASKS -> TasksHubScreen(session, shared, listModel(page, shared), onBack = nav::back, onOpenTask = { nav.open(Routes.TASK, "id" to it) })
-        Routes.TASK -> TaskDetailScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
+        Routes.TASKS -> TasksHubScreen(session, shared, sayingWhatFailed(page, shared, session, listModel(page, shared)), onBack = nav::back, onOpenTask = { nav.open(Routes.TASK, "id" to it) })
+        Routes.TASK -> TaskDetailScreen(session, shared, sayingWhatFailed(page, shared, session, hiltViewModel(key = page.encode())), page.arg("id").orEmpty(), onBack = nav::back)
         Routes.DEADLINES -> {
             val id = page.arg("id")
             val kind = page.arg("kind")
             if (id == null || kind == null) DeadlinesNoJob(onBack = nav::back) else DeadlinesScreen(
-                session, shared, listModel(page, shared), id, kind,
+                session, shared, sayingWhatFailed(page, shared, session, listModel(page, shared)), id, kind,
                 onBack = nav::back,
                 onOpen = { nav.open(Routes.DEADLINE, "id" to id, "kind" to kind, "deadline" to it) },
             )
         }
         Routes.DEADLINE -> DeadlineDetailScreen(
-            session, shared, listModel(page, shared), page.arg("id").orEmpty(), page.arg("kind").orEmpty(), page.arg("deadline").orEmpty(),
+            session, shared, sayingWhatFailed(page, shared, session, listModel(page, shared)), page.arg("id").orEmpty(), page.arg("kind").orEmpty(), page.arg("deadline").orEmpty(),
             onBack = nav::back,
             // iOS `attachmentCard` opens the linked audit's `SiteAuditView`; Android's page for it is the job's audit page.
             // That page lists only the audits this person may see (`siteAuditsVisibleToViewer`).
@@ -453,13 +470,13 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             onOpenDeadline = { other -> nav.open(Routes.DEADLINE, "id" to page.arg("id").orEmpty(), "kind" to page.arg("kind").orEmpty(), "deadline" to other) },
         )
         Routes.PERSON_LEAVE -> PersonLeaveScreen(
-            session, shared, listModel(page, shared), page.arg("id").orEmpty(),
+            session, shared, sayingWhatFailed(page, shared, session, listModel(page, shared)), page.arg("id").orEmpty(),
             onBack = nav::back,
             onReport = { nav.open(Routes.LEAVE_REPORT, "id" to it) },
             // Started again after each visit, so what the last one's decision said is not said again.
-            decisionsViewModel = listModel(page, shared, ".decisions"),
+            decisionsViewModel = sayingWhatFailed(page, shared, session, listModel(page, shared, ".decisions")),
         )
-        Routes.INSURANCE_ACCREDITATIONS -> InsuranceAccreditationsScreen(session, shared, listModel(page, shared), onBack = nav::back)
+        Routes.INSURANCE_ACCREDITATIONS -> InsuranceAccreditationsScreen(session, shared, sayingWhatFailed(page, shared, session, listModel(page, shared)), onBack = nav::back)
         Routes.JOB_VISIBILITY -> jobArgs(page)?.let { (id, kind) ->
             JobVisibilityScreen(session, shared, hiltViewModel(key = page.encode()), id, kind, onBack = nav::back)
         } ?: PageNotOpened(page)
@@ -483,6 +500,10 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
  */
 internal fun Navigator.openNewSiteAudit(jobId: String? = null, kind: String? = null) =
     open(Routes.SITE_AUDIT_CREATE, "job" to jobId, "kind" to kind, "new" to UUID.randomUUID().toString())
+
+/** "Edit audit" for the saved audit [id] of a job of [kind], with an id of its own as [openNewSiteAudit]: each time it opens as it is stored then. */
+internal fun Navigator.openSiteAuditChange(id: String, kind: String) =
+    open(Routes.SITE_AUDIT_CREATE, "audit" to id, "kind" to kind, "new" to UUID.randomUUID().toString())
 
 /** The job collections a page can read; a missing or unknown kind never falls back to one of them. */
 private val JOB_KINDS = setOf("projects", "smallWorks")

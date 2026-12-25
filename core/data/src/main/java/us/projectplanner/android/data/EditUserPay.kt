@@ -74,8 +74,9 @@ data class EditPay(
     /** `employmentEffectiveLabel`: "Effective immediately" or the day a change starts. */
     val employmentDate: String,
     /**
-     * The basis and amount the page starts from (`payEditorStartingValues`), none while there is no rate. While private pay is
-     * on, somebody whose own company is another one has only what this company's pay record gives them (1.181.0, P811).
+     * The basis and amount the page starts from (`payEditorStartingValues`), none while there is no rate. Somebody whose own
+     * company is another one has only what this company's pay record gives them while private pay is on, and none while it is
+     * off (1.184.0, P811): then [elsewhereMessage] stands in its place.
      */
     val amount: PayAmount,
     /** The amount the rate box opens with: the stored one in the rulebook's whole pence (`roundPennies`); null for none. */
@@ -97,9 +98,8 @@ data class EditPay(
      */
     val history: List<JsonObject>? = null,
     /**
-     * `homeCompanyEditRefusal` on the pay, for a viewer who may otherwise change it: while `privatePay` is off here, the pay
-     * of somebody whose own company is another one is changed there, and this says so beside the rate (1.179.0, P796). Null:
-     * nothing to say.
+     * [payChangedElsewhere]: while `privatePay` is off here, the pay of somebody whose own company is another one is changed
+     * there, and this says so in the place of the rate, to whoever may see it. Null: nothing to say.
      */
     val elsewhereMessage: String? = null,
     /** Whose person this is and what the page opened with, for the rate check ([payRateRequired]). */
@@ -195,6 +195,14 @@ internal suspend fun RulebookEngine.mayChangePay(session: Session, personId: Str
     return canChangePersonPay(writer, subject)
 }
 
+/**
+ * `homeCompanyEditRefusal` on the pay of [personId], whose account names [own]: "Change this in Sam's own company." while
+ * their pay is another company's to change, answered null while it is this one's. A page with the sentence shows no rate
+ * (1.184.0, P811; web `payChangedElsewhereText`). Null: no rulebook answer.
+ */
+internal suspend fun RulebookEngine.payChangedElsewhere(session: Session, personId: String, own: JsonElement?, firstName: String?, privatePay: Boolean): Answered<String>? =
+    homeCompanyEditRefusal(session.organizationId, own, RATE_KEYS + EMPLOYMENT_TYPE, firstName, privatePay, isSelf = personId == session.uid)
+
 /** [EditPay] for a person whose pay shows ([source]); null: no rulebook answer. */
 internal suspend fun editPay(
     engine: RulebookEngine,
@@ -225,9 +233,7 @@ internal suspend fun editPay(
     val currency = engine.resolveOrganizationCurrency(organization) ?: return null
     val mayChange = mayEdit && (engine.mayChangePay(session, id, level) ?: return null)
     // Whose pay it is to change (§11): the account's own company while the pay is on the account, this one once it is not.
-    val elsewhere = engine.homeCompanyEditRefusal(
-        session.organizationId, own, RATE_KEYS + EMPLOYMENT_TYPE, person.text("firstName"), source.privatePay, isSelf = id == session.uid,
-    ) ?: return null
+    val elsewhere = engine.payChangedElsewhere(session, id, own, person.text("firstName"), source.privatePay) ?: return null
     val rate = start.number("rate")
     val basis = if (pay.text("payBasis") == HOURLY) HOURLY else DAY
     return EditPay(
@@ -247,7 +253,7 @@ internal suspend fun editPay(
             )
         },
         history = history.rows,
-        elsewhereMessage = elsewhere.value.takeIf { mayChange },
+        elsewhereMessage = elsewhere.value,
         rateVisitor = RateVisitor(session.organizationId, own, terms.type, basis, rate),
     )
 }

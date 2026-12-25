@@ -56,6 +56,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
+import us.projectplanner.android.ui.components.spokenHint
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 
 /**
  * The reset sheet's colours. The sign-in screen forces dark mode on iOS, so the sheet opened from it is dark too:
@@ -169,7 +171,7 @@ fun PasswordResetContent(ui: ResetUi, email: String, onEmailChange: (String) -> 
                             style = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
                             color = ResetColor.Red,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.testTag("passwordReset.error"),
+                            modifier = Modifier.spokenWhenItAppears().testTag("passwordReset.error"),
                         )
                     }
                     PrimaryButton(stringResource(R.string.send_reset_link), enabled = !ui.busy, tag = "passwordReset.sendResetLink", onClick = onSend)
@@ -226,7 +228,7 @@ private fun ResetEmailField(value: String, onChange: (String) -> Unit, onDone: (
         ),
         // The keyboard goes, as on the sign-in page: on a small phone the spinner and the red words are under it.
         keyboardActions = KeyboardActions(onDone = { defaultKeyboardAction(ImeAction.Done); onDone() }),
-        modifier = Modifier.fillMaxWidth().testTag("passwordReset.emailAddress"),
+        modifier = Modifier.fillMaxWidth().spokenHint(stringResource(R.string.email_address), value).testTag("passwordReset.emailAddress"),
         decorationBox = { inner ->
             Box(
                 Modifier.fillMaxWidth().clip(shape).background(ResetColor.FieldFill).border(0.5.dp, ResetColor.FieldBorder, shape)
