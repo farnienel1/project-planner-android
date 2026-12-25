@@ -50,7 +50,7 @@ class PasswordResetSender(private val route: PasswordResetRoute, private val fir
         val answer = when (val sent = route.post(request.toString())) {
             is PasswordResetAnswer.Response -> sent
             PasswordResetAnswer.NoConnection -> return AuthResult.Offline
-            PasswordResetAnswer.Unclear -> return NOT_SENT
+            PasswordResetAnswer.Unclear -> return AuthResult.Failed(UNCONFIRMED, unconfirmed = true)
         }
         val body = runCatching { Json.parseToJsonElement(answer.body) as? JsonObject }.getOrNull()
         return when (answer.status) {
@@ -64,6 +64,9 @@ class PasswordResetSender(private val route: PasswordResetRoute, private val fir
     companion object {
         /** Where the email's page leads back to, as the hand-off note gives it; the server picks the path from the email. */
         const val CONTINUE_URL = "https://projectplanner.us/login"
+
+        /** Their own inbox; somebody else's is [StaffPasswordResetSender.UNCONFIRMED]. */
+        const val UNCONFIRMED = "The website did not confirm the send, so the email may be on its way. Check your inbox before you try again."
 
         private val NOT_SENT = AuthResult.Failed(AuthRepository.RESET_FAILED)
     }

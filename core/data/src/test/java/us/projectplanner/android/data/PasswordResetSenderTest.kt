@@ -56,8 +56,13 @@ class PasswordResetSenderTest {
         assertEquals(notSent, send(404, "<html>"))
         assertEquals(notSent, send(301, ""))
         assertEquals("an answer that does not say it was sent", notSent, send(200, "<html>"))
-        assertEquals("the email may be on its way", notSent, sender(PasswordResetAnswer.Unclear).send("ollie@example.com"))
         assertEquals(AuthResult.Offline, sender(PasswordResetAnswer.NoConnection).send("ollie@example.com"))
+        assertTrue(firebase.isEmpty())
+    }
+
+    /** No answer in time, or a broken one: it may have gone, so it is never called unsent, and Firebase sends no second one. */
+    @Test fun anEmailTheWebsiteDidNotConfirmIsNotCalledUnsent() = runTest {
+        assertEquals(AuthResult.Failed(PasswordResetSender.UNCONFIRMED, unconfirmed = true), sender(PasswordResetAnswer.Unclear).send("ollie@example.com"))
         assertTrue(firebase.isEmpty())
     }
 
