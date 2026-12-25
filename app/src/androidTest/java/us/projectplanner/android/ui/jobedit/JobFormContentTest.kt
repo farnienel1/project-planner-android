@@ -1,6 +1,12 @@
 package us.projectplanner.android.ui.jobedit
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertIsDisplayed
@@ -14,7 +20,9 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -164,6 +172,24 @@ class JobFormContentTest {
         rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.managers.add"))
         rule.onNodeWithTag("jobForm.save").assertIsDisplayed().performClick()
         assertEquals(1, saves)
+    }
+
+    /** Why a save was refused stands under the last box, as on the iPhone: the page goes there from the top, on Create and on Edit, once. */
+    @Test fun aRefusedSaveIsInSight() {
+        var ui by mutableStateOf(ready(creating = false))
+        rule.setContent { Box(Modifier.height(500.dp)) { JobFormContent(ui, creating = ui.creating, smallWorks = false, actions = actions) } }
+        for (creating in listOf(false, true)) {
+            rule.runOnIdle { ui = ready(creating) }
+            rule.onNodeWithTag("jobForm.page").performScrollToIndex(0)
+            rule.runOnIdle { ui = ready(creating, error = JobFormError.Message("Somebody else changed this job.")) }
+            rule.waitForIdle()
+            rule.onNodeWithTag("jobForm.error").assertIsDisplayed()
+            // Gone back up to look: nothing pulls the page down again.
+            rule.onNodeWithTag("jobForm.page").performScrollToIndex(0)
+            rule.runOnIdle { ui = ui.copy(durationDays = 15) }
+            rule.waitForIdle()
+            rule.onNodeWithTag("jobForm.error").assertDoesNotExist()
+        }
     }
 
     @Test fun offlineEditCannotSaveAndSaysWhy() {

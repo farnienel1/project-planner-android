@@ -8,6 +8,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -192,10 +194,12 @@ fun InlineConflictRows(ui: CheckDaysUi, onDecide: (String, String) -> Unit, modi
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ConflictLegend(bookedLegend: String) {
     val dark = PPAppearance.isDark
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+    // At the largest text on a small phone the second goes under the first, so neither word is split.
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         for ((color, title) in listOf(
             (if (dark) LeaveTones.OrangeDark else LeaveTones.OrangeLight) to bookedLegend,
             (if (dark) LeaveTones.PurpleDark else LeaveTones.PurpleLight) to stringResource(R.string.leave_gate_legend_leave),

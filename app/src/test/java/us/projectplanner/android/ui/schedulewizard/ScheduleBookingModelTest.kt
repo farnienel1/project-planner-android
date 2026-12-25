@@ -486,8 +486,9 @@ open class ScheduleBookingModelTest {
         assertNull(h.model.picker.value)
     }
 
+    /** Save and Back alike, as on the iPhone, where a tick is the booking's own at once. */
     @Test
-    fun selectPeopleSavesTheTickedPeopleAndBackKeepsTheBookingAsItWas() = runTest(UnconfinedTestDispatcher()) {
+    fun selectPeopleKeepsTheTickedPeopleOnSaveAndOnBack() = runTest(UnconfinedTestDispatcher()) {
         val h = backgroundScope.harness(Source(), noClash())
         h.model.ready()
         h.model.toggleDay(MONDAY)
@@ -498,10 +499,10 @@ open class ScheduleBookingModelTest {
         h.model.togglePicked(ann.key)
         h.model.closePicker()
         advanceUntilIdle()
-        assertEquals(emptyList<WizardPersonUi>(), h.model.ready().people)
+        assertNull(h.model.picker.value)
+        assertEquals(listOf("Ann Ay"), h.model.ready().people.map { it.name })
 
         h.model.openPicker()
-        h.model.togglePicked(ann.key)
         h.model.togglePicked(max.key)
         advanceUntilIdle()
         assertTrue(h.model.picker.value!!.canSave)
@@ -560,6 +561,27 @@ open class ScheduleBookingModelTest {
         h.model.filter(PeopleFilter.ANNUAL_LEAVE)
         advanceUntilIdle()
         assertTrue(h.model.picker.value!!.rows.isEmpty())
+    }
+
+    /** iOS `filteredPeople`: "Available" leaves out whoever is booked that day, but never somebody already ticked. */
+    @Test
+    fun availableKeepsWhoeverIsTicked() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source().apply { existing = listOf(b9) }
+        val saver = Saver(
+            plan = { input -> plan(input, rows = input.requests.filter { it.personId == "OP-1" && it.dayKey == MONDAY }.map { clash(input, it.dayKey) }) },
+            report = { BookingSaveReport(CONFIRMED) },
+        )
+        val h = backgroundScope.harness(source, saver)
+        h.model.ready()
+        h.model.toggleDay(MONDAY)
+        advanceUntilIdle()
+        h.model.openPicker()
+        h.model.filter(PeopleFilter.AVAILABLE)
+        advanceUntilIdle()
+        assertEquals(listOf("Max Mo"), h.model.picker.value!!.rows.map { it.person.name })
+        h.model.togglePicked(ann.key)
+        advanceUntilIdle()
+        assertEquals(listOf("Ann Ay", "Max Mo"), h.model.picker.value!!.rows.map { it.person.name })
     }
 
     /** iOS's Trade picker: the rulebook's trades, and the people whose trade holds the one picked. */
@@ -745,10 +767,8 @@ open class ScheduleBookingModelTest {
         val picker = h.model.picker.value!!
         assertTrue(picker.planUnavailable)
         assertFalse(picker.canSave)
+        // Back keeps Ann ticked: the booking page has no answer for her either.
         h.model.closePicker()
-        saver.plan = { input -> plan(input) }
-        choose(h, emptyList(), listOf(ann))
-        saver.plan = { null }
         h.model.toggleDay(TUESDAY)
         advanceUntilIdle()
         val ui = h.model.ready()

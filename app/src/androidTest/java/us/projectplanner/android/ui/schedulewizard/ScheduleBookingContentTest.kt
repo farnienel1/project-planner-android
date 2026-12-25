@@ -17,6 +17,7 @@ import us.projectplanner.android.ui.booking.BreakdownRow
 import us.projectplanner.android.ui.booking.Breakdown
 import us.projectplanner.android.rulebook.StaffTradeType
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -301,11 +302,48 @@ class ScheduleBookingContentTest {
         rule.onNodeWithTag("scheduleOperative.checkmark").assertIsNotEnabled().assertTextEquals("Acknowledge each clash to confirm")
         rule.onNodeWithTag("scheduleOperative.acknowledgeNotice").assertUsable()
         on("scheduleOperative.row.ann@x.test").let { rule.onNodeWithTag("scheduleOperative.row.ann@x.test.triangle", useUnmergedTree = true) }.assertExists()
-        on("scheduleOperative.row.ann@x.test.expand").assertUsable().performClick()
+        // The days to answer are open already: Confirm waits for them.
+        on("scheduleOperative.row.ann@x.test.expand").assertUsable()
         rule.onNodeWithTag("checkDays.row.${clashRow.requestId}.replace", useUnmergedTree = true).assertUsable().performClick()
         on("scheduleOperative.row.max@x.test.close").assertUsable().performClick()
         assertEquals(listOf(clashRow.requestId to BookingConflictDecision.REPLACE), decided)
         assertEquals(listOf("max@x.test"), removed)
+    }
+
+    /** iOS `reconcileMainConflictExpansion`: folded by hand, a person's days open again only for something new to answer. */
+    @Test fun aPersonsDaysOpenAgainOnlyForANewClash() {
+        fun page(vararg rows: WizardConflictRow) =
+            ready(days = listOf("2026-12-14", "2026-12-15"), people = listOf(annRow.copy(rows = rows.toList())), blocked = ConfirmBlocked.ACKNOWLEDGE)
+        var ui by mutableStateOf(page(clashRow))
+        rule.setContent { ScheduleBookingContent(ui, ScheduleBookingActions()) }
+        fun days() = rule.onNodeWithTag("checkDays.row.${clashRow.requestId}", useUnmergedTree = true)
+        on("scheduleOperative.row.ann@x.test.expand").performClick()
+        days().assertDoesNotExist()
+        rule.runOnIdle { ui = page(clashRow.copy(resolved = true)) }
+        rule.waitForIdle()
+        days().assertDoesNotExist()
+        // New days or hours clear the answer: it is to be given again.
+        rule.runOnIdle { ui = page(clashRow) }
+        rule.waitForIdle()
+        days().assertExists()
+    }
+
+    /** Select people is a sheet over the page on the iPhone: the page is where it was when it closes. */
+    @Test fun thePageComesBackWhereItWasAfterSelectPeople() {
+        var picking by mutableStateOf(false)
+        rule.setContent {
+            Box(Modifier.height(500.dp)) {
+                PageUnderPicker(picking, picker = { Box(Modifier.fillMaxSize()) }) {
+                    ScheduleBookingContent(ready(days = listOf("2026-12-14", "2026-12-15"), people = listOf(annRow, maxRow), blocked = ConfirmBlocked.ACKNOWLEDGE), ScheduleBookingActions())
+                }
+            }
+        }
+        on("scheduleOperative.row.max@x.test").assertIsDisplayed()
+        rule.runOnIdle { picking = true }
+        rule.onNodeWithTag("scheduleOperative.page").assertDoesNotExist()
+        rule.runOnIdle { picking = false }
+        rule.waitForIdle()
+        rule.onNodeWithTag("scheduleOperative.row.max@x.test").assertIsDisplayed()
     }
 
     @Test fun readyToConfirmNamesTheShifts() {
@@ -506,13 +544,32 @@ class ScheduleBookingContentTest {
         on("selectOperatives.row.ann@x.test").let { rule.onNodeWithTag("selectOperatives.row.ann@x.test.triangle", useUnmergedTree = true) }.assertExists()
         rule.onNodeWithText("Dropped from booking: Tue 15 Dec").assertExists()
         on("selectOperatives.row.max@x.test.toggle").assertUsable().performClick()
-        on("selectOperatives.row.ann@x.test").let { rule.onNodeWithTag("selectOperatives.row.ann@x.test.expand", useUnmergedTree = true) }.assertUsable().performClick()
+        // Ticked already, with a day to answer: open when the page opens.
+        on("selectOperatives.row.ann@x.test").let { rule.onNodeWithTag("selectOperatives.row.ann@x.test.expand", useUnmergedTree = true) }.assertUsable()
         rule.onNodeWithTag("checkDays.row.${clashRow.requestId}.confirm", useUnmergedTree = true).assertUsable()
         assertEquals(listOf("max@x.test"), toggled)
         assertEquals(0, saved)
     }
 
     /** The iPhone's bar stays: somebody ticked at the end of a long list, and Save is still there. */
+    /** iOS `toggleSelection`: Save waits for an answer to each clash, so whoever is ticked with one opens at once. */
+    @Test fun whoeverIsTickedWithAClashOpensAtOnce() {
+        fun people(ticked: Boolean) = picker(selectedAnn = ticked).let { p -> p.copy(rows = p.rows.map { if (it.person.key == ann.key) it.copy(rows = listOf(clashRow)) else it }) }
+        var ui by mutableStateOf(people(ticked = false))
+        rule.setContent {
+            SelectPeopleContent(
+                ui, check, "Remove",
+                onBack = {}, onSave = {}, onSearch = {}, onFilter = {}, onToggle = { ui = people(ticked = !ui.rows.first().selected) }, onRemove = {}, onDecide = { _, _ -> },
+            )
+        }
+        fun days() = rule.onNodeWithTag("checkDays.row.${clashRow.requestId}", useUnmergedTree = true)
+        days().assertDoesNotExist()
+        on("selectOperatives.row.ann@x.test.toggle").performClick()
+        days().assertExists()
+        on("selectOperatives.row.ann@x.test.toggle").performClick()
+        days().assertDoesNotExist()
+    }
+
     @Test fun saveStaysInSightDownTheListOfPeople() {
         var saved = 0
         rule.setContent {
