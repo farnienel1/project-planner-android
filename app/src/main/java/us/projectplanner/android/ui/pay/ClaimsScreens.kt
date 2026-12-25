@@ -91,6 +91,7 @@ import us.projectplanner.android.data.SiteState
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.rulebook.PayePagesCopy
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.OvertimeTile
@@ -379,9 +380,9 @@ private fun NoticeRow(notice: ClaimNotice, tag: String) {
 @Composable
 private fun ShareWhenReady(file: File?, mimeType: String?, onShared: () -> Unit) {
     val context = LocalContext.current
-    LaunchedEffect(file) {
-        if (file != null && mimeType != null) {
-            shareViewerFile(context, file, mimeType)
+    ShareOnceUnlocked(file) {
+        if (mimeType != null) {
+            shareViewerFile(context, it, mimeType)
             onShared()
         }
     }

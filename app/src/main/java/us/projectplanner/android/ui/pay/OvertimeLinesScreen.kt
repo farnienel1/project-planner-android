@@ -79,6 +79,7 @@ import us.projectplanner.android.data.PayLoad
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.OvertimeOfflineAction
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
@@ -108,9 +109,8 @@ fun OvertimeLinesPage(session: Session, shared: SessionDataViewModel, person: St
     val ui by controller.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { runCatching { OvertimeReportPdf.clean(context) } } }
-    LaunchedEffect(ui.share) {
-        val report = ui.share ?: return@LaunchedEffect
-        val file = vm.reportPdf(report) ?: return@LaunchedEffect controller.shareFailed()
+    ShareOnceUnlocked(ui.share) { report ->
+        val file = vm.reportPdf(report) ?: return@ShareOnceUnlocked controller.shareFailed()
         OvertimeReportPdf.share(context, file)
         controller.shared()
     }

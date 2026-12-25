@@ -17,7 +17,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -46,6 +45,7 @@ import kotlinx.coroutines.withContext
 import us.projectplanner.android.R
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
+import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.viewer.FileViewerContent
@@ -147,7 +147,7 @@ internal fun ToolboxTalkPdfOutcome(pdfs: ToolboxTalkPdfs) {
     when (val pdf = state) {
         null, TalkPdf.Making -> Unit
         is TalkPdf.Made -> if (pdf.previewTitle == null) {
-            LaunchedEffect(pdf) {
+            ShareOnceUnlocked(pdf) {
                 pdfs.done()
                 shareViewerFile(context, pdf.file, TALK_PDF_TYPE)
             }

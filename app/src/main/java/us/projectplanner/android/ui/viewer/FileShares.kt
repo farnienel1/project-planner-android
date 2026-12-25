@@ -3,7 +3,6 @@ package us.projectplanner.android.ui.viewer
 import android.content.Context
 import android.webkit.MimeTypeMap
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.Dialog
@@ -20,6 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.data.FetchMode
 import us.projectplanner.android.data.FetchOutcome
+import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import java.io.File
 import java.util.UUID
 
@@ -149,7 +149,7 @@ fun FileShareOutcome(shares: FileShares, share: (Context, File, String) -> Unit 
     val context = LocalContext.current
     when (val asked = state) {
         null -> Unit
-        is FileShare.Ready -> LaunchedEffect(asked) {
+        is FileShare.Ready -> ShareOnceUnlocked(asked) {
             shares.done()
             share(context, asked.file, asked.mimeType)
         }

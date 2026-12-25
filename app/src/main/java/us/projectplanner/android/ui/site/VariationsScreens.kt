@@ -107,6 +107,7 @@ import us.projectplanner.android.data.VariationsPage
 import us.projectplanner.android.data.organizationLogoUrl
 import us.projectplanner.android.rulebook.materialOrderUnitDetails
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPSegmentedControl
@@ -313,11 +314,9 @@ fun VariationsListScreen(
         onAdd = { editor?.openNew() },
     )
     // iOS `.sheet(item: $exportFile) { HSDocumentActivityView(activityItems: [file.url]) }`: the workbook, once.
-    LaunchedEffect(exportUi.share) {
-        exportUi.share?.let { file ->
-            shareViewerFile(context, file, XlsxParts.MIME_TYPE)
-            controller?.shared()
-        }
+    ShareOnceUnlocked(exportUi.share) { file ->
+        shareViewerFile(context, file, XlsxParts.MIME_TYPE)
+        controller?.shared()
     }
 }
 
