@@ -192,6 +192,8 @@ sealed interface TaskBoardState {
         val tasksFailed: Boolean = false,
         /** Every stored job, a job in both collections as both ([Live.Rows.everyJob]): the filters' locations (iOS `allJobs`). */
         val everyJob: List<JsonObject> = jobs.values.toList(),
+        /** [Live.Rows.moreToCome] of the jobs: one that is not loaded may still be on its way. */
+        val moreJobsToCome: Boolean = false,
     ) : TaskBoardState {
         /**
          * The job with this [id], of [kind] (`projects` or `smallWorks`) when the page knows it: a small work whose id a
@@ -358,6 +360,7 @@ class TasksData(
             people = people,
             jobs = jobs.items.associateBy { it.text("id").orEmpty() },
             everyJob = jobs.everyJob,
+            moreJobsToCome = jobs.moreToCome,
             nowMs = now,
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },
@@ -476,7 +479,7 @@ class TasksData(
             when (b) {
                 TaskBoardState.Loading -> JobTasksState.Loading
                 TaskBoardState.RulesUnavailable -> JobTasksState.RulesUnavailable
-                is TaskBoardState.Ready -> if (b.job(jobId, kind) == null) JobTasksState.NotFound else {
+                is TaskBoardState.Ready -> if (b.job(jobId, kind) == null) (if (b.moreJobsToCome) JobTasksState.Loading else JobTasksState.NotFound) else {
                     val tasks = jobTasks(b, jobId, kind)
                     val slice = tasks?.let { slice(b, it) }
                     // iOS "Assigned to me": the job's tasks under Active that are assigned to the viewer, Active order.

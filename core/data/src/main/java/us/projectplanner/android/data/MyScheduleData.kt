@@ -79,7 +79,12 @@ sealed interface MyScheduleState {
         val markers: Map<String, JsonObject>,
         /** The jobs and the place each booking is at ("P-104 Acme House", "Office"), by booking id. Display only. */
         val places: Map<String, String>,
+        /**
+         * Some of the rows are only this phone's saved ones. The jobs are not counted: an operative's are not up to date
+         * until their tasks and deadlines have answered too, which says nothing of the week's bookings.
+         */
         val fromCache: Boolean,
+        /** The reads that failed, the jobs' left out as in [fromCache] (a task list or another job that could not be read). */
         val failedSources: Int,
         /**
          * What Edit booking opens from a manager-view row (iOS `operativeBookingEditTarget` / `managerBookingEditTarget`):
@@ -328,8 +333,8 @@ class MyScheduleData(
             days = days,
             markers = markers,
             places = places,
-            fromCache = rows.any { it.fromCache },
-            failedSources = rows.sumOf { it.failedSources },
+            fromCache = rows.any { it !== jobs && it.fromCache },
+            failedSources = rows.filter { it !== jobs }.sumOf { it.failedSources },
             labourDocuments = labourDocuments,
             managerDocuments = managerDocuments,
             bookingJobs = bookingJobs,

@@ -1,12 +1,10 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -103,6 +101,7 @@ class MyScheduleBookingsCoverTest {
             "operativeJobIds" -> json(emptyList<Any>())
             "liveCollection" -> obj("path" to "organizations/{orgId}/tasks")
             "DEADLINE_ASSIGNMENTS_DOCUMENT_ID" -> JsonPrimitive("deadlineAssignments")
+            "deadlineAssignedProjectIds" -> json(emptyList<Any>())
             "leaveQueryPlan" -> obj("readsEveryLeave" to true, "queries" to listOf(obj("collection" to "holidayBookings", "kind" to "all")))
             "parseBookingDocument" -> {
                 val data = a[1].jsonObject
@@ -169,11 +168,14 @@ class MyScheduleBookingsCoverTest {
         val managers = MutableStateFlow<Map<String, PlannedRows>?>(null)
         /** The jobs stored in `projects` and in `smallWorks`. */
         val jobs = MutableStateFlow(emptyMap<String, List<StoredDocument>>())
+        /** Only an operative's jobs ask for these. Null: they have said nothing yet. */
+        val tasks = MutableStateFlow<PlannedRows?>(null)
+        val deadlines = MutableStateFlow<PlannedRows?>(null)
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
             val from = dateFromMs?.let { Instant.ofEpochMilli(it).toString().take(10) }
-            return when (queries.single().collection) {
-                // Only an operative's jobs ask for these: they have said nothing yet.
-                "tasks" -> flow { awaitCancellation() }
+            // No query: a collection the person's plan does not read.
+            return when (queries.singleOrNull()?.collection) {
+                "tasks" -> tasks.filterNotNull()
                 "bookings" -> labour.map { it[from] }.filterNotNull()
                 "managerSiteBookings" -> managers.map { all -> if (all == null) server() else all[from] }.filterNotNull()
                 "projects", "smallWorks" -> jobs.map { server(*it[queries.single().collection].orEmpty().toTypedArray()) }
@@ -183,7 +185,7 @@ class MyScheduleBookingsCoverTest {
         override fun listenUsers(organizationId: String): Flow<PlannedRows> = flowOf(PlannedRows(listOf(StoredDocument("u1", obj("role" to "operative"))), false, 0))
         override fun listenOrganization(organizationId: String): Flow<PlannedRows> = flowOf(PlannedRows(listOf(StoredDocument("org-1", obj("name" to "TEST"))), false, 0))
         override fun listenDocument(path: String): Flow<PlannedRows> =
-            if (path.endsWith("/deadlineAssignments")) flow { awaitCancellation() } else flowOf(PlannedRows(emptyList(), false, 0))
+            if (path.endsWith("/deadlineAssignments")) deadlines.filterNotNull() else flowOf(PlannedRows(emptyList(), false, 0))
     }
 
     private inner class Rig(private val test: TestScope) {
@@ -191,7 +193,10 @@ class MyScheduleBookingsCoverTest {
         val listener = Listener()
         val needed = MutableStateFlow<List<String>>(emptyList())
         private val org = OrganizationData(engine, listener, session, flowOf(null), needed, test.backgroundScope, nowMs = { now })
-        val schedule = MyScheduleData(engine, ScheduleSources(engine, org, listener, session, test.backgroundScope, nowMs = { now }), BankHolidays(engine, NoHolidays))
+        private val sources = ScheduleSources(engine, org, listener, session, test.backgroundScope, nowMs = { now })
+        val schedule = MyScheduleData(engine, sources, BankHolidays(engine, NoHolidays))
+        /** A job's Scheduling page. */
+        val jobSchedule = JobScheduleData(engine, sources, BankHolidays(engine, NoHolidays))
         var shown: MyScheduleState = MyScheduleState.Loading
 
         val online = MutableStateFlow(true)
@@ -250,6 +255,37 @@ class MyScheduleBookingsCoverTest {
         rig.show("2026-12-24")
         assertEquals(listOf("fri"), rig.bookings)
         assertEquals("with its job", setOf("Kept by project"), rig.ready.places.values.toSet())
+        assertEquals("its bookings are the server's: not \"Last updated\"", false, rig.ready.fromCache)
+    }
+
+    /** A task list that could not be read says nothing of the week's bookings either; a booking list that failed does. */
+    @Test fun aTaskListThatFailedDoesNotMakeTheWeekOutOfDate() = runTest {
+        val rig = Rig(this)
+        rig.engine.namedJobs = true
+        rig.listener.tasks.value = PlannedRows(emptyList(), fromCache = true, failedSources = 1)
+        rig.listener.deadlines.value = server()
+        rig.show("2026-12-24")
+        assertEquals(listOf("fri"), rig.bookings)
+        assertEquals("not \"offline\"", 0, rig.ready.failedSources)
+        assertEquals(false, rig.ready.fromCache)
+        answer(rig, PlannedRows(listOf(friday), fromCache = true, failedSources = 1), from = "2026-12-24")
+        assertEquals("the bookings", 1, rig.ready.failedSources)
+    }
+
+    /** A job's Scheduling: "not found" only once the tasks and the deadlines, which may name the job, have answered. */
+    @Test fun aJobsScheduleWaitsForTheListsThatNameAnOperativesJobs() = runTest {
+        val rig = Rig(this)
+        rig.engine.namedJobs = true
+        val shown = mutableListOf<JobScheduleState>()
+        backgroundScope.launch { rig.jobSchedule.week("job-2", "2026-12-24", "projects").collect { shown += it } }
+        runCurrent()
+        assertEquals("neither has answered", listOf<JobScheduleState>(JobScheduleState.Loading), shown)
+        rig.listener.tasks.value = server()
+        runCurrent()
+        assertEquals("the deadlines have not", listOf<JobScheduleState>(JobScheduleState.Loading), shown)
+        rig.listener.deadlines.value = server()
+        runCurrent()
+        assertEquals("nobody names it", listOf(JobScheduleState.Loading, JobScheduleState.NotFound), shown)
     }
 
     /** Firestore gives the phone's saved rows first, even online: the new download is there, Monday is not. */

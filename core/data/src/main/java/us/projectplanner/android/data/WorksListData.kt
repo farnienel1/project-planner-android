@@ -41,7 +41,10 @@ import us.projectplanner.android.rulebook.worksTabs
 
 /** A Projects or Small works list. */
 sealed interface WorksListState {
-    /** The viewer, the jobs or (for an operative) the bookings have not answered yet: the list is unknown, not empty. */
+    /**
+     * The viewer, the jobs or (for an operative) the bookings have not answered yet, or a job they name has not been read:
+     * the list is unknown, not empty and not short. A list that was whole stays instead while one more job is read.
+     */
     data object Loading : WorksListState
 
     /** The engine had no answer: "Couldn't load the rules — try again". */
@@ -205,6 +208,12 @@ class WorksListData(
      */
     private val answers = WorksListAnswerCache()
 
+    /**
+     * The last list with every job on it, and the viewer it was built for: it stays while one more job is read. Never for
+     * a viewer who has changed since: they may see fewer jobs now.
+     */
+    private var whole: Pair<JsonObject, WorksListState.Ready>? = null
+
     val list: Flow<WorksListState> = combine(
         listOf(org.viewer, org.jobs, org.managers, org.operatives, org.bookings, org.managerBookings, picks, tasks, deadlineJobs, rosterUsers, midnight, picksWaited),
     ) { it.toList() }
@@ -227,6 +236,8 @@ class WorksListData(
         val users = rows[8]
         val who = viewer.viewer.viewer
         val zone = session.timeZone
+        // An operative's jobs are read one document at a time: a list without some of them would say "All 1" and grow.
+        if (jobs.moreToCome) return whole?.takeIf { it.first == who }?.second ?: WorksListState.Loading
 
         val context = JsonObject(mapOf(
             "managers" to JsonArray(managers.items),
@@ -238,8 +249,6 @@ class WorksListData(
         ))
         val members = engine.worksListMembership(jobs.everyJob, kind) ?: return WorksListState.RulesUnavailable
         val visible = engine.visibleJobs(members, who, context) ?: return WorksListState.RulesUnavailable
-        // An operative's tasks and deadlines have answered above, and the jobs they name are still being read: not "no jobs".
-        if (visible.isEmpty() && jobs.moreToCome) return WorksListState.Loading
         answers.openOrganization(session.organizationId)
         val listTabs = engine.worksTabs(visible, now, zone, answers) ?: return WorksListState.RulesUnavailable
         val counts = listTabs.counts
@@ -317,7 +326,7 @@ class WorksListData(
             picker = picker,
             canCreate = canCreate,
             unmatched = unmatched,
-        )
+        ).also { whole = who to it }
     }
 }
 
