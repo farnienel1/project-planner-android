@@ -52,6 +52,7 @@ import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
 
@@ -115,6 +116,22 @@ class SiteMapContentTest {
         rule.onNodeWithText("© OpenStreetMap contributors", useUnmergedTree = true).assertExists()
         scrollTo("siteMap.hint")
         rule.onNodeWithText("Tap a pin to view job info").assertIsDisplayed()
+    }
+
+    /** Previous or Next with no answer from the rulebook: the day and its figures stay, and a short message says so (#1031). */
+    @Test fun aMoveTheRulesDidNotAnswerSaysSo() {
+        val seen = mutableListOf<Long>()
+        var notice by mutableStateOf<BookingEditRouting.Notice?>(null)
+        ui = ui.copy(selected = "p1", jobDay = PageState.Ready(day))
+        rule.setContent { SiteMapContent(ui, actions, notice) { id -> seen += id; notice = null } }
+        rule.onNodeWithText("Couldn't load the rules — try again").assertDoesNotExist()
+        rule.runOnIdle { notice = BookingEditRouting.Notice(7, BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.RULES_UNAVAILABLE)) }
+        rule.waitUntil { rule.onAllNodesWithText("Couldn't load the rules — try again").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+        scrollTo("siteMap.card")
+        rule.onNodeWithTag("siteMap.day").assertTextEquals("Tue 8 Dec 2026")
+        rule.waitUntil(15_000) { seen.isNotEmpty() }
+        assertEquals("shown once", listOf(7L), seen)
     }
 
     @Test fun tappingAPinShowsItsCard() {

@@ -35,7 +35,6 @@ Three more website versions are planned for these. What is in them may still cha
   person's email (Edit user) and the middle of the map (Company details). Questions 3, 4 and 5 in part 2 come first.
 
 **In the tables below, "Waits for" says**
-- **Claude**: nothing is in the way; it still has to be built here.
 - **Website**: the rule must be on the website first. A version (1.181.0) means the website chat is making it; a P number is a request without a version yet.
   "A later version": you have answered it, and it comes after 1.181.0.
 - **You, question 5**: your answer in part 2. **You, a step**: something only you can do. **You: the website chat asks**: the website and the iPhone
@@ -162,7 +161,6 @@ Three more website versions are planned for these. What is in them may still cha
 | Page | What is missing or different | What to do meanwhile | Waits for |
 |---|---|---|---|
 | My leave, a person's leave, Team, and Edit user | When the pay record can't be read, the balance counts a whole year's leave and doesn't say so; the same on the iPhone and website. It can be wrong for somebody self-employed, or who changed type this year (30) | Open it again with a signal: it puts itself right | Nobody: the same everywhere |
-| My profile, "Your figures" | The card is not shown when the app can't find out whether pay is private, as on a first start without a signal; the iPhone and website show it (97) | Open it again with a signal | Claude: do as they do, as the leave pages do now |
 
 ## People: Manage users, Operatives, Managers, Add user, Edit user
 

@@ -40,16 +40,30 @@ class OwnPayProfileTest {
         "parsePayProfileDocument" to { a -> JsonObject(mapOf("subjectId" to a[0], "fields" to a[1])) },
     )
 
-    /** Pay profile documents by id; [refused] ids fail (as `FirestorePlannedListener` says it: also "from cache"), [cached] ids come only from the phone. Anything else is not stored. */
-    private class Profiles(val stored: Map<String, JsonObject> = emptyMap(), val refused: Set<String> = emptySet(), val cached: Set<String> = emptySet()) : PlannedListener {
+    /**
+     * Pay profile documents by id, as `FirestorePlannedListener` gives them: [refused] and [failed] ids fail (also "from
+     * cache"), but one refused and asked for as an old login's is "none stored"; [cached] ids come only from the phone.
+     * Anything else is not stored. [asOldLogin]: the ids asked for that way.
+     */
+    private class Profiles(
+        val stored: Map<String, JsonObject> = emptyMap(), val refused: Set<String> = emptySet(), val cached: Set<String> = emptySet(), val failed: Set<String> = emptySet(),
+    ) : PlannedListener {
         val read = mutableListOf<String>()
+        val asOldLogin = mutableListOf<String>()
+        override fun listenOldLoginDocument(path: String): Flow<PlannedRows> {
+            val id = path.removePrefix("organizations/org1/payProfiles/")
+            asOldLogin += id
+            if (id !in refused) return listenDocument(path)
+            read += id
+            return flowOf(PlannedRows(emptyList(), fromCache = false, failedSources = 0))
+        }
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = error("not read")
         override fun listenUsers(organizationId: String): Flow<PlannedRows> = error("not read")
         override fun listenOrganization(organizationId: String): Flow<PlannedRows> = error("not read")
         override fun listenDocument(path: String): Flow<PlannedRows> {
             val id = path.removePrefix("organizations/org1/payProfiles/")
             read += id
-            if (id in refused) return flowOf(PlannedRows(emptyList(), fromCache = true, failedSources = 1))
+            if (id in refused || id in failed) return flowOf(PlannedRows(emptyList(), fromCache = true, failedSources = 1))
             return flowOf(PlannedRows(listOfNotNull(stored[id]?.let { StoredDocument(id, it) }), fromCache = id in cached, failedSources = 0))
         }
     }
@@ -79,6 +93,19 @@ class OwnPayProfileTest {
         assertEquals(listOf(waiting, OwnPay(null, loaded = true)), pay(Profiles(refused = setOf("INVITE-1", "INVITE-2")), read()))
         assertEquals(listOf(waiting, OwnPay(profile("INVITE-2", 200), loaded = true)), pay(Profiles(mapOf("INVITE-2" to rate200), refused = setOf("INVITE-1")), read()))
         assertEquals(listOf(waiting, OwnPay(profile("INVITE-1", 200), loaded = true)), pay(Profiles(mapOf("INVITE-1" to rate200), refused = setOf("INVITE-2")), read()))
+    }
+
+    /** Only their old logins are asked for as such: a refusal there is an answer and is not asked for again (#731). */
+    @Test fun oldLoginsAreAskedForAsOldLogins() = runTest {
+        val listener = Profiles(refused = setOf("INVITE-1"))
+        pay(listener, read())
+        assertEquals(listOf("INVITE-1", "INVITE-2"), listener.asOldLogin)
+    }
+
+    /** A former id whose read failed is not refused: pay may be there (web `readOwnPayProfile`: `failed`). */
+    @Test fun aFormerIdThatFailedIsNotLoaded() = runTest {
+        assertEquals(listOf(waiting), pay(Profiles(failed = setOf("INVITE-1")), read()))
+        assertEquals(listOf(waiting), pay(Profiles(mapOf("INVITE-2" to rate200), failed = setOf("INVITE-1")), read()))
     }
 
     /** Their own id refused, or any id only the phone answered for: pay may be there, so it is not loaded. */

@@ -109,7 +109,7 @@ internal fun otherSearchTab(search: HealthSafetySearch): HsSearchTab<HsOtherView
 internal fun LazyListScope.documentSearchBox(search: HsSearchTab<*>?, tag: String) {
     val words = search?.answer?.words ?: return
     item(key = "$tag.search") {
-        SearchField(search.text, words.placeholder, "$tag.search", clearLabel = stringResource(R.string.hs_search_clear), onChange = search.onSearch)
+        SearchField(search.text, words.placeholder, "$tag.search", clearLabel = stringResource(R.string.hs_search_clear), searchKey = true, onChange = search.onSearch)
     }
 }
 

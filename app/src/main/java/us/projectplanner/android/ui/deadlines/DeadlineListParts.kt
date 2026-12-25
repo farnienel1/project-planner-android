@@ -109,7 +109,7 @@ internal fun deadlineHeroColours(tone: String): List<Color> = when (tone) {
 internal fun DeadlineToolbar(filters: DeadlineFiltersUi, search: String, words: Map<String, String>, onChoose: (DeadlineListChoices) -> Unit, onFilter: () -> Unit) {
     var grouping by remember { mutableStateOf(false) }
     Column {
-        SearchField(search, words["searchPlaceholder"].orEmpty(), "deadlines.search") { onChoose(filters.choices.copy(search = it)) }
+        SearchField(search, words["searchPlaceholder"].orEmpty(), "deadlines.search", searchKey = true) { onChoose(filters.choices.copy(search = it)) }
         FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val on = filters.count
             val described = if (on > 0) stringResource(R.string.deadlines_filter_on, on) else stringResource(R.string.deadlines_filter)

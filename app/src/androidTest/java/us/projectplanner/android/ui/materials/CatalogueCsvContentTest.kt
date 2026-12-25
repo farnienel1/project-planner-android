@@ -4,11 +4,13 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
@@ -19,6 +21,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,6 +32,7 @@ import us.projectplanner.android.data.CatalogueUploadOutcome
 import us.projectplanner.android.data.CatalogueUploadPhase
 import us.projectplanner.android.data.CatalogueUploadProgress
 import us.projectplanner.android.data.CatalogueUploadRunner
+import kotlin.math.roundToInt
 
 /**
  * The catalogue's "Upload / Download" page (parity A50; iOS `MaterialCatalogueBulkImportView`). Words as iOS; the row
@@ -94,6 +98,21 @@ class CatalogueCsvContentTest {
         // The downloads write nothing to Firestore: still there.
         rule.onNodeWithTag("catalogueCsv.page").performScrollToNode(hasTestTag("catalogueCsv.template"))
         rule.onNodeWithTag("catalogueCsv.template").assertIsEnabled()
+    }
+
+    /** iOS `csvDropZone`: a dashed edge, 1.8 wide with dashes of 7 (#1002). A solid one has no card between its dashes. */
+    @Test fun theUploadBoxesHaveADashedEdge() {
+        show()
+        for (tag in listOf("catalogueCsv.upload", "catalogueCsv.replace")) {
+            scrollTo(tag)
+            val image = rule.onNodeWithTag(tag).captureToImage().toPixelMap()
+            val density = rule.density.density
+            fun px(dp: Float) = (dp * density).roundToInt()
+            // Along the middle of the top edge, clear of the corners; the card itself is 10 dp further down.
+            val alongTheTop = px(20f) until image.width - px(20f)
+            val dashes = alongTheTop.count { x -> image[x, px(0.9f)] != image[x, px(10f)] }
+            assertTrue("$tag: $dashes of ${alongTheTop.count()} are edge", dashes in alongTheTop.count() / 4..alongTheTop.count() * 3 / 4)
+        }
     }
 
     /** iOS `csvDropZone` shows `MATERIAL_CATALOGUE_CSV_LIMIT_TEXT` under each upload; the words are the rulebook's. */
