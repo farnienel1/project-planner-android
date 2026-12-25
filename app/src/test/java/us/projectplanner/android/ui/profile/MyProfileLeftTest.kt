@@ -1,0 +1,173 @@
+package us.projectplanner.android.ui.profile
+
+import androidx.lifecycle.ViewModelStore
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import us.projectplanner.android.data.AccountLoad
+import us.projectplanner.android.data.LinkedRowClaims
+import us.projectplanner.android.data.LinkedRowCopier
+import us.projectplanner.android.data.LinkedRowReads
+import us.projectplanner.android.data.MyProfile
+import us.projectplanner.android.data.OwnAccountWriter
+import us.projectplanner.android.data.PhotoOwner
+import us.projectplanner.android.data.ProfilePhotoOutcome
+import us.projectplanner.android.data.ProfilePhotoSaving
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.StoredRowRead
+import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.data.offline.OutboxFile
+import us.projectplanner.android.data.offline.OutboxStore
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.SinkOp
+import us.projectplanner.android.data.write.TransactionScope
+import us.projectplanner.android.data.write.WriteSink
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+import java.io.File
+
+/**
+ * My Profile while another company opens: the page and its view model go, and what was already started goes on to its end, as the
+ * iPhone's does (`SettingsProfileDetailView.saveProfile`, `uploadPickedProfilePhoto`). With stand-in rulebook answers.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class MyProfileLeftTest {
+    private val sends = SupervisorJob()
+
+    @Before fun main() = Dispatchers.setMain(UnconfinedTestDispatcher())
+
+    /** What still runs (a file's thread) ends before `Dispatchers.Main` is given back. */
+    @After fun reset() {
+        runBlocking { withTimeoutOrNull(10_000) { sends.children.forEach { it.join() } } }
+        Dispatchers.resetMain()
+    }
+
+    private class Engine : RulebookEngine {
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = answer(function, args)
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { answer(it.function, it.args) }
+
+        private fun answer(function: String, args: JsonArray): RuleAnswer {
+            val value: JsonElement = when (function) {
+                "syncWriteAllowed" -> JsonPrimitive(true)
+                "writeMetadataFields" -> JsonObject(mapOf("updatedBy" to args[0], "updatedFrom" to args[1]))
+                "userProfileWriteFields" -> JsonObject(mapOf("set" to args[1], "remove" to JsonArray(emptyList())))
+                "sensitiveProfileDocPath" -> JsonPrimitive("users/u1/private/taxIds")
+                "sensitiveProfileWriteFields" -> JsonObject(mapOf("ok" to JsonPrimitive(true), "fields" to args[0]))
+                else -> return RuleAnswer.NoAnswer("not canned")
+            }
+            return RuleAnswer.Value(value)
+        }
+    }
+
+    /** Takes every write and answers when the test says so. */
+    private class Sink : WriteSink {
+        val written = mutableListOf<Triple<String, Map<String, Any?>, (Throwable?) -> Unit>>()
+        override val serverTimestamp: Any = "SERVER_TIME"
+        override val deleteField: Any = "DELETE"
+        override fun timestamp(epochMs: Long): Any = epochMs
+        override fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit) { written += Triple(path, fields, onComplete) }
+        override fun update(path: String, fields: Map<String, Any?>, onComplete: (Throwable?) -> Unit) { written += Triple(path, fields, onComplete) }
+        override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) = error("no transaction here")
+        override fun commitBatch(ops: List<SinkOp>, onComplete: (Throwable?) -> Unit) = error("no batch here")
+        override fun errorCode(error: Throwable): String? = null
+    }
+
+    private object EmptyFile : OutboxFile {
+        override fun read(): String? = null
+        override fun write(text: String) = Unit
+        override fun keepAside(text: String) = Unit
+    }
+
+    private object NoRows : LinkedRowReads {
+        override suspend fun emailClaims(organizationId: String, emails: List<String>): LinkedRowClaims = error("no copy here")
+        override suspend fun storedRow(organizationId: String, rowId: String): StoredRowRead = error("no copy here")
+    }
+
+    /** Each photo is looked at once the test lets it go ([looked]), and refused with words of its own. */
+    private class Photos : ProfilePhotoSaving {
+        val looked = CompletableDeferred<Unit>()
+        override suspend fun gate(): ActionGate = ActionGate.Enabled
+        override suspend fun checkPicked(file: File): ProfilePhotoOutcome? {
+            looked.await()
+            return ProfilePhotoOutcome.Refused("Looked at.")
+        }
+        override suspend fun save(session: Session, jpeg: File, owner: PhotoOwner): ProfilePhotoOutcome = error("refused before")
+    }
+
+    private val none = JsonObject(emptyMap())
+    private val session = Session("u1", "me@example.test", "o1", "Test", "Europe/London", "operative", none, none)
+    private val engine = Engine()
+    private val sink = Sink()
+    private val photos = Photos()
+
+    private fun TestScope.opened(): MyProfileViewModel {
+        val writer = FirestoreWriter(engine, sink, PendingWrites())
+        val model = MyProfileViewModel(
+            account = { _, _, _ -> error("opened with a profile of its own") },
+            writer = OwnAccountWriter(engine, writer, OutboxStore(engine, EmptyFile, Dispatchers.Unconfined), MutableStateFlow(true)),
+            rowCopier = LinkedRowCopier(engine, writer, NoRows),
+            photos = photos,
+            sends = CoroutineScope(sends + Dispatchers.Main.immediate),
+        )
+        val me = MyProfile(
+            displayName = "Me", email = null, mobile = null, photoUrl = null, organizationName = "Test", rateBasis = null, rate = null,
+            employment = null, qualifications = emptyList(), billingVisible = true, vat = "", utr = "", exportOptionLabel = "",
+        )
+        model.open(session, engine, MutableStateFlow(AccountLoad.Ready(me)))
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.profile.collect {} }
+        return model
+    }
+
+    /** Another company opens: everything of the one before is cleared. */
+    private fun MyProfileViewModel.left() = ViewModelStore().also { it.put("profile", this) }.clear()
+
+    /** The number first, then the billing details: left while the number waits for the server, both are sent. */
+    @Test fun bothSavesAreMadeWhenAnotherCompanyOpensMeanwhile() = runTest(UnconfinedTestDispatcher()) {
+        val model = opened()
+        model.mobileChanged("07700 900123")
+        model.vatChanged("GB123")
+        model.save()
+        assertEquals(listOf("users/u1"), sink.written.map { it.first })
+        model.left()
+        sink.written.single().third(null)
+        assertEquals(listOf("users/u1", "users/u1/private/taxIds"), sink.written.map { it.first })
+        assertEquals("GB123", sink.written.last().second["vatNumber"])
+        sink.written.last().third(null)
+    }
+
+    @Test fun aPhotoOnItsWayGoesOnWhenAnotherCompanyOpensMeanwhile() = runTest(UnconfinedTestDispatcher()) {
+        val model = opened()
+        val picked = File.createTempFile("picked", ".jpg").apply { deleteOnExit(); writeText("a picked photo") }
+        model.photoChange.send(picked)
+        assertTrue(model.photoChange.ui.value.uploading)
+        model.left()
+        photos.looked.complete(Unit)
+        assertEquals(PhotoAlert.Message("Looked at."), model.photoChange.ui.value.alert)
+    }
+}
