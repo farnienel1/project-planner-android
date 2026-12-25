@@ -457,7 +457,7 @@ class TaskEditContentTest {
     /** About what a small phone has left with the keyboard open: at the largest text the hint gives its room to the notes. */
     @Test fun theHintMakesRoomForTheKeyboardAtTheLargestText() {
         val keyboard = mutableStateOf(true)
-        rule.showUnderEachCondition(content = { Box(Modifier.height(300.dp)) { TaskCompleteContent(complete(1), {}, {}, {}, {}, {}, keyboardOpen = keyboard.value) } }) { condition ->
+        rule.showUnderEachCondition(content = { Box { Box(Modifier.height(300.dp)) { TaskCompleteContent(complete(1), {}, {}, {}, {}, {}, keyboardOpen = keyboard.value) } } }) { condition ->
             if (condition.fontScale > 1f) rule.onNodeWithTag("taskComplete.hint").assertDoesNotExist() else rule.onNodeWithTag("taskComplete.hint").assertIsDisplayed()
             rule.onNodeWithTag("taskComplete.confirm").assertIsDisplayed()
             rule.onNodeWithTag("taskComplete.page").performScrollToNode(hasTestTag("taskComplete.notes"))

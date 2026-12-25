@@ -211,6 +211,8 @@ class SiteAuditCreateContentTest {
         rule.runOnIdle { r.ui = r.ui.copy(item = r.ui.item!!.copy(photo = "i1.photo"), itemReady = true) }
         scroll("siteAuditItem", "siteAuditItem.save")
         rule.onNodeWithTag("siteAuditItem.save").performClick()
+        // The bar scrolls with the page, and Save is below the tall picture.
+        scroll("siteAuditItem", "siteAuditItem.cancel")
         rule.onNodeWithTag("siteAuditItem.cancel").performClick()
         assertEquals(listOf("save", "close"), r.asked)
     }

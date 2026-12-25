@@ -100,6 +100,7 @@ import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.DeadlineHistoryLine
 import us.projectplanner.android.rulebook.DeadlineListChoices
+import us.projectplanner.android.ui.components.BesideOrUnder
 import us.projectplanner.android.ui.components.AttachedRow
 import us.projectplanner.android.ui.components.DashedRing
 import us.projectplanner.android.ui.components.IconTile
@@ -364,9 +365,9 @@ internal fun DeadlineDetailContent(
                     item {
                         PPCard(radius = 20.dp, tag = "deadline.progress", modifier = Modifier.padding(top = 14.dp)) {
                             Column(Modifier.padding(14.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(stringResource(R.string.deadline_progress_caps), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2, modifier = Modifier.weight(1f))
-                                    Spacer(Modifier.width(8.dp))
+                                // The status goes under the word where the largest text on a small phone would split it.
+                                BesideOrUnder(8.dp, Modifier.fillMaxWidth(), atEdge = true) {
+                                    Text(stringResource(R.string.deadline_progress_caps), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2)
                                     StatusBadge(card.storedStatus, card.storedStatusLabel)
                                 }
                                 DeadlineBar(card.progressPercent, card.expectedPercent.takeUnless { card.done }, toneColour(card.tone).first, Modifier.padding(top = 10.dp))
