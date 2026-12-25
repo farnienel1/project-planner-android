@@ -639,19 +639,26 @@ class VariationEditorController(
         chooseTrade(name)
         val mine = sheet
         scope.launch {
-            // In the list already, whatever its capitals: the rulebook's list is no longer with it added.
-            val known = extraTrades + savedTrades
-            val before = engine.variationTradeOptions(known)
-            val withIt = engine.variationTradeOptions(known + name)
-            if (sheet != mine) return@launch
-            if (before == null || withIt == null) return@launch fail(VariationEditorError.TradeNotSaved(name, VariationEditorError.Rules))
-            if (withIt.size == before.size) return@launch
-            extraTrades = (listOf(name) + extraTrades).distinct()
-            showTrades()
-            // To its end even when the form or the page is left (iOS).
-            val result = withContext(NonCancellable) { saving.saveTrade(session, name) }
-            Feedback.saved(FeedbackOutcomes.variation(result))
-            error(result)?.let { why -> if (sheet == mine) fail(VariationEditorError.TradeNotSaved(name, why)) }
+            // To its end even when the form or the page is left, before the rulebook has answered too (iOS).
+            withContext(NonCancellable) {
+                // In the list already, whatever its capitals: the rulebook's list is no longer with it added.
+                val known = extraTrades + savedTrades
+                val before = engine.variationTradeOptions(known)
+                val withIt = engine.variationTradeOptions(known + name)
+                if (before == null || withIt == null) {
+                    if (sheet == mine) fail(VariationEditorError.TradeNotSaved(name, VariationEditorError.Rules))
+                    return@withContext
+                }
+                if (withIt.size == before.size) return@withContext
+                // Never on the form opened after this one.
+                if (sheet == mine) {
+                    extraTrades = (listOf(name) + extraTrades).distinct()
+                    showTrades()
+                }
+                val result = saving.saveTrade(session, name)
+                Feedback.saved(FeedbackOutcomes.variation(result))
+                error(result)?.let { why -> if (sheet == mine) fail(VariationEditorError.TradeNotSaved(name, why)) }
+            }
         }
     }
 
@@ -721,6 +728,8 @@ class VariationEditorController(
         if (!composer.canCommit || crew == null || existing == null) return
         onSheet {
             val merged = engine.variationLabourMergedLine(existing, crew, composer.hoursEach) ?: return@onSheet fail(VariationEditorError.Rules)
+            // Removed while the rulebook answered: nothing to merge into, and what was typed stays.
+            if (_editor.value?.labour.orEmpty().none { it.id == existing.id }) return@onSheet
             change { now -> now.copy(labour = now.labour.map { if (it.id == existing.id) merged else it }, labourComposer = freshLabour(open = false), error = null) }
             toast(VariationToast.Merged(merged.text("trade").orEmpty(), merged.number("hours")))
         }
