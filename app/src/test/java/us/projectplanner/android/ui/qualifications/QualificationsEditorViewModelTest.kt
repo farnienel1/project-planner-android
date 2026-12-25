@@ -1,0 +1,215 @@
+package us.projectplanner.android.ui.qualifications
+
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import us.projectplanner.android.data.DocumentRead
+import us.projectplanner.android.data.DocumentReader
+import us.projectplanner.android.data.MyQualification
+import us.projectplanner.android.data.MyQualifications
+import us.projectplanner.android.data.ObjectStore
+import us.projectplanner.android.data.PlannedListener
+import us.projectplanner.android.data.PlannedRows
+import us.projectplanner.android.data.QualificationsEditor
+import us.projectplanner.android.data.ReadState
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.StorageUploader
+import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.SinkOp
+import us.projectplanner.android.data.write.TransactionScope
+import us.projectplanner.android.data.write.WriteSink
+import us.projectplanner.android.pictures.ShadowNoFirebase
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.components.PageState
+import java.io.File
+import java.io.InputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * A certificate that is slow to come out of the picker (a cloud drive) and the form ([QualificationsEditorViewModel]): Save
+ * waits for it, and Cancel lets go of it. On Robolectric, for the picker's file; the rulebook's answers are stand-ins.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], application = Application::class, shadows = [ShadowNoFirebase::class])
+class QualificationsEditorViewModelTest {
+    private object Engine : RulebookEngine {
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = when (function) {
+            "offlineAvailability" -> RuleAnswer.Value(JsonPrimitive("onlineOnly"))
+            "UPLOAD_HEAD_BYTES" -> RuleAnswer.Value(JsonPrimitive(4))
+            // Not a photo, so nothing is drawn again.
+            "detectUploadContentType" -> RuleAnswer.Value(JsonPrimitive("application/pdf"))
+            "uploadAllowed" -> RuleAnswer.Value(JsonObject(mapOf("allowed" to JsonPrimitive(true), "contentType" to JsonPrimitive("application/pdf"))))
+            else -> RuleAnswer.NoAnswer("not canned: $function")
+        }
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args, false) }
+    }
+
+    private object Listener : PlannedListener {
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = emptyFlow()
+        override fun listenUsers(organizationId: String): Flow<PlannedRows> = emptyFlow()
+        override fun listenOrganization(organizationId: String): Flow<PlannedRows> = emptyFlow()
+        override fun listenDocument(path: String): Flow<PlannedRows> = emptyFlow()
+    }
+
+    private object Sink : WriteSink {
+        override val serverTimestamp: Any = "SERVER_TIME"
+        override val deleteField: Any = "DELETE"
+        override fun timestamp(epochMs: Long): Any = "TIMESTAMP($epochMs)"
+        override fun update(path: String, fields: Map<String, Any?>, onComplete: (Throwable?) -> Unit) = error("not here")
+        override fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit) = error("not here")
+        override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) = error("not here")
+        override fun commitBatch(ops: List<SinkOp>, onComplete: (Throwable?) -> Unit) = error("not here")
+        override fun errorCode(error: Throwable): String? = null
+    }
+
+    private object Store : ObjectStore {
+        override suspend fun put(path: String, file: File, contentType: String) = error("not here")
+        override suspend fun delete(path: String) = error("not here")
+    }
+
+    private object Reader : DocumentReader {
+        override suspend fun serverThenCache(path: String): DocumentRead = DocumentRead.Missing
+        override suspend fun serverOnly(path: String): DocumentRead = DocumentRead.Missing
+    }
+
+    /** A picked file whose bytes come only once [arrive] is called. */
+    private class PickedFile(name: String) {
+        val uri: Uri = Uri.parse("content://drive.test/$name")
+        private val here = CountDownLatch(1)
+
+        init {
+            val bytes = "%PDF-1.4".byteInputStream()
+            shadowOf(app.contentResolver).registerInputStream(uri, object : InputStream() {
+                override fun read(): Int {
+                    check(here.await(30, TimeUnit.SECONDS)) { "never let through" }
+                    return bytes.read()
+                }
+            })
+        }
+
+        fun arrive(): PickedFile = apply { here.countDown() }
+    }
+
+    private companion object {
+        val app: Application get() = RuntimeEnvironment.getApplication()
+    }
+
+    private val session = Session("u1", "pat@example.test", "org1", "Acme", "Europe/London", "operative", JsonObject(emptyMap()), JsonObject(emptyMap()))
+    private val held = MyQualifications.Listed(
+        listOf("Q1" to "CSCS", "Q2" to "IPAF").map { (id, name) -> MyQualification(JsonObject(mapOf("id" to JsonPrimitive(id), "name" to JsonPrimitive(name))), null) },
+        operativeId = "op1",
+    )
+    private val models = mutableListOf<QualificationsEditorViewModel>()
+
+    @Before fun main() = Dispatchers.setMain(UnconfinedTestDispatcher())
+
+    @After fun reset() {
+        models.forEach { it.viewModelScope.cancel() }
+        Dispatchers.resetMain()
+    }
+
+    /** The page, open and drawn. */
+    private fun TestScope.model(): QualificationsEditorViewModel {
+        val editor = QualificationsEditor(Engine, FirestoreWriter(Engine, Sink, PendingWrites()), Reader, StorageUploader(Engine, Store), { error("not here") }, OfflineGate(Engine), MutableStateFlow(true))
+        return QualificationsEditorViewModel(editor, app).also { model ->
+            models += model
+            model.open(session, Engine, Listener, personId = null) { flowOf(ReadState.Ready(held)) }
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.ui.collect {} }
+        }
+    }
+
+    /** The form once it is as [wanted]. */
+    private suspend fun QualificationsEditorViewModel.form(wanted: (QualificationsForm) -> Boolean): QualificationsForm {
+        fun PageState<QualificationsFormUi>.form() = ((this as? PageState.Ready)?.value as? QualificationsFormUi.Listed)?.form
+        return ui.first { page -> page.form()?.let(wanted) == true }.form()!!
+    }
+
+    /** Picks [file], which has not come yet, for [id]; the answer ends once it has come to something. */
+    private fun QualificationsEditorViewModel.pick(id: String, file: PickedFile): Job {
+        val before = viewModelScope.coroutineContext.job.children.toSet()
+        attach(id, file.uri)
+        return (viewModelScope.coroutineContext.job.children.toSet() - before).single()
+    }
+
+    /** Save went ahead with the first certificate and left the second behind, without a word. */
+    @Test fun saveWaitsForACertificateStillBeingCopied() = runTest {
+        val model = model()
+        model.attach("Q1", PickedFile("card.pdf").arrive().uri)
+        assertTrue(model.form { it.hasChanges && it.preparing.isEmpty() }.canSave)
+
+        val slow = PickedFile("ipaf.pdf")
+        val copying = model.pick("Q2", slow)
+        assertFalse(model.form { it.preparing == setOf("Q2") }.canSave)
+        model.save()
+        assertNotNull("not being saved: what was picked is still the form's", model.filled())
+        assertFalse(model.form { it.preparing == setOf("Q2") }.saving)
+
+        slow.arrive()
+        copying.join()
+        val ready = model.form { it.preparing.isEmpty() }
+        assertTrue(ready.canSave)
+        assertEquals(listOf("Q1", "Q2"), ready.rows.filter { it.pending != null }.map { it.id })
+    }
+
+    /** Cancelled while it was copied: the form is as saved, and stays so when the file does come. */
+    @Test fun cancelLetsGoOfACertificateStillBeingCopied() = runTest {
+        val model = model()
+        val slow = PickedFile("late.pdf")
+        val copying = model.pick("Q1", slow)
+        model.form { it.preparing == setOf("Q1") }
+        model.cancel()
+        assertFalse(model.form { it.preparing.isEmpty() }.hasChanges)
+
+        slow.arrive()
+        copying.join()
+        assertNull("nothing to save", model.filled())
+        assertEquals("nor is its copy kept", emptyList<String>(), File(app.cacheDir, "qualification-certificates").list().orEmpty().toList())
+
+        // The next one is this form's own.
+        model.attach("Q1", PickedFile("next.pdf").arrive().uri)
+        assertTrue(model.form { it.hasChanges && it.preparing.isEmpty() }.canSave)
+    }
+}

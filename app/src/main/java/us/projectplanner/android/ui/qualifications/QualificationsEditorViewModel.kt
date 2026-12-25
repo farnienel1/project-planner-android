@@ -8,6 +8,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +29,7 @@ import us.projectplanner.android.data.DailyOverviewInput
 import us.projectplanner.android.data.FileReportPeople
 import us.projectplanner.android.data.MyQualifications
 import us.projectplanner.android.data.MyQualificationsData
+import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.QUALIFICATIONS_LIBRARY_ACTION
 import us.projectplanner.android.data.QUALIFICATIONS_SAVE_ACTION
 import us.projectplanner.android.data.QUALIFICATION_CERTIFICATE_UPLOAD_KIND
@@ -113,13 +115,13 @@ class QualificationsEditorViewModel @Inject constructor(
     private val editor: QualificationsEditor,
     @ApplicationContext private val context: Context,
 ) : ViewModel(), StartsAgain {
-    private val mine = MutableStateFlow<MyQualificationsData?>(null)
+    private val mine = MutableStateFlow<Flow<ReadState<MyQualifications>>?>(null)
     private val library = MutableStateFlow<QualificationLibraryData?>(null)
     private var engine: RulebookEngine? = null
     private var session: Session? = null
     private var certificatePeople: FileReportPeople? = null
 
-    private val stored: StateFlow<ReadState<MyQualifications>> = mine.flatMapLatest { it?.state ?: flowOf(ReadState.Loading) }
+    private val stored: StateFlow<ReadState<MyQualifications>> = mine.flatMapLatest { it ?: flowOf(ReadState.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReadState.Loading)
 
     private data class Working(
@@ -183,20 +185,25 @@ class QualificationsEditorViewModel @Inject constructor(
 
     /** [personId] null: the signed-in person. */
     fun open(session: Session, shared: SessionDataViewModel, personId: String? = null) {
+        open(session, shared.engine, shared.listener, personId) { MyQualificationsData(shared.engine, shared.organization(session), session, personId ?: session.uid).state }
+    }
+
+    /** [open] over the person's qualifications as [qualifications] gives them: asked for once, when the page first opens. */
+    internal fun open(session: Session, engine: RulebookEngine, listener: PlannedListener, personId: String?, qualifications: () -> Flow<ReadState<MyQualifications>>) {
         starter.opened()
         if (mine.value != null) return
         this.session = session
-        engine = shared.engine
+        this.engine = engine
         certificatePeople = FileReportPeople(session.uid, ownerUserId = personId ?: session.uid)
-        mine.value = MyQualificationsData(shared.engine, shared.organization(session), session, personId ?: session.uid)
-        library.value = QualificationLibraryData(shared.engine, shared.listener, session, viewModelScope)
+        mine.value = qualifications()
+        library.value = QualificationLibraryData(engine, listener, session, viewModelScope)
         viewModelScope.launch {
-            val hint = shared.engine.uploadAllowedHint(QUALIFICATION_CERTIFICATE_UPLOAD_KIND)
+            val hint = engine.uploadAllowedHint(QUALIFICATION_CERTIFICATE_UPLOAD_KIND)
             working.update { it.copy(hint = hint) }
         }
-        val asked = shared.listener.retryAsks
+        val asked = listener.retryAsks
         viewModelScope.launch {
-            flow { emit(shared.engine.canManageOrganisationQualifications(session.userDocument)) }.startedAgain(asked) { it == null }.collectLatest { keeps ->
+            flow { emit(engine.canManageOrganisationQualifications(session.userDocument)) }.startedAgain(asked) { it == null }.collectLatest { keeps ->
                 starter.answered(keeps)
                 when (keeps) {
                     true -> editor.gates(QUALIFICATIONS_LIBRARY_ACTION, asked).collect { gate -> val keeper = libraryKeeper(gate, context.getString(R.string.engine_failed)); working.update { it.copy(keeper = keeper) } }
@@ -310,7 +317,10 @@ class QualificationsEditorViewModel @Inject constructor(
         val copy = copyPicked(context, uri, ::pickFolder, "certificate", name) ?: File(pickFolder(), "certificate-unread")
         val picked = UploadSource(copy, name, facts?.type, photo = false)
         val prepared = prepareCertificate(picked, editor::photoCheck, redraw, editor::tooLarge, editor::check)
-        if (visit != pickedOn) return
+        if (visit != pickedOn) {
+            if (prepared is CertificatePick.Ready) prepared.source.file.delete()
+            return
+        }
         when (val ready = prepared) {
             is CertificatePick.Ready -> change { it.attach(id, ready.source) }
             is CertificatePick.Refused -> refuse(ready.message)
