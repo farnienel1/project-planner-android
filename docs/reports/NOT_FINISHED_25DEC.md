@@ -12,28 +12,26 @@ the website has.
 | | Screens |
 |---|---|
 | All screens on the list | 82 |
-| ✅ Match the iPhone | **65** (79%) |
-| 🟡 Partly done | **17** |
+| ✅ Match the iPhone | **67** (82%) |
+| 🟡 Partly done | **15** |
 
 ✅ means built, tested by the computer and compared with the iPhone. **You have not tried any of them on a real phone yet.**
 
-**What the 17 wait for.** Website version 1.178.0 brought the rules for ten of them this morning (25 December), and eight of the ten now have
-everything it allows; the search on the people pages is still being built. That new work still has to go through its tests.
+**What the 15 wait for.** Website version 1.178.0 brought the rules for ten screens this morning (25 December). Payment runs, and Managers and
+Operatives, are finished with it; the other eight have everything it allows. That new work still has to go through its tests.
 
 | Waits for | How many | Which |
 |---|---|---|
-| Claude, now | 1 | Managers and Operatives |
-| An answer from you | 6 | My Schedule; Qualifications; My Timesheets; Payment runs; Variations; Site audits |
-| Claude, now; then website version 1.179.0 | 1 | Manage users |
-| The website's rules only | 1 | Notifications |
-| The website's rules **and** an answer from you | 7 | Edit user; Review Timesheet; Tasks; Deadlines; Insurance and accreditations; Health & Safety; Company details |
+| An answer from you | 4 | My Schedule; Qualifications; Variations; Site audits |
+| The website's rules only | 2 | Notifications; Manage users (version 1.179.0) |
+| The website's rules **and** an answer from you | 8 | My Timesheets; Edit user; Review Timesheet; Tasks; Deadlines; Insurance and accreditations; Health & Safety; Company details |
 | A step only you can do | 1 | Error reports (switch on Crashlytics in Firebase) |
 
 Website version 1.179.0 is expected this morning too. It brings rules for Tasks, Deadlines, Materials, My Timesheets, Manage users and Edit user, but
 the last one only for Manage users.
 
 **In the tables below, "Waits for" says**
-- **Claude, now**: the rule is there and the page is being built. **Claude**: nothing is in the way; it still has to be built here.
+- **Claude**: nothing is in the way; it still has to be built here.
 - **Website**: the rule must be on the website first. A version (1.179.0) means the website chat has it planned; a P number is a request without a version yet.
 - **You, question 5**: your answer in part 2. **You, a step**: something only you can do. **You: the website chat asks**: the website and the iPhone
   differ, and that chat puts the question to you.
@@ -174,9 +172,6 @@ the last one only for Manage users.
 
 | Page | What is missing or different | What to do meanwhile | Waits for |
 |---|---|---|---|
-| Operatives, Managers, Manage users | No search or filter (251) | Scroll the list | Claude, now |
-| Operatives | Nobody can be deleted from this list (910) | Use Manage users or Edit user | You, question 18 |
-| Manage users | Somebody with no app login whom you gave app access: their sign-up email can't be sent again; the iPhone's list can (886) | Use the iPhone | Claude |
 | Edit user | Somebody's email can't be changed (150) | Use the iPhone or website | Website, P776 |
 | Edit user | A new pay rate starts today when the employment type changes in the same save (150) | Save one, then the other | You, question 8 |
 | Edit user | A manager can't set a person's start date (740) | An admin does it, or the website | You, question 14 |
@@ -218,7 +213,8 @@ by the website chat, so not here:** who comes first in the list of people on a d
 about a changed payday; what is asked before a person is deleted; how small a personal audit's photos are made; what stands under a grey
 "Generate Timesheet" after a change; whether the notice to a person's other line managers opens the timesheet; what Book yourself in says when a
 search finds none of your jobs. **Answered
-already:** leave booked back to back stays one row for each booking (you, 23 December).
+already:** leave booked back to back stays one row for each booking (you, 23 December). Question 18 is gone: the rulebook lets somebody be deleted
+from the Operatives list, so Android has it there now, with a long press and a question first.
 
 ### Each of these holds up a screen
 
@@ -239,8 +235,8 @@ rules that have no version yet.
 
 ### A user would notice these too
 
-Some screens stay "partly done" until these are answered: Qualifications (12 and 13), My Timesheets (10 and 15) and My Schedule (26). The others hold
-up no screen.
+Three screens stay "partly done" until these are answered, because Android doesn't do there what the iPhone does: Qualifications (12 and 13),
+My Timesheets (10) and My Schedule (26). The others hold up no screen.
 
 | # | Question | Website | iPhone | Android now | I recommend |
 |---|---|---|---|---|---|
@@ -252,7 +248,6 @@ up no screen.
 | 15 | Should pay runs from before the company joined be left out of My Timesheets? | Yes (its code names your answer of 17 November) | No | No | Yes, everywhere |
 | 16 | A company with no short name and no logo, say Sarah James Electrical: two letters or three? | Two ("SJ") | Three ("SJE") | Two | Two |
 | 17 | Does a manager who looks after operatives get a "Manage operatives" button on Home? | No, the Operatives page | Yes | No, the Operatives page | No |
-| 18 | Can somebody be deleted from the Operatives list itself? | No, on Edit user | Yes, by a swipe | No, on Manage users and Edit user | No: a slip of the finger can't delete anybody |
 | 19 | The most days of leave a company may give a year? | 365 | 366 | 365 | 365 |
 | 20 | What does moving a deadline say? | "Pushing back 4 days" | "Moved 4 days from 10 Dec" | As the iPhone | The iPhone's: it gives the old day |
 | 21 | May the app ask people for the "exact alarms" permission, so reminders ring on the minute? | Not checked | Not needed there | Doesn't ask; they can be a few minutes late | No: one more question to everybody for a few minutes |
@@ -260,4 +255,4 @@ up no screen.
 | 23 | Book labour on a day that is all paid at a higher rate: does it start with the unpaid break taken off? | Not checked | No: it starts with "No break" | Yes, as the rulebook has it | As the rulebook |
 | 24 | Two clashing nights in one run of night work: one warning or two? | Two | One | One in the number at the top, two in the list | One |
 | 25 | Is light or dark mode kept for the phone, or for each person and company? | For the browser | For each person and company | For the phone | For the phone |
-| 26 | When bank holidays can't be loaded, do My Schedule and the leave pages say so? | Not checked | No, it counts without them | Yes, with a notice | Yes |
+| 26 | When bank holidays can't be loaded, do My Schedule and the leave pages say so? | My Schedule: no. Leave pages: not checked | My Schedule: no. The annual leave page: yes, in red | Yes, with a notice | Yes |
