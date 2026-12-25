@@ -1,5 +1,0 @@
-# Rows from branch variation-rules-2
-
-## docs/ANDROID_KNOWN_ISSUES.md
-
-| 1050 | **A labour line of almost no hours is added to a variation as 0 hours** (parity A52, found in the review of branch `variation-rules`). [Certain, from the code; not tried on a phone] Hours typed under 0.005 ("0.004", one operative) pass "Add", because they are more than 0. `variationLabourLineFields` then rounds the line to two decimals, 0 hours. Android and the website save that line; the iPhone leaves it out when it saves (`VariationEditorSheet.save` keeps only lines of more than 0 hours). The rulebook has a smallest quantity for a material (`variationMaterialQuantityError`) and none for labour hours | Only by typing such a number: 0, a blank and less than 0 are refused in all three apps. The line shows 0 hours and changes no total | A web question for the owner: refuse such hours when they are typed, as for a material, or leave the line out when it is saved, as the iPhone does. Android then asks the rulebook; nothing is written in Kotlin |

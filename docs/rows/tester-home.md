@@ -1,5 +1,0 @@
-# Rows from branch tester-home
-
-## docs/ANDROID_KNOWN_ISSUES.md
-
-| 960 | **Home, the lists, a job's page and Report this file, looked at as somebody opening the app for the first time on a small phone** (branch `tester-home`) differ from the iPhone here, on purpose: (1) **while Home loads** Android says "Loading…" under Quick actions and shows no figures; the iPhone shows "0 active projects", noughts and "No upcoming bookings on your schedule." until the bookings arrive, which reads as an empty company; "TODAY'S OVERVIEW" itself appears once something under it is known. (2) **the numbers in a job's header and in Home's overview** ("100%", "128") get smaller when a third of a small phone is too narrow for them at large text; the iPhone sets no limit there, so it breaks the number onto a second line ([Likely], not seen on an iPhone). (3) **Report this file** has its title on two lines on the smallest phones (320 dp wide), between Cancel and Send report | Small: words and sizes only, no rule and nothing written | None; tell the owner if a tester asks. (1) is better on the iPhone too: a proposal for an iOS session |
