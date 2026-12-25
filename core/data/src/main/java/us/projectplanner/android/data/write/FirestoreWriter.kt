@@ -6,6 +6,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 import java.util.concurrent.atomic.AtomicReference
 import us.projectplanner.android.rulebook.CreateDocument
@@ -70,6 +72,13 @@ interface WriteSink {
      * cancelled: Firestore keeps it and sends it when it can.
      */
     fun commitBatch(ops: List<SinkOp>, onComplete: (Throwable?) -> Unit)
+
+    /**
+     * Reads the document at [path] from the server, never from the phone's copy, and calls [onRead] once: with it as
+     * rulebook JSON, or with null when it is missing or the server did not show it (refused, no signal). A fake that
+     * holds no server keeps the default.
+     */
+    fun readFromServer(path: String, onRead: (JsonObject?) -> Unit) = onRead(null)
 
     /** The Firestore error code as text (`not-found`, `permission-denied`, …), or null when [error] has none. */
     fun errorCode(error: Throwable): String?
@@ -401,7 +410,7 @@ class FirestoreWriter(
         return writeSet(
             path = path, fields = fields, merge = false, uid = uid, trigger = trigger, withMetadata = withMetadata,
             serverTimeFields = serverTimeFields, tokens = tokens, wait = wait, onSettledAfterTimeout = onSettledAfterTimeout,
-            onSending = onSending,
+            onSending = onSending, isNew = true,
         )
     }
 
@@ -438,7 +447,7 @@ class FirestoreWriter(
             CreateFields.NotAllowed -> return WriteResult.NotAllowed
         }
         return send(paths = listOf(path), isCreate = true, wait = wait, onSettledAfterTimeout = onSettledAfterTimeout) { done ->
-            sink.set(path, out, false, done)
+            sink.set(path, out, false, savedOrRefused(path, out, done))
             onSending?.invoke()
         }
     }
@@ -804,6 +813,8 @@ class FirestoreWriter(
         onSettledAfterTimeout: ((Throwable?) -> Unit)?,
         /** Called just after the sink took the write (no suspension point between them); not when the sink throws. */
         onSending: (() -> Unit)? = null,
+        /** The document is new ([create]): a refusal is looked into ([savedOrRefused]). */
+        isNew: Boolean = false,
     ): WriteResult {
         // A set may create the document (a merge too, when it is missing): the create guard covers every set, so no
         // new booking or leave request reaches Firestore through setMerge / setDocument either (known issue #49).
@@ -820,8 +831,30 @@ class FirestoreWriter(
         if (withMetadata && !addMetadata(out, uid)) return WriteResult.RulesUnavailable
         // A set never fails because the document is gone, so its refusal is read as a create's (iOS `isCreate`).
         return send(paths = listOf(path), isCreate = true, wait = wait, onSettledAfterTimeout = onSettledAfterTimeout) { done ->
-            sink.set(path, out, merge, done)
+            sink.set(path, out, merge, if (isNew) savedOrRefused(path, out, done) else done)
             onSending?.invoke()
+        }
+    }
+
+    /**
+     * What the answer to a NEW document's write tells [done]. Firestore sends a write again when its answer was lost, and
+     * where the security rules let a document be added but never changed (`annualLeaveAdjustments`, the saved reports) the
+     * second one is refused although the first was saved. So after a refusal the server is read: the new document standing
+     * there with what was [sent] was saved. Anything else, a read that fails too, stays the refusal it was.
+     */
+    private fun savedOrRefused(path: String, sent: Map<String, Any?>, done: (Throwable?) -> Unit): (Throwable?) -> Unit = { error ->
+        if (error == null || sink.errorCode(error) != PERMISSION_DENIED) done(error)
+        else sink.readFromServer(path) { stored -> done(if (stored != null && holds(stored, sent)) null else error) }
+    }
+
+    /** Whether [stored] has every text, number and yes/no of [sent]; times are the server's own and are not compared. */
+    private fun holds(stored: JsonObject, sent: Map<String, Any?>): Boolean = sent.all { (key, value) ->
+        val there = stored[key] as? JsonPrimitive
+        when (value) {
+            is String -> there != null && there.isString && there.content == value
+            is Number -> there != null && !there.isString && there.doubleOrNull == value.toDouble()
+            is Boolean -> there != null && !there.isString && there.booleanOrNull == value
+            else -> true
         }
     }
 
@@ -912,6 +945,8 @@ class FirestoreWriter(
     companion object {
         /** iOS `FirestoreWriteAck.defaultTimeoutSeconds` (15 s). A Swift constant, not a rulebook one (proposal P37). */
         const val DEFAULT_WAIT_MILLIS = 15_000L
+
+        private const val PERMISSION_DENIED = "permission-denied"
 
         /**
          * The longest a save that asks for the server's own answer (`wait = null`) waits before it is shown as waiting

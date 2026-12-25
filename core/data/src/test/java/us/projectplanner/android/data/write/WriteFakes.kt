@@ -93,6 +93,9 @@ internal class FakeSink : WriteSink {
         finish = onComplete
         answerAtOnce?.let { onComplete(it.exceptionOrNull()) }
     }
+    /** What the server holds, for [readFromServer]; a path that is not here is missing, or not shown. */
+    val onServer = mutableMapOf<String, JsonObject>()
+    override fun readFromServer(path: String, onRead: (JsonObject?) -> Unit) = onRead(onServer[path])
     override fun errorCode(error: Throwable): String? = (error as? Refusal)?.code
 
     /** Each batch handed over, in order. Its sets and updates are also listed in [written]. */
