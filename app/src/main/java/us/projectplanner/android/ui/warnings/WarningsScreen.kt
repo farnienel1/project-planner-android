@@ -775,12 +775,12 @@ private const val FILTER_MATERIALS = "materials"
 private const val FILTER_UNBOOKED = "unbooked"
 private const val FILTER_ANNUAL_LEAVE = "annualLeave"
 
-/** A check that could not run or is still loading: its chip has no count yet. */
+/** A check that could not run, in whole or for one job, or is still loading. */
 private fun WarningsUi.Ready.notRun(check: String) = check in skipped || check in waiting
 
 /**
- * Each chip's checks: when one of them could not run or is still loading, the chip has no count and no "No active
- * warnings" (review of #382: every chip but All).
+ * Each chip's checks: when one of them could not run or is still loading, the chip with nothing listed has no count and no
+ * "No active warnings" (review of #382: every chip but All).
  */
 private val SKIPPED_BY_FILTER = mapOf(
     FILTER_CLASHES to listOf(WarningsData.CHECK_OPERATIVE_CLASHES, WarningsData.CHECK_MANAGER_CLASHES),
@@ -791,11 +791,11 @@ private val SKIPPED_BY_FILTER = mapOf(
 )
 
 /**
- * The chip's count, or "–" ([unknown]) while one of its checks has not run, and never "0" from this phone's copy alone or
- * with a list that could not be read (as Home's chip).
+ * How many rows the chip lists, as Home counts them (known issue #465). Never "0" while one of its checks has not run, nor
+ * from this phone's copy alone or with a list that could not be read: "–" ([unknown]) then.
  */
 private fun WarningsUi.Ready.chipCount(filter: String, count: Int, unknown: String): String =
-    if ((count == 0 && offline) || SKIPPED_BY_FILTER[filter].orEmpty().any { notRun(it) }) unknown else count.toString()
+    if (count == 0 && (offline || SKIPPED_BY_FILTER[filter].orEmpty().any { notRun(it) })) unknown else count.toString()
 
 /** The rows under iOS's Qualifications chip: qualification expiries and unverified accounts. */
 private val QUALIFICATION_KINDS = setOf(NoticeRow.QUALIFICATION, NoticeRow.UNVERIFIED)

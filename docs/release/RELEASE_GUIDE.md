@@ -34,7 +34,7 @@
 
 | When | Steps |
 |---|---|
-| Now (nothing is uploaded) | O1, O2, O3 steps 1, 2 and 4, O4 steps 1 to 4, O5, O8 steps 1 to 4: all on one page in [OWNER_MORNING.md](OWNER_MORNING.md) |
+| Now (nothing is uploaded) | O1, O2, O3 steps 1, 2 and 4, O4 steps 1 to 4, O5 up to its draft (step 14), O8 steps 1 to 4: all on one page in [OWNER_MORNING.md](OWNER_MORNING.md) |
 | Any day before testers start | O7 step 1: one push function |
 | Before the first test build | "Before the first internal build", below |
 | The first test build, when you say yes | O6 steps 1 to 5 |
@@ -66,7 +66,7 @@
    8. **Government app:** choose **No**.
    9. **Financial features:** choose "My app doesn't provide any financial features".
    10. **Health:** choose that the app has no health features. "Health & Safety" in our app is site paperwork.
-   11. **Data safety:** do O5.
+   11. **Data safety:** do O5, but **leave it as a draft** until testers have the first test build (O5 says why).
 6. Fill in the store page. Internal testing doesn't need it, so it can wait:
    1. Click **Grow users**, **Store presence**, then **Store listings**, and open the main one. You should see boxes for the name and two descriptions.
    2. Copy each text from `docs/release/PLAY_STORE_LISTING.md` into its box, once you have approved the words. You should see each count stay under its limit.
@@ -156,7 +156,9 @@ You did part of this on 8 Dec, so some of it may be there already.
 
 ## O5 — Data safety form
 
-**Fill it in now.** The page Google asks for is live: `https://projectplanner.us/account/delete`. Google doesn't ask for this form while the app is on internal testing only, so it never holds up a test build. It must be done before any wider release.
+**Fill it in now, but submit it only after the first test build is out.** The page Google asks for is live: `https://projectplanner.us/account/delete`. Google doesn't ask for this form while the app is on internal testing only. It must be done before any wider release.
+
+**Why wait with the last press:** Google says a **first** test build "must be reviewed before it can be published", which takes "a few hours or up to seven days (or longer in exceptional cases)". It says this doesn't apply to an app that is "not fully configured" [Certain: [its help page](https://support.google.com/googleplay/android-developer/answer/9859654), read 25 Dec 2026]. A form that is still a draft should count as that [Likely].
 
 Have `docs/release/PLAY_DATA_SAFETY.md` open beside it.
 
@@ -175,7 +177,8 @@ Have `docs/release/PLAY_DATA_SAFETY.md` open beside it.
     - **Optional** ("users can choose"): Precise location, Phone number, Other info, Other financial info, Emails, Photos, Files and docs.
 12. Do step 11 for each of the others. You should see all of them marked as done.
 13. Click **Next**. You should see a preview. Compare it with `PLAY_DATA_SAFETY.md`.
-14. Click **Submit** (or **Save**). You should see the form as done in the App content list.
+14. Before the first test build: click **Save as draft** and stop. You should see the form as not finished in the App content list.
+15. After testers have the first test build: open it again and click **Submit** (or **Save**). You should see it as done.
 
 ## Before the first internal build (checklist)
 
@@ -211,17 +214,17 @@ Still to do, in this order:
    2. Run `./gradlew :app:signingReport`. This checks the key. You should see "Variant: release" with `upload.jks` under it. If it has no key, **stop**: go back to O2 step 7.
    3. Run `./gradlew :app:bundleRelease`. This builds the signed app and sends Crashlytics the file it needs to read crash reports. It can take several minutes. You should see `BUILD SUCCESSFUL` and no line saying "UNSIGNED".
    4. Run `open app/build/outputs/bundle/release`. This opens the folder. You should see `app-release.aab`.
-3. Upload it:
+3. Upload it. **The first time, look at App content first:** Data safety should still be a draft (O5 step 14). If every form is finished, Google may check this first build before testers get it, for up to seven days.
    1. In **Internal testing**, click **Create new release**. You should see a page with an upload box. If the button is grey, finish what the Dashboard still asks for.
    2. If it asks about Play App Signing, accept the key that Google makes (first time only).
    3. Drag `app-release.aab` into the upload box. You should see it listed with its version number: 1 the first time.
    4. Type a short line under **Release notes**.
    5. Click **Next**. You should see a summary. A warning is fine. A red error is not: stop and send me its words.
-   6. Click **Save and publish** (it may say **Publish** or **Start rollout**). You should see the release as available to internal testers.
+   6. Click **Save and publish** (it may say **Publish** or **Start rollout**). You should see the release as available to internal testers. If it says **In review**, Google is checking it: wait, change nothing, and tell me.
 4. Invite the testers:
-   1. Click the **Testers** tab, then **Copy link**. If there is no link yet, wait until the release shows as published.
+   1. Click the **Testers** tab, then **Copy link**. If there is no link yet, wait until the release shows as published. The first link can take several hours to work.
    2. **On any phone that got the app from your Mac, yours included, remove that copy first** (press on its icon, then **Uninstall**). It is signed with another key, so Google Play can't replace it and says the app can't be installed.
-   3. Send the link to the testers. On their Android phone they open it, tap **Accept**, then install from Google Play. They should see Project Planner on their phone.
+   3. Send the link to the testers, with the text in [TESTER_WELCOME.md](TESTER_WELCOME.md). On their Android phone they open it, tap **Accept**, then install from Google Play. They should see Project Planner on their phone.
 5. After the first upload only, in this order:
    1. Do O3 step 3 (Google's fingerprints).
    2. Ask one tester to sign in. They should see Home.

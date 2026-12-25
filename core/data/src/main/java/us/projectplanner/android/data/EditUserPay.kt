@@ -74,7 +74,10 @@ data class EditPay(
     val terms: EmploymentTerms,
     /** `employmentEffectiveLabel`: "Effective immediately" or the day a change starts. */
     val employmentDate: String,
-    /** The stored basis and amount (`payEditorStartingValues`). */
+    /**
+     * The stored basis and amount (`payEditorStartingValues`). Of somebody whose own company is another one, with no pay record
+     * here, the rule answers with the rate on their account, as on the website and the iPhone (P811, with the owner).
+     */
     val amount: PayAmount,
     /** `canChangePersonPay` for this viewer and person, where they may edit the page, and no [elsewhereMessage]. */
     val canChange: Boolean,
