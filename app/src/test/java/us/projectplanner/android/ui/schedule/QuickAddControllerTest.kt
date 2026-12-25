@@ -51,6 +51,7 @@ import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.ScheduleQuickAddTarget
+import us.projectplanner.android.rulebook.StoredDocument
 
 /**
  * Quick Add without Android (slice S6; iOS `ScheduleQuickAddSheet` and `ProjectDetailView.commitQuickAdd`): the chips
@@ -218,12 +219,12 @@ class QuickAddControllerTest {
         val gate: CompletableDeferred<Unit>? = null,
     ) : BookingSaving {
         val saved = mutableListOf<BookingSaveInput>()
-        /** Another page's save still writing: when set, a save waits for it. */
-        var earlier: CompletableDeferred<Unit>? = null
-        override suspend fun waitForEarlierSaves() { earlier?.await() }
+        /** Another page's save still writing: when set, a save waits for it, and is then told what it kept. */
+        var earlier: CompletableDeferred<Set<String>>? = null
         override suspend fun plan(input: BookingSaveInput, timeZone: String, newGroupId: String?) = plan(input)
         override suspend fun existing(collection: String, id: String, stored: JsonObject, mayDelete: Boolean, timeZone: String): Answered<BookingSaveExisting>? = null
-        override suspend fun save(session: Session, input: BookingSaveInput): BookingSaveReport {
+        override suspend fun save(session: Session, read: suspend (kept: Set<String>) -> BookingSaveInput?): BookingSaveReport {
+            val input = read(earlier?.await().orEmpty()) ?: return BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
             saved += input
             gate?.await()
             return report(input)
@@ -346,7 +347,7 @@ class QuickAddControllerTest {
     @Test
     fun aSaveWaitsForTheOneBeforeItAndReadsTheBookingsAgain() = runTest(UnconfinedTestDispatcher()) {
         val source = Source()
-        val earlier = CompletableDeferred<Unit>()
+        val earlier = CompletableDeferred<Set<String>>()
         val saver = Saver(plan = { plan() }, report = { BookingSaveReport(outcome(BookingSaveOutcomeText.CONFIRMED, closes = true)) })
         saver.earlier = earlier
         val h = backgroundScope.harness(source, saver)
@@ -354,10 +355,12 @@ class QuickAddControllerTest {
         h.controller.save()
         runCurrent()
         assertTrue(saver.saved.isEmpty())
-        // The earlier save's bookings reach the phone's own listener (`now` 1), then it ends.
-        source.state.value = ScheduleBookingState.Ready(snapshot().copy(now = 1L))
+        // The earlier save ends; the phone's own list hears of its booking a moment later (`now` 1).
+        earlier.complete(setOf("B-1"))
         runCurrent()
-        earlier.complete(Unit)
+        assertTrue("it waits for its list", saver.saved.isEmpty())
+        val heard = Live.Rows(emptyList(), fromCache = false, failedSources = 0, stored = listOf(StoredDocument("B-1", JsonObject(emptyMap()))))
+        source.state.value = ScheduleBookingState.Ready(snapshot().copy(now = 1L, labour = heard))
         runCurrent()
         assertEquals(1, saver.saved.size)
         assertEquals("the save's own read, the last", 1L, source.inputSnapshots.last().now)

@@ -72,6 +72,7 @@ import us.projectplanner.android.rulebook.PersonDayHoursLine
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
 
 /**
  * Book labour without Android (S7; iOS `BookLabourFlowView`): the list's states, single and multi-select, Other's gate,
@@ -333,14 +334,18 @@ class BookLabourModelTest {
         )
     }
 
+    /** A list of stored bookings that has heard of [ids]. */
+    private fun heard(vararg ids: String) =
+        Live.Rows(emptyList(), fromCache = false, failedSources = 0, stored = ids.map { StoredDocument(it, JsonObject(emptyMap())) })
+
     private class Saver(var plan: (BookingSaveInput) -> BookingSavePlan?, var report: (BookingSaveInput) -> BookingSaveReport) : BookingSaving {
         val saved = mutableListOf<BookingSaveInput>()
         /** A slow connection: when set, a save waits for it. */
         var hold: CompletableDeferred<Unit>? = null
-        /** How long a save goes on once it has written everything (virtual time). */
-        var endsAfter = 0L
+        /** What the save before has just kept, as the next one is told it. */
+        var kept = emptySet<String>()
         private val oneSave = Mutex()
-        override suspend fun waitForEarlierSaves() = oneSave.withLock { }
+        override suspend fun waitForEarlierSaves(session: Session) = oneSave.withLock { kept }
         /** How long the rulebook takes to answer a plan (virtual time): a slow phone. */
         var planTakes = 0L
         override suspend fun plan(input: BookingSaveInput, timeZone: String, newGroupId: String?): BookingSavePlan? {
@@ -348,10 +353,11 @@ class BookLabourModelTest {
             return plan(input)
         }
         override suspend fun existing(collection: String, id: String, stored: JsonObject, mayDelete: Boolean, timeZone: String): Answered<BookingSaveExisting>? = null
-        override suspend fun save(session: Session, input: BookingSaveInput): BookingSaveReport = oneSave.withLock {
+        override suspend fun save(session: Session, read: suspend (kept: Set<String>) -> BookingSaveInput?): BookingSaveReport = oneSave.withLock {
+            val input = read(kept) ?: return@withLock BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
             hold?.await()
             saved += input
-            report(input).also { if (endsAfter > 0) delay(endsAfter) }
+            report(input)
         }
     }
 
@@ -866,13 +872,16 @@ class BookLabourModelTest {
         assertEquals("the page opened since stays open", emptyList<Boolean>(), h.closed)
     }
 
-    /** The page opened again while the save before is still writing: its own save is planned on what that one wrote. */
+    /**
+     * The page opened again while the save before is still writing: its own save is planned on what that one wrote, once the
+     * page's list has heard of it, a moment after that save has ended.
+     */
     @Test
     fun aBookingMadeWhileTheSaveBeforeItIsStillWritingPlansOnWhatItWrote() = runTest(UnconfinedTestDispatcher()) {
         val source = Source(snapshot())
-        val saver = noClash().apply { hold = CompletableDeferred(); endsAfter = 5 }
+        val saver = noClash().apply { hold = CompletableDeferred() }
         saver.report = {
-            source.state.value = BookLabourState.Ready(snapshot().copy(now = 1L))
+            saver.kept = setOf("B-1")
             BookingSaveReport(CONFIRMED)
         }
         val visit = CoroutineScope(backgroundScope.coroutineContext + Job(backgroundScope.coroutineContext[Job]))
@@ -882,10 +891,44 @@ class BookLabourModelTest {
         bookMaxToTheOffice(backgroundScope.harness(source, saver))
         assertEquals("the second has read nothing yet", 1, source.inputSnapshots.size)
         saver.hold!!.complete(Unit)
-        advanceTimeBy(100)
+        advanceTimeBy(300)
+        assertEquals("the first has ended, and the second waits for its list", listOf(0L), source.inputSnapshots.map { it.now })
+        source.state.value = BookLabourState.Ready(snapshot().copy(now = 1L, schedule = heard("B-1")))
         runCurrent()
-        assertEquals(listOf(0L, 1L), source.inputSnapshots.map { it.now })
+        assertEquals("read once, not again when it saves", listOf(0L, 1L), source.inputSnapshots.map { it.now })
         assertEquals(2, saver.saved.size)
+    }
+
+    /** A booking arrived between the plan and the save's turn: what is saved is read again, on the list as it is then. */
+    @Test
+    fun aSaveReadsTheBookingsAgainWhenTheyChangedWhileItWasPlanned() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source(snapshot())
+        val saver = noClash().apply { planTakes = 1_000 }
+        bookMaxToTheOffice(backgroundScope.harness(source, saver))
+        assertEquals(listOf(0L), source.inputSnapshots.map { it.now })
+        source.state.value = BookLabourState.Ready(snapshot().copy(now = 1L))
+        advanceTimeBy(1_001)
+        assertEquals(listOf(0L, 1L), source.inputSnapshots.map { it.now })
+        assertEquals(1, saver.saved.size)
+    }
+
+    /** Save, then the page left and opened again before anything is written: nothing is saved, and the app says so (as Schedule booking). */
+    @Test
+    fun aSaveLeftBeforeItWritesSavesNothingAndSaysSo() = runTest(UnconfinedTestDispatcher()) {
+        // While the rulebook works out its plan; and while an earlier save is still writing.
+        for (saver in listOf(noClash().apply { planTakes = 1_000 }, noClash().apply { hold = CompletableDeferred() })) {
+            var refusals = 0
+            val earlier = saver.hold
+            if (earlier != null) bookMaxToTheOffice(backgroundScope.harness(Source(snapshot()), saver))
+            val visit = CoroutineScope(backgroundScope.coroutineContext + Job(backgroundScope.coroutineContext[Job]))
+            bookMaxToTheOffice(visit.harness(Source(snapshot()), saver) { refusals++ })
+            assertEquals(0, refusals)
+            visit.cancel()
+            earlier?.complete(Unit)
+            advanceTimeBy(1_001)
+            assertEquals("said once", 1, refusals)
+            assertEquals("only the earlier one", if (earlier == null) 0 else 1, saver.saved.size)
+        }
     }
 
     @Test

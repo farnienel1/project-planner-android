@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -25,6 +26,7 @@ import us.projectplanner.android.data.ScheduleBookingState
 import us.projectplanner.android.data.ScheduleHoursChoice
 import us.projectplanner.android.data.ScheduleQuickAddSource
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.holding
 import us.projectplanner.android.data.quickAddWorkingHours
 import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
@@ -402,10 +404,14 @@ class QuickAddController(
         if (p.plan.droppedDays.isNotEmpty()) return cancel()
         if (!draft.compareAndSet(d, d.copy(saving = true, message = null))) return
         saveScope.launch {
-            // A booking page left while it was saving may still be writing: its days are read after it, so none is booked twice.
-            saver.waitForEarlierSaves()
-            val input = source.input(snapshot ?: p.snapshot, session, p.person, dayKey, p.choice, d.notes, d.decisions, saver)
-            val report = if (input == null) BookingSaveReport(BookingSaveOutcome.RulesUnavailable) else saver.save(session, input)
+            // A booking page left while it was saving may still be writing: the bookings are read in this save's turn, once they
+            // hold what that one kept, so no day is booked twice. Read here, as the sheet (and its own list) may have closed.
+            val report = saver.save(session) { kept ->
+                val heard = if (kept.isEmpty()) null else {
+                    source.state().map { (it as? ScheduleBookingState.Ready)?.snapshot }.holding(kept) { listOf(it.labour, it.schedule) }
+                }
+                source.input(heard ?: snapshot ?: p.snapshot, session, p.person, dayKey, p.choice, d.notes, d.decisions, saver)
+            }
             Feedback.play(FeedbackDecision.bookingSave(report.outcome))
             finished(report)
         }
