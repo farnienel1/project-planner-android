@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
 import us.projectplanner.android.data.DeadlineSave
 import us.projectplanner.android.rulebook.DeadlineDependants
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.OnNavyCircleButton
@@ -434,6 +435,7 @@ private fun DayBlock(label: String, day: String, week: String, colour: Color, ta
  */
 @Composable
 internal fun DeadlineAlertDialog(alert: DeadlineAlert, onDismiss: () -> Unit, onRetry: () -> Unit) {
+    if (LocalAppLockCovering.current) return
     val message = deadlineAlertText(alert)
     val retry = (alert as? DeadlineAlert.RulesUnavailable)?.retry != null
     AlertDialog(

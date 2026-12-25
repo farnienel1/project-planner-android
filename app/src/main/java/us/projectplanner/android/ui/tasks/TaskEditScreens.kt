@@ -83,6 +83,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.TaskDraft
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.booking.RevampColors
 import us.projectplanner.android.ui.components.EqualOrStacked
 import us.projectplanner.android.ui.components.LocalOnNavy
@@ -518,6 +519,7 @@ internal fun NewTaskButton(label: String, onClick: () -> Unit) {
 /** A task write that did not go through: its words with OK, or "Couldn't load the rules — try again". */
 @Composable
 internal fun TaskAlertDialog(alert: TaskAlert, onDismiss: () -> Unit, onRetry: () -> Unit) {
+    if (LocalAppLockCovering.current) return
     when (alert) {
         is TaskAlert.RulesUnavailable -> AlertDialog(
             // A form brought back waits behind it (#810): only its buttons close it, never a tap beside it or Back.

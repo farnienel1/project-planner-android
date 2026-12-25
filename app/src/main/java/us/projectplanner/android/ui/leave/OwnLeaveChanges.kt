@@ -54,6 +54,7 @@ import us.projectplanner.android.data.OwnLeaveChanger
 import us.projectplanner.android.rulebook.HolidayTimeSlot
 import us.projectplanner.android.rulebook.OwnLeaveRemoveCopy
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackEvent
@@ -289,7 +290,7 @@ internal fun OwnLeaveChangeOverlays(ui: LeaveChangesUi, actions: LeaveChangeActi
     when (val message = ui.message) {
         LeaveChangeMessage.Updated -> UpdatedToast(stringResource(R.string.leave_slot_updated), actions.onMessageShown, modifier)
         is LeaveChangeMessage.Removal -> UpdatedToast(message.text, actions.onMessageShown, modifier)
-        is LeaveChangeMessage.Error -> AlertDialog(
+        is LeaveChangeMessage.Error -> if (!LocalAppLockCovering.current) AlertDialog(
             onDismissRequest = actions.onMessageShown,
             title = { Text(stringResource(R.string.leave_book_error_title)) },
             text = { Text(message.text ?: stringResource(R.string.engine_failed), modifier = Modifier.testTag("leave.change.error.text")) },

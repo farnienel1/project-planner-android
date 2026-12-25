@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -20,20 +21,54 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.R
 import us.projectplanner.android.data.AppAccessGiving
 import us.projectplanner.android.data.AppAccessResult
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.ToolboxRemindOutcome
+import us.projectplanner.android.data.ToolboxSignOutcome
 import us.projectplanner.android.data.UnsentInvite
 import us.projectplanner.android.data.offline.OutboxEntry
 import us.projectplanner.android.data.offline.RefusedReplay
 import us.projectplanner.android.ui.booking.BookingEditNotice
 import us.projectplanner.android.ui.booking.BookingEditRouting
+import us.projectplanner.android.ui.clients.ClientAlert
+import us.projectplanner.android.ui.clients.ClientAlertDialog
+import us.projectplanner.android.ui.clients.JobTypeNotAdded
+import us.projectplanner.android.ui.clients.JobTypeNotAddedDialog
+import us.projectplanner.android.ui.clients.JobTypeProblem
+import us.projectplanner.android.ui.deadlines.DeadlineAlert
+import us.projectplanner.android.ui.deadlines.DeadlineAlertDialog
+import us.projectplanner.android.ui.leave.BookDone
+import us.projectplanner.android.ui.leave.BookDoneAlert
+import us.projectplanner.android.ui.leave.LeaveDecisionAlert
+import us.projectplanner.android.ui.leave.LeaveDecisionAlertDialog
+import us.projectplanner.android.ui.materials.CatalogueAlert
+import us.projectplanner.android.ui.materials.CatalogueAlertDialog
+import us.projectplanner.android.ui.materials.MaterialLineAlert
+import us.projectplanner.android.ui.materials.MaterialLineAlertDialog
+import us.projectplanner.android.ui.materials.WholesalerAlert
+import us.projectplanner.android.ui.materials.WholesalerAlertDialog
 import us.projectplanner.android.ui.offline.OfflineFrame
 import us.projectplanner.android.ui.offline.OfflineSyncUi
+import us.projectplanner.android.ui.pay.EntryFormGone
+import us.projectplanner.android.ui.pay.EntryFormWaiting
 import us.projectplanner.android.ui.people.LateInvitationAlertHost
 import us.projectplanner.android.ui.people.LateInvitations
 import us.projectplanner.android.ui.people.LateInvitationsViewModel
+import us.projectplanner.android.ui.people.ManageUsersDeleteNotice
 import us.projectplanner.android.ui.people.ResourceAccountActionWords
+import us.projectplanner.android.ui.profile.PhotoAlert
+import us.projectplanner.android.ui.profile.ProfilePhotoDialogs
+import us.projectplanner.android.ui.profile.ProfilePhotoUi
+import us.projectplanner.android.ui.qualifications.LibraryEntryNotSaved
+import us.projectplanner.android.ui.qualifications.LibraryEntryProblem
+import us.projectplanner.android.ui.site.RemindOutcomeAlert
+import us.projectplanner.android.ui.site.SignOutcomeAlert
+import us.projectplanner.android.ui.subcontractors.FirmNotSaved
+import us.projectplanner.android.ui.subcontractors.FirmNotSavedDialog
+import us.projectplanner.android.ui.tasks.TaskAlert
+import us.projectplanner.android.ui.tasks.TaskAlertDialog
 
 /**
  * Review of #62: a dialog that opens by itself while the app lock (or its privacy cover) is up must not be added above
@@ -111,5 +146,46 @@ class AppLockDeferralTest {
         rule.onNodeWithText("EMAIL IN USE").assertIsDisplayed()
         rule.onNodeWithTag("lateInvitation.ok").performClick()
         rule.onNodeWithText("EMAIL IN USE").assertDoesNotExist()
+    }
+
+    /** Each of the pages' boxes that opens on an answer: not up while locked, nor lost by it. Its words, and the box. */
+    private fun answers() = listOf(
+        box("DEADLINE") { DeadlineAlertDialog(DeadlineAlert.Late("Second fix", DeadlineAlert.Words("DEADLINE")), {}, {}) },
+        box("QUALIFICATION") { LibraryEntryNotSaved(LibraryEntryProblem("First aid", "QUALIFICATION")) {} },
+        box("TASK") { TaskAlertDialog(TaskAlert.Failed("TASK", "Order the board"), {}, {}) },
+        box("PHOTO") { ProfilePhotoDialogs(ProfilePhotoUi(alert = PhotoAlert.Message("PHOTO")), null, {}, {}, {}, "photo") },
+        box("JOB TYPE") { JobTypeNotAddedDialog(JobTypeNotAdded("Rewire", JobTypeProblem.Message("JOB TYPE"))) {} },
+        box(rule.activity.getString(R.string.engine_failed)) { EntryFormWaiting({}, {}) },
+        box("ENTRY GONE") { EntryFormGone("ENTRY GONE") {} },
+        box("CLIENT") { ClientAlertDialog(ClientAlert.NotSaved("CLIENT", "Harbour Homes"), {}, {}) },
+        box("CATALOGUE") { CatalogueAlertDialog(CatalogueAlert.SaveFailed("CATALOGUE"), {}, {}) },
+        box("MATERIAL") { MaterialLineAlertDialog(MaterialLineAlert.SaveFailed("MATERIAL"), {}, {}) },
+        box("WHOLESALER") { WholesalerAlertDialog(WholesalerAlert.SaveFailed("WHOLESALER"), {}, {}) },
+        box("FIRM") { FirmNotSavedDialog(FirmNotSaved("FIRM")) {} },
+        box("LEAVE BOOKED") { BookDoneAlert(BookDone.Error("LEAVE BOOKED")) {} },
+        box("LEAVE DECIDED") { LeaveDecisionAlertDialog(LeaveDecisionAlert.Failed("LEAVE DECIDED"), {}) },
+        box("REMINDER") { RemindOutcomeAlert(ToolboxRemindOutcome.Offline("REMINDER")) {} },
+        box("SIGNATURE") { SignOutcomeAlert(ToolboxSignOutcome.Offline("SIGNATURE")) {} },
+        box("PERSON DELETED") { ManageUsersDeleteNotice("PERSON DELETED") {} },
+    )
+
+    private fun box(words: String, content: @Composable () -> Unit) = words to content
+
+    @Test fun thePagesAnswersWaitForTheUnlock() {
+        val answers = answers()
+        val shown = mutableStateOf(0)
+        rule.setContent {
+            CompositionLocalProvider(LocalAppLockCovering provides covering.value) { answers[shown.value].second() }
+        }
+        answers.forEachIndexed { index, (words, _) ->
+            rule.runOnIdle {
+                covering.value = true
+                shown.value = index
+            }
+            rule.waitForIdle()
+            rule.onNodeWithText(words).assertDoesNotExist()
+            unlock()
+            rule.onNodeWithText(words).assertIsDisplayed()
+        }
     }
 }

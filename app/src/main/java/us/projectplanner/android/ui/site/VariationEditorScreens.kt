@@ -85,6 +85,7 @@ import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
 import us.projectplanner.android.rulebook.VariationCostInput
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.files.AttachmentPicker
@@ -969,6 +970,7 @@ internal fun SubmitVariationDialog(onSubmit: () -> Unit, onCancel: () -> Unit) {
 /** iOS alert "Could not update status" / OK; the same for a variation that cannot be opened to edit, or a save whose form was closed. */
 @Composable
 internal fun VariationAlertDialog(alert: VariationAlert, onDismiss: () -> Unit) {
+    if (LocalAppLockCovering.current) return
     val title = when (alert.about) {
         VariationAlert.About.STATUS -> R.string.variation_status_failed
         VariationAlert.About.EDIT -> R.string.variation_editor_edit

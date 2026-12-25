@@ -821,7 +821,7 @@ object DataModule {
         writer: FirestoreWriter,
         connectivity: Connectivity,
         notices: BookingLeaveNotices,
-    ): LeaveDecider = LeaveDecider(engine, writer, connectivity.isOnline, notices)
+    ): LeaveDecider = LeaveDecider(engine, writer, connectivity.isOnline, signedInUid = { Firebase.auth.currentUser?.uid }, notices)
 
     /**
      * Booking or changing a Team person's leave from their calendar (parity A63; iOS `bookSelectedDay`,

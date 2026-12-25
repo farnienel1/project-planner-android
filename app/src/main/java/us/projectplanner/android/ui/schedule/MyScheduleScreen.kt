@@ -88,6 +88,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.home.CalendarStub
 import us.projectplanner.android.ui.booking.BookingEditNotice
@@ -309,7 +310,7 @@ internal fun MyScheduleContent(
             },
         )
     }
-    calendarNotice?.let { notice ->
+    calendarNotice?.takeUnless { LocalAppLockCovering.current }?.let { notice ->
         // Some bookings may be missing and there is a file: said first, shared only on "Share".
         val shareable = (notice as? WeekCalendarNotice.MayBeMissing)?.file != null
         // iOS `.alert("Calendar")` with OK (`MyScheduleView.swift`, `calendarExportMessage`).

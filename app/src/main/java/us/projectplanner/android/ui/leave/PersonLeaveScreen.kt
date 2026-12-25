@@ -56,6 +56,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.HolidayTimeSlot
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
@@ -324,6 +325,7 @@ private fun LazyListScope.leaveList(list: LeaveListUi, tag: String, emptyTag: St
  */
 @Composable
 private fun AdjustDoneAlert(done: AdjustDone, onShown: () -> Unit) {
+    if (LocalAppLockCovering.current) return
     val words = when (done) {
         is AdjustDone.Adjusted -> done.message ?: stringResource(R.string.engine_failed)
         is AdjustDone.PendingSync -> done.message ?: stringResource(R.string.engine_failed)

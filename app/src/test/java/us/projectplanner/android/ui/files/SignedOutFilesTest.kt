@@ -19,15 +19,16 @@ class SignedOutFilesTest {
         "attachments/a.jpg", "claims/b.jpg", "company-logo-picks/c.png", "compliance-picks/d.pdf", "health-safety/e.pdf", "personalAudits/f.jpg",
         "profile-photo/g.jpg", "qualification-certificates/h/card.pdf", "siteAudits/i.jpg", "subcontractor-documents/j.pdf",
         "viewer/site-audit-1f/Site audit.pdf", "viewer/site-audit-a1-123.pdf", "viewer/variations-1f/Variations.xlsx", "viewer/schedule-1f/week.ics",
+        "viewer/view-1f.pdf", "compliance-zip/compliance-zip-1f/part-0",
         "viewer/photo-1f.jpg", "viewer/claim-photo-1f.jpg", "viewer/audit-photo-1f.jpg", "viewer/profile-photo-1f.jpg", "viewer/profile-upload-1f.jpg",
     )
 
     /**
-     * Beside them: files open in a viewer or being shared, a Weekly report (its own clean-up), and an audit in progress with
+     * Beside them: files being shared, a compliance zip among them, a Weekly report (its own clean-up), and an audit in progress with
      * its photo (`SiteAuditDraftStore`), which stay.
      */
     private val others = listOf(
-        "cache/viewer/view-1.pdf", "cache/viewer/share-1f/Plan.pdf", "cache/viewer/weekly-report-1f/Report.pdf",
+        "cache/viewer/share-1f/Plan.pdf", "cache/viewer/compliance-1f/Compliance.zip", "cache/viewer/weekly-report-1f/Report.pdf",
         "files/site-audit-drafts/ada/audit-1/photo.jpg",
     )
 
@@ -83,13 +84,14 @@ class SignedOutFilesTest {
         }.toSet()
         assertTrue("no folder was read", named.size > 5)
         assertTrue("a folder named by a constant is read too: $named", "profile-photo" in named && "viewer" in named)
-        // viewer: each kind of file has its own clean-up; compliance-zip: emptied as each zip ends.
-        assertEquals(emptySet<String>(), named - SignedOutFiles.FOLDERS.toSet() - setOf("viewer", "compliance-zip"))
+        // viewer: each kind of file has its own clean-up.
+        assertEquals(emptySet<String>(), named - SignedOutFiles.FOLDERS.toSet() - "viewer")
     }
 
     /** What goes from the viewers' folder is known by its name: a page that names its file another way must say so here too. */
     @Test fun theViewersFilesStillHaveTheseNames() {
-        val sources = File("src/main").walk().filter { it.extension == "kt" && it.name != "SignedOutFiles.kt" }.map { it.readText() }.toList()
+        val sources = listOf("src/main", "../core/data/src/main").flatMap { File(it).walk() }
+            .filter { it.extension == "kt" && it.name != "SignedOutFiles.kt" }.map { it.readText() }
         assertEquals(emptyList<String>(), SignedOutFiles.VIEWER_FILES.filter { name -> sources.none { "\"$name\$" in it } })
     }
 }

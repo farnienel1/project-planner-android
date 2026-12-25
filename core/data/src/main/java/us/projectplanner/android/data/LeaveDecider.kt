@@ -142,6 +142,8 @@ class LeaveDecider(
     private val engine: RulebookEngine,
     private val writer: FirestoreWriter,
     private val online: StateFlow<Boolean>,
+    /** The Firebase Auth uid signed in on this phone now; null: nobody. A notice is only ever sent as the person who decided. */
+    private val signedInUid: () -> String?,
     /** Where the requester's notice is written ([BookingLeaveNotices]; a fake in tests). */
     private val notices: CompanyActivityNotices = CompanyActivityNotices { _, _ -> NoticeReport() },
     /** How long [basis] waits for the viewer and roster the open page has already loaded. */
@@ -257,12 +259,16 @@ class LeaveDecider(
 
     private suspend fun requester(basis: LeaveDecisionBasis, record: JsonObject): JsonObject? = engine.leaveDecisionRequester(record, basis.roster)?.value
 
-    /** Writes [rows] as made in this organisation by this decider. A failure is left there, as iOS: the decision is saved, its notice is not retried. */
+    /**
+     * Writes [rows] as made in this organisation by this decider. A failure is left there, as iOS: the decision is saved, its
+     * notice is not retried. Nothing is written once the decider has signed out, or somebody else is signed in: it would go out
+     * under that account. Asked last, when the rows are ready.
+     */
     private suspend fun send(session: Session, rows: suspend () -> List<JsonObject>) {
         try {
             val made = mapOf("organizationId" to JsonPrimitive(session.organizationId), "actorUserId" to JsonPrimitive(session.uid))
             val addressed = rows().map { JsonObject(it + made) }
-            if (addressed.isNotEmpty()) notices.companyActivity(addressed, session.uid)
+            if (addressed.isNotEmpty() && signedInUid() == session.uid) notices.companyActivity(addressed, session.uid)
         } catch (_: TimeoutCancellationException) {
             // A write that ran out of time is a notice that failed, not this decision being stopped: the next one is still sent.
         } catch (e: kotlinx.coroutines.CancellationException) {

@@ -65,6 +65,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.HsUploadOutcome
 import us.projectplanner.android.rulebook.StaffTradeType
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
@@ -399,6 +400,7 @@ private fun HsPickProblem.words(): String = when (this) {
  */
 @Composable
 internal fun HsUploadOutcomeAlert(kind: HsUploadKind, outcome: HsUploadOutcome, closed: Boolean = false, onClose: () -> Unit) {
+    if (LocalAppLockCovering.current) return
     val message = when (outcome) {
         HsUploadOutcome.Saved -> if (closed) stringResource(R.string.hsu_saved_after_cancel) else return
         HsUploadOutcome.AlreadySaved -> stringResource(R.string.hsu_already_saved)

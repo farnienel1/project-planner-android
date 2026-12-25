@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
 import us.projectplanner.android.rulebook.HolidayTimeSlot
 import us.projectplanner.android.rulebook.OtherLeaveRemoveCopy
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 
@@ -289,6 +290,7 @@ internal fun BookConfirmDialog(confirm: BookConfirm, personName: String, onCance
 /** iOS's "Success" / "Error" alerts after a book or change, with OK. */
 @Composable
 internal fun BookDoneAlert(done: BookDone, onShown: () -> Unit) {
+    if (LocalAppLockCovering.current) return
     val (title, text) = when (done) {
         is BookDone.Saved -> stringResource(R.string.person_leave_success_title) to
             stringResource(if (done.changed) R.string.person_leave_booking_updated else R.string.person_leave_booked)

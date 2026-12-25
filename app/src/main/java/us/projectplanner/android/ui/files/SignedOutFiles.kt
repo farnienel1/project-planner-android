@@ -12,8 +12,9 @@ import us.projectplanner.android.data.StoredFileFetcher
  * price work and expense reports, which hold pay, the site audit reports, the variations workbook, the week's calendar, the
  * last price list downloaded, and the app's copies of the photos and documents they took or picked for a form.
  * The Weekly report, the toolbox talk PDFs and the exported timesheets have a clean-up of their own (`ProjectPlannerApp`).
- * Files only downloaded to be looked at or shared (`view-`, `share-` and `compliance-` in `cache/viewer`) are not cleared
- * here: they go once they are an hour old (`StoredFileFetcher.sweepStale`).
+ * So do the documents downloaded to be looked at in the app (`view-` in `cache/viewer`), one passed on from its viewer
+ * included, and the parts of a compliance zip that was cut off. Files made to be handed to another app (`share-` and `compliance-` in `cache/viewer`) are not cleared here, as
+ * that app may still be reading one: they go once they are an hour old (`StoredFileFetcher.sweepStale`).
  *
  * No save that waits needs one of these files. A change kept to be sent later holds no file, and the one save with files
  * that waits, a submitted site audit, keeps its photos with the audits in progress in the app's own files
@@ -22,9 +23,12 @@ import us.projectplanner.android.data.StoredFileFetcher
  * and sent from there: one still being sent as its person signs out may be lost, and could not be saved without them.
  */
 object SignedOutFiles {
-    /** Everything in these goes: the overtime report's folder, the materials catalogue's, then the picked files' folders. */
+    /**
+     * Everything in these goes: the overtime report's folder, the materials catalogue's, the parts of a compliance zip (each zip
+     * deletes its own as it ends; one cut off leaves them), then the picked files' folders.
+     */
     internal val FOLDERS = listOf(
-        "overtime", "catalogue",
+        "overtime", "catalogue", "compliance-zip",
         "attachments", "claims", "company-logo-picks", "compliance-picks", "health-safety", "personalAudits", "profile-photo",
         "qualification-certificates", "siteAudits", "subcontractor-documents",
     )
@@ -33,11 +37,11 @@ object SignedOutFiles {
     private val CLAIM_REPORT = Regex("""(price-work|expenses)-.*\.pdf""")
 
     /**
-     * What else goes from the viewers' folder, by how its name begins: site audit PDFs (`SiteAuditPdfFiles`, `AuditCopyPdf`),
+     * What else goes from the viewers' folder, by how its name begins: documents downloaded to look at, site audit PDFs (`SiteAuditPdfFiles`, `AuditCopyPdf`),
      * variation workbooks, week calendars, then the camera's photos (each form's, and the profile photo made ready to send).
      */
     internal val VIEWER_FILES = listOf(
-        "site-audit-", "variations-", "schedule-",
+        "view-", "site-audit-", "variations-", "schedule-",
         "photo-", "claim-photo-", "audit-photo-", "profile-photo-", "profile-upload-",
     )
 

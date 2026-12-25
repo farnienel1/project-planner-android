@@ -149,6 +149,8 @@ class LeaveDeciderTest {
     private var noticeFails = false
     private var noticeTimesOut = false
     private var noticesTried = 0
+    /** Who is signed in on the phone as the notices go out. */
+    private var signedIn: String? = "boss"
     /** Set: the inbox answers only when this completes (a slow signal). */
     private var inboxAnswers: CompletableDeferred<Unit>? = null
     private val notices = CompanyActivityNotices { rows, actor ->
@@ -162,7 +164,7 @@ class LeaveDeciderTest {
 
     private fun decider(engine: CannedEngine, sink: FakeSink, online: Boolean = true) =
         LeaveDecider(
-            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), MutableStateFlow(online), notices,
+            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), MutableStateFlow(online), signedInUid = { signedIn }, notices,
             // The notices are sent in the call, so the tests see them.
             scope = CoroutineScope(Dispatchers.Unconfined),
         )
@@ -414,6 +416,28 @@ class LeaveDeciderTest {
         assertTrue("the inbox has not answered yet", told.isEmpty())
         slow.complete(Unit)
         assertEquals(listOf("N-approved-h1", "P-approved-kim"), ids())
+    }
+
+    /** The decider signs out while the first notice is on its way: the next is not sent, under nobody's name or anybody else's. */
+    @Test fun noNoticeFollowsOnceTheDeciderHasSignedOut() = runTest {
+        for (now in listOf(null, "kim")) {
+            told.clear()
+            signedIn = "boss"
+            val slow = CompletableDeferred<Unit>().also { inboxAnswers = it }
+            assertEquals(LeaveDecisionResult.Saved, decider(engine(peers = listOf("kim")), sink()).decide(session, basis, "h1", LeaveDecision.Approve))
+            signedIn = now
+            slow.complete(Unit)
+            assertEquals("signed in: $now", listOf("N-approved-h1"), ids())
+        }
+        assertEquals("the second notice was never tried", 2, noticesTried)
+    }
+
+    @Test fun nobodyIsToldUnderSomebodyElsesAccount() = runTest {
+        signedIn = "kim"
+        val sink = sink()
+        assertEquals(LeaveDecisionResult.Saved, decider(engine(peers = listOf("kim")), sink).decide(session, basis, "h1", LeaveDecision.Approve))
+        assertEquals("the decision is saved", 1, sink.committedUpdates.size)
+        assertEquals(0, noticesTried)
     }
 
     @Test fun nothingWrittenTellsNobody() = runTest {

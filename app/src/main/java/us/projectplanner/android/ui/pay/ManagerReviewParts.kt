@@ -69,6 +69,7 @@ import us.projectplanner.android.data.TimesheetEntryKinds
 import us.projectplanner.android.rulebook.TimesheetAmountEditLists
 import us.projectplanner.android.rulebook.TimesheetCorrection
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -573,6 +574,7 @@ internal fun ManagerReviewSheets(state: PageState<SheetDetail>, ui: SheetReviewU
 /** iOS's two alerts of ✕ on a labour line: the rulebook's question, then "Timesheet review" with what came of it. */
 @Composable
 internal fun BookingRemovalDialog(actions: ManagerReviewActions) {
+    if (LocalAppLockCovering.current) return
     val removal = actions.removal.removal
     if (removal != null) {
         val warning = removal.warning

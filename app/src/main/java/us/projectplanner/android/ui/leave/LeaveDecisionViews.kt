@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import us.projectplanner.android.R
 import us.projectplanner.android.data.LeaveDecisionKind
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.EqualOrStacked
 import us.projectplanner.android.ui.components.PPInk
 
@@ -191,6 +192,7 @@ internal fun DeclineRequestDialog(draft: DeclineDraft, enabled: Boolean, onReaso
  */
 @Composable
 internal fun LeaveDecisionAlertDialog(alert: LeaveDecisionAlert?, onShown: () -> Unit, toast: Boolean = false) {
+    if (LocalAppLockCovering.current) return
     when (alert) {
         null -> Unit
         is LeaveDecisionAlert.Done -> if (!toast) LaunchedEffect(alert) { onShown() }

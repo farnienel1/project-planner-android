@@ -92,6 +92,7 @@ import us.projectplanner.android.data.SiteMapUnplacedJob
 import us.projectplanner.android.data.WeekBookings
 import us.projectplanner.android.rulebook.MapPoint
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
@@ -287,7 +288,7 @@ internal fun SiteMapContent(ui: SiteMapUi, actions: SiteMapActions = SiteMapActi
             message = draft.error?.let { pinErrorText(it) },
         )
     }
-    ui.pinNotSaved?.let { late ->
+    ui.pinNotSaved?.takeUnless { LocalAppLockCovering.current }?.let { late ->
         AlertDialog(
             onDismissRequest = actions.onPinNotSavedSeen,
             // Its page has closed, so the alert says which job, as the list of jobs with no pin names it.

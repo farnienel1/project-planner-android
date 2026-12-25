@@ -94,6 +94,7 @@ import us.projectplanner.android.rulebook.canDeleteClient
 import us.projectplanner.android.rulebook.canOpenClients
 import us.projectplanner.android.rulebook.canOpenJobTypes
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.OverviewTitle
@@ -633,6 +634,7 @@ internal fun JobTypeNotAddedDialog(late: JobTypeNotAdded, onDismiss: () -> Unit)
 
 @Composable
 private fun JobTypeAlert(title: String, problem: JobTypeProblem, onDismiss: () -> Unit) {
+    if (LocalAppLockCovering.current) return
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },

@@ -35,6 +35,7 @@ import kotlinx.coroutines.withContext
 import us.projectplanner.android.R
 import us.projectplanner.android.data.QualificationOutcome
 import us.projectplanner.android.rulebook.QualificationNameCheck
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -180,6 +181,7 @@ internal class LibraryEntryController(
 /** A save or delete that did not go through once its form had closed ([LibraryEntryController.notSaved]). */
 @Composable
 internal fun LibraryEntryNotSaved(problem: LibraryEntryProblem?, onDismiss: () -> Unit) {
+    if (LocalAppLockCovering.current) return
     if (problem == null) return
     AlertDialog(
         onDismissRequest = onDismiss,
