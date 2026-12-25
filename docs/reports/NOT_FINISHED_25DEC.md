@@ -151,7 +151,6 @@ Two more website versions bring parts of these:
 | My Timesheets | When something changed after you signed, nothing under the grey "Generate Timesheet" says why it is grey (699) | Read the card at the top: it says whose turn it is | Website, 1.181.0 |
 | My Timesheets | The "Line manager adjustments" list is not there when your line manager changed or declined a day; for price work and expenses it is (401) | Each changed line shows its old and new amount | You: the website chat asks |
 | My Timesheets | No hours or total without a signal; the iPhone shows its totals (401) | Wait for a signal | You, question 10 |
-| My Timesheets | Somebody who had another login before can see two saved timesheets for one pay run (819) | Open both to see which is right | Claude, 1.179.0 |
 | My Timesheets | Pay runs from before the company joined are listed; the website leaves them out (836) | Ignore them | You, question 15 |
 | My Timesheets | An operative whose sign-in was replaced doesn't see a timesheet kept under the old one; the same on the iPhone (575, 760) | An admin checks before that pay run is signed again | Website, P750 |
 | My Timesheets | Somebody moved from manager to operative during a pay run signs without the site bookings they had before; the same on the iPhone (733) | Have them sign before you change their level | Website, P721; then you publish its Firestore rules |
