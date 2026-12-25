@@ -45,6 +45,7 @@ import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.keepKeyboardDown
+import us.projectplanner.android.ui.offline.WithSignal
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 
@@ -137,6 +138,18 @@ class ToolboxIssueContentTest {
         rule.onNodeWithTag("toolboxIssue.selected").assertTextEquals("1 selected")
         rule.onNodeWithTag("toolboxIssue.send").assertIsEnabled().performClick()
         assertEquals(1, sent)
+    }
+
+    /** Issuing is online only (`offlineAvailability`): said at the top before a talk is picked, and Issue is off however full the form is. */
+    @Test fun withoutASignalItSaysSoAtTheTopAndSendsNothing() {
+        form = form.copy(talk = isolation, chosen = listOf("U-2"), includeIssuer = false)
+        var online by mutableStateOf(false)
+        rule.setContent { WithSignal(online) { ToolboxIssueContent(form, pageFor(form), false, actions) } }
+        rule.onNodeWithTag("toolboxIssue.offline").assertUsable()
+        rule.onNodeWithTag("toolboxIssue.send").assertIsNotEnabled()
+        rule.runOnIdle { online = true }
+        rule.onNodeWithTag("toolboxIssue.offline").assertDoesNotExist()
+        rule.onNodeWithTag("toolboxIssue.send").assertIsEnabled()
     }
 
     @Test fun aWholeTradeIsSelectedAndCleared() {

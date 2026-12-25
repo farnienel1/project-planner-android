@@ -43,6 +43,8 @@ import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.dates.pressBackInDialog
+import us.projectplanner.android.ui.offline.NEEDS_INTERNET
+import us.projectplanner.android.ui.offline.WithSignal
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.theme.PPColor
@@ -128,6 +130,29 @@ class TaskEditContentTest {
         rule.onNodeWithTag("taskForm.status.To Do").assertDoesNotExist()
         assertEquals(1, saves)
         assertEquals(listOf("false:op1"), toggled)
+    }
+
+    /** Tasks are online only (`offlineAvailability("tasks.save")`): said at the top before anything is typed, and nothing can be sent. */
+    @Test fun withoutASignalTheFormAndCompletingSaySoAtOnceAndSaveNothing() {
+        val online = mutableStateOf(false)
+        val completing = mutableStateOf(false)
+        rule.setContent {
+            WithSignal(online.value) {
+                if (completing.value) TaskCompleteContent(complete(2), {}, {}, {}, {}, {}) else TaskFormContent(form(), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {})
+            }
+        }
+        fun check(note: String, vararg buttons: String) {
+            rule.runOnIdle { online.value = false }
+            rule.onNodeWithTag(note).assertUsable()
+            rule.onNodeWithText(NEEDS_INTERNET).assertExists()
+            for (button in buttons) rule.onNodeWithTag(button).assertIsNotEnabled()
+            rule.runOnIdle { online.value = true }
+            rule.onNodeWithTag(note).assertDoesNotExist()
+            for (button in buttons) rule.onNodeWithTag(button).assertIsEnabled()
+        }
+        check("taskForm.offline", "taskForm.save")
+        rule.runOnIdle { completing.value = true }
+        check("taskComplete.offline", "taskComplete.saveProgress", "taskComplete.confirm")
     }
 
     /** iOS `TaskPeoplePickerSheet`: the search box and the Trade menu narrow the people; whoever is on the task stays. */

@@ -68,6 +68,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsScheduledTalks
 import us.projectplanner.android.data.ToolboxIssueOutcome
+import us.projectplanner.android.data.ToolboxIssuer
 import us.projectplanner.android.rulebook.ToolboxPeopleGroup
 import us.projectplanner.android.rulebook.ToolboxPickerTalk
 import us.projectplanner.android.rulebook.ToolboxTalkPicker
@@ -82,7 +83,9 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.clearOfTheSides
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
+import us.projectplanner.android.ui.materials.OfflineNote
 import us.projectplanner.android.ui.materials.SearchField
+import us.projectplanner.android.ui.offline.onlineOnlyReason
 import us.projectplanner.android.ui.theme.PPSystem
 import java.util.Locale
 
@@ -133,10 +136,12 @@ internal fun ToolboxIssueContent(form: ToolboxIssueForm, page: PageState<Toolbox
     }
     // With the phone's text well above standard the button scrolls with the page, so it never covers half a small phone.
     val pinned = LocalDensity.current.fontScale <= 1.3f
+    val offline = onlineOnlyReason(ToolboxIssuer.ACTION)
     Column(Modifier.fillMaxSize().background(PPInk.Page).imePadding()) {
         Box(Modifier.weight(1f)) {
             PPPage(title = title, tag = "toolboxIssue", onBack = actions::close, inlineTitle = true, plainBar = true) {
                 stateItems(page, "toolboxIssue") { p ->
+                    offline?.let { item { Column(Modifier.padding(horizontal = 20.dp)) { OfflineNote(it, "toolboxIssue.offline") } } }
                     if (form.adding != null) {
                         item { CapsTitle(stringResource(R.string.tbi_selected_talk)) }
                         item { TalkCard(form.adding.title, null, "toolboxIssue.talk") }
@@ -157,14 +162,14 @@ internal fun ToolboxIssueContent(form: ToolboxIssueForm, page: PageState<Toolbox
                         item { CapsTitle(stringResource(R.string.tbi_chosen)) }
                         item { ChosenCard(p.chosen, actions::togglePerson) }
                     }
-                    if (!pinned) item { SendFooter(form, p, sending, actions::send) }
+                    if (!pinned) item { SendFooter(form, p, sending, held = offline != null, actions::send) }
                     item { Spacer(Modifier.height(24.dp)) }
                 }
             }
         }
         if (pinned && ready != null) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(PPInk.Line))
-            SendFooter(form, ready, sending, actions::send, Modifier.background(PPInk.Card).clearOfTheSides().navigationBarsPadding())
+            SendFooter(form, ready, sending, held = offline != null, actions::send, Modifier.background(PPInk.Card).clearOfTheSides().navigationBarsPadding())
         }
     }
 }
@@ -413,11 +418,11 @@ private fun ChosenCard(people: List<ToolboxChosenPerson>, onRemove: (String) -> 
  * chosen and (when scheduling) the day and time are a real moment; what may be sent is still the rulebook's to say.
  */
 @Composable
-private fun SendFooter(form: ToolboxIssueForm, page: ToolboxIssuePage, sending: Boolean, onSend: () -> Unit, modifier: Modifier = Modifier) {
+private fun SendFooter(form: ToolboxIssueForm, page: ToolboxIssuePage, sending: Boolean, held: Boolean, onSend: () -> Unit, modifier: Modifier = Modifier) {
     val adding = form.adding != null
     val somebody = page.chosen.isNotEmpty() || (form.includeIssuer && !adding)
     val ready = somebody && (adding || (form.talk != null && (!form.scheduled || page.schedule.time.publishAtMs != null)))
-    val enabled = ready && !sending
+    val enabled = ready && !sending && !held
     val label = when {
         sending -> stringResource(R.string.tbi_sending)
         adding -> page.copy.addRecipients

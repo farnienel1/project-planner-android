@@ -63,6 +63,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
+import us.projectplanner.android.data.HEALTH_SAFETY_UPLOAD_ACTION
 import us.projectplanner.android.data.HsUploadOutcome
 import us.projectplanner.android.rulebook.StaffTradeType
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
@@ -79,6 +80,8 @@ import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.files.rememberOnceTrue
 import us.projectplanner.android.ui.files.rememberPhonePicker
+import us.projectplanner.android.ui.materials.OfflineNote
+import us.projectplanner.android.ui.offline.onlineOnlyReason
 
 /*
  * Uploading a RAMS, an H&S document or the company's own toolbox talk (parity A54). iOS: `ProjectHealthSafetyView.swift`
@@ -179,9 +182,11 @@ internal fun HsUploadContent(form: HsUploadForm, page: PageState<HsUploadPage>, 
         HsUploadKind.Other -> R.string.hsu_other_title
         HsUploadKind.Talk -> R.string.hsu_talk_title
     }
+    val offline = onlineOnlyReason(HEALTH_SAFETY_UPLOAD_ACTION)
     Box(Modifier.fillMaxSize().background(PPInk.Page).imePadding()) {
         PPPage(title = stringResource(title), tag = "hsUpload", onBack = actions::close, inlineTitle = true, plainBar = true) {
             stateItems(page, "hsUpload") { ready ->
+                offline?.let { item { Column(Modifier.padding(horizontal = 20.dp)) { OfflineNote(it, "hsUpload.offline") } } }
                 item {
                     val intro = when (form.kind) {
                         HsUploadKind.Rams -> R.string.hsu_rams_intro
@@ -201,7 +206,7 @@ internal fun HsUploadContent(form: HsUploadForm, page: PageState<HsUploadPage>, 
                 }
                 item { Details(form, ready, enabled = !saving, actions) }
                 if (!form.complete) item { MissingHint(form) }
-                item { SaveButton(form, saving, actions) }
+                item { SaveButton(form, saving, held = offline != null, actions) }
             }
         }
     }
@@ -367,7 +372,7 @@ private fun MissingHint(form: HsUploadForm) {
 }
 
 @Composable
-private fun SaveButton(form: HsUploadForm, saving: Boolean, actions: HsUploadActions) {
+private fun SaveButton(form: HsUploadForm, saving: Boolean, held: Boolean, actions: HsUploadActions) {
     val label = when (form.kind) {
         HsUploadKind.Rams -> R.string.hsu_rams_save
         HsUploadKind.Other -> R.string.hsu_other_save
@@ -375,7 +380,7 @@ private fun SaveButton(form: HsUploadForm, saving: Boolean, actions: HsUploadAct
     }
     Button(
         onClick = actions::save,
-        enabled = form.complete && !saving,
+        enabled = form.complete && !saving && !held,
         colors = ButtonDefaults.buttonColors(containerColor = if (form.kind == HsUploadKind.Talk) HS.TealButton else HS.BlueButton, contentColor = Color.White),
         modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 48.dp).testTag("hsUpload.save"),
     ) {

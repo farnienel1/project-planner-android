@@ -410,6 +410,7 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
                 onUndo = sync::undo,
                 onOpenNotSynced = sync::openNotSynced,
                 lastUpdated = lastUpdated,
+                onlineOnly = sync::onlineOnly,
             ) {
                 PageHost(
                     selectTab = { name -> MainTab.entries.firstOrNull { it.name == name }?.let { tab = it } },

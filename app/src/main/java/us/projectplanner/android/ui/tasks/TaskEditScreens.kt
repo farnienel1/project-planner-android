@@ -89,6 +89,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.first
 import us.projectplanner.android.R
 import us.projectplanner.android.data.TaskDraft
+import us.projectplanner.android.data.TaskEditor
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.booking.RevampColors
 import us.projectplanner.android.ui.components.EqualOrStacked
@@ -99,6 +100,8 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
+import us.projectplanner.android.ui.materials.OfflineNote
+import us.projectplanner.android.ui.offline.onlineOnlyReason
 import us.projectplanner.android.ui.theme.PPColor
 
 // The task writes on screen (parity A42): iOS `AddProjectTaskView`, `EditProjectTaskView`, `TaskCompletionPopupView` and
@@ -162,7 +165,9 @@ internal fun TaskFormContent(
         val shown = snapshotFlow { list.layoutInfo }.first { it.visibleItemsInfo.isNotEmpty() }
         if (shown.visibleItemsInfo.none { it.index == next && it.offset >= clear }) list.animateScrollToItem(next, -shown.viewportSize.height / 2)
     }
-    val saveOff = ui.busy || uploading || deleting
+    // Tasks need the internet (RULEBOOK §2): said at the top, before anything is typed.
+    val offline = onlineOnlyReason(TaskEditor.OFFLINE_ACTION)
+    val saveOff = ui.busy || uploading || deleting || offline != null
     val saveWord = if (ui.busy) stringResource(R.string.task_edit_saving) else ui.word(if (creating) "create" else "save")
     PageWithBar(bar = {
         if (creating) FixedBar("taskForm.bar") {
@@ -186,7 +191,11 @@ internal fun TaskFormContent(
         },
     ) {
         if (creating) item { NewTaskHero() }
-        item { SectionTitle(ui.word("titleLabel")) }
+        // In the title's own row: the page scrolls to what is missing by counting rows.
+        item { Column {
+            offline?.let { TopNote(it, "taskForm.offline") }
+            SectionTitle(ui.word("titleLabel"))
+        } }
         item { Column {
             PPCard {
                 FormField(draft.title, ui.word("titlePlaceholder"), ui.limits["titleMax"], "taskForm.name", singleLine = true) { onChange(draft.copy(title = it)) }
@@ -350,8 +359,10 @@ internal fun TaskCompleteContent(
     keyboardOpen: Boolean = WindowInsets.isImeVisible,
 ) {
     val word = { key: String -> ui.copy[key].orEmpty() }
-    PageWithBar(bar = { room -> TaskCompleteBar(ui, uploading, keyboardOpen && room < 360.dp, onSaveProgress, onComplete) }) { PPPage(plainBar = true, title = word("title"), tag = "taskComplete", onBack = onBack, inlineTitle = true) {
+    val offline = onlineOnlyReason(TaskEditor.OFFLINE_ACTION)
+    PageWithBar(bar = { room -> TaskCompleteBar(ui, uploading || offline != null, keyboardOpen && room < 360.dp, onSaveProgress, onComplete) }) { PPPage(plainBar = true, title = word("title"), tag = "taskComplete", onBack = onBack, inlineTitle = true) {
         hero?.let { (title, job) -> item { CompleteHero(title, job) } }
+        offline?.let { item { TopNote(it, "taskComplete.offline") } }
         if (ui.step.showChecklist) {
             item { ChecklistHeader(stringResource(R.string.task_edit_checklist_count, ui.step.done, ui.step.total), "taskComplete.checklist.header", PPInk.Ink2, required = true) }
             item {
@@ -404,8 +415,8 @@ internal fun TaskCompleteContent(
 
 /** The complete step's fixed buttons (iOS `bottomBar`): Save progress and Complete task side by side, one above the other where a word would split, then what is left to tick. */
 @Composable
-private fun TaskCompleteBar(ui: TaskCompleteUi, uploading: Boolean, short: Boolean, onSaveProgress: () -> Unit, onComplete: () -> Unit) {
-    val free = !ui.busy && !uploading
+private fun TaskCompleteBar(ui: TaskCompleteUi, held: Boolean, short: Boolean, onSaveProgress: () -> Unit, onComplete: () -> Unit) {
+    val free = !ui.busy && !held
     // [short]: the keyboard is open on a small phone. At the largest text the hint then gives its room to what is being typed.
     val tight = short && LocalDensity.current.fontScale > 1.3f
     FixedBar("taskComplete.bar") {
@@ -705,6 +716,12 @@ private fun FormField(value: String, placeholder: String, max: Int?, tag: String
         colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp).testTag(tag),
     )
+}
+
+/** Why nothing on the page can be saved now, at its top. */
+@Composable
+private fun TopNote(text: String, tag: String) {
+    Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp)) { OfflineNote(text, tag) }
 }
 
 @Composable
