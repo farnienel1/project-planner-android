@@ -212,3 +212,79 @@ suspend fun RulebookEngine.invitationListConstraints(
  */
 suspend fun RulebookEngine.invitationReadErrorIsSkippable(code: String?): Boolean? =
     call("invitationReadErrorIsSkippable", JsonArray(listOf(code?.let(::JsonPrimitive) ?: JsonNull))).valueOrNull().udBool()
+
+// MARK: - The person's Operatives and Managers rows (1.178.0, P480)
+
+/** One query of a [PersonRosterRowsReadPlan]: the rows whose [field] is one of [values]. */
+data class PersonRosterRowsQuery(val field: String, val values: List<String>)
+
+/** How a person's rows are read, in `operatives` and again in `managers`: the [queries], then the document under each of [documentIds]. */
+data class PersonRosterRowsReadPlan(val queries: List<PersonRosterRowsQuery>, val documentIds: List<String>)
+
+/**
+ * `personRosterRowsReadPlan({ ids, emails })`: [ids] the users id and the stored `formerUserIds`, [emails] the one on screen and
+ * the stored one. Null without an answer, or when a query is of a kind this app does not know. iOS: `UserStore.deleteUser`'s
+ * `rowsFor` with `PersonRosterRows.emailQueryValues` / `idSpellings` (Swift until it calls this).
+ */
+suspend fun RulebookEngine.personRosterRowsReadPlan(ids: List<String>, emails: List<String>): PersonRosterRowsReadPlan? {
+    val input = JsonObject(mapOf("ids" to JsonArray(ids.map(::JsonPrimitive)), "emails" to JsonArray(emails.map(::JsonPrimitive))))
+    val plan = call("personRosterRowsReadPlan", JsonArray(listOf(input))).valueOrNull() as? JsonObject ?: return null
+    val queries = (plan["queries"] as? JsonArray ?: return null).map { raw ->
+        val query = raw as? JsonObject ?: return null
+        if (query["op"].udText() != "in") return null
+        PersonRosterRowsQuery(query["field"].udText() ?: return null, query["values"].udTexts()?.takeIf { it.isNotEmpty() } ?: return null)
+    }
+    return PersonRosterRowsReadPlan(queries, plan["documentIds"].udTexts() ?: return null)
+}
+
+/** A `PersonRosterRowCandidate { id, data }`: a stored `operatives` / `managers` document. */
+private fun rosterRowCandidate(row: StoredDocument) = JsonObject(mapOf("id" to JsonPrimitive(row.id), "data" to row.data))
+
+/**
+ * `personRosterRowBelongs(row, { ids, email })`: whether [row] goes with the person: it has their email, or one of their [ids]
+ * and no email. A row linked to them on somebody else's email stays. Null without an answer. iOS: `PersonRosterRows.belongs`.
+ */
+suspend fun RulebookEngine.personRosterRowBelongs(row: StoredDocument, ids: List<String>, email: String): Boolean? {
+    val person = JsonObject(mapOf("ids" to JsonArray(ids.map(::JsonPrimitive)), "email" to JsonPrimitive(email)))
+    return call("personRosterRowBelongs", JsonArray(listOf(rosterRowCandidate(row), person))).valueOrNull().udBool()
+}
+
+/**
+ * `personRosterRowLink(row)`: the account [row] is linked to (the `userId` of a `userDeleteWrites` row), "" for none. Null without
+ * an answer. iOS: `PersonRosterRows.link`.
+ */
+suspend fun RulebookEngine.personRosterRowLink(row: StoredDocument): String? =
+    call("personRosterRowLink", JsonArray(listOf(rosterRowCandidate(row)))).valueOrNull().udText()
+
+// MARK: - "Operative deleted" (1.178.0, P481)
+
+/** The admins' "Operative deleted": its words and one row for each of them. A null row id: the app gives the row an id of its own. */
+data class OperativeDeletedNotice(val type: String, val title: String, val message: String, val relatedId: String?, val rows: List<Row>) {
+    data class Row(val userId: String, val id: String?)
+}
+
+/**
+ * `operativeDeletedNotice({ person, actor, roster, newRowEachTime })`: [person] is `{ id, firstName, surname, email, role }` as they
+ * were before the delete. `Answered(null)`: no notice (they were no operative). [newRowEachTime] false: an admin has one row for
+ * each deleted person, whatever is deleted again. Null without an answer. iOS: `NotificationService.notifyOperativeDeleted`.
+ */
+suspend fun RulebookEngine.operativeDeletedNotice(
+    person: JsonObject, actor: JsonObject, roster: List<JsonObject>, newRowEachTime: Boolean,
+): Answered<OperativeDeletedNotice>? {
+    val input = JsonObject(mapOf("person" to person, "actor" to actor, "roster" to JsonArray(roster), "newRowEachTime" to JsonPrimitive(newRowEachTime)))
+    return when (val answer = call("operativeDeletedNotice", JsonArray(listOf(input))).valueOrNull()) {
+        null -> null
+        JsonNull -> Answered(null)
+        is JsonObject -> Answered(OperativeDeletedNotice(
+            type = answer["type"].udText() ?: return null,
+            title = answer["title"].udText() ?: return null,
+            message = answer["message"].udText() ?: return null,
+            relatedId = answer["relatedId"].udText(),
+            rows = (answer["rows"] as? JsonArray ?: return null).map { raw ->
+                val row = raw as? JsonObject ?: return null
+                OperativeDeletedNotice.Row(row["userId"].udText() ?: return null, row["id"].udText())
+            },
+        ))
+        else -> null
+    }
+}
