@@ -62,6 +62,7 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.ServerWaitNote
+import us.projectplanner.android.ui.components.namedAlertTitle
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
@@ -320,7 +321,7 @@ internal fun WholesalerAlertDialog(alert: WholesalerAlert, onDismiss: () -> Unit
             }
             AlertDialog(
                 onDismissRequest = onDismiss,
-                title = { Text(stringResource(title), modifier = Modifier.testTag("wholesaler.alert.title")) },
+                title = { Text(namedAlertTitle(stringResource(title), (alert as? WholesalerAlert.SaveFailed)?.firm), modifier = Modifier.testTag("wholesaler.alert.title")) },
                 text = { Text(message, modifier = Modifier.testTag("wholesaler.alert.message")) },
                 confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("wholesaler.alert.ok")) { Text(stringResource(R.string.catalogue_ok)) } },
             )

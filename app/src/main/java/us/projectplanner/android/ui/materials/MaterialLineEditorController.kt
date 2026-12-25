@@ -192,9 +192,9 @@ class MaterialLineEditorController(
     private val _alert = MutableStateFlow<MaterialLineAlert?>(null)
     val alert: StateFlow<MaterialLineAlert?> = _alert
 
-    private val _deleting = MutableStateFlow<String?>(null)
-    /** The line whose delete is on its way. */
-    val deleting: StateFlow<String?> = _deleting
+    private val _deleting = MutableStateFlow<Set<String>>(emptySet())
+    /** The lines whose delete is on its way. */
+    val deleting: StateFlow<Set<String>> = _deleting
 
     /** Counts sheets opened and closed, so a late answer is shown only on the sheet that saved (known issue #128). */
     private var sheet = 0
@@ -486,13 +486,13 @@ class MaterialLineEditorController(
         }
     }
 
-    /** A line's Delete (iOS context menu, no question first). */
+    /** A line's Delete (iOS context menu, no question first). Another line's may still be on its way, as iOS `deleteMaterial`. */
     fun delete(id: String) {
-        if (_deleting.value != null) return
-        _deleting.value = id
+        if (id in _deleting.value) return
+        _deleting.update { it + id }
         scope.launch {
             val result = editing.delete(session, id)
-            _deleting.value = null
+            _deleting.update { it - id }
             Feedback.saved(FeedbackOutcomes.materialLine(result))
             when (result) {
                 MaterialLineSave.Saved, MaterialLineSave.NothingToSave, MaterialLineSave.PendingSync, is MaterialLineSave.WaitingForServer -> Unit

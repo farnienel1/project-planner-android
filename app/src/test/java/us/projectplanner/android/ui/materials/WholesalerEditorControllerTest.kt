@@ -367,8 +367,10 @@ class WholesalerEditorControllerTest {
         assertNull(c.editor.value)
         assertNull(c.alert.value)
         slow.complete(WholesalerSave.Failed("Missing or insufficient permissions."))
-        assertEquals("the save carried on", "Electrical", editing.saved.single().second.trade)
-        assertEquals(WholesalerAlert.SaveFailed("Missing or insufficient permissions."), c.alert.value)
+        val sent = editing.saved.single().second
+        assertEquals("the save carried on", "Electrical", sent.trade)
+        assertTrue(sent.name.isNotBlank())
+        assertEquals("it names the firm, as its sheet has closed", WholesalerAlert.SaveFailed("Missing or insufficient permissions.", sent.name), c.alert.value)
         assertNull(c.editor.value)
     }
 

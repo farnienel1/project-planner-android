@@ -218,6 +218,8 @@ class WholesalerEditContentTest {
         rule.setContent { WholesalerAlertDialog(alert, onDismiss = {}, onRetry = {}) }
         rule.onNodeWithTag("wholesaler.alert.title").assertTextEquals("Could not save wholesaler")
         rule.onNodeWithTag("wholesaler.alert.message").assertTextEquals("Missing or insufficient permissions.")
+        alert = WholesalerAlert.SaveFailed("Missing or insufficient permissions.", "Bolt Supplies")
+        rule.onNodeWithTag("wholesaler.alert.title").assertTextEquals("Could not save wholesaler: Bolt Supplies")
         alert = WholesalerAlert.DeleteFailed("Missing or insufficient permissions.")
         rule.onNodeWithTag("wholesaler.alert.title").assertTextEquals("Could not delete wholesaler")
         alert = WholesalerAlert.Incomplete("Add at least one contact with name and email.")

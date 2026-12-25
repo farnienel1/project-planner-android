@@ -65,8 +65,8 @@ data class WholesalerEditorUi(
 
 /** What the wholesaler pages tell the person after a write. */
 sealed interface WholesalerAlert {
-    /** "Could not save wholesaler" with the reason. */
-    data class SaveFailed(val message: String) : WholesalerAlert
+    /** "Could not save wholesaler" with the reason. [firm]: its name once its sheet has closed, else null. */
+    data class SaveFailed(val message: String, val firm: String? = null) : WholesalerAlert
 
     /** "Could not delete wholesaler" with the reason. */
     data class DeleteFailed(val message: String) : WholesalerAlert
@@ -271,12 +271,12 @@ class WholesalerEditorController(
             // Once started, the save finishes even if the sheet and its page close (Cancel, then Back) meanwhile.
             val result = withContext(NonCancellable) { editing.save(session, ui.opened, ui.input) }
             if (sheet == mine) _editor.update { it?.copy(busy = false) }
-            showSave(result, mine)
+            showSave(result, mine, ui.input.name)
         }
     }
 
-    /** [mine] is the sheet that saved: a late answer changes only that sheet, never one opened since. */
-    private suspend fun showSave(result: WholesalerSave, mine: Int) {
+    /** [mine] is the sheet that saved [firm]: a late answer changes only that sheet, never one opened since. */
+    private suspend fun showSave(result: WholesalerSave, mine: Int, firm: String) {
         Feedback.saved(FeedbackOutcomes.wholesaler(result))
         when (result) {
             is WholesalerSave.WaitingForServer -> {
@@ -288,13 +288,13 @@ class WholesalerEditorController(
                 val stillOpen = sheet == mine && _editor.value != null
                 if (stillOpen) {
                     _editor.update { it?.copy(serverWait = null) }
-                    showSave(late, mine)
+                    showSave(late, mine, firm)
                 } else if (late !is WholesalerSave.Saved && late !is WholesalerSave.NothingToSave && late !is WholesalerSave.PendingSync) {
                     // A late refusal for a sheet closed meanwhile still says so (as the catalogue editor).
                     Feedback.saved(FeedbackOutcomes.wholesaler(late))
                     _alert.value = when (late) {
-                        is WholesalerSave.Failed -> WholesalerAlert.SaveFailed(late.message)
-                        is WholesalerSave.OnlineOnly -> WholesalerAlert.SaveFailed(late.message)
+                        is WholesalerSave.Failed -> WholesalerAlert.SaveFailed(late.message, firm)
+                        is WholesalerSave.OnlineOnly -> WholesalerAlert.SaveFailed(late.message, firm)
                         is WholesalerSave.Incomplete -> WholesalerAlert.Incomplete(late.message)
                         // The sheet is closed, so there is nothing to repeat: the words with OK only.
                         else -> WholesalerAlert.RulesUnavailable(retry = null)
@@ -305,8 +305,8 @@ class WholesalerEditorController(
             // Try again only on the sheet that saved: closed, there is nothing to repeat.
             WholesalerSave.RulesUnavailable -> _alert.value = WholesalerAlert.RulesUnavailable(retry = if (sheet == mine) ::save else null)
             is WholesalerSave.Incomplete -> _alert.value = WholesalerAlert.Incomplete(result.message)
-            is WholesalerSave.OnlineOnly -> _alert.value = WholesalerAlert.SaveFailed(result.message)
-            is WholesalerSave.Failed -> _alert.value = WholesalerAlert.SaveFailed(result.message)
+            is WholesalerSave.OnlineOnly -> _alert.value = WholesalerAlert.SaveFailed(result.message, firm.takeIf { sheet != mine })
+            is WholesalerSave.Failed -> _alert.value = WholesalerAlert.SaveFailed(result.message, firm.takeIf { sheet != mine })
         }
     }
 
