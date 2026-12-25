@@ -84,6 +84,11 @@ fun GateScreen(title: String, body: String?, tag: String, onSignOut: () -> Unit,
     }
 }
 
+/** `SessionGate.OrganizationNotFound`: the person's organisation has no document. */
+@Composable
+fun OrganizationNotFoundScreen(onRetry: () -> Unit, onSignOut: () -> Unit) =
+    GateScreen(stringResource(R.string.org_not_found), null, "organizationNotFound", onSignOut, onRetry)
+
 @Composable
 fun AccountUnreadableScreen(onRetry: () -> Unit, onSignOut: () -> Unit, message: String? = null, onSwitch: (() -> Unit)? = null) {
     Centered {
@@ -100,7 +105,7 @@ fun AccountUnreadableScreen(onRetry: () -> Unit, onSignOut: () -> Unit, message:
     }
 }
 
-/** Opening the session; while switching organisation, iOS `AppLaunchSplashView` "Loading your jobs". */
+/** While somebody signs out; while switching organisation, iOS `AppLaunchSplashView` "Loading your jobs". Opening the app: `CheckingScreen`. */
 @Composable
 fun OpeningScreen(switching: Boolean = false) {
     Centered {

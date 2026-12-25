@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.startup
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -49,6 +50,26 @@ fun StartingScreen() {
             color = Color.White,
             modifier = Modifier.align(Alignment.Center).semantics { contentDescription = label }.testTag("starting"),
         )
+    }
+}
+
+/**
+ * While a known account's organisation is opened, or it is not known yet who is signed in: the same page with its words
+ * under the spinner, which stays where [StartingScreen] has it.
+ */
+@Composable
+fun CheckingScreen() {
+    SignInGround {
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Spacer(Modifier.weight(1f))
+            CircularProgressIndicator(color = Color.White)
+            Box(Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.loading_account), style = MaterialTheme.typography.bodyLarge, color = Color.White, textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(start = 32.dp, top = 16.dp, end = 32.dp).testTag("opening"),
+                )
+            }
+        }
     }
 }
 
