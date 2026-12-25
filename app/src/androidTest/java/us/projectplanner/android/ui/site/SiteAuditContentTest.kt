@@ -1,6 +1,8 @@
 package us.projectplanner.android.ui.site
 
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.activity.ComponentActivity
@@ -333,7 +335,7 @@ class SiteAuditContentTest {
     /** Words taller than the phone (the largest text on a small one) scroll, and the two buttons stay in reach. */
     @Test fun theMissingPhotosScrollWhenTheyDoNotFit() {
         rule.setContent { MissingPhotosQuestion(List(30) { somePhotosMissing }.joinToString(" "), {}, {}) }
-        val message = rule.onNodeWithTag("siteAuditMissingPhotos.message")
+        val message = rule.onNode(hasScrollAction() and hasAnyDescendant(hasTestTag("siteAuditMissingPhotos.message")))
         val scrolled = message.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
         assertTrue(scrolled.maxValue() > 0f)
         message.performTouchInput { swipeUp() }
