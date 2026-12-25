@@ -39,7 +39,7 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.userDeletePerson
 import us.projectplanner.android.rulebook.userDeleteRefusal
-import us.projectplanner.android.rulebook.userDeleteRefusalMessages
+import us.projectplanner.android.rulebook.userDeleteRefusalText
 import us.projectplanner.android.rulebook.userDeleteWrites
 import java.time.Instant
 
@@ -79,8 +79,8 @@ interface ManagedJobsRemoval {
  * iOS `UserStore.deleteUser` and web `userStore.deleteUser`. Online only. Every decision is the rulebook's; this class
  * reads what the plan needs from the server and sends the plan's writes:
  *
- * 1. `userDeleteRefusal` (who may delete whom, `USER_DELETE_REFUSAL_MESSAGES`) and `lineManagerChangeBlock` (`delete`):
- *    nothing is written when either refuses.
+ * 1. `userDeleteRefusal` (who may delete whom, in the words of `userDeleteRefusalText`; nobody whose own company is another
+ *    one, whose whole account would go) and `lineManagerChangeBlock` (`delete`): nothing is written when either refuses.
  * 2. Server reads, as iOS: the stored `users/{id}` document; the person's `operatives` / `managers` rows, read as
  *    `personRosterRowsReadPlan` says and kept when `personRosterRowBelongs` (on their email, or linked to them or filed under
  *    their id with no email); their labour and manager site bookings under their ids and those rows' ids; their
@@ -121,7 +121,7 @@ class UserDeleter(
         val actorRole = engine.staffAccountRoleOf(session.userDocument) ?: return UserDeleteResult.RulesUnavailable
         val targetRole = engine.staffAccountRoleOf(loaded.stored) ?: return UserDeleteResult.RulesUnavailable
         val managesOperatives = actorManagesOperatives(engine, session, actorRole) ?: return UserDeleteResult.RulesUnavailable
-        when (val refusal = refusalMessage(engine, session, loaded.person, loaded.roster, loaded.creatorUserId, actorRole, targetRole, managesOperatives, loaded.canEdit)) {
+        when (val refusal = refusalMessage(engine, session, loaded.person, homeOrganizationOf(loaded.stored), loaded.roster, loaded.creatorUserId, actorRole, targetRole, managesOperatives, loaded.canEdit)) {
             null -> return UserDeleteResult.RulesUnavailable
             else -> refusal.value?.let { return UserDeleteResult.Refused(it) }
         }
@@ -418,9 +418,6 @@ class UserDeleter(
         /** `userDeleteRefusal`'s code for an Operatives manager and somebody who is not only an operative. */
         private const val OPERATIVES_ONLY = "operatives_only"
 
-        /** iOS `UserStore.userDeleteRefusalMessage`'s words when the code has none in `USER_DELETE_REFUSAL_MESSAGES`. */
-        private const val REFUSED_FALLBACK = "You do not have permission to delete this user."
-
         /**
          * iOS `UserStore.actorManagesOperativesOnly`: a manager (not an admin, not in operative mode) with the Operatives
          * permission, from the rulebook's role (`staffAccountRoleOf`) and `canManageOperatives`. Null without an answer.
@@ -434,6 +431,7 @@ class UserDeleter(
         /**
          * `userDeleteRefusal` with its words: `Answered(message)` when the viewer may not delete [person] (the reader's person),
          * `Answered(null)` when they may (`canDeleteUser`). Null without an answer. iOS: `UserStore.userDeleteRefusalMessage`.
+         * [homeOrganizationId]: the company [person]'s account names, as it is stored ([homeOrganizationOf]).
          *
          * The rule asks each person's role: `staffAccountRoleOf`, as web and iOS pass their `staffAccountRole`. [canEdit] is
          * `editUserAccess(...).canEdit`: one case still needs it. For the role "operative" with the Manager permission left on,
@@ -445,6 +443,7 @@ class UserDeleter(
             engine: RulebookEngine,
             session: Session,
             person: JsonObject,
+            homeOrganizationId: JsonElement?,
             roster: List<JsonObject>,
             creatorUserId: String?,
             actorRole: JsonObject,
@@ -453,11 +452,11 @@ class UserDeleter(
             canEdit: Boolean,
         ): Answered<String>? {
             val actor = userDeletePerson(JsonObject(session.user + ("id" to JsonPrimitive(session.uid))), actorRole)
-            val target = userDeletePerson(person, targetRole)
-            val code = engine.userDeleteRefusal(actor, target, roster, creatorUserId, managesOperatives) ?: return null
+            val target = userDeletePerson(person, targetRole, homeOrganizationId)
+            val code = engine.userDeleteRefusal(actor, target, roster, creatorUserId, managesOperatives, session.organizationId) ?: return null
             val refused = code.value ?: if (canEdit) return Answered(null) else OPERATIVES_ONLY
-            val messages = engine.userDeleteRefusalMessages() ?: return null
-            return Answered(messages[refused] ?: REFUSED_FALLBACK)
+            // The name as this company knows them, as on the screen (web).
+            return Answered(engine.userDeleteRefusalText(refused, person.text("firstName")) ?: return null)
         }
 
         /**

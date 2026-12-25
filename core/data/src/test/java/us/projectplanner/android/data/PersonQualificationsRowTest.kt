@@ -57,7 +57,17 @@ class PersonQualificationsRowTest {
     }
 
     @Test fun somebodyWithNoRowStartsEmptyAndTheFirstSaveMakesIt() = runTest {
-        assertEquals(MyQualifications.Listed(emptyList(), "u-cal", newRowFor = cal), answer(create))
+        assertEquals(MyQualifications.Listed(emptyList(), "u-cal", newRowFor = JsonObject(cal + ("homeOrganizationId" to JsonNull))), answer(create))
+    }
+
+    /** 1.179.0 (P796): the new row's rule is told the company their account names, never the one that is open. */
+    @Test fun theRowIsMadeWithTheCompanyTheirAccountNames() = runTest {
+        suspend fun home(account: String) =
+            (answer(create, accounts = users.copy(documents = listOf(StoredDocument("u-cal", json(account))))) as MyQualifications.Listed).newRowFor!!["homeOrganizationId"]
+        assertEquals(JsonPrimitive("org2"), home("""{"email":"cal@example.test","organizationId":"org2"}"""))
+        // The signed-in person's own row in a second company: the open one, their own beside it.
+        assertEquals(JsonPrimitive("org2"), home("""{"email":"cal@example.test","organizationId":"org1","homeOrganizationId":"org2"}"""))
+        assertEquals(JsonPrimitive("org1"), home("""{"email":"cal@example.test","organizationId":"org1"}"""))
     }
 
     @Test fun whoMayNotMakeOneIsToldTheProfileIsNotLinked() = runTest {

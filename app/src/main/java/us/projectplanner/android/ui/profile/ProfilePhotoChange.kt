@@ -36,6 +36,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.R
 import us.projectplanner.android.data.PROFILE_PHOTO_UPLOAD_KIND
+import us.projectplanner.android.data.PhotoOwner
 import us.projectplanner.android.data.ProfilePhotoOutcome
 import us.projectplanner.android.data.ProfilePhotoSaving
 import us.projectplanner.android.data.Session
@@ -87,8 +88,8 @@ data class ProfilePhotoUi(
     val cropping: File? = null,
 )
 
-/** Whose photo is changed ([personId]), and who changes it. */
-internal class PhotoTarget(val session: Session, val engine: RulebookEngine, val personId: String)
+/** Who changes the photo, and whose it is ([owner]; null: the page has not got them, and nothing is sent). */
+internal class PhotoTarget(val session: Session, val engine: RulebookEngine, val owner: suspend () -> PhotoOwner?)
 
 /**
  * One page's photo change. [sendScope] runs the upload: a page that goes away on Back gives one that outlives it, as the
@@ -214,7 +215,7 @@ internal class ProfilePhotoChange(
                     prepared = out
                     val written = withContext(files) { runCatching { out.writeBytes(bytes) }.isSuccess }
                     if (!written) return@run PhotoAlert.CouldNotUpload(failed)
-                    alertFor(e, photos.save(whose.session, out, whose.personId))
+                    alertFor(e, photos.save(whose.session, out, whose.owner() ?: return@run PhotoAlert.RulesUnavailable))
                 }
                 Feedback.saved(alert == PhotoAlert.Updated)
             } finally {

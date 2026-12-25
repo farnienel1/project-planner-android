@@ -2,8 +2,11 @@ package us.projectplanner.android.rulebook
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -66,18 +69,30 @@ class UserEditRulesTest {
         assertEquals(JsonPrimitive("android"), fields["updatedFrom"])
     }
 
-    /** Every `homeCompanyEditRefusal` sample of the contract (1.174.0, RULEBOOK §11), through Android's wrapper. */
+    private fun contract(function: String): List<JsonObject> =
+        TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it.getValue("function").jsonPrimitive.content == function }.also { assertTrue(function, it.isNotEmpty()) }
+
+    /** `ownCompanyIsAnother` (1.179.0, P796): every sample of the contract. */
+    @Test fun whetherTheirOwnCompanyIsAnotherIsTheContracts() = runTest {
+        for (sample in contract("ownCompanyIsAnother")) {
+            val input = sample.getValue("input").jsonObject
+            val answer = engine.ownCompanyIsAnother(input.getValue("organizationId").jsonPrimitive.content, input["homeOrganizationId"])
+            assertEquals(sample.getValue("name").jsonPrimitive.content, sample.getValue("expected").jsonPrimitive.boolean, answer)
+        }
+    }
+
+    /** Every `homeCompanyEditRefusal` sample of the contract (1.174.0, 1.179.0, RULEBOOK §11), through Android's wrapper. */
     @Test fun aSettingOfThePersonsOwnCompanyIsRefusedElsewhere() = runTest {
-        val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
-            .filter { it.getValue("function").jsonPrimitive.content == "homeCompanyEditRefusal" }
-        assertTrue(samples.isNotEmpty())
-        for (sample in samples) {
+        for (sample in contract("homeCompanyEditRefusal")) {
             val input = sample.getValue("input").jsonObject
             val answer = engine.homeCompanyEditRefusal(
                 input.getValue("organizationId").jsonPrimitive.content,
                 input["homeOrganizationId"],
                 input.getValue("changedFields").jsonArray.map { it.jsonPrimitive.content },
                 input["firstName"]?.jsonPrimitive?.contentOrNull,
+                privatePay = input["privatePay"]?.jsonPrimitive?.booleanOrNull,
+                isSelf = input["isSelf"]?.jsonPrimitive?.booleanOrNull == true,
             )
             assertEquals(sample.getValue("name").jsonPrimitive.content, Answered(sample.getValue("expected").jsonPrimitive.contentOrNull), answer)
         }
@@ -163,8 +178,15 @@ class UserEditRulesTest {
             parsed(admin), parsed(manager), parsed(operative), person("z1", """"isActive":true,"passwordSet":true"""), person("b1", """"isActive":true,"passwordSet":true"""),
             person("c1", """"isActive":false,"passwordSet":true"""), person("d1", """"isActive":true,"passwordSet":false"""),
         )
-        assertEquals(listOf("b1", "z1"), answered(engine.superAdminSuccessors(roster, "a1")).map { it.text("id") })
-        assertEquals(emptyList<JsonObject>(), engine.superAdminSuccessors(listOf(parsed(admin)), "a1"))
+        assertEquals(listOf("b1", "z1"), answered(engine.superAdminSuccessors(roster, "a1", "org1")).map { it.text("id") })
+        assertEquals(emptyList<JsonObject>(), engine.superAdminSuccessors(listOf(parsed(admin)), "a1", "org1"))
+        // 1.179.0 (P796): an administrator here whose account is another company's, as the reader gives them.
+        val visitor = JsonObject(person("v1", """"isActive":true,"passwordSet":true""") + ("organizationId" to JsonPrimitive("org2")))
+        assertEquals(listOf("b1", "z1"), answered(engine.superAdminSuccessors(roster + visitor, "a1", "org1")).map { it.text("id") })
+        val sample = contract("superAdminSuccessors").single { it.text("name") == "1.179.0: nobody whose own company is another one" }
+        val (people, me, options) = sample.getValue("args").jsonArray
+        val left = answered(engine.superAdminSuccessors(people.jsonArray.map { it.jsonObject }, me.jsonPrimitive.content, options.jsonObject.text("organizationId")!!))
+        assertEquals(sample["expected"], JsonArray(left))
         assertEquals("You need another administrator first.", engine.superAdminSuccessorEmptyMessage())
     }
 }

@@ -28,7 +28,7 @@ import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.PlannedQuery
 
 /**
- * A toggle, the trade and the leave settings belong to the person's own company (RULEBOOK §11, 1.174.0): Edit user asks
+ * A toggle, the trade, the leave settings and the mobile belong to the person's own company (RULEBOOK §11, 1.174.0, 1.179.0): Edit user asks
  * `homeCompanyEditRefusal` with the fields the save would write on `users/{uid}`, before it sends anything. A refusal, or
  * no answer, writes nothing of that save. The canned answer follows the contract's samples; the real rulebook answers all
  * of them on the emulator (`UserEditRulesTest`).
@@ -122,10 +122,10 @@ class UserEditorHomeCompanyTest {
     private val admin = json("""{"id":"a1","role":"admin"}""")
     private val session = Session("a1", "a@x.test", "org1", "Org", "Europe/London", "admin", admin, admin)
 
-    private fun loaded(person: JsonObject, repairLevel: String? = null) = EditUserState.Ready(
+    private fun loaded(person: JsonObject, repairLevel: String? = null, isSelf: Boolean = false, linkedRow: LinkedRowInputs? = null) = EditUserState.Ready(
         summary = PersonState.Ready(person, "Operative", "", "active", "", "—", ProfilePay.Hidden, emptyList(), false, 0, false),
         stored = person, person = person, roster = listOf(person), storedRoster = listOf(person), members = null,
-        level = "operative", isSelf = false, viewerIsAdmin = true, ghost = false, superAdmin = false, canEdit = true,
+        level = "operative", isSelf = isSelf, viewerIsAdmin = true, ghost = false, superAdmin = false, canEdit = true,
         sections = EditUserSections(true, true, true, true, true, true, true, trade = true),
         canChangeLineManager = true, canWriteName = true, permissionRows = emptyList(), candidates = emptyList(),
         selectedLineManagerIds = emptyList(), hasNoLineManager = true,
@@ -133,7 +133,7 @@ class UserEditorHomeCompanyTest {
         outOfSyncMessage = null, repairLevel = repairLevel,
         allowance = AllowanceToggle("t", "d", "n", on = true), sensitive = SensitiveFields.HeldByAdmin(""), active = true,
         lineManagerLockedMessage = "", adminLockedMessage = "", nameRefusedMessage = "",
-        onlineOnlyMessage = "", pendingSyncLabel = "", offline = false, entitlement = LeaveEntitlement.of(person),
+        onlineOnlyMessage = "", pendingSyncLabel = "", offline = false, entitlement = LeaveEntitlement.of(person), linkedRow = linkedRow,
     )
 
     private val sink = FakeSink()
@@ -231,6 +231,69 @@ class UserEditorHomeCompanyTest {
         assertEquals(JsonNull, homeOrganizationOf(JsonObject(home + ("homeOrganizationId" to JsonNull))))
         assertEquals(JsonPrimitive("org1"), homeOrganizationOf(home))
         assertEquals(null, homeOrganizationOf(noCompany))
+    }
+
+    // MARK: - 1.179.0 (P796): the mobile, and their row on this company's Operatives list
+
+    /** One number is on their account: another company's admin is refused it, the person themself is not. */
+    @Test fun theMobileOfAnotherCompanysPersonIsRefusedUnlessItIsTheirOwn() = runTest {
+        val edit = UserEdit(loaded(away), mobile = "07700 900123", name = NameEdit("Sam", "Leigh"))
+        assertEquals(refused, save(edit))
+        assertEquals(listOf(JsonPrimitive("mobileNumber")), asked.last().getValue("changedFields").jsonArray.toList())
+        assertEquals("nothing is written, the name neither", emptyList<Any>(), sink.written)
+
+        assertEquals(UserEditSave.Saved(), save(UserEdit(loaded(sessionCopy, isSelf = true), mobile = "07700 900123")))
+        assertEquals(JsonPrimitive(true), asked.last()["isSelf"])
+        assertEquals("07700 900123", sink.written.single().also { assertEquals("users/U1", it.first) }.second["mobileNumber"])
+    }
+
+    private class Rows : LinkedRowReads {
+        var row: StoredRowRead = StoredRowRead.Found(JsonObject(emptyMap()))
+        override suspend fun emailClaims(organizationId: String, emails: List<String>): LinkedRowClaims = LinkedRowClaims.Read(emptyMap())
+        override suspend fun storedRow(organizationId: String, rowId: String): StoredRowRead = row
+    }
+
+    /**
+     * Their row here follows what this save did here: the rule is given their account as it is stored, both companies, and
+     * the status only when this save, or the one whose copy is made again, changed it.
+     */
+    @Test fun theRowGetsTheirStatusHereOnlyWhenTheSaveChangedIt() = runTest {
+        val given = mutableListOf<JsonObject>()
+        val rules = answers + mapOf<String, (JsonArray) -> JsonElement>(
+            "linkedRosterRowFor" to { _ -> json("""{"id":"op1","data":{}}""") },
+            "linkedRosterRowProfileFields" to { a ->
+                given += a[0].jsonObject
+                json("""{"set":{"firstName":"Sam"},"remove":[]}""")
+            },
+        )
+        // Off in their own company; on in this one, as the page has it.
+        val account = JsonObject(away + mapOf("isActive" to JsonPrimitive(false), "email" to JsonPrimitive("sam@x.test"), "permissions" to json("""{"operativeMode":true}""")))
+        val page = loaded(account, linkedRow = LinkedRowInputs(account, listOf(account), listOf(json("""{"id":"op1","email":"sam@x.test"}""")), privatePay = false))
+            .copy(person = JsonObject(account + ("isActive" to JsonPrimitive(true))), active = true)
+        val engine = CannedEngine(rules)
+        val writer = FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000)
+        val rows = Rows()
+        val editor = UserEditor(engine, writer, NoListener, MutableStateFlow(true), readWaitMillis = 1_000, rowCopier = LinkedRowCopier(engine, writer, rows))
+        val name = NameEdit("Samira", "Lee")
+
+        assertEquals(UserEditSave.Saved(), editor.save(session, UserEdit(page, name = name)))
+        assertEquals(listOf(JsonPrimitive("org1"), JsonPrimitive("org2"), JsonNull), given.last().let { listOf(it["organizationId"], it["homeOrganizationId"], it["activeHere"]) })
+        assertEquals("their account as it is stored, with what was saved", listOf(JsonPrimitive(false), JsonPrimitive("Samira")), given.last().getValue("user").jsonObject.let { listOf(it["isActive"], it["firstName"]) })
+        assertEquals("not made private by us", JsonPrimitive(false), given.last()["privatePay"])
+
+        // `lineManagerChangeBlock` and `userActiveWrites` are canned for turning off.
+        assertEquals(UserEditSave.Saved(), editor.save(session, UserEdit(page, active = false)))
+        assertEquals(JsonPrimitive(false), given.last()["activeHere"])
+
+        // The copy did not go through: made again it says the status it left behind, and without one it says none.
+        rows.row = StoredRowRead.Failed("Missing or insufficient permissions.")
+        assertTrue(editor.save(session, UserEdit(page, active = false)) is UserEditSave.SavedRowNotUpdated)
+        rows.row = StoredRowRead.Found(JsonObject(emptyMap()))
+        assertEquals(UserEditSave.Saved(), editor.save(session, UserEdit(page.copy(active = false), retryRow = true, retryActive = true)))
+        assertEquals(JsonPrimitive(false), given.last()["activeHere"])
+        assertEquals(UserEditSave.Saved(), editor.save(session, UserEdit(page.copy(active = false), retryRow = true)))
+        assertEquals(JsonNull, given.last()["activeHere"])
+        assertTrue("their account is never written", sink.written.none { it.first == "users/U1" })
     }
 
     // MARK: - The order in the person's own company

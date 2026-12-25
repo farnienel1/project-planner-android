@@ -345,7 +345,9 @@ suspend fun RulebookEngine.operativeRowDuplicateOf(context: JsonObject, id: Stri
 /**
  * `qualificationRowCreateDocument({ person, organizationId, currencyCode, privatePay, nowMs })`: the new row, with no
  * qualifications yet. [person] is the person as `parseUserDocument` reads them. Its pay is the rulebook's
- * `operativeRowRateFields`, left out while [privatePay] is on. Null: no answer.
+ * `operativeRowRateFields`, left out while [privatePay] is on. With `homeOrganizationId` on [person], the company their
+ * account names as it is stored, the row of somebody of another company takes neither their pay nor their status there
+ * (1.179.0, P796). Null: no answer.
  */
 suspend fun RulebookEngine.qualificationRowCreateDocument(person: JsonObject, organizationId: String, currencyCode: String, privatePay: Boolean, nowMs: Long): CreateDocumentAnswer? {
     val input = JsonObject(mapOf(
@@ -359,4 +361,5 @@ suspend fun RulebookEngine.qualificationRowCreateDocument(person: JsonObject, or
 /** `QualificationRowPerson`'s fields. */
 private val QUALIFICATION_ROW_PERSON_KEYS = setOf(
     "id", "email", "firstName", "surname", "mobileNumber", "payBasis", "dayRate", "hourlyRate", "isActive", "tradeTypePreset", "tradeTypeCustom", "createdAtMs",
+    "homeOrganizationId",
 )

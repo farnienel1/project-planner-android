@@ -230,12 +230,18 @@ internal val cannedWriteRules: Map<String, (JsonArray) -> JsonElement> = mapOf(
         )
     },
     "EDIT_OF_MISSING_DOCUMENT_MESSAGE" to { _ -> JsonPrimitive("This was deleted on another device.") },
-    // RULEBOOK §11 (1.174.0), as the contract's samples: for the settings the tests save, and null for everything else.
+    // RULEBOOK §11 (1.174.0, 1.179.0), as the contract's samples: for the settings the tests save, the pay unless `privatePay`
+    // is on, the mobile and photo unless they are the person's own, and null for everything else.
     "homeCompanyEditRefusal" to { a ->
         val input = a[0].jsonObject
         val home = (input["homeOrganizationId"] as? JsonPrimitive)?.takeIf { it.isString }?.content
         val changed = input.getValue("changedFields").jsonArray.map { it.jsonPrimitive.content.substringBefore('.') }
-        if (home == null || home == input.getValue("organizationId").jsonPrimitive.content || changed.none { it in HOME_COMPANY_FIELDS }) JsonNull
+        val theirs = buildSet<String> {
+            addAll(HOME_COMPANY_FIELDS)
+            if (input["privatePay"] != JsonPrimitive(true)) addAll(HOME_COMPANY_PAY_FIELDS)
+            if (input["isSelf"] != JsonPrimitive(true)) addAll(listOf("mobileNumber", "profilePhotoURL"))
+        }
+        if (home == null || home == input.getValue("organizationId").jsonPrimitive.content || changed.none { it in theirs }) JsonNull
         else JsonPrimitive("Change this in ${input.getValue("firstName").jsonPrimitive.content.trim()}'s own company.")
     },
 )
@@ -245,4 +251,7 @@ private val HOME_COMPANY_FIELDS = setOf(
     "materials", "siteAudit", "permissions", "tradeTypePreset", "tradeTypeCustom", "annualLeaveEnabled",
     "annualLeaveDaysPerYear", "annualLeaveYearStartMonth", "annualLeaveYearEndMonth", "annualLeaveCarriesOver", "employmentStartDate",
 )
+
+/** The pay it refuses while `privatePay` is off. */
+private val HOME_COMPANY_PAY_FIELDS = setOf("payBasis", "dayRate", "hourlyRate", "employmentType", "employmentTypeTransitionFrom", "employmentTypeEffectiveAt")
 

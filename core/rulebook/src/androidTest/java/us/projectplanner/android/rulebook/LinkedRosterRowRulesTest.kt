@@ -8,6 +8,10 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -192,7 +196,7 @@ class LinkedRosterRowRulesTest {
     // `rowFieldsFromProfile` (self): phone, and the names (unchanged here, so the name group is not written);
     // `operativeRowWriteFields` keeps only what differs: the phone.
     @Test fun aSelfSaveWritesThePhone() = runTest {
-        val write = engine.linkedRosterRowProfileFields(data(person()), storedRow(), LinkedRowActor.SELF, privatePay = false)
+        val write = engine.linkedRosterRowProfileFields(data(person()), storedRow(), LinkedRowActor.SELF, privatePay = false, org, JsonPrimitive(org))
         assertNotNull(write)
         assertEquals(JsonObject(mapOf("phone" to JsonPrimitive("07700 900222"))), write!!["set"])
         assertEquals(JsonArray(emptyList()), write["remove"])
@@ -205,7 +209,7 @@ class LinkedRosterRowRulesTest {
             "isActive" to JsonPrimitive(false),
             "dayRate" to JsonPrimitive(999),
         ))
-        val write = engine.linkedRosterRowProfileFields(user, storedRow(), LinkedRowActor.SELF, privatePay = false)!!
+        val write = engine.linkedRosterRowProfileFields(user, storedRow(), LinkedRowActor.SELF, privatePay = false, org, JsonPrimitive(org))!!
         val allowed = engine.linkedRowSelfFields()!!.toSet()
         assertTrue("phone" in allowed)
         (write["set"] as JsonObject).keys.forEach { assertTrue(it, it in allowed) }
@@ -214,28 +218,44 @@ class LinkedRosterRowRulesTest {
 
     // `phone: null` with a stored phone → `remove: ["phone"]`; with none stored → nothing.
     @Test fun anEmptyPhoneRemovesTheRowPhone() = runTest {
-        val write = engine.linkedRosterRowProfileFields(data(person(mobile = null)), storedRow(), LinkedRowActor.SELF, privatePay = false)!!
+        val write = engine.linkedRosterRowProfileFields(data(person(mobile = null)), storedRow(), LinkedRowActor.SELF, privatePay = false, org, JsonPrimitive(org))!!
         assertEquals(JsonArray(listOf(JsonPrimitive("phone"))), write["remove"])
         assertNull((write["set"] as JsonObject)["phone"])
-        val none = engine.linkedRosterRowProfileFields(data(person(mobile = null)), storedRow(phone = null), LinkedRowActor.SELF, privatePay = false)!!
+        val none = engine.linkedRosterRowProfileFields(data(person(mobile = null)), storedRow(phone = null), LinkedRowActor.SELF, privatePay = false, org, JsonPrimitive(org))!!
         assertEquals(JsonObject(emptyMap()), none["set"])
         assertEquals(JsonArray(emptyList()), none["remove"])
     }
 
     // Edit user (staff, §11): the same phone rule, a changed mobile onto the row and a cleared one off it.
     @Test fun aStaffSaveCopiesTheMobileToo() = runTest {
-        val changed = engine.linkedRosterRowProfileFields(data(person()), storedRow(), LinkedRowActor.STAFF, privatePay = true)!!
+        val changed = engine.linkedRosterRowProfileFields(data(person()), storedRow(), LinkedRowActor.STAFF, privatePay = true, org, JsonPrimitive(org))!!
         assertEquals(JsonPrimitive("07700 900222"), (changed["set"] as JsonObject)["phone"])
-        val cleared = engine.linkedRosterRowProfileFields(data(person(mobile = null)), storedRow(), LinkedRowActor.STAFF, privatePay = true)!!
+        val cleared = engine.linkedRosterRowProfileFields(data(person(mobile = null)), storedRow(), LinkedRowActor.STAFF, privatePay = true, org, JsonPrimitive(org))!!
         assertTrue(JsonPrimitive("phone") in (cleared["remove"] as JsonArray))
         assertNull((cleared["set"] as JsonObject)["phone"])
     }
 
     // Phone and names already match the row: nothing to write.
     @Test fun aProfileAlreadyMatchingItsRowWritesNothing() = runTest {
-        val write = engine.linkedRosterRowProfileFields(data(person(mobile = "07700 900111")), storedRow(), LinkedRowActor.SELF, privatePay = false)!!
+        val write = engine.linkedRosterRowProfileFields(data(person(mobile = "07700 900111")), storedRow(), LinkedRowActor.SELF, privatePay = false, org, JsonPrimitive(org))!!
         assertEquals(JsonObject(emptyMap()), write["set"])
         assertEquals(JsonArray(emptyList()), write["remove"])
+    }
+
+    /** 1.179.0 (P796): of somebody whose own company is another one neither the pay nor the account's status: every sample. */
+    @Test fun anotherCompanysPayAndStatusAreNotCopied() = runTest {
+        val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it.text("function") == "linkedRosterRowProfileFields" }
+        assertTrue(samples.isNotEmpty())
+        for (sample in samples) {
+            val input = sample.getValue("input").jsonObject
+            val answer = engine.linkedRosterRowProfileFields(
+                input.getValue("user").jsonObject, input.getValue("row").jsonObject, LinkedRowActor.entries.single { it.token == input.text("actor") },
+                privatePay = input["privatePay"] == JsonPrimitive(true), organizationId = input.text("organizationId").orEmpty(),
+                homeOrganizationId = input["homeOrganizationId"], activeHere = input["activeHere"]?.jsonPrimitive?.booleanOrNull,
+            )
+            assertEquals("${sample["name"]}", sample["expected"], answer)
+        }
     }
 
     // MARK: - What the page says when the copy failed (`profileSaveStepFailedText`, P585)

@@ -23,6 +23,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import us.projectplanner.android.data.PhotoOwner
 import us.projectplanner.android.data.ProfilePhotoOutcome
 import us.projectplanner.android.data.ProfilePhotoSaving
 import us.projectplanner.android.data.Session
@@ -76,8 +77,8 @@ class ProfilePhotoChangeTest {
         val files = mutableListOf<File>()
         override suspend fun gate(): ActionGate = gate
         override suspend fun checkPicked(file: File): ProfilePhotoOutcome? = picked
-        override suspend fun save(session: Session, jpeg: File, personId: String): ProfilePhotoOutcome {
-            sent += personId to jpeg.readText()
+        override suspend fun save(session: Session, jpeg: File, owner: PhotoOwner): ProfilePhotoOutcome {
+            sent += owner.id to jpeg.readText()
             files += jpeg
             hold?.await()
             return outcome
@@ -105,9 +106,25 @@ class ProfilePhotoChangeTest {
         page: CoroutineScope = backgroundScope,
         fit: ProfilePhotoFit.Result = ProfilePhotoFit.Result.Fits("redrawn".toByteArray()),
         open: Boolean = true,
+        owner: PhotoOwner? = PhotoOwner("o1", null, "Olly"),
         asked: MutableList<PhotoRedraw> = mutableListOf(),
     ) = ProfilePhotoChange(page, photos, sendScope = backgroundScope, files = StandardTestDispatcher(testScheduler), prepare = { _, _, numbers, _ -> asked += numbers; fit }) {
-        if (open) PhotoTarget(session, engine, "o1") else null
+        if (open) PhotoTarget(session, engine) { owner } else null
+    }
+
+    /** 1.179.0 (P796): the rulebook's sentence is said where a failed upload is, as on the iPhone. A page with nobody on it sends nothing. */
+    @Test fun aPhotoTheRulebookRefusesIsSaidInItsWords() = runTest {
+        photos.outcome = ProfilePhotoOutcome.Refused("Change this in Sam's own company.")
+        val change = change()
+        change.send(photo())
+        runCurrent()
+        assertEquals(PhotoAlert.CouldNotUpload("Change this in Sam's own company."), change.ui.value.alert)
+        photos.sent.clear()
+        val nobody = change(owner = null)
+        nobody.send(photo())
+        runCurrent()
+        assertEquals(PhotoAlert.RulesUnavailable, nobody.ui.value.alert)
+        assertTrue(photos.sent.isEmpty())
     }
 
     @Test fun thePhotoChosenGoesToThePersonOnThePage() = runTest {
