@@ -971,13 +971,16 @@ class OrgSettingsEditController(
     /** The page's answer: Save comes back, the note shows it, a kept draft is cleared and the page's previews refreshed. */
     private fun settle(page: OrgSettingsSave, generation: Int, keepDraft: Boolean, r: SettingsSave, lateAnswer: Boolean = false) {
         mutable.update { now ->
+            val kept = r == SettingsSave.Saved || r == SettingsSave.NothingToSave
+            // iOS `cancelScheduledChange` ([keepDraft]) says nothing once it is cancelled: the planned change goes from the
+            // page. "Working hours saved…" would be untrue, as the hours in use did not change.
+            val notes = if (kept && keepDraft) now.notes - page else now.notes + (page to note(r))
             // Discarded since Save: no draft comes back. A late answer still replaces its waiting note (a late refusal
             // is shown, never only a haptic).
             if (generation != discards) {
-                return@update if (lateAnswer) now.copy(saving = null, notes = now.notes + (page to note(r))) else now.copy(saving = null)
+                return@update if (lateAnswer) now.copy(saving = null, notes = notes) else now.copy(saving = null)
             }
-            val kept = r == SettingsSave.Saved || r == SettingsSave.NothingToSave
-            var next = now.copy(saving = null, notes = now.notes + (page to note(r)))
+            var next = now.copy(saving = null, notes = notes)
             if (kept && !keepDraft) next = next.cleared(page)
             // Not after "Cancel scheduled change", which keeps the page open (iOS `cancelScheduledChange`).
             if (kept && !keepDraft && page == OrgSettingsSave.Hours) next = next.copy(hoursSaves = next.hoursSaves + 1)
