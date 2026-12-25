@@ -85,9 +85,17 @@ data class OfflineSyncUi(
     val notSyncedBanner: String? = null,
     /** The person's submitted site audits not saved yet (iOS `SiteAuditOfflineStore.pendingCount`). */
     val siteAudits: Int = 0,
-    /** What a refused change is headed (`LATE_REFUSAL_TITLE`, "Change not saved"); null until it answers. */
+    /** What a refused change is headed (`LATE_REFUSAL_TITLE`, "Change not saved"); null without an answer. */
     val refusedTitle: String? = null,
+    /** [refusedTitle] is still on its way. */
+    val refusedTitleAwaited: Boolean = false,
 ) {
+    /** The refused change the alert tells now: it waits for its title, so it never opens on "Couldn't load the rules" first. */
+    val refusalToTell: RefusedReplay? get() = if (refusedTitleAwaited) null else refused.firstOrNull()
+
+    /** [title]: null while it is still on its way. */
+    internal fun withRefusalTitle(title: RefusalTitle?): OfflineSyncUi = copy(refusedTitle = title?.words, refusedTitleAwaited = title == null)
+
     /** Every queued change and site audit (iOS `SmartCacheService.pendingSyncCount`). */
     val pendingCount: Int get() = changes.size + siteAudits
 
@@ -109,6 +117,9 @@ internal suspend fun RulebookEngine.withQueuedTexts(changes: List<QueuedChange>,
     val byId = dated.map { it.id }.zip(texts).toMap()
     return changes.map { change -> byId[change.id]?.let { change.copy(queuedText = it) } ?: change }
 }
+
+/** The answer for [OfflineSyncUi.refusedTitle]; [words] null: asked, and there was none. */
+internal data class RefusalTitle(val words: String?)
 
 private val summaryJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
 
@@ -167,9 +178,10 @@ class OfflineSyncViewModel @Inject constructor(
         .startedAgain(retries.asked) { it == null }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    private val refusedTitle: StateFlow<String?> = engine.state.filterIsInstance<EngineState.Ready>()
-        .map { engine.lateRefusalTitle() }
-        .startedAgain(retries.asked) { it == null }
+    /** Null while it is still on its way. */
+    private val refusalTitle: StateFlow<RefusalTitle?> = engine.state.filterIsInstance<EngineState.Ready>()
+        .map { RefusalTitle(engine.lateRefusalTitle()) }
+        .startedAgain(retries.asked) { it.words == null }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /**
@@ -198,7 +210,7 @@ class OfflineSyncViewModel @Inject constructor(
             notSyncedBanner = words?.banner?.takeIf { banner && mine.isNotEmpty() },
         )
     }.combine(control.siteAuditsWaiting) { base, audits -> base.copy(siteAudits = audits) }
-        .combine(refusedTitle) { base, title -> base.copy(refusedTitle = title) }
+        .combine(refusalTitle) { base, title -> base.withRefusalTitle(title) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, OfflineSyncUi())
 
     /** A tap on the notification, the red banner or the sync list's row asked to open "Not synced". */

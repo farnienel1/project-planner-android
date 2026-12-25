@@ -127,7 +127,7 @@ internal fun WholesalerEditorContent(
         },
     ) {
         ui.blocked?.let { item { Column(Modifier.padding(horizontal = 20.dp)) { OfflineNote(it, "wholesalerEditor.offline") } } }
-        if (ui.rulesUnavailable || ui.formUnavailable) item { RulesRetry("wholesalerEditor", onRetry) }
+        if (ui.rulesUnavailable || ui.formUnavailable || (ui.needContactUnavailable && input.contacts.isEmpty())) item { RulesRetry("wholesalerEditor", onRetry) }
         ui.serverWait?.let { item { ServerWaitNote(it, "wholesalerEditor", Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) } }
         item { EditorSection(stringResource(R.string.wholesaler_editor_details)) }
         item {
@@ -142,8 +142,10 @@ internal fun WholesalerEditorContent(
         item {
             PPCard(tag = "wholesalerEditor.contacts") {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (input.contacts.isEmpty()) {
-                        Text(ui.needContact ?: stringResource(R.string.engine_failed), fontSize = 13.sp, color = PPInk.Ink2, modifier = Modifier.padding(4.dp).testTag("wholesalerEditor.needContact"))
+                    // Nothing while the sentence is still on its way.
+                    val needContact = ui.needContact ?: stringResource(R.string.engine_failed).takeIf { ui.needContactUnavailable }
+                    if (input.contacts.isEmpty() && needContact != null) {
+                        Text(needContact, fontSize = 13.sp, color = PPInk.Ink2, modifier = Modifier.padding(4.dp).testTag("wholesalerEditor.needContact"))
                     }
                     input.contacts.forEach { contact ->
                         ContactEditRow(contact, canRemove = input.contacts.size > 1, onContact = onContact, onMakePrimary = onMakePrimary, onRemove = onRemoveContact)

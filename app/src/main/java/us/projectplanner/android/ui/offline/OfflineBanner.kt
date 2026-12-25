@@ -182,7 +182,7 @@ fun OfflineFrame(
         )
     }
     // RULEBOOK §2: a refused replay is final; the person is told once (iOS `lastRefusalMessage`).
-    ui.refused.firstOrNull()?.takeIf { !LocalAppLockCovering.current }?.let { refusal ->
+    ui.refusalToTell?.takeIf { !LocalAppLockCovering.current }?.let { refusal ->
         AlertDialog(
             onDismissRequest = { onAcknowledge(setOf(refusal.entry.id)) },
             title = { Text(ui.refusedTitle ?: stringResource(R.string.engine_failed)) },

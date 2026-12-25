@@ -117,6 +117,19 @@ class OfflineSyncScreensTest {
         rule.onNodeWithText("This was deleted on another device.").assertIsDisplayed()
     }
 
+    /** The title is still on its way: no alert yet, and never "Couldn't load the rules" first. */
+    @Test fun aRefusalWaitsForItsTitle() {
+        val entry = OutboxEntry("a", "profile.own_fields", "partialUpdate", "o", "u", "users/u", kotlinx.serialization.json.JsonObject(emptyMap()), 0L)
+        val asked = OfflineSyncUi(refused = listOf(RefusedReplay(entry, "This was deleted on another device.", 0L)), refusedTitleAwaited = true)
+        var ui by mutableStateOf(asked)
+        rule.setContent { OfflineFrame(ui = ui, pendingSyncLabel = "Pending sync", onRetryNow = {}, onRetry = {}, onDiscard = {}, onAcknowledge = {}) {} }
+        rule.onNodeWithText("Couldn't load the rules — try again").assertDoesNotExist()
+        rule.onNodeWithTag("offlineBanner.refusedOK").assertDoesNotExist()
+        ui = asked.copy(refusedTitle = "Change not saved", refusedTitleAwaited = false)
+        rule.onNodeWithText("Change not saved").assertIsDisplayed()
+        rule.onNodeWithText("This was deleted on another device.").assertIsDisplayed()
+    }
+
     // MARK: - Bookings (wave 3 slice 2)
 
     private fun booking(id: String, operation: String, collection: String = "bookings") =
