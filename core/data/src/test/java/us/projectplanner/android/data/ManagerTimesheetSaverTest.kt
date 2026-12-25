@@ -106,6 +106,7 @@ class ManagerTimesheetSaverTest {
             "timesheetLineManagerSigned" to { a -> has(a[0], "managerSignedAt") },
             "timesheetLabourLineReviewActions" to { _ -> json("""{"approve":true,"removeBooking":true,"editBooking":true}""") },
             "timesheetLateExtraReviewable" to { a -> JsonPrimitive(a[0].jsonObject["state"] != JsonPrimitive("ignored")) },
+            cannedTypedMoney,
             "timesheetReviewAmountEdit" to { a -> json("""{"sheet":{"marked":"${a[0].jsonObject.keys.size}"},"refusal":null,"message":null}""") },
             "timesheetSnapshotStep" to { a ->
                 val sign = a[0].jsonObject["action"] == JsonPrimitive("counterSign")
@@ -439,10 +440,24 @@ class ManagerTimesheetSaverTest {
         assertEquals(ManagerSaveOutcome.Saved, r.save(ManagerAction.Amount(expenses, "e1", "10")))
         val edit = input("timesheetReviewAmountEdit")
         assertEquals(loaded(sheet), edit["sheet"])
+        assertEquals(JsonPrimitive(10.0), edit["newAmount"])
         assertEquals("what the rule gives back is saved", setOf("marked"), input("timesheetSavePlan")["next"]!!.jsonObject.keys)
         val refused = rig(answers("timesheetReviewAmountEdit" to json("""{"sheet":null,"refusal":"invalidAmount","message":"Enter an amount."}""")))
-        assertEquals(ManagerSaveOutcome.Refused("Enter an amount."), refused.save(ManagerAction.Amount(expenses, "e1", "ten")))
+        assertEquals(ManagerSaveOutcome.Refused("Enter an amount."), refused.save(ManagerAction.Amount(expenses, "e1", "")))
+        assertEquals("an empty box is that rule's to answer", JsonPrimitive(""), input("timesheetReviewAmountEdit")["newAmount"])
         refused.nothingHappened()
+    }
+
+    /** Rulebook 1.181.0 (P778, P497): the box is read before the sheet is, "£1,250" is 1,250, and an unclear text is refused in its words. */
+    @Test fun aTypedAmountIsReadByTheRulebookBeforeTheSheetIs() = runTest {
+        assertEquals(ManagerSaveOutcome.Saved, rig().save(ManagerAction.Amount(expenses, "e1", "£1,250")))
+        assertEquals(JsonPrimitive(1250.0), input("timesheetReviewAmountEdit")["newAmount"])
+        for ((rules, outcome) in listOf(answers() to ManagerSaveOutcome.Refused(TYPED_MONEY_UNCLEAR), answers() - "typedMoney" to ManagerSaveOutcome.RulesUnavailable)) {
+            val r = rig(rules)
+            assertEquals(outcome, r.save(ManagerAction.Amount(expenses, "e1", "1,25")))
+            assertEquals(0, r.sink.transactionRuns)
+            r.nothingHappened()
+        }
     }
 
     /** RULEBOOK §8 1.76.0, 1.90.0: ✕ and ⚙ on a signed-off entry once the reviewer pressed Make changes; ✓ and signing stay shut. */

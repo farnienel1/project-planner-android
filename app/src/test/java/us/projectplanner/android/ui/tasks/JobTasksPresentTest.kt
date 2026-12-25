@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.tasks
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import us.projectplanner.android.data.JobTasksState
+import us.projectplanner.android.data.NotRead
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertFalse
@@ -12,6 +13,7 @@ import us.projectplanner.android.data.TaskHubState
 import us.projectplanner.android.data.TaskPeople
 import us.projectplanner.android.data.TaskSlice
 import us.projectplanner.android.rulebook.TaskWords
+import org.junit.Assert.assertNull
 
 /** Known issue #19: a job's Tasks page for a job that isn't loaded says so, never "no tasks" or a rules failure. */
 class JobTasksPresentTest {
@@ -24,7 +26,7 @@ class JobTasksPresentTest {
     private fun board(failed: Boolean) = TaskBoardState.Ready(
         visible = emptyList(), mineIds = emptySet(), role = JsonObject(emptyMap()), access = emptyMap(), defaultScope = "mine",
         scopes = emptyList(), tabLabels = listOf("active" to "Active"), tabKeys = emptyMap(), words = emptyMap(), people = emptyMap(),
-        jobs = emptyMap(), nowMs = 0, fromCache = failed, failedSources = if (failed) 1 else 0, tasksFailed = failed,
+        jobs = emptyMap(), nowMs = 0, fromCache = failed, failedSources = if (failed) 1 else 0, tasksUnread = NotRead.FAILED.takeIf { failed },
     )
 
     /** The hub's circles (iOS `assigneeInitialsRow`): everybody once, in the board's order, with who was removed. */
@@ -54,9 +56,9 @@ class JobTasksPresentTest {
     @Test fun tasksThatCouldNotBeReadAreNotNoTasks() {
         fun hub(failed: Boolean) = TasksHubViewModel.present(TaskHubState.Ready(board(failed), "mine", none), null) as TasksHubUi.Ready
         fun job(failed: Boolean) = JobTasksViewModel.present(JobTasksState.Ready(board(failed), none, emptyList(), emptyList()), "active") as JobTasksUi.Ready
-        assertTrue(hub(true).failed)
-        assertTrue(job(true).failed)
-        assertFalse(hub(false).failed)
-        assertFalse(job(false).failed)
+        assertEquals(NotRead.FAILED, hub(true).unread)
+        assertEquals(NotRead.FAILED, job(true).unread)
+        assertNull(hub(false).unread)
+        assertNull(job(false).unread)
     }
 }

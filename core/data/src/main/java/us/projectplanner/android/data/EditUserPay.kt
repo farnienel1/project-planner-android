@@ -23,6 +23,7 @@ import us.projectplanner.android.rulebook.PayAmount
 import us.projectplanner.android.rulebook.PayRateChange
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RateHistoryIds
+import us.projectplanner.android.rulebook.RateVisitor
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.applyEmploymentTypeChange
 import us.projectplanner.android.rulebook.canChangePersonPay
@@ -76,8 +77,8 @@ data class EditPay(
     /** `employmentEffectiveLabel`: "Effective immediately" or the day a change starts. */
     val employmentDate: String,
     /**
-     * The stored basis and amount (`payEditorStartingValues`). Of somebody whose own company is another one, with no pay record
-     * here, the rule answers with the rate on their account: [EditUserData] shows no pay for them until P811 is answered.
+     * The basis and amount the page starts from (`payEditorStartingValues`), none while there is no rate. While private pay is
+     * on, somebody whose own company is another one has only what this company's pay record gives them (1.181.0, P811).
      */
     val amount: PayAmount,
     /** The amount the rate box opens with: the stored one in the rulebook's whole pence (`roundPennies`); null for none. */
@@ -85,7 +86,7 @@ data class EditPay(
     /** `canChangePersonPay` for this viewer and person, where they may edit the page, and no [elsewhereMessage]. */
     val canChange: Boolean,
     val privatePay: Boolean,
-    /** `payEditorStartingValues(stored, …).record`: the record a save is compared against. */
+    /** `payEditorStartingValues(stored, …).record`: the record the page starts from and a save is compared against. */
     val record: JsonObject,
     /** The organisation's currency sign, '' for none. */
     val currencySymbol: String,
@@ -104,6 +105,8 @@ data class EditPay(
      * nothing to say.
      */
     val elsewhereMessage: String? = null,
+    /** Whose person this is and what the page opened with, for the rate check ([payRateRequired]). */
+    val rateVisitor: RateVisitor? = null,
 )
 
 /** What Edit user changed of a person's pay. A null field was not touched. */
@@ -194,11 +197,12 @@ internal suspend fun editPay(
 ): EditPay? {
     val zone = session.timeZone
     val id = stored.text("id").orEmpty()
-    val start = engine.payEditorStartingValues(stored, source.profile, source.privatePay) ?: return null
+    val own = homeOrganizationOf(stored)
+    val start = engine.payEditorStartingValues(namingOwnCompany(stored, own), source.profile, source.privatePay, session.organizationId) ?: return null
     val record = start["record"] as? JsonObject ?: return null
     val pay = start["pay"] as? JsonObject ?: return null
-    // The laid-over fields as the users reader gives them (the instant of a change to come is stored as a Timestamp).
-    val read = if (source.privatePay && source.profile != null) engine.parseUserDocument(id, record, null, zone) ?: return null else person
+    // The rule's record as the users reader gives it (the instant of a change to come is stored as a Timestamp).
+    val read = engine.parseUserDocument(id, record, null, zone) ?: return null
     val terms = EmploymentTerms(
         type = engine.normalizeEmploymentType(read.text("employmentType")) ?: return null,
         transitionFrom = read.text("employmentTypeTransitionFrom"),
@@ -218,13 +222,14 @@ internal suspend fun editPay(
     val mayChange = mayEdit && (engine.canChangePersonPay(writer, subject) ?: return null)
     // Whose pay it is to change (§11): the account's own company while the pay is on the account, this one once it is not.
     val elsewhere = engine.homeCompanyEditRefusal(
-        session.organizationId, homeOrganizationOf(stored), RATE_KEYS + EMPLOYMENT_TYPE, person.text("firstName"), source.privatePay, isSelf = id == session.uid,
+        session.organizationId, own, RATE_KEYS + EMPLOYMENT_TYPE, person.text("firstName"), source.privatePay, isSelf = id == session.uid,
     ) ?: return null
     val rate = start.number("rate")
+    val basis = if (pay.text("payBasis") == HOURLY) HOURLY else DAY
     return EditPay(
         terms = terms,
         employmentDate = engine.employmentEffectiveLabel(terms, today, zone) ?: return null,
-        amount = PayAmount(rate, if (pay.text("payBasis") == HOURLY) HOURLY else DAY),
+        amount = PayAmount(rate, basis),
         rateShown = rate?.let { engine.roundPennies(it) ?: return null },
         canChange = mayChange && elsewhere.value == null,
         privatePay = source.privatePay,
@@ -239,18 +244,20 @@ internal suspend fun editPay(
         },
         history = history.rows,
         elsewhereMessage = elsewhere.value.takeIf { mayChange },
+        rateVisitor = RateVisitor(session.organizationId, own, terms.type, basis, rate),
     )
 }
 
 /**
  * `payRateRequiredError` for the person as [change] would leave them (iOS `payRateRequiredMessageForSave`): the type
- * chosen, else the stored one, and the amount typed, else the stored one, by the stored basis. [Answered] null when it
- * may be saved, or when the viewer may not set this person's pay.
+ * chosen, else the stored one, and the amount typed, else the stored one, by the stored basis. The rule is told whose
+ * person it is and what the page opened with ([EditPay.rateVisitor]). [Answered] null when it may be saved, or when the
+ * viewer may not set this person's pay.
  */
 suspend fun payRateRequired(engine: RulebookEngine, pay: EditPay?, change: EditPayChange?): Answered<String>? {
     if (pay == null || !pay.canChange) return Answered(null)
     val amount = if (change?.rate != null) change.rate.value else pay.amount.amount
-    return engine.payRateRequiredError(change?.employmentType ?: pay.terms.type, pay.amount.basis ?: DAY, amount)
+    return engine.payRateRequiredError(change?.employmentType ?: pay.terms.type, pay.amount.basis ?: DAY, amount, pay.rateVisitor)
 }
 
 /** A pay change ready to write, or the sentence that refuses it. */

@@ -32,6 +32,7 @@ import us.projectplanner.android.rulebook.PermissionToggleRow
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SameNamePerson
 import us.projectplanner.android.rulebook.StaffTradeType
+import us.projectplanner.android.rulebook.TypedAmount
 import us.projectplanner.android.rulebook.addUserDefaultLineManagers
 import us.projectplanner.android.rulebook.addUserLeaveDays
 import us.projectplanner.android.rulebook.addUserPermissionDefaults
@@ -60,6 +61,7 @@ import us.projectplanner.android.rulebook.staffTradeComplete
 import us.projectplanner.android.rulebook.staffTradeLabel
 import us.projectplanner.android.rulebook.staffTradeTypes
 import us.projectplanner.android.rulebook.textConstant
+import us.projectplanner.android.rulebook.typedMoney
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.swiftDecimals
 import us.projectplanner.android.ui.feedback.Feedback
@@ -104,7 +106,7 @@ data class AddUserForm(
     val saving: Boolean = false,
     /** A refused or failed save's message, shown above the buttons. */
     val errorMessage: String? = null,
-    /** `payRateRequiredError` after a refused create, under the rate field. */
+    /** `payRateRequiredError`, or `typedMoney`'s sentence, after a refused create, under the rate field. */
     val rateFieldError: String? = null,
     /** The duplicate-name warning's people (`usersWithSameName`). */
     val sameName: List<SameNamePerson>? = null,
@@ -171,6 +173,11 @@ data class AddUserUi(
     /** The rate field is required (`payRateRequiredError` with no rate, and the adder may set pay). */
     val rateRequired: Boolean,
     val rateRequiredMessage: String,
+    /**
+     * A ghost's rate as it stands cannot be read: `typedMoney`'s sentence (1.181.0, P778), said while typing, because a ghost's
+     * Next is off without a rate and Create is never reached.
+     */
+    val rateUnclear: String? = null,
     /** `ANNUAL_LEAVE_ALLOWANCE_COPY`: the toggle's title, description and note. */
     val allowanceTitle: String,
     val allowanceDescription: String,
@@ -185,6 +192,9 @@ data class AddUserUi(
     val invitesOn: Boolean = true,
 ) {
     val step: Int get() = form.step
+
+    /** What stands in red under the rate box. */
+    val rateError: String? get() = form.rateFieldError ?: rateUnclear
     val review: Boolean get() = form.step == AddUserForm.STEPS
 }
 
@@ -333,8 +343,15 @@ class AddUserController(
 
         // The details step's rule (iOS `footerBlockingMessage` / `canProceed`): a ghost's `ghostCreateError`; an invite's
         // `inviteDetailsError` (names, the email, a trade for a non-admin; 1.128.0 P230) and its line manager.
-        val ghost = if (ghostMode) (ghostOf(f) ?: return null) else null
-        val ghostError = if (ghost != null) (engine.ghostCreateError(UserAdder.ghostDraft(ghost), c.roster) ?: return null).value else null
+        // A ghost's rate is read at every key: a text that cannot be read is said as that, never as a missing rate (P778).
+        val ghostRate = if (ghostMode) (typedRate(f, c, ghost = true) ?: return null) else TypedAmount.Nothing
+        val rateUnclear = (ghostRate as? TypedAmount.Refused)?.message
+        val ghost = if (ghostMode) (ghostOf(f, ghostRate) ?: return null) else null
+        val ghostError = if (ghost != null) {
+            (engine.ghostCreateError(UserAdder.ghostDraft(ghost), c.roster) ?: return null).value.let { if (rateUnclear != null && it == ghostWords.rateRequired) rateUnclear else it }
+        } else {
+            null
+        }
         val inviteLineManagerError = if (ghostMode) null else (engine.lineManagerRequiredError(picked, c.roster) ?: return null).value
         val detailsError = if (ghostMode || nothingToAdd || f.step != 2) null else {
             (engine.inviteDetailsError(f.firstName, f.surname, f.email, f.level, f.tradePreset, f.tradeCustom) ?: return null).value
@@ -367,6 +384,9 @@ class AddUserController(
             canProceed || f.step == AddUserForm.STEPS -> null
             lineManagerMessage != null -> lineManagerMessage
             ghostMode && f.step == 2 && ghostError != null -> ghostError
+            // Everything is filled in and something in it is not right (a misspelled email, no trade): the rulebook's own
+            // sentence, as on the web. The iPhone says "Fill in the required fields" here too.
+            detailsError != null && listOf(f.firstName, f.surname, f.email).none { it.isBlank() } -> detailsError
             else -> FILL_IN
         }
         return AddUserUi(
@@ -395,6 +415,7 @@ class AddUserController(
             maySetPay = maySetPay,
             rateRequired = rateRequired,
             rateRequiredMessage = engine.payRateRequiredMessage() ?: return null,
+            rateUnclear = rateUnclear,
             allowanceTitle = copy.textOf("toggleTitle"),
             allowanceDescription = copy.textOf("toggleDescription"),
             allowanceNote = copy.textOf("toggleNote"),
@@ -433,7 +454,9 @@ class AddUserController(
             var new = change(old)
             // A name change clears a pending warning (iOS `duplicateNameConfirmed`); a rate or employment change the rate error.
             if (new.firstName != old.firstName || new.surname != old.surname) new = new.copy(sameName = null, errorMessage = null)
-            if (new.operativeRate != old.operativeRate || new.managerRate != old.managerRate || new.employmentType != old.employmentType) {
+            if (new.operativeRate != old.operativeRate || new.managerRate != old.managerRate || new.ghostHourly != old.ghostHourly ||
+                new.ghostBasis != old.ghostBasis || new.employmentType != old.employmentType
+            ) {
                 new = new.copy(rateFieldError = null)
             }
             new
@@ -535,10 +558,12 @@ class AddUserController(
         val ui = (ui.value as? PageState.Ready)?.value ?: return
         form.value = f.copy(saving = true, errorMessage = null, rateFieldError = null, sameName = null)
         scope.launch {
-            val result = if (ui.ghostMode) {
-                ghostOf(f)?.let { adding.createGhost(session, c, it, nameConfirmed) } ?: AddUserResult.RulesUnavailable
-            } else {
-                inviteOf(f, c, ui.tradeShown)?.let { adding.invite(session, c, it, nameConfirmed) } ?: AddUserResult.RulesUnavailable
+            val rate = typedRate(f, c, ui.ghostMode)
+            val result = when {
+                rate == null -> AddUserResult.RulesUnavailable
+                rate is TypedAmount.Refused -> AddUserResult.Refused(rate.message, rateField = true)
+                ui.ghostMode -> ghostOf(f, rate)?.let { adding.createGhost(session, c, it, nameConfirmed) } ?: AddUserResult.RulesUnavailable
+                else -> inviteOf(f, c, ui.tradeShown, rate)?.let { adding.invite(session, c, it, nameConfirmed) } ?: AddUserResult.RulesUnavailable
             }
             Feedback.saved(FeedbackOutcomes.addUser(result))
             form.update { now ->
@@ -555,9 +580,21 @@ class AddUserController(
         }
     }
 
-    /** [tradeShown]: the picker showed (`inviteNeedsTrade`); a trade picked for a level that needs none is not sent. */
-    private suspend fun inviteOf(f: AddUserForm, c: AddUserContext, tradeShown: Boolean): NewInvite? {
-        val operative = f.level == AddUserData.OPERATIVE || operativeOnly(c)
+    /** The rate box that shows, read by the rulebook (`typedMoney`); nothing typed where the adder may not set pay and sees no box. */
+    private suspend fun typedRate(f: AddUserForm, c: AddUserContext, ghost: Boolean): TypedAmount? {
+        val text = when {
+            ghost -> if (f.ghostBasis == AddUserForm.HOURLY) f.ghostHourly else f.operativeRate
+            f.level == AddUserData.OPERATIVE || operativeOnly(c) -> f.operativeRate.takeIf { c.canSetOperativePay }
+            else -> f.managerRate.takeIf { c.canSetOtherPay }
+        }
+        return if (text == null) TypedAmount.Nothing else engine.typedMoney(text)
+    }
+
+    /**
+     * [tradeShown]: the picker showed (`inviteNeedsTrade`); a trade picked for a level that needs none is not sent. [rate]: read
+     * by [typedRate]; [create] stops before this for a refused one.
+     */
+    private suspend fun inviteOf(f: AddUserForm, c: AddUserContext, tradeShown: Boolean, rate: TypedAmount): NewInvite? {
         return NewInvite(
             firstName = f.firstName.trim(),
             surname = f.surname.trim(),
@@ -568,7 +605,7 @@ class AddUserController(
             toggles = f.toggles,
             lineManagerIds = if (f.hasNoLineManager) emptyList() else f.lineManagerIds.sorted(),
             hasNoLineManager = f.hasNoLineManager,
-            dayRate = rate(if (operative) f.operativeRate else f.managerRate).takeIf { if (operative) c.canSetOperativePay else c.canSetOtherPay },
+            dayRate = (rate as? TypedAmount.Amount)?.value,
             leave = leaveOf(f, c) ?: return null,
             vatNumber = if (c.canEnterTaxIds) f.vat else "",
             utrNumber = if (c.canEnterTaxIds) f.utr else "",
@@ -577,11 +614,11 @@ class AddUserController(
         )
     }
 
-    private suspend fun ghostOf(f: AddUserForm): NewGhost? = NewGhost(
+    private suspend fun ghostOf(f: AddUserForm, rate: TypedAmount): NewGhost? = NewGhost(
         firstName = f.firstName.trim(),
         surname = f.surname.trim(),
         payBasis = f.ghostBasis,
-        rate = rate(if (f.ghostBasis == AddUserForm.HOURLY) f.ghostHourly else f.operativeRate),
+        rate = (rate as? TypedAmount.Amount)?.value,
         lineManagerIds = f.lineManagerIds,
         leave = leaveOf(f, context ?: return null) ?: return null,
         tradeTypePreset = f.tradePreset,
@@ -611,9 +648,6 @@ class AddUserController(
         const val RULES = "Couldn't load the rules — try again"
         /** `rosterSegment`'s word for an active person. */
         const val ACTIVE = "active"
-
-        /** iOS `parseDayRate`: the typed number, a comma read as a decimal point; null when blank or not a number. */
-        fun rate(text: String): Double? = text.trim().replace(',', '.').takeIf { it.isNotEmpty() }?.toDoubleOrNull()
 
         /** The days a year as the field starts (iOS `resetAnnualLeaveInviteDefaults`): a whole number without a decimal point, else one. */
         fun daysField(value: Double): String = if (value % 1.0 == 0.0) value.toLong().toString() else swiftDecimals(value, 1)

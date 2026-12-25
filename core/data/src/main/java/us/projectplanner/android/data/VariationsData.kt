@@ -19,6 +19,7 @@ import kotlinx.serialization.json.doubleOrNull
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.VariationHourShortcut
 import us.projectplanner.android.rulebook.canSeeVariationCosts
 import us.projectplanner.android.rulebook.canSeeVariations
 import us.projectplanner.android.rulebook.canViewRemovedEvidence
@@ -37,6 +38,7 @@ import us.projectplanner.android.rulebook.safeExternalUrls
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.variationDateTextEach
+import us.projectplanner.android.rulebook.variationHourShortcuts
 import us.projectplanner.android.rulebook.variationLabourTextEach
 import us.projectplanner.android.rulebook.variationLineTotalEach
 import us.projectplanner.android.rulebook.variationListTotals
@@ -134,8 +136,10 @@ data class VariationsPage(
     /** `parseVariationTrackerDocument`'s `prefix` and `padding`: how the next number is written (iOS `VariationStore.tracker`). */
     val numberPrefix: String = "",
     val numberPadding: Int = 0,
-    /** Today's paid weekday (`weekdayPaidHours`), the labour form's "Full day"; null without an answer (iOS: no shortcut). */
+    /** Today's paid weekday (`weekdayPaidHours`), the hours a new labour line starts with; null while it is not known. */
     val fullDayHours: Double? = null,
+    /** `variationHourShortcuts`: the buttons under the labour form's "Hours each", in the rule's order; empty while no paid day is known. */
+    val hourShortcuts: List<VariationHourShortcut> = emptyList(),
     /**
      * The job's name as a new variation stores it (`parentName`): the rulebook's `variationParentName`, never put together
      * here. Null while the job's own row is not loaded: its number and site name are not known, so nothing can be added.
@@ -353,6 +357,9 @@ class VariationsData(
             VariationTrackerBuilder(engine, session.timeZone).build(jobId, kind, viewer.viewer.viewer, role, jobs, managers.items, merged, live, trackerRow, listTotals)
                 ?: return SiteState.RulesUnavailable
         } else null
+        val today = engine.dayKeyInOrganizationZone(Instant.now().toString(), session.timeZone) ?: return SiteState.RulesUnavailable
+        val policy = workingHours(organizationRows.documents.firstOrNull()?.data, today)
+        val shortcuts = engine.variationHourShortcuts(policy, today) ?: return SiteState.RulesUnavailable
         return SiteState.Ready(
             VariationsPage(
                 job = job,
@@ -368,22 +375,21 @@ class VariationsData(
                 tracker = tracker,
                 numberPrefix = trackerRow.text("prefix") ?: return SiteState.RulesUnavailable,
                 numberPadding = trackerRow.siteNumber("padding")?.toInt() ?: return SiteState.RulesUnavailable,
-                fullDayHours = fullDay(organizationRows.documents.firstOrNull()?.data),
+                fullDayHours = policy?.let { engine.weekdayPaidHours(it) },
+                hourShortcuts = shortcuts,
                 jobStoredName = jobStoredName,
             ),
             offline,
+            unread = if (views.isEmpty()) notReadAmong(collectionRows, fallbackRows, itemRows) else null,
         )
     }
 
     /**
-     * iOS `VariationEditorSheet.hourPresets`: `weekdayPaidHours` of the working hours in effect on the organisation's today
-     * (`payrollTimePolicyTimeline(...).current`). Null without an answer: the hours are typed, never a made-up day.
+     * The working hours in effect on [today], the organisation's day (`payrollTimePolicyTimeline(...).current`), as iOS
+     * `VariationEditorSheet.hourPresets` reads them. Null while they are not known: the hours are typed, never a made-up day.
      */
-    private suspend fun fullDay(organization: JsonObject?): Double? {
-        val today = engine.dayKeyInOrganizationZone(Instant.now().toString(), session.timeZone) ?: return null
-        val policy = engine.payrollTimePolicyTimeline(organization ?: return null, today, session.timeZone)?.get("current") as? JsonObject ?: return null
-        return engine.weekdayPaidHours(policy)
-    }
+    private suspend fun workingHours(organization: JsonObject?, today: String): JsonObject? =
+        organization?.let { engine.payrollTimePolicyTimeline(it, today, session.timeZone) }?.get("current") as? JsonObject
 
 }
 

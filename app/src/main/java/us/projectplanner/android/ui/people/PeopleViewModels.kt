@@ -43,13 +43,15 @@ import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canCreateGhost
 import us.projectplanner.android.rulebook.canManageOperatives
-import us.projectplanner.android.rulebook.deleteUserQuestion
 import us.projectplanner.android.rulebook.ghostAccountsEnabled
 import us.projectplanner.android.rulebook.ghostToggleVisible
+import us.projectplanner.android.rulebook.homeQuickActionEligible
+import us.projectplanner.android.rulebook.homeQuickActionOptions
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.platformConfigAppPath
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.nav.MenuCatalog
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.time.Instant
@@ -198,15 +200,25 @@ private fun platformConfigSnapshots(shared: SessionDataViewModel, config: Platfo
         }
 
 /**
+ * Whether the person may add people here: the rulebook's answer for "Add user" in the menu and on Home (`canAddPeople` behind
+ * `staff-add-user`), so "+" never opens a form whose invitation the security rules refuse: they take an Operatives manager's
+ * only in their own company, with the permission stored on their account (known issue #1350). iOS shows "+" to whoever may see
+ * the page (`canViewOperatives`). Null without an answer.
+ */
+internal suspend fun mayAddPeople(engine: RulebookEngine, session: Session): Boolean? = engine.homeQuickActionEligible(
+    MenuCatalog.ADD_USER_TILE, session.userDocument, homeQuickActionOptions(profileLoading = false, organizationId = session.organizationId),
+)
+
+/**
  * Whether the Add entry shows (Manage Users "Add", Operatives "+"), from the rulebook. Invites are on
- * ([UserAdder.INVITES_ON], since 1.128.0, web P229): an admin or `canManageOperatives(viewer)` (iOS `canAddUsers`).
+ * ([UserAdder.INVITES_ON], since 1.128.0, web P229): an admin, or whoever has "Add user" in the menu ([mayAddPeople]).
  * Were they switched off, only a ghost could be added, so it would be `ghostToggleVisible(canCreateGhost(viewer),
  * ghostAccountsEnabled(platformConfig, org))`, iOS `canShowGhostToggle`. No answer: no entry.
  */
 internal fun addEntryAvailable(session: Session, shared: SessionDataViewModel, config: PlatformConfigRepository): Flow<Boolean> {
     val engine = shared.engine
     if (UserAdder.INVITES_ON) {
-        return flow { emit(session.permissionLevel == AddUserData.ADMIN || engine.canManageOperatives(session.userDocument) == true) }
+        return flow { emit(session.permissionLevel == AddUserData.ADMIN || mayAddPeople(engine, session) == true) }
     }
     val viewer = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
     return platformConfigSnapshots(shared, config).map { snapshot ->
@@ -248,13 +260,6 @@ class RosterViewModel @Inject constructor(
     /** The row Delete's actions; null on Managers, which has none, and until [open]. */
     val deleteActions: ManageUsersDeleteController? get() = rowDelete.value
 
-    /** What a delete could not keep (iOS `operativeStore.deleteNotice`), for the page that has the row Delete. */
-    private val organizationId = MutableStateFlow<String?>(null)
-    val deleteNotice: StateFlow<String?> = organizationId
-        .flatMapLatest { id -> if (id == null) flowOf(null) else deleteNotices.noticeFor(id) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    fun deleteNoticeShown() = deleteNotices.shown()
     private val addEntry = MutableStateFlow<Flow<Boolean>?>(null)
 
     /** The Operatives "+" shows ([addEntryAvailable]). */
@@ -277,8 +282,7 @@ class RosterViewModel @Inject constructor(
         val people = peopleData(session, shared, config, this)
         if (operatives) {
             val editData = EditUserData(shared.engine, shared.listener, session, people, shared.organization(session))
-            rowDelete.value = ManageUsersDeleteController(viewModelScope, session, { editData.state(it, payHistory = false) }, shared.engine::deleteUserQuestion, deleter, deleteNotices, online)
-            organizationId.value = session.organizationId
+            rowDelete.value = ManageUsersDeleteController(viewModelScope, session, { editData.state(it, payHistory = false) }, { UserDeleter.question(shared.engine, session, it) }, deleter, deleteNotices, online)
         }
         data.value = people
         addEntry.value = addEntryAvailable(session, shared, config)
@@ -320,19 +324,6 @@ class ManageUsersViewModel @Inject constructor(
     private val lateInvitations: LateInvitations,
     @ApplicationContext private val context: Context,
 ) : ViewModel(), StartsAgain {
-    /** The organisation this page was opened for ([open]); a delete's notice is read only for it. */
-    private val organizationId = MutableStateFlow<String?>(null)
-
-    /**
-     * A delete's notice from Edit user (iOS `userStore.deleteNotice`: `FORMER_PERSON_RECORD_SKIPPED_MESSAGE`), only one
-     * posted in this page's organisation.
-     */
-    val deleteNotice: StateFlow<String?> = organizationId
-        .flatMapLatest { id -> if (id == null) flowOf(null) else deleteNotices.noticeFor(id) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    fun deleteNoticeShown() = deleteNotices.shown()
-
     /** iOS `ManageUsersView`: "Add" is disabled offline (RULEBOOK §2: invites are online only). */
     val online: StateFlow<Boolean> = connectivity.isOnline
     private val rules = MutableStateFlow<RulebookEngine?>(null)
@@ -383,14 +374,13 @@ class ManageUsersViewModel @Inject constructor(
     /** [pageOpen]: false once the page has closed. This view model is found again at the next visit ([StartsAgain]). */
     fun open(session: Session, shared: SessionDataViewModel, pageOpen: Flow<Boolean> = flowOf(true)) {
         if (data.value != null) return
-        organizationId.value = session.organizationId
         retryAsks.value = shared.listener.retryAsks
         rules.value = shared.engine
         val people = peopleData(session, shared, config, this)
         data.value = people
         addEntry.value = addEntryAvailable(session, shared, config)
         val editData = EditUserData(shared.engine, shared.listener, session, people, shared.organization(session))
-        rowDelete.value = ManageUsersDeleteController(viewModelScope, session, { editData.state(it, payHistory = false) }, shared.engine::deleteUserQuestion, deleter, deleteNotices, online)
+        rowDelete.value = ManageUsersDeleteController(viewModelScope, session, { editData.state(it, payHistory = false) }, { UserDeleter.question(shared.engine, session, it) }, deleter, deleteNotices, online)
         val stillOpen = pageOpen.stateIn(viewModelScope, SharingStarted.Eagerly, true)
         rowReset.value = ManageUsersResetController(
             viewModelScope, people.passwordResettable, { passwordResets.send(session.organizationId, it) }, people.signUpResendable,

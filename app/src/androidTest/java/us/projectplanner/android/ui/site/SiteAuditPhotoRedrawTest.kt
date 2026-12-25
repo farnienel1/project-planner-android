@@ -17,11 +17,12 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.rulebook.SiteAuditPhotoSpec
 import java.io.File
 
-/** A photo of a job's audit as it is kept (P131 (b)): the size asked for, upright, never enlarged, no location. */
+/** A photo of a job's audit as it is kept (P131 (b), P700): the size asked for, upright, never enlarged, no location, its date at the foot. */
 @RunWith(AndroidJUnit4::class)
 class SiteAuditPhotoRedrawTest {
     private val folder = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
     private val spec = SiteAuditPhotoSpec(maxLongEdge = 1280, quality = 0.72)
+    private val stamp = "21 Dec 2026, 14:05"
 
     /** A photo with a red left half and a blue right half, taken with the phone turned as [orientation] says, with a location. */
     private fun taken(width: Int, height: Int, orientation: Int = ExifInterface.ORIENTATION_NORMAL): File = File.createTempFile("audit", ".jpg", folder).apply {
@@ -38,7 +39,7 @@ class SiteAuditPhotoRedrawTest {
     }
 
     private fun redrawn(file: File): Bitmap {
-        assertTrue(redrawSiteAuditPhoto(file, spec))
+        assertTrue(redrawSiteAuditPhoto(file, spec, stamp))
         val options = BitmapFactory.Options()
         val photo = BitmapFactory.decodeFile(file.path, options)
         assertEquals("image/jpeg", options.outMimeType)
@@ -65,6 +66,21 @@ class SiteAuditPhotoRedrawTest {
         assertEquals(800 to 600, photo.width to photo.height)
     }
 
+    /** P700: light letters on a dark bar along the foot of the photo as it is kept, and the photo above it as it was. */
+    @Test fun theDateIsAtTheFootOfThePhoto() {
+        for (photo in listOf(redrawn(taken(4000, 3000)), redrawn(taken(3000, 4000, ExifInterface.ORIENTATION_ROTATE_90)))) {
+            val (w, h) = photo.width to photo.height
+            assertEquals(1280 to 960, w to h)
+            // 72% of the bar's colour over red or blue, right to the edge: the letters end long before it.
+            val corner = photo.getPixel(w - 5, h - 3)
+            assertTrue("a dark bar", Color.red(corner) < 120 && Color.blue(corner) < 120)
+            val bar = (0 until 200).flatMap { x -> (h - 20 until h - 1).map { y -> photo.getPixel(x, y) } }
+            assertTrue("light letters", bar.any { Color.red(it) > 160 && Color.green(it) > 160 && Color.blue(it) > 160 })
+            // Above the bar no letter and no shade.
+            for (x in listOf(20, 100, 1180, 1260)) photo.getPixel(x, h - 60).let { assertTrue("the photo at $x", isRed(it) || isBlue(it)) }
+        }
+    }
+
     /** Taken upright by a camera that stores it lying down: its left side is the top. */
     @Test fun aTurnedPhotoComesOutUpright() {
         val photo = redrawn(taken(2560, 1280, ExifInterface.ORIENTATION_ROTATE_90))
@@ -74,6 +90,6 @@ class SiteAuditPhotoRedrawTest {
     }
 
     @Test fun aFileThatIsNotAPhotoIsRefused() {
-        assertFalse(redrawSiteAuditPhoto(File.createTempFile("audit", ".jpg", folder).apply { writeText("not a photo") }, spec))
+        assertFalse(redrawSiteAuditPhoto(File.createTempFile("audit", ".jpg", folder).apply { writeText("not a photo") }, spec, stamp))
     }
 }

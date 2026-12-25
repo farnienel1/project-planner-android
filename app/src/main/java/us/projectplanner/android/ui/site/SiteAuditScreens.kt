@@ -98,6 +98,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
 import us.projectplanner.android.data.FileReportTarget
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.PersonalAuditItemView
 import us.projectplanner.android.data.PersonalAuditView
 import us.projectplanner.android.data.PersonalAuditsPage
@@ -136,6 +137,7 @@ import us.projectplanner.android.ui.components.NavyPageTitle
 import us.projectplanner.android.ui.components.NavyPill
 import us.projectplanner.android.ui.components.NavyStat
 import us.projectplanner.android.ui.components.NavyStats
+import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.OvertimeTile
 import us.projectplanner.android.ui.components.OverviewTitle
 import us.projectplanner.android.ui.components.PPCard
@@ -144,6 +146,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
+import us.projectplanner.android.ui.components.figure
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.filereport.FileReportDialog
 import us.projectplanner.android.ui.filereport.FileReportMenu
@@ -518,12 +521,11 @@ fun JobSiteAuditsScreen(viewModel: JobSiteAuditsViewModel, session: Session, sha
 internal fun JobSiteAuditsContent(state: PageState<SiteAuditsPage>, onBack: () -> Unit, onOpen: (String) -> Unit, onAdd: (() -> Unit)? = null) {
     // Null: All (iOS `selectedType`).
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
-    val job = (state as? PageState.Ready)?.value?.job
     PPPage(
         title = stringResource(R.string.site_audits_title),
         tag = "siteAudits",
         onBack = onBack,
-        header = { if (job != null) JobAuditsHeader(job, (state as PageState.Ready).value) },
+        header = { (state as? PageState.Ready)?.let { JobAuditsHeader(it.value.job, it.value, it.unread) } },
         actions = { if (onAdd != null) BarPill(stringResource(R.string.site_audit_add), "siteAudits.add", label = stringResource(R.string.site_audit_add_label), onClick = onAdd) },
     ) {
         stateItems(state, "siteAudits") { page ->
@@ -548,13 +550,13 @@ internal fun JobSiteAuditsContent(state: PageState<SiteAuditsPage>, onBack: () -
 
 /** iOS `SiteAuditProjectHero` (SiteAuditDesignSystem.swift:393–428): the job, its audits and photos, and who submitted last. */
 @Composable
-private fun JobAuditsHeader(job: SiteJob, page: SiteAuditsPage) {
+private fun JobAuditsHeader(job: SiteJob, page: SiteAuditsPage, unread: NotRead?) {
     NavyPageTitle(job.jobNumber.ifEmpty { job.siteName }, "siteAudits", Modifier.padding(top = 12.dp), eyebrow = stringResource(R.string.site_audits_eyebrow), subtitle = job.siteName.takeIf { job.jobNumber.isNotEmpty() })
     page.stats?.let { stats ->
         NavyStats(
             listOf(
-                NavyStat("${stats.auditCount}", stringResource(R.string.site_audits_stat_audits), "siteAudits.stat.audits"),
-                NavyStat("${stats.photoCount}", stringResource(R.string.site_audits_stat_photos), "siteAudits.stat.photos"),
+                NavyStat(figure("${stats.auditCount}", unread), stringResource(R.string.site_audits_stat_audits), "siteAudits.stat.audits"),
+                NavyStat(figure("${stats.photoCount}", unread), stringResource(R.string.site_audits_stat_photos), "siteAudits.stat.photos"),
             ),
             Modifier.padding(top = 16.dp),
         )
@@ -890,14 +892,16 @@ fun PersonalSiteAuditsScreen(
 internal fun PersonalSiteAuditsContent(state: PageState<PersonalAuditsPage>, onBack: () -> Unit, onOpen: (String) -> Unit, onCreate: (() -> Unit)? = null) {
     val page = (state as? PageState.Ready)?.value
     PPPage(plainBar = true, title = page?.label.orEmpty(), tag = "personalAudits", onBack = onBack, subtitle = page?.note) {
-        stateItems(state, "personalAudits") { ready ->
+        val unread = (state as? PageState.Ready)?.unread
+        stateItems(state, "personalAudits", saysUnread = true) { ready ->
             // iOS `PersonalSiteAuditsView`: "Create Personal Site Audit" (`PERSONAL_SITE_AUDIT_CREATE_LABEL`) above the list.
             if (onCreate != null && ready.createLabel.isNotBlank()) item {
                 Button(onClick = onCreate, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag("personalAudits.create")) {
                     Text(ready.createLabel)
                 }
             }
-            if (ready.audits.isEmpty()) item { EmptyCard(stringResource(R.string.site_audit_personal_empty), "personalAudits.empty") }
+            if (unread != null) item { NotReadCard(unread, "personalAudits") }
+            else if (ready.audits.isEmpty()) item { EmptyCard(stringResource(R.string.site_audit_personal_empty), "personalAudits.empty") }
             // No keys: `parsePersonalSiteAuditDocument` does not dedupe ids.
             else items(ready.audits.size) { i ->
                 val audit = ready.audits[i]

@@ -25,6 +25,8 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.ui.assertFamilyTile
+import us.projectplanner.android.ui.offline.NEEDS_INTERNET
+import us.projectplanner.android.ui.offline.assertTypingOutlastsTheSignal
 import us.projectplanner.android.ui.theme.PPFamily
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.JsonObject
@@ -462,6 +464,15 @@ class ClaimFormDialogTest {
         rule.runOnIdle { fake.ui = fake.ui.copy(offlineMessage = null) }
         rule.onNodeWithTag("pay.claims.form.offlineTop").assertDoesNotExist()
         rule.onNodeWithTag("pay.claims.form.saveTop").assertIsEnabled()
+    }
+
+    /** Failed before: the words at the top were a row that came and went, and every field below it was then a new one. */
+    @Test fun theSignalGoingAndComingNeverTakesTheKeyboardFromAClaim() {
+        val fake = FakeForm(form())
+        show(fake)
+        // Not the name: the bar's own title carries the tag "pay.claims.form.title" too.
+        scrollTo("pay.claims.form.details")
+        rule.assertTypingOutlastsTheSignal("pay.claims.form.details") { online -> fake.ui = fake.ui.copy(offlineMessage = if (online) null else NEEDS_INTERNET) }
     }
 
     /** iOS's grey words in the empty fields ("Optional", "0.00"). */

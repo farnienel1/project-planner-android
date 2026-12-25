@@ -44,6 +44,8 @@ import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.offline.WithSignal
+import us.projectplanner.android.ui.offline.assertStandsOver
+import us.projectplanner.android.ui.offline.assertTypingOutlastsTheSignal
 import us.projectplanner.android.ui.showUnderEachCondition
 import java.io.File
 
@@ -129,16 +131,28 @@ class HealthSafetyUploadContentTest {
         }
     }
 
-    /** Uploading is online only (`offlineAvailability`): said at the top before a file is picked, and Publish is off. */
+    /** Uploading is online only (`offlineAvailability`): said at the top before a file is picked and again over Publish, which is off. */
     @Test fun withoutASignalItSaysSoAtTheTopAndSendsNothing() {
         form = form.copy(file = pdf, title = "Roof RAMS")
         var online by mutableStateOf(false)
         rule.setContent { WithSignal(online) { Page() } }
-        rule.onNodeWithTag("hsUpload.offline").assertUsable()
+        rule.onNodeWithTag("hsUpload.offlineTop").assertUsable()
         reach("hsUpload.save").assertIsNotEnabled()
+        rule.onNodeWithTag("hsUpload.offline").assertUsable()
+        rule.assertStandsOver("hsUpload.offline", "hsUpload.save")
         rule.runOnIdle { online = true }
         reach("hsUpload.save").assertIsEnabled()
         rule.onNodeWithTag("hsUpload.offline").assertDoesNotExist()
+        reach("hsUpload.name")
+        rule.onNodeWithTag("hsUpload.offlineTop").assertDoesNotExist()
+    }
+
+    /** Failed before: the words at the top were a row that came and went, and the title below it was then a new field. */
+    @Test fun theSignalGoingAndComingNeverTakesTheKeyboardFromTheTitle() {
+        var online by mutableStateOf(true)
+        rule.setContent { WithSignal(online) { Page() } }
+        reach("hsUpload.name")
+        rule.assertTypingOutlastsTheSignal("hsUpload.name") { online = it }
     }
 
     @Test fun aRamsIsPublishedWithItsTitleTradeAndFile() {
@@ -211,7 +225,7 @@ class HealthSafetyUploadContentTest {
             rule.runOnIdle { shown = outcome }
             rule.onNodeWithTag("hsUpload.outcome").assertTextEquals(words)
         }
-        says(HsUploadOutcome.UploadFailed, "Couldn't upload the RAMS file. Check your connection and try again.")
+        says(HsUploadOutcome.UploadFailed, "Couldn’t upload the RAMS file. Check your connection and try again.")
         says(HsUploadOutcome.LinkFailed, "The file uploaded but its link could not be created. Check your connection and try again.")
         says(HsUploadOutcome.Failed("Missing permissions."), "Your change was not saved. Missing permissions. Try again.")
         says(HsUploadOutcome.RulesUnavailable, "Couldn't load the rules — try again")

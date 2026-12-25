@@ -51,10 +51,14 @@ import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.textOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import us.projectplanner.android.ui.components.LocalNameInitials
 import us.projectplanner.android.ui.components.NameInitials
 import us.projectplanner.android.ui.components.PageRefresh
+import us.projectplanner.android.ui.offline.WithSignal
+import us.projectplanner.android.data.NotRead
 
 @RunWith(AndroidJUnit4::class)
 class TasksContentTest {
@@ -930,7 +934,7 @@ class TasksContentTest {
 
     /** iOS `TasksDetailView.errorState`: tasks that could not be read are never "no tasks"; Retry asks again and shows loading. */
     @Test fun tasksThatCouldNotBeReadSayRetry() {
-        val failed = TasksHubUi.Ready(emptyList(), "mine", tabs, "active", emptyList(), offline = true, failed = true)
+        val failed = TasksHubUi.Ready(emptyList(), "mine", tabs, "active", emptyList(), offline = true, unread = NotRead.FAILED)
         val refreshing = mutableStateOf(false)
         rule.setContent { TasksHubContent(failed, {}, {}, {}, {}, refresh = PageRefresh(refreshing.value) { refreshing.value = true }) }
         rule.onNodeWithText("Tasks did not finish loading. Check the connection and try again.").assertIsDisplayed()
@@ -940,8 +944,25 @@ class TasksContentTest {
         assertEquals(true, refreshing.value)
     }
 
+    /** Known issue #1221: without a signal and with none kept on this phone, both pages said there were no tasks. */
+    @Test fun tasksThisPhoneHasNotLoadedAreNotNone() {
+        var job by mutableStateOf(false)
+        rule.setContent {
+            WithSignal(online = false) {
+                if (job) JobTasksContent(JobTasksUi.Ready(tabs, "active", emptyList(), offline = false, unread = NotRead.WAITING), {}, {}, {})
+                else TasksHubContent(TasksHubUi.Ready(emptyList(), "mine", tabs, "active", emptyList(), offline = false, unread = NotRead.WAITING), {}, {}, {}, {})
+            }
+        }
+        rule.onNodeWithTag("tasks.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("tasks.empty").assertDoesNotExist()
+        rule.onNodeWithTag("tasks.stat.active.value", useUnmergedTree = true).assertTextEquals("–")
+        rule.runOnIdle { job = true }
+        rule.onNodeWithTag("jobTasks.page").performScrollToNode(hasTestTag("jobTasks.notRead"))
+        rule.onNodeWithTag("jobTasks.empty").assertDoesNotExist()
+    }
+
     @Test fun aJobsTasksThatCouldNotBeReadSayRetry() {
-        val failed = JobTasksUi.Ready(tabs, "active", emptyList(), offline = true, failed = true)
+        val failed = JobTasksUi.Ready(tabs, "active", emptyList(), offline = true, unread = NotRead.FAILED)
         rule.setContent { JobTasksContent(failed, {}, {}, {}, refresh = PageRefresh(false) { picked += "retry" }) }
         rule.onNodeWithTag("jobTasks.retry").performClick()
         assertEquals(listOf("retry"), picked)

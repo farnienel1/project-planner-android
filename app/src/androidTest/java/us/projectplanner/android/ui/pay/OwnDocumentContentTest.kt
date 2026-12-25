@@ -66,6 +66,7 @@ class OwnDocumentContentTest {
     )
     private val ready = OwnDocumentOffer.Ready(request, "Include UTR and VAT numbers", counterSigned = true)
     private val words = OwnDocumentWords("Generate Timesheet", "Timesheet generated successfully", "Share timesheet")
+    private val changed = "Timesheet pending manager signature — Generate Timesheet unlocks after your line manager counter-signs again."
     private val toSign = "Add any expenses or price work, then sign your timesheet. Your line manager will counter-sign before you can generate it."
 
     private fun sheet(offer: OwnDocumentOffer, status: OwnSheetStatus? = null) = SheetDetail(
@@ -128,16 +129,16 @@ class OwnDocumentContentTest {
         assertEquals(2, closed)
     }
 
-    /** While it is not signed off the rulebook's line stands under it (`timesheetGenerateLockedText`, P765); after a change nothing does. */
+    /** While it is grey the rulebook's line stands under it (`timesheetGenerateButton`, P765), after a change too. */
     @Test fun beforeItIsSignedOffTheButtonIsGrey() {
         var offer by mutableStateOf<OwnDocumentOffer>(OwnDocumentOffer.Locked(toSign))
         rule.setContent { SheetContent(PageState.Ready(sheet(offer)), onBack = {}, document = OwnDocumentActions(words)) }
         to("pay.sheet.document.generate").assertIsNotEnabled()
         to("pay.sheet.document.why").assertTextEquals(toSign)
-        offer = OwnDocumentOffer.Locked()
+        offer = OwnDocumentOffer.Locked(changed)
         rule.waitForIdle()
         to("pay.sheet.document.generate").assertIsNotEnabled()
-        none("pay.sheet.document.why")
+        to("pay.sheet.document.why").assertTextEquals(changed)
         offer = OwnDocumentOffer.Checking("Checking the bookings on this timesheet…", failed = false)
         rule.waitForIdle()
         to("pay.sheet.document.why").assertTextEquals("Checking the bookings on this timesheet…")
@@ -226,7 +227,7 @@ class OwnDocumentContentTest {
     }
 
     @Test fun theGreyButtonsLineStaysReadable() = rule.showUnderEachCondition(content = {
-        SheetContent(PageState.Ready(sheet(OwnDocumentOffer.Locked(toSign))), onBack = {}, document = OwnDocumentActions(words))
+        SheetContent(PageState.Ready(sheet(OwnDocumentOffer.Locked(changed))), onBack = {}, document = OwnDocumentActions(words))
     }) { condition ->
         for (tag in listOf("pay.sheet.document.generate", "pay.sheet.document.why")) {
             to(tag).assertExists()

@@ -39,6 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -108,6 +109,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import us.projectplanner.android.data.ProfilePhotoSaver
+import us.projectplanner.android.data.ProfilePhotoSaving
 import androidx.hilt.navigation.compose.hiltViewModel
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 
@@ -117,18 +119,24 @@ import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class MyProfileViewModel @Inject constructor(
-    private val config: PlatformConfigRepository,
+class MyProfileViewModel internal constructor(
+    /** [accountData] with the platform's settings. */
+    private val account: (Session, SessionDataViewModel, CoroutineScope) -> AccountData,
     private val writer: OwnAccountWriter,
     private val rowCopier: LinkedRowCopier,
-    photos: ProfilePhotoSaver,
+    photos: ProfilePhotoSaving,
+    /** Save and a photo being sent go on to their end when the page, or its company, is left meanwhile, as the iPhone's do. */
+    private val sends: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) : ViewModel() {
-    private val data = MutableStateFlow<AccountData?>(null)
+    @Inject constructor(config: PlatformConfigRepository, writer: OwnAccountWriter, rowCopier: LinkedRowCopier, photos: ProfilePhotoSaver) :
+        this({ session, shared, scope -> accountData(session, shared, config, scope) }, writer, rowCopier, photos)
+
+    private val data = MutableStateFlow<Flow<AccountLoad<MyProfile>>?>(null)
     private var session: Session? = null
     private var engine: RulebookEngine? = null
 
     val profile: StateFlow<AccountLoad<MyProfile>> = data
-        .flatMapLatest { it?.profile ?: flowOf(AccountLoad.Loading) }
+        .flatMapLatest { it ?: flowOf(AccountLoad.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountLoad.Loading)
 
     private val figuresData = MutableStateFlow<MyProfileFiguresData?>(null)
@@ -148,9 +156,7 @@ class MyProfileViewModel @Inject constructor(
 
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
-        this.session = session
-        engine = shared.engine
-        data.value = accountData(session, shared, config, viewModelScope)
+        open(session, shared.engine, account(session, shared, viewModelScope).profile)
         figuresData.value = MyProfileFiguresData(
             engine = shared.engine,
             lists = MyProfileFiguresLists.of(shared.organization(session)),
@@ -164,18 +170,27 @@ class MyProfileViewModel @Inject constructor(
             // "Try again" also asks where the booking download starts, when that had no answer (known issue #97 a).
             retryDownload = { shared.organization(session).retryDownloadStart() },
         )
+    }
+
+    /** What the editors and the photo need. */
+    internal fun open(session: Session, engine: RulebookEngine, profile: Flow<AccountLoad<MyProfile>>) {
+        this.session = session
+        this.engine = engine
+        data.value = profile
         viewModelScope.launch {
-            val max = shared.engine.sensitiveValueMax()
+            val max = engine.sensitiveValueMax()
             editState.update { it.copy(maxLength = max) }
         }
     }
 
     /** The photo's Change (iOS `SettingsProfileDetailView`): the person's own photo. */
-    internal val photoChange = ProfilePhotoChange(viewModelScope, photos) {
+    internal val photoChange = ProfilePhotoChange(viewModelScope, photos, sendScope = sends) {
         val s = session
         val e = engine
         if (s == null || e == null) null else PhotoTarget(s, e) { PhotoOwner.self(s) }
     }
+
+    override fun onCleared() = photoChange.close()
 
     /** The Operatives row's copy after a late confirmation: it finishes even when the page has gone, as iOS's does. */
     private val lateCopies = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -226,7 +241,8 @@ class MyProfileViewModel @Inject constructor(
 
     /**
      * iOS `saveProfile`: the mobile number (when changed), then the billing details (when changed). Each is one rulebook
-     * write ([OwnAccountWriter]); a refused one keeps its draft and says why.
+     * write ([OwnAccountWriter]); a refused one keeps its draft and says why. It runs in [sends]: another company
+     * opened meanwhile would else leave the billing details unsent, with nothing said.
      */
     fun save() {
         val s = session ?: return
@@ -236,7 +252,7 @@ class MyProfileViewModel @Inject constructor(
         if (start.saving || !start.dirty(p)) return
         editState.update { it.copy(saving = true, mobileNote = null, billingNote = null) }
         val generation = discards
-        viewModelScope.launch {
+        sends.launch {
             var mobileDraft = start.mobile
             var vat = start.vat
             var utr = start.utr

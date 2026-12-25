@@ -23,11 +23,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.ui.assertLiftedTile
+import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.offline.WithSignal
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.subcontractors.FirmContent
 import us.projectplanner.android.ui.subcontractors.FirmPersonUi
@@ -57,6 +60,22 @@ class CatalogueContentTest {
     @Test fun noClientsSaysSo() {
         rule.setContent { ClientsContent(PageState.Ready(emptyList()), {}, {}) }
         rule.onNodeWithText("No Clients Added Yet").assertIsDisplayed()
+    }
+
+    /** Known issue #1221: a list this phone never read said "No Clients Added Yet" and 0. */
+    @Test fun clientsThatWereNotReadAreNotNone() {
+        rule.setContent { WithSignal(online = false) { ClientsContent(PageState.Ready(emptyList(), unread = NotRead.WAITING), {}, {}) } }
+        rule.onNodeWithTag("clients.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("clients.empty").assertDoesNotExist()
+        rule.onNodeWithTag("clients.count").assertTextEquals("–")
+    }
+
+    @Test fun firmsThatWereNotReadAreNotNone() {
+        val none = PageState.Ready(SubcontractorsUi(emptyList(), canManage = true), unread = NotRead.FAILED)
+        rule.setContent { SubcontractorsContent(none, {}, {}) }
+        rule.onNodeWithTag("subcontractors.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("subcontractors.empty").assertDoesNotExist()
+        rule.onNodeWithTag("subcontractors.stat.firms.value").assertTextEquals("–")
     }
 
     private val project = ClientJobUi(WorksKind.Projects, WorkRow(
@@ -100,6 +119,16 @@ class CatalogueContentTest {
             assertFalse("the email is cut", layoutOf("office@construction.example").multiParagraph.didExceedMaxLines)
             // Its light-mode green is 3.4:1 on the dark card.
             if (condition.dark) assertEquals(PPInk.GreenText, layoutOf("020 7946 0001").layoutInput.style.color)
+        }
+    }
+
+    /** iOS `.lineLimit(2)`: an address too long for its two lines ends in "…", so nobody takes it for the whole of it. */
+    @Test fun aLongAddressEndsInDots() {
+        val address = "Ground Floor Reception, Unit 14, The Example Business Park, 100 Sample Street, Upper Exampleton, West Sampleshire, EX1 1AA"
+        val client = ClientUi("c1", "Example Construction", null, null, address)
+        rule.showUnderEachCondition(content = { ClientsContent(PageState.Ready(listOf(client)), {}, {}) }) {
+            rule.onNodeWithTag("clients.page").performScrollToNode(hasTestTag("clients.row.c1"))
+            rule.onNodeWithText(address, useUnmergedTree = true).assertTextMatchesIosLimit(2, ellipsis = true)
         }
     }
 

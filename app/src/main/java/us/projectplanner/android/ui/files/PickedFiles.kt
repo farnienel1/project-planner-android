@@ -15,6 +15,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.InputStream
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 /*
@@ -55,9 +56,14 @@ internal suspend fun <T : Any> unlessItHangs(
     firstMs: Long = FIRST_BYTES_MS, quietMs: Long = NEXT_BYTES_MS, io: CoroutineDispatcher = Dispatchers.IO, work: suspend CoroutineScope.(moreCame: () -> Unit) -> T?,
 ): T? {
     val signs = Channel<Unit>(Channel.CONFLATED)
+    // Counted as well: a sign that comes just as a step ends is taken from [signs] and lost with the step.
+    val came = AtomicInteger()
     val apart = CoroutineScope(io).async {
         try {
-            this.work { signs.trySend(Unit) }
+            this.work {
+                came.incrementAndGet()
+                signs.trySend(Unit)
+            }
         } finally {
             signs.close()
         }
@@ -65,17 +71,22 @@ internal suspend fun <T : Any> unlessItHangs(
     try {
         var limit = firstMs
         var quiet = 0L
+        var counted = 0
         while (true) {
             val step = minOf(QUIET_STEP_MS, limit - quiet)
-            when (withTimeoutOrNull(step) { signs.receiveCatching().isSuccess }) {
-                true -> {
-                    quiet = 0
-                    limit = quietMs
-                }
-                false -> break
-                null -> {
-                    quiet += step
-                    if (quiet >= limit) return null
+            val more = withTimeoutOrNull(step) { signs.receiveCatching().isSuccess }
+            if (more == false) break
+            val now = came.get()
+            if (now != counted) {
+                counted = now
+                quiet = 0
+                limit = quietMs
+            } else if (more == null) {
+                quiet += step
+                // Frozen in this last step, the app hears the limit first when it goes on: the finished copy, or a sign, may be there already.
+                if (quiet >= limit) {
+                    if (signs.tryReceive().isClosed) break
+                    if (came.get() == counted) return null
                 }
             }
         }

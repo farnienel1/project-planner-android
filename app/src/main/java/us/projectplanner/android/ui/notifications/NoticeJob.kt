@@ -12,10 +12,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
@@ -40,6 +43,7 @@ import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.schedule.askUntilAnswered
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
 
@@ -141,6 +145,20 @@ internal class NoticeJobFinder(
     }
 }
 
+/**
+ * [find], asked until the rulebook answers: [onMiss] says "Couldn't load the rules — try again" meanwhile, and its Try again
+ * ([asked], `PlannedListener.retryAsks`) asks at once.
+ */
+internal suspend fun untilAnswered(onMiss: () -> Unit, asked: Flow<Unit>?, find: suspend () -> NoticeJob): NoticeJob =
+    askUntilAnswered(onMiss, asked) { find().takeUnless { it == NoticeJob.RulesUnavailable } }
+
+/**
+ * Every job of this list, once the rulebook has answered for it: [onMiss] says when it has not, and the list is waited for here,
+ * which asks again itself on Try again. Asked for anew it would first give its last "no answer" once more.
+ */
+internal suspend fun Flow<Live?>.jobsOnceAnswered(onMiss: () -> Unit): List<JsonObject> =
+    everyJobNamed().onEach { if (it is Live.RulesUnavailable) onMiss() }.filterIsInstance<Live.Rows>().first().everyJob
+
 @HiltViewModel
 class NoticeJobViewModel @Inject constructor(private val engine: RulebookEngine, private val reader: DocumentReader) : ViewModel() {
     private val result = MutableStateFlow<NoticeJob?>(null)
@@ -150,13 +168,16 @@ class NoticeJobViewModel @Inject constructor(private val engine: RulebookEngine,
     fun open(page: Page, session: Session, shared: SessionDataViewModel) {
         if (asking != null) return
         val org = shared.organization(session)
-        val finder = NoticeJobFinder(engine, reader) { (org.jobs.everyJobNamed().first() as? Live.Rows)?.everyJob }
+        val noRules = { result.value = NoticeJob.RulesUnavailable }
+        val finder = NoticeJobFinder(engine, reader) { org.jobs.jobsOnceAnswered(noRules) }
         val section = page.arg("section")
         asking = viewModelScope.launch {
-            result.value = finder.find(
-                session.organizationId, page.arg("id"), page.arg("variation"), page.arg("kind"),
-                talk = section == JobTile.HealthSafety.name, variations = section == JobTile.Variations.name,
-            )
+            result.value = untilAnswered(noRules, asked = shared.listener.retryAsks) {
+                finder.find(
+                    session.organizationId, page.arg("id"), page.arg("variation"), page.arg("kind"),
+                    talk = section == JobTile.HealthSafety.name, variations = section == JobTile.Variations.name,
+                )
+            }
         }
     }
 }

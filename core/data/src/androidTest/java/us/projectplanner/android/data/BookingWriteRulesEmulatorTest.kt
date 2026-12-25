@@ -41,13 +41,11 @@ import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.BookingConflictDecision
-import us.projectplanner.android.rulebook.BookingRef
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.CreateDocumentAnswer
 import us.projectplanner.android.rulebook.bookingCreateDocument
 import us.projectplanner.android.rulebook.bookingDeleteFingerprint
-import us.projectplanner.android.rulebook.bookingReplaceWrites
 import us.projectplanner.android.rulebook.bookingTombstonePath
 import us.projectplanner.android.rulebook.bookingTombstoneWriteFields
 import us.projectplanner.android.rulebook.bookingUpdateWriteFields
@@ -534,20 +532,10 @@ class BookingWriteRulesEmulatorTest {
      * transaction, the new booking's `date` is a Timestamp, and the old one is gone with its tombstone.
      */
     @Test fun aQueuedReplaceIsReplayedWithATimestampDate() = runBlocking<Unit> {
-        val r = rig()
+        rig()
         val old = booking()
         val newId = UUID.randomUUID().toString().uppercase()
-        val outbox = store()
-        val fingerprint = engine.bookingDeleteFingerprint(JsonObject(editable(manager, old).stored + ("collection" to JsonPrimitive("bookings"))), zone)!!
-        val payload = BookingReplacePayload(
-            checkNotNull(BookingSavePayload.create(r.org, BookingCollection.LABOUR, createDocumentFor(manager, newId), zone)),
-            listOf(ReplacedBookingPayload(BookingCollection.LABOUR, old, fingerprint)),
-        )
-        val entry = OutboxEntry(
-            UUID.randomUUID().toString(), "booking.replace", OutboxOperation.BOOKING_REPLACE, r.org, manager.uid, newId,
-            json.encodeToJsonElement(payload) as JsonObject, System.currentTimeMillis(),
-        )
-        assertEquals(BookingEnqueueResult.Queued, outbox.enqueueBookingReplace(entry))
+        val outbox = queuedReplace(manager, old, newId)
         val report = replayer(manager, outbox, null).replay(manager.uid)
         assertEquals("$report", 1, report.synced)
         assertTrue(outbox.entries.value.isEmpty())
@@ -560,8 +548,9 @@ class BookingWriteRulesEmulatorTest {
 
     /**
      * The new booking's create fields from `bookingWriteFields`, with its `date` and `createdAt` (millisecond numbers)
-     * written as Timestamps by hand, for the rules cases below that send a hand-built commit. The app itself writes
-     * `bookingCreateDocument` through `createDocument` (see [aQueuedReplaceIsReplayedWithATimestampDate]).
+     * written as Timestamps by hand, for the hand-built create of a deleted booking's id
+     * ([theJobsManagerDeletesAndLeavesTheTombstone]). The app itself writes `bookingCreateDocument` through
+     * `createDocument` (see [aQueuedReplaceIsReplayedWithATimestampDate]).
      */
     private suspend fun createFields(who: WriterRulesRig.Person, newId: String): Pair<JsonObject, Map<String, Any>> {
         val dateToken = "__replaceTestDate__"
@@ -572,39 +561,36 @@ class BookingWriteRulesEmulatorTest {
         return fields to mapOf(dateToken to Timestamp(daySeconds, 0), createdToken to Timestamp.now())
     }
 
-    /**
-     * The commit a Replace sends once P51 lets the create through: the new booking (plain create, with the write
-     * metadata) and, from `bookingReplaceWrites`' plan, the replaced booking's delete and its tombstone (no metadata,
-     * server `deletedAt`), as one transaction.
-     *
-     * This is a hand-built copy of `BookingReplay.replace`, not the app's code path (that one is
-     * [aQueuedReplaceIsReplayedWithATimestampDate]), kept so the same commit can be sent by people the rules refuse.
-     * It differs from `BookingReplay.replace` in these ways:
-     * - it uses the plain create with the guard lifted, not `createDocument`;
-     * - it does not read the new booking's tombstone (`newTombstoneAt`);
-     * - it does not ask `offlineReplaceReplayDecision`, so it always applies the whole plan;
-     * - the builder's `updatedAt` is dropped (the writer's metadata adds the server one) and `date` / `createdAt` are
-     *   Timestamps from [createFields], where the app passes the payload's `serverTimeFields`.
-     */
-    private suspend fun sendReplace(who: WriterRulesRig.Person, old: String, newId: String): TransactionResult<Unit> {
+    /** [who]'s phone with a Replace waiting to be sent, as the app queues it: the new booking [newId] in the place of [old]. */
+    private suspend fun queuedReplace(who: WriterRulesRig.Person, old: String, newId: String): OutboxStore {
         val r = rig()
-        val plan = engine.bookingReplaceWrites(r.org, BookingRef(BookingCollection.LABOUR, newId), listOf(BookingRef(BookingCollection.LABOUR, old)), who.uid)!!.value!!
-        val (fields, tokens) = createFields(who, newId)
-        return r.writer(who.db, guard = CreateGuard { true }).transaction(who.uid, SyncWriteTrigger.OFFLINE_REPLAY) {
-            read(plan.bookingPath)
-            plan.deletes.forEach { read(it.path); read(it.tombstonePath) }
-            create(plan.bookingPath, fields, withMetadata = true, tokens = tokens)
-            plan.deletes.forEach { d ->
-                delete(d.path)
-                create(d.tombstonePath, d.tombstone, withMetadata = false, serverTimeFields = listOf("deletedAt"))
-            }
-        }
+        val fingerprint = engine.bookingDeleteFingerprint(JsonObject(editable(who, old).stored + ("collection" to JsonPrimitive("bookings"))), zone)!!
+        val payload = BookingReplacePayload(
+            checkNotNull(BookingSavePayload.create(r.org, BookingCollection.LABOUR, createDocumentFor(who, newId), zone)),
+            listOf(ReplacedBookingPayload(BookingCollection.LABOUR, old, fingerprint)),
+        )
+        val entry = OutboxEntry(
+            UUID.randomUUID().toString(), "booking.replace", OutboxOperation.BOOKING_REPLACE, r.org, who.uid, newId,
+            json.encodeToJsonElement(payload) as JsonObject, System.currentTimeMillis(),
+        )
+        return store().also { assertEquals(BookingEnqueueResult.Queued, it.enqueueBookingReplace(entry)) }
     }
 
+    /** [who]'s open session, for the replay to judge by (`mayDelete`). */
+    private suspend fun openSession(who: WriterRulesRig.Person): ReplaySessionContext {
+        val r = rig()
+        val session = r.session(who)
+        return ReplaySessionContext().apply { opened(Reads(session, ReplayBookingAccess(r.viewer(who), listOf(parsedJob), emptyList()))) }
+    }
+
+    /** With their session open the rulebook lets the job's manager replace (`offlineReplaceReplayDecision`), and the rules take it. */
     @Test fun theJobsManagersReplaceIsAccepted() = runBlocking<Unit> {
+        rig()
         val old = booking()
-        val newId = "n-" + UUID.randomUUID().toString().take(8)
-        assertEquals(TransactionResult.Committed(Unit), sendReplace(manager, old, newId))
+        val newId = UUID.randomUUID().toString().uppercase()
+        val outbox = queuedReplace(manager, old, newId)
+        val report = replayer(manager, outbox, openSession(manager)).replay(manager.uid)
+        assertEquals("$report", 1, report.synced)
         val created = admin.db.document(path(newId)).get().await()
         assertEquals("android", created.getString("updatedFrom"))
         assertEquals(manager.uid, created.getString("updatedBy"))
@@ -612,16 +598,23 @@ class BookingWriteRulesEmulatorTest {
         assertEquals(manager.uid, admin.db.document(tombstone(old)).get().await().getString("deletedBy"))
     }
 
-    /** The same Replace from the operative or a manager not on the job: refused whole (nothing created or deleted). */
+    /**
+     * The same Replace from the operative or a manager not on the job: refused whole (nothing created or deleted). With
+     * their session open the rulebook refuses it (`mayDelete` false); with none to judge by, the security rules refuse
+     * the app's own commit.
+     */
     @Test fun theSameReplaceIsRefusedForTheOperativeAndAManagerNotOnTheJob() = runBlocking<Unit> {
         rig()
-        for (who in listOf(operative, otherManager)) {
+        for (who in listOf(operative, otherManager)) for (judged in listOf(true, false)) {
             val old = booking()
-            val newId = "n-" + UUID.randomUUID().toString().take(8)
-            val result = sendReplace(who, old, newId)
-            assertEquals("${who.key}: $result", "permission-denied", (result as TransactionResult.Failed).code)
+            val newId = UUID.randomUUID().toString().uppercase()
+            val outbox = queuedReplace(who, old, newId)
+            val report = replayer(who, outbox, if (judged) openSession(who) else null).replay(who.uid)
+            assertEquals("${who.key}, judged=$judged: $report", 0, report.synced)
+            assertEquals("${who.key}, judged=$judged: $report", 1, report.refused)
             assertTrue(admin.db.document(path(old)).get().await().exists())
             assertFalse(admin.db.document(path(newId)).get().await().exists())
+            assertFalse(admin.db.document(tombstone(old)).get().await().exists())
         }
     }
 }

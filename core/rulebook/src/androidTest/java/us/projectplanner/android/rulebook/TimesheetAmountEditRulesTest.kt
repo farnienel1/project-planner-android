@@ -95,11 +95,19 @@ class TimesheetAmountEditRulesTest {
         }
     }
 
-    @Test fun textThatIsNotANumberIsRefusedInTheRulesWords() = runTest {
+    /** Rulebook 1.181.0 (P778): the ⚙ box is read by `typedMoney` first, so "£1,250" is 1,250; an empty box is this rule's to answer. */
+    @Test fun aTypedAmountIsReadFirstAndAnEmptyBoxIsRefusedInTheRulesWords() = runTest {
         val sheet = contract("timesheetReviewAmountEdit").first().getValue("input").jsonObject.getValue("sheet").jsonObject
-        val got = engine.timesheetReviewAmountEdit(sheet, TimesheetAmountEditLists.PRICE_WORK, "PW-1", JsonPrimitive("£1,250"), "UID-LM", true, 1796119200000)!!
-        assertEquals("badAmount", got.getValue("refusal").jsonPrimitive.content)
-        assertEquals("Enter an amount of 0 or more.", got.getValue("message").jsonPrimitive.content)
+        suspend fun edit(amount: JsonPrimitive) =
+            engine.timesheetReviewAmountEdit(sheet, TimesheetAmountEditLists.PRICE_WORK, "PW-1", amount, "UID-LM", true, 1796119200000)!!
+        val typed = engine.typedMoney("£1,250") as TypedAmount.Amount
+        val got = edit(JsonPrimitive(typed.value))
+        assertEquals(JsonNull, got["refusal"])
+        assertEquals("""{"managerDecision":"edited","managerRevisedAmount":1250}""", CanonicalJson.write(got["entry"]))
+        assertEquals(TypedAmount.Nothing, engine.typedMoney(""))
+        val empty = edit(JsonPrimitive(""))
+        assertEquals("badAmount", empty.getValue("refusal").jsonPrimitive.content)
+        assertEquals("Enter an amount of 0 or more.", empty.getValue("message").jsonPrimitive.content)
     }
 
     /** The stored reviewer sheet of the contract's "reviewer's save with decisions", as Review Timesheet's ⚙ saves it. */

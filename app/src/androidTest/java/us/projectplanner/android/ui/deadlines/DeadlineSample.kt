@@ -73,13 +73,16 @@ internal object DeadlineSample {
     private val copy = DeadlineCopy(JsonObject(emptyMap()), JsonNull)
     private val job = DeadlineJob("job-1", smallWorks = false, name = "High Street · P-104")
 
-    fun form(hold: DeadlineSave? = null, edit: Boolean = false, busy: Boolean = false) = DeadlineFormUi(
+    /** On this job: one with no trade and one with a long one (`deadlinePeopleForJob`). */
+    val live = listOf(DeadlinePerson("u-ann", "Ann Lee", "On this job", isLive = true), DeadlinePerson("u-zed", "Zed Featherstonehaugh", "On this job · Fire and Security Engineer", isLive = true))
+
+    fun form(hold: DeadlineSave? = null, edit: Boolean = false, busy: Boolean = false, live: List<DeadlinePerson> = this.live) = DeadlineFormUi(
         opened = if (edit) copy else null, id = "d1", job = job,
         fields = DeadlineFormFields(
             title = "1st fix", detail = "Sockets and lighting", floors = listOf("Ground Floor"), customFloor = true, customFloors = "Plant deck", trade = "General",
             hasStart = true, startDayKey = "2026-11-01", dueDayKey = "2026-12-10", people = listOf("u-al"), reminder = true,
         ),
-        trades = listOf("General", "Electrical"), people = listOf(DeadlinePerson("u-al", "Al Op", "Electrician"), DeadlinePerson("u-bo", "Bo Mason", "Bricklayer"), DeadlinePerson("u-al2", "Al Op", "al.op@example.test")), siteAudit = null,
+        trades = listOf("General", "Electrical"), people = live + listOf(DeadlinePerson("u-al", "Al Op", "Electrician"), DeadlinePerson("u-bo", "Bo Mason", "Bricklayer"), DeadlinePerson("u-al2", "Al Op", "al.op@example.test")), siteAudit = null,
         startText = "Sun 1 Nov 2026", dueText = "Thu 10 Dec 2026", hold = hold, busy = busy,
     )
 

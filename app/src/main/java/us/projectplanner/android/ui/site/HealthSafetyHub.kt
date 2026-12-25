@@ -38,8 +38,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.rulebook.HealthSafetyHubStats
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.figure
 
 /*
  * The manager Hub tab (parity A54). iOS: `ProjectHealthSafetyView.swift` `managerHub` (:1472) with `HSStatTile`
@@ -95,12 +97,12 @@ private fun HubStat.look(): Pair<ImageVector, Color> = when (key) {
  * hold "signatures" at 2x, so the label split mid-word (CI 21 Dec, LargeTextSmallScreen). Layout only.
  */
 @Composable
-internal fun HubStatGrid(stats: List<HubStat>, onOpen: (HubStat) -> Unit) {
+internal fun HubStatGrid(stats: List<HubStat>, unread: NotRead? = null, onOpen: (HubStat) -> Unit) {
     val perRow = if (LocalDensity.current.fontScale > 1.3f) 1 else 2
     Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().testTag("healthSafety.hub.stats"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         stats.chunked(perRow).forEach { pair ->
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                pair.forEach { stat -> HubStatTile(stat, onOpen = { onOpen(stat) }, modifier = Modifier.weight(1f).fillMaxHeight()) }
+                pair.forEach { stat -> HubStatTile(stat, unread, onOpen = { onOpen(stat) }, modifier = Modifier.weight(1f).fillMaxHeight()) }
                 if (pair.size < perRow) Spacer(Modifier.weight(1f))
             }
         }
@@ -109,7 +111,7 @@ internal fun HubStatGrid(stats: List<HubStat>, onOpen: (HubStat) -> Unit) {
 
 /** iOS `HSStatTile`: the figure with its icon in the accent, the label under it (two lines kept), the whole tile a button. */
 @Composable
-internal fun HubStatTile(stat: HubStat, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+internal fun HubStatTile(stat: HubStat, unread: NotRead? = null, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val (icon, accent) = stat.look()
     val tone = PPInk.textFor(accent)
     Column(
@@ -121,7 +123,7 @@ internal fun HubStatTile(stat: HubStat, onOpen: () -> Unit, modifier: Modifier =
             Icon(icon, contentDescription = null, tint = tone, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(6.dp))
             Text(
-                stat.value.toString(),
+                figure(stat.value.toString(), unread),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.ExtraBold,
                 color = tone,

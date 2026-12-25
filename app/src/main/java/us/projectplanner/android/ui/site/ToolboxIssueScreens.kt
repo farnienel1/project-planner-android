@@ -67,6 +67,7 @@ import androidx.compose.ui.window.DialogProperties
 import us.projectplanner.android.R
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsScheduledTalks
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.ToolboxIssueOutcome
 import us.projectplanner.android.data.ToolboxIssuer
 import us.projectplanner.android.rulebook.ToolboxPeopleGroup
@@ -75,6 +76,8 @@ import us.projectplanner.android.rulebook.ToolboxTalkPicker
 import us.projectplanner.android.rulebook.ToolboxScheduleChoice
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.LastUpdatedLabel
+import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -146,8 +149,18 @@ private fun ToolboxIssueFormPage(form: ToolboxIssueForm, page: PageState<Toolbox
     Column(Modifier.fillMaxSize().background(PPInk.Page).imePadding()) {
         Box(Modifier.weight(1f)) {
             PPPage(title = title, tag = "toolboxIssue", onBack = actions::close, inlineTitle = true, plainBar = true) {
-                stateItems(page, "toolboxIssue") { p ->
-                    offline?.let { item { Column(Modifier.padding(horizontal = 20.dp)) { OfflineNote(it, "toolboxIssue.offline") } } }
+                stateItems((page as? PageState.Ready)?.copy(offline = false) ?: page, "toolboxIssue") { p ->
+                    // What comes and goes with the signal, in a row that is always there: one more row above the search takes the
+                    // keyboard from it. Where the button scrolls with the page, why it is off is said here too, before anything
+                    // is picked.
+                    item {
+                        Column {
+                            if ((page as? PageState.Ready)?.offline == true) {
+                                LastUpdatedLabel(Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("toolboxIssue.lastUpdated"))
+                            }
+                            if (!pinned) offline?.let { Column(Modifier.padding(horizontal = 20.dp)) { OfflineNote(it, "toolboxIssue.offlineTop") } }
+                        }
+                    }
                     if (form.adding != null) {
                         item { CapsTitle(stringResource(R.string.tbi_selected_talk)) }
                         item { TalkCard(form.adding.title, null, "toolboxIssue.talk") }
@@ -168,13 +181,13 @@ private fun ToolboxIssueFormPage(form: ToolboxIssueForm, page: PageState<Toolbox
                         item { CapsTitle(stringResource(R.string.tbi_chosen)) }
                         item { ChosenCard(p.chosen, actions::togglePerson) }
                     }
-                    if (!pinned) item { SendFooter(form, p, sending, held = offline != null, actions::send) }
+                    if (!pinned) item { SendFooter(form, p, sending, held = offline, actions::send) }
                 }
             }
         }
         if (pinned && ready != null) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(PPInk.Line))
-            SendFooter(form, ready, sending, held = offline != null, actions::send, Modifier.background(PPInk.Card).clearOfTheSides().navigationBarsPadding())
+            SendFooter(form, ready, sending, held = offline, actions::send, Modifier.background(PPInk.Card).clearOfTheSides().navigationBarsPadding())
         }
     }
 }
@@ -423,11 +436,11 @@ private fun ChosenCard(people: List<ToolboxChosenPerson>, onRemove: (String) -> 
  * chosen and (when scheduling) the day and time are a real moment; what may be sent is still the rulebook's to say.
  */
 @Composable
-private fun SendFooter(form: ToolboxIssueForm, page: ToolboxIssuePage, sending: Boolean, held: Boolean, onSend: () -> Unit, modifier: Modifier = Modifier) {
+private fun SendFooter(form: ToolboxIssueForm, page: ToolboxIssuePage, sending: Boolean, held: String?, onSend: () -> Unit, modifier: Modifier = Modifier) {
     val adding = form.adding != null
     val somebody = page.chosen.isNotEmpty() || (form.includeIssuer && !adding)
     val ready = somebody && (adding || (form.talk != null && (!form.scheduled || page.schedule.time.publishAtMs != null)))
-    val enabled = ready && !sending && !held
+    val enabled = ready && !sending && held == null
     val label = when {
         sending -> stringResource(R.string.tbi_sending)
         adding -> page.copy.addRecipients
@@ -439,6 +452,7 @@ private fun SendFooter(form: ToolboxIssueForm, page: ToolboxIssuePage, sending: 
         if (page.chosen.isNotEmpty() || !somebody) {
             Text(page.selectedText, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.testTag("toolboxIssue.selected"))
         }
+        held?.let { OfflineNote(it, "toolboxIssue.offline") }
         Text(
             label,
             style = MaterialTheme.typography.titleMedium,
@@ -499,7 +513,7 @@ internal fun LazyListScope.toolboxLibraryItems(
     belowChips: (@Composable () -> Unit)? = null,
     end: @Composable (ToolboxPickerTalk) -> Unit,
 ) {
-    item(key = "$tag.search") { SearchField(search, library.searchPlaceholder, "$tag.search", onChange = onSearch) }
+    item(key = "$tag.search") { SearchField(search, library.searchPlaceholder, "$tag.search", searchKey = true, onChange = onSearch) }
     item(key = "$tag.trade") { ChipRow(library.trades, trade, "$tag.trade", onTrade) }
     belowChips?.let { item { it() } }
     if (incomplete) item { TalkCard(null, stringResource(R.string.tbi_library_incomplete), "$tag.incomplete") }
@@ -579,15 +593,16 @@ private fun LibraryTalkRow(talk: ToolboxPickerTalk, facts: ToolboxTalkRowFacts, 
 
 /** iOS `HSScheduledTalksView`: the talks waiting for their time. A tap opens the talk, to remove it or send it to more people. */
 @Composable
-internal fun ScheduledTalksDialog(scheduled: HsScheduledTalks, onClose: () -> Unit, onOpen: (HsIssueView) -> Unit) {
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) { ScheduledTalksContent(scheduled, onClose, onOpen) }
+internal fun ScheduledTalksDialog(scheduled: HsScheduledTalks, onClose: () -> Unit, onOpen: (HsIssueView) -> Unit, unread: NotRead? = null) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) { ScheduledTalksContent(scheduled, onClose, onOpen, unread) }
 }
 
 @Composable
-internal fun ScheduledTalksContent(scheduled: HsScheduledTalks, onClose: () -> Unit, onOpen: (HsIssueView) -> Unit) {
+internal fun ScheduledTalksContent(scheduled: HsScheduledTalks, onClose: () -> Unit, onOpen: (HsIssueView) -> Unit, unread: NotRead? = null) {
     PPPage(title = scheduled.title, tag = "toolboxScheduled", onBack = onClose, inlineTitle = true, plainBar = true) {
         item { Spacer(Modifier.height(8.dp)) }
-        if (scheduled.talks.isEmpty()) item { TalkCard(null, scheduled.emptyText, "toolboxScheduled.empty") }
+        if (unread != null) item { NotReadCard(unread, "toolboxScheduled") }
+        else if (scheduled.talks.isEmpty()) item { TalkCard(null, scheduled.emptyText, "toolboxScheduled.empty") }
         itemsIndexed(scheduled.talks, key = { index, talk -> "$index-${talk.issue.id}" }) { _, talk ->
             PPCard(radius = HS.CardRadius, tag = "toolboxScheduled.talk.${talk.issue.id}", onClick = { onOpen(talk.issue) }) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

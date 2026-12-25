@@ -22,6 +22,7 @@ import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.data.write.SinkOp
+import us.projectplanner.android.rulebook.DeleteUserQuestion
 import us.projectplanner.android.rulebook.EditUserSections
 import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.StoredDocument
@@ -120,6 +121,7 @@ class UserDeleterTest {
             },
             "userDeleteWrites" to { _ -> c["userDeleteWrites"]!! },
             "FORMER_PERSON_RECORD_SKIPPED_MESSAGE" to { _ -> c["FORMER_PERSON_RECORD_SKIPPED_MESSAGE"]!! },
+            "personSignatureName" to { _ -> JsonPrimitive("Olly Operative") },
             "syncWriteAllowed" to { _ -> JsonPrimitive(true) },
             "writeMetadataFields" to { _ -> json("""{"updatedBy":"a1","updatedFrom":"android"}""") },
             "editOfMissingDocumentIsRefused" to { _ -> JsonPrimitive(false) },
@@ -434,6 +436,26 @@ class UserDeleterTest {
         runCurrent()
     }
 
+    /** P483: the question is told of the signed-in person what the delete is (`userDeleteWrites`): it says whether today's bookings go. */
+    @Test
+    fun theQuestionIsToldWhoDeletesAsTheDeleteIs() = runTest {
+        val manager = json("""{"isSuperAdmin":false,"isAdmin":false,"isManager":true,"isOperativeMode":false}""")
+        for ((role, manages) in listOf(canned["staffAccountRoleAdmin"]!! to false, manager to true)) {
+            val asked = mutableListOf<JsonArray>()
+            val rules = mapOf<String, (JsonArray) -> JsonElement>(
+                "staffAccountRoleOf" to { _ -> role },
+                "canManageOperatives" to { _ -> JsonPrimitive(true) },
+                "deleteUserQuestion" to { a -> asked += a; json("""{"title":"T","message":"M","cancel":"C","confirm":"D"}""") },
+            )
+            assertEquals(DeleteUserQuestion("T", "M", "C", "D"), UserDeleter.question(CannedEngine(rules), session, operative))
+            assertEquals(json("""{"email":"o1@x.test","firstName":"Olly","surname":"Operative"}"""), asked.single()[0])
+            assertEquals(JsonPrimitive(manages), asked.single()[1].jsonObject["actorManagesOperatives"])
+            for (missing in rules.keys - (if (manages) emptySet<String>() else setOf("canManageOperatives"))) {
+                assertEquals(missing, null, UserDeleter.question(CannedEngine(rules - missing), session, operative))
+            }
+        }
+    }
+
     /** Only admins delete `managers` rows: an Operatives manager's plan has none, whatever was found. */
     @Test
     fun anOperativesManagersPlanHasNoManagersRows() = runTest {
@@ -480,6 +502,41 @@ class UserDeleterTest {
         assertEquals(1, s.sink.batches.size)
         assertTrue(s.sink.committed.isEmpty())
         assertTrue(s.jobs.isEmpty())
+    }
+
+    /** iOS `PersonDeleteStopped`: the account is gone and a later step was refused, so what is left behind is said; it read as done. */
+    @Test
+    fun aDeleteThatStopsPartWaySaysWhatWasNotRemoved() = runTest {
+        val s = setup()
+        s.sink.transactionErrors += Refusal("unavailable")
+        val bookings = s.deleter.delete(session, loaded()) as UserDeleteResult.Deleted
+        assertFalse(bookings.complete)
+        val said = bookings.notice!!
+        assertTrue(said, said.startsWith("Olly Operative was deleted, but removing their future bookings, their row in the Operatives and Managers lists and their invitation failed: "))
+        assertTrue(said, said.endsWith(" Check the schedule."))
+        assertEquals("the steps after it are not sent", 1, s.sink.batches.size)
+        // The bookings went and the row did not: only what is left is named, and the schedule needs no look.
+        val rows = setup()
+        rows.sink.onUpdate = { if (it == "organizations/org1/operatives/r1") rows.sink.answerAtOnce = Result.failure(Refusal("unavailable")) }
+        val left = (rows.deleter.delete(session, loaded()) as UserDeleteResult.Deleted).notice!!
+        assertTrue(left, left.startsWith("Olly Operative was deleted, but removing their row in the Operatives and Managers lists and their invitation failed: "))
+        assertFalse(left, "schedule" in left)
+    }
+
+    /** The website's sentence (`EditUserProfile`), on the iPhone too: the jobs they managed still name them. */
+    @Test
+    fun jobsThatStillNameADeletedManagerAreSaid() = runTest {
+        val s = setup()
+        suspend fun told(answer: UserEditSave): UserDeleteResult {
+            val jobs = object : ManagedJobsRemoval {
+                override suspend fun remove(session: Session, loaded: EditUserState.Ready, change: JsonObject): UserEditSave = answer
+            }
+            return UserDeleter(s.engine, FirestoreWriter(s.engine, FakeSink(), PendingWrites(), waitMillis = 1_000), s.reads, jobs, MutableStateFlow(true)).delete(session, loaded())
+        }
+        fun sentence(reason: String) = "Olly Operative was deleted, but removing them from their jobs failed: $reason Check their jobs' managers."
+        assertEquals(UserDeleteResult.Deleted(sentence("It was refused."), complete = false), told(UserEditSave.Failed("It was refused", partly = true)))
+        assertEquals(UserDeleteResult.Deleted(sentence("the jobs could not be read."), complete = false), told(UserEditSave.Failed(UserEditor.JOBS_UNREAD, partly = true)))
+        assertEquals(UserDeleteResult.Deleted(null), told(UserEditSave.Saved()))
     }
 
     /** 1.179.0 (P796): the rule is told the open company and the one their account names, and its sentence is said. */

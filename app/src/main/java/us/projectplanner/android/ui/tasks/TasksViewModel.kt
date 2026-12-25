@@ -25,6 +25,7 @@ import us.projectplanner.android.data.JobTasksState
 import us.projectplanner.android.data.LeaveApprovalsData
 import us.projectplanner.android.data.LeaveApprovalsState
 import us.projectplanner.android.data.LeaveDecider
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.OwnQualificationReminders
 import us.projectplanner.android.data.OwnQualificationRemindersData
 import us.projectplanner.android.data.Session
@@ -127,8 +128,8 @@ sealed interface TasksHubUi {
         val offline: Boolean,
         /** Filters (n), the sort menu, the chips and the sheet; null only in tests that leave them out. */
         val filter: TaskFilterUi? = null,
-        /** The tasks could not be read and none are held ([TaskBoardState.Ready.tasksFailed]): iOS `errorState` with Retry. */
-        val failed: Boolean = false,
+        /** The tasks were not read and none are held ([TaskBoardState.Ready.tasksUnread]): iOS `errorState` with Retry when the read failed. */
+        val unread: NotRead? = null,
         /** The search box; null only in tests that leave it out. */
         val search: TaskSearchPanel? = null,
     ) : TasksHubUi
@@ -340,7 +341,7 @@ class TasksHubViewModel @Inject constructor(
                     tasks = TaskCardUi.list(board, slice.tabs[tab].orEmpty()),
                     offline = board.failedSources > 0,
                     filter = filter,
-                    failed = board.tasksFailed,
+                    unread = board.tasksUnread,
                     search = filtered?.search,
                 )
             }
@@ -368,8 +369,8 @@ sealed interface JobTasksUi {
         val canCreate: Boolean = false,
         /** `taskAccess(role).canEdit`: each card has the pencil (iOS `ProjectTaskRow.canShowSettingsCog`). */
         val canEdit: Boolean = false,
-        /** As [TasksHubUi.Ready.failed]. */
-        val failed: Boolean = false,
+        /** As [TasksHubUi.Ready.unread]. */
+        val unread: NotRead? = null,
         /** As [TasksHubUi.Ready.search]. */
         val search: TaskSearchPanel? = null,
     ) : JobTasksUi
@@ -538,7 +539,7 @@ class JobTasksViewModel @Inject constructor(
                     filter = filter,
                     canCreate = state.board.access["canCreate"] == true,
                     canEdit = state.board.access["canEdit"] == true,
-                    failed = state.board.tasksFailed,
+                    unread = state.board.tasksUnread,
                     search = filtered?.search,
                 )
             }

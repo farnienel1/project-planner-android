@@ -63,7 +63,8 @@ import us.projectplanner.android.rulebook.wholesalerPlaces
 sealed interface ReadState<out T> {
     data object Loading : ReadState<Nothing>
     data object RulesUnavailable : ReadState<Nothing>
-    data class Ready<T>(val value: T, val fromCache: Boolean = false, val failedSources: Int = 0) : ReadState<T>
+    /** [unread]: the page's own list has nothing in it and was not read ([NotRead]); only on the pages that say so. */
+    data class Ready<T>(val value: T, val fromCache: Boolean = false, val failedSources: Int = 0, val unread: NotRead? = null) : ReadState<T>
 }
 
 /**
@@ -87,7 +88,7 @@ internal fun PlannedListener.readRows(
     val held = if (retries == null) snapshots else combine(snapshots, retries) { rows, _ -> rows }
     held.map { rows ->
         val items = parse(rows.documents) ?: return@map Live.RulesUnavailable
-        Live.Rows(items, rows.fromCache, rows.failedSources)
+        Live.Rows(items, rows.fromCache, rows.failedSources, serverAnswered = rows.serverAnswered)
     }
 }.startedAgain(retryAsks) { it is Live.RulesUnavailable }.distinctUntilChanged()
 
@@ -321,7 +322,7 @@ class JobMaterialsData(
                 cutOff = sources.cutOff.takeIf { draftDay != null },
                 statusLabels = statusLabels,
             ),
-        )
+        ).copy(unread = lines.notRead())
     }
 }
 
@@ -562,7 +563,7 @@ class WholesalersData(
         .mapLatest { live ->
             when (live) {
                 Live.RulesUnavailable -> ReadState.RulesUnavailable
-                is Live.Rows -> engine.wholesalerList(live.items, "")?.let { live.ready(it) } ?: ReadState.RulesUnavailable
+                is Live.Rows -> engine.wholesalerList(live.items, "")?.let { live.ready(it).copy(unread = live.notRead()) } ?: ReadState.RulesUnavailable
             }
         }
         .startedAgain(listener.retryAsks) { it == ReadState.RulesUnavailable }
@@ -613,5 +614,5 @@ fun <T> ReadState<List<T>>.fromServer(): List<T>? = (this as? ReadState.Ready)?.
 internal inline fun <T, R : Any> ReadState<T>.then(next: (T) -> R?): ReadState<R> = when (this) {
     ReadState.Loading -> ReadState.Loading
     ReadState.RulesUnavailable -> ReadState.RulesUnavailable
-    is ReadState.Ready -> next(value)?.let { ReadState.Ready(it, fromCache, failedSources) } ?: ReadState.RulesUnavailable
+    is ReadState.Ready -> next(value)?.let { ReadState.Ready(it, fromCache, failedSources, unread) } ?: ReadState.RulesUnavailable
 }

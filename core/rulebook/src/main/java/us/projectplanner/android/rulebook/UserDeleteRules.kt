@@ -188,13 +188,15 @@ fun formerPersonRowSource(id: String, data: JsonObject): JsonObject = JsonObject
 data class DeleteUserQuestion(val title: String, val message: String, val cancel: String, val confirm: String)
 
 /**
- * `deleteUserQuestion(person)` (1.178.0, P483): "Delete user?" with the person's name, the same on Edit user and Manage users.
- * [person] is a parsed users document, asked with its `firstName` and `surname` only. Null without an answer. iOS: none, it
- * asks in its own words (`ManageUsersView`).
+ * `deleteUserQuestion(person, { actorManagesOperatives })` (1.178.0, P483; the bookings since 1.181.0): "Delete user?" with the
+ * person's name and what happens to their bookings, the same on Edit user, Manage users and Operatives. [person] is a parsed
+ * users document, asked with its `firstName`, `surname` and `email` only. [actorManagesOperatives] is what `userDeleteWrites`
+ * is given: that delete leaves today's bookings. Null without an answer. iOS: none, it asks in its own words (`ManageUsersView`).
  */
-suspend fun RulebookEngine.deleteUserQuestion(person: JsonObject): DeleteUserQuestion? {
-    val name = JsonObject(person.filterKeys { it == "firstName" || it == "surname" })
-    val question = call("deleteUserQuestion", JsonArray(listOf(name))).valueOrNull() as? JsonObject ?: return null
+suspend fun RulebookEngine.deleteUserQuestion(person: JsonObject, actorManagesOperatives: Boolean): DeleteUserQuestion? {
+    val name = JsonObject(person.filterKeys { it == "firstName" || it == "surname" || it == "email" })
+    val options = JsonObject(mapOf("actorManagesOperatives" to JsonPrimitive(actorManagesOperatives)))
+    val question = call("deleteUserQuestion", JsonArray(listOf(name, options))).valueOrNull() as? JsonObject ?: return null
     return DeleteUserQuestion(
         title = question["title"].udText() ?: return null,
         message = question["message"].udText() ?: return null,

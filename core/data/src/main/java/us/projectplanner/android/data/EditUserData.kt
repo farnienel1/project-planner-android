@@ -36,6 +36,7 @@ import us.projectplanner.android.rulebook.lineManagerOptions
 import us.projectplanner.android.rulebook.lineManagerSelectedIds
 import us.projectplanner.android.rulebook.maskSensitiveValue
 import us.projectplanner.android.rulebook.memberNameWriterManagesOperative
+import us.projectplanner.android.rulebook.operativesManagerWritesAccepted
 import us.projectplanner.android.rulebook.ownCompanyIsAnother
 import us.projectplanner.android.rulebook.organizationMemberActive
 import us.projectplanner.android.rulebook.permissionLevelOf
@@ -240,6 +241,25 @@ internal sealed interface ActiveHere {
 }
 
 /**
+ * `editUserAccess`, and nothing where the security rules would refuse the save (known issue #1350). The rule gives an Operatives
+ * manager an operative of the open company; the security rules take that change only from a manager whose own company it is and
+ * whose permissions are stored on their account (`operativesManagerWritesAccepted`). Web asks both (`canEditTargetUser`). An
+ * administrator, the creator included, writes as one (`sections.adminMembershipWrite`). Null: one of the two had no answer.
+ */
+internal suspend fun RulebookEngine.editUserAccessHere(
+    viewer: JsonObject,
+    target: JsonObject,
+    creatorUserId: String?,
+    organizationId: String,
+    invitation: SentInvitation? = null,
+): EditUserAccess? {
+    val access = editUserAccess(viewer, target, creatorUserId, organizationId, invitation) ?: return null
+    if (!access.canEdit || access.sections.adminMembershipWrite) return access
+    val accepted = operativesManagerWritesAccepted(viewer, organizationId) ?: return null
+    return if (accepted) access else access.copy(canEdit = false, sections = EditUserSections.NONE)
+}
+
+/**
  * `organizationMemberActive` for [stored], somebody at home in another company, from their membership of this one.
  * Their account's `isActive` is the other company's, and [UserEditor] writes only the membership for them
  * (`userActiveWrites`). A membership the server says is not there is an answer (active, as the rule has it); one that
@@ -301,9 +321,9 @@ internal fun sensitiveRead(engine: RulebookEngine, listener: PlannedListener, se
  * edit them, others view): their name, line managers, user type and Active are this company's own to change ([UserEditor]), and
  * `organizationMemberActive` says whether they are active here. What is on their one account stays with their own company
  * (`homeCompanyEditRefusal`, 1.179.0, P796): the toggles, trade, leave settings and mobile are refused at save, the photo
- * before its upload ([ProfilePhotoSaver]). `userDeleteRefusal` keeps Delete away. Not on the page: their pay, until the owner
- * says whose rate it may start from (P811), and, until after the launch, their VAT and UTR, and Change Super Admin on the
- * viewer's own page in a second company.
+ * before its upload ([ProfilePhotoSaver]). `userDeleteRefusal` keeps Delete away. Their pay is [editPay]'s, told whose account
+ * it is (P811). Not on the page, until after the launch: their VAT and UTR, and Change Super Admin on the viewer's own page in
+ * a second company.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class EditUserData(
@@ -386,7 +406,7 @@ class EditUserData(
     /** `editUserAccess` for [person] before the page is built; null while either is not read, or with no answer. */
     private suspend fun accessTo(person: JsonObject?, organization: Live): EditUserAccess? {
         val company = (organization as? Live.Rows)?.items?.firstOrNull() ?: return null
-        return engine.editUserAccess(viewerRow, person ?: return null, company.text("creatorUserId"), session.organizationId)
+        return engine.editUserAccessHere(viewerRow, person ?: return null, company.text("creatorUserId"), session.organizationId)
     }
 
     /**
@@ -434,7 +454,7 @@ class EditUserData(
         val creatorDoc = organization.items.firstOrNull()
             ?: return withoutOrganization(organization.fromCache, organization.failedSources, summary.offline)
         val creatorUserId = creatorDoc.text("creatorUserId")
-        val access = engine.editUserAccess(viewerRow, stored, creatorUserId, session.organizationId, inputs.rowInputs.invitation) ?: return unavailable
+        val access = engine.editUserAccessHere(viewerRow, stored, creatorUserId, session.organizationId, inputs.rowInputs.invitation) ?: return unavailable
         // 1.147.0 (P282): the Super Admin card and wording are the rulebook's, the creator included (as iOS).
         val superAdmin = access.targetIsSuperAdmin
 
@@ -505,10 +525,8 @@ class EditUserData(
         // Their account as it is stored: what of it goes onto this company's row is `linkedRosterRowProfileFields`'s.
         val linkedRow = linkedRowInputs(summary.person, inputs.users, inputs.rowInputs.rows, inputs.rowInputs.privatePay)
 
-        // Shown where the viewer may see the pay; not while it is still loading, nor for somebody at home in another company:
-        // with no pay record here the page would start from their own company's rate, and the first rate typed would put that
-        // rate into this company's history too (P811, with the owner).
-        val pay = summary.paySource?.takeUnless { people.visiting }?.let { source ->
+        // Shown where the viewer may see the pay; not while it is still loading.
+        val pay = summary.paySource?.let { source ->
             editPay(engine, session, stored, person, level, access.canEdit, source, inputs.rowInputs.history, creatorDoc, Instant.ofEpochMilli(nowMs()).toString()) ?: return unavailable
         }
 
@@ -520,7 +538,7 @@ class EditUserData(
         val superAdminChange = if (isSelf && !people.visiting) (superAdminOffer(engine, viewerRow, stored, creatorUserId, roster, session.organizationId) ?: return unavailable).change else null
 
         return EditUserState.Ready(
-            summary = if (people.visiting) summary.copy(person = person, pay = ProfilePay.Hidden, paySource = null) else summary.copy(person = person),
+            summary = summary.copy(person = person),
             stored = stored,
             person = person,
             roster = roster,

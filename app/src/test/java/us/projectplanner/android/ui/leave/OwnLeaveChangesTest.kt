@@ -4,6 +4,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -51,19 +52,24 @@ class OwnLeaveChangesTest {
         fromCache = false, failedSources = 0, lists = LeavePhoneLists(LeavePhoneList("", "", "", emptyList()), LeavePhoneList("", "", "", emptyList())), dayColours = emptyMap(), request = basis,
     )
 
-    /**
-     * iOS's Cancel is never greyed out: a slow change does not hold the person in the editor. It carries on, an editor opened
-     * since is left alone, and that it was not saved is still said (here: the rulebook gave no answer in the end).
-     */
-    @Test fun cancelDuringASaveClosesTheEditorAndALateFailureStillSaysSo() = runTest(UnconfinedTestDispatcher()) {
-        val slow = CompletableDeferred<Unit>()
+    /** The changes with a rulebook that answers nothing, and only once [slow] is completed. */
+    private fun TestScope.changes(slow: CompletableDeferred<Unit>): OwnLeaveChanges {
         val engine = Slow(slow)
         val notices = object : LeaveRequestNotices {
             override suspend fun leaveRequested(notice: DeferredLeaveNotice, pendingSync: Boolean): NoticeReport = error("nothing is saved here")
             override fun settled(entityId: String, organizationId: String, confirmed: Boolean) = error("nothing is saved here")
         }
         val changer = OwnLeaveChanger(engine, FirestoreWriter(engine, NoWrites, PendingWrites()), MutableStateFlow(true), notices, backgroundScope)
-        val c = OwnLeaveChanges(changer, backgroundScope) { ready }
+        return OwnLeaveChanges(changer, backgroundScope) { ready }
+    }
+
+    /**
+     * iOS's Cancel is never greyed out: a slow change does not hold the person in the editor. It carries on, an editor opened
+     * since is left alone, and that it was not saved is still said (here: the rulebook gave no answer in the end).
+     */
+    @Test fun cancelDuringASaveClosesTheEditorAndALateFailureStillSaysSo() = runTest(UnconfinedTestDispatcher()) {
+        val slow = CompletableDeferred<Unit>()
+        val c = changes(slow)
         c.openEditor("H1")
         c.pickSlot("PM")
         c.saveSlot()
@@ -75,6 +81,35 @@ class OwnLeaveChangesTest {
         slow.complete(Unit)
         assertEquals(LeaveChangeMessage.Error(null), c.ui.value.message)
         assertEquals("the editor opened since stays, on the stored slot", SlotEditorUi("H1", "AM") to false, c.ui.value.editor to c.ui.value.busy)
+    }
+
+    /** Back within the toast's two seconds: "Annual leave booked for 3 days." was said again when the page was opened again. */
+    @Test fun aToastGoesWithItsPageAndAnErrorIsStillTold() {
+        assertNull(BookMessage.Done(selfBooked = true, days = 3).forNextVisit())
+        assertEquals(BookMessage.Error("Not saved"), BookMessage.Error("Not saved").forNextVisit())
+        assertNull(LeaveChangeMessage.Updated.forNextVisit())
+        assertNull(LeaveChangeMessage.Removal("Annual leave removed.").forNextVisit())
+        val failed = LeaveChangeMessage.Removal("Could not remove this annual leave.", removed = false)
+        assertEquals(failed, failed.forNextVisit())
+        assertEquals(LeaveChangeMessage.Error(null), LeaveChangeMessage.Error(null).forNextVisit())
+    }
+
+    /** Back before the answer: a change that was not saved is still told; "Remove this booking?", which had asked nothing yet, does not come up on the next visit. */
+    @Test fun afterThePageClosedOnlyAChangeThatWasNotSavedIsTold() = runTest(UnconfinedTestDispatcher()) {
+        val asking = CompletableDeferred<Unit>()
+        val c = changes(asking)
+        c.askRemove("H1", "24 Dec 2026")
+        c.startAgain()
+        asking.complete(Unit)
+        assertEquals(null to null, c.ui.value.confirmRemove to c.ui.value.message)
+        val saving = CompletableDeferred<Unit>()
+        val d = changes(saving)
+        d.openEditor("H1")
+        d.pickSlot("PM")
+        d.saveSlot()
+        d.startAgain()
+        saving.complete(Unit)
+        assertEquals(LeaveChangeMessage.Error(null), d.ui.value.message)
     }
 
     /** Answers nothing, and only once [slow] is completed. */

@@ -134,8 +134,8 @@
     <string name="client_delete_message">Are you sure you want to delete %1$s? This action cannot be undone.</string>
     <string name="client_created_title">Client Created</string>
     <string name="client_created_message">Client \'%1$s\' has been created successfully!</string>
-    <string name="client_not_saved">Could not save client</string>
-    <string name="client_not_deleted">Could not delete client</string>
+    <string name="client_not_saved">Not saved</string>
+    <string name="client_not_deleted">Not deleted</string>
 
     <!-- Job types -->
     <string name="job_types_title">Job Types Management</string>

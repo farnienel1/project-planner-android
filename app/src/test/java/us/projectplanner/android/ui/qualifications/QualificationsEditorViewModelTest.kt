@@ -176,6 +176,13 @@ class QualificationsEditorViewModelTest {
         return (viewModelScope.coroutineContext.job.children.toSet() - before).single()
     }
 
+    /** A picked file that cannot be read any more. */
+    private fun gone(name: String): Uri = Uri.parse("content://drive.test/$name").also {
+        shadowOf(app.contentResolver).registerInputStream(it, object : InputStream() {
+            override fun read(): Int = throw IOException("gone")
+        })
+    }
+
     /** Save went ahead with the first certificate and left the second behind, without a word. */
     @Test fun saveWaitsForACertificateStillBeingCopied() = runTest {
         val model = model()
@@ -199,11 +206,7 @@ class QualificationsEditorViewModelTest {
     /** Gone from the drive, or its connection: said as that, and not as what the rulebook says of an empty file. */
     @Test fun aCertificateThatCannotBeReadIsSaidToBeSo() = runTest {
         val model = model()
-        val gone = Uri.parse("content://drive.test/gone.pdf")
-        shadowOf(app.contentResolver).registerInputStream(gone, object : InputStream() {
-            override fun read(): Int = throw IOException("gone")
-        })
-        model.attach("Q1", gone)
+        model.attach("Q1", gone("gone.pdf"))
         val form = model.form { it.problem != null && it.preparing.isEmpty() }
         assertEquals(app.getString(R.string.qualifications_edit_file_unreadable), form.problem)
         assertTrue(form.rows.none { it.pending != null })
@@ -212,11 +215,6 @@ class QualificationsEditorViewModelTest {
     /** What was said of the last file goes when another is picked, and refused in the same words that one counts as another refusal. */
     @Test fun aFileRefusedInTheSameWordsIsAnotherRefusal() = runTest {
         val model = model()
-        fun gone(name: String): Uri = Uri.parse("content://drive.test/$name").also {
-            shadowOf(app.contentResolver).registerInputStream(it, object : InputStream() {
-                override fun read(): Int = throw IOException("gone")
-            })
-        }
         model.attach("Q1", gone("one.pdf"))
         val first = model.form { it.problem != null && it.preparing.isEmpty() }
         val slow = PickedFile("ipaf.pdf")
@@ -228,6 +226,24 @@ class QualificationsEditorViewModelTest {
         model.attach("Q1", gone("two.pdf"))
         val second = model.form { it.problem != null && it.preparing.isEmpty() }
         assertEquals(first.problem to first.refusals + 1, second.problem to second.refusals)
+    }
+
+    /** Two picked, and the second refused while the first was still copied. Failed before: the first came, and the refusal was gone unread. */
+    @Test fun aRefusalStaysWhenAnotherFileComes() = runTest {
+        val model = model()
+        val slow = PickedFile("ipaf.pdf")
+        val copying = model.pick("Q2", slow)
+        model.attach("Q1", gone("card.pdf"))
+        val refused = model.form { it.problem != null && it.preparing == setOf("Q2") }
+
+        slow.arrive()
+        copying.join()
+        val after = model.form { it.preparing.isEmpty() }
+        assertEquals(listOf("Q2"), after.rows.filter { it.pending != null }.map { it.id })
+        assertEquals(refused.problem to refused.refusals, after.problem to after.refusals)
+        // The next press takes it away, as before.
+        model.setExpiryDay("Q1", "2027-01-01")
+        assertNull(model.form { form -> form.rows.any { it.id == "Q1" && it.expiryDayKey != null } }.problem)
     }
 
     /** Cancelled while it was copied: the form is as saved, and stays so when the file does come. */

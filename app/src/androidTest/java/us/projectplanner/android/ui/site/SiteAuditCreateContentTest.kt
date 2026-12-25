@@ -399,6 +399,15 @@ class SiteAuditCreateContentTest {
         assertEquals(1, discarded)
     }
 
+    /** iOS `SiteAuditUploadState.uploading`: one line while its photos go and while it is saved. */
+    @Test fun anAuditOnItsWaySaysItsPhotosAreUploading() {
+        var state by mutableStateOf<SiteAuditSendState>(SiteAuditSendState.Uploading(1, 2))
+        rule.setContent { SiteAuditCreateContent(base.copy(step = SiteAuditStep.Submitted), Recorder(base), onClose = {}, sending = state) }
+        rule.onNodeWithTag("siteAuditSubmitted.text").assertTextEquals("Uploading photos…")
+        rule.runOnIdle { state = SiteAuditSendState.Saving }
+        rule.onNodeWithTag("siteAuditSubmitted.text").assertTextEquals("Uploading photos…")
+    }
+
     @Test fun aSavedAuditIsOpened() {
         var opened = 0
         val r = show(base.copy(step = SiteAuditStep.Submitted), SiteAuditSendState.Saved, SiteAuditSendActions(open = { opened++ }))

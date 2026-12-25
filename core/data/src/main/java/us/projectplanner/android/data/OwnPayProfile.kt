@@ -26,9 +26,10 @@ internal data class OwnPay(val profile: JsonObject?, val loaded: Boolean, val re
  * The ids the roster's read ([RosterPayProfiles.Read]) did not give are read one by one, only when the answer needs them.
  *
  * A former id the server refuses has no profile here, as on web (`readOwnPayProfile`) and the iPhone (`ownPayRecord`):
- * its users document is gone, so the security rules hide it from the person. Any other id the server did not answer for
- * (their own id refused, or only the phone's copy) is never read as "no profile": the rule is asked with a blank profile
- * in its place, and when it picks that one the pay counts as not loaded.
+ * its users document is gone, so the security rules hide it from the person, and it is not asked for again
+ * ([PlannedListener.listenOldLoginDocument]). Any other id the server did not answer for (their own id refused, a read
+ * that failed, or only the phone's copy) is never read as "no profile": the rule is asked with a blank profile in its
+ * place, and when it picks that one the pay counts as not loaded.
  */
 internal class OwnPayProfile(private val engine: RulebookEngine, private val listener: PlannedListener, private val organizationId: String) {
 
@@ -44,13 +45,16 @@ internal class OwnPayProfile(private val engine: RulebookEngine, private val lis
         val others = ids.filterNot(known::containsKey)
         val first = pick(person, known.values, others) ?: return flowOf(null)
         if (first.loaded) return flowOf(first)
-        val reads = others.map { id -> listener.listenDocument(engine.payProfilePath(organizationId, id) ?: return flowOf(null)) }
+        val own = person.text("id")
+        val reads = others.map { id ->
+            val path = engine.payProfilePath(organizationId, id) ?: return flowOf(null)
+            if (id == own) listener.listenDocument(path) else listener.listenOldLoginDocument(path)
+        }
         return combine(reads) { rows ->
-            // A refusal is asked first: the listener reports it as "from the phone's copy" too.
-            val answered = rows.mapIndexed { i, row -> if (row.failedSources > 0) others[i] != person.text("id") else !row.fromCache }
+            val answered = rows.map { it.failedSources == 0 && !it.fromCache }
             val found = rows.filter { it.failedSources == 0 && !it.fromCache }.flatMap { it.documents }
                 .map { engine.parsePayProfileDocument(it.id, it.data) ?: return@combine null }
-            val refused = rows.indices.any { rows[it].failedSources > 0 && !answered[it] }
+            val refused = rows.indices.any { rows[it].failedSources > 0 && others[it] == own }
             pick(person, known.values + found, others.filterIndexed { i, _ -> !answered[i] })?.let { if (it.loaded) it else it.copy(refused = refused) }
         }.onStart { emit(OwnPay(null, loaded = false)) }.distinctUntilChanged()
     }

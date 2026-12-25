@@ -273,6 +273,7 @@ class MyScheduleViewModel @Inject constructor(
             week = null
             calendar.reset()
             _editor.value?.cancel()
+            leaveGate.closeForNewVisit()
         }
         if (!started) return
         this.session = session

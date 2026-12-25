@@ -26,6 +26,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.TaskCompleteStep
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.jobTaskLimitError
+import us.projectplanner.android.rulebook.newTaskAssignees
 import us.projectplanner.android.rulebook.taskAccess
 import us.projectplanner.android.rulebook.taskActionLabels
 import us.projectplanner.android.rulebook.taskActions
@@ -315,14 +316,17 @@ class TaskEditController(
     /**
      * "New task" on a job's Tasks page: the job locked, the rulebook's default priority, To Do, and due today — RULEBOOK
      * 1.91.0 decision C ("A new task's due date still starts as today"), iOS `AddProjectTaskView` `dueDate = Date()`.
-     * Today is `dayKeyInOrganizationZone(now, organisation zone)`, never the phone's zone.
+     * Today is `dayKeyInOrganizationZone(now, organisation zone)`, never the phone's zone. Whoever makes it is on it from the
+     * start (`newTaskAssignees`, P767; iOS "Myself"), and can take themselves off.
      */
     fun openNew(board: TaskBoardState.Ready, jobId: String) {
         scope.launch {
             val retry = { openNew(board, jobId) }
             val priority = engine.taskDefaultPriority() ?: return@launch rulesUnavailable(retry = retry)
             val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(nowMs()), session.timeZone) ?: return@launch rulesUnavailable(retry = retry)
-            val draft = TaskDraft(locationId = jobId, priority = priority, dueDayKey = today)
+            val email = session.user.text("email")?.ifBlank { null } ?: session.email
+            val maker = engine.newTaskAssignees(email, board.managerRows, board.operativeRows) ?: return@launch rulesUnavailable(retry = retry)
+            val draft = TaskDraft(locationId = jobId, managerIds = maker.managerIds, operativeIds = maker.operativeIds, priority = priority, dueDayKey = today)
             limitTasks = board.allTasks
             open(board, null, draft, jobId)
         }

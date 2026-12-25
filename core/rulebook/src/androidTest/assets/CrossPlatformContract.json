@@ -67509,7 +67509,7 @@
       "args": [
         "1.005"
       ],
-      "expected": 1.005
+      "expected": null
     },
     {
       "function": "timesheetEntryAmount",
@@ -157771,8 +157771,7 @@
               "isOperativeMode": false
             }
           }
-        ],
-        "otherLineManagersOpenSheet": true
+        ]
       },
       "expected": [
         {
@@ -157956,8 +157955,7 @@
               "isOperativeMode": false
             }
           }
-        ],
-        "otherLineManagersOpenSheet": true
+        ]
       },
       "expected": [
         {
@@ -158141,8 +158139,7 @@
               "isOperativeMode": false
             }
           }
-        ],
-        "otherLineManagersOpenSheet": true
+        ]
       },
       "expected": [
         {
@@ -158171,191 +158168,6 @@
           "userId": "U-CAT",
           "deepLinkUserId": "U-SAM",
           "deepLinkWeekStartMs": 1796083200000
-        }
-      ]
-    },
-    {
-      "function": "timesheetSignedNotices",
-      "name": "the other line managers get no link, as on the iPhone",
-      "input": {
-        "subject": {
-          "id": "U-SAM",
-          "firstName": "Sam",
-          "surname": "Lee",
-          "email": "u-sam@site.example",
-          "isActive": true,
-          "passwordSet": true,
-          "role": {
-            "isSuperAdmin": false,
-            "isAdmin": false,
-            "isManager": false,
-            "isOperativeMode": true
-          },
-          "assignedManagerUserIds": [
-            "U-ANN",
-            "U-BEN",
-            "U-CAT"
-          ]
-        },
-        "signer": {
-          "id": "U-ANN",
-          "firstName": "Ann",
-          "surname": "Smith",
-          "email": "u-ann@site.example",
-          "isActive": true,
-          "passwordSet": true,
-          "role": {
-            "isSuperAdmin": false,
-            "isAdmin": false,
-            "isManager": true,
-            "isOperativeMode": false
-          }
-        },
-        "signedByName": "Ann Smith",
-        "periodStartDayKey": "2026-12-01",
-        "periodEndDayKey": "2026-12-15",
-        "timeZone": "Europe/London",
-        "revision": 0,
-        "signedAtMs": 1797500000000,
-        "changedByReviewer": false,
-        "payChanged": false,
-        "roster": [
-          {
-            "id": "U-SAM",
-            "firstName": "Sam",
-            "surname": "Lee",
-            "email": "u-sam@site.example",
-            "isActive": true,
-            "passwordSet": true,
-            "role": {
-              "isSuperAdmin": false,
-              "isAdmin": false,
-              "isManager": false,
-              "isOperativeMode": true
-            },
-            "assignedManagerUserIds": [
-              "U-ANN",
-              "U-BEN",
-              "U-CAT"
-            ]
-          },
-          {
-            "id": "U-KIM",
-            "firstName": "Kim",
-            "surname": "Ray",
-            "email": "u-kim@site.example",
-            "isActive": true,
-            "passwordSet": true,
-            "role": {
-              "isSuperAdmin": false,
-              "isAdmin": false,
-              "isManager": false,
-              "isOperativeMode": true
-            },
-            "assignedManagerUserIds": [
-              "U-ANN"
-            ]
-          },
-          {
-            "id": "U-ANN",
-            "firstName": "Ann",
-            "surname": "Smith",
-            "email": "u-ann@site.example",
-            "isActive": true,
-            "passwordSet": true,
-            "role": {
-              "isSuperAdmin": false,
-              "isAdmin": false,
-              "isManager": true,
-              "isOperativeMode": false
-            }
-          },
-          {
-            "id": "U-BEN",
-            "firstName": "Ben",
-            "surname": "Hall",
-            "email": "u-ben@site.example",
-            "isActive": true,
-            "passwordSet": true,
-            "role": {
-              "isSuperAdmin": false,
-              "isAdmin": false,
-              "isManager": true,
-              "isOperativeMode": false
-            }
-          },
-          {
-            "id": "U-CAT",
-            "firstName": "Cat",
-            "surname": "Moss",
-            "email": "u-cat@site.example",
-            "isActive": true,
-            "passwordSet": true,
-            "role": {
-              "isSuperAdmin": false,
-              "isAdmin": false,
-              "isManager": true,
-              "isOperativeMode": false
-            }
-          },
-          {
-            "id": "U-OFFICE",
-            "firstName": "Alex",
-            "surname": "Dean",
-            "email": "u-office@site.example",
-            "isActive": true,
-            "passwordSet": true,
-            "role": {
-              "isSuperAdmin": false,
-              "isAdmin": true,
-              "isManager": false,
-              "isOperativeMode": false
-            }
-          },
-          {
-            "id": "U-OWNER",
-            "firstName": "Jo",
-            "surname": "Park",
-            "email": "u-owner@site.example",
-            "isActive": true,
-            "passwordSet": true,
-            "role": {
-              "isSuperAdmin": true,
-              "isAdmin": true,
-              "isManager": false,
-              "isOperativeMode": false
-            }
-          }
-        ],
-        "otherLineManagersOpenSheet": false
-      },
-      "expected": [
-        {
-          "id": "9C688C7D-C61C-4415-8A2A-B04A94013E7C",
-          "type": "timesheet_signed_by_manager",
-          "title": "Timesheet signed",
-          "message": "Ann Smith signed your timesheet. Next: generate your timesheet.",
-          "userId": "U-SAM",
-          "deepLinkUserId": "U-SAM",
-          "deepLinkWeekStartMs": 1796083200000
-        },
-        {
-          "id": "6109B7B6-2825-4641-86AC-817A21F0ACCD",
-          "type": "line_manager_peer_update",
-          "title": "Line manager update",
-          "message": "Ann Smith signed: Sam Lee's timesheet (1 – 15 December 2026)",
-          "userId": "U-BEN",
-          "deepLinkUserId": null,
-          "deepLinkWeekStartMs": null
-        },
-        {
-          "id": "A1756BCD-3B8A-46B5-A866-26CDD9B6CF8B",
-          "type": "line_manager_peer_update",
-          "title": "Line manager update",
-          "message": "Ann Smith signed: Sam Lee's timesheet (1 – 15 December 2026)",
-          "userId": "U-CAT",
-          "deepLinkUserId": null,
-          "deepLinkWeekStartMs": null
         }
       ]
     },
@@ -158509,8 +158321,7 @@
               "isOperativeMode": false
             }
           }
-        ],
-        "otherLineManagersOpenSheet": true
+        ]
       },
       "expected": [
         {
@@ -158674,8 +158485,7 @@
               "isOperativeMode": false
             }
           }
-        ],
-        "otherLineManagersOpenSheet": true
+        ]
       },
       "expected": [
         {
@@ -158839,8 +158649,7 @@
               "isOperativeMode": false
             }
           }
-        ],
-        "otherLineManagersOpenSheet": true
+        ]
       },
       "expected": [
         {
@@ -159006,8 +158815,7 @@
               "isOperativeMode": false
             }
           }
-        ],
-        "otherLineManagersOpenSheet": true
+        ]
       },
       "expected": [
         {
@@ -159187,8 +158995,7 @@
               "isOperativeMode": false
             }
           }
-        ],
-        "otherLineManagersOpenSheet": true
+        ]
       },
       "expected": [
         {
@@ -159386,8 +159193,7 @@
               "isOperativeMode": false
             }
           }
-        ],
-        "otherLineManagersOpenSheet": true
+        ]
       },
       "expected": [
         {
@@ -159571,8 +159377,7 @@
               "isOperativeMode": false
             }
           }
-        ],
-        "otherLineManagersOpenSheet": true
+        ]
       },
       "expected": [
         {
@@ -159756,8 +159561,7 @@
               "isOperativeMode": false
             }
           }
-        ],
-        "otherLineManagersOpenSheet": true
+        ]
       },
       "expected": [
         {
@@ -159941,8 +159745,7 @@
               "isOperativeMode": false
             }
           }
-        ],
-        "otherLineManagersOpenSheet": true
+        ]
       },
       "expected": [
         {
@@ -160126,8 +159929,7 @@
               "isOperativeMode": false
             }
           }
-        ],
-        "otherLineManagersOpenSheet": true
+        ]
       },
       "expected": []
     },
@@ -161937,7 +161739,7 @@
       },
       "expected": {
         "title": "Delete user?",
-        "message": "Are you sure you want to delete Sam Lee? This action cannot be undone.",
+        "message": "Delete Sam Lee? Their bookings from today on are removed; past ones stay. This cannot be undone.",
         "cancel": "Cancel",
         "confirm": "Delete"
       }
@@ -161951,7 +161753,7 @@
       },
       "expected": {
         "title": "Delete user?",
-        "message": "Are you sure you want to delete Sam ? This action cannot be undone.",
+        "message": "Delete Sam? Their bookings from today on are removed; past ones stay. This cannot be undone.",
         "cancel": "Cancel",
         "confirm": "Delete"
       }
@@ -161965,7 +161767,7 @@
       },
       "expected": {
         "title": "Delete user?",
-        "message": "Are you sure you want to delete Lee? This action cannot be undone.",
+        "message": "Delete Lee? Their bookings from today on are removed; past ones stay. This cannot be undone.",
         "cancel": "Cancel",
         "confirm": "Delete"
       }
@@ -161976,7 +161778,55 @@
       "input": {},
       "expected": {
         "title": "Delete user?",
-        "message": "Are you sure you want to delete ? This action cannot be undone.",
+        "message": "Delete this person? Their bookings from today on are removed; past ones stay. This cannot be undone.",
+        "cancel": "Cancel",
+        "confirm": "Delete"
+      }
+    },
+    {
+      "function": "deleteUserQuestion",
+      "name": "no name, an email",
+      "input": {
+        "email": "sam@site.example"
+      },
+      "expected": {
+        "title": "Delete user?",
+        "message": "Delete sam@site.example? Their bookings from today on are removed; past ones stay. This cannot be undone.",
+        "cancel": "Cancel",
+        "confirm": "Delete"
+      }
+    },
+    {
+      "function": "deleteUserQuestion",
+      "name": "asked by a manager with the Operatives permission",
+      "input": null,
+      "args": [
+        {
+          "id": "U-SAM",
+          "firstName": "Sam",
+          "surname": "Lee",
+          "email": "u-sam@site.example",
+          "isActive": true,
+          "passwordSet": true,
+          "role": {
+            "isSuperAdmin": false,
+            "isAdmin": false,
+            "isManager": false,
+            "isOperativeMode": true
+          },
+          "assignedManagerUserIds": [
+            "U-ANN",
+            "U-BEN",
+            "U-CAT"
+          ]
+        },
+        {
+          "actorManagesOperatives": true
+        }
+      ],
+      "expected": {
+        "title": "Delete user?",
+        "message": "Delete Sam Lee? Their bookings from tomorrow on are removed; today's and past ones stay. This cannot be undone.",
         "cancel": "Cancel",
         "confirm": "Delete"
       }
@@ -167091,6 +166941,4247 @@
         "new-login"
       ],
       "expected": []
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"1250\"",
+      "args": [
+        "1250"
+      ],
+      "expected": {
+        "amount": 1250,
+        "error": null
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"1,250\"",
+      "args": [
+        "1,250"
+      ],
+      "expected": {
+        "amount": 1250,
+        "error": null
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"1,250.50\"",
+      "args": [
+        "1,250.50"
+      ],
+      "expected": {
+        "amount": 1250.5,
+        "error": null
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"£1,250\"",
+      "args": [
+        "£1,250"
+      ],
+      "expected": {
+        "amount": 1250,
+        "error": null
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"£ 1,250.50\"",
+      "args": [
+        "£ 1,250.50"
+      ],
+      "expected": {
+        "amount": 1250.5,
+        "error": null
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"1,234,567.89\"",
+      "args": [
+        "1,234,567.89"
+      ],
+      "expected": {
+        "amount": 1234567.89,
+        "error": null
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"18.5\"",
+      "args": [
+        "18.5"
+      ],
+      "expected": {
+        "amount": 18.5,
+        "error": null
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\".5\"",
+      "args": [
+        ".5"
+      ],
+      "expected": {
+        "amount": 0.5,
+        "error": null
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"12.\"",
+      "args": [
+        "12."
+      ],
+      "expected": {
+        "amount": 12,
+        "error": null
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"0\"",
+      "args": [
+        "0"
+      ],
+      "expected": {
+        "amount": 0,
+        "error": null
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"1.250\"",
+      "args": [
+        "1.250"
+      ],
+      "expected": {
+        "amount": null,
+        "error": "Type the amount like 1250, 1,250 or 1,250.50."
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"kr 45\"",
+      "args": [
+        "kr 45"
+      ],
+      "expected": {
+        "amount": 45,
+        "error": null
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"A$45\"",
+      "args": [
+        "A$45"
+      ],
+      "expected": {
+        "amount": 45,
+        "error": null
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"1250£\"",
+      "args": [
+        "1250£"
+      ],
+      "expected": {
+        "amount": 1250,
+        "error": null
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"12.34 £\"",
+      "args": [
+        "12.34 £"
+      ],
+      "expected": {
+        "amount": 12.34,
+        "error": null
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "not a text: 18.5",
+      "args": [
+        18.5
+      ],
+      "expected": {
+        "amount": 18.5,
+        "error": null
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"\"",
+      "args": [
+        ""
+      ],
+      "expected": {
+        "amount": null,
+        "error": null
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"   \"",
+      "args": [
+        "   "
+      ],
+      "expected": {
+        "amount": null,
+        "error": null
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "not a text: null",
+      "args": [
+        null
+      ],
+      "expected": {
+        "amount": null,
+        "error": null
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"1,25\"",
+      "args": [
+        "1,25"
+      ],
+      "expected": {
+        "amount": null,
+        "error": "Type the amount like 1250, 1,250 or 1,250.50."
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"1.250,50\"",
+      "args": [
+        "1.250,50"
+      ],
+      "expected": {
+        "amount": null,
+        "error": "Type the amount like 1250, 1,250 or 1,250.50."
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"12,50\"",
+      "args": [
+        "12,50"
+      ],
+      "expected": {
+        "amount": null,
+        "error": "Type the amount like 1250, 1,250 or 1,250.50."
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"1,2500\"",
+      "args": [
+        "1,2500"
+      ],
+      "expected": {
+        "amount": null,
+        "error": "Type the amount like 1250, 1,250 or 1,250.50."
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"0,250\"",
+      "args": [
+        "0,250"
+      ],
+      "expected": {
+        "amount": null,
+        "error": "Type the amount like 1250, 1,250 or 1,250.50."
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\",250\"",
+      "args": [
+        ",250"
+      ],
+      "expected": {
+        "amount": null,
+        "error": "Type the amount like 1250, 1,250 or 1,250.50."
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"1 250\"",
+      "args": [
+        "1 250"
+      ],
+      "expected": {
+        "amount": null,
+        "error": "Type the amount like 1250, 1,250 or 1,250.50."
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"12abc\"",
+      "args": [
+        "12abc"
+      ],
+      "expected": {
+        "amount": null,
+        "error": "Type the amount like 1250, 1,250 or 1,250.50."
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"abc\"",
+      "args": [
+        "abc"
+      ],
+      "expected": {
+        "amount": null,
+        "error": "Type the amount like 1250, 1,250 or 1,250.50."
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"£\"",
+      "args": [
+        "£"
+      ],
+      "expected": {
+        "amount": null,
+        "error": "Type the amount like 1250, 1,250 or 1,250.50."
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"££5\"",
+      "args": [
+        "££5"
+      ],
+      "expected": {
+        "amount": null,
+        "error": "Type the amount like 1250, 1,250 or 1,250.50."
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"-5\"",
+      "args": [
+        "-5"
+      ],
+      "expected": {
+        "amount": null,
+        "error": "Type the amount like 1250, 1,250 or 1,250.50."
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"1e3\"",
+      "args": [
+        "1e3"
+      ],
+      "expected": {
+        "amount": null,
+        "error": "Type the amount like 1250, 1,250 or 1,250.50."
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"1.2.3\"",
+      "args": [
+        "1.2.3"
+      ],
+      "expected": {
+        "amount": null,
+        "error": "Type the amount like 1250, 1,250 or 1,250.50."
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "not a text: -5",
+      "args": [
+        -5
+      ],
+      "expected": {
+        "amount": null,
+        "error": "Type the amount like 1250, 1,250 or 1,250.50."
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"18.555\"",
+      "args": [
+        "18.555"
+      ],
+      "expected": {
+        "amount": null,
+        "error": "Type the amount like 1250, 1,250 or 1,250.50."
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"1.005\"",
+      "args": [
+        "1.005"
+      ],
+      "expected": {
+        "amount": null,
+        "error": "Type the amount like 1250, 1,250 or 1,250.50."
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"18.375\"",
+      "args": [
+        "18.375"
+      ],
+      "expected": {
+        "amount": null,
+        "error": "Type the amount like 1250, 1,250 or 1,250.50."
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "\"1,250.505\"",
+      "args": [
+        "1,250.505"
+      ],
+      "expected": {
+        "amount": null,
+        "error": "Type the amount like 1250, 1,250 or 1,250.50."
+      }
+    },
+    {
+      "function": "typedMoney",
+      "name": "not a text: 18.375",
+      "args": [
+        18.375
+      ],
+      "expected": {
+        "amount": 18.375,
+        "error": null
+      }
+    },
+    {
+      "function": "moneyFieldValue",
+      "name": "not edited",
+      "args": [
+        "18.375",
+        18.375
+      ],
+      "expected": 18.375
+    },
+    {
+      "function": "moneyFieldValue",
+      "name": "edited",
+      "args": [
+        "18.38",
+        18.375
+      ],
+      "expected": "18.38"
+    },
+    {
+      "function": "moneyFieldValue",
+      "name": "edited to another with three decimals",
+      "args": [
+        "18.555",
+        18.375
+      ],
+      "expected": "18.555"
+    },
+    {
+      "function": "moneyFieldValue",
+      "name": "emptied",
+      "args": [
+        "",
+        18.375
+      ],
+      "expected": ""
+    },
+    {
+      "function": "moneyFieldValue",
+      "name": "a new field",
+      "args": [
+        "1,250",
+        null
+      ],
+      "expected": "1,250"
+    },
+    {
+      "function": "variationHourShortcuts",
+      "name": "08:00 to 16:30 with 30 minutes unpaid",
+      "args": [
+        {
+          "policy": {
+            "standardDayStart": "08:00",
+            "standardDayEnd": "16:30",
+            "unpaidBreakMinutes": 30,
+            "standardPaidHours": 8,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "16:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            },
+            "breakPaid": false,
+            "paidHoursDerived": true
+          },
+          "dayKey": "2026-12-21"
+        }
+      ],
+      "expected": [
+        {
+          "label": "Half day",
+          "hours": 4
+        },
+        {
+          "label": "Full day",
+          "hours": 8
+        },
+        {
+          "label": "Day + 2",
+          "hours": 10
+        }
+      ]
+    },
+    {
+      "function": "variationHourShortcuts",
+      "name": "07:30 to 15:00 with no break",
+      "args": [
+        {
+          "policy": {
+            "standardDayStart": "07:30",
+            "standardDayEnd": "15:00",
+            "unpaidBreakMinutes": 0,
+            "standardPaidHours": 7.5,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "16:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            },
+            "breakPaid": false,
+            "paidHoursDerived": true
+          },
+          "dayKey": "2026-12-21"
+        }
+      ],
+      "expected": [
+        {
+          "label": "Half day",
+          "hours": 3.75
+        },
+        {
+          "label": "Full day",
+          "hours": 7.5
+        },
+        {
+          "label": "Day + 2",
+          "hours": 9.5
+        }
+      ]
+    },
+    {
+      "function": "variationHourShortcuts",
+      "name": "the working hours are not known",
+      "args": [
+        {
+          "policy": null,
+          "dayKey": "2026-12-21"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "function": "taskOwnPerson",
+      "name": "on both lists",
+      "args": [
+        {
+          "email": "sam@site.example",
+          "managers": [
+            {
+              "id": "m-1",
+              "email": "Sam@site.example",
+              "isActive": true
+            },
+            {
+              "id": "m-2",
+              "email": "kim@site.example",
+              "isActive": false
+            }
+          ],
+          "operatives": [
+            {
+              "id": "o-1",
+              "email": "sam@site.example"
+            },
+            {
+              "id": "o-2",
+              "email": "kim@site.example"
+            },
+            {
+              "id": "o-3",
+              "email": "ann@site.example",
+              "isActive": false
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "kind": "manager",
+        "id": "m-1"
+      }
+    },
+    {
+      "function": "newTaskAssignees",
+      "name": "on both lists",
+      "args": [
+        {
+          "email": "sam@site.example",
+          "managers": [
+            {
+              "id": "m-1",
+              "email": "Sam@site.example",
+              "isActive": true
+            },
+            {
+              "id": "m-2",
+              "email": "kim@site.example",
+              "isActive": false
+            }
+          ],
+          "operatives": [
+            {
+              "id": "o-1",
+              "email": "sam@site.example"
+            },
+            {
+              "id": "o-2",
+              "email": "kim@site.example"
+            },
+            {
+              "id": "o-3",
+              "email": "ann@site.example",
+              "isActive": false
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "managerIds": [
+          "m-1"
+        ],
+        "operativeIds": []
+      }
+    },
+    {
+      "function": "taskOwnPerson",
+      "name": "their Managers row is off",
+      "args": [
+        {
+          "email": "Kim@site.example",
+          "managers": [
+            {
+              "id": "m-1",
+              "email": "Sam@site.example",
+              "isActive": true
+            },
+            {
+              "id": "m-2",
+              "email": "kim@site.example",
+              "isActive": false
+            }
+          ],
+          "operatives": [
+            {
+              "id": "o-1",
+              "email": "sam@site.example"
+            },
+            {
+              "id": "o-2",
+              "email": "kim@site.example"
+            },
+            {
+              "id": "o-3",
+              "email": "ann@site.example",
+              "isActive": false
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "kind": "operative",
+        "id": "o-2"
+      }
+    },
+    {
+      "function": "newTaskAssignees",
+      "name": "their Managers row is off",
+      "args": [
+        {
+          "email": "Kim@site.example",
+          "managers": [
+            {
+              "id": "m-1",
+              "email": "Sam@site.example",
+              "isActive": true
+            },
+            {
+              "id": "m-2",
+              "email": "kim@site.example",
+              "isActive": false
+            }
+          ],
+          "operatives": [
+            {
+              "id": "o-1",
+              "email": "sam@site.example"
+            },
+            {
+              "id": "o-2",
+              "email": "kim@site.example"
+            },
+            {
+              "id": "o-3",
+              "email": "ann@site.example",
+              "isActive": false
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "managerIds": [],
+        "operativeIds": [
+          "o-2"
+        ]
+      }
+    },
+    {
+      "function": "taskOwnPerson",
+      "name": "their only row is off",
+      "args": [
+        {
+          "email": "ann@site.example",
+          "managers": [
+            {
+              "id": "m-1",
+              "email": "Sam@site.example",
+              "isActive": true
+            },
+            {
+              "id": "m-2",
+              "email": "kim@site.example",
+              "isActive": false
+            }
+          ],
+          "operatives": [
+            {
+              "id": "o-1",
+              "email": "sam@site.example"
+            },
+            {
+              "id": "o-2",
+              "email": "kim@site.example"
+            },
+            {
+              "id": "o-3",
+              "email": "ann@site.example",
+              "isActive": false
+            }
+          ]
+        }
+      ],
+      "expected": null
+    },
+    {
+      "function": "newTaskAssignees",
+      "name": "their only row is off",
+      "args": [
+        {
+          "email": "ann@site.example",
+          "managers": [
+            {
+              "id": "m-1",
+              "email": "Sam@site.example",
+              "isActive": true
+            },
+            {
+              "id": "m-2",
+              "email": "kim@site.example",
+              "isActive": false
+            }
+          ],
+          "operatives": [
+            {
+              "id": "o-1",
+              "email": "sam@site.example"
+            },
+            {
+              "id": "o-2",
+              "email": "kim@site.example"
+            },
+            {
+              "id": "o-3",
+              "email": "ann@site.example",
+              "isActive": false
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "managerIds": [],
+        "operativeIds": []
+      }
+    },
+    {
+      "function": "taskOwnPerson",
+      "name": "on neither list",
+      "args": [
+        {
+          "email": "jo@site.example",
+          "managers": [
+            {
+              "id": "m-1",
+              "email": "Sam@site.example",
+              "isActive": true
+            },
+            {
+              "id": "m-2",
+              "email": "kim@site.example",
+              "isActive": false
+            }
+          ],
+          "operatives": [
+            {
+              "id": "o-1",
+              "email": "sam@site.example"
+            },
+            {
+              "id": "o-2",
+              "email": "kim@site.example"
+            },
+            {
+              "id": "o-3",
+              "email": "ann@site.example",
+              "isActive": false
+            }
+          ]
+        }
+      ],
+      "expected": null
+    },
+    {
+      "function": "newTaskAssignees",
+      "name": "on neither list",
+      "args": [
+        {
+          "email": "jo@site.example",
+          "managers": [
+            {
+              "id": "m-1",
+              "email": "Sam@site.example",
+              "isActive": true
+            },
+            {
+              "id": "m-2",
+              "email": "kim@site.example",
+              "isActive": false
+            }
+          ],
+          "operatives": [
+            {
+              "id": "o-1",
+              "email": "sam@site.example"
+            },
+            {
+              "id": "o-2",
+              "email": "kim@site.example"
+            },
+            {
+              "id": "o-3",
+              "email": "ann@site.example",
+              "isActive": false
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "managerIds": [],
+        "operativeIds": []
+      }
+    },
+    {
+      "function": "taskOwnPerson",
+      "name": "no email",
+      "args": [
+        {
+          "email": "",
+          "managers": [
+            {
+              "id": "m-1",
+              "email": "Sam@site.example",
+              "isActive": true
+            },
+            {
+              "id": "m-2",
+              "email": "kim@site.example",
+              "isActive": false
+            }
+          ],
+          "operatives": [
+            {
+              "id": "o-1",
+              "email": "sam@site.example"
+            },
+            {
+              "id": "o-2",
+              "email": "kim@site.example"
+            },
+            {
+              "id": "o-3",
+              "email": "ann@site.example",
+              "isActive": false
+            }
+          ]
+        }
+      ],
+      "expected": null
+    },
+    {
+      "function": "newTaskAssignees",
+      "name": "no email",
+      "args": [
+        {
+          "email": "",
+          "managers": [
+            {
+              "id": "m-1",
+              "email": "Sam@site.example",
+              "isActive": true
+            },
+            {
+              "id": "m-2",
+              "email": "kim@site.example",
+              "isActive": false
+            }
+          ],
+          "operatives": [
+            {
+              "id": "o-1",
+              "email": "sam@site.example"
+            },
+            {
+              "id": "o-2",
+              "email": "kim@site.example"
+            },
+            {
+              "id": "o-3",
+              "email": "ann@site.example",
+              "isActive": false
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "managerIds": [],
+        "operativeIds": []
+      }
+    },
+    {
+      "function": "siteAuditPhotoStampText",
+      "name": "Europe/London",
+      "args": [
+        1797861900000,
+        "Europe/London"
+      ],
+      "expected": "21 Dec 2026, 14:05"
+    },
+    {
+      "function": "siteAuditPhotoStampText",
+      "name": "Australia/Sydney",
+      "args": [
+        1797861900000,
+        "Australia/Sydney"
+      ],
+      "expected": "22 Dec 2026, 01:05"
+    },
+    {
+      "function": "deadlinePeopleForJob",
+      "name": "everybody active, those on the job first",
+      "args": [
+        {
+          "jobId": "job-1",
+          "users": [
+            {
+              "id": "u-zed",
+              "firstName": "Zed",
+              "surname": "Lee",
+              "email": "zed@site.example",
+              "isActive": true,
+              "passwordSet": true,
+              "isSuperAdmin": false,
+              "permissions": {
+                "adminAccess": false,
+                "manager": false,
+                "operativeMode": true
+              },
+              "tradeTypePreset": "Electrician"
+            },
+            {
+              "id": "u-ann",
+              "firstName": "Ann",
+              "surname": "Lee",
+              "email": "ann@site.example",
+              "isActive": true,
+              "passwordSet": true,
+              "isSuperAdmin": false,
+              "permissions": {
+                "adminAccess": false,
+                "manager": true,
+                "operativeMode": false
+              }
+            },
+            {
+              "id": "u-new",
+              "firstName": "New",
+              "surname": "Lee",
+              "email": "new@site.example",
+              "isActive": true,
+              "passwordSet": false,
+              "isSuperAdmin": false,
+              "permissions": {
+                "adminAccess": false,
+                "manager": false,
+                "operativeMode": true
+              }
+            },
+            {
+              "id": "u-left",
+              "firstName": "Left",
+              "surname": "Lee",
+              "email": "left@site.example",
+              "isActive": true,
+              "passwordSet": false,
+              "isSuperAdmin": false,
+              "permissions": {
+                "adminAccess": false,
+                "manager": false,
+                "operativeMode": true
+              }
+            },
+            {
+              "id": "u-old",
+              "firstName": "Old",
+              "surname": "Lee",
+              "email": "old@site.example",
+              "isActive": false,
+              "passwordSet": true,
+              "isSuperAdmin": false,
+              "permissions": {
+                "adminAccess": false,
+                "manager": false,
+                "operativeMode": true
+              }
+            },
+            {
+              "id": "u-gone",
+              "firstName": "Deleted",
+              "surname": "user",
+              "email": "",
+              "isActive": false,
+              "passwordSet": true,
+              "isSuperAdmin": false,
+              "permissions": {
+                "adminAccess": false,
+                "manager": false,
+                "operativeMode": true
+              }
+            },
+            {
+              "id": "u-kim",
+              "firstName": "Kim",
+              "surname": "Lee",
+              "email": "kim@site.example",
+              "isActive": true,
+              "passwordSet": true,
+              "isSuperAdmin": false,
+              "permissions": {
+                "adminAccess": false,
+                "manager": false,
+                "operativeMode": true
+              }
+            },
+            {
+              "id": "u-bob",
+              "firstName": "Bob",
+              "surname": "Lee",
+              "email": "bob@site.example",
+              "isActive": true,
+              "passwordSet": true,
+              "isSuperAdmin": false,
+              "permissions": {
+                "adminAccess": false,
+                "manager": false,
+                "operativeMode": true
+              },
+              "tradeTypePreset": "Labourer"
+            },
+            {
+              "id": "u-cat",
+              "firstName": "Cat",
+              "surname": "Lee",
+              "email": "cat@site.example",
+              "isActive": true,
+              "passwordSet": true,
+              "isSuperAdmin": false,
+              "permissions": {
+                "adminAccess": false,
+                "manager": true,
+                "operativeMode": false
+              }
+            }
+          ],
+          "claimedEmails": [
+            "zed@site.example",
+            "ann@site.example",
+            "new@site.example",
+            "old@site.example",
+            "kim@site.example",
+            "bob@site.example",
+            "cat@site.example"
+          ],
+          "operatives": [
+            {
+              "id": "op-zed",
+              "email": "zed@site.example"
+            }
+          ],
+          "managers": [
+            {
+              "id": "mg-ann",
+              "email": "ann@site.example"
+            }
+          ],
+          "bookings": [
+            {
+              "operativeId": "op-zed",
+              "projectId": "JOB-1",
+              "status": "Confirmed"
+            },
+            {
+              "operativeId": "u-kim",
+              "projectId": "job-1",
+              "status": "Cancelled"
+            },
+            {
+              "operativeId": "u-bob",
+              "projectId": "job-2",
+              "status": "Confirmed"
+            }
+          ],
+          "managerSiteBookings": [
+            {
+              "userId": "u-cat",
+              "locationId": "job-1",
+              "locationType": "project"
+            }
+          ],
+          "tasks": [
+            {
+              "projectId": "job-1",
+              "assignedManagerIds": [
+                "mg-ann"
+              ],
+              "assignedOperativeIds": []
+            },
+            {
+              "projectId": "job-2",
+              "assignedOperativeId": "u-kim"
+            }
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "id": "u-ann",
+          "name": "Ann Lee",
+          "subtitle": "On this job",
+          "isLive": true
+        },
+        {
+          "id": "u-cat",
+          "name": "Cat Lee",
+          "subtitle": "On this job",
+          "isLive": true
+        },
+        {
+          "id": "u-zed",
+          "name": "Zed Lee",
+          "subtitle": "On this job · Electrician",
+          "isLive": true
+        },
+        {
+          "id": "u-bob",
+          "name": "Bob Lee",
+          "subtitle": "Labourer",
+          "isLive": false
+        },
+        {
+          "id": "u-kim",
+          "name": "Kim Lee",
+          "subtitle": "Operative",
+          "isLive": false
+        },
+        {
+          "id": "u-new",
+          "name": "New Lee",
+          "subtitle": "Operative",
+          "isLive": false
+        }
+      ]
+    },
+    {
+      "function": "deadlinePeopleForJob",
+      "name": "a job with nobody on it",
+      "args": [
+        {
+          "jobId": "job-3",
+          "users": [
+            {
+              "id": "u-zed",
+              "firstName": "Zed",
+              "surname": "Lee",
+              "email": "zed@site.example",
+              "isActive": true,
+              "passwordSet": true,
+              "isSuperAdmin": false,
+              "permissions": {
+                "adminAccess": false,
+                "manager": false,
+                "operativeMode": true
+              },
+              "tradeTypePreset": "Electrician"
+            },
+            {
+              "id": "u-ann",
+              "firstName": "Ann",
+              "surname": "Lee",
+              "email": "ann@site.example",
+              "isActive": true,
+              "passwordSet": true,
+              "isSuperAdmin": false,
+              "permissions": {
+                "adminAccess": false,
+                "manager": true,
+                "operativeMode": false
+              }
+            },
+            {
+              "id": "u-new",
+              "firstName": "New",
+              "surname": "Lee",
+              "email": "new@site.example",
+              "isActive": true,
+              "passwordSet": false,
+              "isSuperAdmin": false,
+              "permissions": {
+                "adminAccess": false,
+                "manager": false,
+                "operativeMode": true
+              }
+            },
+            {
+              "id": "u-left",
+              "firstName": "Left",
+              "surname": "Lee",
+              "email": "left@site.example",
+              "isActive": true,
+              "passwordSet": false,
+              "isSuperAdmin": false,
+              "permissions": {
+                "adminAccess": false,
+                "manager": false,
+                "operativeMode": true
+              }
+            },
+            {
+              "id": "u-old",
+              "firstName": "Old",
+              "surname": "Lee",
+              "email": "old@site.example",
+              "isActive": false,
+              "passwordSet": true,
+              "isSuperAdmin": false,
+              "permissions": {
+                "adminAccess": false,
+                "manager": false,
+                "operativeMode": true
+              }
+            },
+            {
+              "id": "u-gone",
+              "firstName": "Deleted",
+              "surname": "user",
+              "email": "",
+              "isActive": false,
+              "passwordSet": true,
+              "isSuperAdmin": false,
+              "permissions": {
+                "adminAccess": false,
+                "manager": false,
+                "operativeMode": true
+              }
+            },
+            {
+              "id": "u-kim",
+              "firstName": "Kim",
+              "surname": "Lee",
+              "email": "kim@site.example",
+              "isActive": true,
+              "passwordSet": true,
+              "isSuperAdmin": false,
+              "permissions": {
+                "adminAccess": false,
+                "manager": false,
+                "operativeMode": true
+              }
+            },
+            {
+              "id": "u-bob",
+              "firstName": "Bob",
+              "surname": "Lee",
+              "email": "bob@site.example",
+              "isActive": true,
+              "passwordSet": true,
+              "isSuperAdmin": false,
+              "permissions": {
+                "adminAccess": false,
+                "manager": false,
+                "operativeMode": true
+              },
+              "tradeTypePreset": "Labourer"
+            },
+            {
+              "id": "u-cat",
+              "firstName": "Cat",
+              "surname": "Lee",
+              "email": "cat@site.example",
+              "isActive": true,
+              "passwordSet": true,
+              "isSuperAdmin": false,
+              "permissions": {
+                "adminAccess": false,
+                "manager": true,
+                "operativeMode": false
+              }
+            }
+          ],
+          "claimedEmails": [
+            "zed@site.example",
+            "ann@site.example",
+            "new@site.example",
+            "old@site.example",
+            "kim@site.example",
+            "bob@site.example",
+            "cat@site.example"
+          ],
+          "operatives": [
+            {
+              "id": "op-zed",
+              "email": "zed@site.example"
+            }
+          ],
+          "managers": [
+            {
+              "id": "mg-ann",
+              "email": "ann@site.example"
+            }
+          ],
+          "bookings": [
+            {
+              "operativeId": "op-zed",
+              "projectId": "JOB-1",
+              "status": "Confirmed"
+            },
+            {
+              "operativeId": "u-kim",
+              "projectId": "job-1",
+              "status": "Cancelled"
+            },
+            {
+              "operativeId": "u-bob",
+              "projectId": "job-2",
+              "status": "Confirmed"
+            }
+          ],
+          "managerSiteBookings": [
+            {
+              "userId": "u-cat",
+              "locationId": "job-1",
+              "locationType": "project"
+            }
+          ],
+          "tasks": [
+            {
+              "projectId": "job-1",
+              "assignedManagerIds": [
+                "mg-ann"
+              ],
+              "assignedOperativeIds": []
+            },
+            {
+              "projectId": "job-2",
+              "assignedOperativeId": "u-kim"
+            }
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "id": "u-ann",
+          "name": "Ann Lee",
+          "subtitle": "Staff",
+          "isLive": false
+        },
+        {
+          "id": "u-bob",
+          "name": "Bob Lee",
+          "subtitle": "Labourer",
+          "isLive": false
+        },
+        {
+          "id": "u-cat",
+          "name": "Cat Lee",
+          "subtitle": "Staff",
+          "isLive": false
+        },
+        {
+          "id": "u-kim",
+          "name": "Kim Lee",
+          "subtitle": "Operative",
+          "isLive": false
+        },
+        {
+          "id": "u-new",
+          "name": "New Lee",
+          "subtitle": "Operative",
+          "isLive": false
+        },
+        {
+          "id": "u-zed",
+          "name": "Zed Lee",
+          "subtitle": "Electrician",
+          "isLive": false
+        }
+      ]
+    },
+    {
+      "function": "timesheetGenerateButton",
+      "name": "signed off",
+      "args": [
+        {
+          "signed": true,
+          "lineManagerSigns": true,
+          "signedOff": true,
+          "loadingText": null,
+          "beingRebuilt": false,
+          "change": {
+            "reopened": false
+          }
+        }
+      ],
+      "expected": {
+        "enabled": true,
+        "reason": null
+      }
+    },
+    {
+      "function": "timesheetGenerateButton",
+      "name": "signed off, bookings still loading",
+      "args": [
+        {
+          "signed": true,
+          "lineManagerSigns": true,
+          "signedOff": true,
+          "loadingText": "Loading bookings…",
+          "beingRebuilt": false,
+          "change": {
+            "reopened": false
+          }
+        }
+      ],
+      "expected": {
+        "enabled": false,
+        "reason": "Loading bookings…"
+      }
+    },
+    {
+      "function": "timesheetGenerateButton",
+      "name": "signed off, being rebuilt",
+      "args": [
+        {
+          "signed": true,
+          "lineManagerSigns": true,
+          "signedOff": true,
+          "loadingText": null,
+          "beingRebuilt": true,
+          "change": {
+            "reopened": false
+          }
+        }
+      ],
+      "expected": {
+        "enabled": false,
+        "reason": "Being rebuilt from your bookings — your line manager's next visit saves it."
+      }
+    },
+    {
+      "function": "timesheetGenerateButton",
+      "name": "signs for themselves, being rebuilt",
+      "args": [
+        {
+          "signed": true,
+          "lineManagerSigns": false,
+          "signedOff": true,
+          "loadingText": null,
+          "beingRebuilt": true,
+          "change": {
+            "reopened": false
+          }
+        }
+      ],
+      "expected": {
+        "enabled": false,
+        "reason": "Being rebuilt from your bookings — these figures stand until it's re-signed."
+      }
+    },
+    {
+      "function": "timesheetGenerateButton",
+      "name": "not signed",
+      "args": [
+        {
+          "signed": false,
+          "lineManagerSigns": true,
+          "signedOff": false,
+          "loadingText": null,
+          "beingRebuilt": false,
+          "change": {
+            "reopened": false
+          }
+        }
+      ],
+      "expected": {
+        "enabled": false,
+        "reason": "Add any expenses or price work, then sign your timesheet. Your line manager will counter-sign before you can generate it."
+      }
+    },
+    {
+      "function": "timesheetGenerateButton",
+      "name": "not signed, signs for themselves",
+      "args": [
+        {
+          "signed": false,
+          "lineManagerSigns": false,
+          "signedOff": false,
+          "loadingText": null,
+          "beingRebuilt": false,
+          "change": {
+            "reopened": false
+          }
+        }
+      ],
+      "expected": {
+        "enabled": false,
+        "reason": "Add any expenses or price work, then confirm and approve your timesheet to unlock Generate Timesheet."
+      }
+    },
+    {
+      "function": "timesheetGenerateButton",
+      "name": "waiting for the line manager",
+      "args": [
+        {
+          "signed": true,
+          "lineManagerSigns": true,
+          "signedOff": false,
+          "loadingText": null,
+          "beingRebuilt": false,
+          "change": {
+            "reopened": false
+          }
+        }
+      ],
+      "expected": {
+        "enabled": false,
+        "reason": "Timesheet pending manager signature — Generate Timesheet unlocks after your line manager counter-signs."
+      }
+    },
+    {
+      "function": "timesheetGenerateButton",
+      "name": "bookings changed, the person signs again",
+      "args": [
+        {
+          "signed": true,
+          "lineManagerSigns": true,
+          "signedOff": false,
+          "loadingText": null,
+          "beingRebuilt": false,
+          "change": {
+            "reopened": true,
+            "bookingsChanged": true,
+            "waitingFor": "person"
+          }
+        }
+      ],
+      "expected": {
+        "enabled": false,
+        "reason": "Bookings changed since you signed — review and sign again to unlock Generate Timesheet."
+      }
+    },
+    {
+      "function": "timesheetGenerateButton",
+      "name": "bookings changed, the line manager signs again",
+      "args": [
+        {
+          "signed": true,
+          "lineManagerSigns": true,
+          "signedOff": false,
+          "loadingText": null,
+          "beingRebuilt": false,
+          "change": {
+            "reopened": true,
+            "bookingsChanged": true,
+            "waitingFor": "line_manager"
+          }
+        }
+      ],
+      "expected": {
+        "enabled": false,
+        "reason": "Timesheet pending manager signature — Generate Timesheet unlocks after your line manager counter-signs again."
+      }
+    },
+    {
+      "function": "timesheetGenerateButton",
+      "name": "price work added after the sign-off",
+      "args": [
+        {
+          "signed": true,
+          "lineManagerSigns": true,
+          "signedOff": false,
+          "loadingText": null,
+          "beingRebuilt": false,
+          "change": {
+            "reopened": true,
+            "bookingsChanged": false
+          }
+        }
+      ],
+      "expected": {
+        "enabled": false,
+        "reason": "Added after sign-off — waiting for your line manager"
+      }
+    },
+    {
+      "function": "timesheetGenerateButton",
+      "name": "signed price work changed",
+      "args": [
+        {
+          "signed": true,
+          "lineManagerSigns": true,
+          "signedOff": false,
+          "loadingText": null,
+          "beingRebuilt": false,
+          "change": {
+            "reopened": true,
+            "bookingsChanged": false,
+            "signedEntriesChanged": true
+          }
+        }
+      ],
+      "expected": {
+        "enabled": false,
+        "reason": "Your line manager changed your price work or expenses — Generate Timesheet unlocks after they sign it off again."
+      }
+    },
+    {
+      "function": "orgComplianceShareRequest",
+      "name": "make a link",
+      "args": [
+        {
+          "route": "create",
+          "organizationId": "org-1",
+          "documents": [
+            "insurance:doc-1",
+            "accreditations:doc-2"
+          ]
+        }
+      ],
+      "expected": {
+        "method": "POST",
+        "path": "/api/compliance/share-links",
+        "body": {
+          "organizationId": "org-1",
+          "documents": [
+            "insurance:doc-1",
+            "accreditations:doc-2"
+          ]
+        }
+      }
+    },
+    {
+      "function": "orgComplianceShareRequest",
+      "name": "the list",
+      "args": [
+        {
+          "route": "list",
+          "organizationId": "org 1&2"
+        }
+      ],
+      "expected": {
+        "method": "GET",
+        "path": "/api/compliance/share-links?organizationId=org%201%262",
+        "body": null
+      }
+    },
+    {
+      "function": "orgComplianceShareRequest",
+      "name": "turn a link off",
+      "args": [
+        {
+          "route": "revoke",
+          "organizationId": "org-1",
+          "id": "link-1"
+        }
+      ],
+      "expected": {
+        "method": "POST",
+        "path": "/api/compliance/share-links/revoke",
+        "body": {
+          "organizationId": "org-1",
+          "id": "link-1"
+        }
+      }
+    },
+    {
+      "function": "orgComplianceShareOutcome",
+      "name": "a link was made",
+      "args": [
+        "create",
+        200,
+        {
+          "id": "link-1",
+          "url": "https://projectplanner.us/shared/compliance/token-1",
+          "expiresAtMs": 1797602700000,
+          "documentCount": 3
+        }
+      ],
+      "expected": {
+        "kind": "ok",
+        "message": null,
+        "link": {
+          "id": "link-1",
+          "url": "https://projectplanner.us/shared/compliance/token-1",
+          "expiresAtMs": 1797602700000,
+          "documentCount": 3
+        },
+        "links": null
+      }
+    },
+    {
+      "function": "orgComplianceShareOutcome",
+      "name": "the links",
+      "args": [
+        "list",
+        200,
+        {
+          "links": [
+            {
+              "id": "link-1",
+              "documents": [
+                "insurance:doc-1",
+                "insurance:doc-2",
+                "accreditations:doc-3"
+              ],
+              "createdAtMs": 1796997900000,
+              "expiresAtMs": 1797602700000,
+              "openCount": 2,
+              "lastOpenedAtMs": null,
+              "state": "active",
+              "creatorStopped": false
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "kind": "ok",
+        "message": null,
+        "link": null,
+        "links": [
+          {
+            "id": "link-1",
+            "documents": [
+              "insurance:doc-1",
+              "insurance:doc-2",
+              "accreditations:doc-3"
+            ],
+            "createdAtMs": 1796997900000,
+            "expiresAtMs": 1797602700000,
+            "openCount": 2,
+            "lastOpenedAtMs": null,
+            "state": "active",
+            "creatorStopped": false
+          }
+        ]
+      }
+    },
+    {
+      "function": "orgComplianceShareOutcome",
+      "name": "a list with nothing in it",
+      "args": [
+        "list",
+        200,
+        {}
+      ],
+      "expected": {
+        "kind": "ok",
+        "message": null,
+        "link": null,
+        "links": []
+      }
+    },
+    {
+      "function": "orgComplianceShareOutcome",
+      "name": "a link was turned off",
+      "args": [
+        "revoke",
+        200,
+        {
+          "ok": true
+        }
+      ],
+      "expected": {
+        "kind": "ok",
+        "message": null,
+        "link": null,
+        "links": null
+      }
+    },
+    {
+      "function": "orgComplianceShareOutcome",
+      "name": "not signed in",
+      "args": [
+        "list",
+        401,
+        {
+          "error": "Sign in required"
+        }
+      ],
+      "expected": {
+        "kind": "signIn",
+        "message": "Sign in required",
+        "link": null,
+        "links": null
+      }
+    },
+    {
+      "function": "orgComplianceShareOutcome",
+      "name": "an answer without the address of the new link",
+      "args": [
+        "create",
+        200,
+        null
+      ],
+      "expected": {
+        "kind": "tryAgain",
+        "message": "That did not work. Try again.",
+        "link": null,
+        "links": null
+      }
+    },
+    {
+      "function": "orgComplianceShareOutcome",
+      "name": "not an admin",
+      "args": [
+        "create",
+        403,
+        {
+          "error": "Only an admin can share these documents."
+        }
+      ],
+      "expected": {
+        "kind": "notAllowed",
+        "message": "Only an admin can share these documents.",
+        "link": null,
+        "links": null
+      }
+    },
+    {
+      "function": "orgComplianceShareOutcome",
+      "name": "no document chosen",
+      "args": [
+        "create",
+        400,
+        {
+          "error": "Choose at least one document to share."
+        }
+      ],
+      "expected": {
+        "kind": "refused",
+        "message": "Choose at least one document to share.",
+        "link": null,
+        "links": null
+      }
+    },
+    {
+      "function": "orgComplianceShareOutcome",
+      "name": "a link that is not there",
+      "args": [
+        "revoke",
+        404,
+        {
+          "error": "Unknown link."
+        }
+      ],
+      "expected": {
+        "kind": "refused",
+        "message": "Unknown link.",
+        "link": null,
+        "links": null
+      }
+    },
+    {
+      "function": "orgComplianceShareOutcome",
+      "name": "too many links today",
+      "args": [
+        "create",
+        429,
+        {
+          "error": "Too many links today. Try again tomorrow.",
+          "retryAfterSec": 60
+        }
+      ],
+      "expected": {
+        "kind": "tooMany",
+        "message": "Too many links today. Try again tomorrow.",
+        "link": null,
+        "links": null
+      }
+    },
+    {
+      "function": "orgComplianceShareOutcome",
+      "name": "the server could not",
+      "args": [
+        "create",
+        503,
+        {
+          "error": "The link could not be made. Try again."
+        }
+      ],
+      "expected": {
+        "kind": "tryAgain",
+        "message": "The link could not be made. Try again.",
+        "link": null,
+        "links": null
+      }
+    },
+    {
+      "function": "orgComplianceShareOutcome",
+      "name": "an answer with no words",
+      "args": [
+        "list",
+        500,
+        null
+      ],
+      "expected": {
+        "kind": "tryAgain",
+        "message": "That did not work. Try again.",
+        "link": null,
+        "links": null
+      }
+    },
+    {
+      "function": "orgComplianceShareOutcome",
+      "name": "no answer",
+      "args": [
+        "list",
+        0,
+        null
+      ],
+      "expected": {
+        "kind": "tryAgain",
+        "message": "That did not work. Try again.",
+        "link": null,
+        "links": null
+      }
+    },
+    {
+      "function": "complianceShareLinkStatusText",
+      "name": "creatorStopped true",
+      "args": [
+        {
+          "state": "active",
+          "creatorStopped": true
+        }
+      ],
+      "expected": "Stopped — creator is no longer an admin"
+    },
+    {
+      "function": "complianceShareLinkStatusText",
+      "name": "creatorStopped false",
+      "args": [
+        {
+          "state": "active",
+          "creatorStopped": false
+        }
+      ],
+      "expected": null
+    },
+    {
+      "function": "personIdentityWrites",
+      "name": "nothing changed",
+      "args": [
+        {
+          "organizationId": "org-1",
+          "person": {
+            "id": "u-sam",
+            "formerUserIds": [
+              "old-sam"
+            ]
+          },
+          "homeOrganizationId": "org-1",
+          "opened": {
+            "firstName": "Sam",
+            "surname": "Lee",
+            "email": "sam@site.example",
+            "mobileNumber": "07700 900001"
+          },
+          "next": {
+            "firstName": "Sam",
+            "surname": "Lee",
+            "email": "sam@site.example",
+            "mobileNumber": "07700 900001"
+          },
+          "writer": {
+            "userId": "u-admin",
+            "isAdmin": true,
+            "platform": "web"
+          },
+          "sameEmailAccounts": [
+            {
+              "id": "old-sam",
+              "email": "sam@site.example",
+              "passwordSet": true
+            },
+            {
+              "id": "invite-sam",
+              "email": "sam@site.example",
+              "passwordSet": false
+            }
+          ],
+          "staffRows": [
+            {
+              "collection": "operatives",
+              "id": "row-1",
+              "email": "Sam@site.example"
+            },
+            {
+              "collection": "managers",
+              "id": "row-2",
+              "email": "sam@site.example"
+            },
+            {
+              "collection": "managers",
+              "id": "row-3",
+              "email": "kim@site.example"
+            }
+          ],
+          "oldEmailClaimUserId": "u-sam",
+          "nowMs": 1797861900000
+        },
+        {
+          "oldEmailClaim": "kept",
+          "managersRow": "name",
+          "sameEmailAccounts": "name",
+          "emailChecks": false
+        }
+      ],
+      "expected": {
+        "refusal": null,
+        "account": {
+          "set": {},
+          "remove": []
+        },
+        "writes": [
+          {
+            "op": "set",
+            "path": "organizations/org-1/userEmails/sam@site.example",
+            "fields": {
+              "userId": "u-sam"
+            },
+            "timestampFields": [],
+            "serverTimestampFields": []
+          },
+          {
+            "op": "update",
+            "path": "users/old-sam",
+            "fields": {
+              "firstName": "Sam",
+              "surname": "Lee",
+              "lastName": "Lee",
+              "name": "Sam Lee",
+              "displayName": "Sam Lee",
+              "updatedAt": 1797861900000
+            },
+            "timestampFields": [
+              "updatedAt"
+            ],
+            "serverTimestampFields": []
+          },
+          {
+            "op": "update",
+            "path": "users/invite-sam",
+            "fields": {
+              "firstName": "Sam",
+              "surname": "Lee",
+              "lastName": "Lee",
+              "name": "Sam Lee",
+              "displayName": "Sam Lee",
+              "updatedAt": 1797861900000
+            },
+            "timestampFields": [
+              "updatedAt"
+            ],
+            "serverTimestampFields": []
+          },
+          {
+            "op": "update",
+            "path": "organizations/org-1/operatives/row-1",
+            "fields": {
+              "firstName": "Sam",
+              "surname": "Lee",
+              "lastName": "Lee",
+              "name": "Sam Lee",
+              "displayName": "Sam Lee",
+              "updatedAt": 1797861900000
+            },
+            "timestampFields": [
+              "updatedAt"
+            ],
+            "serverTimestampFields": []
+          },
+          {
+            "op": "update",
+            "path": "organizations/org-1/managers/row-2",
+            "fields": {
+              "firstName": "Sam",
+              "surname": "Lee",
+              "lastName": "Lee",
+              "name": "Sam Lee",
+              "displayName": "Sam Lee",
+              "updatedAt": 1797861900000
+            },
+            "timestampFields": [
+              "updatedAt"
+            ],
+            "serverTimestampFields": []
+          }
+        ]
+      }
+    },
+    {
+      "function": "personIdentityWrites",
+      "name": "a new name",
+      "args": [
+        {
+          "organizationId": "org-1",
+          "person": {
+            "id": "u-sam",
+            "formerUserIds": [
+              "old-sam"
+            ]
+          },
+          "homeOrganizationId": "org-1",
+          "opened": {
+            "firstName": "Sam",
+            "surname": "Lee",
+            "email": "sam@site.example",
+            "mobileNumber": "07700 900001"
+          },
+          "next": {
+            "firstName": " Samuel ",
+            "surname": "Lee",
+            "email": "sam@site.example",
+            "mobileNumber": "07700 900001"
+          },
+          "writer": {
+            "userId": "u-admin",
+            "isAdmin": true,
+            "platform": "web"
+          },
+          "sameEmailAccounts": [
+            {
+              "id": "old-sam",
+              "email": "sam@site.example",
+              "passwordSet": true
+            },
+            {
+              "id": "invite-sam",
+              "email": "sam@site.example",
+              "passwordSet": false
+            }
+          ],
+          "staffRows": [
+            {
+              "collection": "operatives",
+              "id": "row-1",
+              "email": "Sam@site.example"
+            },
+            {
+              "collection": "managers",
+              "id": "row-2",
+              "email": "sam@site.example"
+            },
+            {
+              "collection": "managers",
+              "id": "row-3",
+              "email": "kim@site.example"
+            }
+          ],
+          "oldEmailClaimUserId": "u-sam",
+          "nowMs": 1797861900000
+        },
+        {
+          "oldEmailClaim": "kept",
+          "managersRow": "name",
+          "sameEmailAccounts": "name",
+          "emailChecks": false
+        }
+      ],
+      "expected": {
+        "refusal": null,
+        "account": {
+          "set": {
+            "firstName": "Samuel",
+            "surname": "Lee",
+            "lastName": "Lee",
+            "name": "Samuel Lee",
+            "displayName": "Samuel Lee"
+          },
+          "remove": []
+        },
+        "writes": [
+          {
+            "op": "set",
+            "path": "organizations/org-1/userEmails/sam@site.example",
+            "fields": {
+              "userId": "u-sam"
+            },
+            "timestampFields": [],
+            "serverTimestampFields": []
+          },
+          {
+            "op": "update",
+            "path": "users/old-sam",
+            "fields": {
+              "firstName": "Samuel",
+              "surname": "Lee",
+              "lastName": "Lee",
+              "name": "Samuel Lee",
+              "displayName": "Samuel Lee",
+              "updatedAt": 1797861900000
+            },
+            "timestampFields": [
+              "updatedAt"
+            ],
+            "serverTimestampFields": []
+          },
+          {
+            "op": "update",
+            "path": "users/invite-sam",
+            "fields": {
+              "firstName": "Samuel",
+              "surname": "Lee",
+              "lastName": "Lee",
+              "name": "Samuel Lee",
+              "displayName": "Samuel Lee",
+              "updatedAt": 1797861900000
+            },
+            "timestampFields": [
+              "updatedAt"
+            ],
+            "serverTimestampFields": []
+          },
+          {
+            "op": "update",
+            "path": "organizations/org-1/operatives/row-1",
+            "fields": {
+              "firstName": "Samuel",
+              "surname": "Lee",
+              "lastName": "Lee",
+              "name": "Samuel Lee",
+              "displayName": "Samuel Lee",
+              "updatedAt": 1797861900000
+            },
+            "timestampFields": [
+              "updatedAt"
+            ],
+            "serverTimestampFields": []
+          },
+          {
+            "op": "update",
+            "path": "organizations/org-1/managers/row-2",
+            "fields": {
+              "firstName": "Samuel",
+              "surname": "Lee",
+              "lastName": "Lee",
+              "name": "Samuel Lee",
+              "displayName": "Samuel Lee",
+              "updatedAt": 1797861900000
+            },
+            "timestampFields": [
+              "updatedAt"
+            ],
+            "serverTimestampFields": []
+          },
+          {
+            "op": "set",
+            "path": "organizations/org-1/memberNames/u-sam",
+            "fields": {
+              "firstName": "Samuel",
+              "surname": "Lee",
+              "updatedBy": "u-admin",
+              "updatedFrom": "web"
+            },
+            "timestampFields": [],
+            "serverTimestampFields": [
+              "updatedAt"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "function": "personIdentityWrites",
+      "name": "a new name, by a manager of operatives",
+      "args": [
+        {
+          "organizationId": "org-1",
+          "person": {
+            "id": "u-sam",
+            "formerUserIds": [
+              "old-sam"
+            ]
+          },
+          "homeOrganizationId": "org-1",
+          "opened": {
+            "firstName": "Sam",
+            "surname": "Lee",
+            "email": "sam@site.example",
+            "mobileNumber": "07700 900001"
+          },
+          "next": {
+            "firstName": "Samuel",
+            "surname": "Lee",
+            "email": "sam@site.example",
+            "mobileNumber": "07700 900001"
+          },
+          "writer": {
+            "userId": "u-boss",
+            "isAdmin": false,
+            "managesOperative": true,
+            "platform": "web"
+          },
+          "sameEmailAccounts": [
+            {
+              "id": "old-sam",
+              "email": "sam@site.example",
+              "passwordSet": true
+            },
+            {
+              "id": "invite-sam",
+              "email": "sam@site.example",
+              "passwordSet": false
+            }
+          ],
+          "staffRows": [
+            {
+              "collection": "operatives",
+              "id": "row-1",
+              "email": "Sam@site.example"
+            },
+            {
+              "collection": "managers",
+              "id": "row-2",
+              "email": "sam@site.example"
+            },
+            {
+              "collection": "managers",
+              "id": "row-3",
+              "email": "kim@site.example"
+            }
+          ],
+          "oldEmailClaimUserId": "u-sam",
+          "nowMs": 1797861900000
+        },
+        {
+          "oldEmailClaim": "kept",
+          "managersRow": "name",
+          "sameEmailAccounts": "name",
+          "emailChecks": false
+        }
+      ],
+      "expected": {
+        "refusal": null,
+        "account": {
+          "set": {
+            "firstName": "Samuel",
+            "surname": "Lee",
+            "lastName": "Lee",
+            "name": "Samuel Lee",
+            "displayName": "Samuel Lee"
+          },
+          "remove": []
+        },
+        "writes": [
+          {
+            "op": "set",
+            "path": "organizations/org-1/userEmails/sam@site.example",
+            "fields": {
+              "userId": "u-sam"
+            },
+            "timestampFields": [],
+            "serverTimestampFields": []
+          },
+          {
+            "op": "update",
+            "path": "users/old-sam",
+            "fields": {
+              "firstName": "Samuel",
+              "surname": "Lee",
+              "lastName": "Lee",
+              "name": "Samuel Lee",
+              "displayName": "Samuel Lee",
+              "updatedAt": 1797861900000
+            },
+            "timestampFields": [
+              "updatedAt"
+            ],
+            "serverTimestampFields": []
+          },
+          {
+            "op": "update",
+            "path": "organizations/org-1/operatives/row-1",
+            "fields": {
+              "firstName": "Samuel",
+              "surname": "Lee",
+              "lastName": "Lee",
+              "name": "Samuel Lee",
+              "displayName": "Samuel Lee",
+              "updatedAt": 1797861900000
+            },
+            "timestampFields": [
+              "updatedAt"
+            ],
+            "serverTimestampFields": []
+          },
+          {
+            "op": "update",
+            "path": "organizations/org-1/managers/row-2",
+            "fields": {
+              "firstName": "Samuel",
+              "surname": "Lee",
+              "lastName": "Lee",
+              "name": "Samuel Lee",
+              "displayName": "Samuel Lee",
+              "updatedAt": 1797861900000
+            },
+            "timestampFields": [
+              "updatedAt"
+            ],
+            "serverTimestampFields": []
+          },
+          {
+            "op": "set",
+            "path": "organizations/org-1/memberNames/u-sam",
+            "fields": {
+              "firstName": "Samuel",
+              "surname": "Lee",
+              "updatedBy": "u-boss",
+              "updatedFrom": "web"
+            },
+            "timestampFields": [],
+            "serverTimestampFields": [
+              "updatedAt"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "function": "personIdentityWrites",
+      "name": "a new name in a company that is not their own",
+      "args": [
+        {
+          "organizationId": "org-1",
+          "person": {
+            "id": "u-sam",
+            "formerUserIds": [
+              "old-sam"
+            ]
+          },
+          "homeOrganizationId": "org-2",
+          "opened": {
+            "firstName": "Sam",
+            "surname": "Lee",
+            "email": "sam@site.example",
+            "mobileNumber": "07700 900001"
+          },
+          "next": {
+            "firstName": "Samuel",
+            "surname": "Lee",
+            "email": "sam@site.example",
+            "mobileNumber": "07700 900001"
+          },
+          "writer": {
+            "userId": "u-admin",
+            "isAdmin": true,
+            "platform": "web"
+          },
+          "sameEmailAccounts": [
+            {
+              "id": "old-sam",
+              "email": "sam@site.example",
+              "passwordSet": true
+            },
+            {
+              "id": "invite-sam",
+              "email": "sam@site.example",
+              "passwordSet": false
+            }
+          ],
+          "staffRows": [
+            {
+              "collection": "operatives",
+              "id": "row-1",
+              "email": "Sam@site.example"
+            },
+            {
+              "collection": "managers",
+              "id": "row-2",
+              "email": "sam@site.example"
+            },
+            {
+              "collection": "managers",
+              "id": "row-3",
+              "email": "kim@site.example"
+            }
+          ],
+          "oldEmailClaimUserId": "u-sam",
+          "nowMs": 1797861900000
+        },
+        {
+          "oldEmailClaim": "kept",
+          "managersRow": "name",
+          "sameEmailAccounts": "name",
+          "emailChecks": false
+        }
+      ],
+      "expected": {
+        "refusal": null,
+        "account": {
+          "set": {},
+          "remove": []
+        },
+        "writes": [
+          {
+            "op": "set",
+            "path": "organizations/org-1/userEmails/sam@site.example",
+            "fields": {
+              "userId": "u-sam"
+            },
+            "timestampFields": [],
+            "serverTimestampFields": []
+          },
+          {
+            "op": "update",
+            "path": "users/old-sam",
+            "fields": {
+              "firstName": "Samuel",
+              "surname": "Lee",
+              "lastName": "Lee",
+              "name": "Samuel Lee",
+              "displayName": "Samuel Lee",
+              "updatedAt": 1797861900000
+            },
+            "timestampFields": [
+              "updatedAt"
+            ],
+            "serverTimestampFields": []
+          },
+          {
+            "op": "update",
+            "path": "users/invite-sam",
+            "fields": {
+              "firstName": "Samuel",
+              "surname": "Lee",
+              "lastName": "Lee",
+              "name": "Samuel Lee",
+              "displayName": "Samuel Lee",
+              "updatedAt": 1797861900000
+            },
+            "timestampFields": [
+              "updatedAt"
+            ],
+            "serverTimestampFields": []
+          },
+          {
+            "op": "update",
+            "path": "organizations/org-1/operatives/row-1",
+            "fields": {
+              "firstName": "Samuel",
+              "surname": "Lee",
+              "lastName": "Lee",
+              "name": "Samuel Lee",
+              "displayName": "Samuel Lee",
+              "updatedAt": 1797861900000
+            },
+            "timestampFields": [
+              "updatedAt"
+            ],
+            "serverTimestampFields": []
+          },
+          {
+            "op": "update",
+            "path": "organizations/org-1/managers/row-2",
+            "fields": {
+              "firstName": "Samuel",
+              "surname": "Lee",
+              "lastName": "Lee",
+              "name": "Samuel Lee",
+              "displayName": "Samuel Lee",
+              "updatedAt": 1797861900000
+            },
+            "timestampFields": [
+              "updatedAt"
+            ],
+            "serverTimestampFields": []
+          },
+          {
+            "op": "set",
+            "path": "organizations/org-1/memberNames/u-sam",
+            "fields": {
+              "firstName": "Samuel",
+              "surname": "Lee",
+              "updatedBy": "u-admin",
+              "updatedFrom": "web"
+            },
+            "timestampFields": [],
+            "serverTimestampFields": [
+              "updatedAt"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "function": "personIdentityWrites",
+      "name": "a new email",
+      "args": [
+        {
+          "organizationId": "org-1",
+          "person": {
+            "id": "u-sam",
+            "formerUserIds": [
+              "old-sam"
+            ]
+          },
+          "homeOrganizationId": "org-1",
+          "opened": {
+            "firstName": "Sam",
+            "surname": "Lee",
+            "email": "sam@site.example",
+            "mobileNumber": "07700 900001"
+          },
+          "next": {
+            "firstName": "Sam",
+            "surname": "Lee",
+            "email": " Sam.Lee@site.example ",
+            "mobileNumber": "07700 900001"
+          },
+          "writer": {
+            "userId": "u-admin",
+            "isAdmin": true,
+            "platform": "web"
+          },
+          "sameEmailAccounts": [
+            {
+              "id": "old-sam",
+              "email": "sam@site.example",
+              "passwordSet": true
+            },
+            {
+              "id": "invite-sam",
+              "email": "sam@site.example",
+              "passwordSet": false
+            }
+          ],
+          "staffRows": [
+            {
+              "collection": "operatives",
+              "id": "row-1",
+              "email": "Sam@site.example"
+            },
+            {
+              "collection": "managers",
+              "id": "row-2",
+              "email": "sam@site.example"
+            },
+            {
+              "collection": "managers",
+              "id": "row-3",
+              "email": "kim@site.example"
+            }
+          ],
+          "oldEmailClaimUserId": "u-sam",
+          "nowMs": 1797861900000
+        },
+        {
+          "oldEmailClaim": "kept",
+          "managersRow": "name",
+          "sameEmailAccounts": "name",
+          "emailChecks": false
+        }
+      ],
+      "expected": {
+        "refusal": null,
+        "account": {
+          "set": {
+            "email": "sam.lee@site.example"
+          },
+          "remove": []
+        },
+        "writes": [
+          {
+            "op": "set",
+            "path": "organizations/org-1/userEmails/sam.lee@site.example",
+            "fields": {
+              "userId": "u-sam"
+            },
+            "timestampFields": [],
+            "serverTimestampFields": []
+          }
+        ]
+      }
+    },
+    {
+      "function": "personIdentityWrites",
+      "name": "no email",
+      "args": [
+        {
+          "organizationId": "org-1",
+          "person": {
+            "id": "u-sam",
+            "formerUserIds": [
+              "old-sam"
+            ]
+          },
+          "homeOrganizationId": "org-1",
+          "opened": {
+            "firstName": "Sam",
+            "surname": "Lee",
+            "email": "sam@site.example",
+            "mobileNumber": "07700 900001"
+          },
+          "next": {
+            "firstName": "Sam",
+            "surname": "Lee",
+            "email": "",
+            "mobileNumber": "07700 900001"
+          },
+          "writer": {
+            "userId": "u-admin",
+            "isAdmin": true,
+            "platform": "web"
+          },
+          "sameEmailAccounts": [
+            {
+              "id": "old-sam",
+              "email": "sam@site.example",
+              "passwordSet": true
+            },
+            {
+              "id": "invite-sam",
+              "email": "sam@site.example",
+              "passwordSet": false
+            }
+          ],
+          "staffRows": [
+            {
+              "collection": "operatives",
+              "id": "row-1",
+              "email": "Sam@site.example"
+            },
+            {
+              "collection": "managers",
+              "id": "row-2",
+              "email": "sam@site.example"
+            },
+            {
+              "collection": "managers",
+              "id": "row-3",
+              "email": "kim@site.example"
+            }
+          ],
+          "oldEmailClaimUserId": "u-sam",
+          "nowMs": 1797861900000
+        },
+        {
+          "oldEmailClaim": "kept",
+          "managersRow": "name",
+          "sameEmailAccounts": "name",
+          "emailChecks": false
+        }
+      ],
+      "expected": {
+        "refusal": null,
+        "account": {
+          "set": {
+            "email": ""
+          },
+          "remove": []
+        },
+        "writes": []
+      }
+    },
+    {
+      "function": "personIdentityWrites",
+      "name": "an email that is not an address",
+      "args": [
+        {
+          "organizationId": "org-1",
+          "person": {
+            "id": "u-sam",
+            "formerUserIds": [
+              "old-sam"
+            ]
+          },
+          "homeOrganizationId": "org-1",
+          "opened": {
+            "firstName": "Sam",
+            "surname": "Lee",
+            "email": "sam@site.example",
+            "mobileNumber": "07700 900001"
+          },
+          "next": {
+            "firstName": "Sam",
+            "surname": "Lee",
+            "email": "sam at site",
+            "mobileNumber": "07700 900001"
+          },
+          "writer": {
+            "userId": "u-admin",
+            "isAdmin": true,
+            "platform": "web"
+          },
+          "sameEmailAccounts": [
+            {
+              "id": "old-sam",
+              "email": "sam@site.example",
+              "passwordSet": true
+            },
+            {
+              "id": "invite-sam",
+              "email": "sam@site.example",
+              "passwordSet": false
+            }
+          ],
+          "staffRows": [
+            {
+              "collection": "operatives",
+              "id": "row-1",
+              "email": "Sam@site.example"
+            },
+            {
+              "collection": "managers",
+              "id": "row-2",
+              "email": "sam@site.example"
+            },
+            {
+              "collection": "managers",
+              "id": "row-3",
+              "email": "kim@site.example"
+            }
+          ],
+          "oldEmailClaimUserId": "u-sam",
+          "nowMs": 1797861900000
+        },
+        {
+          "oldEmailClaim": "kept",
+          "managersRow": "name",
+          "sameEmailAccounts": "name",
+          "emailChecks": false
+        }
+      ],
+      "expected": {
+        "refusal": null,
+        "account": {
+          "set": {
+            "email": "sam at site"
+          },
+          "remove": []
+        },
+        "writes": [
+          {
+            "op": "set",
+            "path": "organizations/org-1/userEmails/sam at site",
+            "fields": {
+              "userId": "u-sam"
+            },
+            "timestampFields": [],
+            "serverTimestampFields": []
+          }
+        ]
+      }
+    },
+    {
+      "function": "personIdentityWrites",
+      "name": "somebody else's email",
+      "args": [
+        {
+          "organizationId": "org-1",
+          "person": {
+            "id": "u-sam",
+            "formerUserIds": [
+              "old-sam"
+            ]
+          },
+          "homeOrganizationId": "org-1",
+          "opened": {
+            "firstName": "Sam",
+            "surname": "Lee",
+            "email": "sam@site.example",
+            "mobileNumber": "07700 900001"
+          },
+          "next": {
+            "firstName": "Sam",
+            "surname": "Lee",
+            "email": "kim@site.example",
+            "mobileNumber": "07700 900001"
+          },
+          "writer": {
+            "userId": "u-admin",
+            "isAdmin": true,
+            "platform": "web"
+          },
+          "sameEmailAccounts": [
+            {
+              "id": "old-sam",
+              "email": "sam@site.example",
+              "passwordSet": true
+            },
+            {
+              "id": "invite-sam",
+              "email": "sam@site.example",
+              "passwordSet": false
+            },
+            {
+              "id": "u-kim",
+              "email": "kim@site.example",
+              "passwordSet": true
+            }
+          ],
+          "staffRows": [
+            {
+              "collection": "operatives",
+              "id": "row-1",
+              "email": "Sam@site.example"
+            },
+            {
+              "collection": "managers",
+              "id": "row-2",
+              "email": "sam@site.example"
+            },
+            {
+              "collection": "managers",
+              "id": "row-3",
+              "email": "kim@site.example"
+            }
+          ],
+          "oldEmailClaimUserId": "u-sam",
+          "nowMs": 1797861900000
+        },
+        {
+          "oldEmailClaim": "kept",
+          "managersRow": "name",
+          "sameEmailAccounts": "name",
+          "emailChecks": false
+        }
+      ],
+      "expected": {
+        "refusal": null,
+        "account": {
+          "set": {
+            "email": "kim@site.example"
+          },
+          "remove": []
+        },
+        "writes": [
+          {
+            "op": "set",
+            "path": "organizations/org-1/userEmails/kim@site.example",
+            "fields": {
+              "userId": "u-sam"
+            },
+            "timestampFields": [],
+            "serverTimestampFields": []
+          },
+          {
+            "op": "update",
+            "path": "users/u-kim",
+            "fields": {
+              "firstName": "Sam",
+              "surname": "Lee",
+              "lastName": "Lee",
+              "name": "Sam Lee",
+              "displayName": "Sam Lee",
+              "updatedAt": 1797861900000
+            },
+            "timestampFields": [
+              "updatedAt"
+            ],
+            "serverTimestampFields": []
+          },
+          {
+            "op": "update",
+            "path": "organizations/org-1/managers/row-3",
+            "fields": {
+              "firstName": "Sam",
+              "surname": "Lee",
+              "lastName": "Lee",
+              "name": "Sam Lee",
+              "displayName": "Sam Lee",
+              "updatedAt": 1797861900000
+            },
+            "timestampFields": [
+              "updatedAt"
+            ],
+            "serverTimestampFields": []
+          }
+        ]
+      }
+    },
+    {
+      "function": "personIdentityWrites",
+      "name": "an email for a person with no login",
+      "args": [
+        {
+          "organizationId": "org-1",
+          "person": {
+            "id": "u-sam",
+            "ghost": true
+          },
+          "homeOrganizationId": "org-1",
+          "opened": {
+            "firstName": "Sam",
+            "surname": "Lee",
+            "email": "",
+            "mobileNumber": "07700 900001"
+          },
+          "next": {
+            "firstName": "Sam",
+            "surname": "Lee",
+            "email": "sam@site.example",
+            "mobileNumber": "07700 900001"
+          },
+          "writer": {
+            "userId": "u-admin",
+            "isAdmin": true,
+            "platform": "web"
+          },
+          "sameEmailAccounts": [],
+          "staffRows": [],
+          "oldEmailClaimUserId": "u-sam",
+          "nowMs": 1797861900000
+        },
+        {
+          "oldEmailClaim": "kept",
+          "managersRow": "name",
+          "sameEmailAccounts": "name",
+          "emailChecks": false
+        }
+      ],
+      "expected": {
+        "refusal": null,
+        "account": {
+          "set": {
+            "email": "sam@site.example"
+          },
+          "remove": []
+        },
+        "writes": [
+          {
+            "op": "set",
+            "path": "organizations/org-1/userEmails/sam@site.example",
+            "fields": {
+              "userId": "u-sam"
+            },
+            "timestampFields": [],
+            "serverTimestampFields": []
+          }
+        ]
+      }
+    },
+    {
+      "function": "personIdentityWrites",
+      "name": "a new name for a person with no login",
+      "args": [
+        {
+          "organizationId": "org-1",
+          "person": {
+            "id": "u-sam",
+            "ghost": true
+          },
+          "homeOrganizationId": "org-1",
+          "opened": {
+            "firstName": "Sam",
+            "surname": "Lee",
+            "email": "",
+            "mobileNumber": "07700 900001"
+          },
+          "next": {
+            "firstName": "Samuel",
+            "surname": "Lee",
+            "email": "",
+            "mobileNumber": "07700 900001"
+          },
+          "writer": {
+            "userId": "u-admin",
+            "isAdmin": true,
+            "platform": "web"
+          },
+          "sameEmailAccounts": [
+            {
+              "id": "u-other",
+              "email": "",
+              "passwordSet": true
+            }
+          ],
+          "staffRows": [
+            {
+              "collection": "operatives",
+              "id": "row-4",
+              "email": ""
+            }
+          ],
+          "oldEmailClaimUserId": "u-sam",
+          "nowMs": 1797861900000
+        },
+        {
+          "oldEmailClaim": "kept",
+          "managersRow": "name",
+          "sameEmailAccounts": "name",
+          "emailChecks": false
+        }
+      ],
+      "expected": {
+        "refusal": null,
+        "account": {
+          "set": {
+            "firstName": "Samuel",
+            "surname": "Lee",
+            "lastName": "Lee",
+            "name": "Samuel Lee",
+            "displayName": "Samuel Lee"
+          },
+          "remove": []
+        },
+        "writes": [
+          {
+            "op": "set",
+            "path": "organizations/org-1/memberNames/u-sam",
+            "fields": {
+              "firstName": "Samuel",
+              "surname": "Lee",
+              "updatedBy": "u-admin",
+              "updatedFrom": "web"
+            },
+            "timestampFields": [],
+            "serverTimestampFields": [
+              "updatedAt"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "function": "personIdentityWrites",
+      "name": "a new mobile",
+      "args": [
+        {
+          "organizationId": "org-1",
+          "person": {
+            "id": "u-sam",
+            "formerUserIds": [
+              "old-sam"
+            ]
+          },
+          "homeOrganizationId": "org-1",
+          "opened": {
+            "firstName": "Sam",
+            "surname": "Lee",
+            "email": "sam@site.example",
+            "mobileNumber": "07700 900001"
+          },
+          "next": {
+            "firstName": "Sam",
+            "surname": "Lee",
+            "email": "sam@site.example",
+            "mobileNumber": "07700 900002"
+          },
+          "writer": {
+            "userId": "u-admin",
+            "isAdmin": true,
+            "platform": "web"
+          },
+          "sameEmailAccounts": [
+            {
+              "id": "old-sam",
+              "email": "sam@site.example",
+              "passwordSet": true
+            },
+            {
+              "id": "invite-sam",
+              "email": "sam@site.example",
+              "passwordSet": false
+            }
+          ],
+          "staffRows": [
+            {
+              "collection": "operatives",
+              "id": "row-1",
+              "email": "Sam@site.example"
+            },
+            {
+              "collection": "managers",
+              "id": "row-2",
+              "email": "sam@site.example"
+            },
+            {
+              "collection": "managers",
+              "id": "row-3",
+              "email": "kim@site.example"
+            }
+          ],
+          "oldEmailClaimUserId": "u-sam",
+          "nowMs": 1797861900000
+        },
+        {
+          "oldEmailClaim": "kept",
+          "managersRow": "name",
+          "sameEmailAccounts": "name",
+          "emailChecks": false
+        }
+      ],
+      "expected": {
+        "refusal": null,
+        "account": {
+          "set": {
+            "mobileNumber": "07700 900002"
+          },
+          "remove": []
+        },
+        "writes": [
+          {
+            "op": "set",
+            "path": "organizations/org-1/userEmails/sam@site.example",
+            "fields": {
+              "userId": "u-sam"
+            },
+            "timestampFields": [],
+            "serverTimestampFields": []
+          },
+          {
+            "op": "update",
+            "path": "users/old-sam",
+            "fields": {
+              "firstName": "Sam",
+              "surname": "Lee",
+              "lastName": "Lee",
+              "name": "Sam Lee",
+              "displayName": "Sam Lee",
+              "updatedAt": 1797861900000
+            },
+            "timestampFields": [
+              "updatedAt"
+            ],
+            "serverTimestampFields": []
+          },
+          {
+            "op": "update",
+            "path": "users/invite-sam",
+            "fields": {
+              "firstName": "Sam",
+              "surname": "Lee",
+              "lastName": "Lee",
+              "name": "Sam Lee",
+              "displayName": "Sam Lee",
+              "updatedAt": 1797861900000
+            },
+            "timestampFields": [
+              "updatedAt"
+            ],
+            "serverTimestampFields": []
+          },
+          {
+            "op": "update",
+            "path": "organizations/org-1/operatives/row-1",
+            "fields": {
+              "firstName": "Sam",
+              "surname": "Lee",
+              "lastName": "Lee",
+              "name": "Sam Lee",
+              "displayName": "Sam Lee",
+              "updatedAt": 1797861900000
+            },
+            "timestampFields": [
+              "updatedAt"
+            ],
+            "serverTimestampFields": []
+          },
+          {
+            "op": "update",
+            "path": "organizations/org-1/managers/row-2",
+            "fields": {
+              "firstName": "Sam",
+              "surname": "Lee",
+              "lastName": "Lee",
+              "name": "Sam Lee",
+              "displayName": "Sam Lee",
+              "updatedAt": 1797861900000
+            },
+            "timestampFields": [
+              "updatedAt"
+            ],
+            "serverTimestampFields": []
+          }
+        ]
+      }
+    },
+    {
+      "function": "personIdentityWrites",
+      "name": "the mobile taken away",
+      "args": [
+        {
+          "organizationId": "org-1",
+          "person": {
+            "id": "u-sam",
+            "formerUserIds": [
+              "old-sam"
+            ]
+          },
+          "homeOrganizationId": "org-1",
+          "opened": {
+            "firstName": "Sam",
+            "surname": "Lee",
+            "email": "sam@site.example",
+            "mobileNumber": "07700 900001"
+          },
+          "next": {
+            "firstName": "Sam",
+            "surname": "Lee",
+            "email": "sam@site.example",
+            "mobileNumber": " "
+          },
+          "writer": {
+            "userId": "u-admin",
+            "isAdmin": true,
+            "platform": "web"
+          },
+          "sameEmailAccounts": [
+            {
+              "id": "old-sam",
+              "email": "sam@site.example",
+              "passwordSet": true
+            },
+            {
+              "id": "invite-sam",
+              "email": "sam@site.example",
+              "passwordSet": false
+            }
+          ],
+          "staffRows": [
+            {
+              "collection": "operatives",
+              "id": "row-1",
+              "email": "Sam@site.example"
+            },
+            {
+              "collection": "managers",
+              "id": "row-2",
+              "email": "sam@site.example"
+            },
+            {
+              "collection": "managers",
+              "id": "row-3",
+              "email": "kim@site.example"
+            }
+          ],
+          "oldEmailClaimUserId": "u-sam",
+          "nowMs": 1797861900000
+        },
+        {
+          "oldEmailClaim": "kept",
+          "managersRow": "name",
+          "sameEmailAccounts": "name",
+          "emailChecks": false
+        }
+      ],
+      "expected": {
+        "refusal": null,
+        "account": {
+          "set": {},
+          "remove": [
+            "mobileNumber"
+          ]
+        },
+        "writes": [
+          {
+            "op": "set",
+            "path": "organizations/org-1/userEmails/sam@site.example",
+            "fields": {
+              "userId": "u-sam"
+            },
+            "timestampFields": [],
+            "serverTimestampFields": []
+          },
+          {
+            "op": "update",
+            "path": "users/old-sam",
+            "fields": {
+              "firstName": "Sam",
+              "surname": "Lee",
+              "lastName": "Lee",
+              "name": "Sam Lee",
+              "displayName": "Sam Lee",
+              "updatedAt": 1797861900000
+            },
+            "timestampFields": [
+              "updatedAt"
+            ],
+            "serverTimestampFields": []
+          },
+          {
+            "op": "update",
+            "path": "users/invite-sam",
+            "fields": {
+              "firstName": "Sam",
+              "surname": "Lee",
+              "lastName": "Lee",
+              "name": "Sam Lee",
+              "displayName": "Sam Lee",
+              "updatedAt": 1797861900000
+            },
+            "timestampFields": [
+              "updatedAt"
+            ],
+            "serverTimestampFields": []
+          },
+          {
+            "op": "update",
+            "path": "organizations/org-1/operatives/row-1",
+            "fields": {
+              "firstName": "Sam",
+              "surname": "Lee",
+              "lastName": "Lee",
+              "name": "Sam Lee",
+              "displayName": "Sam Lee",
+              "updatedAt": 1797861900000
+            },
+            "timestampFields": [
+              "updatedAt"
+            ],
+            "serverTimestampFields": []
+          },
+          {
+            "op": "update",
+            "path": "organizations/org-1/managers/row-2",
+            "fields": {
+              "firstName": "Sam",
+              "surname": "Lee",
+              "lastName": "Lee",
+              "name": "Sam Lee",
+              "displayName": "Sam Lee",
+              "updatedAt": 1797861900000
+            },
+            "timestampFields": [
+              "updatedAt"
+            ],
+            "serverTimestampFields": []
+          }
+        ]
+      }
+    },
+    {
+      "function": "personIdentityWrites",
+      "name": "a new mobile in a company that is not their own",
+      "args": [
+        {
+          "organizationId": "org-1",
+          "person": {
+            "id": "u-sam",
+            "formerUserIds": [
+              "old-sam"
+            ]
+          },
+          "homeOrganizationId": "org-2",
+          "opened": {
+            "firstName": "Sam",
+            "surname": "Lee",
+            "email": "sam@site.example",
+            "mobileNumber": "07700 900001"
+          },
+          "next": {
+            "firstName": "Sam",
+            "surname": "Lee",
+            "email": "sam@site.example",
+            "mobileNumber": "07700 900002"
+          },
+          "writer": {
+            "userId": "u-admin",
+            "isAdmin": true,
+            "platform": "web"
+          },
+          "sameEmailAccounts": [
+            {
+              "id": "old-sam",
+              "email": "sam@site.example",
+              "passwordSet": true
+            },
+            {
+              "id": "invite-sam",
+              "email": "sam@site.example",
+              "passwordSet": false
+            }
+          ],
+          "staffRows": [
+            {
+              "collection": "operatives",
+              "id": "row-1",
+              "email": "Sam@site.example"
+            },
+            {
+              "collection": "managers",
+              "id": "row-2",
+              "email": "sam@site.example"
+            },
+            {
+              "collection": "managers",
+              "id": "row-3",
+              "email": "kim@site.example"
+            }
+          ],
+          "oldEmailClaimUserId": "u-sam",
+          "nowMs": 1797861900000
+        },
+        {
+          "oldEmailClaim": "kept",
+          "managersRow": "name",
+          "sameEmailAccounts": "name",
+          "emailChecks": false
+        }
+      ],
+      "expected": {
+        "refusal": "Change this in Sam's own company.",
+        "account": {
+          "set": {},
+          "remove": []
+        },
+        "writes": []
+      }
+    },
+    {
+      "function": "personIdentityWrites",
+      "name": "no first name",
+      "args": [
+        {
+          "organizationId": "org-1",
+          "person": {
+            "id": "u-sam",
+            "formerUserIds": [
+              "old-sam"
+            ]
+          },
+          "homeOrganizationId": "org-1",
+          "opened": {
+            "firstName": "Sam",
+            "surname": "Lee",
+            "email": "sam@site.example",
+            "mobileNumber": "07700 900001"
+          },
+          "next": {
+            "firstName": "",
+            "surname": "Lee",
+            "email": "sam@site.example",
+            "mobileNumber": "07700 900001"
+          },
+          "writer": {
+            "userId": "u-admin",
+            "isAdmin": true,
+            "platform": "web"
+          },
+          "sameEmailAccounts": [
+            {
+              "id": "old-sam",
+              "email": "sam@site.example",
+              "passwordSet": true
+            },
+            {
+              "id": "invite-sam",
+              "email": "sam@site.example",
+              "passwordSet": false
+            }
+          ],
+          "staffRows": [
+            {
+              "collection": "operatives",
+              "id": "row-1",
+              "email": "Sam@site.example"
+            },
+            {
+              "collection": "managers",
+              "id": "row-2",
+              "email": "sam@site.example"
+            },
+            {
+              "collection": "managers",
+              "id": "row-3",
+              "email": "kim@site.example"
+            }
+          ],
+          "oldEmailClaimUserId": "u-sam",
+          "nowMs": 1797861900000
+        },
+        {
+          "oldEmailClaim": "kept",
+          "managersRow": "name",
+          "sameEmailAccounts": "name",
+          "emailChecks": false
+        }
+      ],
+      "expected": {
+        "refusal": "Enter a first name.",
+        "account": {
+          "set": {},
+          "remove": []
+        },
+        "writes": []
+      }
+    },
+    {
+      "function": "personIdentityWrites",
+      "name": "a new name with no company open",
+      "args": [
+        {
+          "organizationId": "",
+          "person": {
+            "id": "u-sam",
+            "formerUserIds": [
+              "old-sam"
+            ]
+          },
+          "homeOrganizationId": "org-1",
+          "opened": {
+            "firstName": "Sam",
+            "surname": "Lee",
+            "email": "sam@site.example",
+            "mobileNumber": "07700 900001"
+          },
+          "next": {
+            "firstName": "Samuel",
+            "surname": "Lee",
+            "email": "sam@site.example",
+            "mobileNumber": "07700 900001"
+          },
+          "writer": {
+            "userId": "u-admin",
+            "isAdmin": true,
+            "platform": "web"
+          },
+          "sameEmailAccounts": [
+            {
+              "id": "old-sam",
+              "email": "sam@site.example",
+              "passwordSet": true
+            },
+            {
+              "id": "invite-sam",
+              "email": "sam@site.example",
+              "passwordSet": false
+            }
+          ],
+          "staffRows": [
+            {
+              "collection": "operatives",
+              "id": "row-1",
+              "email": "Sam@site.example"
+            },
+            {
+              "collection": "managers",
+              "id": "row-2",
+              "email": "sam@site.example"
+            },
+            {
+              "collection": "managers",
+              "id": "row-3",
+              "email": "kim@site.example"
+            }
+          ],
+          "oldEmailClaimUserId": "u-sam",
+          "nowMs": 1797861900000
+        },
+        {
+          "oldEmailClaim": "kept",
+          "managersRow": "name",
+          "sameEmailAccounts": "name",
+          "emailChecks": false
+        }
+      ],
+      "expected": {
+        "refusal": "Open the company first, then change the name there.",
+        "account": {
+          "set": {},
+          "remove": []
+        },
+        "writes": []
+      }
+    },
+    {
+      "function": "personIdentityWrites",
+      "name": "a new name by somebody who may not",
+      "args": [
+        {
+          "organizationId": "org-1",
+          "person": {
+            "id": "u-sam",
+            "formerUserIds": [
+              "old-sam"
+            ]
+          },
+          "homeOrganizationId": "org-1",
+          "opened": {
+            "firstName": "Sam",
+            "surname": "Lee",
+            "email": "sam@site.example",
+            "mobileNumber": "07700 900001"
+          },
+          "next": {
+            "firstName": "Samuel",
+            "surname": "Lee",
+            "email": "sam@site.example",
+            "mobileNumber": "07700 900001"
+          },
+          "writer": {
+            "userId": "u-boss",
+            "isAdmin": false,
+            "managesOperative": false,
+            "platform": "web"
+          },
+          "sameEmailAccounts": [
+            {
+              "id": "old-sam",
+              "email": "sam@site.example",
+              "passwordSet": true
+            },
+            {
+              "id": "invite-sam",
+              "email": "sam@site.example",
+              "passwordSet": false
+            }
+          ],
+          "staffRows": [
+            {
+              "collection": "operatives",
+              "id": "row-1",
+              "email": "Sam@site.example"
+            },
+            {
+              "collection": "managers",
+              "id": "row-2",
+              "email": "sam@site.example"
+            },
+            {
+              "collection": "managers",
+              "id": "row-3",
+              "email": "kim@site.example"
+            }
+          ],
+          "oldEmailClaimUserId": "u-sam",
+          "nowMs": 1797861900000
+        },
+        {
+          "oldEmailClaim": "kept",
+          "managersRow": "name",
+          "sameEmailAccounts": "name",
+          "emailChecks": false
+        }
+      ],
+      "expected": {
+        "refusal": "Only an admin can change this person's name in this company.",
+        "account": {
+          "set": {},
+          "remove": []
+        },
+        "writes": []
+      }
+    },
+    {
+      "function": "emailClaimGoesWithPerson",
+      "name": "somebody else's",
+      "args": [
+        {
+          "person": {
+            "id": "u-sam",
+            "formerUserIds": [
+              "old-sam"
+            ]
+          },
+          "claimUserId": "U-Kim",
+          "accountIds": [
+            "u-sam",
+            "u-kim"
+          ]
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "emailClaimGoesWithPerson",
+      "name": "somebody else's, with no list of accounts",
+      "args": [
+        {
+          "person": {
+            "id": "u-sam",
+            "formerUserIds": [
+              "old-sam"
+            ]
+          },
+          "claimUserId": "u-kim"
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "emailClaimGoesWithPerson",
+      "name": "somebody else's, with a list the person is not on",
+      "args": [
+        {
+          "person": {
+            "id": "u-sam",
+            "formerUserIds": [
+              "old-sam"
+            ]
+          },
+          "claimUserId": "u-kim",
+          "accountIds": [
+            "u-ann"
+          ]
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "emailClaimGoesWithPerson",
+      "name": "their own",
+      "args": [
+        {
+          "person": {
+            "id": "u-sam",
+            "formerUserIds": [
+              "old-sam"
+            ]
+          },
+          "claimUserId": "u-sam",
+          "accountIds": [
+            "u-sam",
+            "u-kim"
+          ]
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "emailClaimGoesWithPerson",
+      "name": "under an old id of theirs",
+      "args": [
+        {
+          "person": {
+            "id": "u-sam",
+            "formerUserIds": [
+              "old-sam"
+            ]
+          },
+          "claimUserId": "OLD-SAM",
+          "accountIds": [
+            "u-sam",
+            "u-kim"
+          ]
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "emailClaimGoesWithPerson",
+      "name": "of an account the company does not have",
+      "args": [
+        {
+          "person": {
+            "id": "u-sam",
+            "formerUserIds": [
+              "old-sam"
+            ]
+          },
+          "claimUserId": "u-gone",
+          "accountIds": [
+            "u-sam",
+            "u-kim"
+          ]
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "emailClaimGoesWithPerson",
+      "name": "of nobody",
+      "args": [
+        {
+          "person": {
+            "id": "u-sam",
+            "formerUserIds": [
+              "old-sam"
+            ]
+          },
+          "claimUserId": null,
+          "accountIds": [
+            "u-sam",
+            "u-kim"
+          ]
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "userDeleteWrites",
+      "name": "P812: the claim names u-kim",
+      "args": [
+        {
+          "orgId": "org-1",
+          "user": {
+            "id": "u-sam",
+            "email": "Office@site.example",
+            "role": "operative"
+          },
+          "actorUserId": "u-admin",
+          "platform": "ios",
+          "nowIso": "2026-12-21T14:05:00.000Z",
+          "accountIds": [
+            "u-sam",
+            "u-kim"
+          ],
+          "emailClaimUserId": "u-kim"
+        }
+      ],
+      "expected": [
+        {
+          "step": "account",
+          "writes": [
+            {
+              "op": "delete",
+              "path": "users/u-sam"
+            },
+            {
+              "op": "delete",
+              "path": "users/u-sam/private/taxIds"
+            },
+            {
+              "op": "delete",
+              "path": "users/u-sam/orgMemberships/org-1"
+            },
+            {
+              "op": "delete",
+              "path": "organizations/org-1/memberNames/u-sam",
+              "optional": true
+            },
+            {
+              "op": "delete",
+              "path": "organizations/org-1/memberLineManagers/u-sam",
+              "optional": true
+            },
+            {
+              "op": "update",
+              "path": "organizations/org-1",
+              "deleteFields": [
+                "members.u-sam"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "function": "userDeleteWrites",
+      "name": "P812: the claim names u-sam",
+      "args": [
+        {
+          "orgId": "org-1",
+          "user": {
+            "id": "u-sam",
+            "email": "Office@site.example",
+            "role": "operative"
+          },
+          "actorUserId": "u-admin",
+          "platform": "ios",
+          "nowIso": "2026-12-21T14:05:00.000Z",
+          "accountIds": [
+            "u-sam",
+            "u-kim"
+          ],
+          "emailClaimUserId": "u-sam"
+        }
+      ],
+      "expected": [
+        {
+          "step": "account",
+          "writes": [
+            {
+              "op": "delete",
+              "path": "users/u-sam"
+            },
+            {
+              "op": "delete",
+              "path": "users/u-sam/private/taxIds"
+            },
+            {
+              "op": "delete",
+              "path": "users/u-sam/orgMemberships/org-1"
+            },
+            {
+              "op": "delete",
+              "path": "organizations/org-1/userEmails/office@site.example"
+            },
+            {
+              "op": "delete",
+              "path": "organizations/org-1/memberNames/u-sam",
+              "optional": true
+            },
+            {
+              "op": "delete",
+              "path": "organizations/org-1/memberLineManagers/u-sam",
+              "optional": true
+            },
+            {
+              "op": "update",
+              "path": "organizations/org-1",
+              "deleteFields": [
+                "members.u-sam"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "function": "userDeleteWrites",
+      "name": "P812: whose the claim is was not asked",
+      "args": [
+        {
+          "orgId": "org-1",
+          "user": {
+            "id": "u-sam",
+            "email": "Office@site.example",
+            "role": "operative"
+          },
+          "actorUserId": "u-admin",
+          "platform": "ios",
+          "nowIso": "2026-12-21T14:05:00.000Z",
+          "accountIds": [
+            "u-sam",
+            "u-kim"
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "step": "account",
+          "writes": [
+            {
+              "op": "delete",
+              "path": "users/u-sam"
+            },
+            {
+              "op": "delete",
+              "path": "users/u-sam/private/taxIds"
+            },
+            {
+              "op": "delete",
+              "path": "users/u-sam/orgMemberships/org-1"
+            },
+            {
+              "op": "delete",
+              "path": "organizations/org-1/userEmails/office@site.example"
+            },
+            {
+              "op": "delete",
+              "path": "organizations/org-1/memberNames/u-sam",
+              "optional": true
+            },
+            {
+              "op": "delete",
+              "path": "organizations/org-1/memberLineManagers/u-sam",
+              "optional": true
+            },
+            {
+              "op": "update",
+              "path": "organizations/org-1",
+              "deleteFields": [
+                "members.u-sam"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "function": "notificationDestination",
+      "name": "P830: about leave",
+      "args": [
+        {
+          "type": "line_manager_peer_update",
+          "role": "manager",
+          "relatedId": "leave-1"
+        }
+      ],
+      "expected": {
+        "kind": "annualLeave"
+      }
+    },
+    {
+      "function": "notificationDestination",
+      "name": "P830: about leave, with a person and a day",
+      "args": [
+        {
+          "type": "line_manager_peer_update",
+          "role": "manager",
+          "relatedId": "leave-1",
+          "deepLinkUserId": "u-sam",
+          "dayKey": "2026-12-16"
+        }
+      ],
+      "expected": {
+        "kind": "annualLeave"
+      }
+    },
+    {
+      "function": "notificationDestination",
+      "name": "P830: about a timesheet",
+      "args": [
+        {
+          "type": "line_manager_peer_update",
+          "role": "manager",
+          "relatedId": null,
+          "deepLinkUserId": "u-sam",
+          "dayKey": "2026-12-16"
+        }
+      ],
+      "expected": {
+        "kind": "timesheetTeamSigned",
+        "userId": "u-sam",
+        "dayKey": "2026-12-16"
+      }
+    },
+    {
+      "function": "notificationDestination",
+      "name": "P830: about a timesheet, no day",
+      "args": [
+        {
+          "type": "line_manager_peer_update",
+          "role": "manager",
+          "deepLinkUserId": "u-sam"
+        }
+      ],
+      "expected": {
+        "kind": "timesheetTeamSigned",
+        "userId": "u-sam"
+      }
+    },
+    {
+      "function": "notificationDestination",
+      "name": "P830: about a timesheet, no person",
+      "args": [
+        {
+          "type": "line_manager_peer_update",
+          "role": "manager",
+          "dayKey": "2026-12-16"
+        }
+      ],
+      "expected": {
+        "kind": "timesheetTeamSigned",
+        "dayKey": "2026-12-16"
+      }
+    },
+    {
+      "function": "notificationDestination",
+      "name": "P830: about a timesheet, the iPhone's row",
+      "args": [
+        {
+          "type": "line_manager_peer_update",
+          "role": "manager"
+        }
+      ],
+      "expected": {
+        "kind": "timesheetTeamSigned"
+      }
     },
     {
       "function": "ownCompanyIsAnother",

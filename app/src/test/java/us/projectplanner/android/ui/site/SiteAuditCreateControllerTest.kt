@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -50,7 +51,7 @@ import us.projectplanner.android.rulebook.SiteAuditPhotoSpec
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SiteAuditCreateControllerTest {
-    private class Engine(var silent: Boolean = false, var photoSpec: Boolean = true) : RulebookEngine {
+    private class Engine(var silent: Boolean = false, var photoSpec: Boolean = true, var photoStamp: Boolean = true) : RulebookEngine {
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
@@ -63,6 +64,7 @@ class SiteAuditCreateControllerTest {
                 "dayKeyInOrganizationZone" -> JsonPrimitive("2026-12-24")
                 "personSignatureName" -> JsonPrimitive("Pat Paye")
                 "SITE_AUDIT_PHOTO_SPEC" -> if (photoSpec) JsonObject(mapOf("maxLongEdge" to JsonPrimitive(1280), "quality" to JsonPrimitive(0.72))) else return RuleAnswer.NoAnswer("no spec")
+                "siteAuditPhotoStampText" -> if (photoStamp) JsonPrimitive("${text(0)} in ${text(1)}") else return RuleAnswer.NoAnswer("no stamp")
                 "taskDateText" -> JsonPrimitive("text ${text(0)}")
                 "siteAuditFieldCounter" -> text(1).length.let { n -> JsonObject(mapOf("label" to JsonPrimitive("$n / 10"), "over" to JsonPrimitive(n > 10), "blocksSave" to JsonPrimitive(n > 10))) }
                 else -> return RuleAnswer.NoAnswer("not canned: $function")
@@ -106,12 +108,13 @@ class SiteAuditCreateControllerTest {
         val store = kept ?: SiteAuditDraftStore({ folder }, StandardTestDispatcher(test.testScheduler))
         var now = 1_000L
         val drawnAt = mutableListOf<SiteAuditPhotoSpec>()
+        val stamps = mutableListOf<String>()
 
         /** Set: a photo is not drawn again before this is done. */
         var drawing: CompletableDeferred<Unit>? = null
         val form = SiteAuditCreateController(
             engine, sending, store, session, scope = test, persistIn = test,
-            redraw = { file, spec -> drawing?.await(); drawnAt += spec; if (drawable) file.writeText("drawn again"); drawable },
+            redraw = { file, spec, stamp -> drawing?.await(); drawnAt += spec; stamps += stamp; if (drawable) file.writeText("drawn again"); drawable },
             unreadable = "could not be read", photoNotKept = "photo not kept", photoTitle = "Photo item", nowMs = { now }, newId = { "id${++made}" },
         )
         val ui get() = form.ui.value
@@ -305,6 +308,23 @@ class SiteAuditCreateControllerTest {
         assertEquals(List(2) { SiteAuditPhotoSpec(1280, 0.72) }, r.drawnAt)
     }
 
+    /** P700: the date drawn on each photo is the rulebook's, for the moment its item stores, in the company's zone. */
+    @Test fun eachPhotoHasItsOwnDateOnItInTheCompanysZone() = runTest {
+        val r = opened()
+        r.form.next()
+        r.form.newItem()
+        r.now = 5_000L
+        r.photo(picked("door.jpg"))
+        advanceUntilIdle()
+        r.now = 9_000L
+        r.form.multiAdd(listOf({ picked("wall.jpg") }))
+        // Its copy comes later: it is dated when it was picked.
+        r.now = 9_500L
+        advanceUntilIdle()
+        assertEquals(listOf("5000 in Europe/London", "9000 in Europe/London"), r.stamps)
+        assertEquals(listOf(5_000L, 9_000L), listOf(r.ui.item!!.takenAtMs, r.ui.draft!!.items.single().takenAtMs))
+    }
+
     /** A photo taken again is on its way while the one it replaces is still shown: Save would have kept the old one. */
     @Test fun saveWaitsForAPhotoTakenAgain() = runTest {
         val r = withItem()
@@ -383,6 +403,25 @@ class SiteAuditCreateControllerTest {
         assertTrue(r.drawnAt.isEmpty())
         assertFalse(pick.file.exists())
         r.engine.photoSpec = true
+        r.ui.retry!!()
+        r.photo(picked())
+        advanceUntilIdle()
+        assertNull(r.ui.retry)
+        assertTrue(r.ui.item!!.photo.isNotEmpty())
+    }
+
+    /** The same without the words of its date: no photo goes up undated. */
+    @Test fun withoutItsDateAPhotoIsNotTaken() = runTest {
+        val r = opened()
+        r.form.newItem()
+        r.engine.photoStamp = false
+        val pick = picked()
+        r.photo(pick)
+        advanceUntilIdle()
+        assertTrue(r.ui.item!!.photo.isEmpty())
+        assertTrue(r.drawnAt.isEmpty())
+        assertFalse(pick.file.exists())
+        r.engine.photoStamp = true
         r.ui.retry!!()
         r.photo(picked())
         advanceUntilIdle()
@@ -661,6 +700,49 @@ class SiteAuditCreateControllerTest {
         assertTrue("its file is gone", folder.walk().none { it.name.endsWith(".photo") })
         r.form.photoRefused(first)
         assertNull(r.ui.photoError)
+    }
+
+    /** Cancel lets the item's photo on its way go: it does not land on the same item opened again. */
+    @Test fun aPhotoCancelledWithItsItemStaysOut() = runTest {
+        val r = withItem()
+        val id = r.ui.draft!!.items.single().id
+        r.form.openItem(id)
+        val late = StuckCopy(picked("late.jpg"))
+        r.form.itemPhoto(id, late::copy)
+        advanceUntilIdle()
+        r.form.closeItem()
+        r.form.openItem(id)
+        advanceUntilIdle()
+        assertFalse(r.ui.photoComing)
+        assertTrue(r.ui.canSaveItem)
+        late.answer.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("camera.jpg", r.ui.item!!.fileName)
+        assertFalse(late.source.file.exists())
+    }
+
+    /** "Open without them" as a photo has just come, its save behind others: the draft opens once that has ended, with the photo in it. */
+    @Test fun aPhotoBeingSavedIsInTheDraftThatOpensWithoutTheOthers() = runTest {
+        val first = opened()
+        first.form.next()
+        val coming = CompletableDeferred<Unit>()
+        first.form.multiAdd(listOf({ picked("one.jpg") }, { coming.await(); picked("two.jpg") }))
+        advanceUntilIdle()
+        val drawn = CompletableDeferred<Unit>().also { first.drawing = it }
+        val again = Rig(this, kept = first.store)
+        again.form.open(draftId = first.kept().single().id)
+        coming.complete(Unit)
+        launch {
+            first.form.ui.first { it.draft!!.items.size == 2 }
+            again.form.openWithoutPhotos()
+        }
+        advanceUntilIdle()
+        assertTrue(again.ui.opensAfterPhotos)
+        // Each keeps the draft, one after another.
+        repeat(20) { first.form.next() }
+        drawn.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf("one.jpg", "two.jpg"), again.ui.draft!!.items.map { it.fileName })
     }
 
     /** The page left while Multi-add runs, and the draft opened again: it opens with every photo, and one form writes it. */

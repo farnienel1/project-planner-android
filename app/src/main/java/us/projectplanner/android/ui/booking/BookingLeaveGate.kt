@@ -116,6 +116,11 @@ class BookingLeaveGate {
         onBook.remove(id)
     }
 
+    /** The page is opened again: a question its last visit left up goes, and nothing is saved (iOS: `leaveGate` goes with the view). */
+    fun closeForNewVisit() {
+        _ui.value?.let { cancel(it.id) }
+    }
+
     /**
      * Edit booking's Save through the gate (iOS `saveOperativeBookingEdit` / `saveManagerBookingEdit` /
      * `saveScheduleLabourEdit` / `saveScheduleManagerEdit` / My Schedule's `onSave`, each ending in

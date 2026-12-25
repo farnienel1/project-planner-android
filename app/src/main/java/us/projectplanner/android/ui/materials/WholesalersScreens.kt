@@ -64,6 +64,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.text.style.TextOverflow
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.ui.clients.ClosesWhenLocked
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
@@ -72,6 +73,7 @@ import us.projectplanner.android.ui.components.NavyEyebrow
 import us.projectplanner.android.ui.components.NavyPageTitle
 import us.projectplanner.android.ui.components.NavyStat
 import us.projectplanner.android.ui.components.NavyStats
+import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -136,6 +138,8 @@ fun WholesalersScreen(session: Session, shared: SessionDataViewModel, viewModel:
     val query by viewModel.query.collectAsStateWithLifecycle()
     val totals by viewModel.totals.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsState()
+    val locked by viewModel.locked.collectAsStateWithLifecycle()
+    ClosesWhenLocked(locked, onBack)
     val c = controller ?: return
     // "+" and "Add wholesaler" only for whom `canManageWholesalers` allows ([WholesalerEditFlags] switches the editor off).
     PageUnderSheet(covered = wholesalerEditorHost(c)) {
@@ -184,7 +188,7 @@ internal fun WholesalersContent(
     onRetryManage: (() -> Unit)? = null,
     query: String = "",
     onSearch: (String) -> Unit = {},
-    totals: WholesalerTotals? = (ui as? PageState.Ready)?.value?.let { list -> WholesalerTotals(list.size, list.sumOf { it.contacts.size }) },
+    totals: WholesalerTotals? = (ui as? PageState.Ready)?.takeIf { it.unread == null }?.value?.let { list -> WholesalerTotals(list.size, list.sumOf { it.contacts.size }) },
 ) {
     PPPage(
         title = stringResource(R.string.wholesalers_title),
@@ -209,7 +213,8 @@ internal fun WholesalersContent(
             }
         },
     ) {
-        stateItems(ui, "wholesalers") { rows ->
+        val unread = (ui as? PageState.Ready)?.unread
+        stateItems(ui, "wholesalers", saysUnread = true) { rows ->
             item { Spacer(Modifier.height(12.dp)) }
             // iOS `addWholesalerButton`: "Add wholesaler" above the search and the list.
             if (onAdd != null) item {
@@ -219,7 +224,9 @@ internal fun WholesalersContent(
             }
             if (onRetryManage != null) item { RulesRetry("wholesalers.actions", onRetryManage) }
             item { SearchField(query, stringResource(R.string.wholesalers_search), "wholesalers.search", asTyped = true, onChange = onSearch) }
-            if (rows.isEmpty()) {
+            if (unread != null) {
+                item { NotReadCard(unread, "wholesalers") }
+            } else if (rows.isEmpty()) {
                 item {
                     PPCard(tag = "wholesalers.empty") {
                         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {

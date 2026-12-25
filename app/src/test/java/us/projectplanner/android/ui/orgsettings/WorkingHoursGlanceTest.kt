@@ -30,6 +30,12 @@ class WorkingHoursGlanceTest {
         assertEquals(GlanceLine.SameAsSaturday, HoursGlanceText.week(same, glance).sunday)
     }
 
+    /** The first, the middle and the last keep their places on the bar. */
+    @Test fun inLargeTextTheBarHasEveryOtherHour() {
+        assertEquals(listOf("05:00", "09:00", "13:00", "17:00", "21:00"), axisHours(1.3f))
+        assertEquals(listOf("05:00", "13:00", "21:00"), axisHours(2f))
+    }
+
     @Test fun aFigureTheRulebookDidNotGiveIsADash() {
         val week = HoursGlanceText.week(policy, HoursGlance())
         assertEquals("—", (week.weekday as GlanceLine.Weekday).paid)

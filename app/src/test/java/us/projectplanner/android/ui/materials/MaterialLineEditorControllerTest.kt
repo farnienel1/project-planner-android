@@ -93,7 +93,7 @@ class MaterialLineEditorControllerTest {
         val answers = ArrayDeque<MaterialLineSave>()
         /** A slow connection: when set, a save answers with it, once it is completed. */
         var hold: CompletableDeferred<MaterialLineSave>? = null
-        /** Saves that ran to their answer. */
+        /** Saves and deletes that ran to their answer. */
         var finished = 0
         val created = mutableListOf<MaterialLineInput>()
         val updated = mutableListOf<List<Any?>>()
@@ -120,7 +120,7 @@ class MaterialLineEditorControllerTest {
         }
         override suspend fun delete(session: Session, id: String): MaterialLineSave {
             deleted += id
-            return hold?.await() ?: answers.removeFirst()
+            return (hold?.await() ?: answers.removeFirst()).also { finished++ }
         }
     }
 
@@ -505,11 +505,12 @@ class MaterialLineEditorControllerTest {
     @Test fun aDeleteRefusedForThisPersonSaysSoInTheRulebooksWords() = runTest(UnconfinedTestDispatcher()) {
         val editing = FakeEditing().apply { answers += MaterialLineSave.NotAllowed }
         val c = controller(editing)
-        c.delete("line1")
+        c.delete("line1", "Glue")
         advanceUntilIdle()
         assertEquals(listOf("line1"), editing.deleted)
         val alert = c.alert.value as MaterialLineAlert.DeleteFailed
         assertTrue(alert.message.isNotBlank())
+        assertEquals("Glue", alert.item)
         assertTrue(c.deleting.value.isEmpty())
     }
 
@@ -518,9 +519,9 @@ class MaterialLineEditorControllerTest {
         val slow = CompletableDeferred<MaterialLineSave>()
         val editing = FakeEditing().apply { hold = slow }
         val c = controller(editing)
-        c.delete("line1")
-        c.delete("line2")
-        c.delete("line1")
+        c.delete("line1", "Cable")
+        c.delete("line2", "Glue")
+        c.delete("line1", "Cable")
         assertEquals("each line once", listOf("line1", "line2"), editing.deleted)
         assertEquals(setOf("line1", "line2"), c.deleting.value)
         slow.complete(MaterialLineSave.Saved)
@@ -529,15 +530,46 @@ class MaterialLineEditorControllerTest {
         assertNull(c.alert.value)
     }
 
+    /** Two lines' deletes on their way, one refused: the message names the line that is still there. */
+    @Test fun aRefusedDeleteNamesItsLine() = runTest(UnconfinedTestDispatcher()) {
+        val cable = CompletableDeferred<MaterialLineSave>()
+        val glue = CompletableDeferred<MaterialLineSave>()
+        val editing = FakeEditing()
+        val c = controller(editing)
+        editing.hold = cable
+        c.delete("line1", "Cable")
+        editing.hold = glue
+        c.delete("line2", "Glue")
+        cable.complete(MaterialLineSave.Failed("permission-denied"))
+        advanceUntilIdle()
+        assertEquals(MaterialLineAlert.DeleteFailed("permission-denied", "Cable"), c.alert.value)
+        assertEquals(setOf("line2"), c.deleting.value)
+        glue.complete(MaterialLineSave.Saved)
+    }
+
+    /** Delete, then Back off the page: a delete once started is not dropped half way (as [aSaveFinishesWhenThePageIsLeftMeanwhile]). */
+    @Test fun aDeleteFinishesWhenThePageIsLeftMeanwhile() = runTest(UnconfinedTestDispatcher()) {
+        val slow = CompletableDeferred<MaterialLineSave>()
+        val editing = FakeEditing().apply { hold = slow }
+        val rules = engine()
+        val page = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + Job())
+        val c = MaterialLineEditorController(rules, editing, MaterialSuggestions(rules), page, session, "job1", onSaved = { savedDays += it }, jobKind = "smallWorks")
+        c.delete("line1", "Glue")
+        page.cancel()
+        assertEquals(listOf("line1") to 0, editing.deleted to editing.finished)
+        slow.complete(MaterialLineSave.Saved)
+        assertEquals(1, editing.finished)
+    }
+
     @Test fun aDeleteWithoutTheRulesOffersTryAgain() = runTest(UnconfinedTestDispatcher()) {
         val editing = FakeEditing().apply {
             answers += MaterialLineSave.RulesUnavailable
             answers += MaterialLineSave.Saved
         }
         val c = controller(editing)
-        c.delete("line1")
+        c.delete("line1", "Glue")
         advanceUntilIdle()
-        assertTrue(c.alert.value is MaterialLineAlert.RulesUnavailable)
+        assertEquals("Glue", (c.alert.value as MaterialLineAlert.RulesUnavailable).item)
         c.retryAlert()
         advanceUntilIdle()
         assertNull(c.alert.value)

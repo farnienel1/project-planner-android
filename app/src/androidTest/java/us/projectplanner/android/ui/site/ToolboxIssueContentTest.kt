@@ -1,9 +1,13 @@
 package us.projectplanner.android.ui.site
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -11,6 +15,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -18,7 +23,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -46,6 +53,8 @@ import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.offline.WithSignal
+import us.projectplanner.android.ui.offline.assertStandsOver
+import us.projectplanner.android.ui.offline.assertTypingOutlastsTheSignal
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 
@@ -140,16 +149,47 @@ class ToolboxIssueContentTest {
         assertEquals(1, sent)
     }
 
-    /** Issuing is online only (`offlineAvailability`): said at the top before a talk is picked, and Issue is off however full the form is. */
-    @Test fun withoutASignalItSaysSoAtTheTopAndSendsNothing() {
+    /** Issuing is online only (`offlineAvailability`): said over Issue, which stays in sight, before a talk is picked, and Issue is off however full the form is. */
+    @Test fun withoutASignalItSaysSoOverTheButtonAndSendsNothing() {
         form = form.copy(talk = isolation, chosen = listOf("U-2"), includeIssuer = false)
         var online by mutableStateOf(false)
         rule.setContent { WithSignal(online) { ToolboxIssueContent(form, pageFor(form), false, actions) } }
         rule.onNodeWithTag("toolboxIssue.offline").assertUsable()
+        rule.onNodeWithTag("toolboxIssue.offlineTop").assertDoesNotExist()
         rule.onNodeWithTag("toolboxIssue.send").assertIsNotEnabled()
+        rule.assertStandsOver("toolboxIssue.offline", "toolboxIssue.send")
         rule.runOnIdle { online = true }
         rule.onNodeWithTag("toolboxIssue.offline").assertDoesNotExist()
         rule.onNodeWithTag("toolboxIssue.send").assertIsEnabled()
+    }
+
+    /** With large text the button scrolls with the page, out of sight at first: said at the top too. */
+    @Test fun withLargeTextItIsSaidAtTheTopTooAndNothingIsCut() {
+        rule.showUnderEachCondition(content = { WithSignal(false) { ToolboxIssueContent(form, pageFor(form), false, actions) } }) { condition ->
+            if (condition.fontScale > 1.3f) {
+                reach("toolboxIssue.offlineTop").assertUsable()
+                rule.assertTextsNotCut("toolboxIssue.offlineTop")
+                reach("toolboxIssue.offline")
+            } else {
+                rule.onNodeWithTag("toolboxIssue.offlineTop").assertDoesNotExist()
+            }
+            rule.onNodeWithTag("toolboxIssue.offline").assertUsable()
+            rule.assertTextsNotCut("toolboxIssue.offline")
+        }
+    }
+
+    /**
+     * Failed before: the words at the top, and "Last updated" once the lists are this phone's own copy, were rows that came and
+     * went, and the search below them was then a new field.
+     */
+    @Test fun theSignalGoingAndComingNeverTakesTheKeyboardFromTheSearch() {
+        var online by mutableStateOf(true)
+        rule.setContent {
+            WithSignal(online) { ToolboxIssueContent(form, (pageFor(form) as PageState.Ready).copy(offline = !online), false, actions) }
+        }
+        reach("toolboxIssue.search")
+        rule.assertTypingOutlastsTheSignal("toolboxIssue.search") { online = it }
+        reach("toolboxIssue.lastUpdated").assertUsable()
     }
 
     @Test fun aWholeTradeIsSelectedAndCleared() {
@@ -272,6 +312,23 @@ class ToolboxIssueContentTest {
         assertEquals("Electrical", form.talkTrade)
         rule.onNodeWithTag("toolboxLibrary.back").performClick()
         rule.onNodeWithTag("toolboxIssue.page").assertIsDisplayed()
+    }
+
+    /** iOS opens the library inside the form, which stays where it was scrolled to. */
+    @Test fun theFormComesBackWhereItWasAfterTheLibrary() {
+        rule.setContent { Box(Modifier.height(400.dp)) { ToolboxIssueContent(form, pageFor(form), false, actions) } }
+        val link = rule.onNodeWithTag("toolboxIssue.viewLibrary")
+        fun top() = link.getUnclippedBoundsInRoot().top
+        val atFirst = top()
+        val down = with(rule.density) { 60.dp.toPx() }
+        rule.onNodeWithTag("toolboxIssue.page").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, down) }
+        val scrolled = top()
+        assertTrue("the form was scrolled", scrolled < atFirst - 30.dp)
+        // Not a tap: the form's bar may stand over the link by now.
+        link.performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithTag("toolboxIssue.page").assertDoesNotExist()
+        rule.onNodeWithTag("toolboxLibrary.back").performClick()
+        assertEquals(scrolled.value, top().value, 1f)
     }
 
     // MARK: Scheduled talks

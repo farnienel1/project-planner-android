@@ -31,6 +31,7 @@ import us.projectplanner.android.data.DeadlinesPage
 import us.projectplanner.android.data.DeadlineRow
 import us.projectplanner.android.data.DeadlinesData
 import us.projectplanner.android.data.DeadlinesState
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.attachableAudits
 import us.projectplanner.android.rulebook.DeadlineHistoryLine
@@ -158,6 +159,8 @@ sealed interface DeadlinesUi {
         val jobNumber: String = "",
         val jobName: String = "",
         val smallWorks: Boolean = false,
+        /** The job's deadlines were not read ([NotRead]). */
+        val unread: NotRead? = null,
     ) : DeadlinesUi
 }
 
@@ -262,6 +265,7 @@ class DeadlinesViewModel @Inject constructor(
                     jobNumber = state.job.text("jobNumber").orEmpty(),
                     jobName = state.job.text("siteName").orEmpty(),
                     smallWorks = state.job.text("collection") == "smallWorks",
+                    unread = state.unread,
                 )
             }
         }

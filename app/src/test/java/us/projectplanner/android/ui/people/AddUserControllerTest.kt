@@ -110,6 +110,21 @@ class AddUserControllerTest {
         leaveDefaults = LeaveDefaults(25.0, 4, 3, false), sensitiveMax = 20,
     )
 
+    private val unclear = "Type the amount like 1250, 1,250 or 1,250.50."
+
+    /** `typedMoney` (1.181.0) for the rates typed here; the real one is asked on the emulator (`TypedAmountRulesTest`). */
+    private val rates = listOf(
+        json("""{"function":"typedMoney","args":[""],"answer":{"amount":null,"error":null}}"""),
+        json("""{"function":"typedMoney","args":["150"],"answer":{"amount":150,"error":null}}"""),
+        json("""{"function":"typedMoney","args":["180"],"answer":{"amount":180,"error":null}}"""),
+        json("""{"function":"typedMoney","args":["1,250"],"answer":{"amount":1250,"error":null}}"""),
+        json("""{"function":"typedMoney","args":["1,25"],"answer":{"amount":null,"error":"$unclear"}}"""),
+    )
+
+    /** The canned `ghostCreateError` call with [has] in it, changed. */
+    private fun ghostCall(has: String, change: (String) -> String): JsonObject =
+        json(change(canned.map { it.toString() }.first { "ghostCreateError" in it && has in it }))
+
     private class Setup(val engine: Canned, val adding: Adding, val controller: AddUserController)
 
     private fun TestScope.setup(
@@ -129,7 +144,7 @@ class AddUserControllerTest {
             json("""{"function":"staffTradeLabel","args":["Other",null],"answer":"Other"}"""),
             json("""{"function":"staffTradeLabel","args":["Other","Mason"],"answer":"Mason"}"""),
         )
-        val engine = Canned(canned.map { it.jsonObject } + trade + extra)
+        val engine = Canned(canned.map { it.jsonObject } + trade + rates + extra)
         val adding = Adding()
         val controller = AddUserController(
             backgroundScope, session, engine, adding, contexts, operativeOnly, startAsGhost,
@@ -188,6 +203,8 @@ class AddUserControllerTest {
         s.controller.selectLevel("operative")
         runCurrent()
         s.controller.next()
+        runCurrent()
+        assertEquals("fields are still blank", AddUserController.FILL_IN, s.ui().disabledTitle)
         s.controller.update { it.copy(firstName = "Nia", surname = "New", email = "nia@x.test") }
         runCurrent()
         // `inviteDetailsError`: an operative needs a trade; its message is not the line manager's.
@@ -196,7 +213,7 @@ class AddUserControllerTest {
         assertEquals(25, noTrade.tradeTypes.size)
         assertFalse(noTrade.canProceed)
         assertNull(noTrade.lineManagerMessage)
-        assertEquals(AddUserController.FILL_IN, noTrade.disabledTitle)
+        assertEquals("Trade is required.", noTrade.disabledTitle)
         s.controller.update { it.copy(tradePreset = "Electrician") }
         runCurrent()
         val blocked = s.ui()
@@ -222,7 +239,8 @@ class AddUserControllerTest {
         s.controller.update { it.copy(email = "not an email") }
         runCurrent()
         assertFalse(s.ui().canProceed)
-        assertEquals(AddUserController.FILL_IN, s.ui().disabledTitle)
+        // Nothing is left to fill in: the button says what is wrong.
+        assertEquals("Enter a valid email address.", s.ui().disabledTitle)
     }
 
     @Test
@@ -421,6 +439,73 @@ class AddUserControllerTest {
         s.controller.update { it.copy(managerRate = "200") }
         runCurrent()
         assertNull(s.ui().form.rateFieldError)
+    }
+
+    /** Rulebook 1.181.0 (P778). Failed before: "1,250" was sent as 1.25, and a text that is no number as no rate. */
+    @Test
+    fun anInvitationsRateIsReadByTheRulebook() = runTest {
+        val s = setup()
+        s.controller.update { it.copy(managerRate = "1,25") }
+        repeat(3) { s.controller.next() }
+        runCurrent()
+        assertNull("said by Create, as a missing rate is", s.ui().rateError)
+        s.controller.create()
+        runCurrent()
+        assertTrue(s.adding.invites.isEmpty())
+        assertEquals(unclear, s.ui().rateError)
+        assertEquals("on the last step the box is not in sight", unclear, s.ui().form.errorMessage)
+        s.controller.update { it.copy(managerRate = "1,250") }
+        runCurrent()
+        assertNull(s.ui().rateError)
+        s.controller.create()
+        runCurrent()
+        assertEquals(1250.0, s.adding.invites.single().first.dayRate!!, 0.0)
+    }
+
+    @Test
+    fun aRateWithNoAnswerFromTheRulebookInvitesNobody() = runTest {
+        val s = setup()
+        s.controller.update { it.copy(managerRate = "7") }
+        repeat(3) { s.controller.next() }
+        runCurrent()
+        s.controller.create()
+        runCurrent()
+        assertTrue(s.adding.invites.isEmpty())
+        assertEquals("Couldn't load the rules — try again", s.ui().form.errorMessage)
+    }
+
+    /** A person without app access is asked about at every key: "1," on the way to "1,250" is neither a missing rate nor missing rules. */
+    @Test
+    fun aGhostsRateIsReadWhileItIsTyped() = runTest {
+        val hourly = ghostCall("\"Gus\"") { it.replace("\"payBasis\":\"day\"", "\"payBasis\":\"hourly\"") }
+        val thousand = ghostCall("\"dayRate\":180.0") { it.replace("\"dayRate\":180.0", "\"dayRate\":1250.0") }
+        val s = setup(context = context(ghosts = true), extra = listOf(hourly, thousand))
+        s.controller.setGhost(true)
+        runCurrent()
+        s.controller.next()
+        s.controller.update { it.copy(firstName = "Gus", surname = "Ghost") }
+        runCurrent()
+        assertNull("nothing typed yet is no unclear rate", s.ui().rateError)
+        for (typed in listOf<(AddUserForm) -> AddUserForm>({ it.copy(operativeRate = "1,25") }, { it.copy(ghostBasis = AddUserForm.HOURLY, ghostHourly = "1,25") })) {
+            s.controller.update(typed)
+            runCurrent()
+            assertEquals(unclear, s.ui().rateError)
+            assertEquals(unclear, s.ui().disabledTitle)
+            assertFalse(s.ui().canProceed)
+        }
+        s.controller.create()
+        runCurrent()
+        assertTrue(s.adding.ghosts.isEmpty())
+        s.controller.update { it.copy(ghostBasis = AddUserForm.DAY, operativeRate = "1,250") }
+        s.controller.setLineManagers(listOf("m1"), none = false)
+        runCurrent()
+        assertNull(s.ui().rateError)
+        assertTrue(s.ui().canProceed)
+        repeat(2) { s.controller.next() }
+        runCurrent()
+        s.controller.create()
+        runCurrent()
+        assertEquals("day" to 1250.0, s.adding.ghosts.single().run { payBasis to rate })
     }
 
     @Test

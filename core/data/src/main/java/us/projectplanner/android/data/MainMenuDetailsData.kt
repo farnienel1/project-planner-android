@@ -5,15 +5,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.mapLatest
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.MainMenuDetailsInput
 import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.rulebook.assignedQualificationExpiriesEach
 import us.projectplanner.android.rulebook.mainMenuRowDetails
-import us.projectplanner.android.rulebook.text
 
 /** The More sheet's row details. */
 sealed interface MenuDetails {
@@ -85,21 +80,12 @@ class MainMenuDetailsBuilder(
     }
 
     /**
-     * Each operatives row as iOS `Operative.rulebookQualificationRow` passes it (as the Warnings page builds them): the
-     * rulebook's `assignedQualificationExpiries` for the expiries. Kept until the operatives change. Null without an answer.
+     * Each operatives row as iOS `Operative.rulebookQualificationRow` passes it ([qualificationExpiryOperative], as every
+     * page's). Kept until the operatives change. Null without an answer.
      */
     private suspend fun qualificationRows(operatives: List<JsonObject>): List<JsonObject>? {
         qualificationCache?.takeIf { it.first == operatives }?.let { return it.second }
-        val expiriesOfEach = engine.assignedQualificationExpiriesEach(operatives) ?: return null
-        val rows = operatives.zip(expiriesOfEach) { row, expiries ->
-            JsonObject(mapOf(
-                "id" to (row["id"] ?: JsonNull),
-                "isActive" to (row["isActive"] ?: JsonPrimitive(true)),
-                "email" to JsonPrimitive(row.text("email").orEmpty().trim().lowercase()),
-                "name" to (row["name"] ?: JsonPrimitive("")),
-                "expiries" to JsonArray(expiries),
-            ))
-        }
+        val rows = engine.qualificationExpiryOperatives(operatives) ?: return null
         qualificationCache = operatives to rows
         return rows
     }

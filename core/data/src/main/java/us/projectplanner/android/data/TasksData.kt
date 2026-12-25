@@ -188,8 +188,8 @@ sealed interface TaskBoardState {
         val operativeRows: List<JsonObject> = emptyList(),
         /** Every task of the organisation as the listener read it: New task's limit (`jobTaskLimitError`, P209). */
         val allTasks: List<JsonObject> = emptyList(),
-        /** The tasks could not be read and the phone holds none, so "no tasks" is not known (iOS `TaskVisibilityState.failed`). */
-        val tasksFailed: Boolean = false,
+        /** The tasks were not read and the phone holds none, so "no tasks" is not known (iOS `TaskVisibilityState.failed`). */
+        val tasksUnread: NotRead? = null,
         /** Every stored job, a job in both collections as both ([Live.Rows.everyJob]): the filters' locations (iOS `allJobs`). */
         val everyJob: List<JsonObject> = jobs.values.toList(),
         /** [Live.Rows.moreToCome] of the jobs: one that is not loaded may still be on its way. */
@@ -376,7 +376,7 @@ class TasksData(
             managerRows = managers.items,
             operativeRows = operatives.items,
             allTasks = tasks.items,
-            tasksFailed = tasks.failedSources > 0 && tasks.items.isEmpty(),
+            tasksUnread = tasks.notRead(),
         )
     }
 

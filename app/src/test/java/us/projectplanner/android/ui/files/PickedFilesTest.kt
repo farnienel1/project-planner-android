@@ -13,6 +13,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -50,19 +51,23 @@ class PickedFilesTest {
         assertEquals(94_000L, currentTime)
     }
 
-    /** The app in the background is frozen by Android for ten minutes while a cloud photo is on its way: it still comes. */
+    /** The phone's clock with the app frozen by Android from [from] until ten minutes in: what is due meanwhile happens when it goes on. */
     @OptIn(InternalCoroutinesApi::class)
-    @Test fun aFrozenAppDoesNotCountAsAPhotoGoneQuiet() = runTest {
+    private fun TestScope.frozenFrom(from: Long): CoroutineDispatcher {
         val clock = StandardTestDispatcher(testScheduler)
-        // What is due while it is frozen happens when it goes on.
-        val phone = object : CoroutineDispatcher(), Delay {
-            private fun due(ms: Long): Long = if (currentTime + ms in 1_000L..600_000L) 600_000L - currentTime else ms
+        return object : CoroutineDispatcher(), Delay {
+            private fun due(ms: Long): Long = if (currentTime + ms in from..600_000L) 600_000L - currentTime else ms
             override fun dispatch(context: CoroutineContext, block: Runnable) = clock.dispatch(context, block)
             override fun scheduleResumeAfterDelay(timeMillis: Long, continuation: CancellableContinuation<Unit>) =
                 clock.scheduleResumeAfterDelay(due(timeMillis), continuation)
             override fun invokeOnTimeout(timeMillis: Long, block: Runnable, context: CoroutineContext): DisposableHandle =
                 clock.invokeOnTimeout(due(timeMillis), block, context)
         }
+    }
+
+    /** The app in the background is frozen by Android for ten minutes while a cloud photo is on its way: it still comes. */
+    @Test fun aFrozenAppDoesNotCountAsAPhotoGoneQuiet() = runTest {
+        val phone = frozenFrom(1_000)
         val whole = withContext(phone) {
             unlessItHangs(firstMs = 20_000, quietMs = 10_000, phone) { moreCame ->
                 delay(3_000)
@@ -74,6 +79,28 @@ class PickedFilesTest {
         }
         assertEquals("whole", whole)
         assertEquals(613_000L, currentTime)
+    }
+
+    /** Frozen in the last step before it is given up: the limit is heard first when the app goes on, and the photo's bytes wait already. */
+    @Test fun aFreezeInTheLastStepStillTakesWhatCame() = runTest {
+        val phone = frozenFrom(16_000)
+        val whole = withContext(phone) {
+            unlessItHangs(firstMs = 20_000, quietMs = 10_000, phone) { moreCame ->
+                delay(17_000)
+                moreCame()
+                delay(9_000)
+                "whole"
+            }
+        }
+        assertEquals("whole", whole)
+        assertEquals(609_000L, currentTime)
+    }
+
+    @Test fun aFreezeInTheLastStepStillTakesTheFinishedCopy() = runTest {
+        val phone = frozenFrom(16_000)
+        val whole = withContext(phone) { unlessItHangs(firstMs = 20_000, quietMs = 10_000, phone) { delay(17_000); "whole" } }
+        assertEquals("whole", whole)
+        assertEquals(600_000L, currentTime)
     }
 
     @Test fun whatIsADayOldIsCleared() = runBlocking {

@@ -103,6 +103,7 @@ import us.projectplanner.android.ui.materials.WholesalersScreen
 import us.projectplanner.android.ui.people.LateInvitationAlertHost
 import us.projectplanner.android.ui.people.RosterScreen
 import us.projectplanner.android.ui.people.RosterViewModel
+import us.projectplanner.android.ui.people.UserDeleteNoticeHost
 import us.projectplanner.android.ui.subcontractors.SubcontractorsScreen
 import us.projectplanner.android.ui.tabs.TabBarViewModel
 import us.projectplanner.android.ui.nav.PageHost
@@ -494,6 +495,7 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
                         LocalRemindersHost(session)
                         NotSyncedHost(sync)
                         LateInvitationAlertHost(session)
+                        UserDeleteNoticeHost(session)
                     },
                 )
                 NotificationPermissionPrompt()

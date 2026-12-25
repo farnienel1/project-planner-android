@@ -132,13 +132,17 @@ suspend fun RulebookEngine.canViewPeoplePay(viewer: JsonObject, subjects: List<J
 // MARK: Pay (§8)
 
 /**
- * `payEditorStartingValues(person, profile, { privatePay })`: `{ record, pay: { payBasis, dayRate, hourlyRate }, rate,
- * employmentType, source }`, the pay a profile shows. iOS: `AppUser.payShown` / `UserStore.payEditorRecord`.
+ * `payEditorStartingValues(person, profile, { privatePay, organizationId })`: `{ record, pay: { payBasis, dayRate, hourlyRate },
+ * rate, employmentType, source }`, the pay a profile shows. iOS: `AppUser.payShown` / `UserStore.payEditorRecord`.
+ *
+ * [organizationId] is the open company, and [person] names their own in its `organizationId` (1.181.0, P811): while private pay
+ * is on, the rate on the account of somebody whose own company is another one is left out. Read `record`, never [person],
+ * whichever the `source` is.
  */
-suspend fun RulebookEngine.payEditorStartingValues(person: JsonObject, profile: JsonObject?, privatePay: Boolean): JsonObject? =
+suspend fun RulebookEngine.payEditorStartingValues(person: JsonObject, profile: JsonObject?, privatePay: Boolean, organizationId: String): JsonObject? =
     call(
         "payEditorStartingValues",
-        args(person, profile ?: JsonNull, JsonObject(mapOf("privatePay" to JsonPrimitive(privatePay)))),
+        args(person, profile ?: JsonNull, JsonObject(mapOf("privatePay" to JsonPrimitive(privatePay), "organizationId" to JsonPrimitive(organizationId)))),
     ).valueOrNull() as? JsonObject
 
 /**

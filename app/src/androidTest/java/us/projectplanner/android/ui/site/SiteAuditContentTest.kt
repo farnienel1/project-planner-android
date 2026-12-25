@@ -36,6 +36,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.assertLiftedTile
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.data.FileReportTarget
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.PersonalAuditItemView
 import us.projectplanner.android.data.PersonalAuditView
 import us.projectplanner.android.data.PersonalAuditsPage
@@ -49,6 +50,7 @@ import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.assertWordsOnlyRow
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.offline.WithSignal
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.viewer.FileViewerRequest
@@ -96,6 +98,22 @@ class SiteAuditContentTest {
         // iOS `SiteAuditRevampViews.swift:103`.
         rule.assertLiftedTile("siteAudits.empty", PPFamily.System, 56.dp, on = PPInk.Card)
         rule.onNodeWithText("Create your first audit for this project.").assertDoesNotExist()
+    }
+
+    /** Known issue #1221: "No site audits" and 0 photos stood here for a job this phone had never opened, without a signal. */
+    @Test fun auditsThatWereNotReadAreNotNone() {
+        rule.setContent { WithSignal(online = false) { JobSiteAuditsContent(PageState.Ready(page.copy(audits = emptyList(), stats = SiteAuditListStats(0, 0, 0, emptyList())), unread = NotRead.WAITING), onBack = {}, onOpen = {}) } }
+        rule.onNodeWithTag("siteAudits.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("siteAudits.empty").assertDoesNotExist()
+        for (stat in listOf("audits", "photos")) rule.onNodeWithTag("siteAudits.stat.$stat.value", useUnmergedTree = true).assertTextEquals("–")
+    }
+
+    /** A person's own audits, the same; "Create" stays above the card. */
+    @Test fun personalAuditsThatWereNotReadAreNotNone() {
+        rule.setContent { WithSignal(online = false) { PersonalSiteAuditsContent(PageState.Ready(personalPage.copy(audits = emptyList()), unread = NotRead.WAITING), onBack = {}, onOpen = {}, onCreate = {}) } }
+        rule.onNodeWithTag("personalAudits.create").assertIsDisplayed()
+        rule.onNodeWithTag("personalAudits.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("personalAudits.empty").assertDoesNotExist()
     }
 
     @Test fun noAuditsUnderEachCondition() {

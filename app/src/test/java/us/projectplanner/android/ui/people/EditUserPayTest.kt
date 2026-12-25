@@ -32,6 +32,7 @@ import us.projectplanner.android.rulebook.EmploymentTerms
 import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.PayAmount
 import us.projectplanner.android.rulebook.PermissionToggleRow
+import us.projectplanner.android.rulebook.TypedAmount
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.profile.SensitiveDraft
 
@@ -44,6 +45,8 @@ class EditUserPayTest {
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
     private val session = Session("a1", "a@x.test", "org1", "Org", "Europe/London", "admin", json("{}"), json("{}"))
     private val required = "Set a day rate or hourly rate — self-employed people are paid from it."
+    private val unclear = "Type the amount like 1250, 1,250 or 1,250.50."
+    private val noRules = "Couldn't load the rules — try again"
 
     private fun pay(type: String = "self_employed", amount: Double? = 200.0, basis: String = "day", canChange: Boolean = true, shown: Double? = amount) = EditPay(
         terms = EmploymentTerms(type), employmentDate = "Effective immediately", amount = PayAmount(amount, basis), rateShown = shown, canChange = canChange,
@@ -73,7 +76,28 @@ class EditUserPayTest {
         override suspend fun changeType(session: Session, loaded: EditUserState.Ready, kind: String, screen: Map<String, Boolean>): UserEditSave = UserEditSave.Saved()
     }
 
-    private inner class FakeRules(val days: StartDays? = StartDays("2026-12-31", "2027-01-01")) : EditUserRules {
+    private inner class FakeRules(val days: StartDays? = StartDays("2026-12-31", "2027-01-01"), var reads: Boolean = true) : EditUserRules {
+        /** The text and the stored rate it was read over, each time. */
+        val read = mutableListOf<Pair<String, Double?>>()
+
+        // `typedMoney` over `moneyFieldValue` (1.181.0) for the texts typed here; the real ones are asked in `TypedAmountRulesTest`.
+        override suspend fun typedRate(typed: String, stored: Double?): TypedAmount? {
+            read += typed to stored
+            if (!reads) return null
+            return when (typed) {
+                "" -> TypedAmount.Nothing
+                "2" -> TypedAmount.Amount(2.0)
+                "200", "200.0", "200.", "£200" -> TypedAmount.Amount(200.0)
+                "210" -> TypedAmount.Amount(210.0)
+                "220" -> TypedAmount.Amount(220.0)
+                "251.75" -> TypedAmount.Amount(251.75)
+                "1,250" -> TypedAmount.Amount(1250.0)
+                "18.375" -> if (stored == 18.375) TypedAmount.Amount(18.375) else TypedAmount.Refused(unclear)
+                "1,25", "200,00", "abc" -> TypedAmount.Refused(unclear)
+                else -> error("not canned: $typed")
+            }
+        }
+
         override suspend fun lineManagerLabel(person: JsonObject, roster: List<JsonObject>): String = "Mia Manager"
         override suspend fun lineManagerRequired(person: JsonObject, roster: List<JsonObject>): Answered<String> = Answered(null)
         override suspend fun typeRows(kind: String, stored: JsonObject, isSelf: Boolean): List<PermissionToggleRow> = emptyList()
@@ -135,7 +159,7 @@ class EditUserPayTest {
 
     @Test fun theSameRateTypedAnotherWayIsNoChange() = runTest {
         val run = start()
-        for (same in listOf("200", "200.0", "200,00")) {
+        for (same in listOf("200", "200.0", "200.", "£200")) {
             act(run) { setRate(same) }
             assertFalse(same, run.ui.canSave)
         }
@@ -313,7 +337,7 @@ class EditUserPayTest {
         val run = start(rules = FakeRules(days = null))
         act(run) { setRate("220") }
         act(run) { save() }
-        assertEquals("Couldn't load the rules — try again", run.ui.blockingMessage)
+        assertEquals(noRules, run.ui.blockingMessage)
         assertNull(run.ui.question)
         assertTrue(run.editing.saves.isEmpty())
     }
@@ -450,9 +474,86 @@ class EditUserPayTest {
         assertEquals("Ollie", third.ui.draft.firstName)
     }
 
-    @Test fun onlyARateCanBeTyped() {
-        for (ok in listOf("", "2", "220", "220.", "220.5", "22,50")) assertTrue(ok, isRateText(ok))
-        for (no in listOf("-2", "abc", ".", ",5", "2.2.2", "£20", "2 0")) assertFalse(no, isRateText(no))
+    // MARK: A typed amount (rulebook 1.181.0, P778)
+
+    /** Failed before: "1,250" was saved as 1.25. */
+    @Test fun aThousandsCommaIsSavedAsThousands() = runTest {
+        val rules = FakeRules()
+        val run = start(rules = rules)
+        act(run) { setRate("1,250") }
+        assertEquals("shown as typed", "1,250", run.ui.pay!!.rateText)
+        assertEquals("read over the stored rate", "1,250" to 200.0, rules.read.last())
+        act(run) { save() }
+        act(run) { startPayChange("2026-12-31") }
+        assertEquals(EditPayChange(rate = Answered(1250.0), rateStartDay = "2026-12-31"), run.editing.saves.single().pay)
+    }
+
+    /** Failed before: a text that is no number was the same as a cleared box, which takes the person's rate away. */
+    @Test fun aRateThatCannotBeReadSavesNothingAndSaysHowToTypeIt() = runTest {
+        for (typed in listOf("1,25", "200,00", "abc")) for (type in listOf("self_employed", "paye")) {
+            val run = start(ready(pay(type = type)))
+            act(run) { setRate(typed); setSurname("Opp") }
+            assertNull("a refused text asks nothing", run.ui.question)
+            assertNull("said once Save is pressed", run.ui.pay!!.rateError)
+            assertTrue(run.ui.canSave)
+            act(run) { save() }
+            assertEquals(unclear, run.ui.pay!!.rateError)
+            assertEquals(unclear, run.ui.blockingMessage)
+            assertEquals("what was typed stays, to be put right", typed, run.ui.pay!!.rateText)
+            assertFalse(run.ui.canSave)
+            assertNull(run.ui.question)
+            assertTrue("not the name either, and the old rate stands", run.editing.saves.isEmpty())
+            act(run) { setRate("220") }
+            assertNull(run.ui.pay!!.rateError)
+            assertTrue(run.ui.canSave)
+        }
+    }
+
+    /** With nothing else changed Save is on too: greyed out, it would not say why. */
+    @Test fun anUnreadableRateAloneIsSaidToo() = runTest {
+        val run = start()
+        act(run) { setRate("1,25") }
+        act(run) { save() }
+        assertEquals(unclear, run.ui.pay!!.rateError)
+        assertTrue(run.editing.saves.isEmpty())
+    }
+
+    @Test fun aClearedBoxStillTakesTheRateAway() = runTest {
+        val run = start(ready(pay(type = "paye")))
+        act(run) { setRate("") }
+        assertNull("nothing typed asks nothing", run.ui.question)
+        act(run) { save() }
+        act(run) { startPayChange("2026-12-31") }
+        assertEquals(EditPayChange(rate = Answered(null), rateStartDay = "2026-12-31"), run.editing.saves.single().pay)
+    }
+
+    @Test fun withNoReadingOfTheRateNothingIsSaved() = runTest {
+        val rules = FakeRules()
+        val run = start(rules = rules)
+        rules.reads = false
+        act(run) { setRate("220") }
+        assertEquals("the page says the rules could not be loaded", PageState.RulesUnavailable, run.controller.ui.value)
+        act(run) { save() }
+        assertTrue(run.editing.saves.isEmpty())
+        // No answer only once the day is chosen: the page says so, and what was typed is kept.
+        rules.reads = true
+        val later = start(rules = rules)
+        askedTheDay(later)
+        rules.reads = false
+        later.controller.startPayChange("2026-12-31")
+        runCurrent()
+        rules.reads = true
+        act(later) { setMobile("07700 900100") }
+        assertEquals("220", later.ui.pay!!.rateText)
+        assertTrue(later.editing.saves.isEmpty())
+    }
+
+    /** RULEBOOK §4.2 (1.181.0): 18.375 from before opens as it is and is saved as it is while nobody edits it. */
+    @Test fun aStoredRateWithMoreDecimalsIsNotAChange() = runTest {
+        val run = start(ready(pay(amount = 18.375, shown = 18.38)))
+        assertEquals("18.375", run.ui.pay!!.rateText)
+        act(run) { setRate("18.375") }
+        assertFalse(run.ui.canSave)
     }
 
     @Test fun theRateFieldShowsTwoDecimalsOrNothing() {
@@ -461,9 +562,12 @@ class EditUserPayTest {
         assertEquals("", EditUserController.rateField(null))
     }
 
-    /** The box opens on the rulebook's pennies (`roundPennies`: 22.13 and 22.14 for these), not on Kotlin's rounding of the stored rate. */
-    @Test fun theRateFieldOpensOnTheRulebooksPennies() = runTest {
-        for ((stored, pennies, text) in listOf(Triple(22.125, 22.13, "22.13"), Triple(22.135, 22.14, "22.14"), Triple(1.005, 1.0, "1.00"))) {
+    /**
+     * The box opens on two decimals, and on the stored rate as it is when it has more (RULEBOOK §4.2, 1.181.0; until then on the
+     * rulebook's pennies, `roundPennies`), never on Kotlin's rounding of it.
+     */
+    @Test fun theRateFieldOpensOnTheStoredRateAsItIs() = runTest {
+        for ((stored, pennies, text) in listOf(Triple(22.125, 22.13, "22.125"), Triple(22.135, 22.14, "22.135"), Triple(1.005, 1.0, "1.005"), Triple(22.5, 22.5, "22.50"))) {
             val run = start(ready(pay(amount = stored, shown = pennies)))
             assertEquals(text, run.ui.pay!!.rateText)
             assertFalse("the stored rate stays as it is", run.ui.canSave)

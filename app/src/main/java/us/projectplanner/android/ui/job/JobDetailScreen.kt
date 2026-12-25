@@ -345,7 +345,7 @@ private fun Hero(job: JobUi.Ready) {
             )
             StatDivider()
             HeroStat(
-                "${job.openTasks}",
+                job.openTasks?.toString() ?: "—",
                 stringResource(if (job.openTasks == 1) R.string.job_open_task else R.string.job_open_tasks),
                 "job.hero.openTasks",
                 Modifier.weight(1f),

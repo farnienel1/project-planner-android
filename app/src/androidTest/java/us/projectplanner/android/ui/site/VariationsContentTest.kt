@@ -1,12 +1,15 @@
 package us.projectplanner.android.ui.site
 
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -20,6 +23,9 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +34,7 @@ import us.projectplanner.android.data.FileReportOutcome
 import us.projectplanner.android.data.FileReportPeople
 import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.FileReports
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.ui.filereport.LocalFileReports
 import androidx.compose.ui.unit.dp
@@ -47,7 +54,10 @@ import us.projectplanner.android.data.VariationsPage
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.LocalAskAgain
+import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.offline.WithSignal
 import us.projectplanner.android.ui.showUnderEachCondition
 import java.io.File
 
@@ -156,6 +166,38 @@ class VariationsContentTest {
         rule.onNodeWithTag("variations.empty").assertIsDisplayed()
     }
 
+    /** Known issue #1221: "No variations" and 0 hours stood here for a job this phone had never opened, without a signal. */
+    @Test fun variationsThatWereNotReadAreNotNone() {
+        val none = page.copy(variations = emptyList(), openCount = 0, hours = 0.0, cost = null)
+        rule.setContent { WithSignal(online = false) { VariationsListContent(PageState.Ready(none, unread = NotRead.WAITING), "all", onFilter = {}, onBack = {}, onOpen = {}) } }
+        rule.onNodeWithTag("variations.notRead").assertIsDisplayed()
+        rule.onNodeWithText("Not loaded yet").assertIsDisplayed()
+        rule.onNodeWithTag("variations.empty").assertDoesNotExist()
+        rule.onNodeWithTag("variations.stats.0.value", useUnmergedTree = true).assertTextEquals("–")
+        rule.onNodeWithTag("variations.stats.1.value", useUnmergedTree = true).assertTextEquals("–")
+    }
+
+    /** The one card of every such list: with a signal it is still loading; a failed read says so and asks again. */
+    @Test fun aListThatWasNotReadSaysWhy() {
+        var online by mutableStateOf(true)
+        var why by mutableStateOf(NotRead.WAITING)
+        var asked = 0
+        rule.setContent { CompositionLocalProvider(LocalAskAgain provides { asked++ }) { WithSignal(online) { NotReadCard(why, "list") } } }
+        rule.onNodeWithTag("list.loading").assertIsDisplayed()
+        rule.runOnIdle { online = false }
+        rule.onNodeWithTag("list.loading").assertDoesNotExist()
+        rule.onNodeWithText("This list hasn't loaded on this phone. Anything in it appears when you're back online.").assertIsDisplayed()
+        rule.onNodeWithTag("list.notRead.retry").assertDoesNotExist()
+        rule.runOnIdle { why = NotRead.FAILED }
+        rule.onNodeWithText("Could not load this list").assertIsDisplayed()
+        rule.onNodeWithTag("list.notRead.retry").performClick()
+        rule.runOnIdle { assertEquals(1, asked) }
+    }
+
+    @Test fun aListThatWasNotReadUnderEachCondition() {
+        rule.showUnderEachCondition(content = { WithSignal(online = false) { NotReadCard(NotRead.WAITING, "list") } }) { rule.assertTextsNotCut("list.notRead") }
+    }
+
     @Test fun noRulesSaysSo() {
         rule.setContent { VariationsListContent(PageState.RulesUnavailable, "all", onFilter = {}, onBack = {}, onOpen = {}) }
         rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
@@ -171,6 +213,17 @@ class VariationsContentTest {
         rule.onNodeWithText("Costs · £300.00").assertExists()
         rule.onNodeWithTag("variation.evidence.e1").performClick()
         assertEquals(listOf("e1"), files)
+    }
+
+    /** Edit was pressed and the form is on its way: a file opened now would be there again once the form closes. */
+    @Test fun aFileCannotBePressedWhileTheVariationOpensForEdit() {
+        var opening by mutableStateOf(false)
+        rule.setContent { VariationDetailContent(PageState.Ready(page), "v1", "Europe/London", onBack = {}, onOpenFile = {}, opening = opening) }
+        rule.onNodeWithTag("variation.page").performScrollToNode(hasTestTag("variation.evidence.e1"))
+        rule.onNodeWithTag("variation.evidence.e1").assertHasClickAction()
+        opening = true
+        rule.waitForIdle()
+        rule.onNodeWithTag("variation.evidence.e1").assertHasNoClickAction()
     }
 
     /** iOS `VariationDetailView`: "Report a problem with this file" on a long press, not on what you uploaded yourself (P80). */

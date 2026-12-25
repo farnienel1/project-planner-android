@@ -193,6 +193,7 @@ class SiteAuditData(
                 lastSubmitted,
             ),
             offline = rows.failedSources > 0 || jobs.failedSources > 0,
+            unread = rows.notRead(),
         )
     }
 
@@ -517,6 +518,6 @@ class PersonalSiteAuditData(
                 audit = audit,
             )
         }
-        return SiteState.Ready(PersonalAuditsPage(label, note, views, create), offline = rows.failedSources > 0)
+        return SiteState.Ready(PersonalAuditsPage(label, note, views, create), offline = rows.failedSources > 0, unread = rows.notRead())
     }
 }
