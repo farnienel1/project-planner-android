@@ -1,7 +1,7 @@
 # What is not finished on Android (25 December 2026)
 
 For the owner. It replaces `NOT_FINISHED_24DEC.md`. Part 1 is every difference a user would notice, page by page. Part 2 is the questions only
-you can answer. Read from the code of the app (batch 23 with branch `leave-balance`), the website and the iPhone app; nothing here was tried on a phone.
+you can answer. Read from the code of the app (batch 24), the website and the iPhone app; nothing here was tried on a phone.
 "Waits for" is as of website version 1.178.0.
 
 A number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Left out: small differences in looks, and faults only the iPhone or
@@ -17,17 +17,16 @@ the website has.
 
 ✅ means built, tested by the computer and compared with the iPhone. **You have not tried any of them on a real phone yet.**
 
-**What the 17 wait for.** Ten of them are being built right now (25 December): their rules came with website version 1.178.0 this morning. Each
-still has to be reviewed and tested after that.
+**What the 17 wait for.** Website version 1.178.0 brought the rules for ten of them this morning (25 December), and eight of the ten now have
+everything it allows; the search on the people pages is still being built. That new work still has to go through its tests.
 
 | Waits for | How many | Which |
 |---|---|---|
-| Claude, now | 3 | My Schedule; Managers and Operatives; Qualifications |
-| Claude, now; then an answer from you | 4 | My Timesheets; Payment runs; Variations; Site audits |
+| Claude, now | 1 | Managers and Operatives |
+| An answer from you | 6 | My Schedule; Qualifications; My Timesheets; Payment runs; Variations; Site audits |
 | Claude, now; then website version 1.179.0 | 1 | Manage users |
-| Claude, now; then more website rules **and** an answer from you | 2 | Edit user; Review Timesheet |
 | The website's rules only | 1 | Notifications |
-| The website's rules **and** an answer from you | 5 | Tasks; Deadlines; Insurance and accreditations; Health & Safety; Company details |
+| The website's rules **and** an answer from you | 7 | Edit user; Review Timesheet; Tasks; Deadlines; Insurance and accreditations; Health & Safety; Company details |
 | A step only you can do | 1 | Error reports (switch on Crashlytics in Firebase) |
 
 Website version 1.179.0 is expected this morning too. It brings rules for Tasks, Deadlines, Materials, My Timesheets, Manage users and Edit user, but
@@ -48,18 +47,14 @@ the last one only for Manage users.
 |---|---|---|---|
 | Edit user and Add user, pay rate | "1,250" is saved as £1.25, on the iPhone's Edit user too. A material's quantity is read the same way (150) | Type 1250 | Website, P778 |
 | My Timesheets | Somebody who signs their own timesheet can still press Add, Edit and Delete on price work and expenses after it was exported. The save is refused, on the website too (643) | Press "Correct this timesheet" if it is there; if not, ask the office | Website, P661 |
-| Review Timesheet | After a sign-off the person's other line managers are not told (152) | Tell them | Claude, now |
+| Review Timesheet | After a sign-off the person's other line managers are not told (152) | Tell them | You: the website chat asks |
 | New task | The task isn't yours unless you pick your own name (782) | Pick your own name | You, question 6 |
 | Edit task | Somebody saving the same task on an iPhone can take off what you just added (154) | Look at the task again after they save | The iPhone app |
 | New site audit | Every audit made on Android can be seen by the operatives on that job (695) | To hide one, make it on the iPhone or website | You, question 1 |
-| Site audit PDF | A photo that could not be loaded is a grey box, with no warning (77) | Look through the PDF before you send it | Claude, now |
-| Photos in the HEIC format on tasks, deadlines, variations, site audits, Health & Safety, and insurance and sub contractor documents | The place where the photo was taken stays inside the file (75, 76, 78, 669, 705) | Set the phone's camera to save JPEG | Website, P131 |
-| Variation, adding a material | Picking a material from the catalogue doesn't change the unit (514) | Check the unit before you save | Claude, now |
+| Photos in the HEIC format on tasks, deadlines, variations, personal site audits, Health & Safety, and insurance and sub contractor documents | The place where the photo was taken stays inside the file (75, 76, 78, 669, 705) | Set the phone's camera to save JPEG | Website, P131 |
 | Leave approvals | Somebody whose approved leave is taken away gets a line in Notifications and no email (850) | Tell them yourself | You, question 11 |
-| Delete user | The other admins are not told (381) | Tell them | Claude, now |
 | Delete user | The question before it doesn't say how many bookings go with the person, as on the website (384, 460) | Look at their bookings first | You: the website chat asks |
 | Delete user | Deleting somebody whose main company is yours deletes them in every company they work for. The question before it doesn't say so, on every app (877) | Ask them first whether they use another company | Website, 1.179.0 |
-| Delete user | A staff record kept under another email stays on the Operatives or Managers list (380) | On the iPhone, swipe it away in the Operatives list; one on the Managers list has to wait | Claude, now |
 | Manage users | Somebody whose main company is another one stays under Active after you deactivate them here (878) | Look on Edit user, which shows it right | Website, 1.179.0 |
 | Insurance and accreditations | Two admins changing the same document: the last to save puts back what the other changed (810) | Look at the details again before you save | Website (no request written yet) |
 | Quote or order sent | When a supplier's address is refused, the page says so, but the send history still lists that supplier (831) | Check the address and send it again | Website, P784 |
@@ -76,7 +71,7 @@ the last one only for Manage users.
 
 | Page | What is missing or different | What to do meanwhile | Waits for |
 |---|---|---|---|
-| Book yourself in | A search box over the places (270) | Scroll the list | Claude, now |
+| Book yourself in | When a search finds none of your own jobs it says "No projects or small works assigned to you.", as on the iPhone (270) | Clear the search box | You: the website chat asks |
 | My Schedule and Daily Overview | A booking made or changed without a signal changes the day and its totals only once it is sent; until then a line says what will change (53) | Wait until it is sent | Nobody: the rule. The iPhone still changes them at once |
 | My Schedule | "Add this week to Calendar" may not offer Google Calendar, or may add only some bookings (610) | Check the week in your calendar | You, a step: try it on your phone |
 | My Schedule and My leave | An operative with two people records on one email doesn't see what is filed under the second; the same on the iPhone (729) | An admin moves it to the login they use | Website: still being checked there, no version yet; then you publish its Firestore rules |
@@ -107,7 +102,7 @@ the last one only for Manage users.
 | New or Edit deadline | Somebody lent from another company can't be picked (600, 10) | Use the iPhone or website | Website, P18 |
 | New or Edit deadline | A due date before the start date is refused; the iPhone takes it (600) | Put the dates right | You, question 7 |
 | Edit deadline | Two people putting a different file on one deadline: the last one stays, on the website too (601) | Look at the file after saving | Website, 1.179.0 |
-| Tasks, deadlines, variations and site audits | A photo over 10 MB is refused, not made smaller (669, 756, 78) | Use a smaller one | A job's site audit: Claude, now. A personal one: you, the website chat asks. The others: website, P92 and P263 |
+| Tasks, deadlines, variations and personal site audits | A photo over 10 MB is refused, not made smaller (669, 756, 78) | Use a smaller one | A personal site audit: you, the website chat asks. The others: website, P92 and P263 |
 | Notifications of a deadline | After a deadline moves or is finished, a line already written can still come on the old day; the same on the iPhone (852) | Look at the deadline itself | Nobody: the rule |
 
 ## Jobs, clients and the map
@@ -128,9 +123,6 @@ the last one only for Manage users.
 
 | Page | What is missing or different | What to do meanwhile | Waits for |
 |---|---|---|---|
-| New or Edit variation | The ready-made list of trades (512) | Type the trade | Claude, now |
-| New or Edit variation | The question "Merge or add separate" for a trade that is already there (517) | Change the hours on the line that is there | Claude, now |
-| New or Edit variation | A material with no quantity is refused; the others save 1 (518) | Type the 1 | Claude, now |
 | New or Edit variation | The "Half day" and "Day + 2" buttons (513) | Type the hours | You, question 2 |
 | Variation Tracker | Moving or renumbering a very old variation can be refused (511) | Open the variation, save it once, then try again | Nobody |
 
@@ -140,7 +132,6 @@ the last one only for Manage users.
 |---|---|---|---|
 | Site audit | A saved one can't be changed; only the iPhone can (694) | Use the iPhone | You, question 1 |
 | Site audit | No date printed on the photo itself (693) | The audit and its PDF show the day | You, question 1 |
-| Site audit | Photos go up full size, so on a weak signal an audit may not finish (693) | It stays on the phone: press "Retry upload" | Claude, now |
 | Personal site audit | Can't be saved without a signal, as on the iPhone (78) | Wait for a signal before you press Save | Nobody: the rule |
 
 ## Health & Safety
@@ -155,8 +146,8 @@ the last one only for Manage users.
 
 | Page | What is missing or different | What to do meanwhile | Waits for |
 |---|---|---|---|
-| My Timesheets | Making your own timesheet document ("Generate Timesheet") (699) | Use the iPhone or website; the page says so | Claude, now |
-| My Timesheets | The "Line manager adjustments" list (401) | Each changed line shows its old and new amount | Price work and expenses: Claude, now. Its lines for days: you, the website chat asks |
+| My Timesheets | When something changed after you signed, nothing under the grey "Generate Timesheet" says why it is grey (699) | Read the card at the top: it says whose turn it is | You: the website chat asks |
+| My Timesheets | The "Line manager adjustments" list is not there when your line manager changed or declined a day; for price work and expenses it is (401) | Each changed line shows its old and new amount | You: the website chat asks |
 | My Timesheets | No hours or total without a signal; the iPhone shows its totals (401) | Wait for a signal | You, question 10 |
 | My Timesheets | Somebody who had another login before can see two saved timesheets for one pay run (819) | Open both to see which is right | Website, 1.179.0 |
 | My Timesheets | Pay runs from before the company joined are listed; the website leaves them out (836) | Ignore them | You, question 15 |
@@ -169,7 +160,7 @@ the last one only for Manage users.
 | Review Timesheet | On an old exported sheet nobody signed off, the total can differ from the website's (152) | Compare with the website | You, question 9 |
 | User timesheets | A sheet older than six pay runs that nobody exported shows its dates but no figures (766) | Open the sheet | Nobody |
 | User timesheets, export | A line manager's list can miss a sheet kept under a deleted login, and doesn't say so; the same on the iPhone and website (697) | An admin checks the export | Nobody yet: the same everywhere |
-| Payment runs | The strip that shows every day of the month is covered, and when a changed payday starts (844) | The page still refuses runs that leave a day out | Claude, now. The sentence about the changed payday: you, the website chat asks |
+| Payment runs | A payday still to change reads "Changes to day 25 from 26 Nov.", as on the iPhone; the website says "Changes to the 25th from 26 Nov." (844) | Nothing: the day is the same | You: the website chat asks |
 
 ## Annual leave
 
@@ -184,7 +175,7 @@ the last one only for Manage users.
 |---|---|---|---|
 | Operatives, Managers, Manage users | No search or filter (251) | Scroll the list | Claude, now |
 | Operatives | Nobody can be deleted from this list (910) | Use Manage users or Edit user | You, question 18 |
-| Add user | The sign-up email can't be sent again later (685) | Use the iPhone or website | Claude, now |
+| Manage users | Somebody with no app login whom you gave app access: their sign-up email can't be sent again; the iPhone's list can (886) | Use the iPhone | Claude |
 | Edit user | Somebody's email can't be changed (150) | Use the iPhone or website | Website, P776 |
 | Edit user | A new pay rate starts today when the employment type changes in the same save (150) | Save one, then the other | You, question 8 |
 | Edit user | A manager can't set a person's start date (740) | An admin does it, or the website | You, question 14 |
@@ -194,7 +185,6 @@ the last one only for Manage users.
 
 | Page | What is missing or different | What to do meanwhile | Waits for |
 |---|---|---|---|
-| Organisation Qualifications | The ready-made list, for a company whose own list is empty (659) | Open Qualifications once on the iPhone or website | Claude, now |
 | A person's qualifications | "Profile not linked" for somebody whose staff record is under an old login or another email; the iPhone opens it (658) | An admin opens it on the iPhone | You, question 13 |
 | A person's qualifications | While private pay is off, a manager can add somebody's first qualification and then be refused at Save (864) | An admin saves the first one | You, question 12 |
 
@@ -224,7 +214,9 @@ answer the rule goes to the website, and then Android and the iPhone follow it. 
 **Not asked, because the website and the iPhone already do the same:** the "Maintenance: Soon" card on Home; ready-made qualifications and job
 types that come back after they were deleted; deleting somebody in every company; who may write a deadline. **Asked
 by the website chat, so not here:** who comes first in the list of people on a deadline; which days "Line manager adjustments" lists; the sentence
-about a changed payday; what is asked before a person is deleted; how small a personal audit's photos are made. **Answered
+about a changed payday; what is asked before a person is deleted; how small a personal audit's photos are made; what stands under a grey
+"Generate Timesheet" after a change; whether the notice to a person's other line managers opens the timesheet; what Book yourself in says when a
+search finds none of your jobs. **Answered
 already:** leave booked back to back stays one row for each booking (you, 23 December).
 
 ### Each of these holds up a screen
@@ -244,7 +236,10 @@ rules that have no version yet.
 | 8 | **Edit user.** When the pay rate and the employment type change in one save, is the starting day asked for both? | Yes | No: only for the type; the rate starts today | As the iPhone | Yes, both: a rate that starts on the wrong day pays the wrong amount |
 | 9 | **Review Timesheet.** An old exported sheet nobody signed off, with a declined £40 expense: does the total leave the £40 out? | Yes | No | No | No: keep the total as it was exported |
 
-### These hold up no screen, but a user would notice
+### A user would notice these too
+
+Some screens stay "partly done" until these are answered: Qualifications (12 and 13), My Timesheets (10 and 15) and My Schedule (26). The others hold
+up no screen.
 
 | # | Question | Website | iPhone | Android now | I recommend |
 |---|---|---|---|---|---|
@@ -264,4 +259,4 @@ rules that have no version yet.
 | 23 | Book labour on a day that is all paid at a higher rate: does it start with the unpaid break taken off? | Not checked | No: it starts with "No break" | Yes, as the rulebook has it | As the rulebook |
 | 24 | Two clashing nights in one run of night work: one warning or two? | Two | One | One in the number at the top, two in the list | One |
 | 25 | Is light or dark mode kept for the phone, or for each person and company? | For the browser | For each person and company | For the phone | For the phone |
-| 26 | When bank holidays can't be loaded, does a leave page say so? | Not checked | No, it counts without them | Yes, with a notice | Yes |
+| 26 | When bank holidays can't be loaded, do My Schedule and the leave pages say so? | Not checked | No, it counts without them | Yes, with a notice | Yes |
