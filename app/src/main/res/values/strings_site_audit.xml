@@ -107,6 +107,7 @@
     <string name="site_audit_photo_item">Photo item</string>
     <string name="site_audit_untitled_item">Untitled item</string>
     <string name="site_audit_item_number">#%1$d %2$s</string>
+    <string name="site_audit_preview_item_number">%1$d · %2$s</string>
     <string name="site_audit_delete_item">Delete item %1$d</string>
     <string name="site_audit_new_item">New item</string>
     <string name="site_audit_edit_item">Edit item</string>

@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -146,6 +147,7 @@ class LeaveDeciderTest {
     /** The notice rows handed on, with the actor (a fake [BookingLeaveNotices.companyActivity]). */
     private val told = mutableListOf<Pair<List<JsonObject>, String>>()
     private var noticeFails = false
+    private var noticeTimesOut = false
     private var noticesTried = 0
     /** Set: the inbox answers only when this completes (a slow signal). */
     private var inboxAnswers: CompletableDeferred<Unit>? = null
@@ -153,6 +155,7 @@ class LeaveDeciderTest {
         noticesTried++
         inboxAnswers?.await()
         if (noticeFails) throw IllegalStateException("inbox down")
+        if (noticeTimesOut) withTimeout(0) {}
         told += rows to actor
         NoticeReport(written = rows.size)
     }
@@ -393,6 +396,13 @@ class LeaveDeciderTest {
     /** The inbox refusing the first notice does not keep the second from being sent, and the decision stands. */
     @Test fun aPeerNoticeThatFailsNeverUndoesTheDecision() = runTest {
         noticeFails = true
+        assertEquals(LeaveDecisionResult.Saved, decider(engine(peers = listOf("kim")), sink()).decide(session, basis, "h1", LeaveDecision.Approve))
+        assertEquals("both were tried", 2, noticesTried)
+    }
+
+    /** A notice that runs out of time is one that failed: it does not stop the other line managers' notice. */
+    @Test fun aNoticeThatTimesOutStillSendsTheOther() = runTest {
+        noticeTimesOut = true
         assertEquals(LeaveDecisionResult.Saved, decider(engine(peers = listOf("kim")), sink()).decide(session, basis, "h1", LeaveDecision.Approve))
         assertEquals("both were tried", 2, noticesTried)
     }

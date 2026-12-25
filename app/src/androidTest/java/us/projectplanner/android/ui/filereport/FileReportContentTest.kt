@@ -324,6 +324,7 @@ class FileReportContentTest {
             }
         }
         rule.waitForIdle()
+        rule.onNodeWithTag("siteAuditDetail.page").performScrollToNode(hasTestTag("siteAuditDetail.item.i1.photo"))
         rule.onNodeWithTag("siteAuditDetail.item.i1.photo", useUnmergedTree = true).performTouchInput { longClick() }
         rule.onNodeWithTag("siteAuditDetail.item.i1.report").performClick()
         // The stored reference as written (iOS passes the raw imageURL), not the safe link the photo opens.
@@ -352,6 +353,7 @@ class FileReportContentTest {
             }
         }
         rule.waitForIdle()
+        rule.onNodeWithTag("siteAuditDetail.page").performScrollToNode(hasTestTag("siteAuditDetail.item.i1.photo"))
         rule.onNodeWithTag("siteAuditDetail.item.i1.photo", useUnmergedTree = true).performClick()
         rule.onNodeWithText("This file can't be opened. Check your connection and try again.").assertIsDisplayed()
         rule.onNodeWithTag("fileViewer.more").performClick()
