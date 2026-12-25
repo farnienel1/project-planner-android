@@ -185,11 +185,12 @@ The website's page (`https://projectplanner.us/processors`, web `lib/legal/proce
 2. It doesn't name `date.nager.at`, which the app asks for bank holidays (`data/BankHolidays.kt:100`). That service gets only a country and a year, so it changes no answer here.
 3. It gives the map to the website only (:86: "OpenStreetMap tiles, Nominatim, Photon, and postcodes.io", "Web"). Android's site map uses two of those four, so that line should name Android too.
 
-**What the maps send** [Certain] (branch `site-map`, 24 Dec). There are three: the site map, the small map on a job's Location page, and the pin picker ("Set pin on map" on Create project, Create small works and Edit job, and "Set pin" on the site map):
+**What the maps send** [Certain] (branch `site-map`, 24 Dec; the address search 25 Dec). There are three maps: the site map, the small map on a job's Location page, and the pin picker ("Set pin on map" on Create project, Create small works and Edit job, and "Set pin" on the site map):
 
 - **OpenStreetMap** (`tile.openstreetmap.org`) gets the numbers of the map squares on the screen, from all three (`data/MapTiles.kt:112`). The squares show roughly where the job being looked at is.
 - **postcodes.io** (`api.postcodes.io`) gets the job's postcode, only when the job has no pin and no coordinates in its address: every such job shown on the site map, and the one job on its Location page (`data/PostcodeLookup.kt:85`). The pin picker sends no postcode.
-- Neither gets a person's name, an account, a job's name or number, or where the phone is. Like every website, they see the phone's internet address, and the app names itself "ProjectPlannerAndroid/1.0 (site-map)", in the style of the name the website gives with its address lookups (`MAP_USER_AGENT`, known issue #692).
+- **The phone's own address search** (Android's `Geocoder`, answered by Google on most phones) gets the company's office address and country, only when an admin saves Company details with a new address (`data/AddressSearch.kt`). It is a company's address, never a person's.
+- None of them gets a person's name, an account, a job's name or number, or where the phone is. Like every website, they see the phone's internet address, and the app names itself "ProjectPlannerAndroid/1.0 (site-map)", in the style of the name the website gives with its address lookups (`MAP_USER_AGENT`, known issue #692).
 
 What goes is the job's postcode, never as anyone's home address. A small work can be at a customer's home, though, so it can be a customer's own postcode; it goes with no name, job or account beside it. It is not the address of the person using the app, so no answer on this form changes [Likely].
 

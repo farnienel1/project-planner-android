@@ -6,5 +6,5 @@
     <string name="company_details_abbreviation_footer">Shown on site audit and toolbox talk headers. Maximum 3 characters.</string>
     <string name="company_details_abbreviation_limit">Only 3 characters for the abbreviation</string>
     <string name="company_details_office_title">Office &amp; country</string>
-    <string name="company_details_office_footer">Country is always required. Changing it asks for that country\'s bank holidays (also under Organisation → Annual leave); leave already booked is not recounted.</string>
+    <string name="company_details_office_footer">Country is always required. Changing it asks for that country\'s bank holidays (also under Organisation → Annual leave); leave already booked is not recounted. If there is no office address, the site map centres on the capital (London for the UK).</string>
 </resources>
