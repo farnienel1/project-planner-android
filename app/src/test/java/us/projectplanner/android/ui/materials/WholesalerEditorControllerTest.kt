@@ -77,7 +77,12 @@ class WholesalerEditorControllerTest {
         override fun newContactId(): String = "new${++ids}"
         /** `WHOLESALER_CONTACT_REQUIRED_MESSAGE` as canned (null: no answer). */
         var contactRequired: String? = CONTACT_REQUIRED
-        override suspend fun contactRequiredMessage(): String? = contactRequired
+        /** When set, that answer comes once this is completed. */
+        var holdContactRequired: CompletableDeferred<Unit>? = null
+        override suspend fun contactRequiredMessage(): String? {
+            holdContactRequired?.await()
+            return contactRequired
+        }
         override suspend fun save(session: Session, opened: WholesalerOpened?, input: WholesalerInput): WholesalerSave {
             saved += opened to input
             val answer = hold?.await() ?: answers.removeFirst()
@@ -135,14 +140,21 @@ class WholesalerEditorControllerTest {
         assertTrue(c.ui().saveEnabled)
     }
 
-    /** The sheet's line while it has no contact is the rulebook's, and none is made up without an answer. */
+    /** The sheet's line while it has no contact is the rulebook's; "Couldn't load the rules" only once there was no answer, and Try again asks again. */
     @Test fun whatAFirmWithoutContactsNeedsIsTheRulebooksSentence() = runTest(UnconfinedTestDispatcher()) {
         val c = controller(FakeEditing())
         c.openNew()
-        assertEquals(CONTACT_REQUIRED, c.ui().needContact)
-        val silent = controller(FakeEditing().apply { contactRequired = null })
+        assertEquals(CONTACT_REQUIRED to false, c.ui().needContact to c.ui().needContactUnavailable)
+        val answer = CompletableDeferred<Unit>()
+        val editing = FakeEditing().apply { contactRequired = null; holdContactRequired = answer }
+        val silent = controller(editing)
         silent.openNew()
-        assertNull(silent.ui().needContact)
+        assertEquals("still on its way", null to false, silent.ui().needContact to silent.ui().needContactUnavailable)
+        answer.complete(Unit)
+        assertEquals("no answer", null to true, silent.ui().needContact to silent.ui().needContactUnavailable)
+        editing.contactRequired = CONTACT_REQUIRED
+        silent.retryBlocked()
+        assertEquals(CONTACT_REQUIRED to false, silent.ui().needContact to silent.ui().needContactUnavailable)
     }
 
     @Test fun aSavedFirmClosesTheSheet() = runTest(UnconfinedTestDispatcher()) {

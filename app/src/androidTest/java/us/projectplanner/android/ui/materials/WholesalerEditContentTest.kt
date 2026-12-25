@@ -85,7 +85,7 @@ class WholesalerEditContentTest {
         assertEquals(1, edits)
     }
 
-    /** A stored firm without a contact: the rulebook's sentence, or that the rules did not load. */
+    /** A stored firm without a contact: the rulebook's sentence, nothing while it is on its way, or that the rules did not load. */
     @Test fun aFirmWithoutContactsSaysItNeedsOne() {
         val none = WholesalerEditorUi("w2", bolt.copy(contacts = emptyList()), needContact = "Add at least one contact with name and email.")
         var ui by mutableStateOf(none)
@@ -97,6 +97,10 @@ class WholesalerEditContentTest {
         rule.onNodeWithTag("wholesalerEditor.page").performScrollToNode(hasTestTag("wholesalerEditor.contacts"))
         rule.onNodeWithTag("wholesalerEditor.needContact", useUnmergedTree = true).assertTextEquals("Add at least one contact with name and email.")
         ui = none.copy(needContact = null)
+        rule.onNodeWithTag("wholesalerEditor.needContact", useUnmergedTree = true).assertDoesNotExist()
+        ui = none.copy(needContact = null, needContactUnavailable = true)
+        rule.waitForIdle()
+        rule.onNodeWithTag("wholesalerEditor.page").performScrollToNode(hasTestTag("wholesalerEditor.contacts"))
         rule.onNodeWithTag("wholesalerEditor.needContact", useUnmergedTree = true).assertTextEquals("Couldn't load the rules — try again")
     }
 

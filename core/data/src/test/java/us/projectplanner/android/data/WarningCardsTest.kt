@@ -184,9 +184,9 @@ class WarningCardsTest {
         assertEquals(listOf("op1"), WarningCards.of(CannedEngine(answers), listOf(expired)).byRow.getValue(expired.key).personIds)
     }
 
-    /** Known issue #792: Try again asks for the cards again while a row has none, and never starts the scan again. */
+    /** Known issue #792: Try again asks for the cards again while a row has none or the buttons have no words, and never starts the scan again. */
     @Test fun tryAgainAsksForTheCardsAgainNotTheScan() = runTest {
-        for (missing in listOf("WARNING_DISMISS_COPY", "warningCard")) {
+        for (missing in listOf("WARNING_DISMISS_COPY", "WARNING_CARD_ACTION_LABELS", "warningCard")) {
             val answering = MutableStateFlow(false)
             val engine = CannedEngine(answers + (missing to { a: JsonArray -> if (answering.value) answers.getValue(missing)(a) else JsonNull }))
             var scans = 0
@@ -194,7 +194,7 @@ class WarningCardsTest {
             val asked = MutableSharedFlow<Unit>()
             val seen = MutableStateFlow<WarningsState?>(null)
             val reading = backgroundScope.launch { WarningCards.with(engine, scan, asked).collect { seen.value = it } }
-            fun answered(state: WarningsState?) = (state as? WarningsState.Ready)?.cards?.let { it.copy != null && leave.key in it.byRow } == true
+            fun answered(state: WarningsState?) = (state as? WarningsState.Ready)?.cards?.let { it.copy != null && it.labels != null && leave.key in it.byRow } == true
             seen.first { it != null }
             assertFalse(missing, answered(seen.value))
             answering.value = true

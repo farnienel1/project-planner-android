@@ -42,6 +42,8 @@
     <string name="qualifications_edit_cancel">Cancel</string>
     <string name="qualifications_edit_failed">Could not save qualifications. %1$s</string>
     <string name="qualifications_edit_try_again">Please try again.</string>
+    <!-- Heads a late refusal, with the entry's name after it, only while the rulebook has no title. A UI label, not a rule. -->
+    <string name="qualifications_edit_not_done">That didn\'t go through</string>
     <string name="qualifications_edit_upload_failed">Upload failed for one of the certificates: %1$s</string>
     <string name="qualifications_edit_unreadable">This photo could not be read, so it was not added. Try another photo or a PDF.</string>
     <string name="qualifications_edit_file_unreadable">This file could not be read, so it was not added. Try another photo or a PDF.</string>

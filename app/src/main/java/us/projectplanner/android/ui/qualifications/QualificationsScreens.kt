@@ -130,7 +130,11 @@ internal fun libraryEntryController(
 ): LibraryEntryController {
     suspend fun entries() = library()?.entries?.first()
     return LibraryEntryController(
-        scope, LibraryEntryWords(context.getString(R.string.engine_failed), context.getString(R.string.qualifications_edit_try_again)),
+        scope,
+        LibraryEntryWords(
+            rules = context.getString(R.string.engine_failed), tryAgain = context.getString(R.string.qualifications_edit_try_again),
+            notDone = context.getString(R.string.qualifications_edit_not_done),
+        ),
         nameCheck = { name, id -> entries()?.let { editor.libraryNameCheck(name, it, id) } },
         saveEntry = { id, name ->
             val (who, all) = session() to entries()

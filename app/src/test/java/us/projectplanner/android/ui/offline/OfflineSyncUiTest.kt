@@ -7,6 +7,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -15,8 +16,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.offline.OutboxEntry
 import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.data.offline.QueuedBookingChange
+import us.projectplanner.android.data.offline.RefusedReplay
 import us.projectplanner.android.data.offline.SyncSummaryBooking
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
@@ -54,6 +57,17 @@ class OfflineSyncUiTest {
     /** The "Not synced" banner is its own row: it never turns the offline row on. */
     @Test fun theNotSyncedBannerIsSeparate() {
         assertFalse(OfflineSyncUi(notSyncedCount = 1, notSyncedBanner = "Some changes were not synced.").showsBanner)
+    }
+
+    /** A refused change waits for its title, and is told without one once the rulebook had none. Failed before: told at once, under "Couldn't load the rules". */
+    @Test fun aRefusalWaitsForItsTitle() {
+        val refusal = RefusedReplay(OutboxEntry("a", "profile.own_fields", "partialUpdate", "o", "u", "users/u", JsonObject(emptyMap()), 0L), "Deleted.", 0L)
+        val ui = OfflineSyncUi(refused = listOf(refusal))
+        assertNull("still on its way", ui.withRefusalTitle(null).refusalToTell)
+        val titled = ui.withRefusalTitle(RefusalTitle("Change not saved"))
+        assertEquals(refusal to "Change not saved", titled.refusalToTell to titled.refusedTitle)
+        val silent = titled.withRefusalTitle(RefusalTitle(null))
+        assertEquals("no answer: still told", refusal to null, silent.refusalToTell to silent.refusedTitle)
     }
 
     // MARK: - When each change was queued (iOS `displayDetail`)

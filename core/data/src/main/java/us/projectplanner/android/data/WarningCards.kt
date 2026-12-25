@@ -99,9 +99,9 @@ internal object WarningCards {
             if (state is WarningsState.Ready) state.copy(cards = withContext(Dispatchers.Default) { of(engine, state.active) }) else state
         }
 
-    /** What the page says "Couldn't load the rules — try again" for: the question's words, or a row with no card of its own. */
+    /** What the page says "Couldn't load the rules — try again" for: the question's or the buttons' words, or a row with no card of its own. */
     private fun unanswered(active: List<WarningRow>, cards: NoticeCards): Boolean =
-        active.any { it is NoticeRow && it.rule != null && it.key !in cards.byRow } || (cards.copy == null && active.isNotEmpty())
+        active.any { it is NoticeRow && it.rule != null && it.key !in cards.byRow } || ((cards.copy == null || cards.labels == null) && active.isNotEmpty())
 
     suspend fun of(engine: RulebookEngine, active: List<WarningRow>): NoticeCards {
         val rows = active.filterIsInstance<NoticeRow>().filter { it.rule != null }
