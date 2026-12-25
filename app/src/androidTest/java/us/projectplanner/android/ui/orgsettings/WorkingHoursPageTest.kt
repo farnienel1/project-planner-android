@@ -102,7 +102,7 @@ class WorkingHoursPageTest {
     private val fields = mutableListOf<Pair<List<String>, String>>()
     private val asked = mutableListOf<String>()
 
-    private fun page(policy: JsonObject = this.policy, edit: OrgEditState = OrgEditState(hoursPreview = preview)): @Composable () -> Unit = {
+    private fun page(policy: JsonObject = this.policy, edit: OrgEditState = OrgEditState(hoursPreview = preview), onBack: () -> Unit = {}): @Composable () -> Unit = {
         OrgSettingsEditContent(
             OrgSection.Hours, settings.copy(edit = base(policy)),
             edit.copy(mayEdit = true, gates = mapOf(OrgSettingsSave.Hours to ActionGate.Enabled)),
@@ -115,7 +115,7 @@ class WorkingHoursPageTest {
                 scheduleHours = { asked += "schedule" },
                 discard = { asked += "discard" },
             ),
-            onBack = {},
+            onBack = onBack,
         )
     }
 
@@ -125,6 +125,18 @@ class WorkingHoursPageTest {
     private fun reach(name: String) = rule.run {
         onNodeWithTag(list).performScrollToNode(hasTestTag(tag(name)))
         onNodeWithTag(tag(name)).performScrollTo()
+    }
+
+    /** #742: as the iPhone, the page goes back once the hours are saved or scheduled; an earlier visit's save never closes it. */
+    @Test fun savedHoursGoBackToThePageBefore() {
+        var edit by mutableStateOf(OrgEditState(hoursPreview = preview, hoursSaves = 1))
+        var backs = 0
+        rule.setContent { page(edit = edit, onBack = { backs++ })() }
+        rule.waitForIdle()
+        assertEquals("opened again after an earlier save", 0, backs)
+        rule.runOnIdle { edit = edit.copy(hoursSaves = 2) }
+        rule.waitForIdle()
+        assertEquals(1, backs)
     }
 
     /** #742: times and lengths are picked from the list, not typed; one off the step stays as "(saved)" and heads its list. */

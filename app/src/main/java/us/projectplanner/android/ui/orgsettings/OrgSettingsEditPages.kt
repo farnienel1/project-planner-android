@@ -204,6 +204,9 @@ internal fun OrgSettingsEditContent(
     // Warnings' full exclusion list (iOS pushes `WarningExcludedUsersPickerView`): drawn over the page, the draft kept.
     var picking by rememberSaveable { mutableStateOf(false) }
     var askItem by rememberSaveable { mutableStateOf(false) }
+    // iOS: Working hours saved or scheduled goes back to the page before. What was saved before this page opened doesn't count.
+    val hoursSavedBefore = remember { edit.hoursSaves }
+    LaunchedEffect(edit.hoursSaves) { if (section == OrgSection.Hours && edit.hoursSaves != hoursSavedBefore) onBack() }
     UnsavedLeaveGuard(dirty = dirty, onLeave = { actions.discard(); onBack() }, onDiscard = { actions.discard() }) { back ->
         if (section == OrgSection.Warnings && picking) {
             BackHandler { picking = false }
