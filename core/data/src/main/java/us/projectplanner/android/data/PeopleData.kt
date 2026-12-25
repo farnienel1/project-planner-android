@@ -29,6 +29,7 @@ import us.projectplanner.android.rulebook.formatMoney
 import us.projectplanner.android.rulebook.ghostBadgeLabel
 import us.projectplanner.android.rulebook.ghostBadgeLabels
 import us.projectplanner.android.rulebook.lineManagerSummaryLabel
+import us.projectplanner.android.rulebook.mayEditUsers
 import us.projectplanner.android.rulebook.normalizeEmploymentType
 import us.projectplanner.android.rulebook.number
 import us.projectplanner.android.rulebook.operativeRowsForPerson
@@ -335,6 +336,27 @@ class PeopleData(
         }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
+
+    /**
+     * Whose password reset email the viewer may send from their row on Manage Users (iOS `ManageUserRowView.keyActionButton`),
+     * by users id: somebody on the lists with a login who has set a password, whom `editUserAccess(...).canEdit` lets the
+     * viewer edit, as Edit user's "Send password reset". Nobody before the organisation is read or without a rulebook answer.
+     */
+    val passwordResettable: Flow<Set<String>> = combine(lists, storedDocuments, organizationDocument) { state, stored, live -> Triple(state, stored, live) }
+        .mapLatest { (state, stored, live) -> passwordResettable(state, stored, live) }
+        .distinctUntilChanged()
+
+    private suspend fun passwordResettable(state: PeopleState, stored: List<StoredDocument>, organization: Live): Set<String> {
+        val ready = state as? PeopleState.Ready ?: return emptySet()
+        val company = (organization as? Live.Rows)?.items?.firstOrNull() ?: return emptySet()
+        val signedUp = KINDS.flatMap { ready.lists[it].orEmpty() }
+            .filter { it.ghostBadge.isEmpty() && (it.person["passwordSet"] as? JsonPrimitive)?.content == "true" && !it.person.text("email").isNullOrBlank() }
+            .mapNotNull { it.person.text("id") }.toSet()
+        val people = stored.filter { it.id in signedUp }.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
+        val viewer = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
+        val may = engine.mayEditUsers(viewer, people, company.text("creatorUserId"), session.organizationId) ?: return emptySet()
+        return people.filterIndexed { index, _ -> may[index] }.mapNotNull { it.text("id") }.toSet()
+    }
 
     /** The active people on the lists, in list order (as iOS `rosterListed(organizationUsers, segment: .active)`). */
     private fun activePeople(ready: PeopleState.Ready): List<JsonObject> =

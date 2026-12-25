@@ -24,6 +24,7 @@ import us.projectplanner.android.data.LeaveEntitlementChange
 import us.projectplanner.android.data.LineManagerPick
 import us.projectplanner.android.data.NameEdit
 import us.projectplanner.android.data.PreviousRate
+import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.data.SensitiveFields
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.TradePick
@@ -312,8 +313,8 @@ data class EditUserUi(
      */
     val showsDelete: Boolean get() = loaded.canDelete
 
-    /** iOS: Save greyed out while saving, with nothing changed, blocked by the line manager rule, or offline. */
-    val canSave: Boolean get() = loaded.canEdit && hasChanges && online && !saving && !saveBlocked
+    /** iOS: Save greyed out while saving, with nothing changed, blocked by the line manager rule, offline, or before the pay is read. */
+    val canSave: Boolean get() = loaded.canEdit && hasChanges && online && !saving && !saveBlocked && loaded.summary.pay !is ProfilePay.Loading
 }
 
 /** What Edit user's buttons, switches and sheets do ([EditUserController]; a no-op set in tests). */
