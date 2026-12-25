@@ -139826,6 +139826,80 @@
       }
     },
     {
+      "function": "bookingQueryPlan",
+      "name": "her home company, switch on, own manager bookings too",
+      "input": null,
+      "args": [
+        {
+          "role": {
+            "isOperativeMode": true
+          },
+          "uid": "U-JO",
+          "ids": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO"
+          ],
+          "email": "jo@x.test"
+        },
+        [],
+        {
+          "ownBookingIds": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO",
+            "U-JO-2",
+            "ROW-JO"
+          ],
+          "ownManagerBookingIds": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO",
+            "U-JO-2"
+          ],
+          "enforced": true
+        }
+      ],
+      "expected": {
+        "readsEveryBooking": false,
+        "queries": [
+          {
+            "collection": "bookings",
+            "kind": "own",
+            "field": "operativeId",
+            "op": "in",
+            "values": [
+              "U-JO",
+              "U-JO-OLD",
+              "G-JO",
+              "U-JO-2"
+            ]
+          },
+          {
+            "collection": "bookings",
+            "kind": "own",
+            "field": "operativeId",
+            "op": "in",
+            "values": [
+              "ROW-JO"
+            ]
+          },
+          {
+            "collection": "managerSiteBookings",
+            "kind": "own",
+            "field": "userId",
+            "op": "in",
+            "values": [
+              "U-JO",
+              "U-JO-OLD",
+              "G-JO",
+              "U-JO-2"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "function": "leaveQueryPlan",
       "name": "her home company, switch on",
       "input": null,
@@ -139990,6 +140064,80 @@
       }
     },
     {
+      "function": "bookingQueryPlan",
+      "name": "her home company, switch off, own manager bookings too",
+      "input": null,
+      "args": [
+        {
+          "role": {
+            "isOperativeMode": true
+          },
+          "uid": "U-JO",
+          "ids": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO"
+          ],
+          "email": "jo@x.test"
+        },
+        [],
+        {
+          "ownBookingIds": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO",
+            "U-JO-2",
+            "ROW-JO"
+          ],
+          "ownManagerBookingIds": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO",
+            "U-JO-2"
+          ],
+          "enforced": false
+        }
+      ],
+      "expected": {
+        "readsEveryBooking": false,
+        "queries": [
+          {
+            "collection": "bookings",
+            "kind": "own",
+            "field": "operativeId",
+            "op": "in",
+            "values": [
+              "U-JO",
+              "U-JO-OLD",
+              "G-JO",
+              "U-JO-2"
+            ]
+          },
+          {
+            "collection": "bookings",
+            "kind": "own",
+            "field": "operativeId",
+            "op": "in",
+            "values": [
+              "ROW-JO"
+            ]
+          },
+          {
+            "collection": "managerSiteBookings",
+            "kind": "own",
+            "field": "userId",
+            "op": "in",
+            "values": [
+              "U-JO",
+              "U-JO-OLD",
+              "G-JO",
+              "U-JO-2"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "function": "leaveQueryPlan",
       "name": "her home company, switch off",
       "input": null,
@@ -140109,6 +140257,62 @@
               "U-JO",
               "ROW-JO",
               "g-jo"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "function": "bookingQueryPlan",
+      "name": "another company, switch on, own manager bookings too",
+      "input": null,
+      "args": [
+        {
+          "role": {
+            "isOperativeMode": true
+          },
+          "uid": "U-JO",
+          "ids": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO"
+          ],
+          "email": "jo@x.test"
+        },
+        [],
+        {
+          "ownBookingIds": [
+            "U-JO",
+            "ROW-JO",
+            "g-jo"
+          ],
+          "ownManagerBookingIds": [
+            "U-JO"
+          ],
+          "enforced": true
+        }
+      ],
+      "expected": {
+        "readsEveryBooking": false,
+        "queries": [
+          {
+            "collection": "bookings",
+            "kind": "own",
+            "field": "operativeId",
+            "op": "in",
+            "values": [
+              "U-JO",
+              "ROW-JO",
+              "g-jo"
+            ]
+          },
+          {
+            "collection": "managerSiteBookings",
+            "kind": "own",
+            "field": "userId",
+            "op": "in",
+            "values": [
+              "U-JO"
             ]
           }
         ]
@@ -140273,6 +140477,80 @@
       }
     },
     {
+      "function": "bookingQueryPlan",
+      "name": "another company, switch off, own manager bookings too",
+      "input": null,
+      "args": [
+        {
+          "role": {
+            "isOperativeMode": true
+          },
+          "uid": "U-JO",
+          "ids": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO"
+          ],
+          "email": "jo@x.test"
+        },
+        [],
+        {
+          "ownBookingIds": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO",
+            "U-JO-2",
+            "ROW-JO"
+          ],
+          "ownManagerBookingIds": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO",
+            "U-JO-2"
+          ],
+          "enforced": false
+        }
+      ],
+      "expected": {
+        "readsEveryBooking": false,
+        "queries": [
+          {
+            "collection": "bookings",
+            "kind": "own",
+            "field": "operativeId",
+            "op": "in",
+            "values": [
+              "U-JO",
+              "U-JO-OLD",
+              "G-JO",
+              "U-JO-2"
+            ]
+          },
+          {
+            "collection": "bookings",
+            "kind": "own",
+            "field": "operativeId",
+            "op": "in",
+            "values": [
+              "ROW-JO"
+            ]
+          },
+          {
+            "collection": "managerSiteBookings",
+            "kind": "own",
+            "field": "userId",
+            "op": "in",
+            "values": [
+              "U-JO",
+              "U-JO-OLD",
+              "G-JO",
+              "U-JO-2"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "function": "leaveQueryPlan",
       "name": "another company, switch off",
       "input": null,
@@ -140406,6 +140684,80 @@
             "op": "in",
             "values": [
               "ROW-JO"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "function": "bookingQueryPlan",
+      "name": "a home company stored as a path, switch on, own manager bookings too",
+      "input": null,
+      "args": [
+        {
+          "role": {
+            "isOperativeMode": true
+          },
+          "uid": "U-JO",
+          "ids": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO"
+          ],
+          "email": "jo@x.test"
+        },
+        [],
+        {
+          "ownBookingIds": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO",
+            "U-JO-2",
+            "ROW-JO"
+          ],
+          "ownManagerBookingIds": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO",
+            "U-JO-2"
+          ],
+          "enforced": true
+        }
+      ],
+      "expected": {
+        "readsEveryBooking": false,
+        "queries": [
+          {
+            "collection": "bookings",
+            "kind": "own",
+            "field": "operativeId",
+            "op": "in",
+            "values": [
+              "U-JO",
+              "U-JO-OLD",
+              "G-JO",
+              "U-JO-2"
+            ]
+          },
+          {
+            "collection": "bookings",
+            "kind": "own",
+            "field": "operativeId",
+            "op": "in",
+            "values": [
+              "ROW-JO"
+            ]
+          },
+          {
+            "collection": "managerSiteBookings",
+            "kind": "own",
+            "field": "userId",
+            "op": "in",
+            "values": [
+              "U-JO",
+              "U-JO-OLD",
+              "G-JO",
+              "U-JO-2"
             ]
           }
         ]
@@ -140576,6 +140928,80 @@
       }
     },
     {
+      "function": "bookingQueryPlan",
+      "name": "a home company stored as a path, switch off, own manager bookings too",
+      "input": null,
+      "args": [
+        {
+          "role": {
+            "isOperativeMode": true
+          },
+          "uid": "U-JO",
+          "ids": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO"
+          ],
+          "email": "jo@x.test"
+        },
+        [],
+        {
+          "ownBookingIds": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO",
+            "U-JO-2",
+            "ROW-JO"
+          ],
+          "ownManagerBookingIds": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO",
+            "U-JO-2"
+          ],
+          "enforced": false
+        }
+      ],
+      "expected": {
+        "readsEveryBooking": false,
+        "queries": [
+          {
+            "collection": "bookings",
+            "kind": "own",
+            "field": "operativeId",
+            "op": "in",
+            "values": [
+              "U-JO",
+              "U-JO-OLD",
+              "G-JO",
+              "U-JO-2"
+            ]
+          },
+          {
+            "collection": "bookings",
+            "kind": "own",
+            "field": "operativeId",
+            "op": "in",
+            "values": [
+              "ROW-JO"
+            ]
+          },
+          {
+            "collection": "managerSiteBookings",
+            "kind": "own",
+            "field": "userId",
+            "op": "in",
+            "values": [
+              "U-JO",
+              "U-JO-OLD",
+              "G-JO",
+              "U-JO-2"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "function": "leaveQueryPlan",
       "name": "a home company stored as a path, switch off",
       "input": null,
@@ -140695,6 +141121,62 @@
               "U-JO",
               "ROW-JO",
               "g-jo"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "function": "bookingQueryPlan",
+      "name": "no home company stored, switch on, own manager bookings too",
+      "input": null,
+      "args": [
+        {
+          "role": {
+            "isOperativeMode": true
+          },
+          "uid": "U-JO",
+          "ids": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO"
+          ],
+          "email": "jo@x.test"
+        },
+        [],
+        {
+          "ownBookingIds": [
+            "U-JO",
+            "ROW-JO",
+            "g-jo"
+          ],
+          "ownManagerBookingIds": [
+            "U-JO"
+          ],
+          "enforced": true
+        }
+      ],
+      "expected": {
+        "readsEveryBooking": false,
+        "queries": [
+          {
+            "collection": "bookings",
+            "kind": "own",
+            "field": "operativeId",
+            "op": "in",
+            "values": [
+              "U-JO",
+              "ROW-JO",
+              "g-jo"
+            ]
+          },
+          {
+            "collection": "managerSiteBookings",
+            "kind": "own",
+            "field": "userId",
+            "op": "in",
+            "values": [
+              "U-JO"
             ]
           }
         ]
@@ -140859,6 +141341,80 @@
       }
     },
     {
+      "function": "bookingQueryPlan",
+      "name": "no home company stored, switch off, own manager bookings too",
+      "input": null,
+      "args": [
+        {
+          "role": {
+            "isOperativeMode": true
+          },
+          "uid": "U-JO",
+          "ids": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO"
+          ],
+          "email": "jo@x.test"
+        },
+        [],
+        {
+          "ownBookingIds": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO",
+            "U-JO-2",
+            "ROW-JO"
+          ],
+          "ownManagerBookingIds": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO",
+            "U-JO-2"
+          ],
+          "enforced": false
+        }
+      ],
+      "expected": {
+        "readsEveryBooking": false,
+        "queries": [
+          {
+            "collection": "bookings",
+            "kind": "own",
+            "field": "operativeId",
+            "op": "in",
+            "values": [
+              "U-JO",
+              "U-JO-OLD",
+              "G-JO",
+              "U-JO-2"
+            ]
+          },
+          {
+            "collection": "bookings",
+            "kind": "own",
+            "field": "operativeId",
+            "op": "in",
+            "values": [
+              "ROW-JO"
+            ]
+          },
+          {
+            "collection": "managerSiteBookings",
+            "kind": "own",
+            "field": "userId",
+            "op": "in",
+            "values": [
+              "U-JO",
+              "U-JO-OLD",
+              "G-JO",
+              "U-JO-2"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "function": "leaveQueryPlan",
       "name": "no home company stored, switch off",
       "input": null,
@@ -140896,6 +141452,273 @@
           }
         ]
       }
+    },
+    {
+      "function": "ownTimesheetManagerBookings",
+      "name": "nothing stored yet",
+      "input": {
+        "personId": "U-JO",
+        "sheet": null,
+        "change": null,
+        "otherSheets": [],
+        "managerSiteBookings": [
+          {
+            "id": "D1",
+            "userId": "U-JO"
+          },
+          {
+            "id": "D2",
+            "userId": "u-jo"
+          },
+          {
+            "id": "OLD",
+            "userId": "U-JO-OLD"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "id": "D1",
+          "userId": "U-JO"
+        },
+        {
+          "id": "D2",
+          "userId": "u-jo"
+        }
+      ]
+    },
+    {
+      "function": "ownTimesheetManagerBookings",
+      "name": "signed without them",
+      "input": {
+        "personId": "U-JO",
+        "sheet": {
+          "operativeSignedAt": 1797789600000,
+          "operativeSignedBookings": []
+        },
+        "change": {
+          "waitingFor": null
+        },
+        "otherSheets": [],
+        "managerSiteBookings": [
+          {
+            "id": "D1",
+            "userId": "U-JO"
+          },
+          {
+            "id": "D2",
+            "userId": "u-jo"
+          },
+          {
+            "id": "OLD",
+            "userId": "U-JO-OLD"
+          }
+        ]
+      },
+      "expected": []
+    },
+    {
+      "function": "ownTimesheetManagerBookings",
+      "name": "signed with one",
+      "input": {
+        "personId": "U-JO",
+        "sheet": {
+          "operativeSignedAt": 1797789600000,
+          "operativeSignedBookings": [
+            {
+              "bookingId": "d1",
+              "collection": "managerSiteBookings",
+              "fingerprint": "f"
+            }
+          ]
+        },
+        "change": {
+          "waitingFor": null
+        },
+        "otherSheets": [],
+        "managerSiteBookings": [
+          {
+            "id": "D1",
+            "userId": "U-JO"
+          },
+          {
+            "id": "D2",
+            "userId": "u-jo"
+          },
+          {
+            "id": "OLD",
+            "userId": "U-JO-OLD"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "id": "D1",
+          "userId": "U-JO"
+        }
+      ]
+    },
+    {
+      "function": "ownTimesheetManagerBookings",
+      "name": "signed off with one under an id from before",
+      "input": {
+        "personId": "U-JO",
+        "sheet": {
+          "operativeSignedAt": 1797789600000,
+          "managerSignedAt": 1797789600000,
+          "weeklyReportOverride": {
+            "lines": [
+              {
+                "id": "mgr-OLD-normal",
+                "bookingId": "OLD",
+                "bookingCollection": "managerSiteBookings"
+              }
+            ]
+          }
+        },
+        "change": {
+          "waitingFor": null
+        },
+        "otherSheets": [],
+        "managerSiteBookings": [
+          {
+            "id": "D1",
+            "userId": "U-JO"
+          },
+          {
+            "id": "D2",
+            "userId": "u-jo"
+          },
+          {
+            "id": "OLD",
+            "userId": "U-JO-OLD"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "id": "OLD",
+          "userId": "U-JO-OLD"
+        }
+      ]
+    },
+    {
+      "function": "ownTimesheetManagerBookings",
+      "name": "back to sign again",
+      "input": {
+        "personId": "U-JO",
+        "sheet": {
+          "operativeSignedAt": 1797789600000,
+          "operativeSignedBookings": [
+            {
+              "bookingId": "OLD",
+              "collection": "managerSiteBookings",
+              "fingerprint": "f"
+            }
+          ]
+        },
+        "change": {
+          "waitingFor": "person"
+        },
+        "otherSheets": [],
+        "managerSiteBookings": [
+          {
+            "id": "D1",
+            "userId": "U-JO"
+          },
+          {
+            "id": "D2",
+            "userId": "u-jo"
+          },
+          {
+            "id": "OLD",
+            "userId": "U-JO-OLD"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "id": "D1",
+          "userId": "U-JO"
+        },
+        {
+          "id": "D2",
+          "userId": "u-jo"
+        },
+        {
+          "id": "OLD",
+          "userId": "U-JO-OLD"
+        }
+      ]
+    },
+    {
+      "function": "ownTimesheetManagerBookings",
+      "name": "one is on another exported sheet",
+      "input": {
+        "personId": "U-JO",
+        "sheet": null,
+        "change": null,
+        "otherSheets": [
+          {
+            "operativeSignedAt": 1797789600000,
+            "exportedAt": 1797789600000,
+            "weeklyReportOverride": {
+              "lines": [
+                {
+                  "id": "mgr-D2-normal",
+                  "bookingId": "D2",
+                  "bookingCollection": "managerSiteBookings"
+                }
+              ]
+            }
+          }
+        ],
+        "managerSiteBookings": [
+          {
+            "id": "D1",
+            "userId": "U-JO"
+          },
+          {
+            "id": "D2",
+            "userId": "u-jo"
+          },
+          {
+            "id": "OLD",
+            "userId": "U-JO-OLD"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "id": "D1",
+          "userId": "U-JO"
+        }
+      ]
+    },
+    {
+      "function": "ownTimesheetManagerBookings",
+      "name": "the other sheets could not be read",
+      "input": {
+        "personId": "U-JO",
+        "sheet": null,
+        "change": null,
+        "otherSheets": null,
+        "managerSiteBookings": [
+          {
+            "id": "D1",
+            "userId": "U-JO"
+          },
+          {
+            "id": "D2",
+            "userId": "u-jo"
+          },
+          {
+            "id": "OLD",
+            "userId": "U-JO-OLD"
+          }
+        ]
+      },
+      "expected": []
     },
     {
       "function": "annualLeaveBalance",
@@ -172637,6 +173460,1919 @@
           "organizationId": "B"
         }
       ]
+    },
+    {
+      "function": "canSetSiteAuditVisibility",
+      "name": "admin",
+      "args": [
+        {
+          "isSuperAdmin": false,
+          "permissions": {
+            "adminAccess": true,
+            "manager": true,
+            "operativeMode": false
+          }
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "siteAuditVisibilityToSave",
+      "name": "admin hides a new audit",
+      "args": [
+        {
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": true,
+              "manager": true,
+              "operativeMode": false
+            }
+          },
+          "chosen": false,
+          "stored": null
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "siteAuditVisibilityToSave",
+      "name": "admin hides one that is hidden",
+      "args": [
+        {
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": true,
+              "manager": true,
+              "operativeMode": false
+            }
+          },
+          "chosen": false,
+          "stored": false
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "canSetSiteAuditVisibility",
+      "name": "manager",
+      "args": [
+        {
+          "isSuperAdmin": false,
+          "permissions": {
+            "adminAccess": false,
+            "manager": true,
+            "operativeMode": false
+          }
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "siteAuditVisibilityToSave",
+      "name": "manager hides a new audit",
+      "args": [
+        {
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": false,
+              "manager": true,
+              "operativeMode": false
+            }
+          },
+          "chosen": false,
+          "stored": null
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "siteAuditVisibilityToSave",
+      "name": "manager hides one that is hidden",
+      "args": [
+        {
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": false,
+              "manager": true,
+              "operativeMode": false
+            }
+          },
+          "chosen": false,
+          "stored": false
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "canSetSiteAuditVisibility",
+      "name": "operative",
+      "args": [
+        {
+          "isSuperAdmin": false,
+          "permissions": {
+            "adminAccess": false,
+            "manager": false,
+            "operativeMode": true
+          }
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "siteAuditVisibilityToSave",
+      "name": "operative hides a new audit",
+      "args": [
+        {
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": false,
+              "manager": false,
+              "operativeMode": true
+            }
+          },
+          "chosen": false,
+          "stored": null
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "siteAuditVisibilityToSave",
+      "name": "operative hides one that is hidden",
+      "args": [
+        {
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": false,
+              "manager": false,
+              "operativeMode": true
+            }
+          },
+          "chosen": false,
+          "stored": false
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "canSetSiteAuditVisibility",
+      "name": "nobody",
+      "args": [
+        null
+      ],
+      "expected": false
+    },
+    {
+      "function": "siteAuditVisibilityToSave",
+      "name": "nobody hides a new audit",
+      "args": [
+        {
+          "user": null,
+          "chosen": false,
+          "stored": null
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "siteAuditVisibilityToSave",
+      "name": "nobody hides one that is hidden",
+      "args": [
+        {
+          "user": null,
+          "chosen": false,
+          "stored": false
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "canEditSiteAudit",
+      "name": "admin: the author",
+      "args": [
+        {
+          "createdByUserId": "u-1"
+        },
+        {
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": true,
+              "manager": true,
+              "operativeMode": false
+            }
+          },
+          "userId": "u-1"
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "canEditSiteAudit",
+      "name": "admin: somebody else",
+      "args": [
+        {
+          "createdByUserId": "u-1"
+        },
+        {
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": true,
+              "manager": true,
+              "operativeMode": false
+            }
+          },
+          "userId": "u-2"
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "canEditSiteAudit",
+      "name": "admin: the author, under an earlier id",
+      "args": [
+        {
+          "createdByUserId": "u-1"
+        },
+        {
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": true,
+              "manager": true,
+              "operativeMode": false
+            }
+          },
+          "userId": "u-2",
+          "earlierIds": [
+            "u-1"
+          ],
+          "organizationId": "A",
+          "homeOrganizationId": "A"
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "canEditSiteAudit",
+      "name": "admin: the author, whose own company is another one",
+      "args": [
+        {
+          "createdByUserId": "u-1"
+        },
+        {
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": true,
+              "manager": true,
+              "operativeMode": false
+            }
+          },
+          "userId": "u-1",
+          "organizationId": "B",
+          "homeOrganizationId": "A"
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "canEditSiteAudit",
+      "name": "admin: an earlier id, own company another one",
+      "args": [
+        {
+          "createdByUserId": "u-1"
+        },
+        {
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": true,
+              "manager": true,
+              "operativeMode": false
+            }
+          },
+          "userId": "u-2",
+          "earlierIds": [
+            "u-1"
+          ],
+          "organizationId": "B",
+          "homeOrganizationId": "A"
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "canEditSiteAudit",
+      "name": "admin: an earlier id, own company not known",
+      "args": [
+        {
+          "createdByUserId": "u-1"
+        },
+        {
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": true,
+              "manager": true,
+              "operativeMode": false
+            }
+          },
+          "userId": "u-2",
+          "earlierIds": [
+            "u-1"
+          ],
+          "organizationId": "B",
+          "homeOrganizationId": null
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "canEditSiteAudit",
+      "name": "manager: the author",
+      "args": [
+        {
+          "createdByUserId": "u-1"
+        },
+        {
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": false,
+              "manager": true,
+              "operativeMode": false
+            }
+          },
+          "userId": "u-1"
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "canEditSiteAudit",
+      "name": "manager: somebody else",
+      "args": [
+        {
+          "createdByUserId": "u-1"
+        },
+        {
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": false,
+              "manager": true,
+              "operativeMode": false
+            }
+          },
+          "userId": "u-2"
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "canEditSiteAudit",
+      "name": "manager: the author, under an earlier id",
+      "args": [
+        {
+          "createdByUserId": "u-1"
+        },
+        {
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": false,
+              "manager": true,
+              "operativeMode": false
+            }
+          },
+          "userId": "u-2",
+          "earlierIds": [
+            "u-1"
+          ],
+          "organizationId": "A",
+          "homeOrganizationId": "A"
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "canEditSiteAudit",
+      "name": "manager: the author, whose own company is another one",
+      "args": [
+        {
+          "createdByUserId": "u-1"
+        },
+        {
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": false,
+              "manager": true,
+              "operativeMode": false
+            }
+          },
+          "userId": "u-1",
+          "organizationId": "B",
+          "homeOrganizationId": "A"
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "canEditSiteAudit",
+      "name": "manager: an earlier id, own company another one",
+      "args": [
+        {
+          "createdByUserId": "u-1"
+        },
+        {
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": false,
+              "manager": true,
+              "operativeMode": false
+            }
+          },
+          "userId": "u-2",
+          "earlierIds": [
+            "u-1"
+          ],
+          "organizationId": "B",
+          "homeOrganizationId": "A"
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "canEditSiteAudit",
+      "name": "manager: an earlier id, own company not known",
+      "args": [
+        {
+          "createdByUserId": "u-1"
+        },
+        {
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": false,
+              "manager": true,
+              "operativeMode": false
+            }
+          },
+          "userId": "u-2",
+          "earlierIds": [
+            "u-1"
+          ],
+          "organizationId": "B",
+          "homeOrganizationId": null
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "canEditSiteAudit",
+      "name": "operative: the author",
+      "args": [
+        {
+          "createdByUserId": "u-1"
+        },
+        {
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": false,
+              "manager": false,
+              "operativeMode": true
+            }
+          },
+          "userId": "u-1"
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "canEditSiteAudit",
+      "name": "operative: somebody else",
+      "args": [
+        {
+          "createdByUserId": "u-1"
+        },
+        {
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": false,
+              "manager": false,
+              "operativeMode": true
+            }
+          },
+          "userId": "u-2"
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "canEditSiteAudit",
+      "name": "operative: the author, under an earlier id",
+      "args": [
+        {
+          "createdByUserId": "u-1"
+        },
+        {
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": false,
+              "manager": false,
+              "operativeMode": true
+            }
+          },
+          "userId": "u-2",
+          "earlierIds": [
+            "u-1"
+          ],
+          "organizationId": "A",
+          "homeOrganizationId": "A"
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "canEditSiteAudit",
+      "name": "operative: the author, whose own company is another one",
+      "args": [
+        {
+          "createdByUserId": "u-1"
+        },
+        {
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": false,
+              "manager": false,
+              "operativeMode": true
+            }
+          },
+          "userId": "u-1",
+          "organizationId": "B",
+          "homeOrganizationId": "A"
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "canEditSiteAudit",
+      "name": "operative: an earlier id, own company another one",
+      "args": [
+        {
+          "createdByUserId": "u-1"
+        },
+        {
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": false,
+              "manager": false,
+              "operativeMode": true
+            }
+          },
+          "userId": "u-2",
+          "earlierIds": [
+            "u-1"
+          ],
+          "organizationId": "B",
+          "homeOrganizationId": "A"
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "canEditSiteAudit",
+      "name": "operative: an earlier id, own company not known",
+      "args": [
+        {
+          "createdByUserId": "u-1"
+        },
+        {
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": false,
+              "manager": false,
+              "operativeMode": true
+            }
+          },
+          "userId": "u-2",
+          "earlierIds": [
+            "u-1"
+          ],
+          "organizationId": "B",
+          "homeOrganizationId": null
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "canEditSiteAudit",
+      "name": "operative, no author stored",
+      "args": [
+        {
+          "createdByUserId": null
+        },
+        {
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": false,
+              "manager": false,
+              "operativeMode": true
+            }
+          },
+          "userId": "",
+          "earlierIds": [
+            null
+          ]
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "siteAuditEditError",
+      "name": "nothing changed",
+      "args": [
+        {
+          "opened": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "dateKey": "2026-12-21",
+            "visibleToOperatives": true,
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          },
+          "next": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "dateKey": "2026-12-21",
+            "visibleToOperatives": true,
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          }
+        }
+      ],
+      "expected": null
+    },
+    {
+      "function": "siteAuditEditFields",
+      "name": "nothing changed",
+      "args": [
+        {
+          "auditId": "audit-1",
+          "stored": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "visibleToOperatives": true,
+            "createdByUserId": "u-1",
+            "projectId": "job-1",
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "photoURL": "photo-1",
+                "takenAt": 1
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "Dried",
+                "assignee": "Kim",
+                "photoURL": "photo-2"
+              }
+            ]
+          },
+          "opened": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "dateKey": "2026-12-21",
+            "visibleToOperatives": true,
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          },
+          "next": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "dateKey": "2026-12-21",
+            "visibleToOperatives": true,
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          },
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": false,
+              "manager": true,
+              "operativeMode": false
+            }
+          }
+        }
+      ],
+      "expected": {
+        "fields": {},
+        "dateKey": null
+      }
+    },
+    {
+      "function": "siteAuditEditError",
+      "name": "the title and the day",
+      "args": [
+        {
+          "opened": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "dateKey": "2026-12-21",
+            "visibleToOperatives": true,
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          },
+          "next": {
+            "type": "Safety Audit",
+            "customTitle": " South stairs ",
+            "dateKey": "2026-12-22",
+            "visibleToOperatives": true,
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          }
+        }
+      ],
+      "expected": null
+    },
+    {
+      "function": "siteAuditEditFields",
+      "name": "the title and the day",
+      "args": [
+        {
+          "auditId": "audit-1",
+          "stored": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "visibleToOperatives": true,
+            "createdByUserId": "u-1",
+            "projectId": "job-1",
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "photoURL": "photo-1",
+                "takenAt": 1
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "Dried",
+                "assignee": "Kim",
+                "photoURL": "photo-2"
+              }
+            ]
+          },
+          "opened": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "dateKey": "2026-12-21",
+            "visibleToOperatives": true,
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          },
+          "next": {
+            "type": "Safety Audit",
+            "customTitle": " South stairs ",
+            "dateKey": "2026-12-22",
+            "visibleToOperatives": true,
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          },
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": false,
+              "manager": true,
+              "operativeMode": false
+            }
+          }
+        }
+      ],
+      "expected": {
+        "fields": {
+          "customTitle": "South stairs"
+        },
+        "dateKey": "2026-12-22"
+      }
+    },
+    {
+      "function": "siteAuditEditError",
+      "name": "the text of one photo",
+      "args": [
+        {
+          "opened": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "dateKey": "2026-12-21",
+            "visibleToOperatives": true,
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          },
+          "next": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "dateKey": "2026-12-21",
+            "visibleToOperatives": true,
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tightened today",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          }
+        }
+      ],
+      "expected": null
+    },
+    {
+      "function": "siteAuditEditFields",
+      "name": "the text of one photo",
+      "args": [
+        {
+          "auditId": "audit-1",
+          "stored": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "visibleToOperatives": true,
+            "createdByUserId": "u-1",
+            "projectId": "job-1",
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "photoURL": "photo-1",
+                "takenAt": 1
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "Dried",
+                "assignee": "Kim",
+                "photoURL": "photo-2"
+              }
+            ]
+          },
+          "opened": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "dateKey": "2026-12-21",
+            "visibleToOperatives": true,
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          },
+          "next": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "dateKey": "2026-12-21",
+            "visibleToOperatives": true,
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tightened today",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          },
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": false,
+              "manager": true,
+              "operativeMode": false
+            }
+          }
+        }
+      ],
+      "expected": {
+        "fields": {
+          "items": [
+            {
+              "id": "i-1",
+              "title": "Loose rail",
+              "location": "Level 1",
+              "comments": "Tightened today",
+              "photoURL": "photo-1",
+              "takenAt": 1
+            },
+            {
+              "id": "i-2",
+              "title": "Wet floor",
+              "location": "Level 2",
+              "comments": "Dried",
+              "assignee": "Kim",
+              "photoURL": "photo-2"
+            }
+          ]
+        },
+        "dateKey": null
+      }
+    },
+    {
+      "function": "siteAuditEditError",
+      "name": "a text emptied",
+      "args": [
+        {
+          "opened": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "dateKey": "2026-12-21",
+            "visibleToOperatives": true,
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          },
+          "next": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "dateKey": "2026-12-21",
+            "visibleToOperatives": true,
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          }
+        }
+      ],
+      "expected": null
+    },
+    {
+      "function": "siteAuditEditFields",
+      "name": "a text emptied",
+      "args": [
+        {
+          "auditId": "audit-1",
+          "stored": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "visibleToOperatives": true,
+            "createdByUserId": "u-1",
+            "projectId": "job-1",
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "photoURL": "photo-1",
+                "takenAt": 1
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "Dried",
+                "assignee": "Kim",
+                "photoURL": "photo-2"
+              }
+            ]
+          },
+          "opened": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "dateKey": "2026-12-21",
+            "visibleToOperatives": true,
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          },
+          "next": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "dateKey": "2026-12-21",
+            "visibleToOperatives": true,
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          },
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": false,
+              "manager": true,
+              "operativeMode": false
+            }
+          }
+        }
+      ],
+      "expected": {
+        "fields": {
+          "items": [
+            {
+              "id": "i-1",
+              "title": "Loose rail",
+              "location": "Level 1",
+              "comments": "",
+              "photoURL": "photo-1",
+              "takenAt": 1
+            },
+            {
+              "id": "i-2",
+              "title": "Wet floor",
+              "location": "Level 2",
+              "comments": "Dried",
+              "assignee": "Kim",
+              "photoURL": "photo-2"
+            }
+          ]
+        },
+        "dateKey": null
+      }
+    },
+    {
+      "function": "siteAuditEditError",
+      "name": "hidden from operatives",
+      "args": [
+        {
+          "opened": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "dateKey": "2026-12-21",
+            "visibleToOperatives": true,
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          },
+          "next": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "dateKey": "2026-12-21",
+            "visibleToOperatives": false,
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          }
+        }
+      ],
+      "expected": null
+    },
+    {
+      "function": "siteAuditEditFields",
+      "name": "hidden from operatives",
+      "args": [
+        {
+          "auditId": "audit-1",
+          "stored": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "visibleToOperatives": true,
+            "createdByUserId": "u-1",
+            "projectId": "job-1",
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "photoURL": "photo-1",
+                "takenAt": 1
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "Dried",
+                "assignee": "Kim",
+                "photoURL": "photo-2"
+              }
+            ]
+          },
+          "opened": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "dateKey": "2026-12-21",
+            "visibleToOperatives": true,
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          },
+          "next": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "dateKey": "2026-12-21",
+            "visibleToOperatives": false,
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          },
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": false,
+              "manager": true,
+              "operativeMode": false
+            }
+          }
+        }
+      ],
+      "expected": {
+        "fields": {
+          "visibleToOperatives": false
+        },
+        "dateKey": null
+      }
+    },
+    {
+      "function": "siteAuditEditError",
+      "name": "a photo with its title taken out",
+      "args": [
+        {
+          "opened": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "dateKey": "2026-12-21",
+            "visibleToOperatives": true,
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          },
+          "next": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "dateKey": "2026-12-21",
+            "visibleToOperatives": true,
+            "items": [
+              {
+                "id": "i-1",
+                "title": " ",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          }
+        }
+      ],
+      "expected": "Each photo needs a title before the audit can be saved."
+    },
+    {
+      "function": "siteAuditEditFields",
+      "name": "a photo with its title taken out",
+      "args": [
+        {
+          "auditId": "audit-1",
+          "stored": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "visibleToOperatives": true,
+            "createdByUserId": "u-1",
+            "projectId": "job-1",
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "photoURL": "photo-1",
+                "takenAt": 1
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "Dried",
+                "assignee": "Kim",
+                "photoURL": "photo-2"
+              }
+            ]
+          },
+          "opened": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "dateKey": "2026-12-21",
+            "visibleToOperatives": true,
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          },
+          "next": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "dateKey": "2026-12-21",
+            "visibleToOperatives": true,
+            "items": [
+              {
+                "id": "i-1",
+                "title": " ",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          },
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": false,
+              "manager": true,
+              "operativeMode": false
+            }
+          }
+        }
+      ],
+      "expected": {
+        "fields": {
+          "items": [
+            {
+              "id": "i-1",
+              "title": "",
+              "location": "Level 1",
+              "comments": "Tighten",
+              "photoURL": "photo-1",
+              "takenAt": 1
+            },
+            {
+              "id": "i-2",
+              "title": "Wet floor",
+              "location": "Level 2",
+              "comments": "Dried",
+              "assignee": "Kim",
+              "photoURL": "photo-2"
+            }
+          ]
+        },
+        "dateKey": null
+      }
+    },
+    {
+      "function": "siteAuditEditError",
+      "name": "a day that does not exist",
+      "args": [
+        {
+          "opened": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "dateKey": "2026-12-21",
+            "visibleToOperatives": true,
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          },
+          "next": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "dateKey": "2026-02-30",
+            "visibleToOperatives": true,
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          }
+        }
+      ],
+      "expected": "Enter a valid audit date."
+    },
+    {
+      "function": "siteAuditEditFields",
+      "name": "a day that does not exist",
+      "args": [
+        {
+          "auditId": "audit-1",
+          "stored": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "visibleToOperatives": true,
+            "createdByUserId": "u-1",
+            "projectId": "job-1",
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "photoURL": "photo-1",
+                "takenAt": 1
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "Dried",
+                "assignee": "Kim",
+                "photoURL": "photo-2"
+              }
+            ]
+          },
+          "opened": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "dateKey": "2026-12-21",
+            "visibleToOperatives": true,
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          },
+          "next": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "dateKey": "2026-02-30",
+            "visibleToOperatives": true,
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          },
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": false,
+              "manager": true,
+              "operativeMode": false
+            }
+          }
+        }
+      ],
+      "expected": {
+        "fields": {},
+        "dateKey": "2026-02-30"
+      }
+    },
+    {
+      "function": "siteAuditEditError",
+      "name": "a photo stored without a title, another text changed",
+      "args": [
+        {
+          "opened": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "dateKey": "2026-12-21",
+            "visibleToOperatives": true,
+            "items": [
+              {
+                "id": "i-1",
+                "title": "",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          },
+          "next": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "dateKey": "2026-12-21",
+            "visibleToOperatives": true,
+            "items": [
+              {
+                "id": "i-1",
+                "title": "",
+                "location": "Level 1",
+                "comments": "Tightened today",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          }
+        }
+      ],
+      "expected": null
+    },
+    {
+      "function": "siteAuditEditFields",
+      "name": "an operative cannot hide it",
+      "args": [
+        {
+          "auditId": "audit-1",
+          "stored": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "visibleToOperatives": true,
+            "createdByUserId": "u-1",
+            "projectId": "job-1",
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "photoURL": "photo-1",
+                "takenAt": 1
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "Dried",
+                "assignee": "Kim",
+                "photoURL": "photo-2"
+              }
+            ]
+          },
+          "opened": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "dateKey": "2026-12-21",
+            "visibleToOperatives": true,
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          },
+          "next": {
+            "type": "Safety Audit",
+            "customTitle": "North stairs",
+            "dateKey": "2026-12-21",
+            "visibleToOperatives": false,
+            "items": [
+              {
+                "id": "i-1",
+                "title": "Loose rail",
+                "location": "Level 1",
+                "comments": "Tighten",
+                "assignee": "",
+                "annotations": ""
+              },
+              {
+                "id": "i-2",
+                "title": "Wet floor",
+                "location": "Level 2",
+                "comments": "",
+                "assignee": "Kim",
+                "annotations": ""
+              }
+            ]
+          },
+          "user": {
+            "isSuperAdmin": false,
+            "permissions": {
+              "adminAccess": false,
+              "manager": false,
+              "operativeMode": true
+            }
+          }
+        }
+      ],
+      "expected": {
+        "fields": {},
+        "dateKey": null
+      }
     },
     {
       "function": "overtimeReopenedNotifications",
