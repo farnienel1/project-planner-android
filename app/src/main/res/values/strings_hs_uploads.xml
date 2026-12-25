@@ -62,9 +62,9 @@
     <string name="hsu_title_needed">Add the document title to save.</string>
     <string name="hsu_change">%1$s, %2$s, change</string>
 
-    <string name="hsu_rams_upload_failed">Couldn\'t upload the RAMS file. Check your connection and try again.</string>
-    <string name="hsu_other_upload_failed">Couldn\'t upload the H&amp;S document. Check your connection and try again.</string>
-    <string name="hsu_talk_upload_failed">Couldn\'t upload the toolbox talk file. Check your connection and try again.</string>
+    <string name="hsu_rams_upload_failed">Couldn’t upload the RAMS file. Check your connection and try again.</string>
+    <string name="hsu_other_upload_failed">Couldn’t upload the H&amp;S document. Check your connection and try again.</string>
+    <string name="hsu_talk_upload_failed">Couldn’t upload the toolbox talk file. Check your connection and try again.</string>
     <string name="hsu_link_failed">The file uploaded but its link could not be created. Check your connection and try again.</string>
     <!-- Android: a save pressed again, and a save with no answer. -->
     <string name="hsu_already_saved">This was saved the first time you pressed, so it was not added again.</string>

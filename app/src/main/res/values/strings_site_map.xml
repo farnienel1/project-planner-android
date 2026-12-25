@@ -5,7 +5,7 @@
     <string name="site_map_project">Project</string>
     <string name="site_map_small_works">Small works</string>
     <string name="site_map_small_works_kind">Small Works</string>
-    <string name="site_map_key">Map key: blue pins are projects, red pins are small works</string>
+    <string name="site_map_key">Map key: blue dots are projects, red dots are small works</string>
     <string name="site_map_show_completed">Show completed jobs</string>
     <string name="site_map_see_which">See which</string>
     <string name="site_map_hint">Tap a pin to view job info</string>

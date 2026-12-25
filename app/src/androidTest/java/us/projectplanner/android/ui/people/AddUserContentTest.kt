@@ -205,7 +205,9 @@ class AddUserContentTest {
         rule.setContent {
             AddUserContent(PageState.Ready(ui(filled.copy(step = 4, created = AddUserResult.Created("The email service did not answer")))), NoAddUserActions, onClose = { closed = true })
         }
-        rule.onNodeWithTag("addUser.success.emailNotSent").assertUsable()
+        rule.onNodeWithTag("addUser.success.emailNotSent").assertUsable().assertTextEquals(
+            "The invitation was created, but the email to olly@x.test was not sent: The email service did not answer. Use Resend on their profile in Manage Users.",
+        )
         rule.onNodeWithTag("addUser.success.sendAgain").assertDoesNotExist()
         rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.done"))
         rule.onNodeWithTag("addUser.done").performClick()
