@@ -43,6 +43,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -171,6 +172,9 @@ internal fun libraryRow(row: QualificationRecord): LibraryRowUi {
     return LibraryRowUi(row.id, r.text("name").orEmpty(), line("awardingBody", "code"), line("section", "awardingBody", "code"))
 }
 
+/** How long an empty library may stay on its loading state for [StarterLibrary]: a slow fill goes on behind the empty page. */
+internal const val STARTER_LOADING_MS = 10_000L
+
 /**
  * The company's ready-made qualifications (P751), for the library page and the picker: [fill] each time the page is opened, by
  * somebody who keeps the library and nobody else, and only while it is open: what is left is for the next opening. Whether it
@@ -179,28 +183,41 @@ internal fun libraryRow(row: QualificationRecord): LibraryRowUi {
 internal class StarterLibrary(private val scope: CoroutineScope, private val fill: suspend () -> Unit) {
     private val mutableFilling = MutableStateFlow(true)
 
-    /** Until the fill has ended, or it is known that this person fills nothing. */
+    /** Until the fill has ended or has taken [STARTER_LOADING_MS], or it is known that this person fills nothing. */
     val filling: StateFlow<Boolean> = mutableFilling.asStateFlow()
+    private var open = false
     private var keeps = false
     private var running: Job? = null
 
-    /** The page is open, and `canManageOrganisationQualifications` has answered [allowed] (null: no answer). */
-    fun opened(allowed: Boolean?) {
-        keeps = allowed == true
-        if (!keeps) mutableFilling.value = false
-        openedAgain()
+    /** The page is opened, the first time or again. */
+    fun opened() {
+        open = true
+        start()
     }
 
-    fun openedAgain() {
-        if (!keeps || running?.isActive == true) return
+    /** `canManageOrganisationQualifications` has answered [allowed] (null: no answer), perhaps after the page has closed. */
+    fun answered(allowed: Boolean?) {
+        keeps = allowed == true
+        if (!keeps) mutableFilling.value = false
+        start()
+    }
+
+    private fun start() {
+        if (!open || !keeps || running?.isActive == true) return
         mutableFilling.value = true
         running = scope.launch {
+            val limit = launch {
+                delay(STARTER_LOADING_MS)
+                mutableFilling.value = false
+            }
             fill()
+            limit.cancel()
             mutableFilling.value = false
         }
     }
 
     fun closed() {
+        open = false
         running?.cancel()
     }
 }
@@ -222,14 +239,15 @@ class QualificationLibraryViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
     fun open(session: Session, shared: SessionDataViewModel) {
-        if (data.value != null) return starter.openedAgain()
+        starter.opened()
+        if (data.value != null) return
         this.session = session
         data.value = QualificationLibraryData(shared.engine, shared.listener, session, viewModelScope)
         val asked = shared.listener.retryAsks
         viewModelScope.launch {
             flow { emit(shared.engine.canManageOrganisationQualifications(session.userDocument)) }.startedAgain(asked) { it == null }.collectLatest { allowed ->
                 keeper.value = if (allowed == null) PageState.RulesUnavailable else PageState.Ready(allowed)
-                starter.opened(allowed)
+                starter.answered(allowed)
                 if (allowed == true) editor.gates(QUALIFICATIONS_LIBRARY_ACTION, asked).collect { keeping.value = libraryKeeper(it, context.getString(R.string.engine_failed)) }
             }
         }
