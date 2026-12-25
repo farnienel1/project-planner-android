@@ -339,6 +339,7 @@ class OfflineSyncViewModel @Inject constructor(
         waiting = control.waitingCount.stateIn(viewModelScope, SharingStarted.Eagerly, 0),
         syncFirst = { control.syncBeforeSignOut(auth.user.first()?.uid) },
         waitUntilIdle = control::waitUntilIdle,
+        who = { auth.user.first()?.uid },
         out = oneSignOut,
     )
 }
@@ -365,13 +366,15 @@ interface SignOutQueue {
  * iOS `SignOutConfirmationModifier`'s two buttons with changes waiting, one at a time (iOS `guard !isSyncing`):
  * "Sync now" sends what is waiting ([syncFirst], how many are left), then signs out, or asks again when some are left
  * (offline or refused); "Sign out anyway" lets a send in progress finish ([waitUntilIdle]), then signs out. Both through the
- * app's one sign-out ([out]), so the app lock knows of it too.
+ * app's one sign-out ([out]), so the app lock knows of it from the press on. They are for the person who pressed ([who]): when
+ * the app signed them out by itself meanwhile, whoever is signed in by then is neither signed out nor asked.
  */
 internal class SignOutFlow(
     private val scope: CoroutineScope,
     override val waiting: StateFlow<Int>,
     private val syncFirst: suspend () -> Int,
     private val waitUntilIdle: suspend () -> Unit,
+    private val who: suspend () -> String?,
     private val out: OneSignOut,
 ) : SignOutQueue {
     private val busy = MutableStateFlow(false)
@@ -380,22 +383,27 @@ internal class SignOutFlow(
     private val askAgainEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     override val askAgain: Flow<Unit> = askAgainEvents
 
-    override fun syncNow() = finish {
-        // Still waiting (offline or refused): ask again with the new count.
-        if (syncFirst() > 0) askAgainEvents.tryEmit(Unit) else out.finish()
-    }
+    override fun syncNow() = finish { syncFirst() }
 
     override fun signOutAnyway() = finish {
         waitUntilIdle()
-        out.finish()
+        0
     }
 
-    private fun finish(block: suspend () -> Unit) {
+    /** [first]: what is waited for, and how many changes keep them signed in. */
+    private fun finish(first: suspend () -> Int) {
         if (busy.value) return
         busy.value = true
         scope.launch {
             try {
-                block()
+                out.finishAfter {
+                    val pressed = who()
+                    val left = first()
+                    val theirs = who() == pressed
+                    // Still waiting (offline or refused): ask again with the new count.
+                    if (theirs && left > 0) askAgainEvents.tryEmit(Unit)
+                    theirs && left == 0
+                }
             } finally {
                 busy.value = false
             }
