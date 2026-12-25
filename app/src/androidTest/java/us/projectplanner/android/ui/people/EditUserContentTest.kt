@@ -42,6 +42,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
@@ -601,6 +602,23 @@ class EditUserContentTest {
         rule.waitForIdle()
         rule.onNodeWithTag("editUser.detail.mobile").assertExists()
         rule.onNodeWithTag("editUser.mobile").assertDoesNotExist()
+    }
+
+    /** 1.182.0 (P776): another person's email is typed by whoever may change it, and shown to read by anyone else and on one's own page. */
+    @Test fun theEmailIsAFieldOnlyForWhoeverMayChangeIt() {
+        var page by mutableStateOf(ui().copy(email = "o1@x.test"))
+        var typed = ""
+        val actions = object : EditUserActions by NoEditUserActions {
+            override fun setEmail(text: String) { typed = text }
+        }
+        rule.setContent { EditUserContent(PageState.Ready(page), actions, onCancel = {}) }
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.detail.email"))
+        rule.onNodeWithTag("editUser.email").assertTextContains("o1@x.test").performTextReplacement("olly@x.test")
+        assertEquals("olly@x.test", typed)
+        page = page.copy(email = null)
+        rule.waitForIdle()
+        rule.onNodeWithTag("editUser.detail.email").assertExists()
+        rule.onNodeWithTag("editUser.email").assertDoesNotExist()
     }
 
     /** Review of #718: the numbers could not be read, so the page says so in place of both fields. */

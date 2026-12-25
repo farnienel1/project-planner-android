@@ -7,6 +7,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -55,7 +56,7 @@ class EditUserPayTest {
     )
 
     private fun ready(pay: EditPay? = pay(), canEdit: Boolean = true, canWriteName: Boolean = true, ghost: Boolean = false): EditUserState.Ready {
-        val person = json("""{"id":"o1","firstName":"Olly","surname":"Op","mobileNumber":"07700 900100"}""")
+        val person = json("""{"id":"o1","firstName":"Olly","surname":"Op","email":"Olly@x.test","mobileNumber":"07700 900100"}""")
         return EditUserState.Ready(
             summary = PersonState.Ready(person, "Operative", "", "active", "—", "Mia Manager", ProfilePay.Hidden, emptyList(), false, 0, false),
             stored = person, person = person, roster = emptyList(), storedRoster = emptyList(), members = null,
@@ -65,7 +66,7 @@ class EditUserPayTest {
             lineManagerOptions = LineManagerOptions(required = true, allowsNoLineManager = false, noLineManagerLabel = "", noLineManagerHelp = ""),
             outOfSyncMessage = null, repairLevel = null, allowance = AllowanceToggle("Annual leave allowance", "d", "n", on = true),
             sensitive = SensitiveFields.HeldByAdmin(""), active = true, lineManagerLockedMessage = "", adminLockedMessage = "", nameRefusedMessage = "",
-            onlineOnlyMessage = "ONLINE ONLY", pendingSyncLabel = "", offline = false, pay = pay, organizationName = "Acme Build", canChangeMobile = canEdit && !ghost,
+            onlineOnlyMessage = "ONLINE ONLY", pendingSyncLabel = "", offline = false, pay = pay, organizationName = "Acme Build", canChangeMobile = canEdit && !ghost, canChangeEmail = canEdit && !ghost,
         )
     }
 
@@ -398,6 +399,65 @@ class EditUserPayTest {
         act(run) { save() }
         assertEquals(listOf("07700 900123", null), editing.saves.map { it.mobile })
         assertTrue(editing.saves.last().retryRow)
+    }
+
+    /** 1.182.0 (P776): the email is typed and saved as the mobile is. */
+    @Test fun anEmailChangeSavesWithNoQuestion() = runTest {
+        val run = start()
+        assertEquals("Olly@x.test", run.ui.email)
+        act(run) { setEmail(" Olly@x.test ") }
+        assertFalse("only spaces more", run.ui.canSave)
+        act(run) { setEmail("olly.op@x.test") }
+        assertEquals("olly.op@x.test", run.ui.email)
+        act(run) { save() }
+        val saved = run.editing.saves.single()
+        assertEquals("olly.op@x.test", saved.email)
+        assertEquals(listOf(null, null, null, null), listOf(saved.name, saved.mobile, saved.pay, saved.retryEmail))
+    }
+
+    @Test fun anEmailNotTheirsToChangeIsNeverSaved() = runTest {
+        for (state in listOf(ready(canEdit = false), ready(ghost = true), ready().copy(canChangeEmail = false))) {
+            val run = start(state)
+            assertNull(run.ui.email)
+            act(run) { setEmail("olly.op@x.test") }
+            assertFalse(run.ui.canSave)
+        }
+    }
+
+    /** Saved, their roster row not: the next Save looks for the row on the address they had, and changes no email again. */
+    @Test fun aSecondSaveForTheRosterRowFindsItOnTheOldEmail() = runTest {
+        val editing = FakeEditing(UserEditSave.SavedRowNotUpdated("refused"))
+        val run = start(editing = editing)
+        act(run) { setEmail("olly.op@x.test") }
+        act(run) { save() }
+        assertEquals("ROW LEFT", run.ui.rowNotice)
+        // The page now has the new address, and the row is still left: once more, on the first one.
+        val now = ready().let { it.copy(person = JsonObject(it.person + ("email" to JsonPrimitive("olly.op@x.test")))) }
+        run.states.value = now
+        runCurrent()
+        act(run) { save() }
+        editing.answer = UserEditSave.Saved()
+        act(run) { save() }
+        assertEquals(listOf("olly.op@x.test", null, null), editing.saves.map { it.email })
+        assertEquals(listOf(null, "Olly@x.test", "Olly@x.test"), editing.saves.map { it.retryEmail })
+        assertTrue(editing.saves.drop(1).all { it.retryRow })
+    }
+
+    /** Android closed the app behind the page: what was typed comes back, and the old address with a row left behind. */
+    @Test fun aTypedEmailComesBack() = runTest {
+        val first = start()
+        act(first) { setEmail("olly.op@x.test") }
+        val again = start()
+        act(again) { reopen(first.controller.filled()!!) }
+        assertEquals("olly.op@x.test", again.ui.email)
+
+        val left = start(editing = FakeEditing(UserEditSave.SavedRowNotUpdated("refused")))
+        act(left) { setEmail("olly.op@x.test") }
+        act(left) { save() }
+        val later = start()
+        act(later) { reopen(left.controller.filled()!!) }
+        act(later) { save() }
+        assertEquals("Olly@x.test" to null, later.editing.saves.single().let { it.retryEmail to it.email })
     }
 
     /** Saved, their roster row not: the page stays, and the second Save copies the row without writing the pay again. */

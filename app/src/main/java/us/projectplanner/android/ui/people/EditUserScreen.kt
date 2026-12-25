@@ -147,8 +147,8 @@ import us.projectplanner.android.ui.theme.PPFont
 
 // Edit user (parity A56, A60): iOS `EditUserView` (ManageUsersView.swift), its Change user type sheet and
 // `LineManagersMultiSelectSheet`. Words exactly as iOS; every rule (rows, locks, line manager requirement, writes) is
-// the rulebook's. The name, employment type and day rate are in EditUserPayRows.kt, the photo's change in
-// ProfilePhotoChange.kt (one with My Profile's). Left off for now, as known issue #150 lists: email edits.
+// the rulebook's. The name, email, mobile, employment type and day rate are in EditUserPayRows.kt, the photo's change
+// in ProfilePhotoChange.kt (one with My Profile's). Left off for now (known issue #1431): your own email here.
 // Change Super Admin is in SuperAdminChangeParts.kt.
 
 @Composable
@@ -550,7 +550,9 @@ private fun DetailsCard(ui: EditUserUi, actions: EditUserActions, tag: String, r
         }
         if (!loaded.ghost) {
             RowDivider(start = 58.dp)
-            StaticRow(Icons.Rounded.Email, PPInk.Blue, PPInk.BlueTint, stringResource(R.string.edit_user_email), person.textOrDash("email"), "$tag.detail.email")
+            val email = ui.email
+            if (email != null) EmailRow(email, ui.draft, enabled = !ui.saving, actions, tag)
+            else StaticRow(Icons.Rounded.Email, PPInk.Blue, PPInk.BlueTint, stringResource(R.string.edit_user_email), person.textOrDash("email"), "$tag.detail.email")
             RowDivider(start = 58.dp)
             val mobile = ui.mobile
             if (mobile != null) MobileRow(mobile, ui.draft, enabled = !ui.saving, actions, tag)

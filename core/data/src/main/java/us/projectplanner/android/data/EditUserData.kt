@@ -204,6 +204,12 @@ sealed interface EditUserState {
          * whose own company is another one the save refuses it (`homeCompanyEditRefusal`, [UserEditor]), as the iPhone's does.
          */
         val canChangeMobile: Boolean = false,
+        /**
+         * Their email is typed here: somebody else with the app, for whoever `editUserAccess` lets write as an administrator
+         * (web's page; `firestore.rules` refuse it from a manager). Your own sign-in address is confirmed first, which is not
+         * built (known issue #1431).
+         */
+        val canChangeEmail: Boolean = false,
         /** "Change Super Admin" ([SuperAdminTransfer]); null where it is not offered. */
         val superAdminChange: SuperAdminChange? = null,
         /** False: this viewer may not read whether the person is active here ([ActiveHere.NotTold]), so the page does not say. */
@@ -587,6 +593,7 @@ class EditUserData(
             organizationName = session.organizationName,
             canChangePhoto = canChangePhoto,
             canChangeMobile = access.canEdit && person.flag("ghost") != true,
+            canChangeEmail = access.canEdit && access.sections.adminMembershipWrite && !isSelf && person.flag("ghost") != true,
         )
     }
 

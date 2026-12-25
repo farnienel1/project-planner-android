@@ -35,9 +35,6 @@ import us.projectplanner.android.rulebook.englishDayKeyText
 import us.projectplanner.android.rulebook.exclusiveRates
 import us.projectplanner.android.rulebook.formatMoney
 import us.projectplanner.android.rulebook.homeCompanyEditRefusal
-import us.projectplanner.android.rulebook.memberNameEditPlan
-import us.projectplanner.android.rulebook.memberNamePath
-import us.projectplanner.android.rulebook.memberNameWriteFields
 import us.projectplanner.android.rulebook.normalizeEmploymentType
 import us.projectplanner.android.rulebook.number
 import us.projectplanner.android.rulebook.operativeProfileWriteFields
@@ -377,22 +374,6 @@ internal suspend fun payWrites(
         }
     }
     return PayWrites(RulebookWrite(JsonObject(shared - removed), removed.toList()), ops)
-}
-
-/**
- * The name edit (`memberNameEditPlan`): this company's own entry for the person, and their account's name too in their
- * home company. [account] goes with the profile's other fields. Null: no rulebook answer.
- */
-internal data class NameWrites(val account: Map<String, JsonElement>, val entry: BatchWrite?)
-
-internal suspend fun nameWrites(engine: RulebookEngine, session: Session, stored: JsonObject, name: NameEdit): NameWrites? {
-    val plan = engine.memberNameEditPlan(session.organizationId, homeOrganizationOf(stored)) ?: return null
-    val entry = if (plan.writeEntry) {
-        val fields = engine.memberNameWriteFields(name.firstName, name.surname, session.uid) ?: return null
-        val path = engine.memberNamePath(session.organizationId, stored.text("id").orEmpty()) ?: return null
-        BatchWrite.SetDocument(path, fields, withMetadata = false, serverTimeFields = listOf("updatedAt"))
-    } else null
-    return NameWrites(if (plan.writeAccount) nameFields(name) else emptyMap(), entry)
 }
 
 /** The account's name keys (`USER_NAME_WRITE_GROUP`), as iOS and web write them together. */
