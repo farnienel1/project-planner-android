@@ -88,6 +88,7 @@
     <string name="book_yourself_my_jobs">My projects and small works</string>
     <string name="book_yourself_no_my_jobs">No projects or small works assigned to you.</string>
     <string name="book_yourself_jobs">Jobs</string>
+    <string name="book_yourself_custom_location">Custom location</string>
     <string name="book_yourself_active_count">%d active</string>
     <!-- Its hours page (iOS ManagerSelfBookingEntryView) -->
     <string name="book_yourself_standard_day">Standard day set: %1$s–%2$s</string>
