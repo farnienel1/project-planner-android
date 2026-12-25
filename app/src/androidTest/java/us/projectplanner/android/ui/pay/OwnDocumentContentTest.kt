@@ -162,6 +162,20 @@ class OwnDocumentContentTest {
         assertEquals(1, asks)
     }
 
+    /** Nor the button's own words: it is said all the same, with its Try again. Failed before: nothing stood there. */
+    @Test fun withoutTheButtonsWordsEitherItIsStillSaid() {
+        var asks = 0
+        rule.setContent {
+            CompositionLocalProvider(LocalAskAgain provides { asks++ }) {
+                SheetContent(PageState.Ready(sheet(OwnDocumentOffer.RulesUnavailable)), onBack = {}, document = OwnDocumentActions(words = null))
+            }
+        }
+        to("pay.sheet.document.why").assertTextEquals("Couldn't load the rules — try again")
+        to("pay.sheet.document.retry").performClick()
+        assertEquals(1, asks)
+        none("pay.sheet.document.generate")
+    }
+
     /**
      * What will not come by itself is never "Loading…" for ever under the grey button (#793): the words over the sheet's Retry stand
      * there. Fails without the fix: "Loading bookings…" with no signal.

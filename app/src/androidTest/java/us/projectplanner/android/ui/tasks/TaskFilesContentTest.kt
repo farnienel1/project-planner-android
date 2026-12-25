@@ -66,6 +66,16 @@ class TaskFilesContentTest {
         rule.onNodeWithTag("taskFiles.file.0.remove").assertIsNotEnabled()
     }
 
+    /** A photo on its way from the camera or the phone is said; another can be added meanwhile. */
+    @Test fun aFileOnItsWayIsSaid() {
+        var coming by mutableStateOf(true)
+        rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) { Section(files.copy(coming = coming)) } }
+        rule.onNodeWithTag("taskFiles.coming").performScrollTo().assertTextEquals("Preparing\u2026")
+        rule.onNodeWithTag("taskFiles.add.camera").performScrollTo().assertIsEnabled()
+        coming = false
+        rule.onNodeWithTag("taskFiles.coming").assertDoesNotExist()
+    }
+
     private val draft = TaskDraft(title = "Replace fuse board", locationId = "J1", operativeIds = listOf("op1"), dueDayKey = "2026-12-12", items = listOf(TaskDraftItem("i1", "Isolate supply")))
     private fun form(busy: Boolean) = TaskFormUi(
         editingId = "T1", draft = draft, opened = draft, jobLine = "P-104 High Street", managers = emptyList(), operatives = listOf(PersonChoice("op1", "Olu Ade")), priorities = listOf("Normal" to "Normal"),

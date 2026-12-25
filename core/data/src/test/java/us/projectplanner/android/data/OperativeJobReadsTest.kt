@@ -179,7 +179,7 @@ class OperativeJobReadsTest {
     private inner class Rig(
         scope: TestScope, bookings: PlannedRows? = server(), tasks: PlannedRows? = server(), deadlines: PlannedRows? = server(),
         rules: Map<String, (JsonArray) -> JsonElement> = this@OperativeJobReadsTest.rules, operatives: PlannedRows = server(),
-        unread: Set<String> = emptySet(), silent: () -> Boolean = { false },
+        unread: Set<String> = emptySet(), silent: () -> Boolean = { false }, config: Flow<JsonObject?> = flowOf(null),
     ) {
         val retries = ReadRetries()
         val listener = Listener(retries, bookings, tasks, deadlines).also {
@@ -192,7 +192,7 @@ class OperativeJobReadsTest {
                 if (function == "operativeJobIds" && silent()) RuleAnswer.NoAnswer("turned off") else canned.call(function, args, memo)
         }
         val session = Session("sam", "sam@test.example", "org-1", "TEST", "Europe/London", "operative", JsonObject(emptyMap()), JsonObject(emptyMap()))
-        val org = OrganizationData(engine, listener, session, flowOf(null), flowOf(emptyList()), scope.backgroundScope, nowMs = { now })
+        val org = OrganizationData(engine, listener, session, config, flowOf(emptyList()), scope.backgroundScope, nowMs = { now })
         val seen = mutableListOf<Live?>()
 
         init {
@@ -431,10 +431,12 @@ class OperativeJobReadsTest {
         assertEquals(mapOf("the hub" to shown, "a new audit" to shown), lists.mapValues { (_, jobs) -> jobs.associate { it.id to it.address } })
     }
 
-    /** As [aKeptListIsNotShownToAViewerWhoHasChanged], for Site audits' own list of jobs. */
+    /** As [aKeptListIsNotShownToAViewerWhoHasChanged], for Site audits' own list of jobs; and it stays when only a security switch has changed. */
     @Test fun theSiteAuditJobsAreNotShownToAViewerWhoHasChanged() = runTest {
         var people = sam
-        val rig = Rig(this, bookings = booked, tasks = tasked, rules = auditRules + ("personIdSet" to { _: JsonArray -> people }))
+        val switches = MutableStateFlow<JsonObject?>(null)
+        val changing = mapOf<String, (JsonArray) -> JsonElement>("personIdSet" to { people }, "securitySwitchOn" to { JsonPrimitive(switches.value != null) })
+        val rig = Rig(this, bookings = booked, tasks = tasked, rules = auditRules + changing, config = switches)
         val shown = siteAuditJobs(rig)
         fun last() = (shown.last() as SiteState.Ready<SiteAuditBrowse>).value.jobs.map { it.id }.toSet()
         val two = setOf("job-booked", "job-task")
@@ -443,6 +445,15 @@ class OperativeJobReadsTest {
         rig.listener.deadlines.value = dated
         runCurrent()
         assertEquals("the list stays while one more is read", two, last())
+
+        // The same person, a security switch turned on: nothing starts again.
+        val soFar = shown.size
+        switches.value = json("""{"enforcedReads":true}""")
+        runCurrent()
+        assertTrue("the switch is in", (rig.org.viewer.first() as ViewerState.Ready).viewer.enforcedReads)
+        assertTrue("still on its way", rig.last().moreToCome)
+        assertEquals("the list stays", emptyList<SiteState<SiteAuditBrowse>>(), shown.drop(soFar).filterNot { it is SiteState.Ready<*> })
+        assertEquals(two, last())
 
         people = ids("sam", "sam-before")
         rig.listener.operatives.value = server(StoredDocument("sam-before", json("{}")))

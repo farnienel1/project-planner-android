@@ -341,6 +341,7 @@ class PersonLeaveDataTest {
             assertEquals(3.0, b.n("usedThisYear"), 0.0)
             assertEquals(3.0, b.n("shownTaken"), 0.0)
             assertEquals(0.5, b.n("shownPending"), 0.0)
+            assertEquals("in the rulebook's words", listOf(null, "3", "3", "0.5"), listOf("remaining", "usedThisYear", "shownTaken", "shownPending").map { b.dayWords[it] })
             assertEquals("2026-01-01", b.balance.text("startDayKey"))
             assertEquals("2026-12-31", b.balance.text("endDayKey"))
             assertEquals(null, b.adjustmentLabel)
@@ -492,6 +493,7 @@ class PersonLeaveDataTest {
             val b = shown(person(viewer, "ollie", withOllie("employmentType" to "paye")))
             assertEquals(true, (b.balance["hasAllowance"] as JsonPrimitive).content.toBoolean())
             assertEquals(21.5, b.n("remaining"), 0.0)
+            assertEquals(listOf("21.5", "25", "0"), listOf("remaining", "allowance", "carriedForward").map { b.dayWords[it] })
             assertEquals(25.0, b.n("allowanceBeforeAdjustments"), 0.0)
             assertEquals(null, b.notes.text("noAllowance"))
         }

@@ -106,7 +106,7 @@ class OwnEntryFormsTest {
         val form = forms.form.value!!
         form.form.edit { it.copy(title = "Parking, day 2") }
         receipt = File.createTempFile("receipt", ".pdf").apply { deleteOnExit(); writeBytes(byteArrayOf(1, 2, 3)) }
-        form.form.addEvidence(PendingClaimEvidence(UploadSource(receipt, "receipt.pdf", "application/pdf", photo = false), "receipt.pdf", "file"))
+        form.form.addEvidence { PendingClaimEvidence(UploadSource(receipt, "receipt.pdf", "application/pdf", photo = false), "receipt.pdf", "file") }
         advanceUntilIdle()
         return form.filled()!!
     }

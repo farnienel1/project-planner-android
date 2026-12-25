@@ -1,0 +1,5 @@
+# Rows from branch last-14
+
+## docs/ANDROID_KNOWN_ISSUES.md
+
+| 1120 | **Android reports crashes only; the iPhone also reports the errors it caught and logged** (parity A78; iOS `ClientErrorReporter`, `logAndReportError`). [Certain, from both sources] The iPhone writes each error it logged to the company's own list (`clientErrors`, RULEBOOK §32: where it happened and what kind, never its text), at most 20 for each person a day, and a crash at the next start. Android sends a crash to Firebase Crashlytics (owner's decision of 23 Dec 2026), without its message (`CrashReportScrub`), and nothing about an error it dealt with (no `recordException`), such as a save that was refused | None for the person: the page says what went wrong. We hear of a crash, not of a save that keeps failing: a tester has to tell | None needed: it follows from the choice of Crashlytics. If the owner wants the caught errors too, the rulebook has the fields (`clientErrorCreateFields`, `clientErrorThrottle`), and web's §32 and the security rules must take the platform `android` first (P8) |

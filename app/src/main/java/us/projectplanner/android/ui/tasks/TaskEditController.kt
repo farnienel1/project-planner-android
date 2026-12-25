@@ -556,7 +556,7 @@ class TaskEditController(
     /** "Create task" / "Save changes". */
     fun saveForm() {
         val pressed = _form.value ?: return
-        if (pressed.busy || files?.uploading == true) return
+        if (pressed.busy || files?.busy == true) return
         _form.value = pressed.copy(busy = true, errors = emptyMap())
         val run = SaveRun()
         current = run
@@ -729,7 +729,7 @@ class TaskEditController(
     private fun finish(completing: Boolean) {
         val pressed = _complete.value ?: return
         val opened = pressed.task ?: return
-        if (pressed.busy || files?.uploading == true) return
+        if (pressed.busy || files?.busy == true) return
         _complete.value = pressed.copy(busy = true)
         val run = SaveRun()
         current = run

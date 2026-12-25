@@ -115,25 +115,32 @@ class PersonLeavePresentTest {
             "carriedForward" to JsonPrimitive(0), "allowanceBeforeAdjustments" to JsonPrimitive(25), "allowance" to JsonPrimitive(27),
             "startDayKey" to JsonPrimitive("2026-01-01"), "endDayKey" to JsonPrimitive("2026-12-31"),
         ))
-        val shown = shown(state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(answer, obj(), "+2 days"))).balance as BalanceUi.Shown
+        val shown = shown(state(HolidayStatus.Loaded).copy(balance = shownBalance(answer, "+2 days"))).balance as BalanceUi.Shown
         assertEquals("23.5", shown.hero.headline)
         assertEquals("0.5", shown.hero.pending)
         assertEquals("+2 days", shown.hero.adjusted)
         // The ring: 3.5 used or waiting of the whole 27 (25 and the 2 added), as iOS.
         assertEquals(3.5f / 27f, shown.hero.ring, 0.0001f)
         fun ring(vararg change: Pair<String, JsonPrimitive>) =
-            (shown(state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(JsonObject(answer + change), obj(), null))).balance as BalanceUi.Shown).hero.ring
+            (shown(state(HolidayStatus.Loaded).copy(balance = shownBalance(JsonObject(answer + change)))).balance as BalanceUi.Shown).hero.ring
         assertEquals("more than the whole pot is a full ring", 1f, ring("remaining" to JsonPrimitive(-1.5), "shownTaken" to JsonPrimitive(28)), 0f)
         assertEquals("no allowance, an empty ring", 0f, ring("hasAllowance" to JsonPrimitive(false), "allowance" to JsonPrimitive(0)), 0f)
         assertEquals("an allowance of nothing, an empty ring", 0f, ring("allowance" to JsonPrimitive(0)), 0f)
         // The Allowance tile has the 2 added in it, as iOS `entitlementDays`; without an allowance there is no tile.
         assertEquals("27", shown.hero.allowance)
         val none = JsonObject(answer + mapOf("hasAllowance" to JsonPrimitive(false), "allowance" to JsonPrimitive(0)))
-        assertEquals(null, (shown(state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(none, obj(), null))).balance as BalanceUi.Shown).hero.allowance)
+        assertEquals(null, (shown(state(HolidayStatus.Loaded).copy(balance = shownBalance(none))).balance as BalanceUi.Shown).hero.allowance)
         // A figure missing from the answer is never filled in, the allowance no more than the days taken.
         for (gone in listOf("shownTaken", "allowance")) {
             val missing = JsonObject(answer - gone)
-            assertEquals(gone, BalanceUi.RulesUnavailable, shown(state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(missing, obj(), null))).balance)
+            assertEquals(gone, BalanceUi.RulesUnavailable, shown(state(HolidayStatus.Loaded).copy(balance = shownBalance(missing))).balance)
+        }
+        // Every day is in the rulebook's own words (`leaveAllowanceDaysText`), and without them no figure is written.
+        val worded = shownBalance(answer).let { it.copy(dayWords = it.dayWords + ("remaining" to "R") + ("shownTaken" to "T") + ("shownPending" to "P") + ("allowance" to "A")) }
+        val hero = (shown(state(HolidayStatus.Loaded).copy(balance = worded)).balance as BalanceUi.Shown).hero
+        assertEquals(listOf("R", "T", "P", "A"), listOf(hero.headline, hero.taken, hero.pending, hero.allowance))
+        for (gone in listOf("remaining", "shownTaken", "shownPending", "allowance")) {
+            assertEquals(gone, BalanceUi.RulesUnavailable, shown(state(HolidayStatus.Loaded).copy(balance = worded.copy(dayWords = worded.dayWords - gone))).balance)
         }
         assertEquals(BalanceUi.AdjustmentsFailed, shown(state(HolidayStatus.Loaded).copy(balance = LeaveBalance.AdjustmentsFailed)).balance)
         assertEquals(BalanceUi.Loading, shown(state(HolidayStatus.Loaded)).balance)
@@ -155,7 +162,7 @@ class PersonLeavePresentTest {
             LeaveAdjustmentRow("b", "−0.5 day", negative = true, reason = "No reason given", caption = "Saving… · by Someone"),
         )
         val given = LeaveAdjustmentsCard("Adjustments this leave year", null, rows)
-        val card = (shown(state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(answer, obj(), "+1.5 days", given))).balance as BalanceUi.Shown).adjustments!!
+        val card = (shown(state(HolidayStatus.Loaded).copy(balance = shownBalance(answer, "+1.5 days", given))).balance as BalanceUi.Shown).adjustments!!
         assertEquals("Adjustments this leave year", card.title)
         assertEquals(null, card.notCountedNote)
         assertEquals(
@@ -168,12 +175,12 @@ class PersonLeavePresentTest {
         // No paid allowance: the rows stay, with the rule's note.
         val noAllowance = JsonObject(answer + ("hasAllowance" to JsonPrimitive(false)) + ("adjustmentDays" to JsonPrimitive(0)))
         val note = "Kept, but not counted while there is no paid allowance."
-        val kept = (shown(state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(noAllowance, obj(), null, given.copy(notCountedNote = note)))).balance as BalanceUi.Shown).adjustments!!
+        val kept = (shown(state(HolidayStatus.Loaded).copy(balance = shownBalance(noAllowance, adjustments = given.copy(notCountedNote = note)))).balance as BalanceUi.Shown).adjustments!!
         assertEquals(note, kept.notCountedNote)
         assertEquals(2, kept.rows.size)
         // No rows this leave year (or not the viewer's to see): no card.
-        assertEquals(null, (shown(state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(answer, obj(), null))).balance as BalanceUi.Shown).adjustments)
-        assertEquals(null, (shown(state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(answer, obj(), null, given.copy(rows = emptyList())))).balance as BalanceUi.Shown).adjustments)
+        assertEquals(null, (shown(state(HolidayStatus.Loaded).copy(balance = shownBalance(answer))).balance as BalanceUi.Shown).adjustments)
+        assertEquals(null, (shown(state(HolidayStatus.Loaded).copy(balance = shownBalance(answer, adjustments = given.copy(rows = emptyList())))).balance as BalanceUi.Shown).adjustments)
     }
 
     @Test fun theStatesBeforeThePage() {
@@ -207,7 +214,7 @@ class PersonLeavePresentTest {
 
     /** The form shows only when the data layer offers it (`canAdjustAnnualLeave`, a paid allowance) and the hero is shown. */
     @Test fun theFormFollowsTheRulebooksBasis() {
-        val withBalance = state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(heroAnswer, obj(), null))
+        val withBalance = state(HolidayStatus.Loaded).copy(balance = shownBalance(heroAnswer))
         assertEquals(null, withForm(withBalance).adjust)
         val offered = withBalance.copy(adjust = basis)
         val form = withForm(offered).adjust!!
@@ -228,7 +235,7 @@ class PersonLeavePresentTest {
 
     /** The label and "Remaining becomes" are the preview's (the rulebook's); below zero is flagged; offline is the rulebook's. */
     @Test fun thePreviewAndOfflineStateReachTheForm() {
-        val offered = state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(heroAnswer, obj(), null), adjust = basis)
+        val offered = state(HolidayStatus.Loaded).copy(balance = shownBalance(heroAnswer), adjust = basis)
         val draft = AdjustDraft(open = true, adds = false, days = 2.0)
         val line = "Remaining becomes \u22120.5 days \u2014 below zero."
         val form = withForm(offered, draft, AdjustPreview.Answer(LeaveAdjustPreview("\u22122 days", line, belowZero = true))).adjust!!
@@ -254,7 +261,7 @@ class PersonLeavePresentTest {
 
     /** Errors: the rulebook's words, "Couldn't load the rules" without an answer, iOS's "could not be saved". */
     @Test fun saveErrorsAreShownAsIos() {
-        val offered = state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(heroAnswer, obj(), null), adjust = basis)
+        val offered = state(HolidayStatus.Loaded).copy(balance = shownBalance(heroAnswer), adjust = basis)
         assertEquals("Add a reason for this change.", withForm(offered, AdjustDraft(open = true, error = AdjustError.Text("Add a reason for this change."))).adjust!!.error)
         assertEquals(true, withForm(offered, AdjustDraft(open = true, error = AdjustError.RulesUnavailable)).adjust!!.rulesUnavailable)
         assertEquals(true, withForm(offered, AdjustDraft(open = true, error = AdjustError.NotSaved)).adjust!!.notSaved)
@@ -266,7 +273,7 @@ class PersonLeavePresentTest {
      * silent disabled button. Before the first answer it is only loading.
      */
     @Test fun aMissingAnswerIsSaidNeverGuessed() {
-        val offered = state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(heroAnswer, obj(), null), adjust = basis)
+        val offered = state(HolidayStatus.Loaded).copy(balance = shownBalance(heroAnswer), adjust = basis)
         val loading = withForm(offered, AdjustDraft(open = true), AdjustPreview.Loading).adjust!!
         assertEquals(null, loading.label)
         assertEquals(null, loading.remaining)
@@ -314,7 +321,7 @@ class PersonLeavePresentTest {
         val (draft, done) = PersonLeaveViewModel.afterSave(result, saving, "Success")
         assertEquals(AdjustError.NotSaved, draft.error)
         assertEquals(null, done)
-        val offered = state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(heroAnswer, obj(), null), adjust = basis)
+        val offered = state(HolidayStatus.Loaded).copy(balance = shownBalance(heroAnswer), adjust = basis)
         val form = withForm(offered, draft).adjust!!
         assertEquals(true, form.notSaved)
         assertEquals(false, form.rulesUnavailable)

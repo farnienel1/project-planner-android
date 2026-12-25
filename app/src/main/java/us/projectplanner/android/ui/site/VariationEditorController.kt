@@ -54,8 +54,10 @@ import us.projectplanner.android.rulebook.variationMaterialUnitForEach
 import us.projectplanner.android.rulebook.variationMaterialUnits
 import us.projectplanner.android.rulebook.variationTotalsEach
 import us.projectplanner.android.rulebook.variationTradeOptions
+import us.projectplanner.android.ui.components.swiftDecimals
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+import us.projectplanner.android.ui.files.ComingFiles
 import us.projectplanner.android.ui.files.FilledFile
 import us.projectplanner.android.ui.files.PickResult
 import us.projectplanner.android.ui.files.PickedFile
@@ -245,7 +247,7 @@ internal fun typedNumber(text: String): Double? = text.trim().replace(',', '.').
 
 /** iOS `variationNumberText`: a number as an input's text ("8", "2.5", "0.125"). */
 internal fun numberInput(value: Double): String =
-    String.format(java.util.Locale.UK, "%.3f", value).trimEnd('0').trimEnd('.')
+    swiftDecimals(value, 3).trimEnd('0').trimEnd('.')
 
 /**
  * The variation form and the status control of one job (iOS `VariationEditorSheet`, `VariationDetailView.applyStatus`). It
@@ -293,7 +295,6 @@ class VariationEditorController(
     private var undo: (() -> Unit)? = null
     private val sender = VariationEvidenceSender(evidence, session, { error(it) })
     private var queued: List<QueuedEvidence> = emptyList()
-    private var checking = 0
 
     /** Counts forms opened and closed, so a late answer never reaches another form. */
     private var sheet = 0
@@ -472,7 +473,7 @@ class VariationEditorController(
         savedTrades = emptyList()
         undo = null
         queued = files
-        checking = 0
+        coming.formClosed()
         _editor.value = ui.copy(
             canSeeCosts = page.canSeeCosts, fullDayHours = page.fullDayHours,
             labourComposer = before?.labourComposer ?: freshLabour(page.fullDayHours, open = false),
@@ -913,11 +914,10 @@ class VariationEditorController(
         return minOf(count, room)
     }
 
-    /** Files are being copied from the phone: Save waits. */
-    fun copyingEvidence(on: Boolean) {
-        checking = (checking + if (on) 1 else -1).coerceAtLeast(0)
-        _editor.update { it?.copy(checkingFiles = checking > 0) }
-    }
+    /** Files being moved or copied from the phone, then checked: Save waits, and turning the phone loses none. */
+    private val coming = ComingFiles(scope) { n -> _editor.update { it?.copy(checkingFiles = n > 0) } }
+
+    fun bringEvidence(work: suspend (wanted: () -> Boolean) -> Unit) = coming.bring(work)
 
     /** Whether a file with this name, type and size is worth copying; when not, the form says why. */
     suspend fun mayPickEvidence(name: String, type: String?, sizeBytes: Long): Boolean = when (val refused = evidence.intake.before(name, type, sizeBytes)) {
@@ -931,8 +931,7 @@ class VariationEditorController(
     fun pickEvidence(source: UploadSource) {
         if (_editor.value == null) return
         val mine = sheet
-        copyingEvidence(true)
-        scope.launch {
+        coming.bring {
             val result = evidence.intake.take(source)
             val limit = _editor.value?.evidenceLimit
             when {
@@ -949,7 +948,6 @@ class VariationEditorController(
                     _editor.update { it?.copy(error = null, evidence = it.evidence + VariationEvidenceRow(file.id, result.file.name, queued = true)) }
                 }
             }
-            if (sheet == mine) copyingEvidence(false)
         }
     }
 
@@ -1051,6 +1049,7 @@ class VariationEditorController(
         undo = null
         opened = null
         _editor.value = null
+        coming.formClosed()
     }
 
     override fun save() {

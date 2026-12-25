@@ -156,9 +156,9 @@ internal fun DeadlineEditHost(c: DeadlineEditController?, page: @Composable () -
     when {
         c != null && form != null -> {
             BackHandler(onBack = c::closeForm)
-            val picker = rememberAttachmentPicker(c::mayPick, c::pickFile, c::pickFailed)
+            val picker = rememberAttachmentPicker(c::bringFile, c::mayPick, c::pickFile, c::pickFailed)
             var auditing by rememberSaveable { mutableStateOf(false) }
-            DeadlineFormContent(form, c::closeForm, c::change, c::toggleStart, c::refreshForm, c::saveForm, onFile = picker.files, onAudit = if (c.audits == null) null else ({ auditing = true }))
+            DeadlineFormContent(form, c::closeForm, c::change, c::toggleStart, c::refreshForm, c::saveForm, onFile = picker.files, onAudit = if (c.audits == null) null else ({ auditing = true }), fileComing = c.fileComing.collectAsStateWithLifecycle().value)
             if (auditing) c.audits?.let { audits ->
                 AttachAuditSheet(audits.collectAsStateWithLifecycle().value, form.siteAudit?.id, stringResource(R.string.attach_audit_deadline_note), c::pickAudit) { auditing = false }
             }

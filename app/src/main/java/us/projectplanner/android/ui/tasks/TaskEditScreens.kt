@@ -743,7 +743,7 @@ internal fun TaskFormHost(c: TaskEditController, ui: TaskFormUi) {
         onPickDue = c::pickDue,
         onDiscard = c::discard,
         onKeepEditing = c::keepEditing,
-        uploading = files?.uploading == true,
+        uploading = files?.busy == true,
         attachments = files?.let { { TaskFilesHost(c.files, it, enabled = !ui.busy) } },
         onToggleItem = c::toggleFormTick,
         onDelete = { ui.editingId?.let { c.askDelete(it, ui.opened.title) } },
@@ -815,7 +815,7 @@ internal fun TaskCompleteHost(c: TaskEditController, ui: TaskCompleteUi, hero: P
     val files = c.files?.ui?.collectAsStateWithLifecycle()?.value
     TaskCompleteContent(
         ui, c::closeComplete, c::toggleTick, c::changeNotes, c::saveProgress, c::completeTask,
-        uploading = files?.uploading == true,
+        uploading = files?.busy == true,
         hero = hero,
         proof = files?.let { { TaskFilesHost(c.files, it, enabled = !ui.busy) } },
     )
