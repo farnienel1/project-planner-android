@@ -363,14 +363,16 @@ class UserAdderTest {
     fun appAccessAskedForAgainMeanwhileIsTheFirstOnesAnswer() = runTest {
         val s = setup(first = upgradeAnswers())
         s.emails.hold = CompletableDeferred()
-        val first = async { s.adder.giveAppAccess(session(), storedGhost, "Nia@X.test ") }
+        val passedOn = mutableListOf<String>()
+        val first = async { s.adder.giveAppAccess(session(), storedGhost, "Nia@X.test ") { passedOn += "first" } }
         runCurrent()
-        val second = async { s.adder.giveAppAccess(session(), storedGhost, "Nia@X.test ") }
+        val second = async { s.adder.giveAppAccess(session(), storedGhost, "Nia@X.test ") { passedOn += "second" } }
         runCurrent()
         assertEquals("both still wait for the one email", listOf(false, false), listOf(first.isCompleted, second.isCompleted))
         s.emails.hold!!.complete(Unit)
         val given = AppAccessResult.Given("nia@x.test", null, UnsentInvite("org1", "nia@x.test", "id1"))
         assertEquals(s.engine.missed.toString(), listOf(given, given), listOf(first.await(), second.await()))
+        assertEquals("the last to ask tells it", listOf("first"), passedOn)
         assertEquals(1, s.sink.batches.size)
         assertEquals(listOf(Triple("org1", "nia@x.test", "id1")), s.emails.sent)
     }
@@ -384,12 +386,14 @@ class UserAdderTest {
             first = upgradeAnswers() + json("""{"function":"ghostUpgradeRefusal","args":[$admin,$storedGhost,"$taken"],"answer":null}"""),
         )
         s.server.hold = CompletableDeferred()
-        val asked = listOf(taken, "Nia@X.test ", taken).map { email -> async { s.adder.giveAppAccess(session(), storedGhost, email) }.also { runCurrent() } }
+        val passedOn = mutableListOf<Int>()
+        val asked = listOf(taken, "Nia@X.test ", taken).mapIndexed { ask, email -> async { s.adder.giveAppAccess(session(), storedGhost, email) { passedOn += ask } }.also { runCurrent() } }
         assertEquals(listOf(false, false, false), asked.map { it.isCompleted })
         s.server.hold!!.complete(Unit)
         val refused = AppAccessResult.Refused(UserAdder.emailTakenMessage(taken))
         val given = AppAccessResult.Given("nia@x.test", null, UnsentInvite("org1", "nia@x.test", "id1"))
         assertEquals(s.engine.missed.toString(), listOf(refused, given, refused), asked.awaitAll())
+        assertEquals("the first one's refusal is the third one's to tell; the second has its own answer", listOf(0), passedOn)
         assertEquals(1, s.sink.batches.size)
         assertEquals(listOf(Triple("org1", "nia@x.test", "id1")), s.emails.sent)
     }
