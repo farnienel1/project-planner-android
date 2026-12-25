@@ -185,9 +185,6 @@ internal fun JobSchedulingContent(
                 if (r.bookingUnanswered) item(key = "bookingUnanswered") { RulesUnavailableRow("jobgrid.booking", wordsTag = "jobgrid.bookingRulesUnavailable") }
                 item { WeekCard(r, onTile) }
                 item { Legend(r.legend) }
-                if (r.holidaysMissing) item {
-                    Text(stringResource(R.string.holidays_not_loaded), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("jobgrid.holidaysMissing"))
-                }
                 // The day list (A29; iOS `schedulingDayCard`): each day's bookings, a row opening its Edit booking.
                 if (r.days.isNotEmpty()) item { SectionTitle(stringResource(R.string.jobdays_title), Modifier.testTag("jobgrid.dayList"), rounded = false) }
                 for (day in r.days) item(key = "d-${day.dayKey}") {

@@ -47,7 +47,10 @@ data class OverviewView(
     val empty: Boolean,
     val fromCache: Boolean,
     val offline: Boolean,
-    /** The region's bank holidays could not be loaded: the day was worked out without them (a small notice). */
+    /**
+     * The region's bank holidays could not be loaded: the day was worked out without them. The page says nothing of it, as
+     * the website and the iPhone (Q149, known issue #9).
+     */
     val holidaysMissing: Boolean = false,
     /**
      * The rows (their `id`) that open Edit booking: `canScheduleOperatives` and `canWriteBooking` for that booking
