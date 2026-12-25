@@ -1098,6 +1098,8 @@ class SiteAuditCreateControllerTest {
         advanceUntilIdle()
         assertEquals(listOf("Roof", 2), landed.ui.draft!!.let { listOf(it.customTitle, it.items.size) })
         assertEquals(SiteAuditStep.Details, landed.ui.step)
+        r.sending.saving!!.complete(Unit)
+        advanceUntilIdle()
     }
 
     @Test fun aChangeThatIsNotSavedStaysInTheForm() = runTest {
