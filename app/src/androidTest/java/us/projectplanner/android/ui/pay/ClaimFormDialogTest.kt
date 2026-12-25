@@ -470,8 +470,9 @@ class ClaimFormDialogTest {
     @Test fun theSignalGoingAndComingNeverTakesTheKeyboardFromAClaim() {
         val fake = FakeForm(form())
         show(fake)
-        scrollTo("pay.claims.form.title")
-        rule.assertTypingOutlastsTheSignal("pay.claims.form.title") { online -> fake.ui = fake.ui.copy(offlineMessage = if (online) null else NEEDS_INTERNET) }
+        // Not the name: the bar's own title carries the tag "pay.claims.form.title" too.
+        scrollTo("pay.claims.form.details")
+        rule.assertTypingOutlastsTheSignal("pay.claims.form.details") { online -> fake.ui = fake.ui.copy(offlineMessage = if (online) null else NEEDS_INTERNET) }
     }
 
     /** iOS's grey words in the empty fields ("Optional", "0.00"). */
