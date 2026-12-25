@@ -22,6 +22,7 @@ import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.data.write.SinkOp
+import us.projectplanner.android.rulebook.DeleteUserQuestion
 import us.projectplanner.android.rulebook.EditUserSections
 import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.StoredDocument
@@ -433,6 +434,26 @@ class UserDeleterTest {
         val deleter = UserDeleter(s.engine, FirestoreWriter(s.engine, s.sink, PendingWrites(), waitMillis = 1_000), s.reads, jobsRecorder(mutableListOf()), MutableStateFlow(true), notifier)
         assertEquals(UserDeleteResult.Deleted(null), deleter.delete(session, loaded()))
         runCurrent()
+    }
+
+    /** P483: the question is told of the signed-in person what the delete is (`userDeleteWrites`): it says whether today's bookings go. */
+    @Test
+    fun theQuestionIsToldWhoDeletesAsTheDeleteIs() = runTest {
+        val manager = json("""{"isSuperAdmin":false,"isAdmin":false,"isManager":true,"isOperativeMode":false}""")
+        for ((role, manages) in listOf(canned["staffAccountRoleAdmin"]!! to false, manager to true)) {
+            val asked = mutableListOf<JsonArray>()
+            val rules = mapOf<String, (JsonArray) -> JsonElement>(
+                "staffAccountRoleOf" to { _ -> role },
+                "canManageOperatives" to { _ -> JsonPrimitive(true) },
+                "deleteUserQuestion" to { a -> asked += a; json("""{"title":"T","message":"M","cancel":"C","confirm":"D"}""") },
+            )
+            assertEquals(DeleteUserQuestion("T", "M", "C", "D"), UserDeleter.question(CannedEngine(rules), session, operative))
+            assertEquals(json("""{"email":"o1@x.test","firstName":"Olly","surname":"Operative"}"""), asked.single()[0])
+            assertEquals(JsonPrimitive(manages), asked.single()[1].jsonObject["actorManagesOperatives"])
+            for (missing in rules.keys - (if (manages) emptySet<String>() else setOf("canManageOperatives"))) {
+                assertEquals(missing, null, UserDeleter.question(CannedEngine(rules - missing), session, operative))
+            }
+        }
     }
 
     /** Only admins delete `managers` rows: an Operatives manager's plan has none, whatever was found. */

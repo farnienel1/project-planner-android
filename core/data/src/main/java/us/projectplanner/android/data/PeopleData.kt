@@ -597,7 +597,10 @@ class PeopleData(
                 else -> {
                     val profile = (profileRead as? PayProfileRead.Read)?.profile
                     paySource = PaySource(profile, privatePay == true)
-                    val shown = engine.payEditorStartingValues(person, profile, privatePay == true) ?: return unavailable
+                    // Told whose account it is (P811): another company's rate is not this one's. The reader keeps no
+                    // `homeOrganizationId`, so the signed-in person's own company comes from their session.
+                    val own = if (id == session.uid) homeOrganizationOf(session.userDocument) else homeOrganizationOf(person)
+                    val shown = engine.payEditorStartingValues(namingOwnCompany(person, own), profile, privatePay == true, session.organizationId) ?: return unavailable
                     val stored = shown["pay"] as? JsonObject ?: return unavailable
                     // The rate is the rulebook's `rate` (it picks the day or hourly rate by the basis); the basis only
                     // chooses the label.

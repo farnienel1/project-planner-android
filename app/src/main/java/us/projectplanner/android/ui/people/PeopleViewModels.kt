@@ -43,7 +43,6 @@ import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canCreateGhost
 import us.projectplanner.android.rulebook.canManageOperatives
-import us.projectplanner.android.rulebook.deleteUserQuestion
 import us.projectplanner.android.rulebook.ghostAccountsEnabled
 import us.projectplanner.android.rulebook.ghostToggleVisible
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
@@ -270,7 +269,7 @@ class RosterViewModel @Inject constructor(
         val people = peopleData(session, shared, config, this)
         if (operatives) {
             val editData = EditUserData(shared.engine, shared.listener, session, people, shared.organization(session))
-            rowDelete.value = ManageUsersDeleteController(viewModelScope, session, { editData.state(it, payHistory = false) }, shared.engine::deleteUserQuestion, deleter, deleteNotices, online)
+            rowDelete.value = ManageUsersDeleteController(viewModelScope, session, { editData.state(it, payHistory = false) }, { UserDeleter.question(shared.engine, session, it) }, deleter, deleteNotices, online)
         }
         data.value = people
         addEntry.value = addEntryAvailable(session, shared, config)
@@ -368,7 +367,7 @@ class ManageUsersViewModel @Inject constructor(
         data.value = people
         addEntry.value = addEntryAvailable(session, shared, config)
         val editData = EditUserData(shared.engine, shared.listener, session, people, shared.organization(session))
-        rowDelete.value = ManageUsersDeleteController(viewModelScope, session, { editData.state(it, payHistory = false) }, shared.engine::deleteUserQuestion, deleter, deleteNotices, online)
+        rowDelete.value = ManageUsersDeleteController(viewModelScope, session, { editData.state(it, payHistory = false) }, { UserDeleter.question(shared.engine, session, it) }, deleter, deleteNotices, online)
         val stillOpen = pageOpen.stateIn(viewModelScope, SharingStarted.Eagerly, true)
         rowReset.value = ManageUsersResetController(
             viewModelScope, people.passwordResettable, { passwordResets.send(session.organizationId, it) }, people.signUpResendable,

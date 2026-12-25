@@ -301,9 +301,9 @@ internal fun sensitiveRead(engine: RulebookEngine, listener: PlannedListener, se
  * edit them, others view): their name, line managers, user type and Active are this company's own to change ([UserEditor]), and
  * `organizationMemberActive` says whether they are active here. What is on their one account stays with their own company
  * (`homeCompanyEditRefusal`, 1.179.0, P796): the toggles, trade, leave settings and mobile are refused at save, the photo
- * before its upload ([ProfilePhotoSaver]). `userDeleteRefusal` keeps Delete away. Not on the page: their pay, until the owner
- * says whose rate it may start from (P811), and, until after the launch, their VAT and UTR, and Change Super Admin on the
- * viewer's own page in a second company.
+ * before its upload ([ProfilePhotoSaver]). `userDeleteRefusal` keeps Delete away. Their pay is [editPay]'s, told whose account
+ * it is (P811). Not on the page, until after the launch: their VAT and UTR, and Change Super Admin on the viewer's own page in
+ * a second company.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class EditUserData(
@@ -505,10 +505,8 @@ class EditUserData(
         // Their account as it is stored: what of it goes onto this company's row is `linkedRosterRowProfileFields`'s.
         val linkedRow = linkedRowInputs(summary.person, inputs.users, inputs.rowInputs.rows, inputs.rowInputs.privatePay)
 
-        // Shown where the viewer may see the pay; not while it is still loading, nor for somebody at home in another company:
-        // with no pay record here the page would start from their own company's rate, and the first rate typed would put that
-        // rate into this company's history too (P811, with the owner).
-        val pay = summary.paySource?.takeUnless { people.visiting }?.let { source ->
+        // Shown where the viewer may see the pay; not while it is still loading.
+        val pay = summary.paySource?.let { source ->
             editPay(engine, session, stored, person, level, access.canEdit, source, inputs.rowInputs.history, creatorDoc, Instant.ofEpochMilli(nowMs()).toString()) ?: return unavailable
         }
 
@@ -520,7 +518,7 @@ class EditUserData(
         val superAdminChange = if (isSelf && !people.visiting) (superAdminOffer(engine, viewerRow, stored, creatorUserId, roster, session.organizationId) ?: return unavailable).change else null
 
         return EditUserState.Ready(
-            summary = if (people.visiting) summary.copy(person = person, pay = ProfilePay.Hidden, paySource = null) else summary.copy(person = person),
+            summary = summary.copy(person = person),
             stored = stored,
             person = person,
             roster = roster,

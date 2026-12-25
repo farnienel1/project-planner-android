@@ -68,14 +68,16 @@ class UserDeleteRulesTest {
         for (call in calls) assertEquals("${call["name"]}", call["expected"], engine.staffAccountRoleOf(call.getValue("input").jsonObject))
     }
 
-    /** `deleteUserQuestion` (1.178.0, P483): every contract case through the wrapper. */
+    /** `deleteUserQuestion` (1.178.0, 1.181.0, P483): every contract case through the wrapper, what an Operatives manager is asked too. */
     @Test fun theDeleteQuestionIsTheContracts() = runTest {
         val calls = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
             .filter { it["function"] == JsonPrimitive("deleteUserQuestion") }
         assertTrue(calls.isNotEmpty())
         for (call in calls) {
             fun words(name: String) = call.getValue("expected").jsonObject.getValue(name).jsonPrimitive.content
-            assertEquals("${call["name"]}", DeleteUserQuestion(words("title"), words("message"), words("cancel"), words("confirm")), engine.deleteUserQuestion(call.getValue("input").jsonObject))
+            val given = call["args"]?.jsonArray ?: JsonArray(listOf(call.getValue("input")))
+            val managesOperatives = (given.getOrNull(1) as? JsonObject)?.get("actorManagesOperatives") == JsonPrimitive(true)
+            assertEquals("${call["name"]}", DeleteUserQuestion(words("title"), words("message"), words("cancel"), words("confirm")), engine.deleteUserQuestion(given[0].jsonObject, managesOperatives))
         }
     }
 

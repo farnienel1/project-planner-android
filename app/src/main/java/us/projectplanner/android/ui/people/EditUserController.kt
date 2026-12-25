@@ -32,6 +32,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.TradePick
 import us.projectplanner.android.data.UserEdit
 import us.projectplanner.android.data.UserDeleteResult
+import us.projectplanner.android.data.UserDeleter
 import us.projectplanner.android.data.UserDeleting
 import us.projectplanner.android.data.UserEditSave
 import us.projectplanner.android.data.UserEditing
@@ -49,7 +50,6 @@ import us.projectplanner.android.rulebook.accountTypePermissions
 import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.canSelfBookAnnualLeave
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
-import us.projectplanner.android.rulebook.deleteUserQuestion
 import us.projectplanner.android.rulebook.englishDayKeyText
 import us.projectplanner.android.rulebook.leaveYearFrom
 import us.projectplanner.android.rulebook.leaveYearTo
@@ -249,8 +249,8 @@ interface EditUserRules {
      */
     suspend fun stopsSelfBooking(before: JsonObject, after: JsonObject, roster: List<JsonObject>): Boolean? = false
 
-    /** `deleteUserQuestion(person)`: the words asked before a delete; null without an answer. */
-    suspend fun deleteQuestion(person: JsonObject): DeleteUserQuestion? = null
+    /** The words asked before a delete by the signed-in person ([UserDeleter.question]); null without an answer. */
+    suspend fun deleteQuestion(session: Session, person: JsonObject): DeleteUserQuestion? = null
 }
 
 class EngineEditUserRules(private val engine: RulebookEngine, private val nowMs: () -> Long = System::currentTimeMillis) : EditUserRules {
@@ -261,7 +261,7 @@ class EngineEditUserRules(private val engine: RulebookEngine, private val nowMs:
         return engine.canSelfBookAnnualLeave(after, roster)?.not()
     }
 
-    override suspend fun deleteQuestion(person: JsonObject): DeleteUserQuestion? = engine.deleteUserQuestion(person)
+    override suspend fun deleteQuestion(session: Session, person: JsonObject): DeleteUserQuestion? = UserDeleter.question(engine, session, person)
 
     override suspend fun lineManagerRequired(person: JsonObject, roster: List<JsonObject>): Answered<String>? = engine.lineManagerRequiredError(person, roster)
 
@@ -880,7 +880,7 @@ class EditUserController(
         refusal.value = null
         questionJob?.cancel()
         questionJob = scope.launch {
-            val question = rules.deleteQuestion(loaded.person)
+            val question = rules.deleteQuestion(session, loaded.person)
             ensureActive()
             delete.update { it.copy(confirm = true, question = question) }
         }

@@ -16,12 +16,14 @@ import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.DeleteUserQuestion
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.UserDeleteStep
 import us.projectplanner.android.rulebook.UserDeleteWrite
 import us.projectplanner.android.rulebook.canManageOperatives
+import us.projectplanner.android.rulebook.deleteUserQuestion
 import us.projectplanner.android.rulebook.formerPersonRecordFields
 import us.projectplanner.android.rulebook.formerPersonRecordNeeded
 import us.projectplanner.android.rulebook.formerPersonRowSource
@@ -476,6 +478,15 @@ class UserDeleter(
             fun flag(name: String) = (actorRole[name] as? JsonPrimitive)?.takeUnless { it.isString }?.content == "true"
             if (flag("isOperativeMode") || flag("isAdmin") || flag("isSuperAdmin") || !flag("isManager")) return false
             return engine.canManageOperatives(session.userDocument)
+        }
+
+        /**
+         * The question before [person] is deleted (`deleteUserQuestion`, P483), told the same of the signed-in person as
+         * `userDeleteWrites` is, since that decides whether today's bookings go. Null without an answer.
+         */
+        suspend fun question(engine: RulebookEngine, session: Session, person: JsonObject): DeleteUserQuestion? {
+            val actorRole = engine.staffAccountRoleOf(session.userDocument) ?: return null
+            return engine.deleteUserQuestion(person, actorManagesOperatives(engine, session, actorRole) ?: return null)
         }
 
         /**
