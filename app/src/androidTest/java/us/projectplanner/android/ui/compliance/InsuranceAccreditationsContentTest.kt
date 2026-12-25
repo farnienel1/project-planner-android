@@ -78,6 +78,19 @@ class InsuranceAccreditationsContentTest {
         assertEquals(listOf("pl"), viewed)
     }
 
+    /** The link can take seconds to come, and nothing said the tap was heard. */
+    @Test fun aDocumentBeingFetchedSaysSoOnItsOwnRow() {
+        var opening by mutableStateOf<String?>(null)
+        val entry = page.sections.flatMap { it.entries }.first { it.id == "pl" }
+        rule.setContent { InsuranceAccreditationsContent(PageState.Ready(page), message = null, onBack = {}, onView = {}, opening = opening) }
+        rule.onNodeWithTag("orgCompliance.opening.insurance.pl", useUnmergedTree = true).assertDoesNotExist()
+        rule.runOnIdle { opening = entry.path }
+        rule.onNodeWithTag("orgCompliance.opening.insurance.pl", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("orgCompliance.menu.insurance.pl").assertIsEnabled()
+        rule.runOnIdle { opening = null }
+        rule.onNodeWithTag("orgCompliance.opening.insurance.pl", useUnmergedTree = true).assertDoesNotExist()
+    }
+
     @Test fun uploadEditReplaceAndRemoveAskTheController() {
         val asked = mutableListOf<String>()
         val actions = ComplianceActionsUi(
@@ -275,5 +288,12 @@ class InsuranceAccreditationsContentTest {
         rule.waitForIdle()
         assertEquals(1, closed)
         rule.onNodeWithTag("orgCompliance.form.back").assertExists()
+        // A picked file still being copied: said beside "Choose a file", and Save waits for it.
+        form = form.copy(reading = 1)
+        rule.waitForIdle()
+        rule.onNodeWithTag("orgCompliance.form.save").assertIsNotEnabled()
+        rule.onNodeWithTag("orgCompliance.form.page").performScrollToNode(hasTestTag("orgCompliance.form.fileCard"))
+        rule.onNodeWithTag("orgCompliance.form.reading").assertIsDisplayed().assertContentDescriptionEquals("Reading the file…")
+        rule.onNodeWithTag("orgCompliance.form.chooseFile").assertIsEnabled()
     }
 }

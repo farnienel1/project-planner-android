@@ -177,18 +177,19 @@ class InsuranceAccreditationsViewModel @Inject constructor(
      */
     fun pickFrom(uri: Uri, unreadable: String) {
         val c = _controller.value ?: return
+        val form = c.pickStarted() ?: return
         viewModelScope.launch {
             val picked = pickedFacts(context, uri)
             if (picked == null) {
-                c.pickFailed(ComplianceProblem.Words(unreadable))
+                c.pickFailed(ComplianceProblem.Words(unreadable), form)
                 return@launch
             }
-            if (picked.size != null && !c.mayCopy(picked.name, picked.type, picked.size)) return@launch
+            picked.size?.let { size -> c.refusalBeforeCopy(picked.name, picked.type, size) }?.let { return@launch c.pickFailed(it, form) }
             val photo = picked.type?.startsWith("image/") == true
             // A file the picker gives no name keeps an empty name: `orgComplianceFileName` then names it from its stored path.
             val copied = copyPicked(context, uri, ::pickFolder, "compliance", picked.name)
-            if (copied == null) c.pickFailed(ComplianceProblem.Words(unreadable))
-            else c.pick(PickedComplianceFile(UploadSource(copied, picked.name, picked.type, photo), picked.name))
+            if (copied == null) c.pickFailed(ComplianceProblem.Words(unreadable), form)
+            else c.pick(PickedComplianceFile(UploadSource(copied, picked.name, picked.type, photo), picked.name), form)
         }
     }
 
@@ -199,41 +200,51 @@ class InsuranceAccreditationsViewModel @Inject constructor(
     }
 
     private var viewing: Job? = null
+    private val _opening = MutableStateFlow<String?>(null)
+
+    /** The stored path of the document whose link is being fetched, which can take [LINK_TIMEOUT_MS]: its row says so. */
+    val opening: StateFlow<String?> = _opening.asStateFlow()
 
     /** Taps while a link is being fetched are ignored. */
     fun view(entry: ComplianceEntryView) {
         val engine = engine ?: return
         if (viewing?.isActive == true) return
+        _opening.value = entry.path
         viewing = viewModelScope.launch {
-            val url = try {
-                withTimeoutOrNull(LINK_TIMEOUT_MS) { files.downloadUrl(entry.path) } ?: run {
-                    _problem.value = OpenProblem.NoConnection
-                    return@launch
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: FileLinkUnreachable) {
+            fetchLink(engine, entry)
+            _opening.value = null
+        }
+    }
+
+    private suspend fun fetchLink(engine: RulebookEngine, entry: ComplianceEntryView) {
+        val url = try {
+            withTimeoutOrNull(LINK_TIMEOUT_MS) { files.downloadUrl(entry.path) } ?: run {
                 _problem.value = OpenProblem.NoConnection
-                return@launch
-            } catch (e: Exception) {
-                null // Missing, or no access: "This file cannot be opened."
+                return
             }
-            val accepted = if (url == null) {
-                null
-            } else {
-                val safe = engine.safeExternalUrl(url)
-                if (safe == null) {
-                    _problem.value = OpenProblem.RulesUnavailable
-                    return@launch
-                }
-                safe.value
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: FileLinkUnreachable) {
+            _problem.value = OpenProblem.NoConnection
+            return
+        } catch (e: Exception) {
+            null // Missing, or no access: "This file cannot be opened."
+        }
+        val accepted = if (url == null) {
+            null
+        } else {
+            val safe = engine.safeExternalUrl(url)
+            if (safe == null) {
+                _problem.value = OpenProblem.RulesUnavailable
+                return
             }
-            if (accepted == null) {
-                _problem.value = OpenProblem.CannotOpen
-            } else {
-                _problem.value = null
-                _link.value = accepted
-            }
+            safe.value
+        }
+        if (accepted == null) {
+            _problem.value = OpenProblem.CannotOpen
+        } else {
+            _problem.value = null
+            _link.value = accepted
         }
     }
 
@@ -254,6 +265,7 @@ fun InsuranceAccreditationsScreen(session: Session, shared: SessionDataViewModel
     val state by viewModel.state.collectAsStateWithLifecycle()
     val link by viewModel.link.collectAsStateWithLifecycle()
     val problem by viewModel.problem.collectAsStateWithLifecycle()
+    val opening by viewModel.opening.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsStateWithLifecycle()
     val closed = remember { MutableStateFlow(ComplianceUi()) }
     val ui by (controller?.ui ?: closed).collectAsStateWithLifecycle()
@@ -286,6 +298,7 @@ fun InsuranceAccreditationsScreen(session: Session, shared: SessionDataViewModel
         },
         onBack = onBack,
         onView = viewModel::view,
+        opening = opening,
         ui = ui,
         actions = ComplianceActionsUi(
             onUpload = { section -> page?.let { controller?.openAdd(section, it.todayKey) } },
@@ -369,6 +382,8 @@ internal fun InsuranceAccreditationsContent(
     message: String?,
     onBack: () -> Unit,
     onView: (ComplianceEntryView) -> Unit,
+    /** The path of the document being fetched to be opened ([InsuranceAccreditationsViewModel.opening]). */
+    opening: String? = null,
     ui: ComplianceUi = ComplianceUi(),
     actions: ComplianceActionsUi = ComplianceActionsUi(),
 ) {
@@ -396,7 +411,7 @@ internal fun InsuranceAccreditationsContent(
             item { ZipBar(page, ui, actions) }
             page.sections.forEach { section ->
                 item(key = "section.${section.key}") { SectionHeader(section, page.labels["upload"].orEmpty(), ui.mayChange) { actions.onUpload(section) } }
-                item(key = "card.${section.key}") { SectionCard(section, page, ui, actions, onView) }
+                item(key = "card.${section.key}") { SectionCard(section, page, ui, actions, opening, onView) }
             }
         }
     }
@@ -460,7 +475,7 @@ private fun SectionHeader(section: ComplianceSectionView, uploadLabel: String, e
 }
 
 @Composable
-private fun SectionCard(section: ComplianceSectionView, page: CompliancePage, ui: ComplianceUi, actions: ComplianceActionsUi, onView: (ComplianceEntryView) -> Unit) {
+private fun SectionCard(section: ComplianceSectionView, page: CompliancePage, ui: ComplianceUi, actions: ComplianceActionsUi, opening: String?, onView: (ComplianceEntryView) -> Unit) {
     PPCard(tag = "orgCompliance.card.${section.key}") {
         if (section.entries.isEmpty()) {
             Column(Modifier.fillMaxWidth().padding(14.dp).testTag("orgCompliance.empty.${section.key}")) {
@@ -469,7 +484,7 @@ private fun SectionCard(section: ComplianceSectionView, page: CompliancePage, ui
             }
         } else {
             section.entries.forEachIndexed { index, entry ->
-                EntryRow(section, entry, page, ui, actions, onView)
+                EntryRow(section, entry, page, ui, actions, opening != null && opening == entry.path, onView)
                 if (index < section.entries.lastIndex) RowDivider(start = 50.dp)
             }
         }
@@ -485,7 +500,7 @@ private fun toneColour(tone: String): Color = when (tone) {
 }
 
 @Composable
-private fun EntryRow(section: ComplianceSectionView, entry: ComplianceEntryView, page: CompliancePage, ui: ComplianceUi, actions: ComplianceActionsUi, onView: (ComplianceEntryView) -> Unit) {
+private fun EntryRow(section: ComplianceSectionView, entry: ComplianceEntryView, page: CompliancePage, ui: ComplianceUi, actions: ComplianceActionsUi, opening: Boolean, onView: (ComplianceEntryView) -> Unit) {
     // iOS joins the stored issuer, reference and the rulebook's cover text with " · " (display only).
     val detail = listOfNotNull(entry.issuer, entry.reference, entry.cover).filter { it.isNotEmpty() }.joinToString(" · ")
     val ticked = actions.isTicked(entry)
@@ -514,7 +529,9 @@ private fun EntryRow(section: ComplianceSectionView, entry: ComplianceEntryView,
         }
         Box {
             IconButton(onClick = { menu = true }, modifier = Modifier.testTag("orgCompliance.menu.${entry.section}.${entry.id}")) {
-                Icon(Icons.Rounded.MoreHoriz, contentDescription = stringResource(R.string.compliance_actions, entry.title), tint = PPColor.Brand)
+                val actionsLabel = stringResource(R.string.compliance_actions, entry.title)
+                if (opening) CircularProgressIndicator(Modifier.size(20.dp).semantics { contentDescription = actionsLabel }.testTag("orgCompliance.opening.${entry.section}.${entry.id}"), strokeWidth = 2.dp)
+                else Icon(Icons.Rounded.MoreHoriz, contentDescription = actionsLabel, tint = PPColor.Brand)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text(page.viewLabel) }, onClick = { menu = false; onView(entry) }, modifier = Modifier.testTag("orgCompliance.view.${entry.section}.${entry.id}"))
