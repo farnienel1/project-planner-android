@@ -123,6 +123,7 @@ import us.projectplanner.android.ui.site.PersonalSiteAuditCreateDialog
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
+import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
 import us.projectplanner.android.ui.viewer.shareViewerFile
 
 // A69 price work and expenses (iOS `PayeClaimsRangeView`, `PayeClaimDetailSheet`, `AddPayeClaimSheet`,
@@ -198,7 +199,7 @@ internal fun PayeClaimsRoute(vm: PayViewModel, page: Page, person: String, onBac
     // Android closed the app with the form open (behind the camera, say): it opens again as it was.
     val filled = rememberFilledForm(key) { form?.filled() }
     LaunchedEffect(form, claims?.writable) { if (form != null && claims?.writable == true) filled.take()?.let(form::reopen) }
-    var viewing by remember { mutableStateOf<FileViewerRequest?>(null) }
+    var viewing by rememberFileViewerRequest()
     // The review plan is made again whenever the claims change (iOS makes it on every draw).
     LaunchedEffect(claims) { claims?.let(controller::claimsChanged) }
 
@@ -403,7 +404,7 @@ private fun ClaimDetailDialog(
     onDelete: () -> Unit,
     onClose: () -> Unit,
 ) {
-    var viewing by remember { mutableStateOf<FileViewerRequest?>(null) }
+    var viewing by rememberFileViewerRequest()
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         PPPage(
             systemBar = true, title = row.title, tag = "pay.claims.detail", onBack = onClose, subtitle = row.figure,
@@ -514,7 +515,7 @@ internal fun ClaimFormRoute(
     val current = ui ?: return
     LaunchedEffect(current.done) { if (current.done) onClose() }
     var pickingAudit by rememberSaveable { mutableStateOf(false) }
-    var viewing by remember { mutableStateOf<FileViewerRequest?>(null) }
+    var viewing by rememberFileViewerRequest()
     val scope = rememberCoroutineScope()
     val copyFailed = stringResource(R.string.pay_claims_audit_copy_failed)
     ClaimFormDialog(current, kind, words, form, vm::claimFolder, onClose, onPickAudit = { pickingAudit = true }, onOpen = { viewing = it }, timesheet = timesheet)

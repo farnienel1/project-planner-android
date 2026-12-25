@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -95,6 +96,29 @@ internal sealed interface EntryAsk {
     data class Add(val kind: String, val late: Boolean) : EntryAsk
     data class Edit(val entry: OwnEntryRef) : EntryAsk
     data class Delete(val entry: OwnEntryRef) : EntryAsk
+
+    companion object {
+        /** The question kept while Android draws the page anew (the phone turned). */
+        val Saver = listSaver<EntryAsk?, Any>(
+            save = { ask ->
+                when (ask) {
+                    is Add -> listOf("add", ask.kind, ask.late)
+                    is Edit -> listOf("edit", ask.entry.kind, ask.entry.late, ask.entry.id)
+                    is Delete -> listOf("delete", ask.entry.kind, ask.entry.late, ask.entry.id)
+                    null -> emptyList()
+                }
+            },
+            restore = { kept ->
+                val kind = kept[1] as String
+                val late = kept[2] as Boolean
+                when (kept[0]) {
+                    "add" -> Add(kind, late)
+                    "edit" -> Edit(OwnEntryRef(kind, kept[3] as String, late))
+                    else -> Delete(OwnEntryRef(kind, kept[3] as String, late))
+                }
+            },
+        )
+    }
 }
 
 /**

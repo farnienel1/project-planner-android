@@ -930,7 +930,7 @@ internal fun SheetContent(
     document: OwnDocumentActions = OwnDocumentActions(), note: OwnNoteActions = OwnNoteActions(),
     someoneElses: Boolean = false,
 ) {
-    var ask by remember { mutableStateOf<EntryAsk?>(null) }
+    var ask by rememberSaveable(stateSaver = EntryAsk.Saver) { mutableStateOf(null) }
     var viewing by rememberFileViewerRequest()
     viewing?.let { FileViewerDialog(it) { viewing = null } }
     val ready = (state as? PageState.Ready)?.value

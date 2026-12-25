@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
@@ -442,7 +443,11 @@ private fun NumberDialog(number: String, own: Boolean, onSave: (String) -> Unit,
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text(stringResource(R.string.variation_editor_number_title)) },
-        text = { Field(typed, stringResource(R.string.variation_editor_number_title), "variationEditor.number.field", onDone = { onSave(typed) }) { typed = it } },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Field(typed, stringResource(R.string.variation_editor_number_title), "variationEditor.number.field", onDone = { onSave(typed) }) { typed = it }
+            }
+        },
         confirmButton = { TextButton(onClick = { onSave(typed) }, modifier = Modifier.testTag("variationEditor.number.save")) { Text(stringResource(R.string.variation_editor_save)) } },
         dismissButton = {
             FlowRow {
@@ -854,7 +859,7 @@ private fun EvidenceChoices(picker: AttachmentPicker, onClose: () -> Unit) {
         onDismissRequest = onClose,
         title = { Text(stringResource(R.string.variation_evidence)) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 choice(R.string.variation_evidence_take_photo, "variationEditor.takePhoto", picker.camera)
                 choice(R.string.variation_evidence_library, "variationEditor.photoLibrary", picker.library)
                 choice(R.string.variation_evidence_choose_files, "variationEditor.chooseFiles", picker.files)

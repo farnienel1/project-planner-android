@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -174,6 +175,19 @@ class JobFormContentTest {
         rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.managers.add"))
         rule.onNodeWithTag("jobForm.managers.add").performClick()
         rule.onNodeWithTag("jobForm.pickSheet.row.u-al").performClick()
+        rule.onNodeWithTag("jobForm.pickSheet.done").performClick()
+        assertEquals(listOf(setOf("u-mo", "u-al")), picks)
+    }
+
+    /** Turning the phone draws the page anew: the open list and its ticks stay. */
+    @Test fun theManagersTickedStayWhenThePhoneIsTurned() {
+        val ui = ready(creating = false)
+        val tester = StateRestorationTester(rule)
+        tester.setContent { JobFormContent(ui, creating = false, smallWorks = false, actions = actions) }
+        rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.managers.add"))
+        rule.onNodeWithTag("jobForm.managers.add").performClick()
+        rule.onNodeWithTag("jobForm.pickSheet.row.u-al").performClick()
+        tester.emulateSavedInstanceStateRestore()
         rule.onNodeWithTag("jobForm.pickSheet.done").performClick()
         assertEquals(listOf(setOf("u-mo", "u-al")), picks)
     }

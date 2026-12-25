@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.schedule
 import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.feedback.withFeedback
+import androidx.compose.runtime.saveable.listSaver
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -70,7 +71,15 @@ import us.projectplanner.android.ui.booking.PendingChangeUi
 import us.projectplanner.android.ui.booking.pendingChange
 
 /** `myScheduleClashMarkers`' marker for a booking: red while not approved, grey once approved. */
-data class ClashMarkerUi(val approved: Boolean, val title: String, val message: String, val actionLabel: String?)
+data class ClashMarkerUi(val approved: Boolean, val title: String, val message: String, val actionLabel: String?) {
+    companion object {
+        /** The open marker, kept while Android draws the page anew (the phone turned). */
+        val Saver = listSaver<ClashMarkerUi?, Any?>(
+            save = { it?.run { listOf(approved, title, message, actionLabel) }.orEmpty() },
+            restore = { (approved, title, message, action) -> ClashMarkerUi(approved as Boolean, title as String, message as String, action as String?) },
+        )
+    }
+}
 
 /**
  * One booking row (iOS `MyScheduleBookingStripeRow`). Read only in operative mode; in the manager view [canEdit] and

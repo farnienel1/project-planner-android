@@ -229,7 +229,7 @@ internal fun LibraryEntryContent(ui: LibraryEntryUi, actions: LibraryEntryAction
             PPCard(tag = "$tag.card") {
                 Column(Modifier.fillMaxWidth().padding(14.dp)) {
                     OutlinedTextField(
-                        value = ui.name, onValueChange = actions::type, enabled = !ui.busy,
+                        value = ui.name, onValueChange = actions::type, enabled = !ui.busy, singleLine = true,
                         label = { Text(stringResource(if (entry == null) R.string.qualifications_add_name else R.string.qualifications_edit_name)) },
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                         modifier = Modifier.fillMaxWidth().testTag("$tag.name"),

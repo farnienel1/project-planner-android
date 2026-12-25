@@ -19,10 +19,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
@@ -910,7 +912,7 @@ private fun PinCard(ui: JobFormUi.Ready, onSetAddress: () -> Unit, onSetPin: () 
 @Composable
 private fun SetAddressSheet(input: JobFormInput, actions: JobFormActions, onClose: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onClose, containerColor = PPInk.Page) {
-        Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp).testTag("jobForm.addressSheet")) {
+        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp).testTag("jobForm.addressSheet")) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onClose, modifier = Modifier.testTag("jobForm.addressSheet.cancel")) { Text(stringResource(R.string.job_form_cancel), color = PPInk.BlueText) }
                 Text(stringResource(R.string.job_form_set_address), fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.weight(1f))
@@ -1020,7 +1022,8 @@ private fun ManagersReadOnly(ui: JobFormUi.Ready) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ManagersPickSheet(ui: JobFormUi.Ready, onDone: (Set<String>) -> Unit, onCancel: () -> Unit) {
-    var ticked by remember { mutableStateOf(ui.input.managers.map { JobFormViewModel.key(it) }.toSet()) }
+    // Kept when the phone is turned, as the search beside it.
+    var ticked by rememberSaveable { mutableStateOf(ui.input.managers.map { JobFormViewModel.key(it) }.toSet()) }
     var search by rememberSaveable { mutableStateOf("") }
     val needle = search.trim()
     // The list's own search box, as iOS `.searchable` (display filter of the rows shown, not a rule).

@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -10,6 +11,8 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import us.projectplanner.android.ui.components.LocalAskingAgain
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.clearOfTheSides
 import us.projectplanner.android.ui.jobedit.QuickCreateViewModel
 import us.projectplanner.android.ui.leave.AnnualLeaveViewModel
 import us.projectplanner.android.ui.leave.LeaveDecisionsViewModel
@@ -133,10 +136,13 @@ fun AppRoot(startup: StartupViewModel = hiltViewModel()) {
             // The main window itself is also covered then, so nothing shows through while the lock's window is replaced.
             CompositionLocalProvider(LocalAppLockCovering provides lock.covering) {
                 AppLockMainWindowCover(lock.covering) {
-                    SessionRoot(session, lockFor = lock.uid)
-                    ForcedUpdateOverlay()
-                    // A booking write refused after its wait ran out (iOS's app-wide "Change not saved").
-                    LateRefusalAlertHost()
+                    // On its side the phone's camera and Android's three buttons stand beside the pages, never over them.
+                    Box(Modifier.fillMaxSize().background(PPInk.Page).clearOfTheSides()) {
+                        SessionRoot(session, lockFor = lock.uid)
+                        ForcedUpdateOverlay()
+                        // A booking write refused after its wait ran out (iOS's app-wide "Change not saved").
+                        LateRefusalAlertHost()
+                    }
                 }
             }
             // Over the app while someone is signed in, gates and the forced update included (iOS's lock window sits at

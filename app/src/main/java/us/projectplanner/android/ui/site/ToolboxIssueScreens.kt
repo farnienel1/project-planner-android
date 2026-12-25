@@ -27,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Description
@@ -79,6 +80,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.clearOfTheSides
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.materials.SearchField
@@ -163,7 +165,7 @@ internal fun ToolboxIssueContent(form: ToolboxIssueForm, page: PageState<Toolbox
         }
         if (pinned && ready != null) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(PPInk.Line))
-            SendFooter(form, ready, sending, actions::send, Modifier.background(PPInk.Card).navigationBarsPadding())
+            SendFooter(form, ready, sending, actions::send, Modifier.background(PPInk.Card).clearOfTheSides().navigationBarsPadding())
         }
     }
 }
@@ -281,7 +283,7 @@ private fun WhenCard(form: ToolboxIssueForm, page: ToolboxIssuePage, actions: To
         AlertDialog(
             onDismissRequest = { pickingTime = false },
             title = { Text(stringResource(R.string.tbi_time)) },
-            text = { TimeInput(state, modifier = Modifier.testTag("toolboxIssue.time.input")) },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) { TimeInput(state, modifier = Modifier.testTag("toolboxIssue.time.input")) } },
             confirmButton = {
                 TextButton(
                     onClick = {

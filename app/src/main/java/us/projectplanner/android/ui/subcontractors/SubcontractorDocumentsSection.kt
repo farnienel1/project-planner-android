@@ -229,7 +229,7 @@ private fun ExpiryField(label: String, day: String?, enabled: Boolean, viewModel
     val scope = rememberCoroutineScope()
     var shown by remember(day) { mutableStateOf<String?>(null) }
     var unavailable by remember { mutableStateOf(false) }
-    var picking by remember { mutableStateOf(false) }
+    var picking by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(day) { shown = day?.let { viewModel.dayText(it) } }
     // One switch named by its label (as iOS `Toggle(label, isOn:)`): TalkBack reads "Expiry date (optional), Switch, off",
     // and the whole row is the tap target.
