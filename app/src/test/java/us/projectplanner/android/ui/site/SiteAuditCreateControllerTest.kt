@@ -104,9 +104,12 @@ class SiteAuditCreateControllerTest {
         val store = kept ?: SiteAuditDraftStore({ folder }, StandardTestDispatcher(test.testScheduler))
         var now = 1_000L
         val drawnAt = mutableListOf<SiteAuditPhotoSpec>()
+
+        /** Set: a photo is not drawn again before this is done. */
+        var drawing: CompletableDeferred<Unit>? = null
         val form = SiteAuditCreateController(
             engine, sending, store, session, scope = test, persistIn = test,
-            redraw = { file, spec -> drawnAt += spec; if (drawable) file.writeText("drawn again"); drawable },
+            redraw = { file, spec -> drawing?.await(); drawnAt += spec; if (drawable) file.writeText("drawn again"); drawable },
             unreadable = "could not be read", photoNotKept = "photo not kept", photoTitle = "Photo item", nowMs = { now }, newId = { "id${++made}" },
         )
         val ui get() = form.ui.value
@@ -298,6 +301,49 @@ class SiteAuditCreateControllerTest {
             assertEquals("drawn again", r.form.photo(item)!!.readText())
         }
         assertEquals(List(2) { SiteAuditPhotoSpec(1280, 0.72) }, r.drawnAt)
+    }
+
+    /** A photo taken again is on its way while the one it replaces is still shown: Save would have kept the old one. */
+    @Test fun saveWaitsForAPhotoTakenAgain() = runTest {
+        val r = withItem()
+        r.form.openItem(r.ui.draft!!.items.single().id)
+        advanceUntilIdle()
+        assertTrue(r.ui.canSaveItem)
+        val drawn = CompletableDeferred<Unit>().also { r.drawing = it }
+        r.photo(picked("again.jpg"))
+        advanceUntilIdle()
+        assertTrue(r.ui.photoComing)
+        r.form.saveItem()
+        assertEquals("still open", "camera.jpg", r.ui.item!!.fileName)
+        drawn.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(r.ui.photoComing)
+        r.form.saveItem()
+        advanceUntilIdle()
+        assertEquals("again.jpg", r.ui.draft!!.items.single().fileName)
+        assertEquals("again.jpg", r.kept().single().items.single().fileName)
+    }
+
+    /** A photo that never comes (not copied, or refused) holds nothing up, and one of a closed item never holds another. */
+    @Test fun saveWaitsNoLongerThanThePhoto() = runTest {
+        val r = withItem()
+        val id = r.ui.draft!!.items.single().id
+        r.form.openItem(id)
+        r.form.itemPhoto(id) { r.form.photoRefused(id); null }
+        advanceUntilIdle()
+        assertEquals("could not be read", r.ui.photoError)
+        assertTrue(r.ui.canSaveItem)
+        val drawn = CompletableDeferred<Unit>().also { r.drawing = it }
+        r.form.newItem()
+        r.photo(picked("other.jpg"))
+        r.form.closeItem()
+        r.form.openItem(id)
+        advanceUntilIdle()
+        assertTrue(r.ui.canSaveItem)
+        drawn.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(emptyList<String>(), r.ui.photosComing)
+        assertEquals("camera.jpg", r.ui.item!!.fileName)
     }
 
     @Test fun withoutItsSizeAPhotoIsNotTaken() = runTest {

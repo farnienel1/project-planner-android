@@ -208,6 +208,26 @@ class SiteAuditReportControllerTest {
         assertEquals(3, asked)
     }
 
+    /** The audit has been saved since, so it is off this phone: the PDF already made can still be shared, once asked. */
+    @Test fun aMadePdfThatCannotBeMadeAgainIsAskedAbout() = runTest {
+        val pdf = File.createTempFile("SiteAudit", ".pdf", dir())
+        val c = controller(this, engine(), Pictures(dir(), emptyMap()), Writer().apply { answer = pdf }, logo = Answered(null))
+        c.make { SiteAuditReportAsk.Ready(audit, job) }
+        advanceUntilIdle()
+        c.shareMade { SiteAuditReportAsk.Failed }
+        advanceUntilIdle()
+        assertEquals(SiteAuditReportUi(made = pdf, missingPhotos = "2 of 2 missing"), c.ui.value)
+        c.shareAnyway()
+        assertEquals(pdf, c.ui.value.share)
+        c.shared()
+        // Swept from the viewer folder: there is nothing left to share.
+        pdf.delete()
+        c.shareMade { SiteAuditReportAsk.Failed }
+        advanceUntilIdle()
+        assertEquals(SiteAuditReportNotice.Failed, c.ui.value.notice)
+        assertNull(c.ui.value.missingPhotos)
+    }
+
     @Test fun noLogoAndAnUndecodableLogoGiveTheBadge() = runTest {
         for (logo in listOf(Answered<String>(null), Answered("https://files.test/logo.pdf"))) {
             val engine = engine()
