@@ -163,9 +163,19 @@ internal fun rememberTimesheetExport(session: Session, shared: SessionDataViewMo
     )
 }
 
-/** The last run's words, above the lists (iOS `exportMessage`), with who was left out and why. */
-internal fun LazyListScope.timesheetExportMessage(export: TimesheetExportActions?) {
+/**
+ * The last run's words, above the lists (iOS `exportMessage`), with who was left out and why; while one is sending, that it
+ * is. A sheet leaves Signed off the moment it is exported and takes the button with it, before its PDF and email are out.
+ * Not while [buttonSaysSo]: the button is on the page and says the same.
+ */
+internal fun LazyListScope.timesheetExportMessage(export: TimesheetExportActions?, buttonSaysSo: Boolean) {
     val ui = export?.ui ?: return
+    if (ui.exporting && !buttonSaysSo) item {
+        Text(
+            stringResource(R.string.timesheet_export_sending), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("pay.users.export.sending"),
+        )
+    }
     ui.message?.let { message ->
         item {
             Text(

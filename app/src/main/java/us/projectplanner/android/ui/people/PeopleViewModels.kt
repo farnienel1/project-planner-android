@@ -21,7 +21,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.R
 import us.projectplanner.android.data.AccountTypeSyncNotice
 import us.projectplanner.android.data.AddUserData
-import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.EditUserData
 import us.projectplanner.android.data.PayRateNotice
 import us.projectplanner.android.data.PeopleData
@@ -33,6 +32,7 @@ import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.data.ProfileQualification
 import us.projectplanner.android.data.RosterRow
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.StaffPasswordResetSender
 import us.projectplanner.android.data.UserAdder
 import us.projectplanner.android.data.UserDeleter
 import us.projectplanner.android.data.offline.Connectivity
@@ -267,7 +267,7 @@ class ManageUsersViewModel @Inject constructor(
     connectivity: Connectivity,
     private val deleteNotices: UserDeleteNotices,
     private val deleter: UserDeleter,
-    private val auth: AuthRepository,
+    private val passwordResets: StaffPasswordResetSender,
     @ApplicationContext private val context: Context,
 ) : ViewModel(), StartsAgain {
     /** The organisation this page was opened for ([open]); a delete's notice is read only for it. */
@@ -336,7 +336,7 @@ class ManageUsersViewModel @Inject constructor(
         addEntry.value = addEntryAvailable(session, shared, config)
         val editData = EditUserData(shared.engine, shared.listener, session, people, shared.organization(session))
         rowDelete.value = ManageUsersDeleteController(viewModelScope, session, { editData.state(it, payHistory = false) }, deleter, deleteNotices, online)
-        rowReset.value = ManageUsersResetController(viewModelScope, people.passwordResettable, auth::sendPasswordReset, online, object : RowResetWords {
+        rowReset.value = ManageUsersResetController(viewModelScope, people.passwordResettable, { passwordResets.send(session.organizationId, it) }, online, object : RowResetWords {
             override fun sent(email: String) = context.getString(R.string.manage_users_reset_sent, email)
             override fun notSent(why: String) = context.getString(R.string.account_actions_reset_not_sent, why)
             override suspend fun offline() = shared.engine.offlineOnlineOnlyMessage() ?: context.getString(R.string.engine_failed)

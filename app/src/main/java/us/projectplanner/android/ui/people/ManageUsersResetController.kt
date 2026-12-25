@@ -31,12 +31,12 @@ interface RowResetWords {
 
 /**
  * "Send password reset email" from a row of Manage users (parity A55; iOS `sendPasswordResetFromRow`): the
- * email Edit user sends too ([reset]; its look is #783). [offered] is the rulebook's answer; online only, as iOS.
+ * email Edit user sends too ([reset], by the person's id). [offered] is the rulebook's answer; online only, as iOS.
  */
 class ManageUsersResetController(
     private val scope: CoroutineScope,
     offered: Flow<Set<String>>,
-    private val reset: suspend (String) -> AuthResult,
+    private val reset: suspend (userId: String) -> AuthResult,
     private val online: StateFlow<Boolean>,
     private val words: RowResetWords,
     sharing: SharingStarted = SharingStarted.WhileSubscribed(5_000),
@@ -50,7 +50,7 @@ class ManageUsersResetController(
         state.value = RowResetUi(sending = id)
         scope.launch {
             val result = try {
-                reset(address)
+                reset(id)
             } catch (e: Throwable) {
                 state.value = RowResetUi()
                 throw e
@@ -59,7 +59,7 @@ class ManageUsersResetController(
             val said = when (result) {
                 AuthResult.Done -> words.sent(address)
                 AuthResult.Offline -> words.offline()
-                is AuthResult.Failed -> words.notSent(result.message)
+                is AuthResult.Failed -> if (result.unconfirmed) result.message else words.notSent(result.message)
             }
             state.value = RowResetUi(said = said)
         }

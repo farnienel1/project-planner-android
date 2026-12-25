@@ -11,7 +11,7 @@ below still counts; everything after it is history.
 **Where it stands.** **63 of the 82 screens are ✅** (77%): A2 to A13, A15 to A26, A28 to A41, A44 to A46, A48 to A51, A57, A60 to A64, A66,
 A68, A69, A72 to A75, A77, A79 to A82. The other 19 are built apart from named parts, each written in its row of
 `ANDROID_PARITY_CHECKLIST.md`; most of those parts need a rule the rulebook does not have yet. **The owner has tried none of it on a real
-phone yet.** Launch stays 1 January. What a user would miss is `docs/reports/NOT_FINISHED_24DEC.md`, the owner's own list.
+phone yet.** Launch stays 1 January. What a user would miss is `docs/reports/NOT_FINISHED_25DEC.md`, the owner's own list.
 
 ### What went in on 24 Dec
 

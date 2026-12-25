@@ -162,12 +162,6 @@ sealed interface LeaveBalance {
     /** Still waiting for the switches, the pay record, the adjustments or the bank holidays (at most a few seconds). */
     data object Loading : LeaveBalance
 
-    /**
-     * The `privatePay` switch or the pay record could not be had (offline with nothing saved, or the read was refused):
-     * the employment type is unknown, so no figure.
-     */
-    data object PayRecordUnavailable : LeaveBalance
-
     /** The bank holidays did not load: the days taken can't be counted, so no balance (and a notice). */
     data object HolidaysMissing : LeaveBalance
 
@@ -477,7 +471,8 @@ class AnnualLeaveData(
         // The balance's inputs, as iOS `HolidayView.annualLeaveSummary` passes them: the person read with the
         // organisation's leave defaults, the employment type from the pay record, the organisation's defaults.
         val person = engine.parseUserDocument(session.uid, session.userDocument, defaultsData, zone) ?: return unavailable
-        // Null while the pay record is not known: the balance waits (or says it can't be had); the rest of the page shows.
+        // Null while the pay record is not known: the balance waits; the rest of the page shows. One that could not be read
+        // is the rulebook's to answer (the whole year counts, known issue #30).
         val employment = when (val e = LeaveBalanceInputs.employment(engine, pay, LeaveBalanceInputs.storedEmployment(person))) {
             LeaveBalanceInputs.Employment.NoAnswer -> return unavailable
             LeaveBalanceInputs.Employment.Waiting -> null
@@ -583,10 +578,10 @@ class AnnualLeaveData(
             heroCounts = counts,
         )
 
-        // The balance (known issue #15): never shown without the pay record, the bank holidays of its own leave years (a
-        // month browsed elsewhere does not count) or the adjustments (iOS review r306 #9).
+        // The balance (known issue #15): never shown before the pay record has answered or could not be read, nor without the
+        // bank holidays of its own leave years (a month browsed elsewhere does not count) or the adjustments (iOS r306 #9).
         val rangeStatus = rangeYears?.let { holidays.status(it) }
-        val balance = LeaveBalanceInputs.decide(pay, balanceBase, rangeStatus, adjustments) { adjustmentRows ->
+        val balance = LeaveBalanceInputs.decide(balanceBase, rangeStatus, adjustments) { adjustmentRows ->
             // The person's own balance: they may see their own employment type (iOS `showsEmploymentType` true). Their
             // adjustments card lists the ones read under their id, kept by every id they go by (`personIdSet`, iOS
             // `rows(for: ownerIds)`), without who made them (iOS `HolidayView` `AnnualLeaveAdjustmentsCard(showAuthor: false)`).
@@ -710,7 +705,7 @@ class AnnualLeaveData(
         val years = TeamLeave.years(engine, bases) ?: return unavailable
         holidayYears.update { it + years.filterNotNull().flatten() }
         val status = years.map { own -> own?.let { holidays.status(it) } }
-        val balances = TeamLeave.balances(engine, read.people, read.pay, read.adjustments, bases, status, basis.records, holidays.dayKeys) ?: return unavailable
+        val balances = TeamLeave.balances(engine, read.people, read.adjustments, bases, status, basis.records, holidays.dayKeys) ?: return unavailable
         val hero = engine.teamLeaveHero(basis.heroCounts, basis.people.map { balances.byPerson[it.id]?.taken }) ?: return unavailable
         val after = basis.waiting.mapNotNull { (recordId, words) ->
             val balance = basis.personOf(recordId)?.let { balances.byPerson[it.id] } ?: return@mapNotNull null

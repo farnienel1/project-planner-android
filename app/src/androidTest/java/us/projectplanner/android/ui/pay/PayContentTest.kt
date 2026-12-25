@@ -234,7 +234,8 @@ class PayContentTest {
                 tab, "Europe/London", onTab = { tab = it }, onBack = {}, onOpen = { opened += it },
             )
         }
-        rule.onNodeWithText("Operative Timesheets").assertIsDisplayed()
+        // The iPhone's title for a line manager too.
+        rule.onNodeWithText("User Timesheets").assertIsDisplayed()
         rule.onNodeWithTag("pay.users.page").performScrollToNode(hasTestTag("pay.users.row.${ollie.key}"))
         rule.onNodeWithText("Ollie Op").assertIsDisplayed()
         rule.onNodeWithText("30 Nov – 6 Dec 2026").assertIsDisplayed()

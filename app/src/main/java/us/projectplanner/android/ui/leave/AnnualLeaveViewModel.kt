@@ -277,9 +277,6 @@ sealed interface BalanceUi {
     /** Waiting for the pay record, the adjustments or the bank holidays (the rest of the page is already shown). */
     data object Loading : BalanceUi
 
-    /** The pay record (or the switch that says whether it is needed) could not be had. */
-    data object PayRecordUnavailable : BalanceUi
-
     /** The rulebook's answer lacked a figure: "Couldn't load the rules — try again", never a made-up number. */
     data object RulesUnavailable : BalanceUi
 }
@@ -818,7 +815,6 @@ class AnnualLeaveViewModel @Inject constructor(
             LeaveBalance.HolidaysMissing -> BalanceUi.HolidaysMissing
             LeaveBalance.AdjustmentsFailed -> BalanceUi.AdjustmentsFailed
             LeaveBalance.Loading -> BalanceUi.Loading
-            LeaveBalance.PayRecordUnavailable -> BalanceUi.PayRecordUnavailable
             is LeaveBalance.Shown -> hero(balance) ?: BalanceUi.RulesUnavailable
         }
 
