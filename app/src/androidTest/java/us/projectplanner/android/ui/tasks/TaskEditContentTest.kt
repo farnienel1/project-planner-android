@@ -223,6 +223,18 @@ class TaskEditContentTest {
         }
     }
 
+    /** P767 (iOS "Myself"): whoever makes the task is ticked when it opens, and can be taken off. */
+    @Test fun aNewTaskOpensWithItsMakerTicked() {
+        val opened = draft.copy(title = "", managerIds = listOf("m1"), operativeIds = emptyList(), items = emptyList())
+        val toggled = mutableListOf<String>()
+        rule.setContent { TaskFormContent(form().copy(draft = opened, opened = opened), {}, {}, {}, { m, id -> toggled += "$m:$id" }, {}, { _, _ -> }, {}, {}) }
+        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.operative.0"))
+        rule.onNodeWithTag("taskForm.operative.0").assertIsOff()
+        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.manager.0"))
+        rule.onNodeWithTag("taskForm.manager.0").assertIsOn().performClick()
+        assertEquals(listOf("true:m1"), toggled)
+    }
+
     /** iOS `TaskPeoplePickerSheet`: the search box and the Trade menu narrow the people; whoever is on the task stays. */
     @Test fun peopleAreFoundBySearchAndByTrade() {
         rule.setContent { TaskFormContent(form(), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) }
