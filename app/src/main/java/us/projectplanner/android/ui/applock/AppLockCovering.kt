@@ -4,7 +4,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -17,9 +22,12 @@ import us.projectplanner.android.ui.booking.RevampColors
  * iOS draws the lock in its own window at alert + 1, so nothing the app opens can sit above it. Android stacks windows
  * in the order they are added, so a dialog or sheet window added after the lock's would be drawn over the lock screen.
  * So every dialog or sheet that can open by itself (a notification tap, a sync result, a save's answer) checks this
- * and waits while it is true: its state stays where it is, and it opens once the app is unlocked. Dialogs only a tap
- * can open were already on screen before the lock, and the lock's window is added again on top whenever it locks
- * ([AppLockOverlayHost]).
+ * and waits while it is true: its state stays where it is, and it opens once the app is unlocked.
+ *
+ * Two more things keep the rest under the lock. A dialog a tap opened comes back by itself when Android makes the screen
+ * again (the app was closed behind the camera, the phone was turned), so nothing of the signed-in app is drawn before the
+ * first unlock ([HeldUntilFirstUnlock]). And the lock's window is added again whenever it locks, and when a window of the
+ * app went up over it all the same ([AppLockWindow]).
  */
 val LocalAppLockCovering = compositionLocalOf { false }
 
@@ -45,4 +53,27 @@ fun AppLockMainWindowCover(covering: Boolean, content: @Composable () -> Unit) {
             )
         }
     }
+}
+
+/**
+ * [content] (the signed-in app and its gates) is not drawn at all until the lock is off once: a page opened again by
+ * Android would open its sheet or question above the lock's window. What the pages kept (an open sheet, a form behind the
+ * camera, a picked file, a tapped notification) stays kept and is taken up after the unlock. Once drawn it stays drawn
+ * under a later lock, so nothing on screen is lost. Plain [remember]: a screen made again (the phone turned while locked)
+ * waits again.
+ *
+ * [lockIsTheirs]: the lock is watching for the person signed in ([AppLockState.uid]). It lets go as they sign out, before
+ * the session has ended: [signingOut] is drawn for that moment, so "Sign out" on the lock never shows what was under it.
+ */
+@Composable
+fun HeldUntilFirstUnlock(lockIsTheirs: Boolean = true, signingOut: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
+    var shown by remember { mutableStateOf(false) }
+    if (!lockIsTheirs) {
+        signingOut()
+        return
+    }
+    // The window is covered meanwhile ([AppLockMainWindowCover]), so there is nothing to draw in its place.
+    if (!shown && LocalAppLockCovering.current) return
+    SideEffect { shown = true }
+    content()
 }
