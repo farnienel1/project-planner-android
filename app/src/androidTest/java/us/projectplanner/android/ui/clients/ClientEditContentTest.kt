@@ -158,6 +158,17 @@ class ClientEditContentTest {
         rule.runOnIdle { assertEquals(listOf("c1") to 1, deleting.deleted to closed) }
     }
 
+    /** iOS presents New Client over the list, which stays where it was scrolled to. */
+    @Test fun theClientsListComesBackWhereItWasAfterTheForm() {
+        val c = controller(Deleting())
+        rule.setContent { ClientsPage(PageState.Ready(List(40) { ClientUi("c$it", "Client $it", null, null, null) }), c, onBack = {}, onClient = {}) }
+        rule.onNodeWithTag("clients.page").performScrollToNode(hasTestTag("clients.row.c30"))
+        rule.runOnIdle { c.openNew() }
+        rule.onNodeWithTag("clients.page").assertDoesNotExist()
+        rule.onNodeWithTag("clientEditor.cancel").performClick()
+        rule.onNodeWithTag("clients.row.c30").assertIsDisplayed()
+    }
+
     /** iOS presents Edit Client over the page, which stays where it was scrolled to. */
     @Test fun theClientsPageComesBackWhereItWasAfterTheForm() {
         val c = controller(Deleting())
