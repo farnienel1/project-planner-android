@@ -130,8 +130,8 @@ class KeyboardRoomTest {
 
     /** What is left under each page's last row, down to the page's own end, once it is scrolled as far as it goes. */
     private fun spaceUnderTheLastRow(): Map<String, Int> = PAGES.associateWith { tag ->
-        // The space itself: after the bar (a row of the page, but for one that stays), the long row and the last one.
-        rule.onNodeWithTag("$tag.page").performScrollToIndex(if (tag == "stays") 2 else 3)
+        // The space itself: after the bar's row (empty for one that stays), the long row and the last one.
+        rule.onNodeWithTag("$tag.page").performScrollToIndex(3)
         (bottomOf("$tag.page") - bottomOf("$tag.last")).value.roundToInt()
     }
 

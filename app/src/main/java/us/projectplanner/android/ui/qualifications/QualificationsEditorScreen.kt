@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.CircularProgressIndicator
@@ -52,6 +53,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -65,6 +67,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.first
 import us.projectplanner.android.R
 import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.QualificationDraftRow
@@ -82,6 +85,7 @@ import us.projectplanner.android.ui.components.PPSegmentedControl
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.UnavailableNotice
+import us.projectplanner.android.ui.components.keepsMoreThanTheBar
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.filereport.FileReportMenu
@@ -282,7 +286,22 @@ internal fun MyQualificationsContent(
     val unsaved = form?.hasChanges == true && !form.saving
     val back = { if (unsaved) leaving = true else onBack() }
     BackHandler(enabled = unsaved) { leaving = true }
+    // Why a save was refused, or that it still waits, is said at the top of the list, and Save can be pressed from anywhere down it:
+    // the page goes there, once for each, and not again when the phone is turned.
+    val list = rememberLazyListState()
+    val said = form?.let { now -> listOfNotNull(now.problem, "waiting".takeIf { now.waiting }) }
+    var told by rememberSaveable { mutableStateOf<List<String>>(ArrayList()) }
+    LaunchedEffect(said) {
+        if (said == null) return@LaunchedEffect
+        val news = said.any { it !in told }
+        told = ArrayList(said)
+        if (!news) return@LaunchedEffect
+        val shown = snapshotFlow { list.layoutInfo }.first { it.visibleItemsInfo.isNotEmpty() }
+        // Row 0 is the header's place in the list, whether it stays over it or not ([PPPage]).
+        if (shown.visibleItemsInfo.none { it.index == 1 && it.offset in 0..shown.viewportSize.height / 2 }) list.animateScrollToItem(1)
+    }
     PPPage(
+        listState = list,
         // Somebody else's list is a page of Edit user, with the system's plain bar.
         plainBar = !mine,
         header = {
@@ -295,6 +314,7 @@ internal fun MyQualificationsContent(
         onBack = if (mine) back else null,
         // The iPhone's Save is in its bar, and the title and the two tabs under it stay as well (QualificationsManagementView.swift:45).
         barStays = true,
+        headerStays = if (mine) keepsMoreThanTheBar() else null,
         actions = {
             // iOS `line.3.horizontal.decrease.circle`: "Filter list".
             if (form != null) IconButton(onClick = { filtering = true }, modifier = Modifier.testTag("$tag.filter")) {
