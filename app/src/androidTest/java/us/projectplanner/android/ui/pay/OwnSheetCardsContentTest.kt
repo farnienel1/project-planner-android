@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -87,16 +88,16 @@ class OwnSheetCardsContentTest {
     private fun to(tag: String) = rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag(tag)).let { rule.onNodeWithTag(tag, useUnmergedTree = true) }
     private fun none(tag: String) = assertEquals(tag, 0, rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().size)
 
-    /** The iPhone's corners: 14 round the status card, 12 round the earlier versions and the pay runs (`timesheetCardChrome`, `paymentSummary`). */
+    /** The iPhone's corners: 14 round the card at the top, 12 round the earlier versions and the pay runs (`timesheetCardChrome`, `paymentSummary`). */
     @Test fun theCardsHaveThePhonesCorners() {
         rule.setContent {
-            Column(Modifier.fillMaxSize().background(PPInk.Page).padding(top = 20.dp)) {
-                OwnStatusCard(cards.status!!)
-                EarlierVersionsCard(cards.earlierTitle, cards.earlier, "Europe/London")
-                SheetPayRunsCard(runs)
+            LazyColumn(Modifier.fillMaxSize().background(PPInk.Page).padding(top = 20.dp)) {
+                timesheetTopCard(cards.status, changes = null, notices = emptyList()) {}
+                item { EarlierVersionsCard(cards.earlierTitle, cards.earlier, "Europe/London") }
+                item { SheetPayRunsCard(runs) }
             }
         }
-        rule.assertCornerRadius("pay.sheet.statusCard", 14.dp)
+        rule.assertCornerRadius("pay.sheet.topCard", 14.dp)
         for (tag in listOf("pay.sheet.earlier", "pay.sheet.payRuns")) rule.assertCornerRadius(tag, 12.dp)
     }
 
@@ -192,6 +193,7 @@ class OwnSheetCardsContentTest {
         rule.setContent { SheetContent(PageState.Ready(shown), onBack = {}) }
         rule.onNodeWithTag("pay.sheet.notice.change").assertIsDisplayed()
         none("pay.sheet.statusCard")
+        none("pay.sheet.topCard")
         to("pay.sheet.labour.empty").assertExists()
         to("pay.sheet.payRuns.noRules").assertTextEquals("Couldn't load the rules — try again")
         none("pay.sheet.payRuns.note")

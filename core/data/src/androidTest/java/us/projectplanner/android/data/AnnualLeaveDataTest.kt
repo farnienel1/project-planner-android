@@ -173,18 +173,21 @@ class AnnualLeaveDataTest {
     }
 
     /**
-     * Parity A61: "Upcoming leave" and "Your requests" are `leaveRowsForPerson`'s lists over the stored documents, from
-     * the organisation's today (node's answers for these records, rulebook 1.145.0). Finished leave is in neither.
+     * Parity A61: "Upcoming leave" and "Your requests" are `leavePhoneLists`' over the stored documents, from the
+     * organisation's today, with its headings, words and buttons. Finished leave is in neither.
      */
     @Test fun myListsAreTheRulebooks() = runTest(timeout = 120.seconds) {
         val base = stored()
         val docs = base + ("holidayBookings" to base.getValue("holidayBookings") + leave("h-over", "ollie", "2026-12-07", "2026-12-07", "Approved"))
         val s = state("ollie", docs)
-        assertEquals(listOf("h-approved", "h-pending"), s.lists.upcoming.map { it.id })
-        assertEquals(listOf("Fri 11 Dec – Tue 15 Dec · 3 days", "Fri 18 Dec"), s.lists.upcoming.map { it.title })
-        assertEquals(listOf("Full day" to "Approved", "AM" to "Awaiting approval"), s.lists.upcoming.map { it.slotText to it.statusText })
-        assertEquals(listOf("h-pending"), s.lists.requests.map { it.id })
-        assertEquals(listOf("h-rejected" to "Declined"), s.lists.declined.map { it.id to it.statusText })
+        val upcoming = s.lists.upcoming
+        assertEquals("Upcoming leave", upcoming.title)
+        assertEquals(listOf("h-approved", "h-pending"), upcoming.rows.map { it.id })
+        assertEquals(listOf("Fri 11 Dec – Tue 15 Dec · 3 days", "Fri 18 Dec · AM"), upcoming.rows.map { it.title })
+        assertEquals(listOf("Full day" to "Approved", "AM" to "Pending approval"), upcoming.rows.map { it.slotText to it.statusText })
+        assertEquals("Your requests", s.lists.requests.title)
+        assertEquals(setOf("h-pending" to "Pending approval", "h-rejected" to "Rejected"), s.lists.requests.rows.map { it.id to it.statusText }.toSet())
+        assertTrue("no buttons there", s.lists.requests.rows.all { it.action == "none" })
         assertTrue("the finished record is still read", s.mine.any { it.record.text("id") == "h-over" })
     }
 
@@ -436,7 +439,7 @@ class AnnualLeaveDataTest {
         val mine = state("ollie", docs, nager = withNewYear)
         assertEquals(HolidayStatus.Loaded, mine.bankHolidayStatus)
         assertEquals(2.0, mine.mine.first { it.record.text("id") == "h-ny" }.days, 0.0)
-        assertEquals("Thu 31 Dec – Mon 4 Jan · 2 days", mine.lists.upcoming.first { it.id == "h-ny" }.title)
+        assertEquals("Thu 31 Dec – Mon 4 Jan · 2 days", mine.lists.upcoming.rows.first { it.id == "h-ny" }.title)
         assertEquals("2 days", state("mia", docs, nager = withNewYear).waitingWords.getValue("h-ny").daysText)
         // Next year's could not be had: the page says so, never a quiet count without them.
         assertEquals(HolidayStatus.Missing, state("mia", docs, nager = FakeNagerDate(failingYears = setOf(2027))).bankHolidayStatus)
@@ -479,9 +482,10 @@ class AnnualLeaveDataTest {
             }
         })
         val s = state("ollie", docs)
-        assertEquals("Manager note: Too many off that week", s.mine.first { it.record.text("id") == "h-rejected" }.note)
-        assertEquals(null, s.mine.first { it.record.text("id") == "h-approved" }.note)
-        assertEquals("Manager note: Asked again", s.mine.first { it.record.text("id") == "h-pending" }.note)
+        val notes = (s.lists.upcoming.rows + s.lists.requests.rows).associate { it.id to it.noteText }
+        assertEquals("Manager note: Too many off that week", notes["h-rejected"])
+        assertEquals("", notes["h-approved"])
+        assertEquals("Manager note: Asked again", notes["h-pending"])
     }
 
     @Test fun theBalanceCountsWithTheBankHolidays() = runTest(timeout = 120.seconds) {

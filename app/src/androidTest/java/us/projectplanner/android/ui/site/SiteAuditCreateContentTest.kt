@@ -61,7 +61,6 @@ class SiteAuditCreateContentTest {
         labels = mapOf("customTitle" to "Title (optional)", "title" to "Title", "comments" to "Comments", "assignee" to "Assignee", "location" to "Location", "annotations" to "Annotations"),
         dateText = "24 Dec 2026",
         counters = mapOf("customTitle" to SiteAuditFieldCounter("0 / 200", over = false, blocksSave = false)),
-        taken = mapOf("i1" to "24 Dec 2026"),
     )
 
     /** Records what was asked, and applies the changes so the page moves as in the app. */
@@ -176,6 +175,9 @@ class SiteAuditCreateContentTest {
         rule.onNodeWithTag("siteAuditItems.problem").assertExists()
         scroll("siteAuditItems", "siteAuditItems.row.i2")
         rule.onNodeWithText("#2 Untitled item").assertExists()
+        // iOS `line.3.horizontal`; no "Taken …" on the card.
+        rule.onNodeWithTag("siteAuditItems.row.i2.lines", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("Taken", substring = true).assertDoesNotExist()
         rule.onNodeWithTag("siteAuditItems.row.i2").performClick()
         rule.onNodeWithTag("siteAuditItems.row.i2.delete", useUnmergedTree = true).performClick()
         scroll("siteAuditItems", "siteAuditItems.preview")
@@ -192,7 +194,8 @@ class SiteAuditCreateContentTest {
         scroll("siteAuditItem", "siteAuditItem.addPhoto")
         rule.onNodeWithTag("siteAuditItem.addPhoto").performClick()
         scroll("siteAuditItem", "siteAuditItem.take")
-        rule.onNodeWithTag("siteAuditItem.take").performClick()
+        // iOS says "Retake" before the first photo too.
+        rule.onNodeWithTag("siteAuditItem.take").assertTextEquals("Retake").performClick()
         rule.onNodeWithTag("siteAuditItem.library").performClick()
         assertEquals(2 to 1, taken to library)
         scroll("siteAuditItem", "siteAuditItem.field.title")
@@ -220,8 +223,12 @@ class SiteAuditCreateContentTest {
         // iOS's Client row, from the job itself.
         rule.onNodeWithTag("siteAuditPreview.client").assertExists()
         rule.onNodeWithText("RED Construction").assertExists()
+        // iOS's preview numbers a photo "1 · Door" and leaves its person out.
+        scroll("siteAuditPreview", "siteAuditItems.row.i1")
+        rule.onNodeWithText("1 · Door", useUnmergedTree = true).assertExists()
         scroll("siteAuditPreview", "siteAuditPreview.submit")
         rule.onNodeWithText("Submit & generate PDF").assertIsDisplayed()
+        rule.onNodeWithTag("siteAuditPreview.submit.icon", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("siteAuditPreview.submit").performClick()
         rule.onNodeWithTag("siteAuditPreview.edit").performClick()
         assertEquals(listOf("submit", "back"), r.asked)
@@ -307,7 +314,7 @@ class SiteAuditCreateContentTest {
         val sent = draft.copy(id = "a2", job = null, items = listOf(item), submittedAtMs = 1)
         rule.setContent {
             SiteAuditHubContent(
-                onBack = {}, onBrowse = {}, onPersonal = {}, timeZone = "Europe/London", drafts = listOf(kept, sent), states = mapOf("a2" to SiteAuditSendState.NotSent()),
+                onBack = {}, onBrowse = {}, onPersonal = {}, personal = PageState.Ready("Personal"), timeZone = "Europe/London", drafts = listOf(kept, sent), states = mapOf("a2" to SiteAuditSendState.NotSent()),
                 onCreate = { asked += "new" }, onDraft = { asked += "open $it" }, onDelete = { asked += "delete $it" },
             )
         }
@@ -326,7 +333,7 @@ class SiteAuditCreateContentTest {
 
     /** Known issue #25: an operative browses audits too, and only somebody who may start one is offered it. */
     @Test fun theHubWithoutTheRightToAdd() {
-        rule.setContent { SiteAuditHubContent(onBack = {}, onBrowse = {}, onPersonal = {}, timeZone = "Europe/London") }
+        rule.setContent { SiteAuditHubContent(onBack = {}, onBrowse = {}, onPersonal = {}, personal = PageState.Ready("Personal"), timeZone = "Europe/London") }
         rule.onNodeWithTag("siteAudit.new").assertDoesNotExist()
         rule.onNodeWithTag("siteAudit.projects").assertExists()
     }

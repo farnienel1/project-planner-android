@@ -310,7 +310,7 @@ private fun LazyListScope.leaveList(list: LeaveListUi, tag: String, emptyTag: St
     } else {
         items(list.rows, key = { "$tag.${it.id}" }) { row ->
             LeaveListCard(
-                row, "$tag.${row.id}", ownPage = false, actionEnabled = remove?.enabled == true,
+                row, "$tag.${row.id}", actionEnabled = remove?.enabled == true,
                 onRemove = remove?.takeIf { row.id in it.ids }?.let { { it.onRemove(row.id) } },
             )
         }

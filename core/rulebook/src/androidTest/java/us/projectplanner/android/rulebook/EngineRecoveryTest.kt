@@ -1,6 +1,8 @@
 package us.projectplanner.android.rulebook
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -60,6 +62,24 @@ class EngineRecoveryTest {
         assertEquals("rebuilt once, not retried", before + 1, engine.recoveries)
         assertEquals(auckland, engine.call("dayKeyInOrganizationZone", aucklandArgs))
         assertTrue("the test function is gone", engine.call("hangForTest", JsonArray(emptyList())) is RuleAnswer.NoAnswer)
+    }
+
+    /** On a slow phone: together they take longer than one call may, but the second one's time starts when its turn comes ([RuleTurns]). */
+    @Test fun twoCallsSentTogetherThatEachFitTheLimitBothAnswer() = runTest(timeout = 120.seconds) {
+        // A test-only function that keeps the engine busy for so long, then answers its second argument.
+        engine.evaluateForTest("ProjectPlannerCanonical.busyForTest=function(ms,name){var end=Date.now()+ms;while(Date.now()<end){}return name};'ok'")
+        val before = engine.recoveries
+        engine.callTimeoutForTest = 4.seconds
+        try {
+            val answers = listOf("first", "second").map { name ->
+                async { engine.call("busyForTest", JsonArray(listOf(JsonPrimitive(2_500), JsonPrimitive(name)))) }
+            }.awaitAll()
+            assertEquals(listOf("first", "second").map { RuleAnswer.Value(JsonPrimitive(it)) }, answers)
+        } finally {
+            engine.callTimeoutForTest = null
+            engine.evaluateForTest("delete ProjectPlannerCanonical.busyForTest;'ok'")
+        }
+        assertEquals("nothing was rebuilt", before, engine.recoveries)
     }
 
     @Test fun aMissingFunctionInABatchHasNoAnswerAndTheOthersStillAnswer() = runTest {

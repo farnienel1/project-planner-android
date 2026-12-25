@@ -2,8 +2,8 @@
 
 For the owner. The items left on your launch checklist that only a person with a phone can settle, in one list.
 
-- **Time:** a little under 45 minutes, if you go straight through, plus 10 minutes to get ready and about 8 minutes
-  for the newest work, steps 61 to 63 [Guessing: nobody has timed it yet].
+- **Time:** a little under 45 minutes, if you go straight through, plus 10 minutes to get ready, about 8 minutes for
+  the newest work, steps 61 to 63, and about 15 on an older phone, steps 64 to 70 [Guessing: nobody has timed it yet].
 - **The core flows come first.** After step 35 (about 27 minutes) you can stop and do the rest another day.
 - **The order is operative, manager, admin.** The operative asks for leave and signs a timesheet, the manager approves
   them, and the admin sees the result. That way you sign in only three times.
@@ -162,7 +162,7 @@ app lock on, these phones don't allow any.
 | Step | Do this | You should see | Settles | ☐ |
 |---|---|---|---|---|
 | 64 | In the *Play Store*, search for *Android System WebView* and tap *Update*. Do the same for *Chrome*. If there is only *Open*, or no button, they are up to date | Nothing changes in our app. If it ever says **This phone needs an update**, tap **Open the Play Store**, update, and come back: it looks again by itself | 5.8 | ☐ |
-| 65 | Open the app and count the seconds that **Loading the rules…** stays. Close the app (swipe it away), open it and count again | A few seconds at most [Guessing]. Send me both numbers and the phone's name | 5.8, 5.9 | ☐ |
+| 65 | Open the app and count the seconds that the dark page with only a turning circle stays. Close the app (swipe it away), open it and count again | A few seconds at most [Guessing]. Send me both numbers and the phone's name | 5.8, 5.9 | ☐ |
 | 66 | Sign in as the manager. Open **My Schedule**, **Timesheets**, **Warnings** and **Projects** quickly, one after another, without waiting for each to finish | Each page fills in, and nowhere "Couldn't load the rules — try again". If you see it, tell me on which page | 5.8 | ☐ |
 | 67 | **Timesheets**, **Overtime, Expenses & Price Work**, **My Overtime, Expenses & Price Work**, **Price work**, **Add Price Work**. Add one photo with **Take photo** and one with **Choose photo**, then type in the lowest box while the keyboard is up. Tap **Add** | You can reach and read the box you type in. Both photos are on the item. **Choose photo** may open the phone's *Files* instead of a page of pictures: that is right on an older phone | 5.8 | ☐ |
 | 68 | Open the project, **H&S**, then any PDF there, and tap **Share** beside it. Then **My Schedule**, **Add this week to Calendar** | The PDF opens inside the app, and the share list opens both times. Tell me if your calendar app is not in the second one | 5.8 | ☐ |

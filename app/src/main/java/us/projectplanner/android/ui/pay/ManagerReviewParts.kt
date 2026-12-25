@@ -210,7 +210,7 @@ private fun CorrectionCard(managed: ManagerSheet, ui: SheetReviewUi, actions: Ma
 
 /** The buttons under whose turn it is, whose own space is above them already. */
 @Composable
-private fun underStatus() = PaddingValues(start = 14.dp, end = 14.dp, bottom = 14.dp, top = if (LocalInTopCard.current) 0.dp else 14.dp)
+private fun underStatus() = PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp, top = if (LocalInTopCard.current) 0.dp else 12.dp)
 
 /** A red question before something is undone or deleted: [label] does it, [keep] leaves it. */
 @Composable
@@ -630,10 +630,10 @@ internal fun ManagerSignContent(managed: ManagerSheet, ui: SheetReviewUi, onBack
             }
         }
         ui.message?.takeIf { ui.entryKey == SIGN_KEY }?.let { message ->
-            item { Text(message, color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("pay.managerSign.message")) }
+            item { Text(message, color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("pay.managerSign.message")) }
         }
         held?.let { reason ->
-            item { ReasonOrRetry(reason, "pay.managerSign.held", Modifier.padding(horizontal = 20.dp, vertical = 6.dp), style = MaterialTheme.typography.bodyMedium) }
+            item { ReasonOrRetry(reason, "pay.managerSign.held", Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodyMedium) }
         }
         item {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {

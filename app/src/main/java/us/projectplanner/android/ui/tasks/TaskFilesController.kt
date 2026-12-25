@@ -286,7 +286,7 @@ class TaskFilesController(
 
     private suspend fun send(waiting: List<Pick>): Boolean {
         if (waiting.isEmpty()) return true
-        val rules = engine.taskUploadRules() ?: return false.also { alert(TaskAlert.RulesUnavailable {}) }
+        val rules = engine.taskUploadRules() ?: return false.also { alert(TaskAlert.RulesUnavailable(retry = {})) }
         val at = open?.taskId ?: return false
         unanswered = false
         _ui.update { it?.copy(uploading = true) }
@@ -303,7 +303,7 @@ class TaskFilesController(
         }
         val sent = open?.picks?.filter { row -> waiting.any { it.key == row.key } }.orEmpty()
         if (sent.size == waiting.size && sent.all { it.state == TaskFileUi.State.UPLOADED }) return true
-        alert(if (unanswered) TaskAlert.RulesUnavailable {} else TaskAlert.Failed(attaching.notUploaded))
+        alert(if (unanswered) TaskAlert.RulesUnavailable(retry = {}) else TaskAlert.Failed(attaching.notUploaded))
         return false
     }
 

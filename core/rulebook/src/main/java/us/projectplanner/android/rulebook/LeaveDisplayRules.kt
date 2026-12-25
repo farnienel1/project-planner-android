@@ -197,6 +197,59 @@ data class LeavePageList(val title: String, val emptyText: String, val rows: Lis
  */
 data class LeavePersonPageLists(val booked: LeavePageList, val pending: LeavePageList, val upcomingBooked: LeavePageList)
 
+/** One record on My leave (`leavePhoneLists`), every word the rulebook's, with what its button does. */
+data class LeavePhoneRow(
+    val id: String,
+    /** "Mon 8 Dec", "Mon 8 Dec · AM", "Mon 8 Dec – Fri 12 Dec · 5 days". */
+    val title: String,
+    val slotText: String,
+    /** One of [LeaveRowStatus]. */
+    val status: String,
+    /** "Approved", "Pending approval", "Cancellation requested", "Rejected". */
+    val statusText: String,
+    /** One of [LeaveRowTone]. */
+    val tone: String,
+    /** One of [OwnLeaveRowAction]; always `none` outside "Upcoming leave". */
+    val action: String,
+    /** "Cancellation pending manager approval" on leave that waits and has no button, else "". */
+    val waitingText: String,
+    /** "Manager note: …", or "". */
+    val noteText: String,
+)
+
+/** One of My leave's lists: its heading, the sentence under it ("" for none), what it says when empty, and its rows. */
+data class LeavePhoneList(val title: String, val note: String, val emptyText: String, val rows: List<LeavePhoneRow>)
+
+/** My leave's two lists (`leavePhoneLists`, 1.152.0 P20): "Upcoming leave", earliest first, and "Your requests", latest first. */
+data class LeavePhoneLists(val upcoming: LeavePhoneList, val requests: LeavePhoneList)
+
+/** `leavePhoneLists`' answer, all or nothing. */
+internal fun readLeavePhoneLists(answer: JsonElement?): LeavePhoneLists? {
+    val o = answer as? JsonObject ?: return null
+    fun list(key: String): LeavePhoneList? {
+        val list = o[key] as? JsonObject ?: return null
+        return LeavePhoneList(
+            title = list["title"].asText() ?: return null,
+            note = list["note"].asText() ?: return null,
+            emptyText = list["emptyText"].asText() ?: return null,
+            rows = list["rows"].asObjects()?.map { row ->
+                LeavePhoneRow(
+                    id = row["id"].asText() ?: return null,
+                    title = row["title"].asText() ?: return null,
+                    slotText = row["slotText"].asText() ?: return null,
+                    status = row["status"].asText() ?: return null,
+                    statusText = row["statusText"].asText() ?: return null,
+                    tone = row["tone"].asText() ?: return null,
+                    action = row["action"].asText() ?: return null,
+                    waitingText = row["waitingText"].asText() ?: return null,
+                    noteText = row["noteText"].asText() ?: return null,
+                )
+            } ?: return null,
+        )
+    }
+    return LeavePhoneLists(list("upcoming") ?: return null, list("requests") ?: return null)
+}
+
 /** `leavePersonPageLists`' answer, all or nothing. */
 internal fun readLeavePersonPageLists(answer: JsonElement?): LeavePersonPageLists? {
     val o = answer as? JsonObject ?: return null
@@ -273,6 +326,27 @@ suspend fun RulebookEngine.leaveRowsForPerson(
         "todayDayKey" to JsonPrimitive(todayDayKey),
         "timeZone" to JsonPrimitive(timeZone),
         "nonWorkingDayKeys" to strings(nonWorkingDayKeys),
+    )))).valueOrNull(),
+)
+
+/**
+ * `leavePhoneLists({ records, todayDayKey, timeZone, nonWorkingDayKeys, selfBooks })`: My leave's two lists on a phone.
+ * [records] are the person's own (`leaveRecordsForAccount`), [todayDayKey] the organisation's today, [selfBooks]
+ * `canSelfBookAnnualLeave`. iOS twin: none (`HolidayView.upcomingLeaveSection`, `ownRequestsSection`, in Swift).
+ */
+suspend fun RulebookEngine.leavePhoneLists(
+    records: List<JsonObject>,
+    todayDayKey: String,
+    timeZone: String,
+    nonWorkingDayKeys: List<String>,
+    selfBooks: Boolean,
+): LeavePhoneLists? = readLeavePhoneLists(
+    call("leavePhoneLists", args(JsonObject(mapOf(
+        "records" to JsonArray(records),
+        "todayDayKey" to JsonPrimitive(todayDayKey),
+        "timeZone" to JsonPrimitive(timeZone),
+        "nonWorkingDayKeys" to strings(nonWorkingDayKeys),
+        "selfBooks" to JsonPrimitive(selfBooks),
     )))).valueOrNull(),
 )
 

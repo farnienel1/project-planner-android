@@ -105,9 +105,9 @@ internal fun OwnStatusCard(status: OwnSheetStatus, below: @Composable () -> Unit
         "done" -> PPSystem.Green to R.string.own_status_done
         else -> PPSystem.Orange to R.string.own_status_waiting
     }
-    SheetPartCard(radius = 14.dp, tag = "pay.sheet.statusCard") {
+    SheetPartCard(radius = 12.dp, tag = "pay.sheet.statusCard") {
         Column(Modifier.fillMaxWidth().drawBehind { drawRect(dot, size = Size(4.dp.toPx(), size.height)) }) {
-            Row(Modifier.fillMaxWidth().padding(14.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth().padding(12.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.padding(top = 5.dp).size(10.dp).clip(CircleShape).background(dot))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text((status.generatePrompt ?: stringResource(kicker)).uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.testTag("pay.sheet.statusCard.kicker"))

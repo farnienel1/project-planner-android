@@ -59,8 +59,8 @@ internal fun ResendReviewSheet(review: ResendReviewUi, onToggle: (String) -> Uni
 /**
  * iOS `MaterialsResendIncludeExcludeSheet`: the navy bar (Cancel, "Review materials", Continue), the rulebook's headline
  * and subheadline (`resendHeadline`, `resendSubheadline`), "Already sent for quote" and "Already ordered" with the red ×
- * on each line, and "New items", which always go. Every word is the rulebook's (`MATERIAL_RESEND_REVIEW_COPY`) except the
- * line's status, the app's own label as everywhere in Materials. Continue needs one line left in.
+ * on each line, and "New items", which always go. Every word is the rulebook's (`MATERIAL_RESEND_REVIEW_COPY`,
+ * `MATERIAL_STATUS_LABELS`). Continue needs one line left in.
  */
 @Composable
 internal fun ResendReviewContent(review: ResendReviewUi, onToggle: (String) -> Unit, onCancel: () -> Unit, onContinue: () -> Unit) {
@@ -163,7 +163,7 @@ private fun LineRow(line: ReviewLine, excluded: Boolean, onToggle: ((String) -> 
                 modifier = Modifier.testTag("$REVIEW.line.${line.id}.name"),
             )
             Text(line.quantity, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
-            Text(materialStatusLabel(line.status), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("$REVIEW.line.${line.id}.status"))
+            Text(line.statusLabel, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("$REVIEW.line.${line.id}.status"))
         }
         if (onToggle != null) {
             Spacer(Modifier.width(8.dp))

@@ -192,8 +192,9 @@ class WorksListDataTest {
     private val operativeUser = doc("op-uid", "organizationId" to "orgA", "email" to "op@example.test", "role" to "operative")
 
     /**
-     * A booking of the operative's account: an operative reads only the jobs of their own bookings (`jobQueryPlan`
-     * queries none without one), so without it they hold no job of either kind and are never "unmatched".
+     * A booking of the operative's account: an operative reads only the jobs their bookings, tasks and deadlines name
+     * (`jobQueryPlan` queries none without one), and there is no task or deadline here, so without this booking they hold no
+     * job of either kind and are never "unmatched".
      */
     private val operativeBooking = doc("b1", "operativeId" to "op-uid", "projectId" to "p-later", "date" to day("2026-12-08T09:00:00Z"), "status" to "Confirmed", "timeSlot" to "FULL DAY")
 

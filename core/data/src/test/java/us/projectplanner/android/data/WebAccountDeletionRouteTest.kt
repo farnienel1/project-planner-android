@@ -6,6 +6,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -42,8 +43,8 @@ class WebAccountDeletionRouteTest {
 
     private var asked: FakeConnection? = null
 
-    private fun route(failure: IOException? = null, appCheckToken: suspend () -> String?) =
-        WebAccountDeletionRoute({ url -> FakeConnection(url, failure).also { asked = it } }, appCheckToken)
+    private fun route(failure: IOException? = null, appCheckWaitMs: Long = 5_000, appCheckToken: suspend () -> String?) =
+        WebAccountDeletionRoute({ url -> FakeConnection(url, failure).also { asked = it } }, appCheckWaitMs, appCheckToken)
 
     private val withoutAppCheck = mapOf("Content-Type" to "application/json", "Authorization" to "Bearer id-token")
 
@@ -68,6 +69,13 @@ class WebAccountDeletionRouteTest {
             assertEquals(DeletionHttpAnswer.Response(200, OK), route(appCheckToken = token).post("id-token", BODY))
             assertEquals(withoutAppCheck, checkNotNull(asked).headers)
         }
+    }
+
+    /** Without the limit on the wait, "Deleting…" would stay up for ever with nothing sent. */
+    @Test fun aTokenThatNeverComesHoldsTheRequestUpOnlyForTheWait() = runBlocking {
+        val answer = withTimeoutOrNull(10_000) { route(appCheckWaitMs = 50) { awaitCancellation() }.post("id-token", BODY) }
+        assertEquals(DeletionHttpAnswer.Response(200, OK), answer)
+        assertEquals(withoutAppCheck, checkNotNull(asked).headers)
     }
 
     @Test fun aRequestCancelledWhileWaitingForTheTokenIsNeverSent() = runBlocking {

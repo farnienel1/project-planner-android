@@ -10,9 +10,6 @@
     <string name="materials_empty_operative">No materials for this day</string>
     <string name="materials_empty_admin_title">No materials for %1$s</string>
     <string name="materials_empty_admin_detail">Add what you need delivered on this day.</string>
-    <string name="materials_status_draft">Draft</string>
-    <string name="materials_status_sent_for_quote">Sent for quote</string>
-    <string name="materials_status_ordered">Ordered</string>
     <string name="materials_not_yet_sent">Not yet sent</string>
     <string name="materials_size">Size: %1$s</string>
     <string name="materials_product_link">Product link attached</string>

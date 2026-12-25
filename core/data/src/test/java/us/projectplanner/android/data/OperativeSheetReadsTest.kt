@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -128,6 +129,7 @@ class OperativeSheetReadsTest {
         "lineManagerIds" to { list(listOf("mia")) },
         "timesheetWriterIsReviewer" to { JsonPrimitive(false) },
         "rateHistoryQueryPlan" to { json("""{"kind":"all"}""") },
+        "PAY_RATE_HISTORY_COLLECTION" to { JsonPrimitive("operativeDayRateHistory") },
         "parseTimesheetStatusFields" to { json("{}") },
         "timesheetDecisionsApply" to { json("""{"onLines":true,"inTotals":true}""") },
         "parseTimesheetEntries" to { json("""{"priceWorkEntries":[],"expenseEntries":[]}""") },
@@ -287,6 +289,12 @@ class OperativeSheetReadsTest {
         override fun listenDocument(path: String) = flowOf(PlannedRows(emptyList(), false, 0))
     }
 
+    /** [reads], where the tasks have said nothing yet, as online on a phone that has never read them. */
+    private class SilentTasks(private val reads: PlannedListener) : PlannedListener by reads {
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
+            if (queries.any { it.collection == "tasks" }) flow { awaitCancellation() } else reads.listen(organizationId, queries, dateFromMs)
+    }
+
     /** [reads], with the sheet [id] stored. */
     private class HasSheet(private val reads: PlannedListener, private val id: String, private val data: JsonObject) : PlannedListener by reads {
         override fun listenDocument(path: String): Flow<PlannedRows> =
@@ -413,6 +421,12 @@ class OperativeSheetReadsTest {
                 assertEquals("$uid: $wrong", PayLoad.RulesUnavailable, sheet.first { it !is PayLoad.Loading })
             }
         }
+    }
+
+    /** The jobs of the sheet are those of its bookings: it never waits for the tasks (known issue #11). */
+    @Test fun theOwnTimesheetShowsWhileTheTasksAreSilent() = switchOffAndOn { on ->
+        val labour = ownSheet(pages("sam", SilentTasks(Rules("sam", on)), on), "sam").value.labour
+        assertTrue("$labour", labour is SheetLabour.Ready)
     }
 
     /** Fails without the fix: the refused manager site bookings said "Could not load the bookings" and nobody could sign. */
@@ -556,6 +570,15 @@ class OperativeSheetReadsTest {
         assertEquals(SheetLabour.Waiting(LOADING, failed = false, payFailed = PayInputFailed.HISTORY), ownSheet(sam, "sam").value.labour)
         retries.askAndWait()
         assertTrue(ownSheet(sam, "sam").value.signing!!.offer is SignOffer.Open)
+    }
+
+    /** The pay history is read from the list the rulebook names (known issue #405); with no name, no pay is guessed. */
+    @Test fun withNoNameForThePayHistoryTheSheetSaysTheRulesDidNotLoad() = runTest(UnconfinedTestDispatcher()) {
+        val sam = pages("sam", Rules("sam", true), true, rules - "PAY_RATE_HISTORY_COLLECTION")
+        val sheet = sam.pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13").first { load ->
+            load == PayLoad.RulesUnavailable || (load as? PayLoad.Ready)?.value?.labour.let { it != null && it != SheetLabour.Waiting(LOADING, failed = false) }
+        }
+        assertEquals(PayLoad.RulesUnavailable, sheet)
     }
 
     /** Known issue #793. Fails without the fix: with no signal nothing told the page that "Loading…" would never end. */

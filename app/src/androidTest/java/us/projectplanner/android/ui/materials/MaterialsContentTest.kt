@@ -66,9 +66,9 @@ class MaterialsContentTest {
     }
     private val draft = MaterialLineUi(
         id = "m1", name = "Twin & Earth 2.5mm", brand = "Prysmian", code = "TE25", size = "", category = "", hasLink = false, fromCatalogue = true,
-        quantity = "2no 50m drums", status = "draft", who = "Ada Admin", sent = null,
+        quantity = "2no 50m drums", status = "draft", statusLabel = "Draft", who = "Ada Admin", sent = null,
     )
-    private val ordered = draft.copy(id = "m2", name = "Back box", brand = "", code = "", fromCatalogue = false, status = "ordered", sent = SentAgo.Days(5))
+    private val ordered = draft.copy(id = "m2", name = "Back box", brand = "", code = "", fromCatalogue = false, status = "ordered", statusLabel = "Ordered", sent = SentAgo.Days(5))
 
     private fun ready(lines: List<MaterialLineUi> = listOf(draft, ordered), operative: Boolean = false, history: Boolean = true) = PageState.Ready(
         JobMaterialsUi(

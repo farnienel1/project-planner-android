@@ -125,8 +125,8 @@ import javax.inject.Inject
 
 // MARK: - Send list (WhatsApp part)
 
-/** One line of "Materials in this send". */
-data class SendListLineUi(val id: String, val name: String, val quantity: String, val status: String, val sentAt: String?)
+/** One line of "Materials in this send"; [statusLabel] is what [status] is called (`MATERIAL_STATUS_LABELS`). */
+data class SendListLineUi(val id: String, val name: String, val quantity: String, val status: String, val statusLabel: String, val sentAt: String?)
 
 /** iOS `MaterialsSendListSheet`'s project card and wholesalers, for the WhatsApp part. */
 data class SendListUi(
@@ -149,6 +149,7 @@ internal fun sendListUi(list: MaterialSendList, timeZone: String): SendListUi = 
             name = row.text("material").orEmpty(),
             quantity = row.text("quantityText").orEmpty(),
             status = row.text("status").orEmpty(),
+            statusLabel = list.statusLabels[row.text("status")].orEmpty(),
             sentAt = MaterialsFormat.number(row, "lastSentAtMs")?.let { MaterialsFormat.moment(it, timeZone) }?.ifEmpty { null },
         )
     },
@@ -724,7 +725,7 @@ private fun ProjectCard(list: SendListUi, selection: SendListSelection, linesOpe
                                 Text(line.name, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = if (selected) PPInk.Ink else PPInk.Ink2)
                                 Text(line.quantity, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialsTheme.Primary)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    StatusPill(line.status, "materialsSendList.line.${line.id}.status")
+                                    StatusPill(line.status, line.statusLabel, "materialsSendList.line.${line.id}.status")
                                     line.sentAt?.let {
                                         Spacer(Modifier.width(6.dp))
                                         Text(it, fontSize = 10.sp, color = PPInk.Ink2)

@@ -33,7 +33,7 @@ class MaterialDeliveryEditorContentTest {
 
     private val list = SendListUi(
         jobNumber = "P-104", siteName = "Acme House", siteAddress = "1 High Street, Leeds",
-        lines = listOf(SendListLineUi("m1", "Pipe", "2no lengths", "draft", null)),
+        lines = listOf(SendListLineUi("m1", "Pipe", "2no lengths", "draft", "Draft", null)),
         wholesalers = emptyList(),
     )
     private val ticked = SendListSelection(lineIds = setOf("m1"))

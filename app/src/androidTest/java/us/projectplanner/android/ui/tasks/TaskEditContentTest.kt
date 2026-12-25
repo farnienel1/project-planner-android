@@ -236,12 +236,19 @@ class TaskEditContentTest {
     /** The form Android closed the app over waits behind this message: Back does not give it up. */
     @Test fun backDoesNotGiveUpAFormWaitingForTheRules() {
         val done = mutableListOf<String>()
-        rule.setContent { TaskAlertDialog(TaskAlert.RulesUnavailable(retry = {}), { done += "ok" }, { done += "again" }) }
+        val broughtBack = mutableStateOf(true)
+        rule.setContent { TaskAlertDialog(TaskAlert.RulesUnavailable(retry = {}, broughtBack.value), { done += "dismissed" }, { done += "again" }) }
         rule.pressBackInDialog()
         rule.onNodeWithTag("task.alert.rulesUnavailable").assertIsDisplayed()
         assertEquals(emptyList<String>(), done)
         rule.onNodeWithTag("task.alert.retry").performClick()
         assertEquals(listOf("again"), done)
+        // Only its Cancel gives the form up; with nothing waiting behind the message the button is OK.
+        rule.textOf("task.alert.dismiss").assertTextEquals("Cancel")
+        rule.onNodeWithTag("task.alert.dismiss").performClick()
+        assertEquals(listOf("again", "dismissed"), done)
+        broughtBack.value = false
+        rule.textOf("task.alert.dismiss").assertTextEquals("OK")
     }
 
     @Test fun theCompletePageNamesTheTaskAndItsJob() {
@@ -321,8 +328,12 @@ class TaskEditContentTest {
         deleting.value = true
         rule.textOf("taskForm.delete").assertTextEquals("Deleting…")
         rule.onNodeWithTag("taskForm.delete").assertHasNoClickAction()
+        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.save"))
         rule.onNodeWithTag("taskForm.save").assertIsNotEnabled()
         deleting.value = false
+        // Back at the end of the page, where Delete stands, so that its absence is not only that it is out of sight.
+        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.delete"))
+        rule.onNodeWithTag("taskForm.delete").assertIsDisplayed()
         shown.value = form(editing = true)
         rule.onNodeWithTag("taskForm.delete").assertDoesNotExist()
     }
@@ -445,11 +456,16 @@ class TaskEditContentTest {
 
     /** About what a small phone has left with the keyboard open: at the largest text the hint gives its room to the notes. */
     @Test fun theHintMakesRoomForTheKeyboardAtTheLargestText() {
-        rule.showUnderEachCondition(content = { Box(Modifier.height(300.dp)) { TaskCompleteContent(complete(1), {}, {}, {}, {}, {}) } }) { condition ->
+        val keyboard = mutableStateOf(true)
+        rule.showUnderEachCondition(content = { Box(Modifier.height(300.dp)) { TaskCompleteContent(complete(1), {}, {}, {}, {}, {}, keyboardOpen = keyboard.value) } }) { condition ->
             if (condition.fontScale > 1f) rule.onNodeWithTag("taskComplete.hint").assertDoesNotExist() else rule.onNodeWithTag("taskComplete.hint").assertIsDisplayed()
             rule.onNodeWithTag("taskComplete.confirm").assertIsDisplayed()
             rule.onNodeWithTag("taskComplete.page").performScrollToNode(hasTestTag("taskComplete.notes"))
             rule.onNodeWithTag("taskComplete.notes").assertUsable()
+            // As little room with no keyboard (the phone on its side): the hint stays.
+            keyboard.value = false
+            rule.onNodeWithTag("taskComplete.hint").assertExists()
+            keyboard.value = true
         }
     }
 

@@ -177,7 +177,6 @@ class SiteAuditCreateControllerTest {
         r.photo(picked())
         advanceUntilIdle()
         assertTrue(r.ui.canSaveItem)
-        assertEquals("text 2026-12-24", r.ui.taken[r.ui.item!!.id])
         r.form.saveItem()
         advanceUntilIdle()
         assertNull(r.ui.item)

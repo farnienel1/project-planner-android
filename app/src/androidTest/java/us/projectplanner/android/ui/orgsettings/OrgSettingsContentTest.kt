@@ -288,6 +288,33 @@ class OrgSettingsContentTest {
     ))
     private val warningsState = OrgEditState(mayEdit = true, warningsPreview = warningsPreview)
 
+    /** iOS `onSaved`: opened from the Warnings page, a save goes back to it; a refusal stays, and so does the same page opened from Organisation settings. */
+    @Test fun warningsOpenedFromTheWarningsPageClosesOnceSaved() {
+        var closed = 0
+        val changed = warningsState.copy(gates = mapOf(OrgSettingsSave.Warnings to us.projectplanner.android.data.offline.ActionGate.Enabled), warnings = warningsBase.warnings!!.copy(days = 14))
+        var fromWarnings by mutableStateOf(true)
+        var edit by mutableStateOf(changed)
+        rule.setContent {
+            androidx.compose.runtime.key(fromWarnings) {
+                OrgSettingsEditContent(OrgSection.Warnings, settings.copy(edit = warningsBase), edit, OrgEditActions(), onBack = { closed++ }, closesWhenSaved = fromWarnings)
+            }
+        }
+        rule.onNodeWithTag("orgSettings.warnings.save").performClick()
+        rule.runOnIdle { edit = changed.copy(notes = mapOf(OrgSettingsSave.Warnings to OrgNote.Failed("No signal"))) }
+        rule.waitForIdle()
+        assertEquals("a refused save stays", 0, closed)
+        val saved = changed.copy(warnings = null, notes = mapOf(OrgSettingsSave.Warnings to OrgNote.Saved))
+        rule.runOnIdle { edit = saved }
+        rule.waitUntil(5_000) { closed == 1 }
+        rule.runOnIdle { fromWarnings = false; edit = changed }
+        rule.onNodeWithTag("orgSettings.warnings.save").performClick()
+        rule.runOnIdle { edit = saved }
+        rule.waitForIdle()
+        assertEquals("from Organisation settings it stays, saying so", 1, closed)
+        rule.onNodeWithTag("orgSettings.warnings.page").performScrollToNode(hasTestTag("orgSettings.warnings.note"))
+        rule.onNodeWithTag("orgSettings.warnings.note").assertTextEquals("Settings saved. Warnings have been updated.")
+    }
+
     /** iOS `WarningCoverageTimeField`: a time is kept as "08:15"; anything else puts the last time back. */
     @Test fun aWeekendTimeThatIsNotOneIsPutBack() {
         val times = mutableListOf<Triple<String, Boolean, String>>()

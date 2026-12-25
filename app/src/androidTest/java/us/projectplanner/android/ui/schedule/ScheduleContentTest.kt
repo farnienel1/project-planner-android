@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.schedule
 
+import androidx.compose.ui.unit.DpSize
+import us.projectplanner.android.ui.OnPhone
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.activity.ComponentActivity
@@ -151,24 +153,53 @@ class ScheduleContentTest {
         rule.onNodeWithTag("schedule.nextWeek").performClick()
         assertEquals(listOf(7), shifts)
         rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.leave.2026-12-11"))
-        // iOS `dayRow`: the words alone, no part of the day.
+        // A full day: the words alone, as iOS `dayRow`.
         rule.onNodeWithText("Annual Leave").assertIsDisplayed()
         rule.onNodeWithText("Annual Leave - Full day").assertDoesNotExist()
     }
 
-    /** iOS `MyScheduleBookingStripeRow`: the "OT …" label ends the row, after the clash marker; under the times at large text. */
+    private fun bookingPart(part: String) = rule.onNodeWithTag("schedule.booking.b1.$part", useUnmergedTree = true).fetchSemanticsNode()
+
+    /** iOS `MyScheduleBookingStripeRow`: the "OT …" label ends the row, after the clash marker, when the place has room for its words. */
     @Test fun theOvertimeLabelEndsTheRow() {
+        rule.setContent {
+            OnPhone(fontScale = 1f, dark = false, size = DpSize(411.dp, 800.dp)) {
+                MyScheduleContent(ready(operative = false), onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {})
+            }
+        }
+        rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.booking.b1"))
+        // Where each is laid out, seen or not (`boundsInRoot` is cut to the screen).
+        bookingPart("marker").let { assertTrue("after the clash marker", bookingPart("ot").positionInRoot.x >= it.positionInRoot.x + it.size.width) }
+        rule.textOf("schedule.booking.b1.ot").assertTextNotCut()
+    }
+
+    /** The rulebook's longest overtime words never squeeze the place: on a small phone they go under it, and no word is split. */
+    @Test fun aLongOvertimeLabelNeverSplitsThePlacesWords() {
+        val ui = ready(operative = false).let { r ->
+            r.copy(days = r.days.map { d -> d.copy(onSite = d.onSite.map { it.copy(title = "1234 Sarah James Electrical", overtime = "6.5h × 2 − 0.5h break = 12.5h") }) })
+        }
         rule.showUnderEachCondition(content = {
-            MyScheduleContent(ready(operative = false), onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {})
+            MyScheduleContent(ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {})
         }) { condition ->
             rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.booking.b1"))
-            // Where each is laid out, seen or not (`boundsInRoot` is cut to the screen).
-            fun node(part: String) = rule.onNodeWithTag("schedule.booking.b1.$part", useUnmergedTree = true).fetchSemanticsNode()
-            if (condition.fontScale > 1.3f) node("subtitle").let { assertTrue("under the times", node("ot").positionInRoot.y >= it.positionInRoot.y + it.size.height) }
-            else node("marker").let { assertTrue("after the clash marker", node("ot").positionInRoot.x >= it.positionInRoot.x + it.size.width) }
-            rule.textOf("schedule.booking.b1.ot").assertTextNotCut()
-            rule.textOf("schedule.booking.b1.title").assertTextNotCut()
+            if (condition.small) bookingPart("subtitle").let { assertTrue("under the times", bookingPart("ot").positionInRoot.y >= it.positionInRoot.y + it.size.height) }
+            for (part in listOf("title", "subtitle", "ot")) rule.textOf("schedule.booking.b1.$part").assertTextNotCut()
         }
+    }
+
+    /** RULEBOOK §9 `leaveHalfDayLabel`: a half day with nothing booked says which half and its hours; only a full day is "Annual Leave" alone. */
+    @Test fun aHalfDayOfLeaveSaysWhichHalf() {
+        fun week(slot: String, half: Boolean, pending: Boolean) = ready(operative = true).let { r ->
+            r.copy(days = r.days.map { if (it.dayKey == "2026-12-11") it.copy(leaveSlot = slot, leaveHalf = half, leavePending = pending) else it })
+        }
+        var ui by mutableStateOf(week("AM 07:30–11:45", half = true, pending = false))
+        rule.setContent { MyScheduleContent(ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}) }
+        rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.leave.2026-12-11"))
+        rule.textOf("schedule.leave.2026-12-11").assertTextEquals("Annual Leave - AM 07:30–11:45")
+        rule.runOnIdle { ui = week("PM 11:45–16:00", half = true, pending = true) }
+        rule.textOf("schedule.leave.2026-12-11").assertTextEquals("Pending Annual Leave - PM 11:45–16:00")
+        rule.runOnIdle { ui = week("Full day", half = false, pending = true) }
+        rule.textOf("schedule.leave.2026-12-11").assertTextEquals("Pending Annual Leave")
     }
 
     /** iOS `ForEach(holidayBookings)`: two leave bookings on one day are two rows, each opening Annual leave. */

@@ -344,13 +344,16 @@ class PeopleData(
     /**
      * Whose password reset email the viewer may send from their row on Manage Users (iOS `ManageUserRowView.keyActionButton`),
      * by users id: somebody on the lists with a login who has set a password, whom `editUserAccess(...).canEdit` lets the
-     * viewer edit, as Edit user's "Send password reset". Nobody before the organisation is read or without a rulebook answer.
+     * viewer edit, as Edit user's "Send password reset". Nobody before the organisation is read or without a rulebook
+     * answer, which is asked for again as [lists] is.
      */
     val passwordResettable: Flow<Set<String>> = combine(lists, storedDocuments, organizationDocument) { state, stored, live -> Triple(state, stored, live) }
-        .mapLatest { (state, stored, live) -> passwordResettable(state, stored, live) }
+        .mapLatestAgain(org.asked, { it == null }) { (state, stored, live) -> passwordResettable(state, stored, live) }
+        .map { it.orEmpty() }
         .distinctUntilChanged()
 
-    private suspend fun passwordResettable(state: PeopleState, stored: List<StoredDocument>, organization: Live): Set<String> {
+    /** Null: the rulebook gave no answer. */
+    private suspend fun passwordResettable(state: PeopleState, stored: List<StoredDocument>, organization: Live): Set<String>? {
         val ready = state as? PeopleState.Ready ?: return emptySet()
         val company = (organization as? Live.Rows)?.items?.firstOrNull() ?: return emptySet()
         val signedUp = KINDS.flatMap { ready.lists[it].orEmpty() }
@@ -358,7 +361,7 @@ class PeopleData(
             .mapNotNull { it.person.text("id") }.toSet()
         val people = stored.filter { it.id in signedUp }.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
         val viewer = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
-        val may = engine.mayEditUsers(viewer, people, company.text("creatorUserId"), session.organizationId) ?: return emptySet()
+        val may = engine.mayEditUsers(viewer, people, company.text("creatorUserId"), session.organizationId) ?: return null
         return people.filterIndexed { index, _ -> may[index] }.mapNotNull { it.text("id") }.toSet()
     }
 

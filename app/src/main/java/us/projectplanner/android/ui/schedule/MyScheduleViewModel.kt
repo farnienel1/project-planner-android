@@ -115,6 +115,8 @@ data class ScheduleDayUi(
     val hours: ScheduleHoursUi? = null,
     /** The day's other leave bookings, each a row of its own in the manager view (iOS `ForEach(holidayBookings)`). */
     val moreLeave: List<LeaveUi> = emptyList(),
+    /** [leaveSlot] is a morning or an afternoon (`normalizeHolidayTimeSlot`), not the full day. */
+    val leaveHalf: Boolean = false,
 ) {
     val hasBookings: Boolean get() = attendance.isNotEmpty() || onSite.isNotEmpty()
     val bookingCount: Int get() = attendance.size + onSite.size
@@ -361,6 +363,7 @@ class MyScheduleViewModel @Inject constructor(
                     onSite = day.onSite.map { row(it, LABOUR, state, allowed[true to idOf(it)], queued) },
                     hours = day.hours?.let { ScheduleHoursUi.of(it, day.attendance + day.onSite, day.leave?.slot) },
                     moreLeave = day.moreLeave.map { LeaveUi(it.slotLabel, it.pending) },
+                    leaveHalf = day.leave?.slot == "AM" || day.leave?.slot == "PM",
                 )
             }
             // The mark's words are the rulebook's (`OFFLINE_PENDING_SYNC_LABEL`); with no answer no mark is shown.

@@ -3,8 +3,11 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -18,6 +21,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
@@ -30,7 +34,8 @@ import us.projectplanner.android.rulebook.text
 
 /**
  * Known issue #11: [OrganizationData.jobs] for an operative reads the jobs of their bookings, their tasks and their deadlines,
- * and never says a list is whole while one of the three has not answered. The rules are canned here; the real ones run in
+ * the ones named so far at once, and never says a list is whole while one of the three, or the Operatives list, has not
+ * answered. The rules are canned here; the real ones run in
  * `WorksListDeadlineWrappersTest` and `OrganizationDataTest`, and against web's security rules in `OperativeJobsRulesEmulatorTest`.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -55,6 +60,7 @@ class OperativeJobReadsTest {
         "ownReadIdsForAccount" to { sam },
         "bookingLoadStart" to { JsonObject(mapOf("startDayKey" to JsonNull, "reload" to JsonPrimitive(false))) },
         "bookingQueryPlan" to { json("""{"queries":[{"kind":"own","collection":"bookings","field":"operativeId","op":"in","values":["sam"]}]}""") },
+        "parseOperativeDocument" to { a -> JsonObject(a[1].jsonObject + ("id" to a[0])) },
         "parseBookingDocument" to { a -> JsonObject(mapOf("ok" to JsonPrimitive(true), "booking" to JsonObject(a[1].jsonObject + ("id" to a[0])))) },
         "liveCollection" to { json("""{"path":"organizations/{orgId}/tasks"}""") },
         "parseTaskDocument" to { a -> JsonObject(a[1].jsonObject + ("id" to a[0])) },
@@ -67,7 +73,9 @@ class OperativeJobReadsTest {
         },
         "operativeJobIds" to { a ->
             val context = a[1].jsonObject
-            val tasks = context.getValue("tasks").jsonArray.map { it.jsonObject }.filter { JsonPrimitive("sam") in it.getValue("assignedOperativeIds").jsonArray }
+            // Sam's account, and any row of theirs on the Operatives list.
+            val people = sam + context.getValue("operatives").jsonArray.map { it.jsonObject.getValue("id") }
+            val tasks = context.getValue("tasks").jsonArray.map { it.jsonObject }.filter { task -> task.getValue("assignedOperativeIds").jsonArray.any { it in people } }
             JsonArray(tasks.map { it.getValue("projectId") } + context.getValue("deadlineJobIds").jsonArray)
         },
         // Each id also in small letters, as `jobIdQueryValues`; no id, no read.
@@ -101,6 +109,7 @@ class OperativeJobReadsTest {
         val bookings = MutableStateFlow(bookings)
         val tasks = MutableStateFlow(tasks)
         val deadlines = MutableStateFlow(deadlines)
+        val operatives = MutableStateFlow(PlannedRows(emptyList(), fromCache = false, failedSources = 0))
 
         /** Every listener started, by collection. */
         val started = mutableListOf<String>()
@@ -112,6 +121,7 @@ class OperativeJobReadsTest {
             return when (query.collection) {
                 "bookings" -> bookings.filterNotNull()
                 "tasks" -> tasks.filterNotNull()
+                "operatives" -> operatives
                 "projects" -> flowOf(PlannedRows(jobs.filter { query !is PlannedQuery.Documents || it.id in query.ids }, fromCache = false, failedSources = 0))
                 else -> none
             }
@@ -127,10 +137,10 @@ class OperativeJobReadsTest {
 
     private inner class Rig(
         scope: TestScope, bookings: PlannedRows? = server(), tasks: PlannedRows? = server(), deadlines: PlannedRows? = server(),
-        rules: Map<String, (JsonArray) -> JsonElement> = this@OperativeJobReadsTest.rules, silent: () -> Boolean = { false },
+        rules: Map<String, (JsonArray) -> JsonElement> = this@OperativeJobReadsTest.rules, operatives: PlannedRows = server(), silent: () -> Boolean = { false },
     ) {
         val retries = ReadRetries()
-        val listener = Listener(retries, bookings, tasks, deadlines)
+        val listener = Listener(retries, bookings, tasks, deadlines).also { it.operatives.value = operatives }
         private val canned = CannedEngine(rules)
         private val engine = object : RulebookEngine by canned {
             override suspend fun call(function: String, args: JsonArray, memo: Boolean) =
@@ -163,16 +173,65 @@ class OperativeJobReadsTest {
         assertEquals("nothing names them", emptySet<String>(), jobs(Rig(this).last()))
     }
 
-    @Test fun nothingIsShownBeforeAllThreeHaveAnswered() = runTest {
-        for (missing in listOf("bookings", "tasks", "deadlines")) {
+    /** The jobs named so far show at once, and say that more may come; without the bookings nothing is known yet. */
+    @Test fun theJobsAreNeverCalledWholeBeforeAllThreeHaveAnswered() = runTest {
+        val shown = mapOf("bookings" to null, "tasks" to setOf("job-booked", "job-dated"), "deadlines" to setOf("job-booked", "job-task"))
+        for ((missing, named) in shown) {
             val rig = Rig(this, booked.takeIf { missing != "bookings" }, tasked.takeIf { missing != "tasks" }, dated.takeIf { missing != "deadlines" })
-            assertEquals("$missing to come", emptyList<Live>(), rig.seen.filterNotNull())
+            assertEquals("$missing to come", named, (rig.seen.lastOrNull() as Live.Rows?)?.let { jobs(it) })
+            assertEquals("$missing to come: never whole", emptyList<Set<String?>>(), rig.whole())
+            assertTrue("$missing to come: said", rig.seen.filterNotNull().all { it is Live.Rows && it.moreToCome && it.fromCache })
             rig.listener.bookings.value = booked
             rig.listener.tasks.value = tasked
             rig.listener.deadlines.value = dated
             runCurrent()
             assertEquals(missing, listOf(setOf("job-booked", "job-task", "job-dated")), rig.whole().distinct())
+            assertFalse("$missing: nothing more to come", rig.last().moreToCome)
         }
+    }
+
+    /** A task given to Sam's row on the Operatives list: the phone's own copy of that list may not have the row yet. */
+    @Test fun anOperativesListFromThePhonesCopyIsNotAWholeAnswer() = runTest {
+        val rig = Rig(this, bookings = booked, tasks = server(task("t1", "job-task", person = "sam-row")), operatives = phoneOnly)
+        assertEquals(setOf("job-booked"), jobs(rig.last()))
+        assertEquals("not up to date", emptyList<Set<String?>>(), rig.whole())
+        rig.listener.operatives.value = server(StoredDocument("sam-row", json("""{"email":"sam@test.example"}""")))
+        runCurrent()
+        assertEquals(listOf(setOf("job-booked", "job-task")), rig.whole().distinct())
+    }
+
+    /** The pages that need the tasks say the rules did not load; the booked jobs still show, as one read short. */
+    @Test fun aListWithoutARulebookAnswerCountsAsAReadThatFailed() = runTest {
+        val rig = Rig(this, bookings = booked, tasks = tasked, rules = rules - "liveCollection")
+        assertEquals(setOf("job-booked"), jobs(rig.last()))
+        assertEquals(1, rig.last().failedSources)
+        assertEquals(emptyList<Set<String?>>(), rig.whole())
+        assertFalse("it has answered", rig.last().moreToCome)
+    }
+
+    /** What a job's page says of a job that is not among them: loading while it may still come, and never for ever. */
+    @Test fun aJobStillToBeNamedIsNotSaidToBeMissing() = runTest {
+        val rig = Rig(this, bookings = booked, tasks = null)
+        fun page(online: Boolean, waited: Boolean) = JobDetailData.missing(rig.last(), online, waited)
+        assertEquals("online", JobDetailState.Loading, page(online = true, waited = false))
+        assertEquals("the phone's copy has said nothing yet", JobDetailState.Loading, page(online = false, waited = false))
+        assertEquals("the wait is over", JobDetailState.NotFound, page(online = true, waited = true))
+        rig.listener.tasks.value = phoneOnly
+        runCurrent()
+        assertEquals("the server has not answered", JobDetailState.Loading, page(online = true, waited = false))
+        assertEquals("no signal", JobDetailState.NotFound, page(online = false, waited = false))
+        rig.listener.tasks.value = tasked
+        runCurrent()
+        assertEquals("every list has answered", JobDetailState.NotFound, page(online = true, waited = false))
+    }
+
+    /** A notice's job and a change sent later are looked up once: not before every list has named its jobs. */
+    @Test fun aSingleLookUpWaitsForEveryJobToBeNamed() = runTest {
+        val rig = Rig(this, bookings = booked, tasks = null)
+        assertEquals(emptyList<Live>(), rig.seen.asFlow().everyJobNamed().toList())
+        rig.listener.tasks.value = tasked
+        runCurrent()
+        assertEquals(setOf("job-booked", "job-task"), jobs(rig.seen.asFlow().everyJobNamed().first() as Live.Rows))
     }
 
     /** The phone's own copy first (empty on a new phone), then the server: the shorter list is never the whole one. */

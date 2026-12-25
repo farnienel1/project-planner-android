@@ -187,11 +187,21 @@ class SiteAuditContentTest {
     @Test fun theHubBrowsesAndOpensPersonal() {
         val browsed = mutableListOf<String>()
         var personal = 0
-        rule.setContent { SiteAuditHubContent(onBack = {}, onBrowse = { browsed += it }, onPersonal = { personal++ }, timeZone = "Europe/London") }
+        rule.setContent { SiteAuditHubContent(onBack = {}, onBrowse = { browsed += it }, onPersonal = { personal++ }, personal = PageState.Ready("Personal"), timeZone = "Europe/London") }
         rule.onNodeWithTag("siteAudit.smallWorks").performClick()
         rule.onNodeWithTag("siteAudit.personal").performClick()
         assertEquals(listOf("smallWorks"), browsed)
         assertEquals(1, personal)
+    }
+
+    /** The name is the rulebook's (`PERSONAL_SITE_AUDIT_SECTION_LABEL`), never the app's own. */
+    @Test fun thePersonalRowIsNamedByTheRulebook() {
+        var name by mutableStateOf<PageState<String>>(PageState.Ready("My own"))
+        rule.setContent { SiteAuditHubContent(onBack = {}, onBrowse = {}, onPersonal = {}, personal = name, timeZone = "Europe/London") }
+        rule.onNodeWithText("My own").assertExists()
+        rule.onNodeWithText("Personal").assertDoesNotExist()
+        rule.runOnIdle { name = PageState.RulesUnavailable }
+        rule.onNodeWithText("Couldn't load the rules — try again").assertExists()
     }
 
     /** The reference its report prints (`siteAuditReferenceCode`), each photo's day (`siteAuditItemTakenMs`) and its annotations. */
@@ -334,7 +344,7 @@ class SiteAuditContentTest {
 
     /** Launch checklist 6.7, as above: the hub, a job list, a saved audit and a personal one (parity A53). */
     @Test fun theHubStaysUsableUnderEachCondition() {
-        rule.showUnderEachCondition(content = { SiteAuditHubContent(onBack = {}, onBrowse = {}, onPersonal = {}, timeZone = "Europe/London", onCreate = {}) }) {
+        rule.showUnderEachCondition(content = { SiteAuditHubContent(onBack = {}, onBrowse = {}, onPersonal = {}, personal = PageState.Ready("Personal"), timeZone = "Europe/London", onCreate = {}) }) {
             for (tag in listOf("siteAudit.new", "siteAudit.projects", "siteAudit.smallWorks", "siteAudit.personal")) {
                 rule.onNodeWithTag("siteAudit.page").performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).assertUsable()

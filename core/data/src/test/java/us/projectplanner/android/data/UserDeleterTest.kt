@@ -87,6 +87,7 @@ class UserDeleterTest {
             "invitationListConstraints" to { _ -> c["invitationListConstraints"]!! },
             "invitationReadErrorIsSkippable" to { args -> JsonPrimitive(args[0] == JsonPrimitive("permission-denied")) },
             "formerPersonRecordNeeded" to { _ -> JsonPrimitive(recordNeeded) },
+            "PAY_RATE_HISTORY_COLLECTION" to { _ -> JsonPrimitive("operativeDayRateHistory") },
             "formerPersonRecordFields" to { args ->
                 if (args[0].jsonObject["person"]!!.jsonObject["id"]!!.jsonPrimitive.content == "o1") c["formerPersonUser"]!! else c["formerPersonRow"]!!
             },
@@ -179,6 +180,17 @@ class UserDeleterTest {
         val result = s.deleter.delete(session, loaded().copy(canEdit = false))
         assertEquals(UserDeleteResult.Refused("With the Operatives permission you can delete operatives only."), result)
         assertEquals("nothing is read or written", emptyList<Any>(), s.reads.asked + s.sink.batches + s.sink.committed)
+    }
+
+    /** Known issue #405: whether anything was paid is looked for in the list the rulebook names; with no name nobody is deleted. */
+    @Test
+    fun withNoNameForThePayHistoryNothingIsDeleted() = runTest {
+        val s = setup()
+        val sink = FakeSink()
+        val engine = CannedEngine(s.engine.answers - "PAY_RATE_HISTORY_COLLECTION")
+        val deleter = UserDeleter(engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), defaultReads(), jobsRecorder(mutableListOf()), MutableStateFlow(true))
+        assertEquals(UserDeleteResult.RulesUnavailable, deleter.delete(session, loaded()))
+        assertEquals("nothing is written", emptyList<Any>(), sink.batches + sink.committed)
     }
 
     /** P775: the delete rule is given each person's `staffAccountRoleOf`, as web and iOS give it theirs; without it nothing is deleted. */

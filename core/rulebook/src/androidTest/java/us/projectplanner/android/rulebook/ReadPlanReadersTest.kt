@@ -37,6 +37,16 @@ class ReadPlanReadersTest {
         assertEquals(emptyList<PlannedQuery>(), engine.jobQueryPlan(viewer("manager", uid = "", ids = "[]"), listOf("x"), enforced = true))
     }
 
+    /** `notificationInboxQueryPlan` (P718): the person's own newest 150; nobody signed in reads nothing. */
+    @Test fun theInboxReadsThePersonsNewest() = runTest {
+        assertEquals(
+            listOf(PlannedQuery.Where("notifications", "userId", "==", listOf("u1"), PlannedQuery.Newest("createdAt", 150))),
+            engine.notificationInboxQueryPlan("u1"),
+        )
+        assertEquals(emptyList<PlannedQuery>(), engine.notificationInboxQueryPlan(" "))
+        assertEquals("operativeDayRateHistory", engine.textConstant("PAY_RATE_HISTORY_COLLECTION"))
+    }
+
     @Test fun bookingsAreReadByOwnIdsInFoursOrWhollyForStaff() = runTest {
         assertEquals(
             listOf(

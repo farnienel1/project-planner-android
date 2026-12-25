@@ -1003,6 +1003,38 @@ class TaskEditControllerTest {
         assertNull(again.filled())
     }
 
+    /** Known issue #810: only a form brought back waits behind "Couldn't load the rules", so only there is the other button "Cancel". */
+    @Test fun aFormBroughtBackWithoutTheRulesSaysItIsWaiting() = runTest {
+        var silent = false
+        val rules = engine()
+        val quiet = object : RulebookEngine by rules {
+            override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
+                if (silent) RuleAnswer.NoAnswer("silent") else rules.call(function, args, memo)
+            override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> =
+                if (silent) calls.map { RuleAnswer.NoAnswer("silent") } else rules.batch(calls)
+        }
+        val first = TaskEditController(quiet, FakeEditing(), this, session, nowMs = { clock })
+        first.openNew(board(), "J1")
+        advanceUntilIdle()
+        first.change(first.form.value!!.draft.copy(title = "Fix gate"))
+        val filled = first.filled()!!
+
+        silent = true
+        val c = TaskEditController(quiet, FakeEditing(), this, session, nowMs = { clock })
+        c.openNew(board(), "J1")
+        advanceUntilIdle()
+        assertFalse((c.alert.value as TaskAlert.RulesUnavailable).broughtBack)
+        c.dismissAlert()
+        c.reopen(board(), null, filled)
+        advanceUntilIdle()
+        assertTrue((c.alert.value as TaskAlert.RulesUnavailable).broughtBack)
+        // Try again brings the same form back.
+        silent = false
+        c.retryAlert()
+        advanceUntilIdle()
+        assertEquals("Fix gate", c.form.value!!.draft.title)
+    }
+
     @Test fun anEditAndTheCompleteStepComeBackOnTheirOwnTask() = runTest {
         val editing = withFiles(FakeEditing())
         editing.openEdit(board(), task)

@@ -17,7 +17,8 @@ import us.projectplanner.android.data.TeamListPerson
 import us.projectplanner.android.data.TeamListQuery
 import us.projectplanner.android.data.TeamListing
 import us.projectplanner.android.data.TeamPersonBalance
-import us.projectplanner.android.rulebook.LeavePersonRows
+import us.projectplanner.android.rulebook.LeavePhoneList
+import us.projectplanner.android.rulebook.LeavePhoneLists
 import us.projectplanner.android.rulebook.LeaveRowStatusAnswer
 import us.projectplanner.android.rulebook.LeaveTeamRow
 import us.projectplanner.android.rulebook.TeamLeaveHero
@@ -65,7 +66,7 @@ class TeamLeavePresentTest {
             teamDayTitles = mapOf("2026-12-08" to "Tue 8 Dec", "2026-12-11" to "Fri 11 Dec"),
             teamSoon = TeamLeaveSoon(emptyList(), listOf("ollie"), 0, 1, "1 soon"), yearLabel = "Jan 2026 – Dec 2026", waitingWords = emptyMap(), alsoOff = emptyMap(),
             users = emptyList(), balance = LeaveBalance.Loading, bankHolidays = emptyMap(), bankHolidayStatus = HolidayStatus.Loaded, fromCache = false, failedSources = 0,
-            lists = LeavePersonRows(emptyList(), emptyList(), emptyList(), emptyList()), dayColours = emptyMap(),
+            lists = LeavePhoneLists(LeavePhoneList("", "", "", emptyList()), LeavePhoneList("", "", "", emptyList())), dayColours = emptyMap(),
         )
         assertEquals(
             listOf(

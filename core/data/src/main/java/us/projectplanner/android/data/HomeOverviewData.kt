@@ -404,7 +404,8 @@ class HomeOverviewData(
 
     /**
      * Up next and the cards wait only for the lists they read; the tasks and deadline listeners feed the active count
-     * alone, so until they answer (or when they can't) the title shows no count.
+     * alone, so until they answer (or when they can't) the title shows no count. An operative's jobs ([OrganizationData.jobs])
+     * come from those two as well, and do not wait for them either: the jobs of their bookings are there first.
      */
     val state: Flow<HomeOverviewState> = combine(
         listOf<Flow<Any?>>(
@@ -418,8 +419,9 @@ class HomeOverviewData(
     private suspend fun build(values: List<Any?>): HomeOverviewState {
         val viewer = values[0] as ViewerState
         val lists = values.subList(1, 8).map { it as Live? }
-        // Only the active count reads these: not loaded yet, or no answer, leaves the count out.
-        val taskRows = values[8] as? Live.Rows
+        // Only the active count reads these: not loaded yet, or no answer, leaves the count out. So does an operative's job
+        // still to be named or read: Up next has the jobs of its bookings, and the count would be too low.
+        val taskRows = (values[8] as? Live.Rows).takeUnless { (lists[1] as? Live.Rows)?.moreToCome == true }
         val deadlineRows = values[9] as? Live.Rows
         val now = values[10] as Long
         val unavailable = HomeOverviewState.RulesUnavailable

@@ -67,7 +67,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import us.projectplanner.android.rulebook.HolidayTimeSlot
 import us.projectplanner.android.rulebook.LeaveCalendarColour
-import us.projectplanner.android.rulebook.LeaveRowStatus
 import us.projectplanner.android.rulebook.LeaveRowTone
 import us.projectplanner.android.ui.booking.PendingSyncBadge
 import androidx.compose.ui.text.font.FontWeight
@@ -405,10 +404,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mine(
     item { LeaveCalendar(ui.leadingBlanks, ui.days, onDay = if (book != null) actions.onDay else null) }
     if (book != null) item { BookTimeOffSubmit(book, actions) }
     if (ui.bookUnavailable) item { NoticeWithRetry("leave.book", "leave.book.unavailable") }
-    // iOS `upcomingLeaveSection`, then `ownRequestsSection` (no buttons on its rows): `leaveRowsForPerson`'s lists.
-    item { SectionTitle(stringResource(R.string.leave_upcoming_title)) }
+    // iOS `upcomingLeaveSection`, then `ownRequestsSection` (no buttons on its rows): `leavePhoneLists`' lists and words.
+    item { SectionTitle(ui.upcomingWords.title) }
     if (ui.upcoming.isEmpty()) {
-        item { EmptyCard(stringResource(R.string.leave_upcoming_empty), "leave.upcoming.empty") }
+        item { EmptyCard(ui.upcomingWords.empty, "leave.upcoming.empty") }
     } else {
         items(ui.upcoming, key = { "upcoming." + it.id }) { row ->
             LeaveListCard(
@@ -419,15 +418,15 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mine(
             )
         }
     }
-    item { SectionTitle(stringResource(R.string.leave_requests_title)) }
+    item { SectionTitle(ui.requestsWords.title) }
     item {
         Text(
-            stringResource(R.string.leave_requests_note), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2,
+            ui.requestsWords.note, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2,
             modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp).testTag("leave.requests.note"),
         )
     }
     if (ui.requests.isEmpty()) {
-        item { EmptyCard(stringResource(R.string.leave_requests_empty), "leave.requests.empty") }
+        item { EmptyCard(ui.requestsWords.empty, "leave.requests.empty") }
     } else {
         items(ui.requests, key = { "request." + it.id }) { row -> LeaveListCard(row, "leave.request.${row.id}") }
     }
@@ -1026,7 +1025,7 @@ internal fun WaitingCard(row: LeaveRow, tag: String, decisions: LeaveDecisionsBi
 
 /**
  * One leave record on My leave or a Team person's page (iOS `HolidayRowView`): its days, slot, status word in its colour, "Pending sync", the
- * manager's note, and what it offers. Every word is `leaveRowsForPerson`'s; the tones are the app's own colours, and the
+ * manager's note, and what it offers. Every word is `leavePhoneLists`'; the tones are the app's own colours, and the
  * words take each tone's text variant ([PPInk.textFor]): amber, green and red words on the card were 3.10, 3.01 and
  * 4.54:1 in light mode.
  */
@@ -1039,8 +1038,6 @@ internal fun LeaveListCard(
     /** iOS `HolidayRowView` with `actionTitle: "Remove"` (a self-booker, 1.133.0 P300); null shows none. */
     onRemove: (() -> Unit)? = null,
     actionEnabled: Boolean = true,
-    /** My leave: "Cancellation pending manager approval" is said to the person who asked, never to who looks at their page. */
-    ownPage: Boolean = true,
 ) {
     val colour = when (row.tone) {
         LeaveRowTone.AMBER -> LeavePalette.Amber
@@ -1065,9 +1062,7 @@ internal fun LeaveListCard(
             onRequestCancellation?.let { RequestCancellationButton(actionEnabled, "$tag.requestCancellation", it) }
             onRemove?.let { RemoveOwnLeaveButton(actionEnabled, "$tag.remove", it) }
             // iOS: with no button, leave whose cancellation is waiting says who it waits for, in violet.
-            if (ownPage && row.status == LeaveRowStatus.CANCELLING && onRequestCancellation == null && onRemove == null) {
-                Text(stringResource(R.string.leave_cancellation_waiting), style = MaterialTheme.typography.bodySmall, color = PPInk.VioletText, modifier = Modifier.testTag("$tag.cancellationWaiting"))
-            }
+            row.waiting?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.VioletText, modifier = Modifier.testTag("$tag.cancellationWaiting")) }
         }
     }
 }
