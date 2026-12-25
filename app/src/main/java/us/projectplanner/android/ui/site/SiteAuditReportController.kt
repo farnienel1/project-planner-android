@@ -19,6 +19,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.DrawingLayout
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.siteAuditPhotosNotLoadedText
 import us.projectplanner.android.rulebook.siteAuditReportColors
 import us.projectplanner.android.rulebook.siteAuditReportInput
 import us.projectplanner.android.rulebook.siteAuditReportLayout
@@ -72,6 +73,8 @@ data class SiteAuditReportUi(
     val notice: SiteAuditReportNotice? = null,
     /** The PDF [SiteAuditReportController.make] made, for its card and its "Share PDF". */
     val made: File? = null,
+    /** "Some photos are missing": the rulebook's words on the PDF just made, which waits for "Share anyway" or "Cancel". */
+    val missingPhotos: String? = null,
 )
 
 /** What a report is made of ([SiteAuditReportController.make]). */
@@ -98,8 +101,8 @@ sealed interface SiteAuditReportAsk {
  * [audit] is the audit as `parseSiteAuditDocument` read it; [job] the job as `siteAuditReportInput` reads it
  * (`clientName`, address lines). A photo that did not load is passed as nothing; the rulebook then gives it
  * `SITE_AUDIT_REPORT_MISSING_PHOTO` and the renderer draws the grey box. Dates are the rulebook's, in [timeZone] (the
- * organisation's `organizationTimeZone`). iOS also warns before sharing a PDF with grey boxes, in Swift words (P130 (f)):
- * not on Android until the rulebook has them (known issue #77).
+ * organisation's `organizationTimeZone`). A PDF with grey boxes is shared only after "Share anyway"
+ * (`siteAuditPhotosNotLoadedText`, iOS `shareAuditPDF`).
  */
 class SiteAuditReportController(
     private val engine: RulebookEngine,
@@ -114,29 +117,36 @@ class SiteAuditReportController(
     private val _ui = MutableStateFlow(SiteAuditReportUi())
     val ui: StateFlow<SiteAuditReportUi> = _ui
 
+    /** Every photo is in [SiteAuditReportUi.made]. */
+    private var madeWhole = false
+
     fun share(audit: JsonObject, job: JsonObject?) = start(sharing = true) { SiteAuditReportAsk.Ready(audit, job) }
 
     /** Makes the PDF without sharing it (iOS: the PDF of an audit just submitted): [SiteAuditReportUi.made]. */
     fun make(ask: suspend () -> SiteAuditReportAsk) = start(sharing = false, ask)
 
-    /** Shares the PDF [make] made; makes it again when its file has been swept. */
+    /** Shares the PDF [make] made; makes it again when its file has been swept, or when photos are missing: they may load now, as iOS. */
     fun shareMade(ask: suspend () -> SiteAuditReportAsk) {
         val file = _ui.value.made
-        if (file != null && file.exists()) _ui.update { it.copy(share = file) } else start(sharing = true, ask)
+        if (file != null && madeWhole && file.exists()) _ui.update { it.copy(share = file) } else start(sharing = true, ask)
     }
 
     private fun start(sharing: Boolean, ask: suspend () -> SiteAuditReportAsk) {
         if (_ui.value.preparing) return
-        _ui.update { it.copy(preparing = true, share = null, notice = null) }
+        _ui.update { it.copy(preparing = true, share = null, notice = null, missingPhotos = null) }
         scope.launch {
             val outcome = when (val asked = ask()) {
                 is SiteAuditReportAsk.Ready -> build(asked.audit, asked.job)
                 SiteAuditReportAsk.RulesUnavailable -> Built.RulesUnavailable
                 SiteAuditReportAsk.Failed -> Built.Failed
             }
+            if (outcome is Built.Ready) madeWhole = outcome.missingPhotos == null
             _ui.update {
                 when (outcome) {
-                    is Built.Ready -> it.copy(preparing = false, made = outcome.file, share = outcome.file.takeIf { sharing })
+                    is Built.Ready -> it.copy(
+                        preparing = false, made = outcome.file, share = outcome.file.takeIf { sharing && outcome.missingPhotos == null },
+                        missingPhotos = outcome.missingPhotos.takeIf { sharing },
+                    )
                     Built.RulesUnavailable -> it.copy(preparing = false, notice = SiteAuditReportNotice.RulesUnavailable { start(sharing, ask) })
                     Built.Failed -> it.copy(preparing = false, notice = SiteAuditReportNotice.Failed)
                 }
@@ -144,11 +154,18 @@ class SiteAuditReportController(
         }
     }
 
+    /** "Share anyway": the PDF with its grey boxes. */
+    fun shareAnyway() = _ui.update { if (it.missingPhotos == null) it else it.copy(share = it.made, missingPhotos = null) }
+
+    /** "Cancel": nothing is shared. */
+    fun cancelShare() = _ui.update { it.copy(missingPhotos = null) }
+
     /** The share sheet has the file. */
     fun shared() = _ui.update { it.copy(share = null) }
 
     private sealed interface Built {
-        data class Ready(val file: File) : Built
+        /** [missingPhotos]: what to say of its grey boxes; null when every photo is in it. */
+        data class Ready(val file: File, val missingPhotos: String?) : Built
         data object RulesUnavailable : Built
         data object Failed : Built
     }
@@ -201,8 +218,12 @@ class SiteAuditReportController(
                 photos.forEach { (id, p) -> if (p.drawable) put(id, p.file) }
                 logoPicture?.let { put(LOGO_REF, it.file) }
             }
+            // Every photo that is a grey box in the PDF, as iOS and web count them.
+            val withPhoto = items.filter { !it.text("imageURL").isNullOrBlank() }
+            val missing = engine.siteAuditPhotosNotLoadedText(withPhoto.size, withPhoto.count { photos[it.text("id").orEmpty()]?.drawable != true })
+                ?: return Built.RulesUnavailable
             val file = writer.write(layout, widths, drawable, missingFill) ?: return Built.Failed
-            return Built.Ready(file)
+            return Built.Ready(file, missing.value)
         } finally {
             all.forEach { (it as? PictureLoad.Loaded)?.picture?.file?.delete() }
         }

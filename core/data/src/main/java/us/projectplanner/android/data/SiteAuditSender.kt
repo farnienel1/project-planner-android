@@ -112,7 +112,10 @@ interface SiteAuditSending {
     /** Why [draft] cannot be submitted, in the rulebook's words; `.value` null when it can. Null without an answer. */
     suspend fun problem(draft: SiteAuditDraft): Answered<String>?
 
-    /** The pick-time check of a photo (`photoPrepareRefusal`, `uploadAllowed` for `site_audit_photo`). */
+    /**
+     * The pick-time check of a photo that is drawn again before it is kept: its type and bytes (`uploadAllowed` for
+     * `site_audit_photo`) and `photoPrepareRefusal`. The cap is for the photo as it is sent.
+     */
     suspend fun checkPhoto(source: UploadSource): UploadCheckResult
 
     /** The same before a picked photo is copied, when the picker told its size. Null: go on. */
@@ -137,7 +140,7 @@ interface SiteAuditSending {
  *    (`personalSiteAuditValidationError`, `siteAuditFieldLimitError`) and `offlineAvailability("site_audit.submit")`, then
  *    marks the audit submitted on the phone ([SiteAuditDraftStore]) before anything is sent.
  * 2. **Each photo** goes to `siteAuditPhotoObjectPath({ kind: 'project' … })` for the audit's created moment and the
- *    photo's own place, through [StorageUploader] (`uploadAllowed`, never shrunk: P92), then its link is read. Each link is
+ *    photo's own place, through [StorageUploader] (`uploadAllowed`) as it is kept on the phone, then its link is read. Each link is
  *    kept as it comes, so a retry sends only the rest, to the same names. A photo that takes longer than [photoLimitMs]
  *    stops the try.
  * 3. **The audit** is written once, after every photo, in one transaction: `siteAuditWriteFields(null, audit)` with
@@ -205,10 +208,10 @@ class SiteAuditSender(
 
     override fun drafts(session: Session): Flow<List<SiteAuditDraft>> = store.drafts(SiteAuditDraftOwner(session))
 
-    override suspend fun checkPhoto(source: UploadSource): UploadCheckResult = uploader.check(UPLOAD_KIND, source)
+    override suspend fun checkPhoto(source: UploadSource): UploadCheckResult = uploader.checkPick(UPLOAD_KIND, source)
 
     override suspend fun checkPhotoBeforeCopy(fileName: String, declaredType: String?, sizeBytes: Long): UploadCheckResult? =
-        uploader.checkBeforeCopy(UPLOAD_KIND, fileName, declaredType, sizeBytes)
+        uploader.checkPickBeforeCopy(UPLOAD_KIND, fileName, declaredType, sizeBytes)
 
     /**
      * The rulebook has no check named for a job's audit (web proposal P702), so its words come from the personal audit's,

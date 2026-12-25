@@ -44,6 +44,8 @@
     <!-- The report PDF's button (iOS SiteAuditDetailView). -->
     <string name="site_audit_share">Share</string>
     <string name="site_audit_preparing">Preparing…</string>
+    <string name="site_audit_photos_missing">Some photos are missing</string>
+    <string name="site_audit_share_anyway">Share anyway</string>
     <!-- Create Personal Site Audit and Share PDF (wave 7 slice 1; iOS PersonalSiteAuditViews.swift). The title, the
          privacy note and the field labels are the rulebook's; these are iOS's Swift words (P130 (e), known issue #78). -->
     <string name="personal_audit_not_linked">Not linked to any job.</string>

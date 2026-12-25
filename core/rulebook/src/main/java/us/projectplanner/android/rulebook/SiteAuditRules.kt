@@ -42,6 +42,18 @@ suspend fun RulebookEngine.siteAuditTypeChips(types: List<String>): List<String>
         .map { it.valueOrNull().textValue() ?: return null }
 }
 
+/** `SITE_AUDIT_PHOTO_SPEC`: how a photo of a job's audit is stored, a JPEG at most [maxLongEdge] px on its long edge at [quality] (0 to 1). */
+data class SiteAuditPhotoSpec(val maxLongEdge: Int, val quality: Double)
+
+/** `SITE_AUDIT_PHOTO_SPEC` (§29). Null when the engine had no answer. iOS: `SiteAuditMediaProcessor.uploadMaxPixelDimension` (Swift). */
+suspend fun RulebookEngine.siteAuditPhotoSpec(): SiteAuditPhotoSpec? {
+    val spec = constant("SITE_AUDIT_PHOTO_SPEC").valueOrNull() as? JsonObject ?: return null
+    return SiteAuditPhotoSpec(
+        maxLongEdge = spec["maxLongEdge"].number()?.toInt()?.takeIf { it > 0 } ?: return null,
+        quality = (spec["quality"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull?.takeIf { it > 0 && it <= 1 } ?: return null,
+    )
+}
+
 /** `siteAuditListStats`: the figures above a list of audits; [chips] is each type with how many. */
 data class SiteAuditListStats(val auditCount: Int, val itemCount: Int, val photoCount: Int, val chips: List<Pair<String, Int>>)
 

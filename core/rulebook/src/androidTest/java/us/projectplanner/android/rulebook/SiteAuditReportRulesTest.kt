@@ -6,8 +6,11 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -100,6 +103,18 @@ class SiteAuditReportRulesTest {
 
     @Test fun theMissingPictureGreyIsTheReportsBorderColour() = runTest {
         assertEquals("#EEF0F3", engine.siteAuditReportColors()!!["border"])
+    }
+
+    /** P130 (f): every sample of the shared fixture, none, one, some and all of the photos missing. */
+    @Test fun whatIsSaidOfPhotosThatDidNotLoad() = runTest {
+        val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it.text("function") == "siteAuditPhotosNotLoadedText" }
+        assertEquals(6, samples.size)
+        for (sample in samples) {
+            val input = sample.getValue("input").jsonObject
+            val answer = engine.siteAuditPhotosNotLoadedText(photos = input.getValue("photos").jsonPrimitive.int, notLoaded = input.getValue("notLoaded").jsonPrimitive.int)
+            assertEquals(sample.text("name"), Answered(sample.text("expected")), answer)
+        }
     }
 
     @Test fun notALayoutIsNoLayout() = runTest {

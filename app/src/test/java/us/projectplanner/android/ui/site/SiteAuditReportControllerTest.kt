@@ -14,6 +14,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -72,6 +73,11 @@ class SiteAuditReportControllerTest {
             "siteAuditReportInput" to { a -> JsonObject(mapOf("composed" to JsonPrimitive(true), "request" to a[0])) },
             "siteAuditReportLayout" to { _ -> layout },
             "siteAuditReportTextWidth" to { a -> JsonPrimitive(if ((a[0] as JsonPrimitive).content == "Page 1 of 1") 41.5 else 88.0) },
+            // As the rulebook: words when a photo is a grey box, nothing when every photo is in the PDF.
+            "siteAuditPhotosNotLoadedText" to { a ->
+                val missing = a[0].jsonObject.getValue("notLoaded").jsonPrimitive.content
+                if (missing == "0") JsonNull else JsonPrimitive("$missing of ${a[0].jsonObject.getValue("photos").jsonPrimitive.content} missing")
+            },
             // Constants come through `batch` with the constant's name (`RulebookEngine.constant`).
             "SITE_AUDIT_REPORT_COLORS" to { _ -> Json.parseToJsonElement("""{"ink":"#0B1020","border":"#EEF0F3"}""") },
         ),
@@ -140,7 +146,12 @@ class SiteAuditReportControllerTest {
         assertEquals(setOf("i1", "logo"), files.keys)
         // The grey box of a photo that did not load is `SITE_AUDIT_REPORT_COLORS.border`.
         assertEquals("#EEF0F3", writer.fill)
+        // A photo is missing: said before anything is shared.
+        assertNull(c.ui.value.share)
+        assertEquals("1 of 2 missing", c.ui.value.missingPhotos)
+        c.shareAnyway()
         assertEquals(File("SiteAudit.pdf"), c.ui.value.share)
+        assertNull(c.ui.value.missingPhotos)
         assertFalse(c.ui.value.preparing)
         assertNull(c.ui.value.notice)
         // The downloaded pictures are removed once the PDF is written.
@@ -148,6 +159,53 @@ class SiteAuditReportControllerTest {
 
         c.shared()
         assertNull(c.ui.value.share)
+    }
+
+    private val both = mapOf("https://files.test/crack.jpg" to loaded(4, 3), "https://files.test/gone.jpg" to loaded(3, 4))
+
+    @Test fun aPdfWithEveryPhotoIsSharedAtOnce() = runTest {
+        val c = controller(this, engine(), Pictures(dir(), both), Writer())
+        c.share(audit, job)
+        advanceUntilIdle()
+        assertEquals(File("SiteAudit.pdf"), c.ui.value.share)
+        assertNull(c.ui.value.missingPhotos)
+    }
+
+    @Test fun cancelSharesNothingAndTheNextTapAsksAgain() = runTest {
+        val c = controller(this, engine(), Pictures(dir(), emptyMap()), Writer())
+        c.share(audit, job)
+        advanceUntilIdle()
+        assertEquals("2 of 2 missing", c.ui.value.missingPhotos)
+        c.cancelShare()
+        assertNull(c.ui.value.missingPhotos)
+        c.shareAnyway()
+        assertNull("the question is gone", c.ui.value.share)
+        c.share(audit, job)
+        advanceUntilIdle()
+        assertEquals("2 of 2 missing", c.ui.value.missingPhotos)
+    }
+
+    /** The PDF of an audit just submitted: its photos are looked for again before it is shared, as on the iPhone. */
+    @Test fun aMadePdfWithPhotosMissingIsMadeAgainWhenShared() = runTest {
+        val pdf = File.createTempFile("SiteAudit", ".pdf", dir())
+        var answers: Map<String, (File) -> PictureLoad> = emptyMap()
+        val dir = dir()
+        val c = controller(this, engine(), { url -> answers[url]?.invoke(File.createTempFile("pic", ".jpg", dir)) ?: PictureLoad.Missing }, Writer().apply { answer = pdf }, logo = Answered(null))
+        var asked = 0
+        val ask: suspend () -> SiteAuditReportAsk = { asked++; SiteAuditReportAsk.Ready(audit, job) }
+        c.make(ask)
+        advanceUntilIdle()
+        assertEquals("nothing is said before Share", SiteAuditReportUi(made = pdf), c.ui.value)
+        c.shareMade(ask)
+        advanceUntilIdle()
+        assertEquals("2 of 2 missing", c.ui.value.missingPhotos)
+        c.cancelShare()
+        answers = both
+        c.shareMade(ask)
+        advanceUntilIdle()
+        assertEquals(pdf, c.ui.value.share)
+        assertNull(c.ui.value.missingPhotos)
+        assertEquals(3, asked)
     }
 
     @Test fun noLogoAndAnUndecodableLogoGiveTheBadge() = runTest {
@@ -167,10 +225,12 @@ class SiteAuditReportControllerTest {
         val engine = engine()
         val pictures = Pictures(dir(), mapOf("https://files.test/crack.jpg" to loaded(4032, 3024, drawable = false)))
         val writer = Writer()
-        controller(this, engine, pictures, writer).share(audit, job)
+        val c = controller(this, engine, pictures, writer)
+        c.share(audit, job)
         advanceUntilIdle()
         assertEquals(Json.parseToJsonElement("""{"i1":{"width":4032,"height":3024}}"""), request(engine)["photos"])
         assertFalse("i1" in writer.drew!!.third)
+        assertEquals("the grey box is counted", "2 of 2 missing", c.ui.value.missingPhotos)
     }
 
     @Test fun aSlowPhotoStopsAtTwentySecondsAndIsMissing() = runTest {
@@ -186,14 +246,14 @@ class SiteAuditReportControllerTest {
         advanceUntilIdle()
         assertEquals(JsonObject(emptyMap()), request(engine)["photos"])
         assertEquals(JsonNull, request(engine)["logo"])
-        assertEquals(File("SiteAudit.pdf"), c.ui.value.share)
+        assertEquals("2 of 2 missing", c.ui.value.missingPhotos)
     }
 
     @Test fun noRulebookAnswerIsNeverAGuessedPdf() = runTest {
-        for (missing in listOf("siteAuditReportInput", "siteAuditReportLayout", "siteAuditReportTextWidth", "SITE_AUDIT_REPORT_COLORS")) {
+        for (missing in listOf("siteAuditReportInput", "siteAuditReportLayout", "siteAuditReportTextWidth", "SITE_AUDIT_REPORT_COLORS", "siteAuditPhotosNotLoadedText")) {
             val engine = engine().also { it.answers.remove(missing) }
             val writer = Writer()
-            val c = controller(this, engine, Pictures(dir(), emptyMap()), writer)
+            val c = controller(this, engine, Pictures(dir(), both), writer)
             c.share(audit, job)
             advanceUntilIdle()
             assertNull(missing, writer.drew)
@@ -298,7 +358,7 @@ class SiteAuditReportControllerTest {
     @Test fun aMadePdfIsSharedOnlyWhenAskedAndMadeAgainOnceItIsGone() = runTest {
         val pdf = File.createTempFile("SiteAudit", ".pdf", dir())
         val writer = Writer().apply { answer = pdf }
-        val c = controller(this, engine(), Pictures(dir(), emptyMap()), writer, logo = Answered(null))
+        val c = controller(this, engine(), Pictures(dir(), both), writer, logo = Answered(null))
         var asked = 0
         val ask: suspend () -> SiteAuditReportAsk = { asked++; SiteAuditReportAsk.Ready(audit, job) }
         c.make(ask)

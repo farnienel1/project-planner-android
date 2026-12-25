@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.ViewInAr
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -676,6 +677,8 @@ fun SiteAuditDetailScreen(viewModel: JobSiteAuditsViewModel, session: Session, s
             onReportFile = { reporting = it },
             report = report,
             onShare = { audit, job -> controller?.share(audit, job) },
+            onShareAnyway = { controller?.shareAnyway() },
+            onCancelShare = { controller?.cancelShare() },
             photos = AuditPagePhotos(pictures, viewModel::showPhoto, viewModel::releasePhoto),
         )
         // Before the report sheet, which opens over it from its "…" (iOS `.fileReportSheet($viewerReportTarget)`).
@@ -700,6 +703,8 @@ internal fun SiteAuditDetailContent(
     onReportFile: (FileReportTarget) -> Unit = {},
     report: SiteAuditReportUi = SiteAuditReportUi(),
     onShare: (JsonObject, JsonObject?) -> Unit = { _, _ -> },
+    onShareAnyway: () -> Unit = {},
+    onCancelShare: () -> Unit = {},
     photos: AuditPagePhotos = AuditPagePhotos(),
 ) {
     val audit = (state as? PageState.Ready)?.value?.audits?.firstOrNull { it.id == auditId }
@@ -747,6 +752,23 @@ internal fun SiteAuditDetailContent(
             }
         }
     }
+    report.missingPhotos?.let { MissingPhotosQuestion(it, onShareAnyway, onCancelShare) }
+}
+
+/** iOS's alert before a PDF with grey boxes is shared: [message] is `siteAuditPhotosNotLoadedText`. */
+@Composable
+internal fun MissingPhotosQuestion(message: String, onShareAnyway: () -> Unit, onCancel: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(stringResource(R.string.site_audit_photos_missing)) },
+        text = { Text(message, modifier = Modifier.testTag("siteAuditMissingPhotos.message")) },
+        confirmButton = {
+            TextButton(onClick = onShareAnyway, modifier = Modifier.testTag("siteAuditMissingPhotos.share")) { Text(stringResource(R.string.site_audit_share_anyway)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel, modifier = Modifier.testTag("siteAuditMissingPhotos.cancel")) { Text(stringResource(R.string.cancel)) }
+        },
+    )
 }
 
 /** iOS `SiteAuditDetailView`'s navy header (SiteAuditView.swift:2337–2356): the type, the job, then who, when and how many items. */

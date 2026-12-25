@@ -39,7 +39,7 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.ui.pay.claims.LocationStrip
+import us.projectplanner.android.rulebook.SiteAuditPhotoSpec
 
 /**
  * A new site audit's form (parity A53) against hand-canned rulebook answers and the real store on a temporary folder: the
@@ -48,7 +48,7 @@ import us.projectplanner.android.ui.pay.claims.LocationStrip
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SiteAuditCreateControllerTest {
-    private class Engine(var silent: Boolean = false) : RulebookEngine {
+    private class Engine(var silent: Boolean = false, var photoSpec: Boolean = true) : RulebookEngine {
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
@@ -60,6 +60,7 @@ class SiteAuditCreateControllerTest {
                 "SITE_AUDIT_FIELD_LABELS" -> JsonObject(mapOf("customTitle" to JsonPrimitive("Title (optional)"), "title" to JsonPrimitive("Title")))
                 "dayKeyInOrganizationZone" -> JsonPrimitive("2026-12-24")
                 "personSignatureName" -> JsonPrimitive("Pat Paye")
+                "SITE_AUDIT_PHOTO_SPEC" -> if (photoSpec) JsonObject(mapOf("maxLongEdge" to JsonPrimitive(1280), "quality" to JsonPrimitive(0.72))) else return RuleAnswer.NoAnswer("no spec")
                 "taskDateText" -> JsonPrimitive("text ${text(0)}")
                 "siteAuditFieldCounter" -> text(1).length.let { n -> JsonObject(mapOf("label" to JsonPrimitive("$n / 10"), "over" to JsonPrimitive(n > 10), "blocksSave" to JsonPrimitive(n > 10))) }
                 else -> return RuleAnswer.NoAnswer("not canned: $function")
@@ -96,14 +97,17 @@ class SiteAuditCreateControllerTest {
 
     private var made = 0
 
-    private inner class Rig(test: TestScope, strip: LocationStrip = LocationStrip.Clean, kept: SiteAuditDraftStore? = null) {
+    /** [drawable] false: a photo the phone cannot draw. */
+    private inner class Rig(test: TestScope, drawable: Boolean = true, kept: SiteAuditDraftStore? = null) {
         val engine = Engine()
         val sending = Sending()
         val store = kept ?: SiteAuditDraftStore({ folder }, StandardTestDispatcher(test.testScheduler))
         var now = 1_000L
+        val drawnAt = mutableListOf<SiteAuditPhotoSpec>()
         val form = SiteAuditCreateController(
-            engine, sending, store, session, scope = test, persistIn = test, stripLocation = { _, _ -> strip },
-            locationRefused = "location not removed", unreadable = "could not be read", photoNotKept = "photo not kept", photoTitle = "Photo item", nowMs = { now }, newId = { "id${++made}" },
+            engine, sending, store, session, scope = test, persistIn = test,
+            redraw = { file, spec -> drawnAt += spec; if (drawable) file.writeText("drawn again"); drawable },
+            unreadable = "could not be read", photoNotKept = "photo not kept", photoTitle = "Photo item", nowMs = { now }, newId = { "id${++made}" },
         )
         val ui get() = form.ui.value
         suspend fun kept() = store.drafts(owner).first()
@@ -115,8 +119,8 @@ class SiteAuditCreateControllerTest {
     private fun picked(name: String = "camera.jpg"): UploadSource =
         UploadSource(File.createTempFile("pick", ".jpg").apply { deleteOnExit(); writeBytes(byteArrayOf(-1, -40)) }, name, null, photo = true)
 
-    private fun TestScope.opened(strip: LocationStrip = LocationStrip.Clean, on: SiteAuditDraftJob? = job): Rig {
-        val r = Rig(this, strip)
+    private fun TestScope.opened(drawable: Boolean = true, on: SiteAuditDraftJob? = job): Rig {
+        val r = Rig(this, drawable)
         r.form.open(on)
         advanceUntilIdle()
         return r
@@ -266,18 +270,52 @@ class SiteAuditCreateControllerTest {
     }
 
     @Test fun aRefusedPhotoIsDeletedAndSaysWhy() = runTest {
-        val r = opened(strip = LocationStrip.Failed)
+        val r = opened(drawable = false)
         r.form.newItem()
         val pick = picked()
         r.photo(pick)
         advanceUntilIdle()
-        assertEquals("location not removed", r.ui.photoError)
+        assertEquals("could not be read", r.ui.photoError)
         assertFalse(pick.file.exists())
         r.sending.photo = UploadCheckResult.Refused("This file is too large.")
         r.photo(picked())
         advanceUntilIdle()
         assertEquals("This file is too large.", r.ui.photoError)
         assertTrue(r.ui.item!!.photo.isEmpty())
+    }
+
+    /** P131 (b): what is kept is the photo drawn again at the rulebook's size, so the draft, the PDF and the upload have the same one. */
+    @Test fun aPhotoIsKeptDrawnAgainAsAJpeg() = runTest {
+        val r = opened()
+        r.form.next()
+        r.form.newItem()
+        r.photo(picked("door.heic").copy(declaredType = "image/heic"))
+        r.form.multiAdd(listOf({ picked("wall.png").copy(declaredType = "image/png") }))
+        advanceUntilIdle()
+        val added = r.ui.draft!!.items.single()
+        for ((item, name) in listOf(r.ui.item!! to "door.jpg", added to "wall.jpg")) {
+            assertEquals(name to "image/jpeg", item.fileName to item.declaredType)
+            assertEquals("drawn again", r.form.photo(item)!!.readText())
+        }
+        assertEquals(List(2) { SiteAuditPhotoSpec(1280, 0.72) }, r.drawnAt)
+    }
+
+    @Test fun withoutItsSizeAPhotoIsNotTaken() = runTest {
+        val r = opened()
+        r.form.newItem()
+        r.engine.photoSpec = false
+        val pick = picked()
+        r.photo(pick)
+        advanceUntilIdle()
+        assertTrue(r.ui.item!!.photo.isEmpty())
+        assertTrue(r.drawnAt.isEmpty())
+        assertFalse(pick.file.exists())
+        r.engine.photoSpec = true
+        r.ui.retry!!()
+        r.photo(picked())
+        advanceUntilIdle()
+        assertNull(r.ui.retry)
+        assertTrue(r.ui.item!!.photo.isNotEmpty())
     }
 
     /** "Add item" stays on while Multi-add runs: the place is given on Save, so no two photos share one Storage name. */
