@@ -43,6 +43,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -53,7 +54,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import us.projectplanner.android.R
@@ -140,11 +140,17 @@ internal fun libraryEntryController(
     )
 }
 
-/** The library as a page: the "No qualifications match" and "in this list" texts tell a search from an empty list. */
-internal fun libraryPage(state: ReadState<QualificationLibrary>, query: String): PageState<LibraryUi> = when (state) {
+/** The server holds no entry at all: nothing in it, not nothing found, and not the phone's own copy. */
+internal fun libraryEmpty(state: ReadState<QualificationLibrary>): Boolean = state is ReadState.Ready && state.value.total == 0 && state.failedSources == 0 && !state.fromCache
+
+/**
+ * The library as a page: the "No qualifications match" and "in this list" texts tell a search from an empty list. [filling]
+ * ([StarterLibrary.filling]): an empty library is still loading until the ready-made entries are in.
+ */
+internal fun libraryPage(state: ReadState<QualificationLibrary>, query: String, filling: Boolean = false): PageState<LibraryUi> = when (state) {
     ReadState.Loading -> PageState.Loading
     ReadState.RulesUnavailable -> PageState.RulesUnavailable
-    is ReadState.Ready -> {
+    is ReadState.Ready -> if (filling && libraryEmpty(state)) PageState.Loading else {
         val lib = state.value
         PageState.Ready(
             LibraryUi(
@@ -166,6 +172,40 @@ internal fun libraryRow(row: QualificationRecord): LibraryRowUi {
     return LibraryRowUi(row.id, r.text("name").orEmpty(), line("awardingBody", "code"), line("section", "awardingBody", "code"))
 }
 
+/**
+ * The company's ready-made qualifications (P751), for the library page and the picker: [fill] each time the page is opened, by
+ * somebody who keeps the library and nobody else, and only while it is open: what is left is for the next opening. Whether it
+ * could be filled is never said (web and the iPhone too).
+ */
+internal class StarterLibrary(private val scope: CoroutineScope, private val fill: suspend () -> Unit) {
+    private val mutableFilling = MutableStateFlow(true)
+
+    /** Until the fill has ended, or it is known that this person fills nothing. */
+    val filling: StateFlow<Boolean> = mutableFilling.asStateFlow()
+    private var keeps = false
+    private var running: Job? = null
+
+    /** The page is open, and `canManageOrganisationQualifications` has answered [allowed] (null: no answer). */
+    fun opened(allowed: Boolean?) {
+        keeps = allowed == true
+        if (!keeps) mutableFilling.value = false
+        openedAgain()
+    }
+
+    fun openedAgain() {
+        if (!keeps || running?.isActive == true) return
+        mutableFilling.value = true
+        running = scope.launch {
+            fill()
+            mutableFilling.value = false
+        }
+    }
+
+    fun closed() {
+        running?.cancel()
+    }
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class QualificationLibraryViewModel @Inject constructor(
@@ -175,19 +215,22 @@ class QualificationLibraryViewModel @Inject constructor(
     private val data = MutableStateFlow<QualificationLibraryData?>(null)
     val query = MutableStateFlow("")
     private val section = MutableStateFlow<String?>(null)
+    private var session: Session? = null
+    private val starter = StarterLibrary(viewModelScope) { editor.fillStarterLibrary(session ?: return@StarterLibrary, data.value?.serverIds ?: return@StarterLibrary) }
 
     val ui: StateFlow<PageState<LibraryUi>> = combine(data, query, section) { d, q, s -> Triple(d, q, s) }
-        .flatMapLatest { (d, q, s) -> d?.state(q, s)?.map { libraryPage(it, q) } ?: flowOf(PageState.Loading) }
+        .flatMapLatest { (d, q, s) -> d?.state(q, s)?.combine(starter.filling) { state, filling -> libraryPage(state, q, filling) } ?: flowOf(PageState.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
     fun open(session: Session, shared: SessionDataViewModel) {
-        if (data.value != null) return
+        if (data.value != null) return starter.openedAgain()
         this.session = session
         data.value = QualificationLibraryData(shared.engine, shared.listener, session, viewModelScope)
         val asked = shared.listener.retryAsks
         viewModelScope.launch {
             flow { emit(shared.engine.canManageOrganisationQualifications(session.userDocument)) }.startedAgain(asked) { it == null }.collectLatest { allowed ->
                 keeper.value = if (allowed == null) PageState.RulesUnavailable else PageState.Ready(allowed)
+                starter.opened(allowed)
                 if (allowed == true) editor.gates(QUALIFICATIONS_LIBRARY_ACTION, asked).collect { keeping.value = libraryKeeper(it, context.getString(R.string.engine_failed)) }
             }
         }
@@ -197,7 +240,6 @@ class QualificationLibraryViewModel @Inject constructor(
     private val keeper = MutableStateFlow<PageState<Boolean>>(PageState.Loading)
     val hub: StateFlow<PageState<Boolean>> = keeper.asStateFlow()
 
-    private var session: Session? = null
     private val keeping = MutableStateFlow(LibraryKeeperUi())
     internal val library: StateFlow<LibraryKeeperUi> = keeping.asStateFlow()
 
@@ -217,6 +259,7 @@ class QualificationLibraryViewModel @Inject constructor(
         query.value = ""
         section.value = null
         entry.close()
+        starter.closed()
     }
 }
 

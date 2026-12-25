@@ -62,7 +62,8 @@ class QualificationLibraryData(
     session: Session,
     scope: CoroutineScope,
 ) {
-    private class Loaded(val rows: List<QualificationRecord>, val chips: List<QualificationChip>, val all: String)
+    /** [ids]: every document's, an entry with no name included. */
+    private class Loaded(val rows: List<QualificationRecord>, val chips: List<QualificationChip>, val all: String, val ids: Set<String>)
 
     private val loaded: Flow<ReadState<Loaded>> = listener.listen(session.organizationId, listOf(PlannedQuery.All("qualifications")))
         .distinctUntilChanged()
@@ -76,7 +77,7 @@ class QualificationLibraryData(
             val rows = docs.zip(records) { doc, record -> QualificationRecord(doc.id, record, doc.data) }.sortedBy { it.record.text("name").orEmpty() }
             val chips = chips(rows) ?: return@mapLatest ReadState.RulesUnavailable
             val all = engine.qualificationFilterAll() ?: return@mapLatest ReadState.RulesUnavailable
-            ReadState.Ready(Loaded(rows, chips, all), live.fromCache, live.failedSources)
+            ReadState.Ready(Loaded(rows, chips, all, live.documents.map { it.id }.toSet()), live.fromCache, live.failedSources)
         }
         .startedAgain(listener.retryAsks) { it == ReadState.RulesUnavailable }
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
@@ -91,6 +92,9 @@ class QualificationLibraryData(
 
     /** Every entry, for the name check and the edit form; null while the library has not been read or the rules gave no answer. */
     val entries: Flow<List<QualificationRecord>?> = loaded.map { (it as? ReadState.Ready)?.value?.rows }
+
+    /** Every document's id as the server has them ([QualificationsEditor.fillStarterLibrary]); null while the rows are the phone's own or could not be read. */
+    val serverIds: Flow<Set<String>?> = loaded.map { state -> (state as? ReadState.Ready)?.takeIf { !it.fromCache && it.failedSources == 0 }?.value?.ids }
 
     /**
      * The library searched for [query] in chip [section] (null: "All"). [without]: the ids left out of the rows, the

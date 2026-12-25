@@ -2,11 +2,14 @@ package us.projectplanner.android.data
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.tasks.await
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -16,6 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.starterQualificationWrites
 import us.projectplanner.android.rulebook.text
 import java.io.File
 import java.util.UUID
@@ -63,7 +67,7 @@ class QualificationsRulesEmulatorTest {
     private fun editor(who: WriterRulesRig.Person): QualificationsEditor {
         val engine = TestEngine.engine
         return QualificationsEditor(
-            engine, rig().writer(who.db), FirestoreDocumentReader(who.db), StorageUploader(engine, Store),
+            engine, rig().writer(who.db, signedIn = who.uid), FirestoreDocumentReader(who.db), StorageUploader(engine, Store),
             { path -> "https://files.example.test/$path" }, OfflineGate(engine), MutableStateFlow(true),
         )
     }
@@ -206,5 +210,37 @@ class QualificationsRulesEmulatorTest {
                 assertEquals(who.key, "Asbestos awareness", stored.text("name"))
             }
         }
+    }
+
+    /** The ready-made library (P751): only what is missing is made, and only for a manager or an admin. */
+    @Test fun adminsAndManagersFillTheStarterLibraryAndNobodyElseDoes() = runBlocking {
+        rig()
+        val organisation = "organizations/${rig().org}"
+        val folder = "$organisation/qualifications"
+        val starter = TestEngine.engine.starterQualificationWrites(emptySet(), 1_000)!!
+        val codes = starter.map { it.documentId }
+        suspend fun fill(who: WriterRulesRig.Person, there: Set<String>) = editor(who).fillStarterLibrary(rig().session(who), flowOf(there))
+        suspend fun entry(id: String) = rig().stored(admin.db, "$folder/$id")
+        suspend fun missing() = codes.toSet() - admin.db.collection(folder).get().await().documents.map { it.id }.toSet()
+
+        assertFalse(fill(operative, emptySet()))
+        assertEquals(codes.toSet(), missing())
+
+        // Renamed before, and not on the list the page had: it stays as it is.
+        rig().seed(folder, codes[0], rigObj("name" to "Our own name", "hasEndDate" to false, "createdAt" to at, "updatedAt" to at))
+        val company = rig().stored(admin.db, organisation)
+        assertTrue(fill(admin, emptySet()))
+        assertEquals(emptySet<String>(), missing())
+        assertEquals("Our own name", entry(codes[0])!!.text("name"))
+        val made = entry(codes[1])!!
+        assertEquals(starter[1].set.text("name"), made.text("name"))
+        for (moment in listOf("createdAt", "updatedAt")) assertTrue(moment, made[moment] is JsonObject)
+        assertEquals("nothing is written on the company", company, rig().stored(admin.db, organisation))
+
+        rig().remove(folder, codes[2])
+        assertTrue(fill(manager, codes.toSet() - codes[2]))
+        assertEquals("only the missing one", emptySet<String>(), missing())
+        assertTrue(fill(manager, codes.toSet()))
+        assertEquals("nothing a second time", made, entry(codes[1]))
     }
 }

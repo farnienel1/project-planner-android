@@ -2,7 +2,9 @@ package us.projectplanner.android.rulebook
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -184,6 +186,35 @@ class QualificationsRulesTest {
         assertEquals(listOf("First aid at work", "FA", "Health", "HSE"), listOf("name", "code", "section", "awardingBody").map(renamed.set::text))
         assertEquals(listOf("100000", "200000"), listOf("createdAt", "updatedAt").map { renamed.set[it].toString() })
         assertEquals(null, engine.qualificationLibraryWrite("FA", " ", stored, 200_000))
+    }
+
+    // MARK: The ready-made library (1.178.0, P751)
+
+    @Test fun theStarterLibraryIsWhatTheCompanyDoesNotHave() = runTest {
+        val rows = engine.constant("STARTER_QUALIFICATION_LIBRARY").valueOrNull().let { it as JsonArray }.map { it as JsonObject }
+        val codes = rows.map { it.text("code")!! }
+        assertEquals(272, codes.toSet().size)
+        val all = engine.starterQualificationWrites(emptySet(), 1_000)!!
+        assertEquals(codes, all.map { it.documentId })
+        assertEquals(rows.map { it.text("name") }, all.map { it.set.text("name") })
+        assertEquals(emptyList<Any>(), all.filter { it.timestampFields != listOf("createdAt", "updatedAt") || "${it.set["createdAt"]}" != "1000" })
+        val without = setOf(codes.first(), codes.last())
+        assertEquals("all but two there", without.toList(), engine.starterQualificationWrites(codes.toSet() - without + "MINE", 1_000)!!.map { it.documentId })
+        assertEquals("nothing missing", 0, engine.starterQualificationWrites(codes.toSet(), 1_000)?.size)
+    }
+
+    @Test fun theStarterLibraryIsTheContracts() = runTest {
+        val samples = (TestEngine.json("CrossPlatformContract.json") as JsonObject).getValue("ruleCalls").let { it as JsonArray }
+            .map { it as JsonObject }.filter { it.text("function") == "starterQualificationWrites" }
+        assertEquals(2, samples.size)
+        for (sample in samples) {
+            val input = sample["input"] as JsonObject
+            val ids = (input["existingDocumentIds"] as JsonArray).map { (it as JsonPrimitive).content }.toSet()
+            val writes = engine.starterQualificationWrites(ids, (input["nowMs"] as JsonPrimitive).content.toLong())!!
+            val expected = (sample["expected"] as JsonArray).map { it as JsonObject }
+            assertEquals(sample.text("name"), expected.map { it.text("documentId") to it["set"] }, writes.map { it.documentId to it.set })
+            assertEquals(sample.text("name"), expected.map { it["timestampFields"] }, writes.map { write -> JsonArray(write.timestampFields.map(::JsonPrimitive)) })
+        }
     }
 
     // MARK: Somebody's own row (1.169.0, P674)

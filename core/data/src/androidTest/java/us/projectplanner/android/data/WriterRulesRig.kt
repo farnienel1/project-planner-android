@@ -214,9 +214,12 @@ internal class WriterRulesRig(private val tag: String) {
         )
     }
 
-    /** The app's own writer over [db]. [guard] is the app's ([CreateGuard.App]) unless a test says why not. */
-    fun writer(db: FirebaseFirestore, guard: CreateGuard = CreateGuard.App) =
-        FirestoreWriter(TestEngine.engine, FirestoreWriteSink(db), PendingWrites(), createGuard = guard)
+    /**
+     * The app's own writer over [db]. [guard] is the app's ([CreateGuard.App]) unless a test says why not; [signedIn] is the
+     * account on the phone, for the writes nobody pressed for (null: none, so those are refused).
+     */
+    fun writer(db: FirebaseFirestore, guard: CreateGuard = CreateGuard.App, signedIn: String? = null) =
+        FirestoreWriter(TestEngine.engine, FirestoreWriteSink(db), PendingWrites(), createGuard = guard, authUid = { signedIn })
 
     /**
      * The app's sink, keeping the server's answer to each partial `update`: the path and the error code (null when
