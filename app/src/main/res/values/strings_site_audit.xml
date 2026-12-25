@@ -34,6 +34,7 @@
     <string name="site_audit_author">Author</string>
     <string name="site_audit_custom_title">Title</string>
     <string name="site_audit_date">Date</string>
+    <string name="site_audit_client">Client</string>
     <string name="site_audit_items">Items</string>
     <string name="site_audit_untitled">Untitled</string>
     <string name="site_audit_view_photo">View photo</string>
@@ -119,7 +120,13 @@
     <string name="site_audit_save_item">Save</string>
     <string name="site_audit_report">Site audit report</string>
     <string name="site_audit_edit">Edit</string>
-    <string name="site_audit_submit">Submit</string>
+    <string name="site_audit_submit">Submit &amp; generate PDF</string>
+    <string name="site_audit_clear">Clear %1$s</string>
+    <string name="site_audit_started_by">Started today by %1$s</string>
+    <string name="site_audit_type_pre_start">Site state before work begins</string>
+    <string name="site_audit_type_general">Ad-hoc walkthrough</string>
+    <string name="site_audit_type_variations">Changes from spec</string>
+    <string name="site_audit_type_snags">Defects to fix</string>
     <string name="site_audit_working">Working…</string>
     <string name="site_audit_not_kept">Could not keep this audit on the phone. Nothing was sent; your work is still here.</string>
     <string name="site_audit_photo_not_kept">This photo could not be kept on the phone, so it was not added. Try again.</string>

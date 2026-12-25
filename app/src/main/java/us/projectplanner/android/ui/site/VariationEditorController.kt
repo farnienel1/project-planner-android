@@ -146,6 +146,9 @@ sealed interface VariationToast {
     data class EvidenceRoom(val room: Int) : VariationToast
 }
 
+/** The fields the form moves the keyboard to by itself (iOS `focusedField`). */
+enum class VariationEditorField { HOURS, MATERIAL_NAME, MATERIAL_QUANTITY }
+
 /** The form (iOS `VariationEditorSheet`): New variation, or Edit variation for [editingId]. */
 data class VariationEditorUi(
     val editingId: String?,
@@ -194,6 +197,8 @@ data class VariationEditorUi(
     val noName: Boolean = false,
     /** No rulebook answer for the form: "Couldn't load the rules — try again" with Try again. */
     val rulesUnavailable: Boolean = false,
+    /** The field the keyboard goes to next (iOS `focusedField`), until the form has put it there; never on opening the form. */
+    val focus: VariationEditorField? = null,
 ) {
     /** iOS `canSave` (a heading, nothing on its way), online, with a number and the person's name to save. */
     val canSave: Boolean get() = heading.isNotBlank() && !busy && !checkingFiles && blocked == null && !noName && !rulesUnavailable && number != null
@@ -598,7 +603,8 @@ class VariationEditorController(
 
     override fun cancelLabour() = change { it.copy(labourComposer = freshLabour(open = false)) }
 
-    override fun chooseTrade(trade: String) = change { it.copy(labourComposer = it.labourComposer.copy(open = true, trade = trade)) }
+    override fun chooseTrade(trade: String) = change { it.copy(labourComposer = it.labourComposer.copy(open = true, trade = trade), focus = VariationEditorField.HOURS) }
+    override fun focused() = _editor.update { it?.copy(focus = null) }
 
     /** "+ Custom trade": used on this form; the organisation's saved list is not changed (P590, known issue #512). */
     override fun addTrade(typed: String) {
@@ -652,7 +658,7 @@ class VariationEditorController(
         val line = ui.labour.firstOrNull { it.id == id } ?: return@change ui
         // The crew from the reader; an old line is one person for its hours (iOS `LabourDraft`).
         val crew = line.number("operatives")?.toInt()?.coerceAtLeast(1) ?: 1
-        ui.copy(labourComposer = LabourComposer(open = true, trade = line.text("trade").orEmpty(), operatives = crew.toString(), hours = numberInput(line.number("hoursEach") ?: line.number("hours") ?: 0.0), editId = id))
+        ui.copy(labourComposer = LabourComposer(open = true, trade = line.text("trade").orEmpty(), operatives = crew.toString(), hours = numberInput(line.number("hoursEach") ?: line.number("hours") ?: 0.0), editId = id), focus = VariationEditorField.HOURS)
     }
 
     override fun removeLabour(id: String) = remove(id, { it.labour }, { ui, lines -> ui.copy(labour = lines) }, "trade") { ui ->
@@ -686,7 +692,7 @@ class VariationEditorController(
     /** A catalogue name picked. The unit stays as chosen (iOS sets it from the item's default unit in Swift: P593, known issue #514). */
     override fun pickMaterial(name: String) {
         searching?.cancel()
-        _editor.update { it?.copy(materialComposer = it.materialComposer.copy(name = name), suggestions = emptyList()) }
+        _editor.update { it?.copy(materialComposer = it.materialComposer.copy(name = name), suggestions = emptyList(), focus = VariationEditorField.MATERIAL_QUANTITY) }
     }
 
     override fun commitMaterial() {
@@ -697,7 +703,10 @@ class VariationEditorController(
         val amount = composer.quantity.trim()
         onSheet {
             val refusal = engine.variationMaterialQuantityError(amount) ?: return@onSheet fail(VariationEditorError.Rules)
-            refusal.value?.let { return@onSheet fail(VariationEditorError.Words(it)) }
+            refusal.value?.let { words ->
+                _editor.update { it?.copy(error = VariationEditorError.Words(words), focus = VariationEditorField.MATERIAL_QUANTITY) }
+                return@onSheet
+            }
             val editId = composer.editId
             val line = engine.variationMaterialLineFields(editId ?: newId(), name, amount, composer.unit) ?: return@onSheet fail(VariationEditorError.Rules)
             searching?.cancel()
@@ -705,6 +714,7 @@ class VariationEditorController(
                 ui.copy(
                     materials = if (editId != null) ui.materials.map { if (it.id == editId) line else it } else ui.materials + line,
                     materialComposer = MaterialComposer(unit = composer.unit), suggestions = emptyList(), error = null,
+                    focus = VariationEditorField.MATERIAL_NAME,
                 )
             }
             if (editId != null) toast(VariationToast.Updated(name))
@@ -727,7 +737,7 @@ class VariationEditorController(
                         unit = read.text("unit").orEmpty().ifEmpty { ui.units.firstOrNull().orEmpty() },
                         editId = id,
                     ),
-                    suggestions = emptyList(),
+                    suggestions = emptyList(), focus = VariationEditorField.MATERIAL_NAME,
                 )
             }
         }

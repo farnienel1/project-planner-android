@@ -1,13 +1,17 @@
 package us.projectplanner.android.ui.site
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -16,18 +20,25 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AddAPhoto
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FindInPage
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.IosShare
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Tag
+import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.ViewInAr
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,16 +59,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
@@ -103,10 +118,13 @@ import us.projectplanner.android.data.organizationLogoUrl
 import us.projectplanner.android.data.siteAuditJob
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canOpenSiteAudit
+import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.EmptyCard
+import us.projectplanner.android.ui.components.GradientIconTile
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
+import us.projectplanner.android.ui.components.IosRowChevron
 import us.projectplanner.android.ui.components.MenuRow
 import us.projectplanner.android.ui.components.NavyPageTitle
 import us.projectplanner.android.ui.components.NavyPill
@@ -160,6 +178,16 @@ class JobSiteAuditsViewModel @Inject constructor(
     private val _report = MutableStateFlow<SiteAuditReportController?>(null)
 
     private val adding = MutableStateFlow<Flow<Boolean>?>(null)
+
+    /** The pictures on a saved audit's page (iOS `AsyncImage`), fetched and let go as a personal audit's are. */
+    private val loader = PersonalAuditPhotos(
+        viewModelScope,
+        fetch = { fetcher.fetchAuditPhoto(it) },
+        decode = { file -> withContext(Dispatchers.IO) { PdfPages.decode(file, PersonalAuditPhotos.PHOTO_EDGE_PX)?.asImageBitmap() } },
+    )
+    internal val photos: StateFlow<Map<String, AuditPhoto<ImageBitmap>>> = loader.photos
+    internal fun showPhoto(link: String) = loader.show(link)
+    internal fun releasePhoto(link: String) = loader.release(link)
 
     /** This person may add an audit on this job: it is one of the jobs [SiteAuditJobsData.create] gives them. */
     val canAdd: StateFlow<Boolean> = adding
@@ -324,13 +352,20 @@ internal fun SiteAuditHubContent(
             item { GroupTitle(stringResource(R.string.site_audit_start)) }
             item {
                 PPCard {
-                    MenuRow(stringResource(R.string.site_audit_new), Icons.Rounded.AddAPhoto, "siteAudit.new", onClick = onCreate, subtitle = stringResource(R.string.site_audit_new_subtitle), family = PPFamily.Sites, titleWeight = FontWeight.Normal)
+                    MenuRow(stringResource(R.string.site_audit_new), Icons.Rounded.Add, "siteAudit.new", onClick = onCreate, subtitle = stringResource(R.string.site_audit_new_subtitle), family = PPFamily.Plan, titleWeight = FontWeight.Normal)
                 }
             }
         }
         if (drafts.isNotEmpty()) {
             item { GroupTitle(stringResource(R.string.site_audit_drafts)) }
-            itemsIndexed(drafts, key = { _, draft -> "draft-${draft.id}" }) { _, draft -> DraftCard(draft, states[draft.id], timeZone, onOpen = { onDraft(draft.id) }, onDelete = { deleting = draft.id }) }
+            item {
+                PPCard {
+                    drafts.forEachIndexed { index, draft ->
+                        if (index > 0) RowDivider()
+                        DraftRow(draft, states[draft.id], timeZone, onOpen = { onDraft(draft.id) }, onDelete = { deleting = draft.id })
+                    }
+                }
+            }
             item { Text(stringResource(R.string.site_audit_drafts_note), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) }
         }
         item { GroupTitle(stringResource(R.string.site_audit_browse)) }
@@ -339,11 +374,8 @@ internal fun SiteAuditHubContent(
                 MenuRow(stringResource(R.string.site_audit_projects), Icons.Rounded.Folder, "siteAudit.projects", onClick = { onBrowse("projects") }, subtitle = stringResource(R.string.site_audit_projects_subtitle), family = PPFamily.Sites, titleWeight = FontWeight.Normal)
                 RowDivider()
                 MenuRow(stringResource(R.string.site_audit_small_works), Icons.Rounded.Construction, "siteAudit.smallWorks", onClick = { onBrowse("smallWorks") }, subtitle = stringResource(R.string.site_audit_small_works_subtitle), family = PPFamily.Trade, titleWeight = FontWeight.Normal)
-            }
-        }
-        item {
-            PPCard {
-                MenuRow(stringResource(R.string.site_audit_personal), Icons.Rounded.Lock, "siteAudit.personal", onClick = onPersonal, subtitle = stringResource(R.string.site_audit_personal_subtitle), family = PPFamily.Plan, titleWeight = FontWeight.Normal)
+                RowDivider()
+                MenuRow(stringResource(R.string.site_audit_personal), Icons.Rounded.Person, "siteAudit.personal", onClick = onPersonal, subtitle = stringResource(R.string.site_audit_personal_subtitle), family = PPFamily.Plan, titleWeight = FontWeight.Normal)
             }
         }
     }
@@ -357,22 +389,25 @@ internal fun SiteAuditHubContent(
 
 /** iOS "Drafts on this phone": "Snags · Plant room · J-104 Acme House", "3 items · saved 11 Dec 2026, 14:05". */
 @Composable
-private fun DraftCard(draft: SiteAuditDraft, state: SiteAuditSendState?, timeZone: String, onOpen: () -> Unit, onDelete: () -> Unit) {
+private fun DraftRow(draft: SiteAuditDraft, state: SiteAuditSendState?, timeZone: String, onOpen: () -> Unit, onDelete: () -> Unit) {
     val sending = state is SiteAuditSendState.Uploading || state == SiteAuditSendState.Saving
-    PPCard(tag = "siteAudit.draft.${draft.id}", onClick = onOpen) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                val job = draft.job?.let { jobLine(it.jobNumber, it.siteName) } ?: stringResource(R.string.site_audit_no_job)
-                Text(listOf(draft.type, draft.customTitle.trim(), job).filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                Text(
-                    if (draft.submitted) siteAuditSendText(state)
-                    else stringResource(R.string.site_audit_draft_saved, pluralStringResource(R.plurals.site_audit_item_total, draft.items.size, draft.items.size), SiteText.moment(draft.updatedAtMs, timeZone)),
-                    style = MaterialTheme.typography.bodySmall, color = if (state is SiteAuditSendState.NotSent) PPInk.RedText else PPInk.Ink2,
-                )
-            }
-            if (!sending) IconButton(onClick = onDelete, modifier = Modifier.testTag("siteAudit.draft.${draft.id}.delete")) {
-                Icon(Icons.Rounded.Delete, contentDescription = stringResource(if (draft.submitted) R.string.site_audit_discard else R.string.site_audit_delete_draft), tint = PPInk.RedText)
-            }
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen).testTag("siteAudit.draft.${draft.id}").heightIn(min = 64.dp).padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconTile(if (draft.submitted) Icons.Rounded.CloudUpload else Icons.Rounded.Description, PPFamily.Plan)
+        Spacer(Modifier.width(13.dp))
+        Column(Modifier.weight(1f)) {
+            val job = draft.job?.let { jobLine(it.jobNumber, it.siteName) } ?: stringResource(R.string.site_audit_no_job)
+            Text(listOf(draft.type, draft.customTitle.trim(), job).filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink)
+            Text(
+                if (draft.submitted) siteAuditSendText(state)
+                else stringResource(R.string.site_audit_draft_saved, pluralStringResource(R.plurals.site_audit_item_total, draft.items.size, draft.items.size), SiteText.moment(draft.updatedAtMs, timeZone)),
+                style = MaterialTheme.typography.bodySmall, color = if (state is SiteAuditSendState.NotSent) PPInk.RedText else PPInk.Ink2,
+            )
+        }
+        if (!sending) IconButton(onClick = onDelete, modifier = Modifier.testTag("siteAudit.draft.${draft.id}.delete")) {
+            Icon(Icons.Rounded.Delete, contentDescription = stringResource(if (draft.submitted) R.string.site_audit_discard else R.string.site_audit_delete_draft), tint = PPInk.RedText)
         }
     }
 }
@@ -531,6 +566,18 @@ private fun EmptyAudits(icon: ImageVector, family: PPFamily, title: String, note
     }
 }
 
+/** iOS `SiteAuditTypeStyle.icon` on its colour. */
+@Composable
+internal fun AuditTypeTile(type: String, size: Dp) = GradientIconTile(
+    when (type.lowercase()) {
+        "pre-start", "prestart" -> Icons.Rounded.Verified
+        "variations" -> Icons.AutoMirrored.Rounded.MenuBook
+        "snags" -> Icons.Rounded.Warning
+        else -> Icons.Rounded.Description
+    },
+    SolidColor(auditTypeColour(type).first), size,
+)
+
 /** iOS `SiteAuditTypeStyle` accents: Pre-Start amber, General blue, Variations purple, Snags red. Display only. */
 internal fun auditTypeColour(type: String): Pair<Color, Color> = when (type.lowercase()) {
     "pre-start", "prestart" -> PPInk.Amber to PPInk.AmberTint
@@ -539,20 +586,52 @@ internal fun auditTypeColour(type: String): Pair<Color, Color> = when (type.lowe
     else -> PPInk.Blue to PPInk.BlueTint
 }
 
+/**
+ * iOS `SiteAuditAuditListCard`: the type's tile, its name and pill, the job, who made it and how many photos; [onClick] null
+ * (no chevron) on the audit's own page. In the list Android adds the audit's title and its day, so two audits of one type
+ * can be told apart (known issue #900).
+ */
 @Composable
-private fun AuditCard(audit: SiteAuditView, onClick: () -> Unit) {
+private fun AuditCard(audit: SiteAuditView, onClick: (() -> Unit)? = null) {
     val (colour, tint) = auditTypeColour(audit.chip)
-    PPCard(radius = 20.dp, tag = "siteAudits.row.${audit.id}", onClick = onClick) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SitePill(audit.chip, colour, tint)
-                Spacer(Modifier.weight(1f))
-                Text(audit.dayText, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+    PPCard(radius = 20.dp, tag = if (onClick == null) "siteAuditDetail.card" else "siteAudits.row.${audit.id}", onClick = onClick) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+            AuditTypeTile(audit.chip, 40.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    Text(audit.chip, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                    SitePill(audit.chip, colour, tint)
+                }
+                if (onClick != null && audit.customTitle.isNotEmpty()) Text(audit.customTitle, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                Text(listOf(audit.jobNumber, audit.jobName).filter { it.isNotEmpty() }.joinToString(" "), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    IconWords(Icons.Rounded.Person, audit.authorName)
+                    IconWords(Icons.Rounded.ViewInAr, stringResource(R.string.site_audit_items_count, audit.items.size))
+                    if (onClick != null) IconWords(Icons.Rounded.CalendarToday, audit.dayText)
+                }
             }
-            Text(audit.customTitle.ifEmpty { audit.jobName }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
-            Text(audit.authorName, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
-            Text(stringResource(R.string.site_audit_items_count, audit.items.size), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+            if (onClick != null) IosRowChevron()
         }
+    }
+}
+
+@Composable
+private fun IconWords(icon: ImageVector, words: String) {
+    if (words.isEmpty()) return
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Icon(icon, contentDescription = null, tint = PPInk.Ink2, modifier = Modifier.size(13.dp))
+        Text(words, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+    }
+}
+
+/** iOS `PPDetailRowLabel`: a family tile, what it is and its value. */
+@Composable
+private fun IconInfoRow(icon: ImageVector, family: PPFamily, label: String, value: String, tag: String? = null) {
+    // With very large text the words have the whole row.
+    val tile = LocalDensity.current.fontScale <= SIDE_BY_SIDE_MAX_SCALE
+    Row(Modifier.fillMaxWidth().padding(start = if (tile) 14.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (tile) IconTile(icon, family)
+        Box(Modifier.weight(1f)) { InfoRow(label, value, tag) }
     }
 }
 
@@ -569,6 +648,7 @@ fun SiteAuditDetailScreen(viewModel: JobSiteAuditsViewModel, session: Session, s
     var viewing by rememberFileViewerRequest()
     val controller by viewModel.report.collectAsStateWithLifecycle()
     val report by viewModel.reportUi.collectAsStateWithLifecycle()
+    val pictures by viewModel.photos.collectAsStateWithLifecycle()
     CompositionLocalProvider(LocalFileReports provides reports) {
         SiteAuditDetailContent(
             state.asPage(),
@@ -578,6 +658,7 @@ fun SiteAuditDetailScreen(viewModel: JobSiteAuditsViewModel, session: Session, s
             onReportFile = { reporting = it },
             report = report,
             onShare = { audit, job -> controller?.share(audit, job) },
+            photos = AuditPagePhotos(pictures, viewModel::showPhoto, viewModel::releasePhoto),
         )
         // Before the report sheet, which opens over it from its "…" (iOS `.fileReportSheet($viewerReportTarget)`).
         viewing?.let { FileViewerDialog(it, onReport = { target -> reporting = target }) { viewing = null } }
@@ -601,6 +682,7 @@ internal fun SiteAuditDetailContent(
     onReportFile: (FileReportTarget) -> Unit = {},
     report: SiteAuditReportUi = SiteAuditReportUi(),
     onShare: (JsonObject, JsonObject?) -> Unit = { _, _ -> },
+    photos: AuditPagePhotos = AuditPagePhotos(),
 ) {
     val audit = (state as? PageState.Ready)?.value?.audits?.firstOrNull { it.id == auditId }
     PPPage(
@@ -616,20 +698,25 @@ internal fun SiteAuditDetailContent(
                 return@stateItems
             }
             // iOS `SiteAuditDetailView`: "Share" ("Preparing…" while the PDF is made) above the summary.
+            item { AuditCard(shown) }
             item { ShareReportRow(report, onShare = { onShare(shown.audit, page.reportJob) }) }
             item { SectionTitle(stringResource(R.string.site_audit_summary)) }
             item {
                 PPCard(tag = "siteAuditDetail.summary") {
-                    InfoRow(stringResource(R.string.site_audit_author), shown.authorName)
+                    IconInfoRow(Icons.Rounded.Person, PPFamily.People, stringResource(R.string.site_audit_author), shown.authorName)
                     if (shown.customTitle.isNotEmpty()) {
-                        RowDivider(14.dp)
-                        InfoRow(stringResource(R.string.site_audit_custom_title), shown.customTitle)
+                        RowDivider()
+                        IconInfoRow(Icons.Rounded.TextFields, PPFamily.Plan, stringResource(R.string.site_audit_custom_title), shown.customTitle)
                     }
-                    RowDivider(14.dp)
-                    InfoRow(stringResource(R.string.site_audit_date), shown.dayText)
+                    RowDivider()
+                    IconInfoRow(Icons.Rounded.CalendarToday, PPFamily.Plan, stringResource(R.string.site_audit_date), shown.dayText)
+                    page.reportJob?.text("clientName")?.takeIf { it.isNotBlank() }?.let { client ->
+                        RowDivider()
+                        IconInfoRow(Icons.Rounded.Business, PPFamily.Sites, stringResource(R.string.site_audit_client), client, "siteAuditDetail.client")
+                    }
                     if (shown.reference.isNotEmpty()) {
-                        RowDivider(14.dp)
-                        InfoRow(stringResource(R.string.site_audit_reference), shown.reference, "siteAuditDetail.reference")
+                        RowDivider()
+                        IconInfoRow(Icons.Rounded.Tag, PPFamily.System, stringResource(R.string.site_audit_reference), shown.reference, "siteAuditDetail.reference")
                     }
                 }
             }
@@ -638,7 +725,7 @@ internal fun SiteAuditDetailContent(
                 // iOS `photoReportTarget(url)`: surface "site_audit", the audit's id, the photo's stored `imageURL` as written
                 // (SiteAuditView.swift passes the raw link; `fileReportStoragePath` decides whether it names a Storage file).
                 val report = item.photoUrl?.let { FileReportTarget(SITE_AUDIT_SURFACE, shown.id, item.photoRef.ifEmpty { it }) }
-                AuditItemCard(index + 1, item, onOpenPhoto, report, onReportFile)
+                AuditItemCard(index + 1, item, onOpenPhoto, report, onReportFile, photos)
             }
         }
     }
@@ -686,8 +773,35 @@ private fun ShareReportRow(report: SiteAuditReportUi, onShare: () -> Unit) {
     }
 }
 
+/** The pictures of a saved audit, by link ([PersonalAuditPhotos]: a few at a time, let go off the screen). */
+internal class AuditPagePhotos(val held: Map<String, AuditPhoto<ImageBitmap>> = emptyMap(), val shown: (String) -> Unit = {}, val gone: (String) -> Unit = {})
+
+/**
+ * iOS's picture on an audit's item: 160 high, filled, corners 14, opened by a tap; tinted until it is there. Android writes
+ * "View photo" on the tint, so a picture still on its way, or one that did not load, can be opened too.
+ */
 @Composable
-private fun AuditItemCard(number: Int, item: SiteAuditItemView, onOpenPhoto: (FileViewerRequest) -> Unit, report: FileReportTarget?, onReportFile: (FileReportTarget) -> Unit) {
+private fun SavedAuditPhoto(url: String, photos: AuditPagePhotos, tag: String, tap: Modifier) {
+    val shown by rememberUpdatedState(photos.shown)
+    val gone by rememberUpdatedState(photos.gone)
+    DisposableEffect(url) {
+        shown(url)
+        onDispose { gone(url) }
+    }
+    val words = stringResource(R.string.site_audit_view_photo)
+    Box(
+        Modifier.fillMaxWidth().heightIn(min = 160.dp).clip(RoundedCornerShape(14.dp)).background(PPInk.BlueTint).then(tap).testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        when (val photo = photos.held[url]) {
+            is AuditPhoto.Shown -> Image(photo.image, contentDescription = words, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().height(160.dp).testTag("$tag.image"))
+            else -> Text(words, color = PPInk.BlueText, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+@Composable
+private fun AuditItemCard(number: Int, item: SiteAuditItemView, onOpenPhoto: (FileViewerRequest) -> Unit, report: FileReportTarget?, onReportFile: (FileReportTarget) -> Unit, photos: AuditPagePhotos) {
     val menu = rememberFileReportMenu(report)
     PPCard(tag = "siteAuditDetail.item.${item.id}") {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -705,16 +819,8 @@ private fun AuditItemCard(number: Int, item: SiteAuditItemView, onOpenPhoto: (Fi
             item.photoUrl?.let { url ->
                 // iOS's own sheet (SiteAuditView.swift:2297–2326): the picture, "Close" and "…", and no title.
                 val photo = FileViewerRequest(url, title = "", style = ViewerStyle.Attachment, report = report)
-                // A text button that also takes a long press (Material's TextButton has none).
                 Box {
-                    Text(
-                        stringResource(R.string.site_audit_view_photo),
-                        color = PPColor.Brand,
-                        fontWeight = FontWeight.SemiBold,
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.clip(RoundedCornerShape(20.dp)).reportableClickable(menu) { onOpenPhoto(photo) }
-                            .padding(horizontal = 12.dp, vertical = 10.dp).testTag("siteAuditDetail.item.${item.id}.photo"),
-                    )
+                    SavedAuditPhoto(url, photos, "siteAuditDetail.item.${item.id}.photo", Modifier.reportableClickable(menu) { onOpenPhoto(photo) })
                     FileReportMenu(menu, "siteAuditDetail.item.${item.id}", onReportFile)
                 }
             }

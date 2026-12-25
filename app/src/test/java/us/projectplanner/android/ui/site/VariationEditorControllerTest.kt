@@ -428,6 +428,30 @@ class VariationEditorControllerTest {
         assertTrue("an edit stores the person's id only", c.ui.canSave)
     }
 
+    /** iOS `focusedField`: hours after a trade, the quantity after a picked name or a refusal, the name after an add. */
+    @Test fun theCursorGoesWhereTheIphonePutsIt() = test {
+        val c = controller()
+        c.openNew()
+        assertNull("no keyboard when the form opens", c.ui.focus)
+        c.chooseTrade("Plumber")
+        assertEquals(VariationEditorField.HOURS, c.ui.focus)
+        c.focused()
+        assertNull("asked for once", c.ui.focus)
+        c.pickMaterial("Cable")
+        assertEquals(VariationEditorField.MATERIAL_QUANTITY, c.ui.focus)
+        c.focused()
+        c.setMaterial(MaterialComposer("Cable", "0", "m"))
+        c.commitMaterial()
+        assertEquals("a refused quantity", VariationEditorField.MATERIAL_QUANTITY, c.ui.focus)
+        c.focused()
+        c.setMaterial(MaterialComposer("Cable", "1", "m"))
+        c.commitMaterial()
+        assertEquals("ready for the next material", VariationEditorField.MATERIAL_NAME, c.ui.focus)
+        c.focused()
+        c.editMaterial("N1")
+        assertEquals(VariationEditorField.MATERIAL_NAME, c.ui.focus)
+    }
+
     @Test fun anOldLineIsEditedAsOnePersonForItsHours() = test {
         val old = json("""{"id":"L0","trade":"Plasterer","hours":3}""")
         saving.opens = VariationOpened.Ready(json("""{"id":"v1","voNumber":"VO-001","heading":"Wall","description":"","parentName":"J-1"}""").let { JsonObject(it + ("labour" to JsonArray(listOf(old)))) })
@@ -436,6 +460,7 @@ class VariationEditorControllerTest {
         assertEquals("untouched, exactly as stored", listOf(old), c.ui.labour)
         c.editLabour("L0")
         assertEquals(LabourComposer(true, "Plasterer", "1", "3", editId = "L0"), c.ui.labourComposer)
+        assertEquals(VariationEditorField.HOURS, c.ui.focus)
         c.setHours("4")
         c.commitLabour()
         assertEquals(4.0, c.ui.labour.single().number("hours"))
