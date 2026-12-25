@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
@@ -322,7 +323,8 @@ class SiteAuditJobsData(
         }
     }.startedAgain(listener.retryAsks) { it == SiteState.RulesUnavailable }.distinctUntilChanged()
 
-    val browse: Flow<SiteState<SiteAuditBrowse>> = org.viewer.flatMapLatest { viewer ->
+    // Who they are, not how they read: a security switch arriving starts nothing again (as [WorksListData] compares).
+    val browse: Flow<SiteState<SiteAuditBrowse>> = org.viewer.distinctUntilChangedBy { (it as? ViewerState.Ready)?.viewer?.viewer ?: it }.flatMapLatest { viewer ->
         when (viewer) {
             ViewerState.Loading -> flowOf(SiteState.Loading)
             ViewerState.RulesUnavailable -> flowOf(SiteState.RulesUnavailable)

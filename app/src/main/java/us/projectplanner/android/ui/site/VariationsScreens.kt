@@ -343,7 +343,7 @@ internal fun variationEditorPage(controller: VariationEditorController?, state: 
     val open = form
     if (open != null) {
         BackHandler(onBack = c::cancel)
-        val picker = rememberAttachmentPicker(c::mayPickEvidence, c::pickEvidence, c::evidenceFailed, several = c::evidenceRoom, onCopying = c::copyingEvidence)
+        val picker = rememberAttachmentPicker(c::bringEvidence, c::mayPickEvidence, c::pickEvidence, c::evidenceFailed, several = c::evidenceRoom)
         VariationEditorContent(open, c, picker)
     }
     alert?.let { VariationAlertDialog(it, onDismiss = c::dismissAlert) }

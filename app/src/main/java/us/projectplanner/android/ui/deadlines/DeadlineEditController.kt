@@ -54,6 +54,7 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.files.AttachmentIntake
+import us.projectplanner.android.ui.files.ComingFiles
 import us.projectplanner.android.ui.files.FilledFile
 import us.projectplanner.android.ui.files.PickResult
 import us.projectplanner.android.ui.files.PickedFile
@@ -550,6 +551,15 @@ class DeadlineEditController(
 
     // MARK: - Attach
 
+    private val _fileComing = MutableStateFlow(false)
+
+    /** A file is on its way from the phone, or being checked: Save waits for it, or it would go without it. */
+    val fileComing: StateFlow<Boolean> = _fileComing
+    private val coming = ComingFiles(scope) { n -> _fileComing.value = n > 0 }
+
+    /** Copies a picked file here, with the form: turning the phone does not lose it. */
+    fun bringFile(work: suspend (wanted: () -> Boolean) -> Unit) = coming.bring(work)
+
     /** Whether a file with this name, type and size may be picked; when not, it says why. */
     suspend fun mayPick(name: String, type: String?, sizeBytes: Long): Boolean = when (val refused = attaching?.intake?.before(name, type, sizeBytes)) {
         null -> true
@@ -560,7 +570,7 @@ class DeadlineEditController(
     fun pickFile(source: UploadSource) {
         val intake = attaching?.intake ?: return
         val form = _form.value?.id
-        scope.launch {
+        coming.bring {
             val result = intake.take(source)
             val now = _form.value?.takeIf { it.id == form && !it.busy }
             when {
@@ -636,6 +646,7 @@ class DeadlineEditController(
         checking?.cancel()
         formsClosed++
         _form.value = null
+        coming.formClosed()
         if (ui.busy && !ui.uploading) return
         // Only this form's own upload: one closed before it may still be saving.
         if (ui.uploading) saving?.cancel()
@@ -646,7 +657,7 @@ class DeadlineEditController(
 
     fun saveForm() {
         val ui = _form.value ?: return
-        if (ui.busy || ui.overtaken != null) return
+        if (ui.busy || ui.overtaken != null || _fileComing.value) return
         _form.value = ui.copy(busy = true)
         val mine = formsClosed
         saving = scope.launch {
@@ -668,6 +679,7 @@ class DeadlineEditController(
                 draft.file?.let { perhapsSaved += it.url }
                 _form.value?.let(::dropFile)
                 _form.value = null
+                coming.formClosed()
             } else if (result.newer != null || result.deleted) {
                 keepTyped(result)
             } else {

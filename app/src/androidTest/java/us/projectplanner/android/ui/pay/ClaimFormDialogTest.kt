@@ -77,10 +77,9 @@ class ClaimFormDialogTest {
             ui = ui.copy(fields = fields)
         }
         override fun pickerOpened() = Unit
-        override fun addEvidence(piece: PendingClaimEvidence) = Unit
+        override fun addEvidence(bring: suspend (refused: (String) -> Unit) -> PendingClaimEvidence?) = Unit
         var startsAgain = 0
         override fun startAgain() { startsAgain++ }
-        override suspend fun <T> whileAddingEvidence(block: suspend () -> T): T = block()
         override suspend fun mayCopy(fileName: String, declaredType: String?, sizeBytes: Long) = true
         override fun evidenceRefused(message: String) = Unit
         val removed = mutableListOf<String>()

@@ -96,7 +96,7 @@ data class ClaimFormUi(
      * opened with this line showing counts as one added again ([ClaimFormActions.pickerOpened]).
      */
     val picksGone: Int = 0,
-    /** Picks still being copied, checked or cleaned ([ClaimFormActions.whileAddingEvidence], [ClaimFormActions.addEvidence]): Save waits for them. */
+    /** Picks still being copied, checked or cleaned ([ClaimFormActions.addEvidence]): Save waits for them. */
     val addingEvidence: Int = 0,
     /**
      * The evidence check had no answer: "Couldn't load the rules — try again" on the Evidence card (iOS shows its
@@ -151,14 +151,14 @@ interface ClaimFormActions {
     fun edit(change: (ClaimFields) -> ClaimFields)
     /** A camera, picker or audit list was opened from this form: what it brings may stand for a pick that is gone ([ClaimFormUi.picksGone]). */
     fun pickerOpened()
-    fun addEvidence(piece: PendingClaimEvidence)
+    /**
+     * [bring] copies, moves or draws one piece (null: it could not, and has said why with the function it is given); then it is
+     * checked and kept. All of it with the form and not with the page, which Android makes again when the phone is turned: a
+     * photo on its way was lost then. Save is off from here on, so it never starts without a pick that is still on its way.
+     */
+    fun addEvidence(bring: suspend (refused: (String) -> Unit) -> PendingClaimEvidence?)
     /** Asks for the approvers and the evidence limit again, with everything typed and picked still there ([ClaimFormUi.answered]). */
     fun startAgain()
-    /**
-     * Runs the screen's work between a picker or camera result and [addEvidence] (copying, moving, drawing an audit
-     * copy) with Save off, so Save never starts without a pick that is still on its way.
-     */
-    suspend fun <T> whileAddingEvidence(block: suspend () -> T): T
     suspend fun mayCopy(fileName: String, declaredType: String?, sizeBytes: Long): Boolean
     fun evidenceRefused(message: String)
     fun removeKept(entry: JsonObject)
@@ -450,16 +450,33 @@ class ClaimFormController(
         recheck()
     }
 
-    /**
-     * Checks one picked file (`uploadAllowed` for claim evidence, `photoPrepareRefusal` for a photo), redraws a photo and
-     * keeps it. A file that is refused, or cannot be redrawn, is deleted.
-     */
-    override fun addEvidence(piece: PendingClaimEvidence) = add(piece, forGone)
+    override fun addEvidence(bring: suspend (refused: (String) -> Unit) -> PendingClaimEvidence?) {
+        val form = opened
+        val forGone = forGone
+        countAdding(form, +1)
+        scope.launch {
+            try {
+                val piece = bring { message -> if (form == opened) evidenceRefused(message) }
+                when {
+                    piece == null -> Unit
+                    // The form was closed meanwhile: its pick is not wanted, by the next form either.
+                    form != opened -> deletePicks(listOf(piece))
+                    else -> add(piece, forGone)
+                }
+            } finally {
+                countAdding(form, -1)
+            }
+        }
+    }
 
     override fun pickerOpened() {
         forGone = (_ui.value?.picksGone ?: 0) > 0
     }
 
+    /**
+     * Checks one picked file (`uploadAllowed` for claim evidence, `photoPrepareRefusal` for a photo), redraws a photo and
+     * keeps it. A file that is refused, or cannot be redrawn, is deleted.
+     */
     private fun add(piece: PendingClaimEvidence, forGone: Boolean) {
         // While saving or waiting, a pick joins the form but not the save under way (it uploads the picks taken at Save),
         // as on iOS; if that save ends the form, the pick goes with it ([close]).
@@ -561,16 +578,6 @@ class ClaimFormController(
                 false
             }
         }
-
-    override suspend fun <T> whileAddingEvidence(block: suspend () -> T): T {
-        val form = opened
-        countAdding(form, +1)
-        try {
-            return block()
-        } finally {
-            countAdding(form, -1)
-        }
-    }
 
     /** A refusal found before a file existed (a site audit copy that could not be drawn). */
     override fun evidenceRefused(message: String) = _ui.update { it?.copy(evidenceError = message) }
