@@ -46,6 +46,7 @@ import us.projectplanner.android.rulebook.LinkedRowActor
 import us.projectplanner.android.rulebook.PermissionToggleRow
 import us.projectplanner.android.rulebook.ProfileSaveStep
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.TypedAmount
 import us.projectplanner.android.rulebook.accountTypePermissions
 import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.canSelfBookAnnualLeave
@@ -62,6 +63,7 @@ import us.projectplanner.android.rulebook.profileSaveStepFailedText
 import us.projectplanner.android.rulebook.staffTradeComplete
 import us.projectplanner.android.rulebook.staffTradeLabel
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.typedMoney
 import us.projectplanner.android.rulebook.validateLeaveYearMonths
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.swiftDecimals
@@ -239,6 +241,12 @@ interface EditUserRules {
     /** The organisation's today and tomorrow (`dayKeyInOrganizationZone`, `addCalendarDayKeys`). */
     suspend fun startDays(timeZone: String): StartDays? = null
 
+    /**
+     * The rate box as typed (`typedMoney`, 1.181.0, P778), over the [stored] rate it opened with (`moneyFieldValue`). Null
+     * without an answer.
+     */
+    suspend fun typedRate(typed: String, stored: Double?): TypedAmount? = null
+
     /** `payRateRequiredError` for the person as [change] would leave them ([payRateRequired]). */
     suspend fun rateRequired(pay: EditPay?, change: EditPayChange?): Answered<String>? = Answered(null)
 
@@ -292,6 +300,8 @@ class EngineEditUserRules(private val engine: RulebookEngine, private val nowMs:
         val today = todayKey(timeZone) ?: return null
         return StartDays(today, engine.addCalendarDayKeys(today, 1) ?: return null)
     }
+    override suspend fun typedRate(typed: String, stored: Double?): TypedAmount? = engine.typedMoney(typed, stored)
+
     override suspend fun rateRequired(pay: EditPay?, change: EditPayChange?): Answered<String>? = payRateRequired(engine, pay, change)
 }
 
@@ -500,7 +510,8 @@ class EditUserController(
     private data class Quad(val state: EditUserState, val draft: EditUserDraft, val chrome: Chrome, val online: Boolean, val delete: DeleteChrome)
 
     private suspend fun present(loaded: EditUserState.Ready, d: EditUserDraft, c: Chrome, online: Boolean): EditUserUi? {
-        val edit = edit(loaded, d)
+        val rate = readRate(loaded, d) ?: return null
+        val edit = edit(loaded, d, rate.change)
         val record = edit.lineManagers?.let { pick -> rules.lineManagerFields(pick.ids, pick.none, session.uid) ?: return null }
         val person = UserEditor.draftPerson(loaded.person, edit, record)
         val label = rules.lineManagerLabel(person, loaded.roster)
@@ -520,7 +531,8 @@ class EditUserController(
             noLineManager = d.lineManagers?.none ?: loaded.hasNoLineManager,
             allowanceOn = d.annualLeave ?: loaded.allowance.on,
             active = d.active ?: loaded.active,
-            hasChanges = edit.hasChanges,
+            // A rate that cannot be read is a change too: Save says why it is not saved.
+            hasChanges = edit.hasChanges || rate.refused != null,
             online = online,
             saving = c.saving,
             blockingMessage = c.refusal ?: required.value,
@@ -546,7 +558,7 @@ class EditUserController(
         employmentType = d.employmentType ?: pay.terms.type,
         employmentDate = pay.employmentDate,
         hourly = pay.amount.basis == HOURLY,
-        rateText = d.rateText ?: rateField(pay.rateShown),
+        rateText = d.rateText ?: rateOpened(pay),
         currencySymbol = pay.currencySymbol,
         canChange = pay.canChange,
         saveNote = pay.saveNote,
@@ -582,9 +594,9 @@ class EditUserController(
 
     /**
      * What a save of [d] writes: only what differs from what was loaded, and only in the sections `editUserAccess` lets
-     * the viewer change ([EditUserState.Ready.sections], P226).
+     * the viewer change ([EditUserState.Ready.sections], P226). [rate]: the new rate, as [readRate] read it.
      */
-    internal fun edit(loaded: EditUserState.Ready, d: EditUserDraft): UserEdit {
+    private fun edit(loaded: EditUserState.Ready, d: EditUserDraft, rate: Answered<Double>?): UserEdit {
         val sections = loaded.sections
         val pick = d.lineManagers?.takeUnless { it.none == loaded.hasNoLineManager && it.ids.toSet() == loaded.selectedLineManagerIds.toSet() }
         val editable = if (sections.permissions) loaded.permissionRows.filter { it.editable } else emptyList()
@@ -607,7 +619,7 @@ class EditUserController(
             pay = loaded.pay?.takeIf { it.canChange }?.let { pay ->
                 EditPayChange(
                     employmentType = d.employmentType?.takeIf { it != pay.terms.type },
-                    rate = rateChange(pay, d.rateText),
+                    rate = rate,
                 ).takeIf { it.any }
             },
             name = name(loaded, d).takeIf { loaded.canEdit && loaded.canWriteName && (d.firstName != null || d.surname != null) && !sameName(it, name(loaded, EditUserDraft())) },
@@ -616,10 +628,22 @@ class EditUserController(
         )
     }
 
-    /** The amount [typed], or `Answered(null)` when it was cleared; null when it is the stored one or untouched. */
-    private fun rateChange(pay: EditPay, typed: String?): Answered<Double>? {
-        val amount = AddUserController.rate(typed ?: return null)
-        return if (amount == pay.amount.amount) null else Answered(amount)
+    /**
+     * The rate box as the rulebook reads it. [change]: the amount typed, or `Answered(null)` when the box was cleared; null when it
+     * is the stored one or untouched. [refused]: why the text cannot be read, which never clears the rate.
+     */
+    private class RateRead(val change: Answered<Double>? = null, val refused: String? = null)
+
+    /** Null without a rulebook answer. */
+    private suspend fun readRate(loaded: EditUserState.Ready, d: EditUserDraft): RateRead? {
+        val pay = loaded.pay?.takeIf { it.canChange }
+        val text = d.rateText
+        if (pay == null || text == null) return RateRead()
+        val stored = pay.amount.amount
+        val typed = rules.typedRate(text, stored) ?: return null
+        if (typed is TypedAmount.Refused) return RateRead(refused = typed.message)
+        val amount = (typed as? TypedAmount.Amount)?.value
+        return RateRead(change = if (amount == stored) null else Answered(amount))
     }
 
     private fun sameName(a: NameEdit, b: NameEdit) = a.firstName.trim() == b.firstName.trim() && a.surname.trim() == b.surname.trim()
@@ -681,14 +705,22 @@ class EditUserController(
     override fun setMobile(text: String) = edited { it.copy(mobile = text) }
     override fun setEmploymentType(type: String) = edited { it.copy(employmentType = type) }
 
+    /** The last rate typed, being read for "PAYE day rate". */
+    private var payeRate: Job? = null
+
     /** iOS `ManageUserDayRateEditRow.onChange`: a rate typed for a PAYE person says what it does; here once, not at every key. */
     override fun setRate(text: String) {
         val pay = (latest.value as? EditUserState.Ready)?.pay?.takeIf { it.canChange } ?: return
-        val typed = AddUserController.rate(text)
+        edited { it.copy(rateText = text) }
+        payeRate?.cancel()
         val d = draft.value
-        val tell = !d.payeRateTold && (d.employmentType ?: pay.terms.type) == PAYE && typed != null && typed != pay.amount.amount
-        edited { it.copy(rateText = text, payeRateTold = it.payeRateTold || tell) }
-        if (tell) asking.update { it.copy(question = PayQuestion.PayeRate) }
+        if (d.payeRateTold || (d.employmentType ?: pay.terms.type) != PAYE) return
+        payeRate = scope.launch {
+            val typed = rules.typedRate(text, pay.amount.amount) as? TypedAmount.Amount
+            if (typed == null || typed.value == pay.amount.amount) return@launch
+            draft.update { it.copy(payeRateTold = true) }
+            asking.update { it.copy(question = PayQuestion.PayeRate) }
+        }
     }
 
     override fun setLineManagers(ids: List<String>, none: Boolean) = edited { it.copy(lineManagers = LineManagerPick(if (none) emptyList() else ids, none)) }
@@ -756,14 +788,24 @@ class EditUserController(
         if (saving.value) return
         // Only what the page offers: Save is on (`canSave`: may edit, a change, online, nothing blocking).
         if ((ui.value as? PageState.Ready)?.value?.canSave != true) return
-        val edit = edit(loaded, draft.value)
-        val asksSelfBook = edit.toggles != null && !selfBookOffTold
-        if (!edit.checksRate && !asksSelfBook) return run(edit, closeOnSave = true)
+        val d = draft.value
+        val withoutRate = edit(loaded, d, rate = null)
+        val asksSelfBook = withoutRate.toggles != null && !selfBookOffTold
+        // A viewer who may not change the pay has typed no rate: nothing to read.
+        if (!withoutRate.checksRate && !asksSelfBook) return run(withoutRate, closeOnSave = true)
         // iOS `saveChanges`: the rate check, their own leave turned off, then what the change starts from, then the save.
         saving.value = true
-        val change = edit.pay
-        val newType = change?.employmentType
         scope.launch {
+            val rate = readRate(loaded, d)
+            val unclear = rate?.refused
+            if (rate == null || unclear != null) {
+                saving.value = false
+                if (unclear != null) refuseRate(unclear) else refusal.value = RULES_UNAVAILABLE
+                return@launch
+            }
+            val edit = edit(loaded, d, rate.change)
+            val change = edit.pay
+            val newType = change?.employmentType
             val required = if (edit.checksRate) rules.rateRequired(loaded.pay, change) else Answered<String>(null)
             val refused = required?.value
             val days = if (change != null) rules.startDays(session.timeZone) else null
@@ -807,16 +849,30 @@ class EditUserController(
         closeQuestion()
         // Their pay could not be read meanwhile: the page says so, and what was typed is kept for when it can.
         if (loaded.pay?.canChange != true) return
-        val edit = edit(loaded, draft.value)
+        // As the page stood at the tap: it says "saving" while the rate is read.
+        val canSave = (ui.value as? PageState.Ready)?.value?.canSave == true
+        val d = draft.value
+        saving.value = true
+        scope.launch {
+            val rate = readRate(loaded, d)
+            saving.value = false
+            when {
+                rate == null -> refusal.value = RULES_UNAVAILABLE
+                rate.refused != null -> refuseRate(rate.refused)
+                else -> startPay(edit(loaded, d, rate.change), question is PayQuestion.EmploymentStart, dayKey, canSave)
+            }
+        }
+    }
+
+    private fun startPay(edit: UserEdit, newType: Boolean, dayKey: String, canSave: Boolean) {
         val pay = edit.pay
         if (pay == null) {
             // Somebody else stored the same pay while the question was open: said, or the rest of the page is saved.
             draft.update { it.copy(employmentType = null, rateText = null) }
             if (!edit.hasChanges) return asking.update { it.copy(question = PayQuestion.AlreadySaved) }
         }
-        if ((ui.value as? PageState.Ready)?.value?.canSave != true) return
-        val started = if (question is PayQuestion.EmploymentStart) pay?.copy(employmentStartDay = dayKey) else pay?.copy(rateStartDay = dayKey)
-        run(edit.copy(pay = started), closeOnSave = true)
+        if (!canSave) return
+        run(edit.copy(pay = if (newType) pay?.copy(employmentStartDay = dayKey) else pay?.copy(rateStartDay = dayKey)), closeOnSave = true)
     }
 
     /** Deactivate user (after "Deactivate user?") or Reactivate user: saved at once, as iOS `toggleActiveStatus`. */
@@ -1020,6 +1076,15 @@ class EditUserController(
 
         /** iOS `formatPayrollRateText`: two decimals, blank for no rate. [amount] is in whole pence already ([EditPay.rateShown]). */
         internal fun rateField(amount: Double?): String = amount?.let { swiftDecimals(it, 2) }.orEmpty()
+
+        /**
+         * What the rate box opens with: two decimals, or the stored rate as it is when it has more (RULEBOOK §4.2, 1.181.0:
+         * 18.375 opens as 18.375), so that `moneyFieldValue` knows it again.
+         */
+        internal fun rateOpened(pay: EditPay): String {
+            val stored = pay.amount.amount
+            return if (stored == null || stored == pay.rateShown) rateField(pay.rateShown) else stored.toBigDecimal().toPlainString()
+        }
     }
 }
 
