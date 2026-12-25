@@ -392,17 +392,49 @@ class OperativeJobReadsTest {
         assertEquals(setOf<String?>("job-booked", "job-dated"), shown.last().jobIds())
     }
 
-    /** Site audits' own list of jobs neither shrinks nor grows back while the jobs are read again for one more. */
-    @Test fun theSiteAuditJobsStayWhileOneMoreIsRead() = runTest {
-        val rig = Rig(this, bookings = booked, tasks = tasked, rules = pageRules + mapOf<String, (JsonArray) -> JsonElement>(
-            "siteAuditAuthoredJobIds" to { JsonArray(emptyList()) },
-            "normalizeDocumentId" to { a -> JsonPrimitive((a[0] as JsonPrimitive).content.lowercase()) },
-        ))
+    /** [pageRules] and what Site audits asks of them: nobody wrote an audit. */
+    private val auditRules = pageRules + mapOf<String, (JsonArray) -> JsonElement>(
+        "siteAuditAuthoredJobIds" to { JsonArray(emptyList()) },
+        "normalizeDocumentId" to { a -> JsonPrimitive((a[0] as JsonPrimitive).content.lowercase()) },
+    )
+
+    /** What Site audits' own list of jobs shows [rig]'s person, in order. */
+    private fun TestScope.siteAuditJobs(rig: Rig): List<SiteState<SiteAuditBrowse>> {
+        val shown = mutableListOf<SiteState<SiteAuditBrowse>>()
         val works = WorksListData(rig.engine, rig.org, rig.listener, rig.session, "projects", backgroundScope, nowMs = { now })
         val audits = SiteAuditJobsData(rig.engine, rig.org, rig.listener, rig.session, "projects", backgroundScope, works.list, nowMs = { now })
-        val shown = mutableListOf<SiteState<SiteAuditBrowse>>()
         backgroundScope.launch { audits.browse.collect { shown += it } }
         runCurrent()
+        return shown
+    }
+
+    /** As [aKeptListIsNotShownToAViewerWhoHasChanged], for Site audits' own list of jobs. */
+    @Test fun theSiteAuditJobsAreNotShownToAViewerWhoHasChanged() = runTest {
+        var people = sam
+        val rig = Rig(this, bookings = booked, tasks = tasked, rules = auditRules + ("personIdSet" to { _: JsonArray -> people }))
+        val shown = siteAuditJobs(rig)
+        fun last() = (shown.last() as SiteState.Ready<SiteAuditBrowse>).value.jobs.map { it.id }.toSet()
+        val two = setOf("job-booked", "job-task")
+        assertEquals(two, last())
+        rig.listener.unread.value = setOf("job-dated")
+        rig.listener.deadlines.value = dated
+        runCurrent()
+        assertEquals("the list stays while one more is read", two, last())
+
+        people = ids("sam", "sam-before")
+        rig.listener.operatives.value = server(StoredDocument("sam-before", json("{}")))
+        runCurrent()
+        assertTrue("still on its way", rig.last().moreToCome)
+        assertEquals("not for the ids they have now", SiteState.Loading, shown.last())
+        rig.listener.unread.value = emptySet()
+        runCurrent()
+        assertEquals(two + "job-dated", last())
+    }
+
+    /** Site audits' own list of jobs neither shrinks nor grows back while the jobs are read again for one more. */
+    @Test fun theSiteAuditJobsStayWhileOneMoreIsRead() = runTest {
+        val rig = Rig(this, bookings = booked, tasks = tasked, rules = auditRules)
+        val shown = siteAuditJobs(rig)
         fun lists() = shown.filterIsInstance<SiteState.Ready<SiteAuditBrowse>>().map { ready -> ready.value.jobs.map { it.id }.toSet() }.distinct()
         val two = setOf("job-booked", "job-task")
         assertEquals(listOf(two), lists())

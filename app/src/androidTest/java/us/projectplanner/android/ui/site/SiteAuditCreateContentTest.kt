@@ -233,6 +233,26 @@ class SiteAuditCreateContentTest {
         rule.onNodeWithTag("siteAuditItem.save").assertIsEnabled()
     }
 
+    /** With two photos on their way the slower one would win: another is taken or picked only once this one is there. */
+    @Test fun takingAndPickingWaitWhileAPhotoIsPrepared() {
+        val asked = mutableListOf<String>()
+        val r = show(
+            base.copy(step = SiteAuditStep.Items, item = item.copy(photo = ""), photosComing = listOf(item.id)),
+            pickers = SiteAuditPickers(take = { asked += "take" }, library = { asked += "library" }),
+        )
+        val ways = listOf("addPhoto", "take", "library")
+        for (way in ways) {
+            scroll("siteAuditItem", "siteAuditItem.$way")
+            rule.onNodeWithTag("siteAuditItem.$way").assertIsNotEnabled()
+        }
+        rule.runOnIdle { r.ui = r.ui.copy(photosComing = emptyList()) }
+        for (way in ways) {
+            scroll("siteAuditItem", "siteAuditItem.$way")
+            rule.onNodeWithTag("siteAuditItem.$way").assertIsEnabled().performClick()
+        }
+        assertEquals(listOf("take", "take", "library"), asked)
+    }
+
     @Test fun thePreviewSubmits() {
         val r = show(base.copy(step = SiteAuditStep.Preview, draft = draft.copy(items = listOf(item), customTitle = "Plant room")))
         rule.onNodeWithText("Audit preview").assertIsDisplayed()

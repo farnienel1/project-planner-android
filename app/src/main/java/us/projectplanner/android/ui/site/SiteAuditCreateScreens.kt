@@ -65,7 +65,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -312,7 +311,6 @@ fun SiteAuditCreateScreen(
     val smallWorks by viewModel.smallWorks.collectAsStateWithLifecycle()
     val states by viewModel.states.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val noCamera = stringResource(R.string.pay_claims_no_camera)
     // The camera's file is kept across the activity being recreated while the camera is open.
     var cameraPath by rememberSaveable { mutableStateOf<String?>(null) }
@@ -328,14 +326,12 @@ fun SiteAuditCreateScreen(
             shot.delete()
             return@rememberLauncherForActivityResult
         }
-        scope.launch {
-            // Out of the viewer's swept folder; then checked, drawn again, and kept with the draft.
-            val file = withContext(Dispatchers.IO) {
+        // Out of the viewer's swept folder; then checked, drawn again, and kept with the draft.
+        form.cameraPhoto(itemId) {
+            withContext(Dispatchers.IO) {
                 if (shot.length() <= 0) null
                 else File(viewModel.folder(), shot.name).takeIf { shot.renameTo(it) || runCatching { shot.copyTo(it, overwrite = true); shot.delete() }.isSuccess }
             }
-            // A camera photo is JPEG; its bytes are checked by `uploadAllowed`.
-            if (file == null) form.photoRefused(itemId) else form.itemPhoto(UploadSource(file, "${file.nameWithoutExtension}.jpg", null, photo = true), itemId)
         }
     }
 
@@ -757,6 +753,8 @@ private fun ItemPage(ui: SiteAuditCreateUi, item: SiteAuditDraftItem, actions: S
         leading = { BarPill(stringResource(R.string.cancel), "siteAuditItem.cancel", onClick = actions::closeItem) },
     ) {
         val photo = actions.photo(item)
+        // One photo at a time: with two on their way the slower one would win, not the one taken last.
+        val mayPick = !ui.photoComing
         item { SectionTitle(stringResource(R.string.site_audit_photo)) }
         if (photo != null) item {
             PPCard {
@@ -766,21 +764,22 @@ private fun ItemPage(ui: SiteAuditCreateUi, item: SiteAuditDraftItem, actions: S
         if (photo == null) item {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp).aspectRatio(4f / 3f).clip(RoundedCornerShape(20.dp)).background(PPInk.BlueTint)
-                    .clickable(role = Role.Button, onClick = pickers.take).testTag("siteAuditItem.addPhoto"),
+                    .clickable(enabled = mayPick, role = Role.Button, onClick = pickers.take).testTag("siteAuditItem.addPhoto"),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
             ) {
-                Icon(Icons.Rounded.CameraAlt, contentDescription = null, tint = PPInk.BlueText, modifier = Modifier.size(26.dp))
-                Text(stringResource(R.string.site_audit_add_photo), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.BlueText)
+                val ink = if (mayPick) PPInk.BlueText else PPInk.Ink2
+                Icon(Icons.Rounded.CameraAlt, contentDescription = null, tint = ink, modifier = Modifier.size(26.dp))
+                Text(stringResource(R.string.site_audit_add_photo), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = ink)
             }
         }
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = pickers.take, contentPadding = IconButtonPadding, modifier = Modifier.weight(1f).testTag("siteAuditItem.take")) {
+                OutlinedButton(onClick = pickers.take, enabled = mayPick, contentPadding = IconButtonPadding, modifier = Modifier.weight(1f).testTag("siteAuditItem.take")) {
                     ButtonIcon(Icons.Rounded.CameraAlt)
                     // iOS says "Retake" before the first photo too (SiteAuditView.swift:1969).
                     Text(stringResource(R.string.site_audit_retake))
                 }
-                OutlinedButton(onClick = pickers.library, contentPadding = IconButtonPadding, modifier = Modifier.weight(1f).testTag("siteAuditItem.library")) { ButtonIcon(Icons.Rounded.PhotoLibrary); Text(stringResource(R.string.site_audit_library)) }
+                OutlinedButton(onClick = pickers.library, enabled = mayPick, contentPadding = IconButtonPadding, modifier = Modifier.weight(1f).testTag("siteAuditItem.library")) { ButtonIcon(Icons.Rounded.PhotoLibrary); Text(stringResource(R.string.site_audit_library)) }
             }
         }
         if (ui.photoComing) item { AuditLine(stringResource(R.string.site_audit_preparing), "siteAuditItem.photoComing", PPInk.Ink2) }

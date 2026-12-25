@@ -116,7 +116,7 @@ class SiteAuditCreateControllerTest {
         suspend fun kept() = store.drafts(owner).first()
 
         /** The open item's camera or library gives [source]. */
-        fun photo(source: UploadSource) = form.itemPhoto(source, ui.item?.id)
+        fun photo(source: UploadSource) = form.itemPhoto(ui.item?.id) { source }
     }
 
     private fun picked(name: String = "camera.jpg"): UploadSource =
@@ -322,6 +322,30 @@ class SiteAuditCreateControllerTest {
         advanceUntilIdle()
         assertEquals("again.jpg", r.ui.draft!!.items.single().fileName)
         assertEquals("again.jpg", r.kept().single().items.single().fileName)
+    }
+
+    /** The camera's photo is on its way from the first moment, while it is still being moved; one that is not there says so. */
+    @Test fun saveWaitsWhileTheCamerasPhotoIsMoved() = runTest {
+        val r = withItem()
+        val id = r.ui.draft!!.items.single().id
+        r.form.openItem(id)
+        advanceUntilIdle()
+        val moved = CompletableDeferred<File?>()
+        r.form.cameraPhoto(id) { moved.await() }
+        assertTrue("at once", r.ui.photoComing)
+        advanceUntilIdle()
+        assertFalse(r.ui.canSaveItem)
+        val shot = picked().file
+        moved.complete(shot)
+        advanceUntilIdle()
+        assertTrue(r.ui.canSaveItem)
+        assertEquals("${shot.nameWithoutExtension}.jpg", r.ui.item!!.fileName)
+
+        r.form.cameraPhoto(id) { null }
+        advanceUntilIdle()
+        assertEquals("could not be read", r.ui.photoError)
+        assertEquals("the one before stays", "${shot.nameWithoutExtension}.jpg", r.ui.item!!.fileName)
+        assertTrue(r.ui.canSaveItem)
     }
 
     /** A photo that never comes (not copied, or refused) holds nothing up, and one of a closed item never holds another. */
@@ -589,7 +613,7 @@ class SiteAuditCreateControllerTest {
 
         val again = Rig(this)
         // The camera's photo is here before the form is open again.
-        again.form.itemPhoto(picked(), itemId)
+        again.form.itemPhoto(itemId) { picked() }
         again.form.open(job, filled = first.form.filled())
         advanceUntilIdle()
         assertEquals("Plant", again.ui.draft!!.customTitle)
@@ -620,7 +644,7 @@ class SiteAuditCreateControllerTest {
         // The camera's new photo can be here before the form is: nothing is missing then.
         val fifth = Rig(this)
         fifth.form.open(job, filled = filled)
-        fifth.form.itemPhoto(picked(), fourth.ui.item!!.id)
+        fifth.form.itemPhoto(fourth.ui.item!!.id) { picked() }
         advanceUntilIdle()
         assertNull(fifth.ui.photoError)
         assertTrue(fifth.ui.item!!.photo.isNotEmpty())
