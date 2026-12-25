@@ -442,6 +442,80 @@ class MaterialRequestSenderTest {
         }
     }
 
+    /** Each call is answered by the next of [answers], which may wait; the last one again when they run out. */
+    private class ScriptedTransport(vararg answers: suspend () -> MaterialEmailAnswer) : MaterialEmailTransport {
+        private val queue = answers.toMutableList()
+        val sent = mutableListOf<MaterialEmailRequest>()
+        override suspend fun send(request: MaterialEmailRequest): MaterialEmailAnswer {
+            sent += request
+            val answer = if (queue.size > 1) queue.removeAt(0) else queue.first()
+            return answer()
+        }
+    }
+
+    /** The other way round: the second press is not confirmed while the first one's statuses and record are still being written. */
+    @Test fun aSecondPressThatEndsBeforeTheFirstIsRecordedKeepsItsRequestIdToo() = runTest {
+        val pressedAgain = CompletableDeferred<Unit>()
+        val transport = ScriptedTransport(
+            { pressedAgain.await(); sentAnswer },
+            { pressedAgain.complete(Unit); MaterialEmailAnswer.Unconfirmed },
+            { MaterialEmailAnswer.Unconfirmed },
+            { sentAnswer },
+        )
+        // No answer from the server: each write of the first press waits its second.
+        val sink = FakeSink().apply { answerAtOnce = null }
+        val s = sender(engine(more = listOf(unconfirmedWords)), sink, transport)
+        val first = async { s.send(session, input()) }
+        val again = async { s.send(session, input()) }
+        assertEquals(MaterialSendResult.Unconfirmed("It may already have been sent."), again.await())
+        assertTrue("the first is still being recorded", first.isActive)
+        sink.answerAtOnce = Result.success(Unit)
+        assertEquals(MaterialSendResult.Sent(2, 2), first.await())
+        assertEquals("Send again", MaterialSendResult.Sent(2, 2), s.send(session, input()))
+        assertEquals(List(4) { "r1" }, transport.sent.map { it.requestId })
+        // Sent and recorded: the next press is a new email.
+        s.send(session, input())
+        assertNotEquals("r1", transport.sent.last().requestId)
+    }
+
+    /**
+     * The first press gets no answer until the second has been sent and recorded. "Order placed" was the last word on that
+     * email: the same lines ordered again on purpose are a new one, not "already sent" and nothing for the supplier.
+     */
+    @Test fun aFirstPressThatIsNotConfirmedAfterTheSecondWasSentKeepsNothing() = runTest {
+        val secondSent = CompletableDeferred<Unit>()
+        val transport = ScriptedTransport(
+            { secondSent.await(); MaterialEmailAnswer.Unconfirmed },
+            { sentAnswer },
+            { MaterialEmailAnswer.Unconfirmed },
+            { sentAnswer },
+        )
+        val s = sender(engine(more = listOf(unconfirmedWords)), FakeSink(), transport)
+        val first = async { s.send(session, input()) }
+        val again = async { s.send(session, input()) }
+        assertEquals(MaterialSendResult.Sent(2, 2), again.await())
+        secondSent.complete(Unit)
+        assertEquals(MaterialSendResult.Unconfirmed("It may already have been sent."), first.await())
+        assertEquals(List(3) { "r1" }, transport.sent.map { it.requestId })
+        s.send(session, input())
+        assertNotEquals("r1", transport.sent.last().requestId)
+    }
+
+    /** Pressed twice more while the first is on its way, and told that it is being sent: once the first is sent, the next order is a new email. */
+    @Test fun pressesToldThatItIsBeingSentLeaveTheRequestIdToTheOneSendingIt() = runTest {
+        val told = CompletableDeferred<Unit>()
+        val transport = ScriptedTransport({ told.await(); sentAnswer }, { MaterialEmailAnswer.StillSending }, { MaterialEmailAnswer.StillSending }, { sentAnswer })
+        val s = sender(engine(), FakeSink(), transport)
+        val first = async { s.send(session, input()) }
+        val others = List(2) { async { s.send(session, input()) } }.awaitAll()
+        assertEquals(List(2) { MaterialSendResult.StillSending }, others)
+        told.complete(Unit)
+        assertEquals(MaterialSendResult.Sent(2, 2), first.await())
+        assertEquals(List(3) { "r1" }, transport.sent.map { it.requestId })
+        s.send(session, input())
+        assertNotEquals("r1", transport.sent.last().requestId)
+    }
+
     /** `materialSendRetryStep`: two tries more after a dropped connection (0.5 s, then 1.5 s), with one request id. */
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test fun aDroppedConnectionIsTriedAgainByItself() = runTest {
