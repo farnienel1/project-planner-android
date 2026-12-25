@@ -29,6 +29,7 @@ import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.linkedRosterRowProfileFields
 import us.projectplanner.android.rulebook.myWorksPicksPath
 import us.projectplanner.android.rulebook.myWorksPicksWriteFields
+import us.projectplanner.android.rulebook.notificationInboxQueryPlan
 import us.projectplanner.android.rulebook.parseOperatives
 import us.projectplanner.android.rulebook.parseUserDocument
 import us.projectplanner.android.rulebook.sensitiveProfileDocPath
@@ -292,7 +293,7 @@ class OwnAccountRulesEmulatorTest {
         (1L..150L).forEach { note("new-$it", it, isRead = true) }
         note("march", 400_000, isRead = false)
         val rows = withTimeout(30_000) {
-            FirestorePlannedListener(manager.db).listen(r.org, inboxQuery(manager.uid)).first { !it.fromCache }
+            FirestorePlannedListener(manager.db).listen(r.org, engine.notificationInboxQueryPlan(manager.uid)!!).first { !it.fromCache }
         }
         assertEquals(0, rows.failedSources)
         assertEquals((1..150).map { "new-$it" }, rows.documents.map { it.id })

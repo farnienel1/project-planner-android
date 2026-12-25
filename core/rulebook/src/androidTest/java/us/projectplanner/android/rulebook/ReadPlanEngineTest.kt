@@ -55,6 +55,15 @@ class ReadPlanEngineTest {
         assertEquals(listOf("u1", "old1", "alias", "op7"), engine.ownReadIdsForAccount(account, operatives, "org1", ownReadsOnly = true))
     }
 
+    /** P718: whose notifications the inbox reads, in what order and how many. */
+    @Test fun theInboxPlanIsMyNewest150() = runTest {
+        assertEquals(
+            listOf(PlannedQuery.Where("notifications", "userId", "==", listOf("U-1"), PlannedQuery.Newest("createdAt", 150))),
+            engine.notificationInboxQueryPlan("U-1"),
+        )
+        assertEquals(emptyList<PlannedQuery>(), engine.notificationInboxQueryPlan(""))
+    }
+
     /** Several accounts in one trip: the ids of each, in order. */
     @Test fun theIdsOfSeveralAccounts() = runTest {
         val operatives = arrOf("""[{"id":"op7","email":"SAM@example.test"},{"id":"op8","email":"lee@example.test"}]""")

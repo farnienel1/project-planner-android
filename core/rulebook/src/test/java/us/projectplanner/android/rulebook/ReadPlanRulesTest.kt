@@ -30,6 +30,20 @@ class ReadPlanRulesTest {
         )
     }
 
+    /** `notificationInboxQueryPlan`: the order and the count are part of the read, never dropped. */
+    @Test fun aPlanForTheNewestRowsKeepsItsOrderAndCount() {
+        val inbox = """"collection":"notifications","kind":"own","field":"userId","op":"==","values":["u1"]"""
+        assertEquals(
+            listOf(PlannedQuery.Where("notifications", "userId", "==", listOf("u1"), PlannedQuery.Newest("createdAt", 150))),
+            plan("""{"queries":[{$inbox,"orderBy":"createdAt","direction":"desc","limit":150}]}"""),
+        )
+        // Half of it, another order or no count: read nothing, never every row.
+        assertNull(plan("""{"queries":[{$inbox,"orderBy":"createdAt","direction":"asc","limit":150}]}"""))
+        assertNull(plan("""{"queries":[{$inbox,"orderBy":"createdAt","direction":"desc"}]}"""))
+        assertNull(plan("""{"queries":[{$inbox,"direction":"desc","limit":150}]}"""))
+        assertNull(plan("""{"queries":[{$inbox,"limit":0,"orderBy":"createdAt","direction":"desc"}]}"""))
+    }
+
     @Test fun anEmptyPlanReadsNothing() {
         assertEquals(emptyList<PlannedQuery>(), plan("""{"readsEveryBooking":false,"queries":[]}"""))
     }
