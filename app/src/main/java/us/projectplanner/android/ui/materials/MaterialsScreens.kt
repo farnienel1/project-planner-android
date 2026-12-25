@@ -196,7 +196,7 @@ internal fun JobMaterialsContent(
     refresh: PageRefresh? = null,
     onAdd: ((String) -> Unit)? = null,
     onEdit: ((MaterialLineOpened) -> Unit)? = null,
-    onDelete: ((String) -> Unit)? = null,
+    onDelete: ((id: String, name: String) -> Unit)? = null,
 ) {
     val ready = (ui as? PageState.Ready)?.value
     PPPage(
@@ -297,7 +297,7 @@ internal fun JobMaterialsContent(
                     MaterialLineCard(
                         line,
                         onEdit = if (line.mayManage && onEdit != null && opened != null) { { onEdit(opened) } } else null,
-                        onDelete = if (line.mayManage && onDelete != null) { { onDelete(line.id) } } else null,
+                        onDelete = if (line.mayManage && onDelete != null) { { onDelete(line.id, line.name) } } else null,
                     )
                 }
             }
