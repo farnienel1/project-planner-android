@@ -1,6 +1,7 @@
 # The last 14 screens: what still stands between each and ✅
 
-Written 25 Dec 2026 on `sync-1179` (`efbb2d80`). Read, not tried: the newest rows and the open known issues on `join-24b`, web
+Written 25 Dec 2026 on `sync-1179` (`efbb2d80`); the versions brought up to date the same day, after the website chat's news of 08:50 to 08:59.
+Read, not tried: the newest rows and the open known issues on `join-24b`, web
 `lib/canonical/*.ts` and app code at 1.179.0, and the Swift.
 
 **When is a row ✅?** `docs/MASTER_PROMPT.md`: each difference from the iPhone is fixed **or written as a known issue**, the rules come from
@@ -10,8 +11,8 @@ iPhone (or on the iPhone and the website) and not here. A try on a real phone is
 **True for all 14, not repeated below:** the emulator tests of batches 24 and 25 green on GitHub, and the review of the branch that
 finishes the row.
 
-**Marks:** `[A]` Android alone · `[1.179]` and `[1.181]` the rule is in, or comes with, that rulebook · `[web P…]` a new web rule, no
-version yet · `[owner]` only the owner can answer or do it.
+**Marks:** `[A]` Android alone · `[1.179]` to `[1.183]` the rule is in, or comes with, that rulebook · `[web]` a new web rule, no
+version yet · `[owner]` only the owner can answer or do it. What a coming version brings is what the website chat said; it can still change.
 
 ## At a glance
 
@@ -19,12 +20,12 @@ version yet · `[owner]` only the owner can answer or do it.
 |---|---|---|
 | Now, by the definition | **A14, A78** | 70 of 82 |
 | With the four 1.179.0 branches | **A55, A59** | 72 |
-| With 1.181.0 (steps: `README.md` beside this page, from branch `plans-1181`) | **A42, A43, A52, A53, A65, A67** | 78 |
-| Needs a web rule that no version has yet | **A47, A54, A56, A71** | 82 |
+| With 1.181.0 (steps: `README.md` beside this page) | **A42, A43, A52, A65, A67** | 77 |
+| With 1.182.0, once the owner has published its Firestore rules | **A53** | 78 |
+| With 1.183.0 | **A47, A54, A56, A71** | 82 |
 
-**The shortest way to the end:** one more web release with P110, P710 (and P709), P776 and P111 (e). All four prompts are written. Three of
-them need an answer first: questions 1 to 3 at the foot. `docs/HANDOVER.md` has all but P776 on web's list for **after** launch, so
-without that release the count stops at 78.
+**What can still hold up the end:** 1.183.0 is to bring P110, P111 (e), P709 and P710, P776 and P812. The prompts are written, but three of
+them need the owner's answer first: questions 1 to 3 at the foot. And 1.182.0 can only be used after he has published the rules.
 
 ---
 
@@ -83,13 +84,6 @@ Does not hold it: a due date before the start (#600 (1)), the trades offered (#6
 
 Does not hold it: when a typed trade is saved (#512) and "at 8 hrs each" (#517), both as the iPhone; #756, #901, #1050.
 
-### A53 Site audits
-1. `[1.181]` The date on the photo (P700, #693): part 4.
-2. `[1.181]` Hiding an audit from operatives (P701, #695): part 5.
-3. `[1.181]` Changing a saved audit (P702, #694): part 6, the longest of all.
-
-Does not hold it: #77, #78, #696, #900, P819.
-
 ### A65 Own timesheet
 1. `[1.179]` One sheet for each pay run (`ownTimesheetPerPeriod`, P781, #819): built on `own-sheets-1179`.
 2. `[1.181]` The line under a grey "Generate Timesheet" after a change (P765, #699): part 10b.
@@ -108,16 +102,28 @@ Does not hold it, each written down:
 Does not hold it: P795, the total of an old exported sheet (as the iPhone); P498 (#409, as the website); P670 (#152 (8): the same rule put together
 in each app); #858, #859 (P794), #990.
 
-## Needs a web rule that no version has yet
+## With 1.182.0
+
+The owner publishes the Firestore rules first; then the sync.
+
+### A53 Site audits
+1. `[1.181]` The date on the photo (P700, #693): part 4, built with 1.181.0.
+2. `[1.182]` Hiding an audit from operatives (P701, #695): part 5.
+3. `[1.182]` Changing a saved audit (P702, #694): part 6, the longest of all.
+
+Does not hold it: #77, #78, #696, #900, P819.
+
+## With 1.183.0
 
 ### A56 Edit user
 1. `[1.179]` For a person whose own company is another one (P796, #877): pay can be changed while private pay is on, mobile and photo stay to read
    only (on your own page they can be changed, in any company), Delete is refused with the rule's words, and who can be the next Super Admin
    goes by this company: `people-1179`.
-2. `[1.181]` "1,250" as a rate (P778, #150 (7a)): part 1.
-3. `[web P776]` **Another person's email.** The iPhone and the website change it, Android shows it to read only. Which records and claims change with it
-   is in web's and the iPhone's own code. Prompt ready: `WEB_PROMPT_P776.md`. Its point 3 (your own address there) needs no question: the
-   iPhone's way, confirm the new address first, is packed already (`selfEmailChangeAction`).
+2. `[1.181]` "1,250" as a rate (P778, #150 (7a)): part 1. Whose rate the page starts from, for a person whose own company is another one
+   (P811, #877): part 11.
+3. `[1.183]` **Another person's email (P776).** The iPhone and the website change it, Android shows it to read only. Which records and claims
+   change with it is in web's and the iPhone's own code. Prompt ready: `WEB_PROMPT_P776.md`. Its point 3 (your own address there) needs no
+   question: the iPhone's way, confirm the new address first, is packed already (`selfEmailChangeAction`).
 4. `[A]` after 3: the box on Edit user, and the save.
 
 Does not hold it: the starting day of a rate changed together with the employment type (#150 (7b), as the iPhone), who may change a photo (P779:
@@ -126,19 +132,19 @@ with P796), #911, #1020.
 
 ### A47 Insurance & accreditations
 1. `[owner]` The words of a link in the list: question 1.
-2. `[web P110]` What the website's service is sent and answers, and the words. **New prompt on this branch, only for this and A71:**
+2. `[1.183]` (P110) What the website's service is sent and answers, and the words. **New prompt on this branch, only for this and A71:**
    `docs/reports/WEB_PROMPT_P110_P111E.md`. Until now it stood inside `WEB_PROMPT_P100_P115.md`, whose other parts are mostly done.
 3. `[A]` after 2: "Create share link" with the ticks that are there, the card with Copy link and Share, "Active share links" with Turn off, online
    only (`ui/compliance/ComplianceController.kt`, DATA`/ComplianceData.kt`). The call to the website is made as for the password reset
    (`PasswordResetSender.kt`): signed in, and never through an address that redirects.
 
-**Could Android build it without P110?** Yes [Likely]. Which documents may go in a link, the limit, whether it is live and every refusal come from
+**Could Android build it without P110?** Yes [Likely], should 1.183.0 come without it. Which documents may go in a link, the limit, whether it is live and every refusal come from
 the rulebook or the server already; what is left is the iPhone's words in its own code. The owner chose to wait for P110 (Q41), so only he can
-change that. I would keep to it if P110 can go in the next release, and ask him again only if it can't.
+change that. P110 is on the list for 1.183.0, so keep to it, and ask him again only if it is taken off.
 
 ### A54 Health & Safety
 1. `[owner]` Does a new RAMS go out at once? Question 2.
-2. `[web P710]` The write that sends a RAMS to be signed. Needed **whatever he answers**: the iPhone also has "Send for signatures" on a RAMS's page
+2. `[1.183]` (P710) The write that sends a RAMS to be signed. Needed **whatever he answers**: the iPhone also has "Send for signatures" on a RAMS's page
    (`HSHealthSafetyDocuments.swift` :174), Android has no way at all, and `toolboxTalkIssueWrite` sends talks only. Prompt ready:
    `WEB_PROMPT_P709_P710.md`, with a place in it for his answer. More people later need no new rule: `toolboxTalkAddRecipientsWrite` takes
    whatever was sent.
@@ -149,7 +155,7 @@ template (P471, P746, #755: as the iPhone), the count in Tracking (P809, #964), 
 
 ### A71 Company details
 1. `[owner]` Where the map opens, and how much of the address is looked up: question 3.
-2. `[web P111 (e)]` The text to look up, what is stored when it isn't found, and the capitals. Same new prompt as A47.
+2. `[1.183]` (P111 (e)) The text to look up, what is stored when it isn't found, and the capitals. Same new prompt as A47.
 3. `[A]` after 2: look the address up at Save and send the place to `companyDetailsWriteFields`, which takes it already. **Android has no address
    search today**, so this is the longer half. Two ways: the phone's own `Geocoder` (free, as the iPhone uses Apple's), or the website's
    `/api/geocode` (the same answer as the website, but each look-up is one at Google on the website's account). I would take the phone's.
@@ -175,4 +181,4 @@ The first three finish screens, the last two don't. The numbers in brackets are 
 - Built under "Android alone": #1120 and the web prompt. No other step here is Android's alone: each waits for a rule or for a branch somebody
   has open now.
 - `tasks-1179` and `people-1179` were not committed yet when this was read. That each finishes its lines above is what their open files show, not a review.
-- The names of 1.181.0's functions are not known, so "part n" of `README.md` can still change.
+- The names of 1.181.0's functions are in `README.md` as the website chat gave them; they can still change until it is on web `main`.
