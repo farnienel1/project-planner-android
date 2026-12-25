@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -22,6 +23,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
+import us.projectplanner.android.data.JobTasksState
 import us.projectplanner.android.data.LeaveApprovalsState
 import us.projectplanner.android.data.LeaveDecision
 import us.projectplanner.android.data.LeaveDecisionBasis
@@ -49,7 +51,7 @@ import javax.inject.Provider
 /**
  * A remembered filter that is no longer offered goes, and stays gone on this phone (RULEBOOK 1.179.0 §34, P154); and the
  * hub's "Qualification reminders" reach the page. The rulebook is a stand-in: its `pruneTaskFilters` drops a project no job
- * has, once everything has loaded. The real judging is checked on the emulator (`OwnRemindersAndFiltersTest`).
+ * has and an "Assigned by" who assigned nothing, once everything has loaded. The real judging is checked on the emulator (`OwnRemindersAndFiltersTest`).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class TaskFiltersOfferedTest {
@@ -65,6 +67,9 @@ class TaskFiltersOfferedTest {
         }
 
         private fun words(vararg pairs: Pair<String, String>) = JsonObject(pairs.associate { it.first to JsonPrimitive(it.second) })
+        private fun creators(tasks: JsonArray) = JsonArray(tasks.mapNotNull { it.jsonObject["creatorKey"] }.groupBy { it }.map { (key, theirs) ->
+            JsonObject(mapOf("value" to key, "label" to key, "count" to JsonPrimitive(theirs.size)))
+        })
         private fun answer(function: String, args: JsonArray): JsonElement? = when (function) {
             "parseTaskFilters" -> args[0] as? JsonObject ?: TaskFilterSet().json()
             "TASK_NO_FILTERS" -> TaskFilterSet().json()
@@ -74,14 +79,16 @@ class TaskFiltersOfferedTest {
                 args[1].jsonObject.filterValues { it.jsonPrimitive.content.isNotEmpty() }.all { (key, value) -> task.jsonObject[key] == value }
             })
             "pruneTaskFilters" -> if (!prunes) null else {
+                val filters = args[0].jsonObject
                 val offered = args[1].jsonObject
-                val project = args[0].jsonObject["projectId"]
-                val there = offered.getValue("locations").jsonArray.any { it.jsonObject["id"] == project }
-                if (offered["loaded"] != JsonPrimitive(true) || there) args[0] else JsonObject(args[0].jsonObject + ("projectId" to JsonPrimitive("")))
+                fun kept(key: String, list: String, id: String) =
+                    filters.getValue(key).takeIf { value -> offered.getValue(list).jsonArray.any { it.jsonObject[id] == value } } ?: JsonPrimitive("")
+                if (offered["loaded"] != JsonPrimitive(true)) filters
+                else JsonObject(filters + mapOf("projectId" to kept("projectId", "locations", "id"), "creatorKey" to kept("creatorKey", "creators", "value")))
             }
             "taskTabCounts" -> JsonObject(mapOf("active" to JsonPrimitive(args[0].jsonArray.size)))
             "sortTasks" -> args[0]
-            "taskFilterOptions" -> JsonObject(mapOf("projects" to JsonArray(emptyList()), "smallWorks" to JsonArray(emptyList()), "creators" to JsonArray(emptyList())))
+            "taskFilterOptions" -> JsonObject(mapOf("projects" to JsonArray(emptyList()), "smallWorks" to JsonArray(emptyList()), "creators" to creators(args[0].jsonObject.getValue("tasks").jsonArray)))
             "TASK_PRIORITY_OPTIONS" -> JsonArray(listOf(words("token" to "High")))
             "taskPriorityLabel" -> args[0]
             "TASK_DUE_FILTERS" -> JsonArray(listOf(words("key" to "overdue", "label" to "Overdue")))
@@ -112,7 +119,7 @@ class TaskFiltersOfferedTest {
     }
 
     private fun obj(vararg pairs: Pair<String, String>) = JsonObject(pairs.associate { it.first to JsonPrimitive(it.second) })
-    private val tasks = listOf(obj("id" to "t1", "projectId" to "j1", "priority" to "High"), obj("id" to "t2", "projectId" to "j1", "priority" to "Low"))
+    private val tasks = listOf(obj("id" to "t1", "projectId" to "j1", "priority" to "High", "creatorKey" to "kim"), obj("id" to "t2", "projectId" to "j1", "priority" to "Low", "creatorKey" to "kim"))
     private val board = TaskBoardState.Ready(
         visible = tasks, mineIds = emptySet(), role = JsonObject(emptyMap()), access = emptyMap(), defaultScope = "everyone", scopes = emptyList(),
         tabLabels = listOf("active" to "Active"), tabKeys = mapOf("t1" to listOf("active"), "t2" to listOf("active")),
@@ -125,10 +132,11 @@ class TaskFiltersOfferedTest {
     )
     private val gone = TaskFilterSet(projectId = "gone", priority = "High")
 
+    private fun <T> never() = Provider<T> { error("only the app's own open makes these") }
+
     private inner class Rig(test: TestScope, engine: StandIn, val store: Kept) {
         val hub = MutableStateFlow<TaskHubState>(at(loaded = false))
         val reminders = MutableStateFlow<OwnQualificationReminders>(OwnQualificationReminders.None)
-        private fun <T> never() = Provider<T> { error("only the app's own open makes these") }
         val model = TasksHubViewModel(store, never(), never(), never())
 
         fun at(loaded: Boolean): TaskHubState = TaskHubState.Ready(this@TaskFiltersOfferedTest.board.copy(listsLoaded = loaded), "everyone", TaskSlice(emptyMap(), emptyMap()), tasks)
@@ -163,6 +171,37 @@ class TaskFiltersOfferedTest {
         rig.model.setFilters(TaskFilterSet(projectId = "j1"))
         assertEquals("one that is offered stays", TaskFilterSet(projectId = "j1"), rig.shown().filter!!.filters)
         assertEquals(TaskFilterSet(projectId = "j1"), rig.store.filters("main"))
+    }
+
+    /** The same on a job's own Tasks page, with the filters it keeps for itself: an "Assigned by" of somebody who assigned nothing any more. */
+    @Test fun aJobsTasksPageDropsAFilterThatIsNoLongerOfferedToo() = runTest(UnconfinedTestDispatcher()) {
+        val left = TaskFilterSet(creatorKey = "left", priority = "High")
+        val store = Kept("pp.tasks.filters.location.org1" to left.json().toString(), "pp.tasks.filters.main.org1" to left.json().toString())
+        val engine = StandIn()
+        val read = MutableStateFlow(board.copy(listsLoaded = false))
+        val model = JobTasksViewModel(store, never(), never())
+        model.open(
+            session, engine, read, read.map { JobTasksState.Ready(it, TaskSlice(emptyMap(), emptyMap()), emptyList(), tasks) }, "j1",
+            TaskEditController(engine, TaskEditControllerTest.FakeEditing(), backgroundScope, session, nowMs = { 0L }),
+        )
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.ui.collect {} }
+        fun shown() = model.ui.value as JobTasksUi.Ready
+        assertEquals("not judged on a partial load", left, shown().filter!!.filters)
+        assertEquals(emptyList<String>(), shown().tasks.map { it.id })
+        assertEquals(0, store.written)
+
+        read.value = board.copy(listsLoaded = true)
+        assertEquals("the priority stays", left.copy(creatorKey = ""), shown().filter!!.filters)
+        assertEquals(1, shown().filter!!.count)
+        assertEquals(listOf("t1"), shown().tasks.map { it.id })
+        assertEquals("the next time the page opens too", left.copy(creatorKey = ""), store.filters("location"))
+        assertEquals("the hub's own are not touched from here", left, store.filters("main"))
+        assertEquals(1, store.written)
+
+        model.setFilters(TaskFilterSet(creatorKey = "kim"))
+        assertEquals("one that is offered stays", TaskFilterSet(creatorKey = "kim"), shown().filter!!.filters)
+        assertEquals(listOf("t1", "t2"), shown().tasks.map { it.id })
+        assertEquals(TaskFilterSet(creatorKey = "kim"), store.filters("location"))
     }
 
     /** As the iPhone is told to do: without an answer the filters stay as the person left them. */
