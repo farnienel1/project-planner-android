@@ -152,7 +152,7 @@ class AppLockDeferralTest {
     /** Each of the pages' boxes that opens on an answer: not up while locked, nor lost by it. Its words, and the box. */
     private fun answers() = listOf(
         box("DEADLINE") { DeadlineAlertDialog(DeadlineAlert.Late("Second fix", DeadlineAlert.Words("DEADLINE")), {}, {}) },
-        box("QUALIFICATION") { LibraryEntryNotSaved(LibraryEntryProblem("First aid", "QUALIFICATION")) {} },
+        box("QUALIFICATION") { LibraryEntryNotSaved(LibraryEntryProblem("First aid", "QUALIFICATION", "NOT SAVED")) {} },
         box("TASK") { TaskAlertDialog(TaskAlert.Failed("TASK", "Order the board"), {}, {}) },
         box("PHOTO") { ProfilePhotoDialogs(ProfilePhotoUi(alert = PhotoAlert.Message("PHOTO")), null, {}, {}, {}, "photo") },
         box("JOB TYPE") { JobTypeNotAddedDialog(JobTypeNotAdded("Rewire", JobTypeProblem.Message("JOB TYPE"))) {} },
