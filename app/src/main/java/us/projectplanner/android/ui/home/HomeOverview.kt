@@ -49,6 +49,7 @@ import us.projectplanner.android.data.HomeFiguresState
 import us.projectplanner.android.data.HomeOverviewState
 import us.projectplanner.android.data.HomeUpNextDay
 import us.projectplanner.android.data.HomeUpNextRow
+import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.schedule.ScheduleFormat
 import us.projectplanner.android.ui.settings.FamilyTile
@@ -137,7 +138,9 @@ internal fun HomeSheetSections(
     onOpenSiteMap: () -> Unit,
 ) {
     when (state) {
-        HomeOverviewState.Loading -> Unit
+        // Until the first bookings are here: "Loading…", as the Quick actions above, never a blank page. The iPhone shows
+        // "No upcoming bookings on your schedule." meanwhile, which is not known yet.
+        HomeOverviewState.Loading -> LoadingRow("home.overview")
         HomeOverviewState.RulesUnavailable -> Row(
             Modifier.padding(top = 12.dp).fillMaxWidth().testTag("home.overview.rulesUnavailable"),
             verticalAlignment = Alignment.CenterVertically,

@@ -274,6 +274,18 @@ class HomeFiguresContentTest {
         assertEquals(listOf(times, times, times), listOf(customised, warnings, tasks))
     }
 
+    /** A big company's figures read "128", not "12", at every text size on a small phone. */
+    @Test fun aThreeDigitFigureIsNeverCut() {
+        val big = adminFigures.copy(figures = adminFigures.figures.map { it.copy(value = 128) })
+        rule.showUnderEachCondition(content = {
+            Column(Modifier.fillMaxWidth().background(PPColor.Navy).padding(16.dp)) { HomeOverviewTitle(overview, figures = big, onCustomise = {}) }
+        }) {
+            for (figure in big.figures) {
+                rule.onNodeWithTag("home.figure.${figure.id}.value", useUnmergedTree = true).assertTextEquals("128").assertTextNotCut()
+            }
+        }
+    }
+
     /** Launch checklist 6.7 for the ⚙ sheet: every button can be reached and pressed under each condition. */
     @Test fun theSheetStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         rule.showUnderEachCondition(content = {

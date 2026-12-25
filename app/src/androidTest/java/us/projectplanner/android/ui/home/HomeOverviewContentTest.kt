@@ -149,8 +149,11 @@ class HomeOverviewContentTest {
         rule.onNodeWithTag("home.maintenance").assertDoesNotExist()
     }
 
-    @Test fun loadingDrawsNothing() {
+    /** A first look at Home on a slow phone: it says it is loading, and guesses no figure and no "No upcoming bookings". */
+    @Test fun whileLoadingItSaysSoAndGuessesNothing() {
         show(HomeOverviewState.Loading)
+        rule.onNodeWithTag("home.overview.loading").assertIsDisplayed()
+        rule.onNodeWithTag("home.upNext.empty").assertDoesNotExist()
         rule.onNodeWithTag("home.overview").assertDoesNotExist()
         rule.onNodeWithTag("home.upNext").assertDoesNotExist()
         rule.onNodeWithTag("home.overview.rulesUnavailable").assertDoesNotExist()

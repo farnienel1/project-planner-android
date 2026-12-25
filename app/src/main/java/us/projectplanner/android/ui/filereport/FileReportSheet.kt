@@ -36,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
@@ -53,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -60,6 +62,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -228,28 +231,32 @@ fun FileReportContent(phase: FileReportPhase, actions: FileReportActions) {
     val form = phase as? FileReportPhase.Form
     Surface(Modifier.fillMaxSize().testTag("fileReport"), color = PPInk.Page) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-            Box(Modifier.fillMaxWidth().height(52.dp).background(PPInk.Card).padding(horizontal = 4.dp)) {
-                if (phase !is FileReportPhase.Sent) {
-                    TextButton(
-                        onClick = actions.onCancel,
-                        enabled = form?.sending != true,
-                        modifier = Modifier.align(Alignment.CenterStart).testTag("fileReport.cancel"),
-                    ) { Text(stringResource(R.string.cancel)) }
-                }
-                Text(
-                    stringResource(R.string.file_report_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 110.dp).testTag("fileReport.title"),
-                )
-                if (form != null) {
-                    TextButton(
-                        onClick = actions.onSend,
-                        enabled = form.canSend,
-                        modifier = Modifier.align(Alignment.CenterEnd).testTag("fileReport.send"),
-                    ) {
-                        Text(stringResource(if (form.sending) R.string.file_report_sending else R.string.file_report_send), fontWeight = FontWeight.SemiBold)
+            // UIKit's bar title and buttons do not grow with the phone's text size, so nor do these: at large text "Send
+            // report" ran over the title in a bar of this height.
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 1f)) {
+                Box(Modifier.fillMaxWidth().height(52.dp).background(PPInk.Card).padding(horizontal = 4.dp)) {
+                    if (phase !is FileReportPhase.Sent) {
+                        TextButton(
+                            onClick = actions.onCancel,
+                            enabled = form?.sending != true,
+                            modifier = Modifier.align(Alignment.CenterStart).testTag("fileReport.cancel"),
+                        ) { Text(stringResource(R.string.cancel)) }
+                    }
+                    Text(
+                        stringResource(R.string.file_report_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.align(Alignment.Center).padding(horizontal = 110.dp).testTag("fileReport.title"),
+                    )
+                    if (form != null) {
+                        TextButton(
+                            onClick = actions.onSend,
+                            enabled = form.canSend,
+                            modifier = Modifier.align(Alignment.CenterEnd).testTag("fileReport.send"),
+                        ) {
+                            Text(stringResource(if (form.sending) R.string.file_report_sending else R.string.file_report_send), fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
