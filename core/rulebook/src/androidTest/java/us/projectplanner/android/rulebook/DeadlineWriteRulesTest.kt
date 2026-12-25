@@ -72,13 +72,19 @@ class DeadlineWriteRulesTest {
     @Test fun theOpenFormOverANewerCopyAnswersAsTheContract() = runTest {
         val samples = samples("deadlineFormOverNewer")
         assertTrue("one was deleted", samples.any { it.input()["newer"] == JsonNull })
+        // 1.179.0 (P793): a file somebody else attached is named, and one this form stored itself is not.
+        val stored = samples.filter { it.input()["pickedFileURL"].textOrNull() != null }.map { s -> s.getValue("expected").jsonObject.getValue("both").jsonArray.any { it.jsonPrimitive.content == "file" } }
+        assertEquals("a file named, and not", setOf(true, false), stored.toSet())
         samples.forEach { sample ->
             val i = sample.input()
             val expected = sample.getValue("expected").jsonObject
             assertEquals(
                 sample.name(),
                 DeadlineFormOver(expected.getValue("form").jsonObject, expected.getValue("both").jsonArray.map { it.jsonPrimitive.content }, expected["message"].textOrNull()!!),
-                engine.deadlineFormOverNewer(i["opened"] as? JsonObject, i.getValue("typed").jsonObject, i["newer"] as? JsonObject, i.getValue("timeZone").jsonPrimitive.content),
+                engine.deadlineFormOverNewer(
+                    i["opened"] as? JsonObject, i.getValue("typed").jsonObject, i["newer"] as? JsonObject, i.getValue("timeZone").jsonPrimitive.content,
+                    pickedFileName = i["pickedFileName"].textOrNull(), pickedFileURL = i["pickedFileURL"].textOrNull(),
+                ),
             )
         }
     }

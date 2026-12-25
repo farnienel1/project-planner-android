@@ -492,6 +492,58 @@ class DeadlineEditControllerTest {
         assertEquals(1, uploads.sent.size)
         assertEquals(DeadlineFile("plan.pdf", "https://files.test/plan"), editing.drafts.last().file)
         assertTrue(uploads.back.isEmpty())
+        assertEquals(engine.missed.toString(), 0, engine.missed.size)
+    }
+
+    /**
+     * P793: they attached a file meanwhile too, by the same name. Fails without the fix: theirs was replaced without a word.
+     * Ours goes up once however often Save is pressed.
+     */
+    @Test fun aFileBothAttachedIsSaidBeforeTheirsIsReplaced() = runTest {
+        val c = attaching()
+        c.openEdit("D-1")
+        runCurrent()
+        c.pickFile(picked("plan.pdf"))
+        runCurrent()
+        uploads.outcomes += AttachmentOutcome.Stored(up("plan"))
+        val theirs = newerD1("fileName" to "plan.pdf", "fileURL" to "https://files.test/theirs")
+        editing.answers += listOf(DeadlineSave.Refused("Changed", theirs), DeadlineSave.Failed("unavailable"), DeadlineSave.Saved("D-1"))
+        c.saveForm()
+        runCurrent()
+        val said = "$keptWords You both changed: file. Yours is shown, and saving again replaces theirs. Check it, then save again."
+        assertEquals(DeadlineAlert.Words(said), c.alert.value)
+        assertEquals(listOf(said, "plan.pdf", null, false), c.form.value!!.let { listOf(it.said, it.fileName, it.overtaken, it.busy) })
+        repeat(2) {
+            c.dismissAlert()
+            c.saveForm()
+            runCurrent()
+        }
+        assertNull(c.form.value)
+        assertEquals("made on their copy", listOf(theirs, theirs), editing.opened.takeLast(2))
+        assertEquals("up once", listOf("plan.pdf"), uploads.sent.map { it.second })
+        assertEquals(List(3) { DeadlineFile("plan.pdf", "https://files.test/plan") }, editing.drafts.map { it.file })
+        assertTrue(uploads.back.isEmpty())
+        assertEquals(engine.missed.toString(), 0, engine.missed.size)
+    }
+
+    /** Our own save went in without an answer, then they changed the deadline: the file on it is ours, and no clash is said. */
+    @Test fun ourOwnFileStoredByALostSaveIsNoClash() = runTest {
+        val c = attaching()
+        c.openEdit("D-1")
+        runCurrent()
+        c.pickFile(picked("plan.pdf"))
+        runCurrent()
+        uploads.outcomes += AttachmentOutcome.Stored(up("plan"))
+        editing.answers += listOf(DeadlineSave.Unconfirmed(), DeadlineSave.Unconfirmed(newerD1("fileName" to "plan.pdf", "fileURL" to "https://files.test/plan")))
+        c.saveForm()
+        runCurrent()
+        assertEquals(DeadlineAlert.NotConfirmed, c.alert.value)
+        c.dismissAlert()
+        c.saveForm()
+        runCurrent()
+        assertEquals("$keptWords Check it, then save again.", c.form.value!!.said)
+        assertEquals(1, uploads.sent.size)
+        assertEquals(engine.missed.toString(), 0, engine.missed.size)
     }
 
     /** Deleted meanwhile: what was typed stays to be copied, the rulebook says it can't be saved, and it is never sent again. */

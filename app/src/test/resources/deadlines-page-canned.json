@@ -1,5 +1,5 @@
 {
- "_about": "The packed canonical-business.js 1.164.0 asked with node for these deadlines (Europe/London, 24 Dec 2026 09:00), read by DeadlinesPresentTest.kt and DeadlineEditControllerTest.kt; deadlineFormValues and deadlineFormOverNewer from web lib/canonical 1.171.0, which answers their contract samples as the packed script does.",
+ "_about": "The packed canonical-business.js 1.164.0 asked with node for these deadlines (Europe/London, 24 Dec 2026 09:00), read by DeadlinesPresentTest.kt and DeadlineEditControllerTest.kt; deadlineFormValues and deadlineFormOverNewer from web lib/canonical 1.171.0, which answers their contract samples as the packed script does; the ones with a picked file from web lib/canonical 1.179.0, which gives the other recorded answers of deadlineFormOverNewer the same.",
  "nowMs": 1798102800000,
  "raws": [
   {
@@ -2962,6 +2962,497 @@
      "critical": false,
      "reminder": true,
      "auditId": "A-2"
+    },
+    "both": [],
+    "message": "Not saved yet: somebody else changed this deadline while you had it open. The form now shows their changes and keeps yours. Check it, then save again."
+   }
+  },
+  {
+   "function": "deadlineFormOverNewer",
+   "args": [
+    {
+     "opened": {
+      "id": "D-1",
+      "title": "First fix",
+      "location": "Ground Floor",
+      "locations": [
+       "Ground Floor",
+       "Plant deck",
+       "Lift 2"
+      ],
+      "trade": "Joinery",
+      "detail": "Sockets",
+      "startMs": 1796083200000,
+      "startDayKey": "2026-12-01",
+      "dueMs": 1799366400000,
+      "dueDayKey": "2027-01-08",
+      "completedAtMs": null,
+      "assignees": [
+       "Olly Operative",
+       "Gone Person"
+      ],
+      "assigneeUserIds": [
+       "u-olly",
+       "u-gone"
+      ],
+      "company": null,
+      "status": "inProgress",
+      "progress": 0.5,
+      "isCritical": false,
+      "dependsOn": [],
+      "blockedReason": null,
+      "reminderDaysBefore": 2,
+      "originalDueMs": 1799107200000,
+      "history": [
+       {
+        "id": "P-1",
+        "atMs": 1796202000000,
+        "author": "Mia Manager",
+        "type": "rescheduled",
+        "dueMs": null,
+        "fromMs": 1799107200000,
+        "toMs": 1799366400000,
+        "reason": "Weather",
+        "progress": null,
+        "status": null,
+        "note": null,
+        "completedOnMs": null,
+        "assignedTo": null,
+        "name": null
+       }
+      ],
+      "contextKind": "Project",
+      "projectId": "job-1",
+      "createdByUserId": "",
+      "fileURL": null,
+      "fileName": null,
+      "siteAuditId": "A-1",
+      "siteAuditTitle": "Snagging"
+     },
+     "typed": {
+      "title": "First fix",
+      "detail": "Sockets",
+      "locations": [
+       "Ground Floor",
+       "Plant deck",
+       "Lift 2"
+      ],
+      "trade": "Joinery",
+      "start": "2026-12-01",
+      "due": "2027-01-08",
+      "people": [
+       "u-olly",
+       "u-gone"
+      ],
+      "critical": false,
+      "reminder": true,
+      "auditId": "A-1"
+     },
+     "newer": {
+      "id": "D-1",
+      "title": "First fix, block B",
+      "location": "Plant deck",
+      "locations": [
+       "Plant deck",
+       "Roof"
+      ],
+      "trade": "Plumbing",
+      "detail": "Sockets",
+      "startMs": 1796083200000,
+      "startDayKey": "2026-12-01",
+      "dueMs": 1799971200000,
+      "dueDayKey": "2027-01-15",
+      "completedAtMs": null,
+      "assignees": [
+       "Max Manager"
+      ],
+      "assigneeUserIds": [
+       "u-max"
+      ],
+      "company": null,
+      "status": "inProgress",
+      "progress": 0.5,
+      "isCritical": false,
+      "dependsOn": [],
+      "blockedReason": null,
+      "reminderDaysBefore": 2,
+      "originalDueMs": 1799107200000,
+      "history": [
+       {
+        "id": "P-1",
+        "atMs": 1796202000000,
+        "author": "Mia Manager",
+        "type": "rescheduled",
+        "dueMs": null,
+        "fromMs": 1799107200000,
+        "toMs": 1799366400000,
+        "reason": "Weather",
+        "progress": null,
+        "status": null,
+        "note": null,
+        "completedOnMs": null,
+        "assignedTo": null,
+        "name": null
+       }
+      ],
+      "contextKind": "Project",
+      "projectId": "job-1",
+      "createdByUserId": "",
+      "fileURL": null,
+      "fileName": null,
+      "siteAuditId": "A-1",
+      "siteAuditTitle": "Snagging"
+     },
+     "timeZone": "Europe/London",
+     "pickedFileName": "plan.pdf",
+     "pickedFileURL": "https://files.test/plan"
+    }
+   ],
+   "answer": {
+    "form": {
+     "title": "First fix, block B",
+     "detail": "Sockets",
+     "locations": [
+      "Plant deck",
+      "Roof"
+     ],
+     "trade": "Plumbing",
+     "start": "2026-12-01",
+     "due": "2027-01-15",
+     "people": [
+      "u-max"
+     ],
+     "critical": false,
+     "reminder": true,
+     "auditId": "A-1"
+    },
+    "both": [],
+    "message": "Not saved yet: somebody else changed this deadline while you had it open. The form now shows their changes and keeps yours. Check it, then save again."
+   }
+  },
+  {
+   "function": "deadlineFormOverNewer",
+   "args": [
+    {
+     "opened": {
+      "id": "D-1",
+      "title": "First fix",
+      "location": "Ground Floor",
+      "locations": [
+       "Ground Floor",
+       "Plant deck",
+       "Lift 2"
+      ],
+      "trade": "Joinery",
+      "detail": "Sockets",
+      "startMs": 1796083200000,
+      "startDayKey": "2026-12-01",
+      "dueMs": 1799366400000,
+      "dueDayKey": "2027-01-08",
+      "completedAtMs": null,
+      "assignees": [
+       "Olly Operative",
+       "Gone Person"
+      ],
+      "assigneeUserIds": [
+       "u-olly",
+       "u-gone"
+      ],
+      "company": null,
+      "status": "inProgress",
+      "progress": 0.5,
+      "isCritical": false,
+      "dependsOn": [],
+      "blockedReason": null,
+      "reminderDaysBefore": 2,
+      "originalDueMs": 1799107200000,
+      "history": [
+       {
+        "id": "P-1",
+        "atMs": 1796202000000,
+        "author": "Mia Manager",
+        "type": "rescheduled",
+        "dueMs": null,
+        "fromMs": 1799107200000,
+        "toMs": 1799366400000,
+        "reason": "Weather",
+        "progress": null,
+        "status": null,
+        "note": null,
+        "completedOnMs": null,
+        "assignedTo": null,
+        "name": null
+       }
+      ],
+      "contextKind": "Project",
+      "projectId": "job-1",
+      "createdByUserId": "",
+      "fileURL": null,
+      "fileName": null,
+      "siteAuditId": "A-1",
+      "siteAuditTitle": "Snagging"
+     },
+     "typed": {
+      "title": "First fix",
+      "detail": "Sockets",
+      "locations": [
+       "Ground Floor",
+       "Plant deck",
+       "Lift 2"
+      ],
+      "trade": "Joinery",
+      "start": "2026-12-01",
+      "due": "2027-01-08",
+      "people": [
+       "u-olly",
+       "u-gone"
+      ],
+      "critical": false,
+      "reminder": true,
+      "auditId": "A-1"
+     },
+     "newer": {
+      "id": "D-1",
+      "title": "First fix, block B",
+      "location": "Plant deck",
+      "locations": [
+       "Plant deck",
+       "Roof"
+      ],
+      "trade": "Plumbing",
+      "detail": "Sockets",
+      "startMs": 1796083200000,
+      "startDayKey": "2026-12-01",
+      "dueMs": 1799971200000,
+      "dueDayKey": "2027-01-15",
+      "completedAtMs": null,
+      "assignees": [
+       "Max Manager"
+      ],
+      "assigneeUserIds": [
+       "u-max"
+      ],
+      "company": null,
+      "status": "inProgress",
+      "progress": 0.5,
+      "isCritical": false,
+      "dependsOn": [],
+      "blockedReason": null,
+      "reminderDaysBefore": 2,
+      "originalDueMs": 1799107200000,
+      "history": [
+       {
+        "id": "P-1",
+        "atMs": 1796202000000,
+        "author": "Mia Manager",
+        "type": "rescheduled",
+        "dueMs": null,
+        "fromMs": 1799107200000,
+        "toMs": 1799366400000,
+        "reason": "Weather",
+        "progress": null,
+        "status": null,
+        "note": null,
+        "completedOnMs": null,
+        "assignedTo": null,
+        "name": null
+       }
+      ],
+      "contextKind": "Project",
+      "projectId": "job-1",
+      "createdByUserId": "",
+      "fileURL": "https://files.test/theirs",
+      "fileName": "plan.pdf",
+      "siteAuditId": "A-1",
+      "siteAuditTitle": "Snagging"
+     },
+     "timeZone": "Europe/London",
+     "pickedFileName": "plan.pdf",
+     "pickedFileURL": "https://files.test/plan"
+    }
+   ],
+   "answer": {
+    "form": {
+     "title": "First fix, block B",
+     "detail": "Sockets",
+     "locations": [
+      "Plant deck",
+      "Roof"
+     ],
+     "trade": "Plumbing",
+     "start": "2026-12-01",
+     "due": "2027-01-15",
+     "people": [
+      "u-max"
+     ],
+     "critical": false,
+     "reminder": true,
+     "auditId": "A-1"
+    },
+    "both": [
+     "file"
+    ],
+    "message": "Not saved yet: somebody else changed this deadline while you had it open. The form now shows their changes and keeps yours. You both changed: file. Yours is shown, and saving again replaces theirs. Check it, then save again."
+   }
+  },
+  {
+   "function": "deadlineFormOverNewer",
+   "args": [
+    {
+     "opened": {
+      "id": "D-1",
+      "title": "First fix",
+      "location": "Ground Floor",
+      "locations": [
+       "Ground Floor",
+       "Plant deck",
+       "Lift 2"
+      ],
+      "trade": "Joinery",
+      "detail": "Sockets",
+      "startMs": 1796083200000,
+      "startDayKey": "2026-12-01",
+      "dueMs": 1799366400000,
+      "dueDayKey": "2027-01-08",
+      "completedAtMs": null,
+      "assignees": [
+       "Olly Operative",
+       "Gone Person"
+      ],
+      "assigneeUserIds": [
+       "u-olly",
+       "u-gone"
+      ],
+      "company": null,
+      "status": "inProgress",
+      "progress": 0.5,
+      "isCritical": false,
+      "dependsOn": [],
+      "blockedReason": null,
+      "reminderDaysBefore": 2,
+      "originalDueMs": 1799107200000,
+      "history": [
+       {
+        "id": "P-1",
+        "atMs": 1796202000000,
+        "author": "Mia Manager",
+        "type": "rescheduled",
+        "dueMs": null,
+        "fromMs": 1799107200000,
+        "toMs": 1799366400000,
+        "reason": "Weather",
+        "progress": null,
+        "status": null,
+        "note": null,
+        "completedOnMs": null,
+        "assignedTo": null,
+        "name": null
+       }
+      ],
+      "contextKind": "Project",
+      "projectId": "job-1",
+      "createdByUserId": "",
+      "fileURL": null,
+      "fileName": null,
+      "siteAuditId": "A-1",
+      "siteAuditTitle": "Snagging"
+     },
+     "typed": {
+      "title": "First fix",
+      "detail": "Sockets",
+      "locations": [
+       "Ground Floor",
+       "Plant deck",
+       "Lift 2"
+      ],
+      "trade": "Joinery",
+      "start": "2026-12-01",
+      "due": "2027-01-08",
+      "people": [
+       "u-olly",
+       "u-gone"
+      ],
+      "critical": false,
+      "reminder": true,
+      "auditId": "A-1"
+     },
+     "newer": {
+      "id": "D-1",
+      "title": "First fix, block B",
+      "location": "Plant deck",
+      "locations": [
+       "Plant deck",
+       "Roof"
+      ],
+      "trade": "Plumbing",
+      "detail": "Sockets",
+      "startMs": 1796083200000,
+      "startDayKey": "2026-12-01",
+      "dueMs": 1799971200000,
+      "dueDayKey": "2027-01-15",
+      "completedAtMs": null,
+      "assignees": [
+       "Max Manager"
+      ],
+      "assigneeUserIds": [
+       "u-max"
+      ],
+      "company": null,
+      "status": "inProgress",
+      "progress": 0.5,
+      "isCritical": false,
+      "dependsOn": [],
+      "blockedReason": null,
+      "reminderDaysBefore": 2,
+      "originalDueMs": 1799107200000,
+      "history": [
+       {
+        "id": "P-1",
+        "atMs": 1796202000000,
+        "author": "Mia Manager",
+        "type": "rescheduled",
+        "dueMs": null,
+        "fromMs": 1799107200000,
+        "toMs": 1799366400000,
+        "reason": "Weather",
+        "progress": null,
+        "status": null,
+        "note": null,
+        "completedOnMs": null,
+        "assignedTo": null,
+        "name": null
+       }
+      ],
+      "contextKind": "Project",
+      "projectId": "job-1",
+      "createdByUserId": "",
+      "fileURL": "https://files.test/plan",
+      "fileName": "plan.pdf",
+      "siteAuditId": "A-1",
+      "siteAuditTitle": "Snagging"
+     },
+     "timeZone": "Europe/London",
+     "pickedFileName": "plan.pdf",
+     "pickedFileURL": "https://files.test/plan"
+    }
+   ],
+   "answer": {
+    "form": {
+     "title": "First fix, block B",
+     "detail": "Sockets",
+     "locations": [
+      "Plant deck",
+      "Roof"
+     ],
+     "trade": "Plumbing",
+     "start": "2026-12-01",
+     "due": "2027-01-15",
+     "people": [
+      "u-max"
+     ],
+     "critical": false,
+     "reminder": true,
+     "auditId": "A-1"
     },
     "both": [],
     "message": "Not saved yet: somebody else changed this deadline while you had it open. The form now shows their changes and keeps yours. Check it, then save again."

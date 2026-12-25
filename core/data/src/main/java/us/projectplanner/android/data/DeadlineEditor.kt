@@ -90,7 +90,7 @@ data class DeadlineDraft(
         "siteAudit" to (siteAudit?.let { JsonObject(mapOf("id" to JsonPrimitive(it.id), "title" to JsonPrimitive(it.title))) } ?: JsonNull),
     ))
 
-    /** What is typed, as `deadlineFormValues` gives a form: what `deadlineFormOverNewer` keeps. The file is no part of it (web proposal P793). */
+    /** What is typed, as `deadlineFormValues` gives a form: what `deadlineFormOverNewer` keeps. The picked file is no part of it: it is given beside it, by name and link (P793). */
     fun values() = JsonObject(mapOf(
         "title" to JsonPrimitive(title),
         "detail" to JsonPrimitive(detail),
