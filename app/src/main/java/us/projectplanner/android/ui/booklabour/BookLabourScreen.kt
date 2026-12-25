@@ -52,6 +52,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -107,6 +108,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.nameInitials
+import us.projectplanner.android.ui.components.rememberTypedText
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.schedulewizard.WizardHoursSheetHost
 import us.projectplanner.android.ui.schedulewizard.WizardSlot
@@ -825,13 +827,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.jobItems(r: BookLabou
     // Book yourself in reaches the list from its "Jobs" rows (iOS `ManagerSelfBookingJobListView`): no Book to tiles.
     if (!r.selfBooking) item { BookTo(r, selected = if (smallWorks) BookToColumn.SMALL_WORKS else BookToColumn.PROJECTS, actions) }
     item {
-        // The words being typed live here: the list answers a moment later, and must not take a letter back. The other
-        // list (Projects, Small works) starts with nothing typed, as the model's.
-        var typed by remember(smallWorks) { mutableStateOf(r.search) }
+        // The other list (Projects, Small works) starts with nothing typed, as the model's.
+        val typed = key(smallWorks) { rememberTypedText(r.search) }
         OutlinedTextField(
-            value = typed,
+            value = typed.text,
             onValueChange = {
-                typed = it
+                typed.type(it)
                 actions.onSearch(it)
             },
             leadingIcon = { Icon(Icons.Rounded.Search, null) },

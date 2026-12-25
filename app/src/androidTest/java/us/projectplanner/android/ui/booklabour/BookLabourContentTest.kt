@@ -22,10 +22,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -516,8 +518,10 @@ class BookLabourContentTest {
 
     @Test fun bookYourselfUnderEachCondition() {
         rule.showUnderEachCondition(content = { BookLabourContent(selfReady(), BookLabourActions(), selfBooking = true) }) { condition ->
-            on("bookYourself.search").assertUsable()
-            rule.onNodeWithText(searchWords, useUnmergedTree = true).assertTextNotCut()
+            val box = on("bookYourself.search").assertUsable().fetchSemanticsNode().size.height
+            // The box grows with its words, over as many lines as they need.
+            val words = rule.onNodeWithText(searchWords, useUnmergedTree = true).assertTextNotCut().fetchSemanticsNode().size.height
+            assertTrue("$condition: words of $words in a box of $box", words <= box)
             on("bookYourself.myJob.job-1").assertUsable()
             on("bookYourself.projects").assertUsable()
             on("bookYourself.smallWorks").assertUsable()
@@ -704,5 +708,30 @@ class BookLabourContentTest {
         on("bookLabourFlow.search").performTextInput("side")
         rule.waitForIdle()
         assertEquals("Riverside", heard.last())
+    }
+
+    /** Projects to Small works before the list has answered: the other list starts with nothing typed, as the model's search. */
+    @Test fun theOtherListStartsWithNothingTyped() {
+        val job = BookLabourJobUi("job-1", "C1", "One Riverside Walk", "Acme Homes")
+        var ui by mutableStateOf(ready(step = BookLabourStep.Jobs(false), jobs = listOf(job), jobsTotal = 1))
+        rule.setContent { BookLabourContent(ui, BookLabourActions()) }
+        on("bookLabourFlow.search").performTextInput("River")
+        rule.onNodeWithText("River").assertExists()
+        rule.runOnIdle { ui = ui.copy(step = BookLabourStep.Jobs(true)) }
+        on("bookLabourFlow.search")
+        rule.onNodeWithText("River").assertDoesNotExist()
+    }
+
+    /** Book yourself in's list opens with the first page's words in its box; the letters typed there before it answers are kept. */
+    @Test fun bookYourselfsListOpensWithTheWordsTyped() {
+        val heard = mutableListOf<String>()
+        val job = BookLabourJobUi("job-1", "C1", "One Riverside Walk", null, "Acme Homes")
+        rule.setContent { BookLabourContent(selfJobs(listOf(job)).copy(search = "River"), BookLabourActions(onSearch = { heard += it }), selfBooking = true) }
+        rule.onNodeWithText("River").assertExists()
+        on("bookLabourFlow.search").performTextReplacement("Rivers")
+        on("bookLabourFlow.search").performTextReplacement("Riverside")
+        rule.waitForIdle()
+        assertEquals("Riverside", heard.last())
+        rule.onNodeWithText("Riverside").assertExists()
     }
 }
