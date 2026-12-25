@@ -806,14 +806,14 @@ private fun TeamDay(cell: TeamDayCell, selected: Boolean, onDay: (String) -> Uni
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("${cell.day}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.textFor(ink))
+            Text("${cell.day}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.textFor(ink), modifier = Modifier.spokenByItsRow())
             if (cell.off.isNotEmpty()) {
                 // iOS `AnnualLeaveDayFace` initials (AnnualLeaveDashboardUI.swift:273–277): one line, shrinking to 60 %, then "…".
                 val size = MaterialTheme.typography.labelSmall.fontSize
                 Text(
                     cell.off.take(2).joinToString(" ") { initials(it.name) }, style = MaterialTheme.typography.labelSmall, color = PPInk.textFor(ink),
                     maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = WholeWordsAutoSize(size, minScale = 0.6f, lines = 1, stopAtFloor = true),
-                    modifier = Modifier.testTag("leave.teamDay.initials"),
+                    modifier = Modifier.spokenByItsRow().testTag("leave.teamDay.initials"),
                 )
             }
         }

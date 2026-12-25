@@ -37,6 +37,8 @@ import us.projectplanner.android.data.ComplianceZipper
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.RulesUnavailableRow
+import us.projectplanner.android.ui.components.spokenByItsRow
+import us.projectplanner.android.ui.components.spokenFor
 import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.files.rememberOnceTrue
@@ -517,7 +519,10 @@ private fun CreatedLinkCard(url: String, days: Int, busy: Boolean, actions: Comp
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(PPInk.Card).padding(10.dp).testTag("orgCompliance.createdLink"),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(stringResource(R.string.compliance_link_heading, days), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+        Text(
+            stringResource(R.string.compliance_link_heading, days), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
+            modifier = Modifier.spokenWhenItAppears(),
+        )
         // Not selectable, unlike the iPhone: a long press would copy it without the sensitive mark that Copy link gives it.
         Text(
             url, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = PPInk.Ink, maxLines = 3, overflow = TextOverflow.Ellipsis,
@@ -548,26 +553,31 @@ private fun LinksBlock(ui: ComplianceUi, actions: ComplianceActionsUi) {
             ComplianceProblem.RulesUnavailable -> RulesUnavailableRow("orgCompliance.links", onRetry = actions.onReloadLinks)
             else -> Text(
                 problemText(problem), style = MaterialTheme.typography.bodySmall, color = PPInk.RedText,
-                modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp).testTag("orgCompliance.links.message"),
+                modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp).spokenWhenItAppears().testTag("orgCompliance.links.message"),
             )
         }
         if (ui.links.isNotEmpty()) {
             PPCard(tag = "orgCompliance.links.card") {
                 ui.links.forEachIndexed { index, link ->
+                    val documents = pluralStringResource(R.plurals.compliance_link_documents, link.documentCount, link.documentCount)
+                    val turnOff = spokenFor(stringResource(R.string.compliance_turn_off), documents)
                     Box(
                         Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp).testTag("orgCompliance.link.${link.id}"),
                         contentAlignment = Alignment.CenterStart,
                     ) {
                         BesideOrUnder(8.dp, Modifier.fillMaxWidth(), atEdge = true) {
                             Column {
-                                Text(
-                                    pluralStringResource(R.plurals.compliance_link_documents, link.documentCount, link.documentCount),
-                                    style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink,
-                                )
+                                Text(documents, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink)
                                 link.stopped?.let { Text(it, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.RedText) }
                             }
-                            TextButton(onClick = { actions.onTurnOffLink(link) }, enabled = ui.mayShare, modifier = Modifier.testTag("orgCompliance.link.${link.id}.turnOff")) {
-                                Text(stringResource(R.string.compliance_turn_off), fontWeight = FontWeight.SemiBold, color = if (ui.mayShare) PPInk.RedText else PPInk.Ink2)
+                            TextButton(
+                                onClick = { actions.onTurnOffLink(link) }, enabled = ui.mayShare,
+                                modifier = Modifier.semantics { contentDescription = turnOff }.testTag("orgCompliance.link.${link.id}.turnOff"),
+                            ) {
+                                Text(
+                                    stringResource(R.string.compliance_turn_off), fontWeight = FontWeight.SemiBold, color = if (ui.mayShare) PPInk.RedText else PPInk.Ink2,
+                                    modifier = Modifier.spokenByItsRow(),
+                                )
                             }
                         }
                     }

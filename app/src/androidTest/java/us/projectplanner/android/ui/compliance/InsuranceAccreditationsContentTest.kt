@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import us.projectplanner.android.ui.assertNoUnnamedToggles
 import us.projectplanner.android.ui.assertIsNamedSwitch
+import us.projectplanner.android.ui.assertIsSaidAsItAppears
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.test.assertContentDescriptionEquals
@@ -154,10 +155,12 @@ class InsuranceAccreditationsContentTest {
         rule.onNodeWithTag("orgCompliance.zip").assertIsNotEnabled()
         rule.onNodeWithTag("orgCompliance.sharing").assertExists()
         rule.runOnIdle { ui = shared }
-        rule.onNodeWithText("Share link (works for 7 days, read only)").assertUsable()
+        rule.onNodeWithText("Share link (works for 7 days, read only)").assertUsable().assertIsSaidAsItAppears()
         rule.onNodeWithTag("orgCompliance.createdLink.copy").assertUsable().performClick()
         rule.onNodeWithTag("orgCompliance.createdLink.share").assertUsable().performClick()
         rule.onNodeWithTag("orgCompliance.page").performScrollToNode(hasTestTag("orgCompliance.links"))
+        // Each says which link it turns off.
+        for (link in links) rule.onNodeWithTag("orgCompliance.link.${link.id}.turnOff").assertContentDescriptionEquals("Turn off, " + if (link.documentCount == 1) "1 document" else "${link.documentCount} documents")
         rule.onNodeWithTag("orgCompliance.link.link-2.turnOff").assertUsable().performClick()
         rule.onNodeWithText("ACTIVE SHARE LINKS · 2").assertExists()
         rule.onNodeWithText("3 documents").assertExists()

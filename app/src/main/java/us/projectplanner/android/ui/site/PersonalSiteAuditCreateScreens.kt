@@ -91,6 +91,7 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.SectionTitle
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
 import us.projectplanner.android.ui.files.rememberFilledForm
@@ -491,7 +492,9 @@ internal fun AuditDayField(label: String, dayKey: String, shown: String, tag: St
 
 @Composable
 internal fun AuditLine(text: String, tag: String, colour: Color) {
-    Text(text, color = PPInk.textFor(colour), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag(tag))
+    // A refusal is heard as it comes up; a count of photos on their way is not said at each one.
+    val heard = if (colour == PPInk.Ink2) Modifier else Modifier.spokenWhenItAppears()
+    Text(text, color = PPInk.textFor(colour), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).then(heard).testTag(tag))
 }
 
 @Composable
