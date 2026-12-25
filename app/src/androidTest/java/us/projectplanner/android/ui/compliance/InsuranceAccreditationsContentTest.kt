@@ -134,7 +134,7 @@ class InsuranceAccreditationsContentTest {
     }
 
     private val links = listOf(ComplianceShareLinkRow("link-1", 3, null), ComplianceShareLinkRow("link-2", 1, "Stopped — creator is no longer an admin"))
-    private val shared = ComplianceUi(createdLink = ComplianceShareLink("link-1", "https://projectplanner.us/shared/compliance/token-1"), links = links)
+    private val shared = ComplianceUi(createdLink = ComplianceShareLink("link-1", "https://projectplanner.us/shared/compliance/token-1"), links = links, linksRead = true)
 
     @Test fun aShareLinkIsMadeCopiedSharedAndTurnedOff() {
         val asked = mutableListOf<String>()
@@ -176,6 +176,7 @@ class InsuranceAccreditationsContentTest {
         rule.onNodeWithTag("orgCompliance.createLink").assertIsNotEnabled()
         rule.onNodeWithTag("orgCompliance.page").performScrollToNode(hasTestTag("orgCompliance.links"))
         rule.onNodeWithText("The links could not be loaded. Try again.").assertUsable()
+        rule.onNodeWithText("ACTIVE SHARE LINKS").assertExists() // no number: "0" would say there are none
         rule.runOnIdle { ui = ComplianceUi(linksProblem = ComplianceProblem.RulesUnavailable) }
         rule.onNodeWithTag("orgCompliance.links.rulesUnavailable").assertUsable()
         rule.onNodeWithTag("orgCompliance.links.retry").assertUsable().performClick()

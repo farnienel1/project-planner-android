@@ -143,6 +143,8 @@ data class ComplianceUi(
     val createdLink: ComplianceShareLink? = null,
     /** The links that are on (iOS "Active share links"). */
     val links: List<ComplianceShareLinkRow> = emptyList(),
+    /** The links were read since the page opened: before that their number is not known, and isn't shown. */
+    val linksRead: Boolean = false,
     /** Why the links could not be read, or one not turned off (iOS `linksError`). */
     val linksProblem: ComplianceProblem? = null,
 ) {
@@ -426,8 +428,10 @@ class ComplianceController(
 
     /** The page has closed: the form, the Remove question, the ticks and the links go with it. A form being saved stays until its answer has come. */
     fun pageClosed() {
+        visit++
+        loadingLinks?.cancel()
         if (_ui.value.form != null && saving?.isActive != true) closeForm()
-        _ui.update { it.copy(removing = null, selected = emptySet(), createdLink = null, links = emptyList(), linksProblem = null) }
+        _ui.update { it.copy(removing = null, selected = emptySet(), createdLink = null, links = emptyList(), linksRead = false, linksProblem = null) }
     }
 
     /** The page is gone ([scope] is cancelled): stop a save and delete the picks on this thread. */
@@ -508,18 +512,23 @@ class ComplianceController(
 
     private var loadingLinks: Job? = null
 
+    /** Counts the page's visits: an address that comes after the page closed is not kept for the next one. */
+    private var visit = 0
+
     /**
      * Reads the links that are on (iOS `loadLinks`): when the page opens, once the connection is back, and after a change.
-     * [quiet]: only a list that came is shown. While the links can't be reached nothing is asked: the page says why.
+     * [quiet]: only a list that came is shown, and [notOff]'s problem stays while that link is still in it. While the links
+     * can't be reached the website is not asked: a list read before stays, and without one the page says why there is none.
      */
-    fun loadLinks(quiet: Boolean = false) {
+    fun loadLinks(quiet: Boolean = false, notOff: String? = null) {
         loadingLinks?.cancel()
         loadingLinks = scope.launch {
-            if (sharer.gate() != ActionGate.Enabled) return@launch
+            if ((quiet || _ui.value.linksRead) && sharer.gate() != ActionGate.Enabled) return@launch
             val result = sharer.list(session)
             _ui.update {
                 when {
-                    result is ComplianceShareResult.Done -> it.copy(links = result.value, linksProblem = null)
+                    result is ComplianceShareResult.Done ->
+                        it.copy(links = result.value, linksRead = true, linksProblem = it.linksProblem?.takeIf { notOff != null && result.value.any { row -> row.id == notOff } })
                     quiet -> it
                     else -> it.copy(linksProblem = problemOf(result))
                 }
@@ -532,11 +541,12 @@ class ComplianceController(
         val chosen = chosen(page)
         if (chosen.isEmpty() || !_ui.value.mayShare) return
         _ui.update { it.copy(sharing = true, problem = null) }
+        val asked = visit
         scope.launch {
             val result = sharer.create(session, page.documents, chosen.map(::key))
             Feedback.saved(result is ComplianceShareResult.Done)
             _ui.update {
-                if (result is ComplianceShareResult.Done) it.copy(sharing = false, createdLink = result.value)
+                if (result is ComplianceShareResult.Done) it.copy(sharing = false, createdLink = result.value.takeIf { visit == asked })
                 else it.copy(sharing = false, problem = problemOf(result))
             }
             if (result is ComplianceShareResult.Done) loadLinks()
@@ -558,6 +568,8 @@ class ComplianceController(
                 else ui.copy(sharing = false, linksProblem = problemOf(result))
             }
             if (off) loadLinks()
+            // It may be off all the same: the list says so.
+            else if (result is ComplianceShareResult.Said && result.maybeDone) loadLinks(quiet = true, notOff = link.id)
         }
     }
 

@@ -19,6 +19,7 @@
     <string name="compliance_link_heading">Share link (works for %1$d days, read only)</string>
     <string name="compliance_copy_link">Copy link</string>
     <string name="compliance_share_link">Share</string>
+    <string name="compliance_active_links_unread">Active share links</string>
     <string name="compliance_active_links">Active share links · %1$d</string>
     <plurals name="compliance_link_documents">
         <item quantity="one">%1$d document</item>

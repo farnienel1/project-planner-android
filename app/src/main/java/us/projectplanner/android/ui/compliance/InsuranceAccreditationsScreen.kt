@@ -8,7 +8,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -299,7 +298,7 @@ fun InsuranceAccreditationsScreen(session: Session, shared: SessionDataViewModel
     val page = (state as? SiteState.Ready)?.value
     val allowed = rememberOnceTrue(page?.allowed == true)
     // iOS `.task`: the links are read when an admin opens the page, and here again once the connection is back.
-    LaunchedEffect(controller, allowed, ui.linksReachable) { if (allowed && ui.linksReachable) controller?.loadLinks() }
+    LaunchedEffect(controller, allowed, ui.linksReachable) { if (allowed) controller?.loadLinks() }
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val clipLabel = stringResource(R.string.compliance_copy_link)
@@ -489,7 +488,7 @@ private fun ShareAndZipBar(page: CompliancePage, ui: ComplianceUi, actions: Comp
             }
             if (ui.zipping || ui.sharing) CircularProgressIndicator(Modifier.size(20.dp).testTag(if (ui.zipping) "orgCompliance.zipping" else "orgCompliance.sharing"), strokeWidth = 2.dp)
         }
-        ui.createdLink?.let { CreatedLinkCard(it.url, page.shareLinkDays, actions) }
+        ui.createdLink?.let { CreatedLinkCard(it.url, page.shareLinkDays, busy = ui.sharing, actions) }
         when {
             ui.gateUnavailable -> RulesUnavailableRow("orgCompliance.offline", modifier = Modifier, style = MaterialTheme.typography.bodySmall, wordsTag = "orgCompliance.offline")
             ui.saveOffline != null -> Text(ui.saveOffline, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("orgCompliance.offline"))
@@ -502,23 +501,22 @@ private fun ShareAndZipBar(page: CompliancePage, ui: ComplianceUi, actions: Comp
 /** The link just made (iOS, under the buttons): its address, which can be read only now, with Copy link and Share. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CreatedLinkCard(url: String, days: Int, actions: ComplianceActionsUi) {
+private fun CreatedLinkCard(url: String, days: Int, busy: Boolean, actions: ComplianceActionsUi) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(PPInk.Card).padding(10.dp).testTag("orgCompliance.createdLink"),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(stringResource(R.string.compliance_link_heading, days), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-        SelectionContainer {
-            Text(
-                url, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = PPInk.Ink, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.testTag("orgCompliance.createdLink.url"),
-            )
-        }
+        // Not selectable, unlike the iPhone: a long press would copy it without the sensitive mark that Copy link gives it.
+        Text(
+            url, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = PPInk.Ink, maxLines = 3, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag("orgCompliance.createdLink.url"),
+        )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            TextButton(onClick = { actions.onCopyLink(url) }, modifier = Modifier.testTag("orgCompliance.createdLink.copy")) {
+            TextButton(onClick = { actions.onCopyLink(url) }, enabled = !busy, modifier = Modifier.testTag("orgCompliance.createdLink.copy")) {
                 Text(stringResource(R.string.compliance_copy_link), fontWeight = FontWeight.SemiBold)
             }
-            TextButton(onClick = { actions.onShareLink(url) }, modifier = Modifier.testTag("orgCompliance.createdLink.share")) {
+            TextButton(onClick = { actions.onShareLink(url) }, enabled = !busy, modifier = Modifier.testTag("orgCompliance.createdLink.share")) {
                 Text(stringResource(R.string.compliance_share_link), fontWeight = FontWeight.SemiBold)
             }
         }
@@ -533,7 +531,7 @@ private fun CreatedLinkCard(url: String, days: Int, actions: ComplianceActionsUi
 @Composable
 private fun LinksBlock(ui: ComplianceUi, actions: ComplianceActionsUi) {
     Column(Modifier.fillMaxWidth().testTag("orgCompliance.links")) {
-        GroupTitle(stringResource(R.string.compliance_active_links, ui.links.size))
+        GroupTitle(if (ui.linksRead) stringResource(R.string.compliance_active_links, ui.links.size) else stringResource(R.string.compliance_active_links_unread))
         when (val problem = ui.linksProblem) {
             null -> Unit
             ComplianceProblem.RulesUnavailable -> RulesUnavailableRow("orgCompliance.links", onRetry = actions.onReloadLinks)

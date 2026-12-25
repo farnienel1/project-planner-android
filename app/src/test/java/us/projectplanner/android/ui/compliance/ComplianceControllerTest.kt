@@ -610,6 +610,12 @@ class ComplianceControllerTest {
         assertEquals("not said to be off", listOf("link-1"), after.links.map { it.id })
         assertEquals(ComplianceProblem.Words("That did not work. Try again."), after.linksProblem)
         assertFalse(after.sharing)
+        assertEquals("the list is read again: it may be off", listOf("create", "list", "revoke", "list"), website)
+        shared.clear()
+        r.controller.turnOffLink(after.links.single())
+        advanceUntilIdle()
+        assertTrue("the website had turned it off", r.controller.ui.value.links.isEmpty())
+        assertNull(r.controller.ui.value.linksProblem)
     }
 
     /** Offline nothing is asked; the page closed keeps no address (iOS: the view's own state). */
@@ -621,7 +627,8 @@ class ComplianceControllerTest {
         away.controller.createLink(onePage)
         advanceUntilIdle()
         assertEquals(emptyList<String>(), website)
-        assertNull(away.controller.ui.value.linksProblem)
+        assertEquals("not read is not none", ComplianceProblem.Words("Connect to the internet to change this"), away.controller.ui.value.linksProblem)
+        assertFalse(away.controller.ui.value.linksRead)
         assertEquals(ComplianceProblem.Words("Connect to the internet to change this"), away.controller.ui.value.problem)
 
         val r = rig()
@@ -631,6 +638,11 @@ class ComplianceControllerTest {
         r.controller.pageClosed()
         assertNull(r.controller.ui.value.createdLink)
         assertTrue(r.controller.ui.value.links.isEmpty())
+        r.controller.toggle(pl)
+        r.controller.createLink(onePage)
+        r.controller.pageClosed()
+        advanceUntilIdle()
+        assertNull("an address that comes after the page closed waits for nobody", r.controller.ui.value.createdLink)
     }
 
     /** Known issue #810: Android closed the app behind the file picker, or later. */
