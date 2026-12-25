@@ -137,8 +137,10 @@ class UserDeleter(
         val ids = deleteReadPersonIds(userId, stored)
         val emailRaw = loaded.person.text("email").orEmpty().trim()
         val emailStored = stored.text("email").orEmpty()
-        // The email that decides which rows are theirs: the one on screen, else the stored one.
-        val email = emailRaw.ifEmpty { emailStored.trim() }.lowercase()
+        // Their email: the one on screen, else the stored one, as web. As it is written, their invitations are asked for by
+        // it; in small letters it decides which rows are theirs.
+        val emailWritten = emailRaw.ifEmpty { emailStored.trim() }
+        val email = emailWritten.lowercase()
         val rowReads = engine.personRosterRowsReadPlan(ids, listOf(emailRaw, emailStored)) ?: return UserDeleteResult.RulesUnavailable
         val operativeRows = when (val r = rosterRows(org, OPERATIVES, rowReads, ids, email)) {
             null -> return UserDeleteResult.RulesUnavailable
@@ -168,15 +170,15 @@ class UserDeleter(
             }
         }
         val invitations = mutableListOf<JsonObject>()
-        if (emailRaw.isNotEmpty()) {
+        if (emailWritten.isNotEmpty()) {
             val senders = listOfNotNull(session.uid, session.email, session.user.text("email")).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-            val queries = engine.invitationListConstraints(org, emailRaw, senders, managesOperatives) ?: return UserDeleteResult.RulesUnavailable
+            val queries = engine.invitationListConstraints(org, emailWritten, senders, managesOperatives) ?: return UserDeleteResult.RulesUnavailable
             val seen = mutableSetOf<String>()
             for (equals in queries) {
                 if (equals.isEmpty()) continue
                 when (val r = reads.query(INVITATIONS, equals = equals)) {
                     is ServerRead.Found -> r.value.filter { seen.add(it.id) }.forEach { doc ->
-                        invitations += JsonObject(mapOf("id" to JsonPrimitive(doc.id), "email" to (doc.data["email"] ?: JsonPrimitive(emailRaw.lowercase()))))
+                        invitations += JsonObject(mapOf("id" to JsonPrimitive(doc.id), "email" to (doc.data["email"] ?: JsonPrimitive(email))))
                     }
                     is ServerRead.Failed -> {
                         val skip = engine.invitationReadErrorIsSkippable(r.code) ?: return UserDeleteResult.RulesUnavailable
