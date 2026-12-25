@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -1073,18 +1074,20 @@ class BookLabourModel(
 
     /** ✓, ✕ or Replace on a row of "Check these days": the plan is asked again with the decision. */
     fun decide(requestId: String, decision: String) {
-        val p = pending.value ?: return
         val snap = snapshot ?: return
-        val decisions = p.decisions + (requestId to decision)
+        // Kept at once: the plan comes a moment later, and a tap on another row before it must add to this one.
+        val asked = pending.updateAndGet { p -> p?.copy(decisions = p.decisions + (requestId to decision)) } ?: return
         scope.launch {
             val party = partyOf(snap, draft.value)
-            val input = source.input(snap, session, party, p.place, p.hours, decisions, saver)
+            val input = source.input(snap, session, party, asked.place, asked.hours, asked.decisions, saver)
             val plan = input?.let { saver.plan(it, session.timeZone) }
+            // Cancelled or booked meanwhile, or another row answered: this plan is an old one, and never opens the list again.
+            if (pending.value?.decisions != asked.decisions) return@launch
             if (plan == null) {
                 pending.value = null
                 return@launch post(BookLabourAlert.RulesUnavailable)
             }
-            pending.value = p.copy(decisions = decisions, plan = plan, existing = input.existing)
+            pending.update { now -> now?.takeIf { it.decisions == asked.decisions }?.copy(plan = plan, existing = input.existing) ?: now }
         }
     }
 

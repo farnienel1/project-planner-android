@@ -97,6 +97,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.UnavailableNotice
+import us.projectplanner.android.ui.components.rememberTypedText
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.map.PinPickerDialog
 import us.projectplanner.android.ui.map.WithMapTiles
@@ -488,9 +489,13 @@ private fun FieldRow(
 
 @Composable
 private fun PlainField(value: String, placeholder: String, postcode: Boolean, tag: String, onChange: (String) -> Unit, singleLine: Boolean = true) {
+    val typed = rememberTypedText(value)
     BasicTextField(
-        value = value,
-        onValueChange = onChange,
+        value = typed.text,
+        onValueChange = {
+            typed.type(it)
+            onChange(it)
+        },
         singleLine = singleLine,
         textStyle = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink),
         cursorBrush = SolidColor(PPInk.Blue),
@@ -500,7 +505,7 @@ private fun PlainField(value: String, placeholder: String, postcode: Boolean, ta
         modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag(tag),
         decorationBox = { inner ->
             Box(Modifier.fillMaxWidth().heightIn(min = 44.dp), contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty()) Text(placeholder, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink2)
+                if (typed.text.isEmpty()) Text(placeholder, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink2)
                 inner()
             }
         },
@@ -676,18 +681,22 @@ private fun MenuRow(
 
 @Composable
 private fun DescriptionCard(value: String, placeholder: String, onChange: (String) -> Unit) {
+    val typed = rememberTypedText(value)
     PPCard(tag = "jobForm.description") {
         Box(Modifier.padding(14.dp).heightIn(min = 88.dp)) {
             BasicTextField(
-                value = value,
-                onValueChange = onChange,
+                value = typed.text,
+                onValueChange = {
+                    typed.type(it)
+                    onChange(it)
+                },
                 textStyle = TextStyle(fontSize = 13.sp, color = PPInk.Ink),
                 cursorBrush = SolidColor(PPInk.Blue),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp).testTag("jobForm.description.field"),
                 decorationBox = { inner ->
                     Box {
-                        if (value.isEmpty()) Text(placeholder, fontSize = 13.sp, color = PPInk.Ink2)
+                        if (typed.text.isEmpty()) Text(placeholder, fontSize = 13.sp, color = PPInk.Ink2)
                         inner()
                     }
                 },

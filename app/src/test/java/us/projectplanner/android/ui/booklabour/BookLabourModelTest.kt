@@ -303,7 +303,12 @@ class BookLabourModelTest {
 
     private class Saver(var plan: (BookingSaveInput) -> BookingSavePlan?, var report: (BookingSaveInput) -> BookingSaveReport) : BookingSaving {
         val saved = mutableListOf<BookingSaveInput>()
-        override suspend fun plan(input: BookingSaveInput, timeZone: String, newGroupId: String?) = plan(input)
+        /** How long the rulebook takes to answer a plan (virtual time): a slow phone. */
+        var planTakes = 0L
+        override suspend fun plan(input: BookingSaveInput, timeZone: String, newGroupId: String?): BookingSavePlan? {
+            if (planTakes > 0) delay(planTakes)
+            return plan(input)
+        }
         override suspend fun existing(collection: String, id: String, stored: JsonObject, mayDelete: Boolean, timeZone: String): Answered<BookingSaveExisting>? = null
         override suspend fun save(session: Session, input: BookingSaveInput): BookingSaveReport {
             saved += input
@@ -615,6 +620,48 @@ class BookLabourModelTest {
         assertNull(h.model.check.value)
         assertEquals(mapOf(id to BookingConflictDecision.CONFIRM), saver.saved.single().decisions)
         assertEquals(listOf(true), h.closed)
+    }
+
+    /** "Check these days" open on Ann's clash, with a rulebook that now takes a second to answer. */
+    private suspend fun TestScope.slowCheck(): Harness {
+        val saver = Saver(plan = { plan(listOf(clash(it))) }, report = { BookingSaveReport(CONFIRMED) })
+        val h = backgroundScope.harness(Source(snapshot()), saver)
+        h.model.ready()
+        h.model.tapPerson(ann.userId)
+        advanceUntilIdle()
+        h.model.openJobs(smallWorks = false)
+        advanceUntilIdle()
+        h.model.pickJob("job-1")
+        advanceUntilIdle()
+        h.model.clockSave()
+        advanceUntilIdle()
+        assertNotNull(h.model.check.value)
+        saver.planTakes = 1_000
+        return h
+    }
+
+    @Test
+    fun twoQuickAnswersOnCheckTheseDaysAreBothKept() = runTest(UnconfinedTestDispatcher()) {
+        val h = slowCheck()
+        val id = BookLabourModel.requestId(ann.userId, DAY)
+        h.model.decide(id, BookingConflictDecision.CONFIRM)
+        h.model.decide("another-row", BookingConflictDecision.CONFIRM)
+        advanceTimeBy(2_000)
+        runCurrent()
+        val check = h.model.check.value
+        assertNotNull(check)
+        assertEquals(mapOf(id to BookingConflictDecision.CONFIRM, "another-row" to BookingConflictDecision.CONFIRM), check!!.decisions)
+        assertTrue(check.canBook)
+    }
+
+    @Test
+    fun cancelRightAfterAnAnswerKeepsCheckTheseDaysClosed() = runTest(UnconfinedTestDispatcher()) {
+        val h = slowCheck()
+        h.model.decide(BookLabourModel.requestId(ann.userId, DAY), BookingConflictDecision.CONFIRM)
+        h.model.cancelCheck()
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertNull(h.model.check.value)
     }
 
     /** The feedback played while [run] runs. */

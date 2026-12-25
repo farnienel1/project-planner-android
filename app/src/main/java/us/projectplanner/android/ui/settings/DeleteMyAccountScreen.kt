@@ -69,6 +69,7 @@ import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.barButtonFontSize
+import us.projectplanner.android.ui.components.rememberTypedText
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.util.UUID
 import javax.inject.Inject
@@ -423,14 +424,18 @@ private fun PlainRow(
     tag: String,
     onChange: (String) -> Unit,
 ) {
+    val typed = rememberTypedText(value)
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
         // iOS `RoundedBorderTextFieldStyle`: a thin line around the field, corners 5.
         Box(Modifier.fillMaxWidth().padding(top = 6.dp).border(1.dp, PPInk.Line, RoundedCornerShape(5.dp)).padding(horizontal = 7.dp, vertical = 6.dp)) {
-            if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
+            if (typed.text.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
             BasicTextField(
-                value = value,
-                onValueChange = onChange,
+                value = typed.text,
+                onValueChange = {
+                    typed.type(it)
+                    onChange(it)
+                },
                 enabled = enabled,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(
