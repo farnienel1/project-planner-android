@@ -37,6 +37,8 @@ data class MaterialSuggestion(
     val contentAmount: String,
     val contentMeasure: String?,
     val catalogueItemId: String?,
+    /** A catalogue item's `defaultUnit` as the reader gave it (`variationMaterialUnitFor`); null for a material used before. */
+    val defaultUnit: String? = null,
 )
 
 /** The predictions to search, with their search records (`catalogueRecordFromItem`), in the same order. */
@@ -138,6 +140,7 @@ class MaterialSuggestions(private val engine: RulebookEngine) {
                 contentAmount = amount,
                 contentMeasure = row.text("contentMeasure"),
                 catalogueItemId = catalogueItemId,
+                defaultUnit = row.text("defaultUnit"),
             ),
             length = row.text("length"),
         )

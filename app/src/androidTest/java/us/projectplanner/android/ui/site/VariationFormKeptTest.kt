@@ -65,6 +65,7 @@ class VariationFormKeptTest {
         override val online = MutableStateFlow(true)
         override suspend fun gate(): ActionGate = ActionGate.Enabled
         override suspend fun savedTrades(session: Session): List<String>? = null
+        override suspend fun saveTrade(session: Session, trade: String): VariationSave = VariationSave.RulesUnavailable
         override fun newId() = "NEW-1"
         override suspend fun open(session: Session, variationId: String, jobId: String?): VariationOpened = VariationOpened.NotRead
         override suspend fun add(session: Session, id: String, job: VariationJob, form: VariationFormInput, existing: List<JsonObject>, prefix: String, padding: Int): VariationSave = VariationSave.RulesUnavailable

@@ -313,9 +313,41 @@ private fun people(roster: List<JsonObject>, jobManagerUserIds: List<String>, ac
 /** `VARIATION_MATERIAL_UNITS`: `no`, `m`, `box`, `kg`. iOS: `CanonicalBusinessEngine.variationMaterialUnits`. */
 suspend fun RulebookEngine.variationMaterialUnits(): List<String>? = constant("VARIATION_MATERIAL_UNITS").valueOrNull().asTexts()
 
+/**
+ * `variationMaterialUnitFor(defaultUnit)` for many materials: the unit each one starts with when it is picked from the
+ * company's list. [defaultUnits] are the catalogue reader's `defaultUnit`s. iOS: `VariationEditorSheet.formUnit(for:)`.
+ */
+suspend fun RulebookEngine.variationMaterialUnitForEach(defaultUnits: List<String?>): List<String>? {
+    if (defaultUnits.isEmpty()) return emptyList()
+    val answers = batchInTrips(defaultUnits.map { RuleCall("variationMaterialUnitFor", args(it?.let(::JsonPrimitive) ?: JsonNull)) })
+    if (answers.size != defaultUnits.size) return null
+    return answers.map { it.valueOrNull().asText() ?: return null }
+}
+
 /** `variationLabourLineFields`: the stored labour row, `hours` = operatives × hours each. iOS: same name. */
 suspend fun RulebookEngine.variationLabourLineFields(id: String, trade: String, operatives: Int, hoursEach: Double): JsonObject? =
     call("variationLabourLineFields", args(obj("id" to JsonPrimitive(id), "trade" to JsonPrimitive(trade), "operatives" to JsonPrimitive(operatives), "hoursEach" to JsonPrimitive(hoursEach)))).valueOrNull() as? JsonObject
+
+/**
+ * `variationLabourTwin(lines, trade)`: the id of the first of [lines] with exactly this trade, [Answered.value] null when
+ * there is none. Asked on "Add", never while a line is being edited. iOS: `VariationEditorSheet.commitLabour`.
+ */
+suspend fun RulebookEngine.variationLabourTwin(lines: List<JsonObject>, trade: String): Answered<String>? =
+    refusal(call("variationLabourTwin", args(JsonArray(lines), JsonPrimitive(trade))).valueOrNull())
+
+/**
+ * `variationLabourMergedLine(existing, added)`, "Merge": [existing] with its id and trade, as one operative with both
+ * lines' hours. iOS: `VariationEditorSheet.commitLabour(.merge)`.
+ */
+suspend fun RulebookEngine.variationLabourMergedLine(existing: JsonObject, operatives: Int, hoursEach: Double): JsonObject? =
+    call("variationLabourMergedLine", args(existing, obj("operatives" to JsonPrimitive(operatives), "hoursEach" to JsonPrimitive(hoursEach)))).valueOrNull() as? JsonObject
+
+/**
+ * `variationMaterialQuantityTyped(typed)`: the quantity as typed, "1" when it is left blank; what
+ * [variationMaterialQuantityError] and [variationMaterialLineFields] are then given. iOS: `VariationEditorSheet.commitMaterial`.
+ */
+suspend fun RulebookEngine.variationMaterialQuantityTyped(typed: String): String? =
+    call("variationMaterialQuantityTyped", args(JsonPrimitive(typed))).valueOrNull().asText()
 
 /** `variationMaterialQuantityError(typed)`: why the quantity is refused, [Answered.value] null when it is fine. iOS: same name. */
 suspend fun RulebookEngine.variationMaterialQuantityError(typed: String): Answered<String>? =
@@ -364,6 +396,27 @@ private fun refusal(answer: JsonElement?): Answered<String>? = when (answer) {
 /** `parseVariationTrades(settings/variationTrades)`: the organisation's own trades. iOS: `VariationStore.customTrades`. */
 suspend fun RulebookEngine.parseVariationTrades(stored: JsonObject?): List<String>? =
     (call("parseVariationTrades", args(stored ?: JsonNull)).valueOrNull() as? JsonObject)?.get("customTrades").asTexts()
+
+/** `VARIATION_STANDARD_TRADES`: the trades every company can pick, in their order. iOS: `VariationTrades.standard`. */
+suspend fun RulebookEngine.variationStandardTrades(): List<String>? = constant("VARIATION_STANDARD_TRADES").valueOrNull().asTexts()
+
+/**
+ * `variationTradeOptions(customTrades)`: the trades to pick from, the standard ones and then [customTrades] A to Z, each
+ * once whatever its capitals. iOS: `VariationTrades.mergedPickerOptions(custom:)`.
+ */
+suspend fun RulebookEngine.variationTradeOptions(customTrades: List<String>): List<String>? =
+    call("variationTradeOptions", args(JsonArray(customTrades.map(::JsonPrimitive)))).valueOrNull().asTexts()
+
+/**
+ * `variationTradesWriteFields(stored, { add })`: `{ customTrades }` to write for [add] on the stored list, [Answered.value]
+ * null when nothing changes. iOS: same name, in `FirebaseBackend.addCustomVariationTrade`.
+ */
+suspend fun RulebookEngine.variationTradesWriteFields(stored: JsonObject?, add: List<String>): Answered<JsonObject>? =
+    when (val answer = call("variationTradesWriteFields", args(stored ?: JsonNull, obj("add" to JsonArray(add.map(::JsonPrimitive))))).valueOrNull()) {
+        null -> null
+        JsonNull -> Answered(null)
+        else -> ((answer as? JsonObject)?.get("set") as? JsonObject)?.let { Answered(it) }
+    }
 
 /** `VARIATION_TRADES_DOCUMENT_ID`: the settings document of [parseVariationTrades]. */
 suspend fun RulebookEngine.variationTradesDocumentId(): String? = constant("VARIATION_TRADES_DOCUMENT_ID").valueOrNull().asText()
