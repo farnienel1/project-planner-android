@@ -7,7 +7,6 @@ import us.projectplanner.android.rulebook.Maybe
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.canScheduleOperatives
-import us.projectplanner.android.rulebook.editUserAccess
 import us.projectplanner.android.rulebook.normalizeDocumentId
 import us.projectplanner.android.rulebook.schedulablePeople
 import us.projectplanner.android.rulebook.text
@@ -120,7 +119,7 @@ class WarningLinkRules(
             val person = people.firstOrNull { row in it.bookingIds } ?: return@mapNotNull null
             val account = accounts.firstOrNull { it.text("id") == person.userId } ?: return@mapNotNull null
             val id = account.text("id") ?: return@mapNotNull null
-            if (engine.editUserAccess(viewer, account, creator, organizationId)?.canEdit == true) card.key to id else null
+            if (engine.editUserAccessHere(viewer, account, creator, organizationId)?.canEdit == true) card.key to id else null
         }.toMap()
     }
 

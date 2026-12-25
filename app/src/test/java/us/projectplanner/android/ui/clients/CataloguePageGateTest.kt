@@ -18,8 +18,8 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.components.PageState
 
 /**
- * Who may open Clients and Job types ([mayOpen]) against a fake engine: the answer is only ever the rulebook's
- * `canOpenClients` / `canOpenJobTypes` for the person as the menu passes them (`organizationSuperAdmin` added from
+ * Who may open Clients, Job types and Wholesalers ([mayOpen]) against a fake engine: the answer is only ever the rulebook's
+ * `canOpenClients` / `canOpenJobTypes` / `canOpenNavigationPage` for the person as the menu passes them (`organizationSuperAdmin` added from
  * `isOrganizationSuperAdmin`), and a missing answer is no answer, never a guess. The real engine's answers are tested on
  * the emulator (`ClientsJobTypesRulesTest`).
  */
@@ -28,6 +28,7 @@ class CataloguePageGateTest {
         private val superAdmin: Boolean? = false,
         private val clients: Boolean? = true,
         private val jobTypes: Boolean? = false,
+        private val wholesalers: Boolean? = false,
     ) : RulebookEngine {
         val asked = mutableListOf<Pair<String, JsonArray>>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
@@ -39,6 +40,7 @@ class CataloguePageGateTest {
                 "isOrganizationSuperAdmin" -> answer(superAdmin)
                 "canOpenClients" -> answer(clients)
                 "canOpenJobTypes" -> answer(jobTypes)
+                "canOpenNavigationPage" -> answer(wholesalers)
                 else -> RuleAnswer.NoAnswer("not expected: $function")
             }
         }
@@ -72,6 +74,17 @@ class CataloguePageGateTest {
         assertEquals(JsonPrimitive("manager"), pageArgs[0].jsonObject["role"])
         assertEquals(JsonPrimitive(true), pageArgs[0].jsonObject["organizationSuperAdmin"])
         assertEquals(JsonPrimitive(false), pageArgs[1].jsonObject["profileLoading"])
+    }
+
+    /** Known issue #1351: Wholesalers opened from an old notice asks what the menu asked before it left the row out. */
+    @Test fun wholesalersIsTheMenusAnswerForTheSamePerson() = runTest {
+        val engine = Fake(superAdmin = true, wholesalers = false)
+        assertEquals(false, mayOpen(engine, session, "u1", CataloguePage.Wholesalers))
+        val (_, args) = engine.asked.last { it.first == "canOpenNavigationPage" }
+        assertEquals(JsonPrimitive(true), args[0].jsonObject["organizationSuperAdmin"])
+        assertEquals(JsonPrimitive("wholesalers"), args[1])
+        assertEquals(true, mayOpen(Fake(wholesalers = true), session, null, CataloguePage.Wholesalers))
+        assertNull(mayOpen(Fake(wholesalers = null), session, null, CataloguePage.Wholesalers))
     }
 
     @Test fun noAnswerAtEitherStepIsNoAnswer() = runTest {

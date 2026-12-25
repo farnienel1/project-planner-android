@@ -64,6 +64,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.text.style.TextOverflow
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.ui.clients.ClosesWhenLocked
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
@@ -136,6 +137,8 @@ fun WholesalersScreen(session: Session, shared: SessionDataViewModel, viewModel:
     val query by viewModel.query.collectAsStateWithLifecycle()
     val totals by viewModel.totals.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsState()
+    val locked by viewModel.locked.collectAsStateWithLifecycle()
+    ClosesWhenLocked(locked, onBack)
     val c = controller ?: return
     // "+" and "Add wholesaler" only for whom `canManageWholesalers` allows ([WholesalerEditFlags] switches the editor off).
     PageUnderSheet(covered = wholesalerEditorHost(c)) {
