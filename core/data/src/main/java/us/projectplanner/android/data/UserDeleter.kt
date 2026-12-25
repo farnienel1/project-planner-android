@@ -230,7 +230,8 @@ class UserDeleter(
             "formerPerson" to (formerPerson ?: JsonNull),
             "formerRows" to JsonObject(formerRows),
             "orgId" to JsonPrimitive(org),
-            "user" to userDeletePerson(loaded.person, targetRole),
+            // With the email that decided the rows, as web: the plan matches a row and the email claim by it.
+            "user" to userDeletePerson(JsonObject(loaded.person + ("email" to JsonPrimitive(email))), targetRole),
             "actorUserId" to JsonPrimitive(session.uid),
             "platform" to JsonPrimitive(PLATFORM),
             "roster" to JsonArray(loaded.roster),
