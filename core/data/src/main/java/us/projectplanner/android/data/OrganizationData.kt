@@ -105,9 +105,12 @@ sealed interface Live {
          */
         val twinSmallWorks: List<JsonObject> = emptyList(),
         /**
-         * For [OrganizationData.jobs] only: a list that names an operative's jobs has said nothing yet, not even from this
-         * phone's copy, or names other jobs than the ones read here, or the document of a job it names has said nothing yet.
-         * More jobs may come, so a page must not say from these [items] that there is no such job. [fromCache] is true with it.
+         * For [OrganizationData.jobs] and [OrganizationData.users]; false on every other list. Jobs: a list that names an
+         * operative's jobs has said nothing yet, not even from this phone's copy, or names other jobs than the ones read here, or
+         * the document of a job it names has said nothing yet. More jobs may come, so a page must not say from these [items] that
+         * there is no such job. [fromCache] is true with it. Users: somebody the users list does not give (a visiting member) has
+         * not been asked for yet, or it is not known yet whether there is anybody ([OrganizationData.wholeRoster] waits for them);
+         * [fromCache] does not say so.
          */
         val moreToCome: Boolean = false,
         /** [PlannedRows.everySourceSpoke], for the lists made by `read` (an operative's jobs are one source each); true on any other. */
@@ -407,22 +410,26 @@ class OrganizationData(
         .map { StoredRoster(it.rows ?: PlannedRows(emptyList(), fromCache = true, failedSources = 0), it.visitingIds) }
         .distinctUntilChanged()
 
-    /** One reading of the roster: the documents, the leave defaults and the company's own names. */
-    private data class RosterInput(val rows: PlannedRows?, val leaveDefaults: JsonObject?, val names: List<StoredDocument>?)
+    /** One reading of the roster: the documents, whether they are [whole], the leave defaults and the company's own names. */
+    private data class RosterInput(val rows: PlannedRows?, val whole: Boolean, val leaveDefaults: JsonObject?, val names: List<StoredDocument>?)
 
-    private fun people(documents: Flow<PlannedRows?>): Flow<Live> =
-        combine(documents.distinctUntilChanged(), leaveDefaults, memberNames) { rows, defaults, names -> RosterInput(rows, defaults.map, names) }
+    private fun people(documents: Flow<RosterRead>): Flow<Live> =
+        combine(documents.distinctUntilChanged(), leaveDefaults, memberNames) { read, defaults, names -> RosterInput(read.rows, read.whole, defaults.map, names) }
             .readAgain(listener.retryAsks) { snapshots ->
+                // The same documents are not read again only because the last of the visiting members has been asked for.
+                var last: Pair<RosterInput, List<JsonObject>>? = null
                 snapshots.readLiveOf(
                     rowsOf = { it.rows ?: PlannedRows(emptyList(), fromCache = true, failedSources = 0) },
                     refuseUnread = true,
                     rowCount = { it.size },
                     parse = { input ->
-                        val people = input.rows?.let { engine.parseUsers(it.documents, input.leaveDefaults, zone) }
-                        if (people == null || input.names == null) people else engine.withMemberNames(people, input.names)
+                        last?.takeIf { (read, _) -> read.copy(whole = input.whole) == input }?.second ?: run {
+                            val people = input.rows?.let { engine.parseUsers(it.documents, input.leaveDefaults, zone) }
+                            if (people == null || input.names == null) people else engine.withMemberNames(people, input.names)
+                        }?.also { last = input to it }
                     },
-                ) { rows, items ->
-                    Live.Rows(items, rows.fromCache, rows.failedSources)
+                ) { input, items ->
+                    Live.Rows(items, input.rows?.fromCache ?: true, input.rows?.failedSources ?: 0, moreToCome = !input.whole)
                 }
             }
             .distinctUntilChanged()
@@ -433,16 +440,17 @@ class OrganizationData(
      * `applyMemberNames`), so every page, list and notice shows that name. When the defaults change the roster is read
      * again, as iOS reads its users again on `.organizationAnnualLeaveDefaultsDidChange` (`FirebaseBackend`). People
      * documents that arrived but none could be read keep the roster held: iOS UserStore.swift:1373-1381, whose `rowCount`
-     * is every roster document (no placeholder rule for people).
+     * is every roster document (no placeholder rule for people). Pages show it as it is; [Live.Rows.moreToCome] while somebody
+     * visiting is still to be read, for what must not be decided without them.
      */
-    val users: Flow<Live> = people(roster.map { it.rows }).shareIn(scope, sharing, 1)
+    val users: Flow<Live> = people(roster).shareIn(scope, sharing, 1)
 
     /**
      * [users], but nothing until each person the users list does not give has been asked for (read, refused or gone) and the
      * line managers of this company's visiting members have been read: for one answer, as who a notice goes to, where the
      * first list could still lack somebody.
      */
-    val wholeRoster: Flow<Live> = people(roster.filter { it.whole }.map { it.rows })
+    val wholeRoster: Flow<Live> = people(roster.filter { it.whole })
 
     /**
      * The names kept of deleted people (`deletedPeople`, RULEBOOK §11 "Former people on old bookings"), for the pages that
@@ -900,7 +908,7 @@ internal fun <T> Flow<T>.readLiveOf(
     refuseUnread: Boolean,
     rowCount: suspend (List<StoredDocument>) -> Int,
     parse: suspend (T) -> List<JsonObject>?,
-    rows: (PlannedRows, List<JsonObject>) -> Live.Rows,
+    rows: (T, List<JsonObject>) -> Live.Rows,
 ): Flow<Live> = flow {
     var held = 0
     collect { value ->
@@ -916,6 +924,6 @@ internal fun <T> Flow<T>.readLiveOf(
             LiveSnapshotMerge.refusesUnreadSnapshot(rowCount(snapshot.documents), parsedCount = 0, existingCount = held)
         ) return@collect
         held = items.size
-        emit(rows(snapshot, items))
+        emit(rows(value, items))
     }
 }
