@@ -178,6 +178,25 @@ fun formerPersonRowSource(id: String, data: JsonObject): JsonObject = JsonObject
     put("linkedIds", JsonArray(listOf("linkedUserId", "userId", "uid").map { data[it] ?: JsonNull }))
 })
 
+/** The question before a person is deleted: its title, its sentence and its two buttons. */
+data class DeleteUserQuestion(val title: String, val message: String, val cancel: String, val confirm: String)
+
+/**
+ * `deleteUserQuestion(person)` (1.178.0, P483): "Delete user?" with the person's name, the same on Edit user and Manage users.
+ * [person] is a parsed users document, asked with its `firstName` and `surname` only. Null without an answer. iOS: none, it
+ * asks in its own words (`ManageUsersView`).
+ */
+suspend fun RulebookEngine.deleteUserQuestion(person: JsonObject): DeleteUserQuestion? {
+    val name = JsonObject(person.filterKeys { it == "firstName" || it == "surname" })
+    val question = call("deleteUserQuestion", JsonArray(listOf(name))).valueOrNull() as? JsonObject ?: return null
+    return DeleteUserQuestion(
+        title = question["title"].udText() ?: return null,
+        message = question["message"].udText() ?: return null,
+        cancel = question["cancel"].udText() ?: return null,
+        confirm = question["confirm"].udText() ?: return null,
+    )
+}
+
 /**
  * `invitationListConstraints({ organizationId, email, senderIds, actorManagesOperatives })`: the equality constraints of
  * each `invitations` query that finds a person's pending invitations in this organisation (an admin's: `organizationId` +

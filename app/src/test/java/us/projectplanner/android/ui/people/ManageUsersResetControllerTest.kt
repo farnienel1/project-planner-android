@@ -12,6 +12,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import us.projectplanner.android.data.AuthResult
+import us.projectplanner.android.data.SignUpEmailResult
 
 /** The password key on Manage users' rows (parity A55): only for whom the rulebook offers it, online, one email at a time. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -19,13 +20,18 @@ class ManageUsersResetControllerTest {
     private object Words : RowResetWords {
         override fun sent(email: String) = "sent to $email"
         override fun notSent(why: String) = "not sent: $why"
+        override fun signUpSent(email: String) = "sign-up sent to $email"
+        override fun signUpNotSent(why: String) = "sign-up not sent: $why"
+        override val rules = "RULES"
         override suspend fun offline() = "OFFLINE"
     }
 
     private val asked = mutableListOf<String>()
 
-    private fun TestScope.start(online: Boolean = true, answer: suspend () -> AuthResult) = ManageUsersResetController(
-        backgroundScope, flowOf(setOf("o1", "o2")), { asked += it; answer() }, MutableStateFlow(online), Words, SharingStarted.Eagerly,
+    private val signedUp = mutableListOf<String>()
+
+    private fun TestScope.start(online: Boolean = true, signUp: suspend () -> SignUpEmailResult = { SignUpEmailResult.Sent }, answer: suspend () -> AuthResult = { AuthResult.Done }) = ManageUsersResetController(
+        backgroundScope, flowOf(setOf("o1", "o2")), { asked += it; answer() }, flowOf(setOf("p1")), { signedUp += it; signUp() }, MutableStateFlow(online), Words, SharingStarted.Eagerly,
     ).also { runCurrent() }
 
     @Test
@@ -34,7 +40,7 @@ class ManageUsersResetControllerTest {
         controller.send("o1", " o1@x.test ")
         runCurrent()
         assertEquals(listOf("o1@x.test"), asked)
-        assertEquals(RowResetUi(setOf("o1", "o2"), said = "sent to o1@x.test"), controller.ui.value)
+        assertEquals(RowResetUi(setOf("o1", "o2"), said = "sent to o1@x.test", signUpOffered = setOf("p1")), controller.ui.value)
         controller.saidShown()
         runCurrent()
         assertNull(controller.ui.value.said)
@@ -51,6 +57,45 @@ class ManageUsersResetControllerTest {
         controller.send("o1", "o1@x.test")
         runCurrent()
         assertEquals("OFFLINE", controller.ui.value.said)
+    }
+
+    /** The envelope (known issue #685): only for whom it is offered, each answer in its own words. */
+    @Test
+    fun theSignUpEmailGoesAgainAndTheAlertSaysWhatCameOfIt() = runTest {
+        var answer: SignUpEmailResult = SignUpEmailResult.Sent
+        val controller = start(signUp = { answer })
+        for ((result, said) in listOf(
+            SignUpEmailResult.Sent to "sign-up sent to p1@x.test",
+            SignUpEmailResult.NotSent("500") to "sign-up not sent: 500",
+            SignUpEmailResult.NoInvitation("NO OPEN INVITATION") to "NO OPEN INVITATION",
+            SignUpEmailResult.RulesUnavailable to "RULES",
+            SignUpEmailResult.Offline to "OFFLINE",
+        )) {
+            answer = result
+            controller.resendSignUp("p1", " p1@x.test ")
+            runCurrent()
+            assertEquals(said, controller.ui.value.said)
+        }
+        assertEquals(List(5) { "p1@x.test" }, signedUp)
+        controller.resendSignUp("o1", "o1@x.test")
+        controller.send("p1", "p1@x.test")
+        runCurrent()
+        assertEquals("never the other's email", 5 to 0, signedUp.size to asked.size)
+    }
+
+    /** One email at a time, whichever of the two it is. */
+    @Test
+    fun noOtherEmailGoesWhileASignUpEmailIsOnItsWay() = runTest {
+        val first = CompletableDeferred<SignUpEmailResult>()
+        val controller = start(signUp = { first.await() })
+        controller.resendSignUp("p1", "p1@x.test")
+        controller.send("o1", "o1@x.test")
+        runCurrent()
+        assertEquals("p1", controller.ui.value.sending)
+        first.complete(SignUpEmailResult.Sent)
+        runCurrent()
+        assertNull(controller.ui.value.sending)
+        assertEquals(emptyList<String>(), asked)
     }
 
     @Test
@@ -73,7 +118,8 @@ class ManageUsersResetControllerTest {
         val controller = start { AuthResult.Done }
         controller.send("boss", "boss@x.test")
         controller.send("o1", " ")
+        start(online = false).resendSignUp("p1", "p1@x.test")
         runCurrent()
-        assertEquals(emptyList<String>(), asked)
+        assertEquals(emptyList<String>(), asked + signedUp)
     }
 }

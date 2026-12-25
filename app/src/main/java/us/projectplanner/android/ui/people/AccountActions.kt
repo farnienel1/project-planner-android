@@ -11,6 +11,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.MarkEmailUnread
 import androidx.compose.material.icons.rounded.WorkspacePremium
@@ -51,6 +52,8 @@ import us.projectplanner.android.data.AppAccessResult
 import us.projectplanner.android.data.AuthResult
 import us.projectplanner.android.data.EditUserState
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SignUpEmailResending
+import us.projectplanner.android.data.SignUpEmailResult
 import us.projectplanner.android.data.SuperAdminChange
 import us.projectplanner.android.data.SuperAdminSuccessor
 import us.projectplanner.android.data.SuperAdminTransferResult
@@ -66,6 +69,9 @@ import us.projectplanner.android.ui.feedback.Feedback
 
 /** The "Give app access" box: the email as typed and why it was refused. */
 data class AppAccessForm(val email: String, val error: String? = null)
+
+/** The title of "Resend sign-up email": iOS says it of a manager or an operative, "Resend verification email" of an administrator. */
+enum class SignUpEmailRow { SIGN_UP, VERIFICATION }
 
 /** Edit user's account actions that change nothing on the page itself (iOS `actionsChromeSection`). */
 data class AccountActionsUi(
@@ -90,12 +96,15 @@ data class AccountActionsUi(
     val nextSuperAdmin: SuperAdminSuccessor? = null,
     /** Super Admin was passed on: the page closes, as the iPhone's (`dismiss()`). */
     val passedOn: Boolean = false,
+    /** "Resend sign-up email": somebody with a login who has not set a password, to whoever may edit them; null: not offered. */
+    val signUpEmail: SignUpEmailRow? = null,
 ) {
-    val any: Boolean get() = passwordReset || appAccess != null || leaveReport || superAdmin != null || note != null
+    val any: Boolean get() = passwordReset || signUpEmail != null || appAccess != null || leaveReport || superAdmin != null || note != null
 }
 
 interface AccountActions {
     fun sendPasswordReset() = Unit
+    fun resendSignUpEmail() = Unit
     fun openAppAccess() = Unit
     fun typeAppAccessEmail(email: String) = Unit
     fun closeAppAccess() = Unit
@@ -114,6 +123,8 @@ object NoAccountActions : AccountActions
 interface AccountActionWords {
     fun resetSent(email: String): String
     fun resetNotSent(why: String): String
+    fun signUpSent(email: String, row: SignUpEmailRow): String
+    fun signUpNotSent(why: String): String
     fun invited(email: String): String
     fun emailNotSent(why: String): String
     fun superAdminPassedOn(name: String): String
@@ -127,6 +138,9 @@ interface AccountActionWords {
 internal class ResourceAccountActionWords(private val resources: android.content.res.Resources) : AccountActionWords {
     override fun resetSent(email: String) = resources.getString(R.string.account_actions_reset_sent, email)
     override fun resetNotSent(why: String) = resources.getString(R.string.account_actions_reset_not_sent, why)
+    override fun signUpSent(email: String, row: SignUpEmailRow) =
+        resources.getString(if (row == SignUpEmailRow.SIGN_UP) R.string.manage_users_sign_up_sent else R.string.account_actions_sign_up_admin_sent, email)
+    override fun signUpNotSent(why: String) = resources.getString(R.string.account_actions_sign_up_not_sent, why)
     override fun invited(email: String) = resources.getString(R.string.account_actions_invited, email)
     override fun emailNotSent(why: String) = resources.getString(R.string.account_actions_email_not_sent, why)
     override fun superAdminPassedOn(name: String) = resources.getString(R.string.super_admin_passed_on, name)
@@ -138,7 +152,7 @@ internal class ResourceAccountActionWords(private val resources: android.content
 }
 
 /**
- * Send password reset, Change Super Admin, Give app access and the way to the Annual leave report on Edit user (iOS
+ * Send password reset or Resend sign-up email, Change Super Admin, Give app access and the way to the Annual leave report on Edit user (iOS
  * `EditUserView` `actionsChromeSection`). Who sees each comes from the page's own rulebook answers: `editUserAccess(...).canEdit`,
  * `parseUserDocument`'s `ghost` and `passwordSet`, `permissionLevelOf`, `canUpgradeGhost`, and [EditUserState.Ready.superAdminChange].
  */
@@ -149,7 +163,7 @@ class AccountActionsController(
     private val engine: RulebookEngine,
     states: Flow<EditUserState>,
     private val giving: AppAccessGiving,
-    /** Firebase's own reset email, web's fallback (known issue #685); the app's own email through the website is #783. */
+    /** Firebase's own reset email, web's fallback; the app's own email through the website is known issue #783. */
     private val reset: suspend (String) -> AuthResult,
     online: Flow<Boolean>,
     private val words: AccountActionWords,
@@ -160,8 +174,13 @@ class AccountActionsController(
     private val pageOpen: () -> Boolean = { true },
     /** Whose invitation, why it or its set-up email did not go, and the invitation when only its email did not ([LateInvitations]). */
     private val late: (person: String, why: String, unsent: UnsentInvite?) -> Unit = { _, _, _ -> },
+    /** The open invitation once more (P694); the iPhone writes a new one each time. */
+    private val signUp: SignUpEmailResending? = null,
 ) : AccountActions {
-    private data class Shown(val passwordReset: Boolean, val appAccess: GhostUpgradeWords?, val leaveReport: Boolean, val superAdmin: SuperAdminChange? = null)
+    private data class Shown(
+        val passwordReset: Boolean, val appAccess: GhostUpgradeWords?, val leaveReport: Boolean,
+        val superAdmin: SuperAdminChange? = null, val signUpEmail: SignUpEmailRow? = null,
+    )
     private data class Chrome(
         val busy: Boolean = false,
         val note: String? = null,
@@ -180,17 +199,25 @@ class AccountActionsController(
         loaded.value = ready
         if (ready == null) Shown(false, null, false) else {
             val viewer = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
+            // iOS `canShowCredentialActions`: one row or the other, by whether they have set a password.
+            val credentials = ready.canEdit && !ready.ghost && !ready.person.text("email").isNullOrBlank()
+            val signedUp = ready.person.isTrue("passwordSet")
             Shown(
-                passwordReset = ready.canEdit && !ready.ghost && ready.person.isTrue("passwordSet") && !ready.person.text("email").isNullOrBlank(),
+                passwordReset = credentials && signedUp,
                 appAccess = if (ready.ghost && engine.canUpgradeGhost(viewer, ready.stored) == true) engine.ghostUpgradeWords() else null,
                 leaveReport = ready.viewerIsAdmin && !ready.superAdmin && ready.level != ADMIN_LEVEL,
                 superAdmin = ready.superAdminChange.takeIf { superAdmins != null },
+                signUpEmail = when {
+                    signUp == null || !credentials || signedUp -> null
+                    ready.superAdmin || ready.level == ADMIN_LEVEL -> SignUpEmailRow.VERIFICATION
+                    else -> SignUpEmailRow.SIGN_UP
+                },
             )
         }
     }.distinctUntilChanged()
 
     val ui: StateFlow<AccountActionsUi> = combine(shown, chrome, online) { s, c, connected ->
-        AccountActionsUi(s.passwordReset, s.appAccess, s.leaveReport, connected, c.busy, c.note, c.form, c.unsent, s.superAdmin, c.pickingSuperAdmin, c.nextSuperAdmin, c.passedOn)
+        AccountActionsUi(s.passwordReset, s.appAccess, s.leaveReport, connected, c.busy, c.note, c.form, c.unsent, s.superAdmin, c.pickingSuperAdmin, c.nextSuperAdmin, c.passedOn, s.signUpEmail)
     }.stateIn(scope, sharing, AccountActionsUi())
 
     private val offlineWords get() = loaded.value?.onlineOnlyMessage ?: words.rules
@@ -208,6 +235,28 @@ class AccountActionsController(
             }
             it.copy(note = said, unsent = null)
         }
+    }
+
+    override fun resendSignUpEmail() {
+        val page = loaded.value ?: return
+        val email = page.person.text("email")?.trim()?.ifEmpty { null } ?: return
+        val resending = signUp ?: return
+        val row = ui.value.signUpEmail ?: return
+        once {
+            // Once started it finishes, as the iPhone's; the page left meanwhile, a failure is told over the page the person is on.
+            val problem = withContext(NonCancellable) { signUpProblem(resending.resendSignUpEmail(session, email)).also { why -> tellIfLeft(page, why, null) } }
+            Feedback.saved(problem == null)
+            it.copy(note = problem ?: words.signUpSent(email, row), unsent = null)
+        }
+    }
+
+    /** Why the sign-up email did not go; null when it did. */
+    private fun signUpProblem(result: SignUpEmailResult): String? = when (result) {
+        SignUpEmailResult.Sent -> null
+        SignUpEmailResult.Offline -> offlineWords
+        SignUpEmailResult.RulesUnavailable -> words.rules
+        is SignUpEmailResult.NoInvitation -> result.message
+        is SignUpEmailResult.NotSent -> words.signUpNotSent(result.why)
     }
 
     override fun openAppAccess() {
@@ -325,7 +374,7 @@ class AccountActionsController(
     }
 }
 
-/** The rows, in the iPhone's order: password reset, Change Super Admin, Annual leave report, Give app access (Change user type follows). */
+/** The rows, in the iPhone's order: password reset or the sign-up email, Change Super Admin, Annual leave report, Give app access (Change user type follows). */
 internal fun LazyListScope.accountActionRows(ui: AccountActionsUi, actions: AccountActions, tag: String, onLeaveReport: () -> Unit) {
     val enabled = ui.online && !ui.busy
     if (ui.passwordReset) item(key = "account.passwordReset") {
@@ -333,6 +382,16 @@ internal fun LazyListScope.accountActionRows(ui: AccountActionsUi, actions: Acco
             Icons.Rounded.Key, PPInk.Blue, PPInk.BlueTint, stringResource(R.string.account_actions_password_reset), stringResource(R.string.account_actions_password_reset_note),
             enabled = enabled, chevron = true, tag = "$tag.passwordReset", onClick = actions::sendPasswordReset,
         )
+    }
+    ui.signUpEmail?.let { row ->
+        item(key = "account.signUpEmail") {
+            val signUp = row == SignUpEmailRow.SIGN_UP
+            ActionButton(
+                if (signUp) Icons.Rounded.MarkEmailUnread else Icons.Rounded.Email, PPInk.Blue, PPInk.BlueTint,
+                stringResource(if (signUp) R.string.account_actions_sign_up else R.string.account_actions_sign_up_admin), stringResource(R.string.account_actions_sign_up_note),
+                enabled = enabled, chevron = true, tag = "$tag.resendSignUp", onClick = actions::resendSignUpEmail,
+            )
+        }
     }
     if (ui.superAdmin != null) item(key = "account.superAdmin") {
         ActionButton(

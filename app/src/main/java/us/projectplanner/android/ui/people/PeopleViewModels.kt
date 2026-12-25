@@ -33,12 +33,14 @@ import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.data.ProfileQualification
 import us.projectplanner.android.data.RosterRow
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SignUpEmailResender
 import us.projectplanner.android.data.UserAdder
 import us.projectplanner.android.data.UserDeleter
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canCreateGhost
 import us.projectplanner.android.rulebook.canManageOperatives
+import us.projectplanner.android.rulebook.deleteUserQuestion
 import us.projectplanner.android.rulebook.ghostAccountsEnabled
 import us.projectplanner.android.rulebook.ghostToggleVisible
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
@@ -268,6 +270,7 @@ class ManageUsersViewModel @Inject constructor(
     private val deleteNotices: UserDeleteNotices,
     private val deleter: UserDeleter,
     private val auth: AuthRepository,
+    private val signUpEmails: SignUpEmailResender,
     @ApplicationContext private val context: Context,
 ) : ViewModel(), StartsAgain {
     /** The organisation this page was opened for ([open]); a delete's notice is read only for it. */
@@ -335,12 +338,19 @@ class ManageUsersViewModel @Inject constructor(
         data.value = people
         addEntry.value = addEntryAvailable(session, shared, config)
         val editData = EditUserData(shared.engine, shared.listener, session, people, shared.organization(session))
-        rowDelete.value = ManageUsersDeleteController(viewModelScope, session, { editData.state(it, payHistory = false) }, deleter, deleteNotices, online)
-        rowReset.value = ManageUsersResetController(viewModelScope, people.passwordResettable, auth::sendPasswordReset, online, object : RowResetWords {
-            override fun sent(email: String) = context.getString(R.string.manage_users_reset_sent, email)
-            override fun notSent(why: String) = context.getString(R.string.account_actions_reset_not_sent, why)
-            override suspend fun offline() = shared.engine.offlineOnlineOnlyMessage() ?: context.getString(R.string.engine_failed)
-        })
+        rowDelete.value = ManageUsersDeleteController(viewModelScope, session, { editData.state(it, payHistory = false) }, shared.engine::deleteUserQuestion, deleter, deleteNotices, online)
+        rowReset.value = ManageUsersResetController(
+            viewModelScope, people.passwordResettable, auth::sendPasswordReset, people.signUpResendable, { signUpEmails.resendSignUpEmail(session, it) }, online, rowEmailWords(shared.engine),
+        )
+    }
+
+    private fun rowEmailWords(engine: RulebookEngine) = object : RowResetWords {
+        override fun sent(email: String) = context.getString(R.string.manage_users_reset_sent, email)
+        override fun notSent(why: String) = context.getString(R.string.account_actions_reset_not_sent, why)
+        override fun signUpSent(email: String) = context.getString(R.string.manage_users_sign_up_sent, email)
+        override fun signUpNotSent(why: String) = context.getString(R.string.account_actions_sign_up_not_sent, why)
+        override val rules get() = context.getString(R.string.engine_failed)
+        override suspend fun offline() = engine.offlineOnlineOnlyMessage() ?: rules
     }
 
     /** iOS: changing tab resets the segment to Active. */
@@ -353,7 +363,7 @@ class ManageUsersViewModel @Inject constructor(
         segment.value = next
     }
 
-    /** iOS `ManageUsersView`: `selectedTab` (Admins), `rosterSegment` (Active) and "Delete User" are the view's own. */
+    /** iOS `ManageUsersView`: `selectedTab` (Admins), `rosterSegment` (Active) and the delete question are the view's own. */
     override fun startAgain() {
         tab.value = RoleTab.Admins
         segment.value = RosterSegment.Active

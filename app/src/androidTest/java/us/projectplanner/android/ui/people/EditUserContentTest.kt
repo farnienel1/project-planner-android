@@ -62,13 +62,16 @@ import us.projectplanner.android.data.SensitiveFields
 import us.projectplanner.android.data.SuperAdminChange
 import us.projectplanner.android.data.SuperAdminSuccessor
 import us.projectplanner.android.data.UnsentInvite
+import us.projectplanner.android.rulebook.DeleteUserQuestion
 import us.projectplanner.android.rulebook.EditUserSections
 import us.projectplanner.android.rulebook.GhostUpgradeWords
 import us.projectplanner.android.rulebook.LineManagerCandidate
 import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.PermissionToggleRow
+import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.components.PageRefresh
@@ -121,15 +124,18 @@ class EditUserContentTest {
         tradeTypes = listOf(StaffTradeType("Electrician", "Electrician"), StaffTradeType("Plumber", "Plumber"), StaffTradeType("Other", "Other")),
     )
 
+    /** As `deleteUserQuestion` answers for Olly (the contract's own sentence). */
+    private val question = DeleteUserQuestion("Delete user?", "Are you sure you want to delete Olly Operative? This action cannot be undone.", "Cancel", "Delete")
+
     private fun ui(
         loaded: EditUserState.Ready = loaded(), online: Boolean = true, hasChanges: Boolean = false, typeSheet: TypeSheet? = null,
         confirmDelete: Boolean = false, trade: TradePick = TradePick("Electrician", ""), tradeLabel: String = "Electrician",
-        tradeCustomShown: Boolean = false, rowNotice: String? = null,
+        tradeCustomShown: Boolean = false, rowNotice: String? = null, question: DeleteUserQuestion? = this.question,
     ) = EditUserUi(
         loaded = loaded, draft = EditUserDraft(), operative = true, rows = loaded.permissionRows, lineManagerLabel = "Mia Manager",
         selectedLineManagers = loaded.selectedLineManagerIds, noLineManager = false, allowanceOn = true, active = true,
         hasChanges = hasChanges, online = online, saving = false, blockingMessage = null, note = null, typeSheet = typeSheet,
-        confirmDeactivate = false, zone = "Europe/London", confirmDelete = confirmDelete,
+        confirmDeactivate = false, zone = "Europe/London", confirmDelete = confirmDelete, deleteQuestion = question,
         trade = trade, tradeLabel = tradeLabel, tradeCustomShown = tradeCustomShown, rowNotice = rowNotice,
     )
 
@@ -560,14 +566,32 @@ class EditUserContentTest {
         rule.onNodeWithTag("editUser.delete").assertIsNotEnabled()
     }
 
-    @Test fun theDeleteDialogUsesTheIPhoneWords() {
+    @Test fun theDeleteDialogUsesTheRulebooksWords() {
         val actions = Recorder()
         rule.setContent { EditUserContent(PageState.Ready(ui(loaded(canDelete = true), confirmDelete = true)), actions, onCancel = {}) }
         rule.onNodeWithText("Delete user?").assertUsable()
-        rule.onNodeWithText("Are you sure you want to permanently delete Olly Operative? This cannot be undone.").assertUsable()
+        rule.onNodeWithText("Are you sure you want to delete Olly Operative? This action cannot be undone.").assertUsable()
         rule.onNodeWithTag("editUser.deleteCancel").assertUsable()
         rule.onNodeWithTag("editUser.deleteConfirm").assertUsable().performClick()
         assertEquals(listOf("confirmDelete"), actions.calls)
+    }
+
+    /** The rulebook gave no words: that is said with Try again, and there is no Delete. */
+    @Test fun withoutTheRulebooksQuestionThereIsTryAgainAndNoDelete() {
+        val pressed = mutableListOf<String>()
+        val actions = object : EditUserActions by NoEditUserActions {
+            override fun askDelete() { pressed += "again" }
+            override fun cancelDelete() { pressed += "cancel" }
+        }
+        rule.showUnderEachCondition(content = {
+            EditUserContent(PageState.Ready(ui(loaded(canDelete = true), confirmDelete = true, question = null)), actions, onCancel = {})
+        }) { _ ->
+            rule.onNodeWithTag("editUser.deleteQuestion.rulesUnavailable").assertTextEquals("Couldn't load the rules — try again").assertTextNotCut()
+            rule.onNodeWithTag("editUser.deleteQuestion.retry").assertUsable().performClick()
+            rule.onNodeWithTag("editUser.deleteCancel").assertUsable().performClick()
+            rule.onNodeWithTag("editUser.deleteConfirm").assertDoesNotExist()
+        }
+        assertEquals(List(PhoneCondition.entries.size) { listOf("again", "cancel") }.flatten(), pressed)
     }
 
     @Test fun manageUsersShowsTheDeleteNoticeOnce() {
@@ -691,6 +715,25 @@ class EditUserContentTest {
             rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.accountNote"))
             rule.onNodeWithTag("editUser.accountNote").assertTextNotCut()
         }
+    }
+
+    /** iOS "Resend sign-up email (verification code)" and, for an administrator, "Resend verification email" (parity A56). */
+    @Test fun theSignUpEmailRowIsWholeAndSends() {
+        var row by mutableStateOf(SignUpEmailRow.SIGN_UP)
+        var sent = 0
+        val account = object : AccountActions { override fun resendSignUpEmail() { sent++ } }
+        rule.showUnderEachCondition(content = {
+            EditUserContent(PageState.Ready(ui()), NoEditUserActions, onCancel = {}, account = AccountActionsUi(signUpEmail = row), accountActions = account)
+        }) { condition ->
+            rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.resendSignUp"))
+            rule.onNodeWithTag("editUser.resendSignUp").assertUsable().performClick()
+            rule.assertTextsNotCut("editUser.resendSignUp")
+            if (condition.dark) rule.textOf("editUser.resendSignUp").assertStandsOutInDark()
+        }
+        assertEquals(PhoneCondition.entries.size, sent)
+        rule.onNodeWithText("Resend sign-up email (verification code)").assertExists()
+        rule.runOnIdle { row = SignUpEmailRow.VERIFICATION }
+        rule.onNodeWithText("Resend verification email").assertExists()
     }
 
     @Test fun theAppAccessBoxStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {

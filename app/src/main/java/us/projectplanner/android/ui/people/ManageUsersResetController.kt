@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.people
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -9,58 +10,84 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import us.projectplanner.android.data.AuthResult
+import us.projectplanner.android.data.SignUpEmailResult
 import us.projectplanner.android.ui.feedback.Feedback
 
-/** The purple key on Manage users' rows (iOS `ManageUserRowView.keyActionButton`). Display only. */
+/** The two emails a row of Manage users can send: the purple key and the blue envelope (iOS `ManageUserRowView`). Display only. */
 data class RowResetUi(
     /** Whose rows have the key (`PeopleData.passwordResettable`). */
     val offered: Set<String> = emptySet(),
-    /** The person whose email is being sent: their key turns into a wheel, and no other is sent meanwhile. */
+    /** The person whose email is being sent: their button turns into a wheel, and no other is sent meanwhile. */
     val sending: String? = null,
     /** What came of it, for the "Email" alert (iOS `rowEmailFeedback`). */
     val said: String? = null,
+    /** Whose rows have the envelope (`PeopleData.signUpResendable`): nobody who has the key. */
+    val signUpOffered: Set<String> = emptySet(),
 )
 
-/** The key's words, as the iPhone's. */
+/** The words of both, as the iPhone's. */
 interface RowResetWords {
     fun sent(email: String): String
     fun notSent(why: String): String
+    fun signUpSent(email: String): String
+    fun signUpNotSent(why: String): String
+    val rules: String
     suspend fun offline(): String
 }
 
 /**
  * "Send password reset email" from a row of Manage users (parity A55; iOS `sendPasswordResetFromRow`): the
- * email Edit user sends too ([reset]; its look is #783). [offered] is the rulebook's answer; online only, as iOS.
+ * email Edit user sends too ([reset]; its look is #783). For somebody who has not set a password, "Resend sign-up email"
+ * (iOS `sendSignUpEmail`): [signUp]. [offered] and [signUpOffered] are the rulebook's answers; online only, as iOS.
  */
 class ManageUsersResetController(
     private val scope: CoroutineScope,
     offered: Flow<Set<String>>,
     private val reset: suspend (String) -> AuthResult,
+    signUpOffered: Flow<Set<String>>,
+    private val signUp: suspend (String) -> SignUpEmailResult,
     private val online: StateFlow<Boolean>,
     private val words: RowResetWords,
     sharing: SharingStarted = SharingStarted.WhileSubscribed(5_000),
 ) {
     private val state = MutableStateFlow(RowResetUi())
-    val ui: StateFlow<RowResetUi> = combine(offered, state) { ids, now -> now.copy(offered = ids) }.stateIn(scope, sharing, RowResetUi())
+    val ui: StateFlow<RowResetUi> = combine(offered, signUpOffered, state) { ids, pending, now -> now.copy(offered = ids, signUpOffered = pending) }
+        .stateIn(scope, sharing, RowResetUi())
 
-    fun send(id: String, email: String) {
+    fun send(id: String, email: String) = once(id, email, { it.offered }) { address ->
+        when (val result = reset(address)) {
+            AuthResult.Done -> true to words.sent(address)
+            AuthResult.Offline -> false to words.offline()
+            is AuthResult.Failed -> false to words.notSent(result.message)
+        }
+    }
+
+    /** Once started it finishes, also when the page closes meanwhile, as the iPhone's. */
+    fun resendSignUp(id: String, email: String) = once(id, email, { it.signUpOffered }) { address ->
+        when (val result = withContext(NonCancellable) { signUp(address) }) {
+            SignUpEmailResult.Sent -> true to words.signUpSent(address)
+            SignUpEmailResult.Offline -> false to words.offline()
+            SignUpEmailResult.RulesUnavailable -> false to words.rules
+            is SignUpEmailResult.NoInvitation -> false to result.message
+            is SignUpEmailResult.NotSent -> false to words.signUpNotSent(result.why)
+        }
+    }
+
+    /** One email at a time. [work]: whether it went, and what to say. */
+    private fun once(id: String, email: String, offered: (RowResetUi) -> Set<String>, work: suspend (String) -> Pair<Boolean, String>) {
         val address = email.trim()
-        if (address.isEmpty() || !online.value || state.value.sending != null || id !in ui.value.offered) return
+        if (address.isEmpty() || !online.value || state.value.sending != null || id !in offered(ui.value)) return
         state.value = RowResetUi(sending = id)
         scope.launch {
-            val result = try {
-                reset(address)
+            val (sent, said) = try {
+                work(address)
             } catch (e: Throwable) {
                 state.value = RowResetUi()
                 throw e
             }
-            Feedback.saved(result == AuthResult.Done)
-            val said = when (result) {
-                AuthResult.Done -> words.sent(address)
-                AuthResult.Offline -> words.offline()
-                is AuthResult.Failed -> words.notSent(result.message)
-            }
+            Feedback.saved(sent)
             state.value = RowResetUi(said = said)
         }
     }

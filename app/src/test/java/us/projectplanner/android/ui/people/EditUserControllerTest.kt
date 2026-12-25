@@ -32,6 +32,7 @@ import us.projectplanner.android.data.UserDeleting
 import us.projectplanner.android.data.UserEditSave
 import us.projectplanner.android.data.UserEditing
 import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.DeleteUserQuestion
 import us.projectplanner.android.rulebook.EditUserSections
 import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.PermissionToggleRow
@@ -99,6 +100,9 @@ class EditUserControllerTest {
         /** Held until completed, when set: the rulebook still answering. */
         var typesHold: CompletableDeferred<Unit>? = null
         override suspend fun lineManagerLabel(person: JsonObject, roster: List<JsonObject>): String? = managers
+        /** Null: no answer. */
+        var question: DeleteUserQuestion? = DeleteUserQuestion("TITLE", "DELETE THEM?", "KEEP", "GO")
+        override suspend fun deleteQuestion(person: JsonObject): DeleteUserQuestion? = question
         override suspend fun lineManagerRequired(person: JsonObject, roster: List<JsonObject>): Answered<String>? = required
         override suspend fun typeRows(kind: String, stored: JsonObject, isSelf: Boolean): List<PermissionToggleRow>? {
             typeKinds += kind
@@ -589,12 +593,35 @@ class EditUserControllerTest {
         run.controller.askDelete()
         runCurrent()
         assertTrue(run.ui.confirmDelete)
+        assertEquals("DELETE THEM?", run.ui.deleteQuestion?.message)
         assertTrue(deleting.deleted.isEmpty())
         run.controller.confirmDelete()
         runCurrent()
         assertEquals(1, deleting.deleted.size)
         assertFalse(run.ui.confirmDelete)
         assertTrue(run.controller.closed.value)
+    }
+
+    /** No words from the rulebook: there is nothing to press Delete on, and Try again asks once more. */
+    @Test
+    fun withoutTheRulebooksQuestionNobodyIsDeleted() = runTest {
+        val deleting = FakeDeleting()
+        val run = startDeleting(deleting)
+        run.rules.question = null
+        run.controller.askDelete()
+        runCurrent()
+        assertTrue(run.ui.confirmDelete)
+        assertEquals(null, run.ui.deleteQuestion)
+        run.controller.confirmDelete()
+        runCurrent()
+        assertTrue(deleting.deleted.isEmpty())
+        run.rules.question = DeleteUserQuestion("TITLE", "DELETE THEM?", "KEEP", "GO")
+        run.controller.askDelete()
+        runCurrent()
+        assertEquals("GO", run.ui.deleteQuestion?.confirm)
+        run.controller.confirmDelete()
+        runCurrent()
+        assertEquals(1, deleting.deleted.size)
     }
 
     @Test
@@ -613,6 +640,7 @@ class EditUserControllerTest {
     fun aRefusedDeleteKeepsThePageOpenWithItsWords() = runTest {
         val run = startDeleting(FakeDeleting(UserDeleteResult.Refused("Only the super admin can delete an admin.")))
         run.controller.askDelete()
+        runCurrent()
         run.controller.confirmDelete()
         runCurrent()
         assertEquals("Only the super admin can delete an admin.", run.ui.blockingMessage)
@@ -636,6 +664,7 @@ class EditUserControllerTest {
         val controller = EditUserController(backgroundScope, session, FakeEditing(), FakeRules(), states, gone, notices)
         runCurrent()
         controller.askDelete()
+        runCurrent()
         controller.confirmDelete()
         runCurrent()
         assertTrue(controller.closed.value)
@@ -649,6 +678,7 @@ class EditUserControllerTest {
         val controller = EditUserController(backgroundScope, session, FakeEditing(), FakeRules(), states, FakeDeleting(UserDeleteResult.Deleted("NOTICE")), notices)
         runCurrent()
         controller.askDelete()
+        runCurrent()
         controller.confirmDelete()
         runCurrent()
         assertTrue(controller.closed.value)

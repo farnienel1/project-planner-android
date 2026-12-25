@@ -181,13 +181,14 @@
     <string name="firm_address">Address</string>
     <string name="firm_not_set">Not set</string>
     <string name="firm_not_found">Firm not found</string>
-    <!-- iOS ManageUsersView row .contextMenu "Delete", then the "Delete User" alert and "Could not delete" (A55). -->
+    <!-- iOS ManageUsersView row .contextMenu "Delete", and "Could not delete" (A55); the question between them is the rulebook's. -->
     <string name="manage_users_delete">Delete</string>
-    <string name="manage_users_delete_title">Delete User</string>
-    <string name="manage_users_delete_message">Are you sure you want to delete %1$s? This action cannot be undone.</string>
     <string name="manage_users_reset_title">Email</string>
     <string name="manage_users_reset_label">Send password reset email</string>
     <string name="manage_users_reset_sent">Password reset email sent to %1$s.</string>
+    <!-- iOS sendSignUpEmail, without its emoji. -->
+    <string name="manage_users_sign_up_label">Resend sign-up email with verification code</string>
+    <string name="manage_users_sign_up_sent">Sign-up email with verification code sent successfully to %1$s.</string>
     <string name="manage_users_delete_failed_title">Could not delete</string>
     <string name="manage_users_deleted_title">Deleted</string>
 </resources>

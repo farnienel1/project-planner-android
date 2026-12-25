@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.people
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -9,22 +10,24 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.EditUserState
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UserDeleteResult
 import us.projectplanner.android.data.UserDeleting
+import us.projectplanner.android.rulebook.DeleteUserQuestion
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.feedback.personDelete
 
 /**
  * What the Manage users list shows for a row's Delete (iOS `ManageUsersView` row `.contextMenu` / `.swipeActions`
- * "Delete", then the "Delete User" alert and "Could not delete"). Display only.
+ * "Delete", then the question and "Could not delete"). Display only.
  */
 data class RowDeleteUi(
     /** The row whose long-press menu is open: shown only when the person may be deleted and the phone is online. */
     val menuFor: String? = null,
-    /** "Delete User" is open for this person. */
+    /** The question is open for this person. */
     val confirm: RowDeleteTarget? = null,
     /** A delete is being sent (the alert's Delete is greyed out). */
     val busy: Boolean = false,
@@ -32,7 +35,8 @@ data class RowDeleteUi(
     val error: String? = null,
 )
 
-data class RowDeleteTarget(val id: String, val name: String)
+/** Who is asked about, in the rulebook's words ([question]); null: it gave no answer, so there is no Delete to press. */
+data class RowDeleteTarget(val id: String, val question: DeleteUserQuestion?)
 
 /**
  * Manage users' row Delete (parity A55, known issue #250). Every decision is the rulebook's: whether the row offers
@@ -41,12 +45,14 @@ data class RowDeleteTarget(val id: String, val name: String)
  * (`UserDeleter`: `userDeleteRefusal`, `lineManagerChangeBlock`, `userDeleteWrites`, `formerPersonRecordFields`; iOS
  * `UserStore.deleteUser`). Online only, as iOS (`smartCache.isOnline`).
  *
- * [load] gives a person's Edit user state (the same reads Edit user makes); the menu opens once it has answered.
+ * [load] gives a person's Edit user state (the same reads Edit user makes); the menu opens once it has answered. [question] is
+ * the rulebook's `deleteUserQuestion` for a parsed users document.
  */
 class ManageUsersDeleteController(
     private val scope: CoroutineScope,
     private val session: Session,
     private val load: (String) -> Flow<EditUserState>,
+    private val question: suspend (JsonObject) -> DeleteUserQuestion?,
     private val deleting: UserDeleting,
     private val notices: UserDeleteNotices,
     private val online: StateFlow<Boolean>,
@@ -57,7 +63,7 @@ class ManageUsersDeleteController(
     /** The loaded person behind [RowDeleteUi.menuFor], with the row id it was loaded for. */
     private var loaded: Pair<String, EditUserState.Ready>? = null
 
-    /** The person "Delete User" names ([RowDeleteUi.confirm]); a later long press never replaces it. */
+    /** The person the question names ([RowDeleteUi.confirm]); a later long press never replaces it. */
     private var confirming: Pair<String, EditUserState.Ready>? = null
     private var asking: Job? = null
 
@@ -84,17 +90,33 @@ class ManageUsersDeleteController(
         _ui.value = _ui.value.copy(menuFor = null)
     }
 
-    /** The menu's Delete: iOS `userToDelete = user; showingDeleteConfirmation = true`. */
-    fun chooseDelete(name: String) {
+    /** The menu's Delete: iOS `userToDelete = user; showingDeleteConfirmation = true`. The question comes from the rulebook first. */
+    fun chooseDelete() {
         asking?.cancel()
         val id = _ui.value.menuFor ?: return
         val person = loaded?.takeIf { it.first == id } ?: return
         loaded = null
         confirming = person
-        _ui.value = _ui.value.copy(menuFor = null, confirm = RowDeleteTarget(id, name))
+        _ui.value = _ui.value.copy(menuFor = null)
+        ask(person)
+    }
+
+    /** Try again in the alert that had no words. */
+    fun askAgain() {
+        if (_ui.value.confirm?.question == null) confirming?.let(::ask)
+    }
+
+    private fun ask(person: Pair<String, EditUserState.Ready>) {
+        asking?.cancel()
+        asking = scope.launch {
+            val words = question(person.second.person)
+            ensureActive()
+            _ui.value = _ui.value.copy(confirm = RowDeleteTarget(person.first, words))
+        }
     }
 
     fun cancel() {
+        asking?.cancel()
         confirming = null
         _ui.value = _ui.value.copy(confirm = null)
     }
@@ -108,7 +130,7 @@ class ManageUsersDeleteController(
 
     /** The alert's Delete: the rulebook's delete, then "Could not delete" with its message when it did not go ahead. */
     fun confirm() {
-        val target = _ui.value.confirm ?: return
+        val target = _ui.value.confirm?.takeIf { it.question != null } ?: return
         // Only the person the alert names is ever deleted.
         val person = confirming?.takeIf { it.first == target.id }?.second ?: return
         if (_ui.value.busy || !online.value) return
