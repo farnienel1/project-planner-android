@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.BeforeClass
@@ -144,6 +145,10 @@ class UserDeleterRulesEmulatorTest {
     private suspend fun accounts(): List<String> =
         bea.db.collection("users").whereEqualTo("organizationId", rig().org).get().await().documents.map { it.id }
 
+    /** Whose the company's email claim on [person]'s email is, as Bea reads it; null when there is none. */
+    private suspend fun claim(person: JsonObject): String? =
+        rig().stored(bea.db, "organizations/${rig().org}/userEmails/${person.text("email")}")?.text("userId")
+
     /** What [who]'s inbox says about [id], as their own phone reads it. */
     private suspend fun inbox(who: WriterRulesRig.Person, id: String): List<List<String?>> =
         who.db.collection("organizations/${rig().org}/notifications").whereEqualTo("userId", who.uid).get().await().documents
@@ -156,11 +161,13 @@ class UserDeleterRulesEmulatorTest {
         val olly = operative("olly")
         val id = olly.text("id")!!
         assertTrue("there before", id in accounts())
+        assertEquals("and their email is theirs", id, claim(olly))
 
         val result = delete(ada, olly)
         assertTrue("$result", result is UserDeleteResult.Deleted)
 
         assertFalse("the account is gone", id in accounts())
+        assertNull("and its email is free again", claim(olly))
         assertEquals("the row on Kim's email stays", listOf("olly-kim"), rows("operatives", "olly"))
         assertEquals(emptyList<String>(), rows("managers", "olly"))
         val members = rig().stored(bea.db, "organizations/${rig().org}")!!["members"] as JsonObject
@@ -175,11 +182,13 @@ class UserDeleterRulesEmulatorTest {
     @Test fun anOperativesManagerDoesTheSameAndLeavesTheManagersList() = runBlocking<Unit> {
         val otto = operative("otto")
         val id = otto.text("id")!!
+        assertEquals("their email is theirs", id, claim(otto))
 
         val result = delete(mia, otto)
         assertTrue("$result", result is UserDeleteResult.Deleted)
 
         assertFalse("the account is gone", id in accounts())
+        assertNull("and its email is free again", claim(otto))
         assertEquals("the row on Kim's email stays", listOf("otto-kim"), rows("operatives", "otto"))
         assertEquals(listOf("otto-manager"), rows("managers", "otto"))
         val members = rig().stored(bea.db, "organizations/${rig().org}")!!["members"] as JsonObject

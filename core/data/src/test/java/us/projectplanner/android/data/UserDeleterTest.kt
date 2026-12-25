@@ -369,6 +369,24 @@ class UserDeleterTest {
         assertEquals("none on screen: the stored one", "old@x.test", email(shown = ""))
     }
 
+    /** Their open invitations are found by the same email: with none on screen they were not asked for, and stayed open. */
+    @Test
+    fun theirInvitationsAreAskedForByTheStoredEmailWhenNoneIsOnScreen() = runTest {
+        suspend fun asked(shown: String, stored: String): Pair<List<String>, List<String>> {
+            val s = setup(reads = defaultReads().with(documents = mapOf("users/o1" to json("""{"email":"$stored"}"""))))
+            val emails = mutableListOf<String>()
+            val engine = CannedEngine(s.engine.answers + ("invitationListConstraints" to { args: JsonArray ->
+                emails += args[0].jsonObject["email"]!!.jsonPrimitive.content
+                canned["invitationListConstraints"]!!
+            }))
+            val input = planned(Setup(engine, s.sink, s.reads, s.deleter, s.jobs), loaded().copy(person = JsonObject(operative + ("email" to JsonPrimitive(shown)))))
+            return emails to input.rowIds("invitations")
+        }
+        assertEquals("the one on screen, as it is written", listOf("Olly@X.test") to listOf("inv1"), asked(shown = " Olly@X.test ", stored = "old@x.test"))
+        assertEquals("none on screen: the stored one", listOf("Old@X.test") to listOf("inv1"), asked(shown = "", stored = "Old@X.test"))
+        assertEquals("neither: nothing is asked", emptyList<String>() to emptyList<String>(), asked(shown = "", stored = ""))
+    }
+
     @Test
     fun withARowNotReadOrNoAnswerAboutItNothingIsDeleted() = runTest {
         for (read in listOf("operatives:email", "operatives:linkedUserId", "operatives/o1", "managers:userId", "managers/o1")) {

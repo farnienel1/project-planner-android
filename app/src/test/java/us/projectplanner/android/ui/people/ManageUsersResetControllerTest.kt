@@ -42,7 +42,7 @@ class ManageUsersResetControllerTest {
     @Test
     fun theEmailGoesAndTheAlertSaysSo() = runTest {
         val controller = start { AuthResult.Done }
-        controller.send("o1", " o1@x.test ")
+        controller.send("o1", " o1@x.test ", "Ollie")
         runCurrent()
         assertEquals(listOf("o1"), asked)
         assertEquals(RowResetUi(setOf("o1", "o2"), said = "sent to o1@x.test", signUpOffered = setOf("p1")), controller.ui.value)
@@ -55,15 +55,15 @@ class ManageUsersResetControllerTest {
     fun aRefusedEmailOrNoConnectionIsSaid() = runTest {
         var answer: AuthResult = AuthResult.Failed("too many")
         val controller = start { answer }
-        controller.send("o1", "o1@x.test")
+        controller.send("o1", "o1@x.test", "Ollie")
         runCurrent()
         assertEquals("not sent: too many", controller.ui.value.said)
         answer = AuthResult.Failed("It may be on its way.", unconfirmed = true)
-        controller.send("o1", "o1@x.test")
+        controller.send("o1", "o1@x.test", "Ollie")
         runCurrent()
         assertEquals("never after \"not sent\"", "It may be on its way.", controller.ui.value.said)
         answer = AuthResult.Offline
-        controller.send("o1", "o1@x.test")
+        controller.send("o1", "o1@x.test", "Ollie")
         runCurrent()
         assertEquals("OFFLINE", controller.ui.value.said)
     }
@@ -88,7 +88,7 @@ class ManageUsersResetControllerTest {
         }
         assertEquals(List(6) { "p1@x.test" }, signedUp)
         controller.resendSignUp("o1", "o1@x.test", "Ollie")
-        controller.send("p1", "p1@x.test")
+        controller.send("p1", "p1@x.test", "Pat Lee")
         runCurrent()
         assertEquals("never the other's email", 6 to 0, signedUp.size to asked.size)
     }
@@ -100,7 +100,7 @@ class ManageUsersResetControllerTest {
         val controller = start(signUp = { first.await() })
         controller.resendSignUp("p1", "p1@x.test", "Pat Lee")
         controller.resendSignUp("p1", "p1@x.test", "Pat Lee")
-        controller.send("o1", "o1@x.test")
+        controller.send("o1", "o1@x.test", "Ollie")
         runCurrent()
         assertEquals("p1", controller.ui.value.sending)
         first.complete(SignUpEmailResult.Sent)
@@ -110,29 +110,45 @@ class ManageUsersResetControllerTest {
         assertEquals("a second tap sends nothing", listOf("p1@x.test"), signedUp)
     }
 
-    /** Manage users closed before the answer: a failure is told over the page the person is on, unless a later ask tells it. */
+    /**
+     * Manage users closed before the answer ("closed": Back, which its view model outlives; "session over": signed out). A failure
+     * is told over the page the person is on, with whose it was, unless a later ask tells it; nothing waits for the next visit.
+     */
     @Test
-    fun aSignUpEmailThatFailsAfterThePageIsClosedIsToldWithWhoseItWas() = runTest {
-        val failed = SignUpEmailResult.NotSent("500")
-        for ((case, result) in listOf("closed" to failed, "open" to failed, "asked again" to failed, "sent" to SignUpEmailResult.Sent)) {
-            val hold = CompletableDeferred<Unit>()
-            val late = mutableListOf<Pair<String, String>>()
-            val page = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
-            val controller = ManageUsersResetController(
-                page, flowOf(emptySet()), { AuthResult.Done }, flowOf(setOf("p1")),
-                { _, passedOn -> hold.await(); if (case == "asked again") passedOn(); result },
-                MutableStateFlow(true), Words, SharingStarted.Eagerly, late = { person, why -> late += person to why },
-            )
-            runCurrent()
-            controller.resendSignUp("p1", "p1@x.test", "Pat Lee")
-            runCurrent()
-            if (case != "open") page.cancel()
-            runCurrent()
-            hold.complete(Unit)
-            runCurrent()
-            assertEquals(case, if (case == "closed") listOf("Pat Lee" to "sign-up not sent: 500") else emptyList<Pair<String, String>>(), late)
-            if (case == "open") assertEquals("sign-up not sent: 500", controller.ui.value.said)
-            page.cancel()
+    fun anEmailThatFailsAfterThePageIsClosedIsToldOnceWithWhoseItWas() = runTest {
+        for (passwordReset in listOf(false, true)) {
+            val why = if (passwordReset) "not sent: 500" else "sign-up not sent: 500"
+            for (case in listOf("closed", "session over", "open", "opened again", "sent", "asked again", "asked again over it")) {
+                if (passwordReset && case.startsWith("asked again")) continue
+                val hold = CompletableDeferred<Unit>()
+                val late = mutableListOf<Triple<String, String, Boolean>>()
+                val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+                var open = true
+                val controller = ManageUsersResetController(
+                    scope, flowOf(setOf("o1")), { hold.await(); if (case == "sent") AuthResult.Done else AuthResult.Failed("500") }, flowOf(setOf("p1")),
+                    { _, passedOn ->
+                        hold.await()
+                        if (case.startsWith("asked again")) passedOn()
+                        if (case == "sent") SignUpEmailResult.Sent else SignUpEmailResult.NotSent("500")
+                    },
+                    MutableStateFlow(true), Words, SharingStarted.Eagerly,
+                    pageOpen = { open }, late = { person, said, reset -> late += Triple(person, said, reset) },
+                )
+                runCurrent()
+                if (passwordReset) controller.send("o1", "o1@x.test", "Ollie") else controller.resendSignUp("p1", "p1@x.test", "Pat Lee")
+                runCurrent()
+                open = case == "open" || case == "asked again over it"
+                if (case == "session over") scope.cancel()
+                runCurrent()
+                if (case == "opened again") open = true
+                hold.complete(Unit)
+                runCurrent()
+                val told = Triple(if (passwordReset) "Ollie" else "Pat Lee", why, passwordReset)
+                assertEquals("$case $passwordReset", if (case == "closed" || case == "session over") listOf(told) else emptyList<Triple<String, String, Boolean>>(), late)
+                assertEquals("$case $passwordReset", if (case == "open" || case == "opened again") why else null, controller.ui.value.said)
+                if (case != "session over") assertNull("$case $passwordReset", controller.ui.value.sending)
+                scope.cancel()
+            }
         }
     }
 
@@ -140,8 +156,8 @@ class ManageUsersResetControllerTest {
     fun oneEmailAtATime() = runTest {
         val first = CompletableDeferred<AuthResult>()
         val controller = start { first.await() }
-        controller.send("o1", "o1@x.test")
-        controller.send("o2", "o2@x.test")
+        controller.send("o1", "o1@x.test", "Ollie")
+        controller.send("o2", "o2@x.test", "Olga")
         runCurrent()
         assertEquals("o1", controller.ui.value.sending)
         first.complete(AuthResult.Done)
@@ -152,10 +168,10 @@ class ManageUsersResetControllerTest {
 
     @Test
     fun nothingGoesOfflineOrForSomebodyTheRulebookDoesNotOffer() = runTest {
-        start(online = false) { AuthResult.Done }.send("o1", "o1@x.test")
+        start(online = false) { AuthResult.Done }.send("o1", "o1@x.test", "Ollie")
         val controller = start { AuthResult.Done }
-        controller.send("boss", "boss@x.test")
-        controller.send("o1", " ")
+        controller.send("boss", "boss@x.test", "Bea Boss")
+        controller.send("o1", " ", "Ollie")
         start(online = false).resendSignUp("p1", "p1@x.test", "Pat Lee")
         runCurrent()
         assertEquals(emptyList<String>(), asked + signedUp)

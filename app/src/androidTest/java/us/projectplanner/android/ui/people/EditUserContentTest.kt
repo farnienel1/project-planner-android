@@ -723,6 +723,9 @@ class EditUserContentTest {
         rule.runOnIdle { failed = unsent.copy(unsent = null) }
         rule.onNodeWithTag("lateInvitation.sendAgain").assertDoesNotExist()
         rule.onNodeWithTag("lateInvitation.ok").assertIsEnabled()
+        // Manage users' password reset: its own title, as whoever gets one has no invitation.
+        rule.runOnIdle { failed = unsent.copy(unsent = null, passwordReset = true) }
+        rule.onNodeWithTag("lateInvitation.title").assertTextEquals("Email: Gus Ghost")
     }
 
     @Test fun theAccountActionsAreGreyedOutOfflineButTheReportOpens() {

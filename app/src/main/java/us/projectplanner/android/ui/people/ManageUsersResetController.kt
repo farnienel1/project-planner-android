@@ -53,46 +53,56 @@ class ManageUsersResetController(
     private val online: StateFlow<Boolean>,
     private val words: RowResetWords,
     sharing: SharingStarted = SharingStarted.WhileSubscribed(5_000),
-    /** Once the page has closed: whose sign-up email did not go, and why ([LateInvitations]). */
-    private val late: (person: String, why: String) -> Unit = { _, _ -> },
+    /** Whether the page is still open. [scope] cannot tell: a list's view model outlives its page (`StartsAgain`). */
+    private val pageOpen: () -> Boolean = { true },
+    /** Once the page has closed: whose email did not go, why, and whether it was the password reset ([LateInvitations]). */
+    private val late: (person: String, why: String, passwordReset: Boolean) -> Unit = { _, _, _ -> },
 ) {
     private val state = MutableStateFlow(RowResetUi())
     val ui: StateFlow<RowResetUi> = combine(offered, signUpOffered, state) { ids, pending, now -> now.copy(offered = ids, signUpOffered = pending) }
         .stateIn(scope, sharing, RowResetUi())
 
-    fun send(id: String, email: String) = once(id, email, { it.offered }) { address ->
+    fun send(id: String, email: String, name: String) = once(id, email, name, passwordReset = true, { it.offered }) { address ->
         when (val result = reset(id)) {
-            AuthResult.Done -> true to words.sent(address)
-            AuthResult.Offline -> false to words.offline()
-            is AuthResult.Failed -> false to if (result.unconfirmed) result.message else words.notSent(result.message)
+            AuthResult.Done -> Answer(true, words.sent(address))
+            AuthResult.Offline -> Answer(false, words.offline())
+            is AuthResult.Failed -> Answer(false, if (result.unconfirmed) result.message else words.notSent(result.message))
         }
     }
 
-    /** Once started it finishes, as the iPhone's; the page closed meanwhile, a failure is told over the page the person is on. */
-    fun resendSignUp(id: String, email: String, name: String) = once(id, email, { it.signUpOffered }) { address ->
-        // Asked again meanwhile, from Edit user or from here opened anew: the answer is told there.
+    fun resendSignUp(id: String, email: String, name: String) = once(id, email, name, passwordReset = false, { it.signUpOffered }) { address ->
+        // Asked again meanwhile, from Edit user: the answer is told there.
         var passedOn = false
-        withContext(NonCancellable) {
-            val answer = when (val result = signUp(address) { passedOn = true }) {
-                SignUpEmailResult.Sent -> true to words.signUpSent(address)
-                SignUpEmailResult.Offline -> false to words.offline()
-                SignUpEmailResult.RulesUnavailable -> false to words.rules
-                is SignUpEmailResult.NoInvitation -> false to result.message
-                is SignUpEmailResult.NotSent -> false to words.signUpNotSent(result.why)
-                SignUpEmailResult.Unconfirmed -> false to words.signUpUnconfirmed
-            }
-            answer.also { (sent, said) -> if (!sent && !passedOn && !scope.isActive) late(name, said) }
+        when (val result = signUp(address) { passedOn = true }) {
+            SignUpEmailResult.Sent -> Answer(true, words.signUpSent(address), passedOn)
+            SignUpEmailResult.Offline -> Answer(false, words.offline(), passedOn)
+            SignUpEmailResult.RulesUnavailable -> Answer(false, words.rules, passedOn)
+            is SignUpEmailResult.NoInvitation -> Answer(false, result.message, passedOn)
+            is SignUpEmailResult.NotSent -> Answer(false, words.signUpNotSent(result.why), passedOn)
+            SignUpEmailResult.Unconfirmed -> Answer(false, words.signUpUnconfirmed, passedOn)
         }
     }
 
-    /** One email at a time. [work]: whether it went, and what to say. */
-    private fun once(id: String, email: String, offered: (RowResetUi) -> Set<String>, work: suspend (String) -> Pair<Boolean, String>) {
+    /** What came of an email: whether it went, and what to say. [passedOn]: somebody who asked later says it. */
+    private class Answer(val sent: Boolean, val said: String, val passedOn: Boolean = false)
+
+    /**
+     * One email at a time. Once started it finishes, as the iPhone's. The page closed meanwhile, a failure is told over the
+     * page the person is on ([late]), and nothing is left to be said at the next visit, which finds this same controller; the
+     * page opened again before the answer, it is said there.
+     */
+    private fun once(id: String, email: String, name: String, passwordReset: Boolean, offered: (RowResetUi) -> Set<String>, work: suspend (String) -> Answer) {
         val address = email.trim()
         if (address.isEmpty() || !online.value || state.value.sending != null || id !in offered(ui.value)) return
         state.value = RowResetUi(sending = id)
         scope.launch {
             val (sent, said) = try {
-                work(address)
+                withContext(NonCancellable) {
+                    val answer = work(address)
+                    val left = !(scope.isActive && pageOpen())
+                    if (left && !answer.sent && !answer.passedOn) late(name, answer.said, passwordReset)
+                    answer.sent to answer.said.takeUnless { left || answer.passedOn }
+                }
             } catch (e: Throwable) {
                 state.value = RowResetUi()
                 throw e

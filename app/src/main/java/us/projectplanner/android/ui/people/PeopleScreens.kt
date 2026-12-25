@@ -109,6 +109,7 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.StartTitleStyle
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.settings.RemotePhoto
@@ -444,8 +445,9 @@ fun ManageUsersScreen(
     /** A notice's name opens Edit user for that person (iOS `directEditUser`). */
     onEditPerson: (String) -> Unit = {},
     refresher: ConnectionRefreshViewModel = hiltViewModel(key = "manageUsers.refresh"),
+    page: Page? = null,
 ) {
-    LaunchedEffect(session) { viewModel.open(session, shared) }
+    LaunchedEffect(session) { viewModel.open(session, shared, shared.openPages.isOpen(page)) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     // iOS `ManageUsersView` `.refreshable` (`userStore.loadOrganizationUsers()`): the live reads that failed are
     // asked for again and what is waiting is sent (online only); the ones that work are kept (known issue #85).
@@ -463,7 +465,7 @@ fun ManageUsersScreen(
         refresh = PageRefresh(refreshing) { refresher.refresh() },
         onAdd = onAdd?.takeIf { canAdd }, addEnabled = online, onEditPerson = onEditPerson, offlineMessage = offlineMessage,
         rowDelete = deleteActions?.binding(rowDelete, online),
-        rowReset = resetActions?.let { RowResetBinding(rowReset, online, onSend = it::send, onSignUp = { row -> it.resendSignUp(row.id, row.email, row.name) }, onShown = it::saidShown) },
+        rowReset = resetActions?.let { RowResetBinding(rowReset, online, onSend = { row -> it.send(row.id, row.email, row.name) }, onSignUp = { row -> it.resendSignUp(row.id, row.email, row.name) }, onShown = it::saidShown) },
         find = viewModel.find,
     )
     deleteNotice?.let { ManageUsersDeleteNotice(it, viewModel::deleteNoticeShown) }
@@ -487,7 +489,7 @@ internal data class RowDeleteBinding(
 internal data class RowResetBinding(
     val ui: RowResetUi,
     val online: Boolean,
-    val onSend: (String, String) -> Unit,
+    val onSend: (PersonRowUi) -> Unit,
     val onSignUp: (PersonRowUi) -> Unit,
     val onShown: () -> Unit,
 )
@@ -510,7 +512,7 @@ private fun RowResetDialog(binding: RowResetBinding) {
 /** iOS `keyActionButton`: a purple key, for somebody who has set a password. */
 @Composable
 private fun ResetKey(row: PersonRowUi, binding: RowResetBinding, tag: String) =
-    RowEmailButton(row, binding, stringResource(R.string.manage_users_reset_label), Icons.Rounded.Key, PPInk.Violet, PPInk.VioletText, PPInk.VioletTint, "$tag.row.${row.id}.reset") { binding.onSend(row.id, row.email) }
+    RowEmailButton(row, binding, stringResource(R.string.manage_users_reset_label), Icons.Rounded.Key, PPInk.Violet, PPInk.VioletText, PPInk.VioletTint, "$tag.row.${row.id}.reset") { binding.onSend(row) }
 
 /** iOS `signUpActionButton`: a blue envelope, for a manager or an operative who has not. */
 @Composable

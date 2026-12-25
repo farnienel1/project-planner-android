@@ -380,7 +380,8 @@ class ManageUsersViewModel @Inject constructor(
         .map { answer -> answer?.page { manageUsersUi(answer, it) } ?: PageState.Loading }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
-    fun open(session: Session, shared: SessionDataViewModel) {
+    /** [pageOpen]: false once the page has closed. This view model is found again at the next visit ([StartsAgain]). */
+    fun open(session: Session, shared: SessionDataViewModel, pageOpen: Flow<Boolean> = flowOf(true)) {
         if (data.value != null) return
         organizationId.value = session.organizationId
         retryAsks.value = shared.listener.retryAsks
@@ -390,10 +391,12 @@ class ManageUsersViewModel @Inject constructor(
         addEntry.value = addEntryAvailable(session, shared, config)
         val editData = EditUserData(shared.engine, shared.listener, session, people, shared.organization(session))
         rowDelete.value = ManageUsersDeleteController(viewModelScope, session, { editData.state(it, payHistory = false) }, shared.engine::deleteUserQuestion, deleter, deleteNotices, online)
+        val stillOpen = pageOpen.stateIn(viewModelScope, SharingStarted.Eagerly, true)
         rowReset.value = ManageUsersResetController(
             viewModelScope, people.passwordResettable, { passwordResets.send(session.organizationId, it) }, people.signUpResendable,
             { email, passedOn -> signUpEmails.resendSignUpEmail(session, email, passedOn) }, online, rowEmailWords(shared.engine),
-            late = { person, why -> lateInvitations.failed(session, person, why, unsent = null) },
+            pageOpen = { stillOpen.value },
+            late = { person, why, passwordReset -> lateInvitations.failed(session, person, why, unsent = null, passwordReset = passwordReset) },
         )
     }
 

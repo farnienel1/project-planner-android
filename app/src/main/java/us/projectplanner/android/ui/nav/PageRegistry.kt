@@ -161,7 +161,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
                 session, shared, vm, onBack = nav::back, onPerson = { nav.open(Routes.PERSON, "id" to it) },
                 onAdd = { nav.open(Routes.ADD_USER) },
                 // iOS `directEditUser`: a notice's name opens Edit user (A55).
-                onEditPerson = { nav.open(Routes.EDIT_USER, "id" to it) },
+                onEditPerson = { nav.open(Routes.EDIT_USER, "id" to it) }, page = page,
             )
         }
         Routes.PERSON -> {
