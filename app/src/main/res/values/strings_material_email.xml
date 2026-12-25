@@ -24,6 +24,9 @@
     <string name="materials_email_done">Done</string>
     <!-- Web's words (MaterialsSendListSheet.tsx, owner decision 3 Nov), for the addresses the email service refused; its reason when none came. -->
     <string name="materials_email_refused">Not sent to %1$s: %2$s</string>
+    <!-- Over the app, once the page was left. -->
+    <string name="materials_email_refused_late">Not sent to %1$s. The others have it.</string>
+    <string name="materials_email_unconfirmed_late">This email may already have gone. Check your sent items before you send it again.</string>
     <string name="materials_email_refused_reason">The email was not sent</string>
     <string name="materials_email_sending">Sending…</string>
     <!-- Over the app, once the page was left while "Review materials" was about to ask. -->

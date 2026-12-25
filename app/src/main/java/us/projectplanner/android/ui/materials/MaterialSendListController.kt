@@ -466,6 +466,8 @@ class MaterialSendListController(
             ui.error != null -> ui.error.lateReason(ui.job)
             ui.oneWholesaler != null -> LateReason.Words(ui.oneWholesaler.message, ui.job)
             ui.review != null -> LateReason.Own(R.string.materials_email_review_left, ui.job)
+            // It went, but not to everybody: only the closed page's confirmation would have named them.
+            ui.sent?.refused?.isNotEmpty() == true -> LateReason.Own(R.string.materials_email_refused_late, ui.job, ui.sent.refused.joinToString(", "))
             else -> null
         }
     }
@@ -475,6 +477,7 @@ class MaterialSendListController(
         dismissSendError()
         dismissOneWholesaler()
         cancelReview()
+        _email.update { it.copy(sent = null) }
     }
 
     private fun stop(result: MaterialSendResult) = _email.update { it.copy(sending = false, error = result) }
@@ -758,8 +761,8 @@ private fun MaterialSendResult.lateReason(job: String?): LateReason? = when (thi
     is MaterialSendResult.Refused -> LateReason.Words(message, job)
     is MaterialSendResult.OnlineOnly -> LateReason.Words(message, job)
     is MaterialSendResult.EmailRefused -> LateReason.Own(R.string.materials_email_not_sent, job, reason)
-    is MaterialSendResult.Unconfirmed -> message?.let { LateReason.Words(it, job) } ?: LateReason.Own(R.string.materials_email_unconfirmed, job)
-    MaterialSendResult.StillSending -> LateReason.Own(R.string.materials_email_still_sending, job)
+    // The page's words say that Send again is safe. That holds for the same email only, and the list opened anew starts with other ticks.
+    is MaterialSendResult.Unconfirmed, MaterialSendResult.StillSending -> LateReason.Own(R.string.materials_email_unconfirmed_late, job)
     MaterialSendResult.NotSignedIn -> LateReason.Own(R.string.materials_email_not_signed_in, job)
     MaterialSendResult.NotConfigured -> LateReason.Own(R.string.materials_email_not_configured, job)
     MaterialSendResult.RulesUnavailable -> LateReason.NoRules(job)
