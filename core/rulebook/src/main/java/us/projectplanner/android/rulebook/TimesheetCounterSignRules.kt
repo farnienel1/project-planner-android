@@ -140,15 +140,15 @@ suspend fun RulebookEngine.timesheetSnapshotNeedsRebuild(sheet: JsonObject, live
 
 /**
  * `timesheetSignedNotices({ subject, signer, signedByName, periodStartDayKey, periodEndDayKey, timeZone, revision, signedAtMs,
- * changedByReviewer, payChanged, roster, otherLineManagersOpenSheet })` (1.178.0, P671): every inbox row a signature on a
+ * changedByReviewer, payChanged, roster })` (1.178.0, 1.181.0, P671): every inbox row a signature on a
  * timesheet writes, whole (`{ id, type, title, message, userId, deepLinkUserId, deepLinkWeekStartMs }`): to the person
- * ([TIMESHEET_SIGNED_NOTICE_TYPE], none when they signed it themself), then to each of their other line managers
- * (`line_manager_peer_update`). [signedByName] is the signer's `personSignatureName`, [signedAtMs] the stored `managerSignedAt`.
+ * (`timesheet_signed_by_manager`, none when they signed it themself), then to each of their other line managers
+ * (`line_manager_peer_update`). Every row opens the sheet that was signed. [signedByName] is the signer's `personSignatureName`, [signedAtMs] the stored `managerSignedAt`.
  * Null without an answer. iOS: `NotificationService.notifyTimesheetSignedByManager` (its own words until it calls this).
  */
 suspend fun RulebookEngine.timesheetSignedNotices(
     subject: JsonObject, signer: JsonObject, signedByName: String, periodStartDayKey: String, periodEndDayKey: String, timeZone: String,
-    revision: Int, signedAtMs: Long, changedByReviewer: Boolean, payChanged: Boolean, roster: List<JsonObject>, otherLineManagersOpenSheet: Boolean,
+    revision: Int, signedAtMs: Long, changedByReviewer: Boolean, payChanged: Boolean, roster: List<JsonObject>,
 ): List<JsonObject>? =
     (call(
         "timesheetSignedNotices",
@@ -164,7 +164,6 @@ suspend fun RulebookEngine.timesheetSignedNotices(
             "changedByReviewer" to JsonPrimitive(changedByReviewer),
             "payChanged" to JsonPrimitive(payChanged),
             "roster" to JsonArray(roster),
-            "otherLineManagersOpenSheet" to JsonPrimitive(otherLineManagersOpenSheet),
         )),
     ).valueOrNull() as? JsonArray)?.map { it as? JsonObject ?: return null }
 
@@ -174,6 +173,3 @@ suspend fun RulebookEngine.timesheetSignedNotices(
  */
 suspend fun RulebookEngine.timesheetSheetChangedByReviewer(sheet: JsonObject): Boolean? =
     call("timesheetSheetChangedByReviewer", args(sheet)).valueOrNull().flagAnswer()
-
-/** The rulebook constant with the type of the person's own row of [timesheetSignedNotices] (`timesheet_signed_by_manager`). */
-const val TIMESHEET_SIGNED_NOTICE_TYPE = "TIMESHEET_SIGNED_NOTICE_TYPE"

@@ -508,6 +508,36 @@ class DeadlineChangeScreensTest {
         }
     }
 
+    /** The people on this job first, ticked and cleared in one tap, then everybody else: only they are searched (iOS `whoSection`). */
+    @Test fun thePeopleOnThisJobStandFirst() {
+        var ui by mutableStateOf(DeadlineSample.form())
+        rule.setContent { DeadlineFormContent(ui, onClose = {}, onChange = { ui = ui.copy(fields = it) }, onStart = {}, onRefresh = {}, onSave = {}) }
+        val body = rule.onNodeWithTag("deadlineForm.page")
+        body.performScrollToNode(hasTestTag("deadlineForm.live"))
+        rule.onNodeWithTag("deadlineForm.live").assertTextEquals("Select all live users").performClick()
+        assertEquals(listOf("u-al", "u-ann", "u-zed"), ui.fields.people)
+        rule.onNodeWithTag("deadlineForm.live").assertTextEquals("Clear live")
+        body.performScrollToNode(hasTestTag("deadlineForm.livePeople"))
+        rule.onNodeWithTag("deadlineForm.livePeople.title").assertTextEquals("Booked or tasked on this job")
+        rule.onNodeWithTag("deadlineForm.person.u-ann").assertTextEquals("Ann Lee", "On this job").performScrollTo().performClick()
+        body.performScrollToNode(hasTestTag("deadlineForm.people"))
+        rule.onNodeWithTag("deadlineForm.people.title").assertTextEquals("Add extra people")
+        rule.onNodeWithTag("deadlineForm.searchPeople").performTextReplacement("no such name")
+        rule.onNodeWithTag("deadlineForm.people").assertDoesNotExist()
+        body.performScrollToNode(hasTestTag("deadlineForm.livePeople"))
+        rule.onNodeWithTag("deadlineForm.person.u-zed").assertExists()
+        body.performScrollToNode(hasTestTag("deadlineForm.live"))
+        rule.onNodeWithTag("deadlineForm.live").assertTextEquals("Select all live users").performClick()
+        rule.onNodeWithTag("deadlineForm.live").performClick()
+        rule.waitForIdle()
+        assertEquals("the other one ticked stays", listOf("u-al"), ui.fields.people)
+        // Nobody on this job: the search and everybody, with nothing to select in one tap.
+        ui = DeadlineSample.form(live = emptyList())
+        rule.waitForIdle()
+        body.performScrollToNode(hasTestTag("deadlineForm.people.title"))
+        listOf("deadlineForm.live", "deadlineForm.livePeople").forEach { rule.onNodeWithTag(it).assertDoesNotExist() }
+    }
+
     /** Two people of one name are told apart by the line under it, and either is found by it. */
     @Test fun twoPeopleOfOneNameAreToldApart() {
         var ui by mutableStateOf(DeadlineSample.form())
@@ -538,12 +568,15 @@ class DeadlineChangeScreensTest {
             rule.onNode(longEmail, useUnmergedTree = true).assertTextMatchesIosLimit(Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
             // The page first, then the line of floors sideways: a scroll moves only what is nearest around it.
             body.performScrollToNode(hasTestTag("deadlineForm.floors"))
-            listOf("deadlineForm.floor.Multiple floors", "deadlineForm.hasStart", "deadlineForm.start", "deadlineForm.due", "deadlineForm.people", "deadlineForm.trade", "deadlineForm.critical", "deadlineForm.reminder").forEach { tag ->
+            listOf("deadlineForm.floor.Multiple floors", "deadlineForm.hasStart", "deadlineForm.start", "deadlineForm.due", "deadlineForm.live", "deadlineForm.livePeople.title", "deadlineForm.livePeople", "deadlineForm.people.title", "deadlineForm.people", "deadlineForm.trade", "deadlineForm.critical", "deadlineForm.reminder").forEach { tag ->
                 body.performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
                 rule.assertTextsNotCut(tag, except = longEmail)
             }
             if (condition.dark) rule.textOf("deadlineForm.reminder").assertStandsOutInDark()
+            body.performScrollToNode(hasTestTag("deadlineForm.live"))
+            rule.onNodeWithTag("deadlineForm.live").assertUsable()
+            if (condition.dark) rule.onNodeWithTag("deadlineForm.live").assertStandsOutInDark()
         }
     }
 

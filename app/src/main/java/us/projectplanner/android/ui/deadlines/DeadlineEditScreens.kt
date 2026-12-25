@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -203,20 +204,24 @@ internal fun DeadlineFormContent(
                 DayLine(RowTile(Icons.Rounded.SportsScore, PPInk.Blue, PPInk.BlueTint), stringResource(R.string.deadline_form_due), ui.dueText, "deadlineForm.due") { picking = PickingDay.Due }
             }
         }
-        item { GroupTitle(stringResource(R.string.deadline_form_who)) }
-        item {
-            if (ui.people.isEmpty()) {
-                PPCard { Text(stringResource(R.string.deadline_form_no_people), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(16.dp).testTag("deadlineForm.noPeople")) }
-            } else Column {
+        // iOS `whoSection`: the people on this job, then everybody else with their search.
+        val (live, extra) = ui.people.partition { it.isLive }
+        item { WhoTitle(ui.allLive.takeIf { live.isNotEmpty() }) { onChange(ui.liveTapped()) } }
+        if (ui.people.isEmpty()) item {
+            PPCard { Text(stringResource(R.string.deadline_form_no_people), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(16.dp).testTag("deadlineForm.noPeople")) }
+        }
+        if (live.isNotEmpty()) item {
+            Column {
+                PeopleTitle(stringResource(R.string.deadline_form_live_people), "deadlineForm.livePeople.title")
+                PeopleCard(live, f, "deadlineForm.livePeople", onChange)
+            }
+        }
+        if (extra.isNotEmpty()) item {
+            Column {
+                PeopleTitle(stringResource(R.string.deadline_form_extra_people), "deadlineForm.people.title")
                 SearchField(search, stringResource(R.string.deadline_form_search_people), "deadlineForm.searchPeople", searchKey = true) { search = it }
-                val shown = ui.people.filter { it.name.contains(search.trim(), ignoreCase = true) || it.line.contains(search.trim(), ignoreCase = true) }
-                if (shown.isNotEmpty()) PPCard(radius = 20.dp, tag = "deadlineForm.people") {
-                    shown.forEachIndexed { index, person ->
-                        if (index > 0) RowDivider(start = 58.dp)
-                        val on = person.id in f.people
-                        PersonLine(person, on) { onChange(f.copy(people = if (on) f.people - person.id else f.people + person.id)) }
-                    }
-                }
+                val shown = extra.filter { it.name.contains(search.trim(), ignoreCase = true) || it.line.contains(search.trim(), ignoreCase = true) }
+                if (shown.isNotEmpty()) PeopleCard(shown, f, "deadlineForm.people", onChange)
             }
         }
         item { PPCard { TradeLine(f.trade.orEmpty(), ui.trades) { onChange(f.copy(trade = it)) } } }
@@ -244,6 +249,35 @@ internal fun DeadlineFormContent(
             picking = null
             onChange(if (day == PickingDay.Start) f.copy(startDayKey = it) else f.copy(dueDayKey = it))
         }
+    }
+}
+
+/** "Who", and "Select all live users", or "Clear live" once they are [allLive] ticked (DLScreens.swift:1133). Null: nobody is on this job. */
+@Composable
+private fun WhoTitle(allLive: Boolean?, onLive: () -> Unit) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    GroupTitle(stringResource(R.string.deadline_form_who), Modifier.weight(1f))
+    if (allLive != null) {
+        Text(
+            stringResource(if (allLive) R.string.deadline_form_clear_live else R.string.deadline_form_select_live),
+            style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.textFor(PPInk.Blue), textAlign = TextAlign.End,
+            modifier = Modifier.padding(start = 8.dp, end = 12.dp, top = 8.dp).clip(RoundedCornerShape(8.dp))
+                .clickable(role = Role.Button, onClick = onLive)
+                .heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 14.dp).testTag("deadlineForm.live"),
+        )
+    }
+}
+
+/** The line over each of the two groups of people. */
+@Composable
+private fun PeopleTitle(text: String, tag: String) =
+    Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 6.dp).testTag(tag))
+
+@Composable
+private fun PeopleCard(people: List<DeadlinePerson>, fields: DeadlineFormFields, tag: String, onChange: (DeadlineFormFields) -> Unit) = PPCard(radius = 20.dp, tag = tag) {
+    people.forEachIndexed { index, person ->
+        if (index > 0) RowDivider(start = 58.dp)
+        val on = person.id in fields.people
+        PersonLine(person, on) { onChange(fields.copy(people = if (on) fields.people - person.id else fields.people + person.id)) }
     }
 }
 

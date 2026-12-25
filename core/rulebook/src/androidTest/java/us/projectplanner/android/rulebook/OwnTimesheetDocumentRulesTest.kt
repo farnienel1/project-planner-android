@@ -10,6 +10,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -32,16 +33,36 @@ class OwnTimesheetDocumentRulesTest {
             {"id":"P1","title":"Kitchen","agreedManagerName":"Bea","amount":300,"jobNumber":"","startDate":"2026-11-10T00:00:00.000Z","evidence":[${evidence(5, "heic", "image/heic")}]}]}""",
     )
 
-    /** The line under a grey "Generate Timesheet": the contract's four (1.178.0, P765). */
+    private fun contract(function: String) = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray
+        .map { it.jsonObject }.filter { it.getValue("function").jsonPrimitive.content == function }
+
+    /** Whether "Generate Timesheet" can be pressed, and the line that says why not, after a change too: the contract's (1.181.0, P765). */
+    @Test fun theButtonAndItsLineAreTheContracts() = runTest {
+        val calls = contract("timesheetGenerateButton")
+        assertTrue("entries: ${calls.size}", calls.size >= 11)
+        for (call in calls) {
+            val input = call.getValue("args").jsonArray.single().jsonObject
+            val expected = call.getValue("expected").jsonObject
+            fun on(key: String) = input.getValue(key).jsonPrimitive.boolean
+            assertEquals(
+                call.getValue("name").jsonPrimitive.content, TimesheetGenerateButton(expected.getValue("enabled").jsonPrimitive.boolean, expected.text("reason")),
+                engine.timesheetGenerateButton(on("signed"), on("lineManagerSigns"), on("signedOff"), input.text("loadingText"), on("beingRebuilt"), input["change"] as? JsonObject),
+            )
+        }
+    }
+
+    /** On a sheet that is not signed off and never changed, the line is the contract's four of `timesheetGenerateLockedText`. */
     @Test fun theLineUnderTheGreyButtonIsTheContracts() = runTest {
-        val calls = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray
-            .map { it.jsonObject }.filter { it.getValue("function").jsonPrimitive.content == "timesheetGenerateLockedText" }
+        val calls = contract("timesheetGenerateLockedText")
         assertEquals(4, calls.size)
         for (call in calls) {
             val input = call.getValue("input").jsonObject
             assertEquals(
                 call.getValue("name").jsonPrimitive.content, call.getValue("expected").jsonPrimitive.content,
-                engine.timesheetGenerateLockedText(signed = input.getValue("signed").jsonPrimitive.boolean, lineManagerSigns = input.getValue("lineManagerSigns").jsonPrimitive.boolean),
+                engine.timesheetGenerateButton(
+                    signed = input.getValue("signed").jsonPrimitive.boolean, lineManagerSigns = input.getValue("lineManagerSigns").jsonPrimitive.boolean,
+                    signedOff = false, loadingText = null, beingRebuilt = false, change = null,
+                )!!.reason,
             )
         }
     }

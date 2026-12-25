@@ -363,6 +363,31 @@ class DeadlineEditControllerTest {
         assertEquals(engine.missed.toString(), 0, engine.missed.size)
     }
 
+    /** "Select all live users" ticks everybody on this job, and once they all are, "Clear live" takes them off again: whoever else is on it stays. */
+    @Test fun everybodyOnThisJobIsTickedAndClearedInOneTap() = runTest {
+        choices = choices!!.copy(people = listOf(
+            DeadlinePerson("u-ann", "Ann Lee", "On this job", isLive = true), DeadlinePerson("u-zed", "Zed Lee", "On this job · Electrician", isLive = true),
+        ) + choices!!.people)
+        val c = controller()
+        c.openEdit("D-1")
+        runCurrent()
+        // Olly, and somebody no longer offered: neither is on this job.
+        assertEquals(listOf("u-olly", "u-gone"), c.form.value!!.fields.people)
+        assertEquals("kept at the end of the list", DeadlinePerson("u-gone", "Gone Person"), c.form.value!!.people.last())
+        assertFalse(c.form.value!!.allLive)
+        c.change(c.form.value!!.liveTapped())
+        runCurrent()
+        assertEquals(listOf("u-olly", "u-gone", "u-ann", "u-zed"), c.form.value!!.fields.people)
+        assertTrue(c.form.value!!.allLive)
+        c.change(c.form.value!!.fields.copy(people = c.form.value!!.fields.people - "u-zed"))
+        runCurrent()
+        assertFalse("one of them is off again", c.form.value!!.allLive)
+        c.change(c.form.value!!.liveTapped())
+        c.change(c.form.value!!.liveTapped())
+        runCurrent()
+        assertEquals(listOf("u-olly", "u-gone"), c.form.value!!.fields.people)
+    }
+
     /** What Save waits for is the rulebook's words, asked again with each change; turning the start off sends none. */
     @Test fun theRulebooksWordsHoldTheForm() = runTest {
         editing.hold = { if (it.title.isBlank()) DeadlineSave.Refused("Give the deadline a title to continue.") else null }
