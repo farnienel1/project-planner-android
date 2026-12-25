@@ -805,7 +805,7 @@ class EditUserContentTest {
         rule.waitUntil(5_000) { controller.ui.value is PageState.Ready }
         rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.detail.email"))
         rule.onNodeWithTag("editUser.email").assertTextContains("o1@x.test").performTextReplacement("olly@x.test")
-        rule.waitUntil(5_000) { (controller.ui.value as PageState.Ready).value.canSave }
+        rule.waitUntil(5_000) { rule.runOnIdle { (controller.ui.value as PageState.Ready).value.canSave } }
         rule.onNodeWithTag("editUser.save").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithTag("editUser.emailSent").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("editUser.emailSent").assertTextEquals("We sent a link to olly@x.test.").assertIsDisplayed()
