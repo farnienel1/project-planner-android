@@ -131,4 +131,15 @@ class SwitchOrganisationContentTest {
             rule.textOf("switchOrganisation.close").assertTextNotCut()
         }
     }
+
+    /** The role, "Trial" and "Locked" beside each other where there is room, else under each other: each stays whole. */
+    @Test fun trialAndLockedStayWholeUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            SwitchOrganisationContent(SwitchOrganisationUi(rows = listOf(locked.copy(role = "Administrator")), text = words), onChoose = {}, onRefresh = {})
+        }) {
+            scrollTo("switchOrganisation.row.orgF")
+            rule.onNodeWithTag("switchOrganisation.row.orgF.trial", useUnmergedTree = true).assertTextNotCut()
+            rule.onNodeWithTag("switchOrganisation.row.orgF.locked", useUnmergedTree = true).assertTextNotCut()
+        }
+    }
 }

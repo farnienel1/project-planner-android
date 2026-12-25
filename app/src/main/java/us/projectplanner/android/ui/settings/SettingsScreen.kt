@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -54,6 +54,7 @@ import us.projectplanner.android.data.SettingsHub
 import us.projectplanner.android.ui.applock.AppLockSettingsRow
 import us.projectplanner.android.ui.applock.AppLockState
 import us.projectplanner.android.ui.applock.AppLockViewModel
+import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.stateItems
@@ -222,7 +223,7 @@ private fun ProfileHeader(hub: SettingsHub) {
         RemotePhoto(hub.photoUrl, 64.dp, Modifier.border(1.dp, PPColor.OnNavyStroke, CircleShape)) { InitialsCircle(header.initials, 64.dp, rounded = true) }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            // `PPNavyPageTitle`: large rounded title, one line; subheadline medium under it, 2 apart.
+            // `PPNavyPageTitle`: large rounded title, one line that shrinks to 60 % before it ends in "…"; subheadline medium under it, 2 apart.
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     header.displayName,
@@ -230,6 +231,7 @@ private fun ProfileHeader(hub: SettingsHub) {
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    autoSize = IosLineLimitShrink(SettingsText.LargeTitle.fontSize, minScale = 0.6f),
                     modifier = Modifier.testTag("settings.name"),
                 )
                 Text(
@@ -238,6 +240,7 @@ private fun ProfileHeader(hub: SettingsHub) {
                     fontWeight = FontWeight.Medium,
                     color = PPColor.OnNavySecondary,
                     maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.testTag("settings.organisation"),
                 )
             }
@@ -246,11 +249,11 @@ private fun ProfileHeader(hub: SettingsHub) {
     }
 }
 
-/** iOS `PPOnNavyPill` with `checkmark.shield.fill`: 26 tall, 10 in, caption semibold, glass fill and hairline. */
+/** iOS `PPOnNavyPill` with `checkmark.shield.fill`: 26 tall (taller in large text, whose letters it cut), 10 in, caption semibold, glass fill and hairline. */
 @Composable
 private fun RolePill(text: String) {
     Row(
-        Modifier.height(26.dp).clip(CircleShape).background(PPColor.OnNavyFill).border(0.5.dp, PPColor.OnNavyStroke, CircleShape)
+        Modifier.heightIn(min = 26.dp).clip(CircleShape).background(PPColor.OnNavyFill).border(0.5.dp, PPColor.OnNavyStroke, CircleShape)
             .padding(horizontal = 10.dp).testTag("settings.role"),
         verticalAlignment = Alignment.CenterVertically,
     ) {

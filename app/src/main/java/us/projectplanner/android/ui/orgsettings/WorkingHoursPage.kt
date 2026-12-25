@@ -67,6 +67,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSegment
 import us.projectplanner.android.ui.components.PPSegmentedControl
 import us.projectplanner.android.ui.components.RulesUnavailableRow
+import us.projectplanner.android.ui.components.TwoSides
 import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.settings.CardDivider
@@ -416,12 +417,12 @@ internal fun ScheduleHoursDialog(edit: OrgEditState, actions: OrgEditActions, ta
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 val label = stringResource(R.string.hours_schedule_from)
-                Row(
+                TwoSides(
                     Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { picking = true }
                         .semantics(mergeDescendants = true) {}.testTag("$tag.scheduleDate"),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    title = { Text(label, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink) },
                 ) {
-                    Text(label, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink, modifier = Modifier.weight(1f))
                     Text(if (edit.hoursFrom.isBlank()) "—" else dayLabel(edit.hoursFrom), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.textFor(PPInk.Blue))
                 }
                 Text(stringResource(R.string.hours_schedule_note), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)

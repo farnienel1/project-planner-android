@@ -5,6 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -802,11 +804,13 @@ private fun WorkingHoursHistoryCard(card: HistoryCard, tag: String) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HistoryRow(row: PayrollPolicyHistoryRow, tag: String) {
     val caption = MaterialTheme.typography.bodySmall
     Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.testTag(tag), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // The badge goes under the dates where large text leaves it no room beside them.
+        FlowRow(itemVerticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(row.dates, style = caption, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
             if (row.inEffectToday) HistoryBadge(stringResource(R.string.org_hours_history_in_effect), PPInk.Green, PPInk.GreenTint, "$tag.inEffectToday")
             if (row.scheduled) HistoryBadge(stringResource(R.string.org_hours_history_scheduled), PPInk.Violet, PPInk.VioletTint, "$tag.scheduled")

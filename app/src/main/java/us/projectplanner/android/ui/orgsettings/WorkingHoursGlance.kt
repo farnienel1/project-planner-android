@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -131,7 +132,7 @@ internal fun DayTimelineCard(policy: JsonObject, tag: String) {
             }
             DayBarPicture(bar)
             Row(Modifier.fillMaxWidth().clearAndSetSemantics {}, horizontalArrangement = Arrangement.SpaceBetween) {
-                AXIS.forEach { Text(it, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, maxLines = 1) }
+                axisHours(LocalDensity.current.fontScale).forEach { Text(it, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, maxLines = 1) }
             }
             val times = policy.clocks()
             Legend(PPInk.Violet, stringResource(R.string.org_day_standard, times[0], times[1]), "$tag.day")
@@ -146,6 +147,9 @@ internal fun DayTimelineCard(policy: JsonObject, tag: String) {
 }
 
 private val AXIS = listOf("05:00", "09:00", "13:00", "17:00", "21:00")
+
+/** The hours under the bar: every other one in large text, where five of them no longer stand beside each other and the last was cut. */
+internal fun axisHours(fontScale: Float): List<String> = if (fontScale > 1.3f) AXIS.filterIndexed { i, _ -> i % 2 == 0 } else AXIS
 
 private fun JsonObject.clocks(): List<String> =
     listOf("standardDayStart", "standardDayEnd", "breakWindowStart", "breakWindowEnd").map { (this[it] as? JsonPrimitive)?.content.orEmpty() }

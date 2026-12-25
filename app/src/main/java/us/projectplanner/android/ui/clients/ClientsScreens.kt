@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -407,7 +408,7 @@ private fun IconText(icon: ImageVector, text: String, iconTint: Color, textColou
     Row(verticalAlignment = Alignment.Top) {
         Icon(icon, null, tint = iconTint, modifier = Modifier.size(13.dp).padding(top = 2.dp))
         Spacer(Modifier.width(5.dp))
-        Text(text, style = MaterialTheme.typography.bodySmall, color = textColour, maxLines = maxLines)
+        Text(text, style = MaterialTheme.typography.bodySmall, color = textColour, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
     }
 }
 

@@ -57,6 +57,7 @@ import us.projectplanner.android.data.WorkingHoursView
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
@@ -258,6 +259,14 @@ class WorkingHoursPageTest {
         rule.onNodeWithTag(tag("scheduleDate.ok")).assertIsDisplayed().performClick()
         rule.onNodeWithTag(tag("scheduleConfirm")).assertIsEnabled().performClick()
         assertEquals(listOf("openSchedule", "schedule"), asked)
+    }
+
+    /** The day hours start to count takes its room from "Effective from" only as far as its words allow. */
+    @Test fun theScheduledDayFitsUnderEachCondition() {
+        rule.showUnderEachCondition(content = page(edit = OrgEditState(hoursPreview = preview, hoursFrom = "2027-09-28"))) {
+            reach("schedule").performClick()
+            rule.assertTextsNotCut(tag("scheduleDate"))
+        }
     }
 
     @Test fun theBoxesUnderEachCondition() {
