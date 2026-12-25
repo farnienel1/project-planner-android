@@ -1,6 +1,9 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -316,6 +319,31 @@ class MaterialRequestSenderTest {
         // Confirmed: the next press is a new email with a new id.
         s.send(session, input())
         assertNotEquals(transport.sent[2].requestId, transport.sent[3].requestId)
+    }
+
+    /**
+     * Quote or Order pressed, the page left, opened again and pressed again while the first email is on its way: the
+     * function sends it once, and it has one record (known issue #1260). Pressed once more after that, it is a new email.
+     */
+    @Test fun theSameEmailPressedAgainWhileItIsSentIsOneRecord() = runTest {
+        val pressedAgain = CompletableDeferred<Unit>()
+        val sent = mutableListOf<MaterialEmailRequest>()
+        val transport = object : MaterialEmailTransport {
+            override suspend fun send(request: MaterialEmailRequest): MaterialEmailAnswer {
+                sent += request
+                if (sent.size > 1) pressedAgain.complete(Unit) else pressedAgain.await()
+                return sentAnswer
+            }
+        }
+        val engine = engine()
+        val sink = FakeSink()
+        val s = sender(engine, sink, transport)
+        val presses = List(2) { async { s.send(session, input()) } }.awaitAll()
+        assertEquals(engine.missed.toString(), List(2) { MaterialSendResult.Sent(2, 2) }, presses)
+        assertEquals("one request id", listOf("r1", "r1"), sent.map { it.requestId })
+        assertEquals("one record", setOf("organizations/org1/materialSendRecords/r1"), recordOf(sink).map { it.first }.toSet())
+        s.send(session, input())
+        assertNotEquals("r1", sent.last().requestId)
     }
 
     /** `materialSendRetryStep`: two tries more after a dropped connection (0.5 s, then 1.5 s), with one request id. */

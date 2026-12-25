@@ -129,8 +129,10 @@ interface MaterialEmailSending {
  *   copied by `ccCaller`).
  * - **Delivery**: sent only when `materialOrderIncludesDeliveryRequired(requestType)`.
  * - **The email**: one `sendEmail` call, template `material_request` ([MaterialEmailTransport]); the function renders it.
- *   The request id is the send record's id, unless an earlier press of the same email was not confirmed: then that
- *   press's id, so the function never emails it twice (iOS `MaterialRequestRetryIds`).
+ *   The request id is the send record's id. While an earlier press of the same email is not confirmed, or is still being
+ *   recorded, it is that press's id: the function never emails it twice (iOS `MaterialRequestRetryIds`), and one email
+ *   has one record, also when Quote or Order is pressed, the page left, opened again and the button pressed again
+ *   (iOS gives each press its own record).
  * - **Trying again by itself**: `materialSendRetryStep` after a dropped connection or an unconfirmed send, with the same
  *   request id (iOS `MaterialRequestSendRetry`); no answer from it stops.
  * - **After a send**: each line's `materialSendStatusWriteFields(status, requestType)` plus `lastSentAt` (this phone's
@@ -157,7 +159,7 @@ class MaterialRequestSender(
 ) : MaterialEmailSending {
     override val connection: StateFlow<Boolean> get() = online
 
-    /** Request ids of emails not confirmed sent yet, by content signature (iOS `MaterialRequestRetryIds`). */
+    /** Request ids of emails not confirmed and recorded yet, by content signature (iOS `MaterialRequestRetryIds`). */
     private val retryIds = HashMap<String, String>()
 
     override suspend fun maySend(session: Session): Boolean? {
@@ -211,7 +213,7 @@ class MaterialRequestSender(
         val lines = input.lines.zip(quantities) { line, quantity -> JsonObject(line + quantity) }
         val sentBy = engine.personSignatureName(session.user) ?: return unavailable
 
-        val recordId = newId()
+        val freshId = newId()
         val draft = MaterialEmailRequest(
             organizationId = session.organizationId,
             requestType = input.requestType,
@@ -224,10 +226,11 @@ class MaterialRequestSender(
             sendAsPlainText = input.sendAsPlainText,
             deliveryRequiredAt = delivery,
             senderPhone = session.user.text("mobileNumber"),
-            requestId = recordId,
+            requestId = freshId,
         )
         val signature = MaterialRequestEmailPayload.contentSignature(draft)
-        val request = draft.copy(requestId = synchronized(retryIds) { retryIds.getOrPut(signature) { recordId } })
+        val requestId = synchronized(retryIds) { retryIds.getOrPut(signature) { freshId } }
+        val request = draft.copy(requestId = requestId)
 
         // Once the email request leaves, it and the records of it always finish, even if the person leaves the page
         // (the screen's scope is cancelled): otherwise a sent email could have no status, record or message. Because
@@ -235,11 +238,15 @@ class MaterialRequestSender(
         // confirmed" (the request id is kept, so Send again never emails it twice), never a spinner for ever.
         return withContext(NonCancellable) { when (val answer = sendWithRetries(request)) {
             is MaterialEmailAnswer.Sent -> {
-                synchronized(retryIds) { retryIds.remove(signature) }
                 if (answer.deduped) log("materials/send: already sent earlier with this request id; not sent again")
                 if (answer.failed.isNotEmpty()) log("materials/send: addresses refused: ${answer.failed.size}")
-                recordStatuses(session, input)
-                recordSend(session, input, lines, sentBy, recordId, delivery)
+                try {
+                    recordStatuses(session, input)
+                    recordSend(session, input, lines, sentBy, requestId, delivery)
+                } finally {
+                    // Only now is the same email a new one; a later press's own id stays.
+                    synchronized(retryIds) { if (retryIds[signature] == requestId) retryIds.remove(signature) }
+                }
                 MaterialSendResult.Sent(
                     recipientCount = if (answer.failed.isEmpty()) input.recipients.size else answer.sentCount,
                     itemCount = input.lines.size,
