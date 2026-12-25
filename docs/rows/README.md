@@ -30,6 +30,8 @@ full CI run of about an hour. A new file never conflicts, so a PR now adds its r
   the next lower number.
 - Copy the current row from `main` before changing it, and keep its other text. The file holds the whole row, so a
   later PR's file for the same row must start from the row as it reads after this one is applied.
+- A row has **as many cells as the table's header**: GitHub drops what is over. A `|` that is text is written `\|`, also inside
+  `code`, where GitHub would otherwise end the cell.
 - Lines that are not rows (titles, notes) are ignored.
 
 Check the file before pushing:
@@ -39,7 +41,7 @@ python3 scripts/apply-doc-rows.py --check
 ```
 
 It says which rows it would replace or add, and fails on a missing heading, a target file that does not exist, a row
-given twice or an id that matches two rows. CI runs the same check (`build.yml`, "Docs row files").
+given twice, an id that matches two rows or the wrong number of cells. CI runs the same check (`build.yml`, "Docs row files").
 
 ## What the coordinator does
 
