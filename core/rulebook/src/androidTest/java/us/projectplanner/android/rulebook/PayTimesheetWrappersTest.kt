@@ -58,8 +58,8 @@ class PayTimesheetWrappersTest {
     /** What [ownTimesheetPerPeriod] is given as `weekStart`: a stored time to the millisecond, or none. */
     @Test fun aStoredWeekStartIsReadToTheMillisecond() = runTest {
         val stored = objOf("""{"seconds":1796083200,"nanoseconds":0}""")
-        assertEquals(listOf(1796083200000L, null, null, 1796083200000L), engine.documentInstantsMs(listOf(stored, null, objOf("{}"), JsonPrimitive("2026-12-01T00:00:00Z"))))
-        assertEquals(emptyList<Long?>(), engine.documentInstantsMs(emptyList()))
+        assertEquals(listOf(1796083200000L, null, null, 1796083200000L), engine.documentInstantsMs(listOf(stored, null, objOf("{}"), JsonPrimitive("2026-12-01T00:00:00Z")))?.map { it.value })
+        assertEquals(emptyList<Answered<Long>>(), engine.documentInstantsMs(emptyList()))
     }
 
     @Test fun eachUsersRoleIsTheRulebooks() = runTest {

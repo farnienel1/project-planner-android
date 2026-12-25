@@ -1439,7 +1439,7 @@ class PayData(
         val rows = sheets.mapIndexed { i, sheet ->
             JsonObject(mapOf(
                 "documentId" to JsonPrimitive(sheet.documentId), "userId" to JsonPrimitive(storedUnder(sheet)),
-                "weekStart" to JsonPrimitive(stored[i] ?: engine.organizationDayStartMs(sheet.start, zone) ?: return null),
+                "weekStart" to JsonPrimitive(stored[i].value ?: engine.organizationDayStartMs(sheet.start, zone) ?: return null),
                 "startDayKey" to JsonPrimitive(sheet.start), "endDayKey" to JsonPrimitive(sheet.end),
             ))
         }
