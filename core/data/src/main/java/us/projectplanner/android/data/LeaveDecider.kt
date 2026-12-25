@@ -1,7 +1,11 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -17,7 +21,6 @@ import us.projectplanner.android.rulebook.OfflineAvailability
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
-import us.projectplanner.android.rulebook.annualLeaveAdjustmentAuthorName
 import us.projectplanner.android.rulebook.holidayCancellationRefusalWriteFields
 import us.projectplanner.android.rulebook.holidayDecisionNotice
 import us.projectplanner.android.rulebook.holidayDecisionRecipients
@@ -142,6 +145,8 @@ class LeaveDecider(
     private val notices: CompanyActivityNotices = CompanyActivityNotices { _, _ -> NoticeReport() },
     /** How long [basis] waits for the viewer and roster the open page has already loaded. */
     private val basisWaitMs: Long = 5_000,
+    /** Where the notices are written once the decision is saved: not the screen's own, which may have gone. */
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) : LeaveDeciding {
     override val connection: StateFlow<Boolean> get() = online
 
@@ -205,7 +210,8 @@ class LeaveDecider(
         return when (result) {
             is TransactionResult.Committed -> {
                 val record = result.value ?: return LeaveDecisionResult.NoLongerWaiting
-                tell(session, basis, record, decision)
+                // "Saved" is said at once, as the iPhone; the notices follow and nothing waits for them (known issue #203 (f)).
+                scope.launch { tell(session, basis, record, decision) }
                 LeaveDecisionResult.Saved
             }
             TransactionResult.RulesUnavailable, TransactionResult.NotAllowed -> LeaveDecisionResult.RulesUnavailable
@@ -264,9 +270,8 @@ class LeaveDecider(
 
     /**
      * The requester's notice (iOS `notifyDecision` / `notifyAnnualLeaveCancellationRefused` →
-     * `notifyHolidayRequestDecisionToUser`): one `holidayDecisionNotice` row for each of `holidayDecisionRecipients`, named
-     * after the decider as the adjustment card names its author (`annualLeaveAdjustmentAuthorName` on the roster, as the
-     * job notices do).
+     * `notifyHolidayRequestDecisionToUser`): one `holidayDecisionNotice` row for each of `holidayDecisionRecipients`, given
+     * the decider's own record ([deciderRecord]) for the rulebook to name them (P500).
      */
     private suspend fun requesterRows(session: Session, basis: LeaveDecisionBasis, record: JsonObject, requester: JsonObject, decision: LeaveDecision): List<JsonObject> {
         val none = emptyList<JsonObject>()
@@ -274,13 +279,12 @@ class LeaveDecider(
         val decider = JsonObject(mapOf("id" to JsonPrimitive(session.uid)))
         val recipients = engine.holidayDecisionRecipients(requester, decider, basis.roster) ?: return none
         if (recipients.isEmpty()) return none
-        val name = engine.annualLeaveAdjustmentAuthorName(JsonObject(mapOf("createdBy" to JsonPrimitive(session.uid))), basis.roster) ?: return none
         return recipients.mapNotNull { recipient ->
             engine.holidayDecisionNotice(
                 kind = noticeKindOf(decision),
                 holidayId = holidayId,
                 recipientUserId = recipient,
-                decidedByName = name,
+                decidedBy = deciderRecord(session, basis),
                 startDayKey = record.text("startDayKey"),
                 endDayKey = record.text("endDayKey"),
                 timeSlot = record.text("timeSlot"),
@@ -289,22 +293,25 @@ class LeaveDecider(
         }
     }
 
+    /** The decider's roster row (ids without case), else the signed-in account. */
+    private fun deciderRecord(session: Session, basis: LeaveDecisionBasis): JsonObject =
+        basis.roster.firstOrNull { it.text("id").equals(session.uid, ignoreCase = true) } ?: session.user
+
     /**
      * The other line managers' rows (iOS `notifyPeerLineManagers` / `notifyAnnualLeavePeerManagers` →
      * `notifyLineManagerPeerAction`): `leaveDecisionPeerNotices` whole. Both names are `personSignatureName`, the
-     * decider's from their roster row (ids without case), else the signed-in account.
+     * decider's from [deciderRecord].
      */
     private suspend fun peerRows(session: Session, basis: LeaveDecisionBasis, record: JsonObject, requester: JsonObject, decision: LeaveDecision): List<JsonObject> {
         val none = emptyList<JsonObject>()
         val holidayId = record.text("id") ?: return none
-        val me = basis.roster.firstOrNull { it.text("id").equals(session.uid, ignoreCase = true) } ?: session.user
         return engine.leaveDecisionPeerNotices(
             kind = noticeKindOf(decision),
             holidayId = holidayId,
             subject = requester,
             subjectName = engine.personSignatureName(requester) ?: return none,
             decider = JsonObject(mapOf("id" to JsonPrimitive(session.uid))),
-            decidedByName = engine.personSignatureName(me) ?: return none,
+            decidedByName = engine.personSignatureName(deciderRecord(session, basis)) ?: return none,
             startDayKey = record.text("startDayKey"),
             endDayKey = record.text("endDayKey"),
             timeSlot = record.text("timeSlot"),

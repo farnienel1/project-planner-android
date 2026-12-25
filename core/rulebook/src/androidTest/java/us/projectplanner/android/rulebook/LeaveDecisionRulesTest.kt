@@ -136,7 +136,8 @@ class LeaveDecisionRulesTest {
 
     /** P274: the requester's notice, in web's words, with its fixed id. */
     @Test fun theDecisionNoticeIsTheRulebooks() = runTest {
-        val approved = engine.holidayDecisionNotice(HolidayDecisionNoticeKind.APPROVED, "p", "u1", "Lee Boss", "2026-12-21", "2026-12-21", "AM", null)!!.value!!
+        val lee = objOf("""{"id":"boss","firstName":"Lee","surname":"Boss"}""")
+        val approved = engine.holidayDecisionNotice(HolidayDecisionNoticeKind.APPROVED, "p", "u1", lee, "2026-12-21", "2026-12-21", "AM", null)!!.value!!
         assertEquals(engine.notificationDocumentId("holidayDecision|p|u1|true"), approved.text("id"))
         assertEquals("holiday_request_approved", approved.text("type"))
         assertEquals("Annual Leave Approved", approved.text("title"))
@@ -144,22 +145,27 @@ class LeaveDecisionRulesTest {
         assertEquals("u1", approved.text("userId"))
         assertEquals("p", approved.text("relatedId"))
 
-        val declined = engine.holidayDecisionNotice(HolidayDecisionNoticeKind.DECLINED, "p", "u1", "Lee Boss", "2026-12-21", null, "AM", " Busy week ")!!.value!!
+        val declined = engine.holidayDecisionNotice(HolidayDecisionNoticeKind.DECLINED, "p", "u1", lee, "2026-12-21", null, "AM", " Busy week ")!!.value!!
         assertEquals("holiday_request_declined", declined.text("type"))
         assertEquals("Lee Boss declined your annual leave request for 21 Dec 2026 (AM). Busy week", declined.text("message"))
 
-        val kept = engine.holidayDecisionNotice(HolidayDecisionNoticeKind.CANCELLATION_DECLINED, "c", "u1", "", "2026-12-21", "2026-12-22", null, null)!!.value!!
+        val kept = engine.holidayDecisionNotice(HolidayDecisionNoticeKind.CANCELLATION_DECLINED, "c", "u1", objOf("""{"id":"boss"}"""), "2026-12-21", "2026-12-22", null, null)!!.value!!
         assertEquals(engine.notificationDocumentId("holidayDecision|c|u1|false|cancellation"), kept.text("id"))
         assertEquals("Leave Cancellation Declined", kept.text("title"))
         assertEquals("Manager declined your request to cancel annual leave for 21 Dec 2026 \u2013 22 Dec 2026 (FULL DAY). Your leave still stands.", kept.text("message"))
 
-        val accepted = engine.holidayDecisionNotice(HolidayDecisionNoticeKind.CANCELLATION_APPROVED, "c", "u1", "Lee Boss", "2026-12-22", "2026-12-22", "PM", null)!!.value!!
+        val accepted = engine.holidayDecisionNotice(HolidayDecisionNoticeKind.CANCELLATION_APPROVED, "c", "u1", lee, "2026-12-22", "2026-12-22", "PM", null)!!.value!!
         assertEquals("holiday_request_approved", accepted.text("type"))
         assertEquals("Annual Leave Cancelled", accepted.text("title"))
 
+        // A decider with no name is named by their email (P500).
+        val boss = roster.single { it.text("id") == "boss" }
+        val byEmail = engine.holidayDecisionNotice(HolidayDecisionNoticeKind.APPROVED, "p", "u1", boss, "2026-12-21", null, "AM", null)!!.value!!
+        assertEquals("${boss.text("email")} approved your annual leave request for 21 Dec 2026 (AM).", byEmail.text("message"))
+
         // An unknown kind, or no recipient: refused.
-        assertEquals(Answered<JsonObject>(null), engine.holidayDecisionNotice("maybe", "p", "u1", "Lee", "2026-12-21", null, null, null))
-        assertEquals(Answered<JsonObject>(null), engine.holidayDecisionNotice(HolidayDecisionNoticeKind.APPROVED, "p", " ", "Lee", "2026-12-21", null, null, null))
+        assertEquals(Answered<JsonObject>(null), engine.holidayDecisionNotice("maybe", "p", "u1", lee, "2026-12-21", null, null, null))
+        assertEquals(Answered<JsonObject>(null), engine.holidayDecisionNotice(HolidayDecisionNoticeKind.APPROVED, "p", " ", lee, "2026-12-21", null, null, null))
 
         assertEquals("21 Dec 2026 (AM)", engine.holidayDecisionDateText("2026-12-21", "2026-12-21", "am"))
         assertEquals("Annual Leave Declined", engine.holidayDecisionNoticeTitles()?.get(HolidayDecisionNoticeKind.DECLINED))

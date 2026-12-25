@@ -544,7 +544,14 @@ private fun LazyListScope.leavePage(edit: OrgEditState, base: OrgSettingsEditBas
     item { SettingsFooter(stringResource(R.string.org_edit_leave_applies_detail)) }
     item { GroupTitle(stringResource(R.string.org_leave_allowance)) }
     item { SettingsFooter(stringResource(R.string.org_edit_leave_allowance_help)) }
-    item { SettingsCard { EditField(stringResource(R.string.org_leave_days_per_year), d.days, "$tag.days", enabled, KeyboardType.Decimal) { actions.leave(d.copy(days = it)) } } }
+    item {
+        SettingsCard {
+            EditField(
+                stringResource(R.string.org_leave_days_per_year), d.days, "$tag.days", enabled, KeyboardType.Decimal,
+                example = stringResource(R.string.org_edit_leave_days_example), unit = stringResource(R.string.org_edit_leave_days_unit),
+            ) { actions.leave(d.copy(days = it)) }
+        }
+    }
     item { SettingsFooter(stringResource(R.string.org_edit_leave_half_days)) }
     item { GroupTitle(stringResource(R.string.org_leave_year)) }
     item { SettingsFooter(stringResource(R.string.org_edit_leave_year_help)) }
@@ -563,7 +570,7 @@ private fun LazyListScope.leavePage(edit: OrgEditState, base: OrgSettingsEditBas
             CardDivider()
             SwitchRow(stringResource(R.string.org_leave_carry), d.carriesOver, "$tag.carry", enabled, stringResource(R.string.org_edit_leave_carry_detail)) { actions.leave(d.copy(carriesOver = it)) }
             if (d.carriesOver) {
-                EditField(stringResource(R.string.org_leave_carry_max), d.maxCarry, "$tag.carryMax", enabled, KeyboardType.Decimal) { actions.leave(d.copy(maxCarry = it)) }
+                EditField(stringResource(R.string.org_leave_carry_max), d.maxCarry, "$tag.carryMax", enabled, KeyboardType.Decimal, example = stored.suggestedMaxCarry) { actions.leave(d.copy(maxCarry = it)) }
             }
         }
     }
@@ -767,12 +774,18 @@ private fun EditField(
     singleLine: Boolean = true,
     padded: Boolean = true,
     minLines: Int = 1,
+    /** Grey example shown in the empty box while it is typed in (iOS: the field's prompt). */
+    example: String? = null,
+    /** The word after the number ("days"). */
+    unit: String? = null,
     onChange: (String) -> Unit,
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         label = { Text(label) },
+        placeholder = example?.let { { Text(it) } },
+        suffix = unit?.let { { Text(it) } },
         enabled = enabled,
         singleLine = singleLine,
         minLines = minLines,
