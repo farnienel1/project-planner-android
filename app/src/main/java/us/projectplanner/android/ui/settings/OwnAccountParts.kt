@@ -69,8 +69,9 @@ fun StickySaveBar(
     /**
      * iOS: the sentence above Save, and "Saving…" beside the wheel while it saves. The sentence steps aside while the
      * keyboard is open: at the largest text on a small phone it would leave next to nothing of the page being typed in.
+     * False only for a page whose Save on the iPhone is its own (Working hours, Currency).
      */
-    tellsWhatSaveDoes: Boolean = false,
+    tellsWhatSaveDoes: Boolean = true,
 ) {
     Column(Modifier.fillMaxWidth().background(PPInk.Card).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
         if (tellsWhatSaveDoes && !WindowInsets.isImeVisible) {

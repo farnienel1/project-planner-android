@@ -32,6 +32,7 @@ import us.projectplanner.android.data.MyScheduleData
 import us.projectplanner.android.data.MyScheduleState
 import us.projectplanner.android.data.MyScheduleWeeks
 import us.projectplanner.android.data.PricedBooking
+import us.projectplanner.android.data.ScheduleLeave
 import us.projectplanner.android.data.ScheduleSources
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SignedTimesheetSheets
@@ -100,8 +101,14 @@ data class ScheduleBookingUi(
     val pendingChange: PendingChangeUi? = null,
 )
 
-/** One leave booking of a day: "Full day" / "AM 07:30–11:45" (`leaveHalfDayLabel`), and whether it is still pending. */
-data class LeaveUi(val slot: String, val pending: Boolean)
+/**
+ * One leave booking of a day: "Full day" / "AM 07:30–11:45" (`leaveHalfDayLabel`), whether it is still pending, and
+ * whether it is a morning or an afternoon ([ScheduleLeave.isHalf]).
+ */
+data class LeaveUi(val slot: String, val pending: Boolean, val half: Boolean = false)
+
+/** A morning or an afternoon (`normalizeHolidayTimeSlot`), not the full day. */
+private val ScheduleLeave.isHalf: Boolean get() = slot == "AM" || slot == "PM"
 
 data class ScheduleDayUi(
     val dayKey: String,
@@ -113,7 +120,7 @@ data class ScheduleDayUi(
     val onSite: List<ScheduleBookingUi>,
     /** The "Total hours" card; null when there is nothing to show it from (tests). */
     val hours: ScheduleHoursUi? = null,
-    /** The day's other leave bookings, each a row of its own in the manager view (iOS `ForEach(holidayBookings)`). */
+    /** The day's other leave bookings, each a row of its own (iOS `ForEach(holidayBookings)`, in the manager view only). */
     val moreLeave: List<LeaveUi> = emptyList(),
     /** [leaveSlot] is a morning or an afternoon (`normalizeHolidayTimeSlot`), not the full day. */
     val leaveHalf: Boolean = false,
@@ -362,8 +369,8 @@ class MyScheduleViewModel @Inject constructor(
                     attendance = day.attendance.map { row(it, it.booking.text("locationType") ?: "custom", state, allowed[false to idOf(it)], queued) },
                     onSite = day.onSite.map { row(it, LABOUR, state, allowed[true to idOf(it)], queued) },
                     hours = day.hours?.let { ScheduleHoursUi.of(it, day.attendance + day.onSite, day.leave?.slot) },
-                    moreLeave = day.moreLeave.map { LeaveUi(it.slotLabel, it.pending) },
-                    leaveHalf = day.leave?.slot == "AM" || day.leave?.slot == "PM",
+                    moreLeave = day.moreLeave.map { LeaveUi(it.slotLabel, it.pending, it.isHalf) },
+                    leaveHalf = day.leave?.isHalf == true,
                 )
             }
             // The mark's words are the rulebook's (`OFFLINE_PENDING_SYNC_LABEL`); with no answer no mark is shown.
