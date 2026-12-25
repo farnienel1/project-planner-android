@@ -236,6 +236,7 @@ class EditUserControllerTest {
         run.controller.setLineManagers(emptyList(), none = false)
         runCurrent()
         assertEquals("Choose a line manager.", run.ui.blockingMessage)
+        assertEquals("inside the page too", "Choose a line manager.", run.ui.lineManagerMessage)
         assertFalse(run.ui.canSave)
     }
 
@@ -254,6 +255,7 @@ class EditUserControllerTest {
         runCurrent()
         assertEquals(LineManagerPick(listOf("m2"), false), run.editing.saves.single().lineManagers)
         assertEquals("Olly reports to them.", run.ui.blockingMessage)
+        assertNull("a refusal is said over Save only", run.ui.lineManagerMessage)
         assertFalse(run.controller.closed.value)
     }
 

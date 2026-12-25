@@ -280,6 +280,8 @@ data class EditUserUi(
     val saving: Boolean,
     /** Red above Save: a refused save's message, else `lineManagerRequiredError` for the draft. */
     val blockingMessage: String?,
+    /** `lineManagerRequiredError` for the draft, or null: said inside the page too (iOS `lineManagerValidationMessage`). */
+    val lineManagerMessage: String? = null,
     /** The person was saved, their own roster row not ([EditUserDraft.rowLeft]): shown, and Save stays on to retry. */
     val rowNotice: String? = null,
     /**
@@ -485,6 +487,7 @@ class EditUserController(
             online = online,
             saving = c.saving,
             blockingMessage = c.refusal ?: required.value,
+            lineManagerMessage = required.value,
             rowNotice = d.rowLeft,
             saveBlocked = required.value != null || (c.pay.rateError != null && d.rowLeft == null),
             note = c.note,

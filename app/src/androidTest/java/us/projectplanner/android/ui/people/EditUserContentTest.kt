@@ -1,14 +1,31 @@
 package us.projectplanner.android.ui.people
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -16,12 +33,16 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import us.projectplanner.android.data.TradePick
 import us.projectplanner.android.rulebook.StaffTradeType
 import androidx.compose.ui.test.assertTextContains
@@ -263,6 +284,54 @@ class EditUserContentTest {
         }
     }
 
+    /** What a keyboard leaves of a small phone, at the largest text: a long reason scrolls over Save, and the page keeps its room. */
+    @Test fun withTheKeyboardOpenAtTheLargestTextThereIsRoomToType() {
+        val why = List(4) { "Choose a line manager before saving." }.joinToString(" ")
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+                Box(Modifier.size(320.dp).consumeWindowInsets(WindowInsets.systemBars)) {
+                    EditUserContent(PageState.Ready(ui(hasChanges = true).copy(blockingMessage = why, saveBlocked = true)), NoEditUserActions, onCancel = {})
+                }
+            }
+        }
+        val room = rule.onNodeWithTag("editUser.page").getBoundsInRoot().height
+        assertTrue("room to type: $room", room >= 180.dp)
+        rule.onNodeWithTag("editUser.saveBlockingMessage").assertIsDisplayed().assertTextContains(why)
+        val save = rule.onNodeWithTag("editUser.saveFooter").assertIsDisplayed().getBoundsInRoot().height
+        assertTrue("Save is whole: $save", save >= 48.dp)
+    }
+
+    /** iOS `editUserFormSections`: the missing line manager is said inside the page too; a refused save is not. */
+    @Test fun theMissingLineManagerIsSaidInsideThePageToo() {
+        val why = "Choose a line manager before saving."
+        var page by mutableStateOf(ui(hasChanges = true).copy(blockingMessage = why, lineManagerMessage = why, saveBlocked = true))
+        rule.setContent { EditUserContent(PageState.Ready(page), NoEditUserActions, onCancel = {}) }
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.lineManagerMessage"))
+        rule.onNodeWithTag("editUser.lineManagerMessage").assertUsable().assertTextEquals(why)
+        page = page.copy(blockingMessage = "Olly reports to them.", lineManagerMessage = null, saveBlocked = false)
+        rule.waitForIdle()
+        rule.onNodeWithTag("editUser.lineManagerMessage").assertDoesNotExist()
+        rule.onNodeWithTag("editUser.saveBlockingMessage").assertTextEquals("Olly reports to them.")
+    }
+
+    /** The lines above the cards come and go while somebody types: the box keeps the keyboard. */
+    @Test fun whatComesAndGoesAboveTheCardsLeavesTheBoxBeingTypedIn() {
+        val own = loaded()
+        var page by mutableStateOf(ui(own.copy(summary = own.summary.copy(pay = ProfilePay.Loading))).copy(mobile = "07700 900100"))
+        rule.setContent { EditUserContent(PageState.Ready(page), NoEditUserActions, onCancel = {}) }
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.mobile"))
+        rule.onNodeWithTag("editUser.mobile").performClick().assertIsFocused()
+        listOf(
+            "the pay was read" to page.copy(loaded = own),
+            "the phone went offline" to page.copy(loaded = own, online = false),
+            "the user type is out of step" to page.copy(loaded = own.copy(outOfSyncMessage = "Only partly saved.", repairLevel = "manager")),
+        ).forEach { (what, next) ->
+            page = next
+            rule.waitForIdle()
+            assertEquals(what, true, rule.onNodeWithTag("editUser.mobile").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Focused))
+        }
+    }
+
     /** iOS `ManageUserExpandablePermissionToggleRow`: the name shows and hides what it is; only the switch changes it. */
     @Test fun aPermissionsNameShowsWhatItIsAndOnlyTheSwitchChangesIt() {
         val actions = Recorder()
@@ -288,7 +357,12 @@ class EditUserContentTest {
         }
         fun tapSays(field: String, why: String) {
             rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.permission.$field"))
-            rule.onNodeWithTag("editUser.permission.$field.locked").performClick()
+            // TalkBack reads it in the switch's place: the permission, a switch, on or off.
+            val row = listOf(locked, noted).first { it.field == field }
+            val over = rule.onNodeWithTag("editUser.permission.$field.locked")
+            over.assertContentDescriptionEquals(row.label).assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+            if (row.value) over.assertIsOn() else over.assertIsOff()
+            over.performClick()
             rule.onNodeWithTag("editUser.adminLocked").assertTextEquals(why)
             rule.onNodeWithText("OK").performClick()
         }
