@@ -94,6 +94,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import us.projectplanner.android.R
@@ -190,7 +191,7 @@ private fun OpeningForm(onStop: () -> Unit) {
         delay(400)
         shown = true
     }
-    if (shown) Dialog(onStop) { Surface(shape = RoundedCornerShape(16.dp), color = PPInk.Card) { LoadingRow("deadlineForm") } }
+    if (shown) Dialog(onStop, DialogProperties(dismissOnClickOutside = false)) { Surface(shape = RoundedCornerShape(16.dp), color = PPInk.Card) { LoadingRow("deadlineForm") } }
 }
 
 @Composable
