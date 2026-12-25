@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertTextContains
@@ -67,6 +68,16 @@ class EditUserLeaveContentTest {
         rule.onNodeWithTag("editUser.remainingLeave").performScrollTo().assertTextContains("21.5 days")
         rule.onNodeWithTag("editUser.startDate.clear").performScrollTo().performClick()
         assertEquals(listOf("days ", "days 28", "start 4", "end 3", "carry true", "date null"), calls)
+    }
+
+    /** TalkBack says the days after the label, as they stand while they are typed; an empty box is its label alone. */
+    @Test fun theDaysAreSaidWithTheirLabel() {
+        rule.setContent { Card(ui) }
+        val days = rule.onNodeWithTag("editUser.leaveDays").assertContentDescriptionEquals("Days per year, 25")
+        days.performTextReplacement("28")
+        days.assertContentDescriptionEquals("Days per year, 28")
+        days.performTextClearance()
+        days.assertContentDescriptionEquals("Days per year")
     }
 
     /** A save empties the draft: the box follows the stored figure again, so somebody else's later change shows. */
