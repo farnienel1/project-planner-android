@@ -28,6 +28,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.swipeUp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
 import java.util.UUID
@@ -48,6 +49,7 @@ import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.FileReports
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.filereport.LocalFileReports
@@ -241,6 +243,34 @@ class FileViewerContentTest {
         rule.waitUntil(5_000) { rule.onAllNodes(hasTag("fileViewer.pdf.page.0")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("fileViewer.pdf").assertIsDisplayed()
         rule.onNodeWithTag("fileViewer.share").assertIsDisplayed()
+    }
+
+    /** The viewer is a window of its own, so it has its own cover under the app lock, and comes back at the page being read. */
+    @Test fun aPdfIsCoveredUnderTheLockAndKeepsItsPage() {
+        val file = pdf(2)
+        var covering by mutableStateOf(false)
+        rule.setContent {
+            CompositionLocalProvider(LocalAppLockCovering provides covering) {
+                FileViewerContent(rams, ViewerPhase.Pdf(file, 2), onClose = {}, onRetry = {}, onShare = { _, _ -> })
+            }
+        }
+        fun top(page: Int): Float {
+            rule.waitUntil(5_000) { rule.onAllNodes(hasTag("fileViewer.pdf.page.$page")).fetchSemanticsNodes().isNotEmpty() }
+            return rule.onNodeWithTag("fileViewer.pdf.page.$page").fetchSemanticsNode().positionInRoot.y
+        }
+        top(0)
+        val before = top(1)
+        rule.onNodeWithTag("fileViewer.pdf").performTouchInput { swipeUp() }
+        val reading = top(1)
+        assertTrue("page two came up: $before, $reading", reading < before)
+        rule.runOnIdle { covering = true }
+        rule.onNodeWithTag("appLock.mainWindowCover").assertIsDisplayed()
+        rule.onNodeWithTag("fileViewer").assertDoesNotExist()
+        rule.onNodeWithTag("fileViewer.pdf.page.1").assertDoesNotExist()
+        rule.runOnIdle { covering = false }
+        rule.onNodeWithTag("appLock.mainWindowCover").assertDoesNotExist()
+        rule.onNodeWithTag("fileViewer").assertIsDisplayed()
+        assertEquals("still where it was read", reading, top(1), 0.5f)
     }
 
     @Test fun anImageShows() {

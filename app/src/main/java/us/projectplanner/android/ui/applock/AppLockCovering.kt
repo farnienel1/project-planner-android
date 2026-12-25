@@ -45,10 +45,10 @@ fun <T : Any> ShareOnceUnlocked(ready: T?, share: suspend (T) -> Unit) {
 }
 
 /**
- * The app's own window while [covering]: an opaque sheet in the lock's own page colour over [content] that takes every
- * touch and hides it from accessibility, so the app never shows through, whatever the timing of the lock's own window
- * (it is replaced by a new one each time the overlay changes, and for a frame neither may be drawn). [content] stays
- * composed, so nothing on screen loses its state.
+ * The app's own window while [covering], and the file viewer's, which is a window over it: an opaque sheet in the lock's
+ * own page colour over [content] that takes every touch and hides it from accessibility, so the app never shows through,
+ * whatever the timing of the lock's own window (it is replaced by a new one each time the overlay changes, and for a frame
+ * neither may be drawn). [content] stays composed, so nothing on screen loses its state.
  */
 @Composable
 fun AppLockMainWindowCover(covering: Boolean, content: @Composable () -> Unit) {

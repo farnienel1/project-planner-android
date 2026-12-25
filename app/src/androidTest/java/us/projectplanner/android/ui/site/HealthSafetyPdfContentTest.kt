@@ -143,10 +143,16 @@ class HealthSafetyPdfContentTest {
         rule.runOnIdle { covering = false }
         rule.onNodeWithTag("fileViewer").assertIsDisplayed()
         rule.runOnIdle { covering = true }
-        rule.onNodeWithTag("fileViewer").assertIsDisplayed()
-        rule.runOnIdle { pdfs.done() }
+        // Still open, under the lock's page colour.
+        rule.onNodeWithTag("appLock.mainWindowCover").assertIsDisplayed()
         rule.onNodeWithTag("fileViewer").assertDoesNotExist()
+        rule.runOnIdle { covering = false }
+        rule.onNodeWithTag("fileViewer").assertIsDisplayed()
+        rule.runOnIdle { covering = true }
+        rule.runOnIdle { pdfs.done() }
+        rule.onNodeWithTag("appLock.mainWindowCover").assertDoesNotExist()
         rule.runOnIdle { pdfs.make(ToolboxTalkDocument.of(talk)!!, previewTitle = "Ladders") }
+        rule.onNodeWithTag("appLock.mainWindowCover").assertDoesNotExist()
         rule.onNodeWithTag("fileViewer").assertDoesNotExist()
     }
 
