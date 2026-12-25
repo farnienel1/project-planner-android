@@ -3,10 +3,12 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -79,8 +81,13 @@ class UserAdderTest {
         private val docs: Map<String, StoredDocument>,
         private val unreadable: Set<String> = emptySet(),
     ) : PlannedListener {
+        /** A slow connection: when set, the users wait for it. */
+        var hold: CompletableDeferred<Unit>? = null
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = emptyFlow()
-        override fun listenUsers(organizationId: String): Flow<PlannedRows> = flowOf(PlannedRows(users, fromCache = false, failedSources = 0))
+        override fun listenUsers(organizationId: String): Flow<PlannedRows> = flow {
+            hold?.await()
+            emit(PlannedRows(users, fromCache = false, failedSources = 0))
+        }
         override fun listenOrganization(organizationId: String): Flow<PlannedRows> = emptyFlow()
         override fun listenDocument(path: String): Flow<PlannedRows> =
             flowOf(PlannedRows(listOfNotNull(docs[path]), fromCache = false, failedSources = if (path in unreadable) 1 else 0))
@@ -164,6 +171,7 @@ class UserAdderTest {
         val adder: UserAdder,
         val online: MutableStateFlow<Boolean>,
         val notices: Notices,
+        val server: Server,
     )
 
     private fun setup(
@@ -180,11 +188,12 @@ class UserAdderTest {
         val online = MutableStateFlow(true)
         val ids = ArrayDeque(listOf("id1", "id2", "id3"))
         val notices = Notices()
+        val server = Server(users, docs, unreadable)
         val adder = UserAdder(
-            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), Server(users, docs, unreadable), online, emails,
+            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), server, online, emails,
             { ids.removeFirst() }, readWaitMillis = 1_000, invitesOn = invitesOn, notices = notices,
         )
-        return Setup(engine, sink, emails, adder, online, notices)
+        return Setup(engine, sink, emails, adder, online, notices, server)
     }
 
     private fun Map<String, Any?>.text(key: String): String? = this[key] as? String
@@ -364,6 +373,40 @@ class UserAdderTest {
         assertEquals(s.engine.missed.toString(), listOf(given, given), listOf(first.await(), second.await()))
         assertEquals(1, s.sink.batches.size)
         assertEquals(listOf(Triple("org1", "nia@x.test", "id1")), s.emails.sent)
+    }
+
+    /** Asked again with another email while the first is on its way: once that one is refused, this one is sent, not told its refusal. */
+    @Test
+    fun appAccessAskedForWithAnotherEmailIsSentOnceTheFirstIsRefused() = runTest {
+        val taken = "o1@x.test"
+        val s = setup(
+            users = listOf(StoredDocument("o1", JsonObject(operative - "id"))),
+            first = upgradeAnswers() + json("""{"function":"ghostUpgradeRefusal","args":[$admin,$storedGhost,"$taken"],"answer":null}"""),
+        )
+        s.server.hold = CompletableDeferred()
+        val asked = listOf(taken, "Nia@X.test ", taken).map { email -> async { s.adder.giveAppAccess(session(), storedGhost, email) }.also { runCurrent() } }
+        assertEquals(listOf(false, false, false), asked.map { it.isCompleted })
+        s.server.hold!!.complete(Unit)
+        val refused = AppAccessResult.Refused(UserAdder.emailTakenMessage(taken))
+        val given = AppAccessResult.Given("nia@x.test", null, UnsentInvite("org1", "nia@x.test", "id1"))
+        assertEquals(s.engine.missed.toString(), listOf(refused, given, refused), asked.awaitAll())
+        assertEquals(1, s.sink.batches.size)
+        assertEquals(listOf(Triple("org1", "nia@x.test", "id1")), s.emails.sent)
+    }
+
+    /** The first one given, or not confirmed (it may still arrive): another email never goes beside it, or the person is invited twice. */
+    @Test
+    fun appAccessWithAnotherEmailIsNotSentBesideOneThatWentOrMayHave() = runTest {
+        for (confirmed in listOf(true, false)) {
+            val s = setup(first = upgradeAnswers())
+            if (!confirmed) s.sink.answerAtOnce = null
+            s.server.hold = CompletableDeferred()
+            val asked = listOf("Nia@X.test ", "other@x.test").map { email -> async { s.adder.giveAppAccess(session(), storedGhost, email) }.also { runCurrent() } }
+            s.server.hold!!.complete(Unit)
+            val first = if (confirmed) AppAccessResult.Given("nia@x.test", null, UnsentInvite("org1", "nia@x.test", "id1")) else AppAccessResult.Refused(UserAdder.NOT_CONFIRMED_MESSAGE)
+            assertEquals("confirmed $confirmed: ${s.engine.missed}", listOf(first, first), asked.awaitAll())
+            assertEquals(1, s.sink.batches.size)
+        }
     }
 
     @Test

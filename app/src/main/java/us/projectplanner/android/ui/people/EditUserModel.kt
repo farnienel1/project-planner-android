@@ -55,6 +55,7 @@ class EditUserViewModel @Inject constructor(
     photos: ProfilePhotoSaver,
     private val serverReads: UserDeleteReads,
     private val superAdmins: SuperAdminTransfer,
+    private val lateInvitations: LateInvitations,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
     private val controller = MutableStateFlow<EditUserController?>(null)
@@ -109,8 +110,10 @@ class EditUserViewModel @Inject constructor(
         )
         val state = data.state(id).shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1)
         controller.value = EditUserController(viewModelScope, session, editor, EngineEditUserRules(shared.engine), state, deleter, deleteNotices, sharing)
+        val stillOpen = pageOpen.stateIn(viewModelScope, SharingStarted.Eagerly, true)
         accountController.value = AccountActionsController(
             viewModelScope, session, shared.engine, state, adder, auth::sendPasswordReset, connectivity.isOnline, ResourceAccountActionWords(context.resources), sharing, superAdmins,
+            pageOpen = { stillOpen.value }, late = { person, why -> lateInvitations.failed(session, person, why) },
         )
         leave.value = PersonLeaveData(
             shared.engine, shared.organization(session), shared.listener, session, shared.bankHolidays, shared.platformConfigSnapshots, viewModelScope, beyondTeam = true,

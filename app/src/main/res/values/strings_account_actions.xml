@@ -11,6 +11,8 @@
     <string name="account_actions_reset_sent">Password reset email sent to %1$s. They should use the link in that email to choose a new password.</string>
     <string name="account_actions_reset_not_sent">The password reset email was not sent: %1$s</string>
     <string name="account_actions_invited">Invitation sent to %1$s. They stay bookable as they are until they accept.</string>
+    <!-- An alert's title once Edit user has been left, before the person's name. -->
+    <string name="account_actions_late_title">Invitation</string>
     <string name="account_actions_email_not_sent">App access was given, but the set-up email was not sent: %1$s.</string>
     <!-- Change Super Admin (iOS changeSuperAdminPicker, pendingSuperAdminConfirmationMessage, transferSuperAdmin). -->
     <string name="super_admin_change">Change Super Admin</string>

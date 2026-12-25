@@ -578,7 +578,7 @@ class DeadlineEditControllerTest {
 
     /**
      * Owner decision 17 Nov ("A save never sticks on Saving…") and iOS's cross, never greyed out: a slow save does not hold
-     * the person in the form. It carries on, a form opened since is left alone, and a late refusal still says so.
+     * the person in the form. It carries on, a form opened since is left alone, and a late refusal still says so, naming the deadline.
      */
     @Test fun closingDuringASaveLetsItCarryOnAndALateFailureStillSaysSo() = runTest {
         val c = attaching()
@@ -605,7 +605,7 @@ class DeadlineEditControllerTest {
             runCurrent()
             slow.complete(Unit)
             runCurrent()
-            assertEquals(said, c.alert.value)
+            assertEquals(said?.let { DeadlineAlert.Late("First fix", it) }, c.alert.value)
             assertEquals("the form opened since stays, and is free", "NEW-1" to false, c.form.value!!.let { it.id to it.busy })
             assertEquals("a press never confirmed is looked up once the save has answered", 1, editing.settled - settled)
             c.dismissAlert()
@@ -638,7 +638,7 @@ class DeadlineEditControllerTest {
             runCurrent()
             slow.complete(Unit)
             runCurrent()
-            assertEquals(said, c.alert.value)
+            assertEquals(said?.let { DeadlineAlert.Late("First fix", it) }, c.alert.value)
             assertFalse("the page opened since stays, and is free", c.reschedule.value!!.busy)
             c.dismissAlert()
             c.closeReschedule()

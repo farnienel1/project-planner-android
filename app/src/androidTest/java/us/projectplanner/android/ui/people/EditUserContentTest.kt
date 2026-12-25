@@ -455,6 +455,19 @@ class EditUserContentTest {
         rule.onNodeWithTag("editUser.accountNote").assertTextNotCut()
     }
 
+    /** A set-up email that failed once the page was left: the alert over any page says whose invitation. */
+    @Test fun aLateInvitationAlertNamesThePerson() {
+        val why = "App access was given, but the set-up email was not sent: 500."
+        var closed = 0
+        rule.showUnderEachCondition(content = { LateInvitationAlert(LateInvitations.Failed("a1", "org1", "Gus Ghost", why)) { closed++ } }) { _ ->
+            rule.onNodeWithTag("lateInvitation.title").assertTextEquals("Invitation: Gus Ghost").assertTextNotCut()
+            rule.onNodeWithTag("lateInvitation.message").assertTextEquals(why).assertTextNotCut()
+            closed = 0
+            rule.onNodeWithTag("lateInvitation.ok").assertUsable().performClick()
+            rule.runOnIdle { assertEquals(1, closed) }
+        }
+    }
+
     @Test fun theAccountActionsAreGreyedOutOfflineButTheReportOpens() {
         rule.setContent { EditUserContent(PageState.Ready(ui()), NoEditUserActions, onCancel = {}, account = AccountActionsUi(passwordReset = true, leaveReport = true, online = false)) }
         rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.passwordReset"))

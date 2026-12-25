@@ -512,25 +512,38 @@ class UserAdder(
      * [ghost] is their `users` document as stored, with its `id`.
      *
      * One at a time for each person: the box may be closed, and the page left and opened again, while one is on its way.
-     * Asked again meanwhile, the answer is that one's (its email is in it), so nobody is invited twice.
+     * Asked again meanwhile, the answer is that one's (its email is in it), so nobody is invited twice. The one
+     * exception: that one was refused with nothing written, and this is another email. Then this one is sent.
      */
     override suspend fun giveAppAccess(session: Session, ghost: JsonObject, email: String): AppAccessResult {
         if (!connection.value) return AppAccessResult.Offline
         val ghostId = ghost.text("id") ?: return AppAccessResult.RulesUnavailable
-        val mine = CompletableDeferred<AppAccessResult>()
-        givingAccess.putIfAbsent(ghostId, mine)?.let { return it.await() }
+        val mine = Giving(email)
+        while (true) {
+            val before = givingAccess.putIfAbsent(ghostId, mine) ?: break
+            val answer = before.answer.await()
+            // One whose save was not confirmed may still arrive: another beside it could invite the person twice.
+            val nothingWritten = answer is AppAccessResult.Refused && answer.message != NOT_CONFIRMED_MESSAGE
+            if (!nothingWritten || before.email == email) return answer
+            givingAccess.remove(ghostId, before)
+        }
         try {
-            return sendAppAccess(session, ghost, ghostId, email).also { mine.complete(it) }
+            return sendAppAccess(session, ghost, ghostId, email).also { mine.answer.complete(it) }
         } catch (e: Throwable) {
-            mine.completeExceptionally(e)
+            mine.answer.completeExceptionally(e)
             throw e
         } finally {
             givingAccess.remove(ghostId, mine)
         }
     }
 
+    /** An invitation on its way: the [email] as typed, and its answer once it has come. */
+    private class Giving(val email: String) {
+        val answer = CompletableDeferred<AppAccessResult>()
+    }
+
     /** The invitations of [giveAppAccess] on their way, by the ghost's id. */
-    private val givingAccess = ConcurrentHashMap<String, CompletableDeferred<AppAccessResult>>()
+    private val givingAccess = ConcurrentHashMap<String, Giving>()
 
     private suspend fun sendAppAccess(session: Session, ghost: JsonObject, ghostId: String, email: String): AppAccessResult {
         val rules = AppAccessResult.RulesUnavailable

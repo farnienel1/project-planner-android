@@ -25,6 +25,9 @@ sealed interface JobTypeProblem {
     data class Message(val text: String) : JobTypeProblem
 }
 
+/** The job type [name] was not added, told once its form had closed. */
+data class JobTypeNotAdded(val name: String, val problem: JobTypeProblem)
+
 /** Job types' own controls: "Add Job Type", its form and a row's Delete. */
 data class JobTypesEditUi(
     /** `OFFLINE_ONLINE_ONLY_MESSAGE` while offline: adding and removing are greyed out. */
@@ -36,7 +39,7 @@ data class JobTypesEditUi(
     val addProblem: JobTypeProblem? = null,
     val removeProblem: JobTypeProblem? = null,
     /** Why a name was not added once its form had closed (Done during the save): an alert over the list. */
-    val lateAddProblem: JobTypeProblem? = null,
+    val lateAddProblem: JobTypeNotAdded? = null,
     val busy: Boolean = false,
 ) {
     val canChange: Boolean get() = !busy && blocked == null && !rulesUnavailable
@@ -94,7 +97,7 @@ class JobTypesController(
             val problem = problem(result, JobTypeProblem.AlreadyThere)
             // No other form opens while this one is being saved ([JobTypesEditUi.canChange]), so a closed form is this one's.
             _ui.update {
-                if (it.adding == null) it.copy(busy = false, lateAddProblem = problem)
+                if (it.adding == null) it.copy(busy = false, lateAddProblem = problem?.let { why -> JobTypeNotAdded(name.trim(), why) })
                 else it.copy(busy = false, adding = if (problem == null) null else it.adding, addProblem = problem)
             }
         }
