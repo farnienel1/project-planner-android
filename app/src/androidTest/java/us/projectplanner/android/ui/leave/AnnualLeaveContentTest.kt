@@ -123,6 +123,23 @@ class AnnualLeaveContentTest {
         rule.onNodeWithTag("leave.upcoming.h1.status").assertTextEquals("Approved")
     }
 
+    /** iOS `HolidayView`'s toolbar (`leave.back`): Back over the title, on My leave and on Team, while loading too. */
+    @Test fun backGoesHome() {
+        var ui by mutableStateOf<LeaveUi>(LeaveUi.Loading)
+        var backs = 0
+        rule.showUnderEachCondition(content = { AnnualLeaveContent(ui, onPage = {}, onMonth = {}, onBack = { backs++ }) }) {
+            listOf(LeaveUi.Loading, ready(), ready(LeavePage.Team)).forEach { shown ->
+                ui = shown
+                rule.waitForIdle()
+                rule.onNodeWithTag("leave.back").assertIsDisplayed().assertContentDescriptionEquals("Back")
+                assertTrue("over the title", rule.onNodeWithTag("leave.back").getUnclippedBoundsInRoot().bottom <= rule.onNodeWithTag("leave.title").getUnclippedBoundsInRoot().top)
+                val before = backs
+                rule.onNodeWithTag("leave.back").performClick()
+                assertEquals(before + 1, backs)
+            }
+        }
+    }
+
     /** Parity A61, iOS `ownRequestsSection`: what waits and what was declined, in the rulebook's words, with no buttons. */
     @Test fun yourRequestsShowsWhatWaitsAndWhatWasDeclined() {
         show(ready())

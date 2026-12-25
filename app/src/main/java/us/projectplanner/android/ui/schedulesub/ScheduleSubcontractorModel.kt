@@ -41,6 +41,7 @@ import us.projectplanner.android.rulebook.scheduleQuickSelectDays
 import us.projectplanner.android.rulebook.scheduleQuickSelectOptions
 import us.projectplanner.android.rulebook.subcontractorFirmsPage
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.tidyUkPostcodesInText
 import us.projectplanner.android.rulebook.timesheetChangeDayLabel
 import us.projectplanner.android.rulebook.weekendWeekdayMixMessage
 import us.projectplanner.android.ui.booking.BookingEditorController
@@ -253,11 +254,13 @@ class ScheduleSubcontractorModel(
         val shown = list.firms.map(::firmOf).map { it.copy(selected = it.id == d.firmId) }
         val slots = d.days.values.toSet()
         val job = snap.job
+        // As the job's own page shows it (iOS `displaySiteAddress`).
+        val address = job.text("siteAddress")?.ifBlank { null }?.let { engine.tidyUkPostcodesInText(it) ?: return unavailable }
         return ScheduleSubcontractorUi.Ready(
             jobNumber = job.text("jobNumber").orEmpty(),
             siteName = job.text("siteName").orEmpty(),
             clientName = (job["client"] as? JsonObject)?.text("name")?.ifBlank { null },
-            address = job.text("siteAddress")?.ifBlank { null },
+            address = address,
             smallWorks = snap.jobCollection == SMALL_WORKS,
             search = d.search,
             trades = list.trades,

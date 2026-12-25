@@ -152,7 +152,7 @@ internal fun clientUi(c: ClientRow) = ClientUi(
 
 internal fun jobUi(job: ClientJob) = ClientJobUi(
     kind = WorksKind.entries.firstOrNull { it.key == job.job.text("collection") } ?: WorksKind.Projects,
-    row = WorkRow.from(job.job, job.card).copy(address = job.address),
+    row = WorkRow.from(job.job, job.card, job.address),
 )
 
 /** Whether the person may open a page: still asking, no rulebook answer (asked again), refused, or open. */

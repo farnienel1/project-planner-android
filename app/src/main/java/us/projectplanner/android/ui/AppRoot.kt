@@ -467,6 +467,7 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
                                 MainTab.AnnualLeave -> AnnualLeaveScreen(
                                     session, hiltViewModel(), hiltViewModel<AnnualLeaveViewModel>(key = "leave").startsAgainOnTab(sessionData.openPages, rebuilt),
                                     decisionsViewModel = hiltViewModel<LeaveDecisionsViewModel>(key = "leave.decisions").startsAgainOnTab(sessionData.openPages, rebuilt),
+                                    onBack = home,
                                 )
                                 MainTab.Wholesalers -> WholesalersScreen(
                                     session, hiltViewModel(), hiltViewModel<WholesalersViewModel>(key = "tab.wholesalers").startsAgainOnTab(sessionData.openPages, rebuilt), onBack = home,

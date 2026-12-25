@@ -71,6 +71,7 @@ import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.scheduleQuickSelectDays
 import us.projectplanner.android.rulebook.scheduleQuickSelectOptions
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.tidyUkPostcodesInText
 import us.projectplanner.android.rulebook.timesheetChangeDayLabel
 import us.projectplanner.android.rulebook.weekendWeekdayMixMessage
 import us.projectplanner.android.ui.dates.OrganizationCalendar
@@ -500,10 +501,12 @@ class ScheduleBookingModel(
             }
         }
         val job = snap.job
+        // As the job's own page shows it (iOS `displaySiteAddress`).
+        val address = job.text("siteAddress")?.ifBlank { null }?.let { engine.tidyUkPostcodesInText(it) ?: return unavailable }
         return ScheduleBookingUi.Ready(
             jobNumber = job.text("jobNumber").orEmpty(),
             siteName = job.text("siteName").orEmpty(),
-            address = job.text("siteAddress")?.ifBlank { null },
+            address = address,
             jobDetail = listOf((job["client"] as? JsonObject)?.text("name"), engine.jobTypeDisplay(job)?.text("label")).filterNot { it.isNullOrBlank() }.joinToString(" · "),
             smallWorks = snap.jobCollection == SMALL_WORKS,
             todayKey = snap.todayKey,

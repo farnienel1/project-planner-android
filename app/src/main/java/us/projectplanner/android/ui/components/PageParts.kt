@@ -401,11 +401,7 @@ fun PPPage(
                     if (onBack != null && glassBack) {
                         OnNavyCircleButton(36.dp, "$tag.back", onBack)
                     } else if (onBack != null) {
-                        Box(
-                            Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onBack)
-                                .semantics { contentDescription = "Back" }.testTag("$tag.back"),
-                            contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) }
+                        OnNavyPlainBack("$tag.back", onBack)
                     }
                     leading?.invoke(this)
                 }
@@ -532,6 +528,16 @@ private fun PPSystemBar(
             )
         } else content()
     }
+}
+
+/** iOS's plain white toolbar `chevron.left`, labelled "Back", in a 40 circle to press. */
+@Composable
+internal fun OnNavyPlainBack(tag: String, onBack: () -> Unit) {
+    Box(
+        Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onBack)
+            .semantics { contentDescription = "Back" }.testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) }
 }
 
 /**
