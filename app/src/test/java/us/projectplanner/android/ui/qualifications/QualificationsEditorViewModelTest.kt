@@ -6,7 +6,6 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,6 +59,7 @@ import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.endAll
 import java.io.File
 import java.io.InputStream
 import java.util.concurrent.CountDownLatch
@@ -147,7 +147,7 @@ class QualificationsEditorViewModelTest {
     @Before fun main() = Dispatchers.setMain(UnconfinedTestDispatcher())
 
     @After fun reset() {
-        models.forEach { it.viewModelScope.cancel() }
+        endAll(models)
         Dispatchers.resetMain()
     }
 

@@ -1,9 +1,7 @@
 package us.projectplanner.android.ui.site
 
-import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -31,6 +29,7 @@ import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.endAll
 
 /** Each visit to the site map starts as the iPhone's: what the last one had switched on or tapped is gone (#815). */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -52,7 +51,7 @@ class SiteMapVisitTest {
             model.startAgain()
             assertEquals(SiteMapUi(PageState.Loading), model.ui.value)
         } finally {
-            model.viewModelScope.cancel()
+            endAll(listOf(model))
             Dispatchers.resetMain()
         }
     }
