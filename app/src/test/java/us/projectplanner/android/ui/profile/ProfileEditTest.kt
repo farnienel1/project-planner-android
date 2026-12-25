@@ -7,6 +7,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.LinkedRowCopyResult
 import us.projectplanner.android.data.MyProfile
+import us.projectplanner.android.ui.files.asFilled
+import us.projectplanner.android.ui.files.readFilled
 
 /** My Profile's editor state (text-field glue only; what is written is the rulebook's). */
 class ProfileEditTest {
@@ -114,5 +116,25 @@ class ProfileEditTest {
         assertNull(left.billingNote)
         assertEquals(queued, left.queued)
         assertEquals(20, left.maxLength)
+    }
+
+    /** Known issue #810: Android closed the app behind the photo's camera. The numbers never go to the phone's disk. */
+    @Test fun theMobileComesBackAndThePrivateNumbersAreSaidNotToBeKept() {
+        assertNull(ProfileEdit().filled())
+        val typed = ProfileEdit(mobile = "0799", vat = SensitiveDraft(typed = "GB999"), utr = SensitiveDraft(typed = "9876543210"))
+        val text = typed.filled()!!.asFilled()
+        assertFalse(text, "GB999" in text || "9876543210" in text)
+
+        val back = ProfileEdit(maxLength = 20).back(readFilled<FilledProfile>(text)!!)
+        assertEquals(ProfileEdit(mobile = "0799", billingNote = ProfileNote.NotKept(vat = true, utr = true), maxLength = 20), back)
+        assertEquals("closed again before it was typed again: still said", back.billingNote, ProfileEdit().back(back.filled()!!).billingNote)
+
+        // Only one was typed, and the other removed: a Remove is no number, so it stays pressed.
+        val one = ProfileEdit(vat = SensitiveDraft(removed = true), utr = SensitiveDraft(typed = "9876543210"))
+        assertEquals(ProfileEdit(vat = SensitiveDraft(removed = true), billingNote = ProfileNote.NotKept(vat = false, utr = true)), ProfileEdit().back(one.filled()!!))
+
+        // What was typed since stays, and nothing is said over it.
+        val since = ProfileEdit(mobile = "0711", vat = SensitiveDraft(typed = "GB1"))
+        assertEquals(since, since.back(typed.filled()!!))
     }
 }

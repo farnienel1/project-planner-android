@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
@@ -631,7 +632,7 @@ class PayViewModel @Inject constructor(
         val session = session ?: return
         val engine = engine ?: return
         if (entriesState.value.busy || entryFormState.value != null) return
-        val start = if (isNew) null else entries.starts[entry] ?: return
+        val start = if (isNew) null else entries.starts[entry] ?: return dropWaitingEntry()
         val sheetId = entries.request.documentId
         entriesState.value = OwnEntriesUi(sheetId, busy = true, waiting = filled)
         viewModelScope.launch {
