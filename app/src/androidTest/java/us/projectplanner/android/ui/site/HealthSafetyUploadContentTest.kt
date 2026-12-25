@@ -5,6 +5,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -175,6 +179,7 @@ class HealthSafetyUploadContentTest {
         form = form.copy(title = "Roof RAMS", problem = HsPickProblem.Refused("This file is too large."))
         rule.setContent { Page(saving) }
         reach("hsUpload.problem").assertTextEquals("This file is too large.")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
         rule.runOnIdle { saving = true }
         reach("hsUpload.save").assertIsNotEnabled().assertTextEquals("Saving…")
         reach("hsUpload.pick").assertIsNotEnabled()

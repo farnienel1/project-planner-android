@@ -302,7 +302,7 @@ class SiteAuditContentTest {
 
     @Test fun aPdfThatCouldNotBeWrittenSaysSo() {
         rule.setContent { SiteAuditDetailContent(PageState.Ready(page), "a1", onBack = {}, onOpenPhoto = {}, report = SiteAuditReportUi(notice = SiteAuditReportNotice.Failed)) }
-        rule.onNodeWithTag("siteAuditDetail.share.failed").assertIsDisplayed()
+        rule.onNodeWithTag("siteAuditDetail.share.failed").assertIsDisplayed().assertTextEquals("The PDF could not be made. Try again.")
     }
 
     private val somePhotosMissing = "The PDF was made, but 4 of 6 photos could not be loaded and are shown as grey boxes. Check the connection and try again."

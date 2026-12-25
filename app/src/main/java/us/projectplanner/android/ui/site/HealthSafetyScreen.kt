@@ -106,6 +106,7 @@ import us.projectplanner.android.data.ToolboxSignRequest
 import us.projectplanner.android.data.ToolboxSigner
 import us.projectplanner.android.data.UploadCheckResult
 import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.data.keptWhileReadAgain
 import us.projectplanner.android.rulebook.fileNameSafeText
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
@@ -282,7 +283,7 @@ class HealthSafetyViewModel @Inject constructor(
     }
 
     val state: StateFlow<SiteState<HealthSafetyPage>> = data
-        .flatMapLatest { it?.page ?: flowOf(SiteState.Loading) }
+        .flatMapLatest { it?.page?.keptWhileReadAgain() ?: flowOf(SiteState.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SiteState.Loading)
 
     private val _search = MutableStateFlow<HealthSafetySearch?>(null)
