@@ -70,7 +70,7 @@ sealed interface LeaveReportState {
         val failedSources: Int,
         /**
          * Some bank holidays of [selected] could not be loaded: [report] was counted without them (as iOS counts with
-         * what `BankHolidayService` has), and the page says so (known issue #95).
+         * what `BankHolidayService` has). The page says nothing of it, as the website and iOS (known issue #95).
          */
         val holidaysMissing: Boolean = false,
     ) : LeaveReportState
@@ -93,7 +93,7 @@ sealed interface LeaveReportState {
  * the chosen leave year are `leaveReportRows`' non-working days, as iOS passes `OrganizationBankHolidays.dayKeys`. iOS
  * has them loaded when the organisation opens; Android loads them here, so the report waits while they load (it is
  * only figures: a total that drops a day a moment later would mislead), and when one could not be had it is counted
- * without it and says so ([LeaveReportState.Ready.holidaysMissing]; known issue #95, owner question Q149).
+ * without it, silently, as the website and iOS ([LeaveReportState.Ready.holidaysMissing]; known issue #95, Q149).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class LeaveReportData(

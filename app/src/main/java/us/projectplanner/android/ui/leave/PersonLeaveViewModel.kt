@@ -78,7 +78,7 @@ sealed interface PersonLeavePage {
         val upcoming: LeaveListUi,
         /** Every one of the person's records with its dates (and year), days and status word, in the reader's order. */
         val records: List<LeaveListRow>,
-        /** Some bank holidays of the month or the records could not be loaded, so they are not counted: a notice. */
+        /** Some bank holidays of the month or the records could not be loaded, so they are not counted. The page says nothing of it (#95). */
         val holidaysMissing: Boolean = false,
         /**
          * The person's balance hero (iOS `AnnualLeaveBalanceHero` on `OperativeAnnualLeaveCalendarView`), or why it is not
