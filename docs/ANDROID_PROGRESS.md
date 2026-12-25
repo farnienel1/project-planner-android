@@ -6,7 +6,7 @@
 table] That was 14 this morning. Each of the 19 rows names the part that is left. Most wait for a rule the rulebook does not have yet.
 Nothing here has been tried on a real phone yet, so no screen has the owner's own tick.
 
-- What a user would miss: `docs/reports/NOT_FINISHED_24DEC.md`.
+- What a user would miss: `docs/reports/NOT_FINISHED_25DEC.md`.
 - What went in today, what waits and what the owner must do: the top of `docs/HANDOVER.md`.
 - What the next rulebooks bring, screen by screen: `docs/coordinator/WEB_NEXT.md`.
 

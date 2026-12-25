@@ -4,12 +4,12 @@ Written from the Android chat against rulebook 1.164.0. Android can now add and 
 
 ## For you
 
-1. **P635 needs your decision first**: today the security rules let any member of a company write its deadlines. The apps hide the buttons from operatives, but the server does not refuse. Should only admins and managers be able to?
-2. Open a **web** chat in `project-planner-web` and paste the block below, with your answer to 1.
+1. **P635 needs no decision from you** (known issue #605): today the security rules let any member of a company write its deadlines. Every app already shows the buttons to admins and managers only, and the website has it on its own list of faults. When it is merged you publish the Firestore rules.
+2. Open a **web** chat in `project-planner-web` and paste the block below.
 3. Merge it once it is green and reviewed, then tell the Android chat the version. Security rules are deployed by you.
 
 ```text
-Task: one rulebook minor release with the Android deadline proposals P630 to P634 and P636, and P635 in firestore.rules if the owner says yes. Plain JSON in and out; contract samples, changelog, iOS hand-off as usual. Where web and the iPhone differ, ask the owner; do not pick.
+Task: one rulebook minor release with the Android deadline proposals P630 to P634 and P636, and P635 in firestore.rules. Plain JSON in and out; contract samples, changelog, iOS hand-off as usual. Where web and the iPhone differ, ask the owner; do not pick.
 
 P630 — canManageDeadlines(user) -> boolean
 Today web and iOS ask "not in operative mode" and Android asks permissionLevelOf for admin or manager. The answer is the same in all three, so nothing changes for anybody; this is only an export, so that there is one function to ask. RULEBOOK §23 says "an admin or manager" for Add deadline.
@@ -26,7 +26,7 @@ iOS offers "General" and the staff trade types; web offers another list. Floors 
 P634 — deadlineHistoryLines(item, timeZone) -> [{ id, text, stamp }] and deadlineDependants(items, id)
 The words of each history line (created, rescheduled with its reason, progress, completed, status, note, attachments) and "who, when"; the deadlines that depend on one and the sentence above them ("They are not moved automatically. Review them after saving.").
 
-P635 — firestore.rules (only if the owner says yes)
+P635 — firestore.rules
 settings/deadlines_* and settings/deadlineAssignments: write for admins and managers only. tests/firestore.rules.test.ts expects an operative's write to pass today.
 
 P636 — deadlineFormOverNewer({ opened, typed, newer }) -> { form, both, message }

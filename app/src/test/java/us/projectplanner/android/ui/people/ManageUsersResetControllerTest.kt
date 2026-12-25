@@ -39,7 +39,7 @@ class ManageUsersResetControllerTest {
         val controller = start { AuthResult.Done }
         controller.send("o1", " o1@x.test ")
         runCurrent()
-        assertEquals(listOf("o1@x.test"), asked)
+        assertEquals(listOf("o1"), asked)
         assertEquals(RowResetUi(setOf("o1", "o2"), said = "sent to o1@x.test", signUpOffered = setOf("p1")), controller.ui.value)
         controller.saidShown()
         runCurrent()
@@ -53,6 +53,10 @@ class ManageUsersResetControllerTest {
         controller.send("o1", "o1@x.test")
         runCurrent()
         assertEquals("not sent: too many", controller.ui.value.said)
+        answer = AuthResult.Failed("It may be on its way.", unconfirmed = true)
+        controller.send("o1", "o1@x.test")
+        runCurrent()
+        assertEquals("never after \"not sent\"", "It may be on its way.", controller.ui.value.said)
         answer = AuthResult.Offline
         controller.send("o1", "o1@x.test")
         runCurrent()
@@ -108,7 +112,7 @@ class ManageUsersResetControllerTest {
         assertEquals("o1", controller.ui.value.sending)
         first.complete(AuthResult.Done)
         runCurrent()
-        assertEquals(listOf("o1@x.test"), asked)
+        assertEquals(listOf("o1"), asked)
         assertNull(controller.ui.value.sending)
     }
 

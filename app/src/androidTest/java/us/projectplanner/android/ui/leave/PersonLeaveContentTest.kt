@@ -149,7 +149,6 @@ class PersonLeaveContentTest {
             BalanceUi.RulesUnavailable to ("personLeave.balance.rulesUnavailable" to "Couldn't load the rules — try again"),
             BalanceUi.AdjustmentsFailed to ("personLeave.balance.adjustmentsFailed" to "Could not load the leave adjustments, so the balance is not shown. Try again."),
             BalanceUi.HolidaysMissing to ("personLeave.balance.holidaysMissing" to "Bank holidays could not be loaded, so the balance is not shown. Check your connection and try again."),
-            BalanceUi.PayRecordUnavailable to ("personLeave.balance.payUnavailable" to "Their pay record could not be loaded, so the balance is not shown. Check your connection and try again."),
         )
         var current by androidx.compose.runtime.mutableStateOf<BalanceUi?>(cases.first().first)
         rule.setContent { PersonLeaveContent(withBalance(current), onBack = {}, onMonth = {}, onReport = {}) }

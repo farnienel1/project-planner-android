@@ -482,9 +482,9 @@ internal fun NoticeWithRetry(tag: String, wordsTag: String = "$tag.rulesUnavaila
  * The words around a balance: whose it is. My leave (iOS `HolidayView`: "Yours awaiting", "your balance") or a Team
  * person's page (iOS `OperativeAnnualLeaveCalendarView`: `pendingCaption: "Awaiting approval"`, "the balance").
  */
-internal enum class BalanceWording(val awaiting: Int, val holidaysHidden: Int, val payUnavailable: Int) {
-    Own(R.string.leave_balance_awaiting, R.string.holidays_balance_hidden, R.string.leave_balance_pay_unavailable),
-    Person(R.string.person_leave_balance_awaiting, R.string.person_leave_balance_holidays_hidden, R.string.person_leave_balance_pay_unavailable),
+internal enum class BalanceWording(val awaiting: Int, val holidaysHidden: Int) {
+    Own(R.string.leave_balance_awaiting, R.string.holidays_balance_hidden),
+    Person(R.string.person_leave_balance_awaiting, R.string.person_leave_balance_holidays_hidden),
 }
 
 /**
@@ -507,7 +507,6 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.balanceItems(
         }
         BalanceUi.HolidaysMissing -> item { Notice(stringResource(wording.holidaysHidden), "$tag.balance.holidaysMissing") }
         BalanceUi.AdjustmentsFailed -> item { Notice(stringResource(R.string.holidays_adjustments_failed), "$tag.balance.adjustmentsFailed") }
-        BalanceUi.PayRecordUnavailable -> item { Notice(stringResource(wording.payUnavailable), "$tag.balance.payUnavailable") }
         BalanceUi.RulesUnavailable -> item { NoticeWithRetry("$tag.balance") }
         BalanceUi.Loading -> item {
             Box(Modifier.fillMaxWidth().padding(16.dp).testTag("$tag.balance.loading"), contentAlignment = Alignment.Center) {

@@ -22,6 +22,18 @@ sealed interface ResetPasswordOutcome {
 
     /** "The password reset email was not sent: {reason}". */
     data class NotSent(val reason: String) : ResetPasswordOutcome
+
+    /** The email may have gone all the same: [message] by itself, never after "was not sent". */
+    data class Unconfirmed(val message: String) : ResetPasswordOutcome
+
+    companion object {
+        /** What [result] is told as; [offline] is the rulebook's sentence, asked for only when it is needed. */
+        suspend fun of(result: AuthResult, email: String, offline: suspend () -> String): ResetPasswordOutcome = when (result) {
+            AuthResult.Done -> Sent(email)
+            AuthResult.Offline -> NotSent(offline())
+            is AuthResult.Failed -> if (result.unconfirmed) Unconfirmed(result.message) else NotSent(result.message)
+        }
+    }
 }
 
 /**
@@ -69,11 +81,7 @@ class TabBarViewModel @Inject constructor(
             val result = passwordReset.send(email)
             // iOS `HomeView` (More › Reset password): `Feedback.saved(true)` / `saved(false)`.
             Feedback.saved(result == AuthResult.Done)
-            _reset.value = when (result) {
-                AuthResult.Done -> ResetPasswordOutcome.Sent(email)
-                AuthResult.Offline -> ResetPasswordOutcome.NotSent(engine.offlineOnlineOnlyMessage() ?: RULES_UNAVAILABLE)
-                is AuthResult.Failed -> ResetPasswordOutcome.NotSent(result.message)
-            }
+            _reset.value = ResetPasswordOutcome.of(result, email) { engine.offlineOnlineOnlyMessage() ?: RULES_UNAVAILABLE }
         }
     }
 

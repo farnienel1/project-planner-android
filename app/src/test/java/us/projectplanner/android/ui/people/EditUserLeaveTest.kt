@@ -221,7 +221,6 @@ class EditUserLeaveTest {
         assertEquals("never a figure the answer lacks", LeaveRemaining.RulesUnavailable, LeaveRemaining.of(engine, balance("""{"hasAllowance":true}""")))
         assertEquals(LeaveRemaining.RulesUnavailable, LeaveRemaining.of(DaysEngine(null), balance("""{"hasAllowance":true,"remaining":1}""")))
         assertEquals(LeaveRemaining.AdjustmentsFailed, LeaveRemaining.of(engine, LeaveBalance.AdjustmentsFailed))
-        assertEquals(LeaveRemaining.PayRecordUnavailable, LeaveRemaining.of(engine, LeaveBalance.PayRecordUnavailable))
         assertEquals(LeaveRemaining.HolidaysMissing, LeaveRemaining.of(engine, LeaveBalance.HolidaysMissing))
         assertEquals(LeaveRemaining.Counting, LeaveRemaining.of(engine, LeaveBalance.Loading))
     }

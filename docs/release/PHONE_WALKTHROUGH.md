@@ -202,4 +202,4 @@ Tick an item on your checklist when all its steps are ticked here.
 | 7.6 | Timesheets | 11, 12, 13, 23, 24, 35 | Nothing |
 | 7.7 | No dead buttons | 48 | Two things still show (`docs/reports/LAUNCH_AUDIT_24DEC.md`): Home's **Maintenance** card, which you decide on (known issue 798), and "Use the iPhone or web app for this." after a timesheet is signed off (known issue 699) |
 
-What isn't on Android yet is in [NOT_FINISHED_24DEC.md](../reports/NOT_FINISHED_24DEC.md). No step here asks for any of it.
+What isn't on Android yet is in [NOT_FINISHED_25DEC.md](../reports/NOT_FINISHED_25DEC.md). No step here asks for any of it.

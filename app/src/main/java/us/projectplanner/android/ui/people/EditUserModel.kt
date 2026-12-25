@@ -21,7 +21,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
-import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.EditUserData
 import us.projectplanner.android.data.PersonLeaveData
 import us.projectplanner.android.data.PlatformConfigRepository
@@ -29,6 +28,7 @@ import us.projectplanner.android.data.ProfilePhotoSaver
 import us.projectplanner.android.data.SentInvitations
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SignUpEmailResender
+import us.projectplanner.android.data.StaffPasswordResetSender
 import us.projectplanner.android.data.SuperAdminTransfer
 import us.projectplanner.android.data.UserAdder
 import us.projectplanner.android.data.UserDeleteReads
@@ -72,7 +72,7 @@ class EditUserViewModel @Inject constructor(
     private val deleter: UserDeleter,
     private val deleteNotices: UserDeleteNotices,
     private val adder: UserAdder,
-    private val auth: AuthRepository,
+    private val passwordResets: StaffPasswordResetSender,
     private val connectivity: Connectivity,
     photos: ProfilePhotoSaver,
     private val serverReads: UserDeleteReads,
@@ -143,7 +143,7 @@ class EditUserViewModel @Inject constructor(
             .also(kept::made)
         val stillOpen = pageOpen.stateIn(viewModelScope, SharingStarted.Eagerly, true)
         accountController.value = AccountActionsController(
-            viewModelScope, session, shared.engine, state, adder, auth::sendPasswordReset, connectivity.isOnline, ResourceAccountActionWords(context.resources), sharing, superAdmins,
+            viewModelScope, session, shared.engine, state, adder, { passwordResets.send(session.organizationId, it) }, connectivity.isOnline, ResourceAccountActionWords(context.resources), sharing, superAdmins,
             pageOpen = { stillOpen.value }, late = { person, why, unsent -> lateInvitations.failed(session, person, why, unsent) },
             signUp = signUpEmails,
         )

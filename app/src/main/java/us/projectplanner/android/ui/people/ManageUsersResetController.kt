@@ -39,13 +39,13 @@ interface RowResetWords {
 
 /**
  * "Send password reset email" from a row of Manage users (parity A55; iOS `sendPasswordResetFromRow`): the
- * email Edit user sends too ([reset]; its look is #783). For somebody who has not set a password, "Resend sign-up email"
+ * email Edit user sends too ([reset], by the person's id). For somebody who has not set a password, "Resend sign-up email"
  * (iOS `sendSignUpEmail`): [signUp]. [offered] and [signUpOffered] are the rulebook's answers; online only, as iOS.
  */
 class ManageUsersResetController(
     private val scope: CoroutineScope,
     offered: Flow<Set<String>>,
-    private val reset: suspend (String) -> AuthResult,
+    private val reset: suspend (userId: String) -> AuthResult,
     signUpOffered: Flow<Set<String>>,
     private val signUp: suspend (String) -> SignUpEmailResult,
     private val online: StateFlow<Boolean>,
@@ -57,10 +57,10 @@ class ManageUsersResetController(
         .stateIn(scope, sharing, RowResetUi())
 
     fun send(id: String, email: String) = once(id, email, { it.offered }) { address ->
-        when (val result = reset(address)) {
+        when (val result = reset(id)) {
             AuthResult.Done -> true to words.sent(address)
             AuthResult.Offline -> false to words.offline()
-            is AuthResult.Failed -> false to words.notSent(result.message)
+            is AuthResult.Failed -> false to if (result.unconfirmed) result.message else words.notSent(result.message)
         }
     }
 
