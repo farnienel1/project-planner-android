@@ -2,15 +2,24 @@ package us.projectplanner.android.ui.site
 
 import java.io.File
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteAuditDraft
@@ -56,6 +65,12 @@ sealed interface SiteAuditNotice {
     data object NotKept : SiteAuditNotice
 }
 
+/** A photo of Multi-add on its way to the list, where it is shown at once (iOS's placeholder). [before]: what was added after it. */
+data class SiteAuditPhotoComing(val id: String, val before: Set<String> = emptySet())
+
+/** A row of the items list: an item, or ([item] null) a photo still on its way. */
+data class SiteAuditItemRow(val id: String, val item: SiteAuditDraftItem?)
+
 /** The create flow's state. Null [draft]: still loading, or the rulebook gave no answer ([retry] set). */
 data class SiteAuditCreateUi(
     val step: SiteAuditStep = SiteAuditStep.Details,
@@ -77,8 +92,10 @@ data class SiteAuditCreateUi(
     val counters: Map<String, SiteAuditFieldCounter> = emptyMap(),
     /** Why it cannot be submitted yet, in the rulebook's words; null when it can. */
     val problem: String? = null,
-    /** Picked photos still being checked. */
-    val adding: Int = 0,
+    /** Multi-add's photos still being copied or checked, in the order picked. Not in the kept draft, as on iOS. */
+    val coming: List<SiteAuditPhotoComing> = emptyList(),
+    /** The kept draft opens once the photos its last page was still adding are in: one of them may never come. */
+    val opensAfterPhotos: Boolean = false,
     /** The items whose own photo is being copied or drawn again, one entry for each photo. */
     val photosComing: List<String> = emptyList(),
     /** The open item's photo could not be used. */
@@ -95,6 +112,14 @@ data class SiteAuditCreateUi(
     /** Where the submitted audit is, from the sender's [states] (those since the app started). */
     fun sending(states: Map<String, SiteAuditSendState>): SiteAuditSendState? = draft?.let { states[it.id] } ?: SiteAuditSendState.Saved.takeIf { sent }
 
+    /** How many photos of Multi-add are still on their way. */
+    val adding: Int get() = coming.size
+
+    /** The items and the photos on their way, in the order they were added. */
+    val rows: List<SiteAuditItemRow> get() = draft?.items.orEmpty().mapTo(mutableListOf()) { SiteAuditItemRow(it.id, it) }.also { rows ->
+        for (photo in coming) rows.add(photo.placeAmong(rows.map { it.id }), SiteAuditItemRow(photo.id, null))
+    }
+
     /** iOS `canGoNext`. */
     val canGoToItems: Boolean get() = draft?.job != null && draft.authorName.isNotBlank()
     val canPreview: Boolean get() = draft?.items.orEmpty().isNotEmpty() && adding == 0
@@ -106,6 +131,15 @@ data class SiteAuditCreateUi(
     val canSaveItem: Boolean get() = item != null && item.photo.isNotEmpty() && itemReady && !photoComing
     val canSubmit: Boolean get() = canPreview && !submitting && problem == null
 }
+
+/** Where the photo goes among [ids]: in front of the first one added after it, else last. */
+private fun SiteAuditPhotoComing.placeAmong(ids: List<String>): Int = ids.indexOfFirst { it in before }.let { if (it < 0) ids.size else it }
+
+/** The most photos of Multi-add copied at one time (iOS `multiAddParallelLoads`). */
+private const val COPIES_AT_ONCE = 3
+
+/** A photo not here after this long (one that is only in the cloud) lets the next one start. */
+private const val SLOW_COPY_MS = 4_000L
 
 /** The type of every photo kept with a new audit ([redrawSiteAuditPhoto]). */
 private const val JPEG = "image/jpeg"
@@ -150,8 +184,20 @@ internal class SiteAuditCreateController(
     /** Photo files of the item open in the editor that are not in the list yet. */
     private val unsavedPhotos = mutableSetOf<String>()
 
-    /** The last Multi-add: the next one waits for it. */
+    /** The last Multi-add and those before it; and its photos having all been started, which the next one waits for. */
     private var adding: Job? = null
+    private var started: Job? = null
+    private val copies = Semaphore(COPIES_AT_ONCE)
+
+    /** The photos of Multi-add on their way, by the id their item will have. */
+    private val bringing = mutableMapOf<String, Job>()
+
+    /** A photo on its way to the item [itemId], for as long as somebody waits for it. */
+    private class Wait(val itemId: String?) {
+        var job: Job? = null
+    }
+
+    private val waits = mutableListOf<Wait>()
 
     /** The page as it stood: which audit, where the person was in it, and the item open in the editor. [draft] only when the phone has none. */
     @Serializable
@@ -175,6 +221,7 @@ internal class SiteAuditCreateController(
     }
 
     private fun load(job: SiteAuditDraftJob?, draftId: String?, filled: Filled?) {
+        opening = filled?.id ?: draftId
         scope.launch {
             val types = engine.siteAuditTypes()
             val general = engine.siteAuditTypeChips(listOf(""))?.single()
@@ -185,9 +232,11 @@ internal class SiteAuditCreateController(
                 _ui.update { it.copy(retry = { clearRetry(); load(job, draftId, filled) }) }
                 return@launch
             }
-            val kept = (filled?.id ?: draftId)?.let {
-                store.waitForAdding(it)
-                store.load(owner, it)
+            val kept = (filled?.id ?: draftId)?.let { id ->
+                _ui.update { it.copy(opensAfterPhotos = store.isAdding(id)) }
+                store.waitForAdding(id)
+                _ui.update { it.copy(opensAfterPhotos = false) }
+                store.load(owner, id)
             }
             onDisk = kept != null
             val sent = kept == null && filled?.step == SiteAuditStep.Submitted
@@ -216,6 +265,13 @@ internal class SiteAuditCreateController(
             }
             refresh()
         }
+    }
+
+    /** The kept draft being opened. */
+    private var opening: String? = null
+
+    override fun openWithoutPhotos() {
+        opening?.let(store::stopAdding)
     }
 
     private fun clearRetry() = _ui.update { it.copy(retry = null) }
@@ -288,6 +344,7 @@ internal class SiteAuditCreateController(
         val ui = _ui.value
         val item = ui.item?.takeIf { ui.canSaveItem } ?: return
         val before = ui.draft?.items?.firstOrNull { it.id == item.id }
+        if (before == null) _ui.update { now -> now.copy(coming = now.coming.map { it.copy(before = it.before + item.id) }) }
         _ui.update { now ->
             val draft = now.draft ?: return@update now
             now.copy(
@@ -310,7 +367,13 @@ internal class SiteAuditCreateController(
         refresh()
     }
 
+    /** The bin. A photo still on its way is let go (iOS: "deleting a stuck placeholder lets the person carry on"). */
     override fun removeItem(id: String) {
+        if (comes(id)) {
+            noLongerComes(id)
+            bringing.remove(id)?.cancel()
+            return
+        }
         val item = _ui.value.draft?.items?.firstOrNull { it.id == id } ?: return
         _ui.update { ui -> ui.copy(draft = ui.draft?.copy(items = ui.draft.items.filter { it.id != id })) }
         refresh()
@@ -351,22 +414,62 @@ internal class SiteAuditCreateController(
     fun itemPhoto(itemId: String?, pick: suspend () -> UploadSource?) {
         _ui.update { if (it.item?.id == itemId) it.copy(photoError = null) else it }
         if (itemId != null) _ui.update { it.copy(photosComing = it.photosComing + itemId) }
-        scope.launch {
+        val wait = Wait(itemId).also(waits::add)
+        wait.job = scope.launch {
             try {
                 // After Android closed the app behind the camera, the photo is here before the form is open again.
                 _ui.first { it.draft != null }
-                val photo = pick()?.let { source -> keep(source) { photoRefused(itemId, it) } } ?: return@launch
-                if (itemId == null || _ui.value.item?.id != itemId) {
-                    _ui.value.draft?.let { store.removePhoto(owner, it.id, photo.name) }
-                    return@launch
-                }
+                val source = copied(pick) ?: return@launch
+                val photo = keepWhole(source) { if (wait in waits) photoRefused(itemId, it) } ?: return@launch
+                if (itemId == null || wait !in waits || _ui.value.item?.id != itemId) return@launch dropPhoto(photo)
                 unsavedPhotos += photo.name
                 _ui.update { ui -> ui.copy(item = ui.item?.copy(photo = photo.name, fileName = photo.fileName, declaredType = JPEG, takenAtMs = photo.takenAtMs), photoError = null) }
                 refresh()
             } finally {
-                if (itemId != null) _ui.update { it.copy(photosComing = it.photosComing - itemId) }
+                noLongerWaits(wait)
             }
         }
+    }
+
+    private fun noLongerWaits(wait: Wait) {
+        if (waits.remove(wait) && wait.itemId != null) _ui.update { it.copy(photosComing = it.photosComing - wait.itemId) }
+    }
+
+    /**
+     * Stops waiting for the open item's photo: the one it had and every word typed stay, and Take, Library and Save are there
+     * again. On iOS that wait is in the system's own picker, whose Cancel goes back to the item as it was.
+     */
+    override fun stopPhoto() {
+        val itemId = _ui.value.item?.id ?: return
+        waits.filter { it.itemId == itemId }.forEach {
+            noLongerWaits(it)
+            it.job?.cancel()
+        }
+    }
+
+    /**
+     * The photo [pick] copies. A copy out of the cloud that has stopped answering cannot be stopped: who is cancelled while
+     * they wait for it goes at once, and a photo that comes after that is deleted.
+     */
+    private suspend fun copied(pick: suspend () -> UploadSource?): UploadSource? {
+        val copy = persistIn.async { pick().also { if (!isActive) it?.file?.delete() } }
+        try {
+            return copy.await()
+        } catch (e: CancellationException) {
+            copy.cancel()
+            // It had come at that very moment.
+            if (!copy.isCancelled) copy.await()?.file?.delete()
+            throw e
+        }
+    }
+
+    /** [keep], to its end even when nobody waits any more: half-way it would leave a file behind. */
+    private suspend fun keepWhole(source: UploadSource, refused: (String) -> Unit): KeptPhoto? = withContext(NonCancellable) { keep(source, refused) }
+
+    /** A photo kept for an item that no longer wants it. */
+    private fun dropPhoto(photo: KeptPhoto) {
+        val id = _ui.value.draft?.id ?: return
+        persistIn.launch { store.removePhoto(owner, id, photo.name) }
     }
 
     /**
@@ -381,13 +484,15 @@ internal class SiteAuditCreateController(
     }
 
     /**
-     * "Multi-add": each photo becomes an item called [photoTitle] until it is given its own title, as iOS. [pick] copies the photo when its turn comes (null: it
-     * could not be read). One after another, so they stay in the order picked. It goes on when the page closes; the draft
-     * opens again once it is done ([SiteAuditDraftStore.waitForAdding]), so two forms never write one draft. Only the first
-     * [MOST_PHOTOS_AT_ONCE] are taken: [notAdded] says how many were not, in the place of a photo that was refused.
+     * "Multi-add": each photo becomes an item called [photoTitle] until it is given its own title, as iOS, and is in the list at
+     * once, in the order picked, as one on its way. [pick] copies the photo when its turn comes (null: it could not be read).
+     * One after another; one that takes long does not hold the next, up to [COPIES_AT_ONCE] together, and the bin lets it go
+     * ([removeItem]). It goes on when the page closes; the draft opens again once it is done
+     * ([SiteAuditDraftStore.waitForAdding]) or they are left out ([openWithoutPhotos]), so two forms never write one draft.
+     * Only the first [MOST_PHOTOS_AT_ONCE] are taken: [notAdded] says how many were not, in the place of a photo that was refused.
      */
     fun multiAdd(picked: List<suspend () -> UploadSource?>, notAdded: (Int) -> String = { unreadable }) {
-        val picks = picked.take(MOST_PHOTOS_AT_ONCE)
+        val picks = picked.take(MOST_PHOTOS_AT_ONCE).map { newId() to it }
         if (picks.isEmpty()) return
         val id = _ui.value.draft?.id
         if (id == null) {
@@ -395,26 +500,60 @@ internal class SiteAuditCreateController(
             scope.launch { _ui.first { it.draft != null }; multiAdd(picked, notAdded) }
             return
         }
-        _ui.update { it.copy(adding = it.adding + picks.size, addError = (picked.size - picks.size).takeIf { more -> more > 0 }?.let(notAdded)) }
-        val before = adding
+        _ui.update { it.copy(coming = it.coming + picks.map { (photo, _) -> SiteAuditPhotoComing(photo) }, addError = (picked.size - picks.size).takeIf { more -> more > 0 }?.let(notAdded)) }
+        val pickedAt = nowMs()
+        val earlier = adding
+        val before = started
+        val allStarted = Job()
         val job = scope.launch {
             before?.join()
-            for (pick in picks) {
-                val source = pick()
-                val photo = source?.let { keep(it, ::addRefused) }
-                if (photo != null) _ui.update { ui ->
-                    val draft = ui.draft ?: return@update ui
-                    val item = SiteAuditDraftItem(newId(), photo.name, photo.fileName, JPEG, photo.takenAtMs, draft.nextPlace, title = photoTitle, assignee = draft.authorName)
-                    ui.copy(draft = draft.copy(items = draft.items + item, nextPlace = draft.nextPlace + 1))
-                }
-                _ui.update { it.copy(adding = it.adding - 1) }
-                refresh()
-                persist().join()
+            for ((photo, pick) in picks) {
+                if (!comes(photo)) continue
+                val one = launch { copies.withPermit { bring(photo, pickedAt, pick) } }
+                bringing[photo] = one
+                withTimeoutOrNull(SLOW_COPY_MS) { one.join() }
             }
+            allStarted.complete()
+            earlier?.join()
+        }
+        job.invokeOnCompletion { cause ->
+            allStarted.complete()
+            if (cause != null) earlier?.cancel()
         }
         adding = job
+        started = allStarted
         store.adding(id, job)
     }
+
+    /** One photo of Multi-add into the list, under [id]; it is dated [pickedAt], not when its copy came (iOS `capturedAt`). */
+    private suspend fun bring(id: String, pickedAt: Long, pick: suspend () -> UploadSource?) {
+        try {
+            val source = copied(pick) ?: return
+            val photo = keepWhole(source) { if (comes(id)) addRefused(it) } ?: return
+            // Let go meanwhile, or the draft is open on another page by now ([openWithoutPhotos]).
+            if (!comes(id) || !currentCoroutineContext().isActive) return dropPhoto(photo)
+            _ui.update { ui ->
+                val draft = ui.draft ?: return@update ui
+                val item = SiteAuditDraftItem(id, photo.name, photo.fileName, JPEG, pickedAt, draft.nextPlace, title = photoTitle, assignee = draft.authorName)
+                val at = ui.coming.indexOfFirst { it.id == id }
+                val place = ui.coming[at].placeAmong(draft.items.map { it.id })
+                ui.copy(
+                    draft = draft.copy(items = draft.items.take(place) + item + draft.items.drop(place), nextPlace = draft.nextPlace + 1),
+                    // Those picked before it stay in front of it.
+                    coming = ui.coming.take(at).map { it.copy(before = it.before + id) } + ui.coming.drop(at + 1),
+                )
+            }
+            refresh()
+            persist().join()
+        } finally {
+            bringing -= id
+            noLongerComes(id)
+        }
+    }
+
+    private fun comes(id: String) = _ui.value.coming.any { it.id == id }
+
+    private fun noLongerComes(id: String) = _ui.update { ui -> ui.copy(coming = ui.coming.filter { it.id != id }) }
 
     /** A photo kept with the draft, a JPEG: its [name] there, the [fileName] it goes up with, and when it was added. */
     private class KeptPhoto(val name: String, val fileName: String, val takenAtMs: Long)

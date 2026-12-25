@@ -4,6 +4,7 @@ import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -12,6 +13,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -457,6 +459,151 @@ class SiteAuditCreateControllerTest {
         assertEquals(listOf("good.jpg"), r.kept().single().items.map { it.fileName })
         assertEquals("photo not kept", r.ui.addError)
         assertNull(r.ui.notice)
+    }
+
+    /** A photo that is only in the cloud: its copy stops answering, and like a blocked read nothing ends it before [answer]. */
+    private class StuckCopy(val source: UploadSource) {
+        val answer = CompletableDeferred<Unit>()
+        suspend fun copy(): UploadSource {
+            withContext(NonCancellable) { answer.await() }
+            return source
+        }
+    }
+
+    /** As iOS: each photo picked is in the list at once, a stuck one does not hold the others, and deleting it lets the person carry on. */
+    @Test fun aStuckPhotoIsDeletedAndTheRestGoOn() = runTest {
+        val r = opened()
+        r.form.next()
+        val stuck = StuckCopy(picked("stuck.jpg"))
+        r.form.multiAdd(listOf({ picked("one.jpg") }, stuck::copy, { picked("three.jpg") }))
+        assertEquals("listed at once", listOf(null, null, null), r.ui.rows.map { it.item })
+        advanceUntilIdle()
+        assertEquals(listOf("one.jpg", null, "three.jpg"), r.ui.rows.map { it.item?.fileName })
+        assertEquals("not in the kept draft", listOf("one.jpg", "three.jpg"), r.kept().single().items.map { it.fileName })
+        assertEquals(1, r.ui.adding)
+        assertFalse(r.ui.canPreview)
+
+        r.form.removeItem(r.ui.rows[1].id)
+        assertEquals("at once", 0, r.ui.adding)
+        assertTrue(r.ui.canPreview)
+        r.form.next()
+        advanceUntilIdle()
+        assertEquals(SiteAuditStep.Preview, r.ui.step)
+
+        stuck.answer.complete(Unit)
+        advanceUntilIdle()
+        assertFalse("a photo nobody waits for is deleted", stuck.source.file.exists())
+        assertEquals(listOf("one.jpg", "three.jpg"), r.ui.draft!!.items.map { it.fileName })
+        assertNull(r.ui.addError)
+    }
+
+    /** A slow photo comes after the next ones, and an item is saved meanwhile: it still goes where it was picked. */
+    @Test fun aSlowPhotoKeepsItsPlaceInTheList() = runTest {
+        val r = opened()
+        r.form.next()
+        val slow = StuckCopy(picked("slow.jpg"))
+        r.now = 2_000L
+        r.form.multiAdd(listOf(slow::copy, { picked("two.jpg") }))
+        r.now = 9_000L
+        r.form.newItem()
+        r.photo(picked("editor.jpg"))
+        advanceUntilIdle()
+        r.form.editItem { it.copy(title = "Door") }
+        advanceUntilIdle()
+        r.form.saveItem()
+        r.form.multiAdd(listOf({ picked("next.jpg") }))
+        advanceUntilIdle()
+        assertEquals("the next Multi-add does not wait for it", listOf(null, "two.jpg", "editor.jpg", "next.jpg"), r.ui.rows.map { it.item?.fileName })
+        slow.answer.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf("slow.jpg", "two.jpg", "editor.jpg", "next.jpg"), r.ui.draft!!.items.map { it.fileName })
+        assertEquals("the moment it was picked, as iOS", 2_000L, r.ui.draft!!.items.first().takenAtMs)
+        assertEquals("no two photos share a name when sent", listOf(0, 1, 2, 3), r.ui.draft!!.items.map { it.place }.sorted())
+        assertEquals(r.ui.draft!!.items, r.kept().single().items)
+        assertTrue(r.ui.canPreview)
+    }
+
+    /** Three at a time, as iOS: with three stuck the fourth waits, until one of them is deleted. */
+    @Test fun threeStuckPhotosHoldTheFourthUntilOneIsDeleted() = runTest {
+        val r = opened()
+        r.form.next()
+        val stuck = List(3) { StuckCopy(picked("stuck-$it.jpg")) }
+        r.form.multiAdd(stuck.map { it::copy } + suspend { picked("good.jpg") })
+        advanceUntilIdle()
+        assertTrue(r.ui.draft!!.items.isEmpty())
+        r.form.removeItem(r.ui.rows.first().id)
+        advanceUntilIdle()
+        assertEquals(listOf(null, null, "good.jpg"), r.ui.rows.map { it.item?.fileName })
+        stuck.forEach { it.answer.complete(Unit) }
+        advanceUntilIdle()
+        assertEquals(listOf("stuck-1.jpg", "stuck-2.jpg", "good.jpg"), r.ui.draft!!.items.map { it.fileName })
+    }
+
+    /** One item's photo that never comes: "Stop waiting" gives Save, Take and Library back, with the photo it had and every word typed. */
+    @Test fun anItemsStuckPhotoIsNotWaitedForForEver() = runTest {
+        val r = withItem()
+        val id = r.ui.draft!!.items.single().id
+        r.form.openItem(id)
+        val stuck = StuckCopy(picked("stuck.jpg"))
+        r.form.itemPhoto(id, stuck::copy)
+        r.form.editItem { it.copy(title = "Door, second floor") }
+        advanceUntilIdle()
+        assertTrue(r.ui.photoComing)
+        assertFalse(r.ui.canSaveItem)
+
+        r.form.stopPhoto()
+        assertFalse("at once", r.ui.photoComing)
+        assertTrue(r.ui.canSaveItem)
+        assertEquals("Door, second floor" to "camera.jpg", r.ui.item!!.title to r.ui.item!!.fileName)
+
+        // Another is picked: the late one never takes its place.
+        r.photo(picked("again.jpg"))
+        advanceUntilIdle()
+        stuck.answer.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(stuck.source.file.exists())
+        assertNull(r.ui.photoError)
+        r.form.saveItem()
+        advanceUntilIdle()
+        assertEquals("Door, second floor" to "again.jpg", r.kept().single().items.single().let { it.title to it.fileName })
+    }
+
+    /** Stopped while the photo is already being drawn again: it is not put on the item, and no file of it is left. */
+    @Test fun aPhotoStoppedWhileItIsDrawnIsDropped() = runTest {
+        val r = withItem()
+        val kept = r.kept().single().items.single().photo
+        r.form.openItem(r.ui.draft!!.items.single().id)
+        val drawn = CompletableDeferred<Unit>().also { r.drawing = it }
+        r.photo(picked("again.jpg"))
+        advanceUntilIdle()
+        r.form.stopPhoto()
+        assertTrue(r.ui.itemReady && !r.ui.photoComing)
+        drawn.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("camera.jpg", r.ui.item!!.fileName)
+        assertEquals(listOf(kept), folder.walk().filter { it.isFile && it.name != "draft.json" }.map { it.name }.toList())
+    }
+
+    /** The page was left with a photo that never comes: the draft opens without it when they say so, and it stays out. */
+    @Test fun aDraftOpensWithoutAPhotoThatNeverComes() = runTest {
+        val first = opened()
+        first.form.next()
+        val stuck = StuckCopy(picked("stuck.jpg"))
+        first.form.multiAdd(listOf({ picked("one.jpg") }, stuck::copy))
+        advanceUntilIdle()
+        val again = Rig(this, kept = first.store)
+        again.form.open(draftId = first.kept().single().id)
+        advanceUntilIdle()
+        assertTrue(again.ui.opensAfterPhotos)
+        assertNull(again.ui.draft)
+        again.form.openWithoutPhotos()
+        advanceUntilIdle()
+        assertFalse(again.ui.opensAfterPhotos)
+        assertEquals(listOf("one.jpg"), again.ui.draft!!.items.map { it.fileName })
+        stuck.answer.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(stuck.source.file.exists())
+        assertEquals(listOf("one.jpg"), again.kept().single().items.map { it.fileName })
     }
 
     /** The draft is deleted on the hub while the page it was left from still adds photos to it. */

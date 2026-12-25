@@ -278,6 +278,12 @@ internal interface SiteAuditCreateActions {
     fun saveItem()
     fun closeItem()
     fun removeItem(id: String)
+
+    /** Waits no longer for the open item's photo. */
+    fun stopPhoto()
+
+    /** Opens the kept draft without the photos still being added to it. */
+    fun openWithoutPhotos()
     fun submit()
     fun photo(item: SiteAuditDraftItem): File?
 }
@@ -432,6 +438,9 @@ internal fun SiteAuditCreateContent(
     when {
         draft == null -> PPPage(stringResource(R.string.site_audit_create_title), "siteAuditCreate", onClose) {
             if (ui.retry != null) lines(ui) else stateItems(PageState.Loading, "siteAuditCreate") { _: Unit -> }
+            if (ui.opensAfterPhotos) item {
+                WaitingLine(stringResource(R.string.site_audit_opens_after_photos), stringResource(R.string.site_audit_open_without_photos), "siteAuditCreate.photosComing", actions::openWithoutPhotos)
+            }
         }
         ui.step == SiteAuditStep.Submitted -> SubmittedPage(draft, sending, send, report, onClose)
         item != null -> ItemPage(ui, item, actions, pickers)
@@ -456,6 +465,15 @@ internal fun SiteAuditCreateContent(
 internal fun BarPill(text: String, tag: String, enabled: Boolean = true, label: String? = null, onClick: () -> Unit) {
     TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.testTag(tag).then(if (label == null) Modifier else Modifier.semantics { contentDescription = label })) {
         Text(text, color = if (enabled) Color.White else PPColor.OnNavySecondary, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** What the page waits for, and the way to wait no longer: a photo out of the cloud may never come. */
+@Composable
+private fun WaitingLine(text: String, stop: String, tag: String, onStop: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { AuditLine(text, tag, PPInk.Ink2) }
+        TextButton(onClick = onStop, modifier = Modifier.testTag("$tag.stop")) { Text(stop) }
     }
 }
 
@@ -645,6 +663,7 @@ internal fun Chip(text: String, chosen: Boolean, tag: String, onClick: () -> Uni
 
 @Composable
 private fun ItemsPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: SiteAuditCreateActions, pickers: SiteAuditPickers) {
+    val rows = ui.rows
     PPPage(
         title = stringResource(R.string.site_audit_items), tag = "siteAuditItems", onBack = { actions.back() }, barStays = true,
         actions = { BarPill(stringResource(R.string.site_audit_preview), "siteAuditItems.preview", ui.canPreview, onClick = actions::next) },
@@ -660,8 +679,8 @@ private fun ItemsPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: Sit
                             style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
                         )
                         Text(
-                            if (draft.items.isEmpty()) stringResource(R.string.site_audit_started_by, draft.authorName)
-                            else stringResource(R.string.site_audit_saved_here, pluralStringResource(R.plurals.site_audit_item_total, draft.items.size, draft.items.size)),
+                            if (rows.isEmpty()) stringResource(R.string.site_audit_started_by, draft.authorName)
+                            else stringResource(R.string.site_audit_saved_here, pluralStringResource(R.plurals.site_audit_item_total, rows.size, rows.size)),
                             style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("siteAuditItems.count"),
                         )
                     }
@@ -676,8 +695,8 @@ private fun ItemsPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: Sit
         }
         if (ui.adding > 0) item { AuditLine(pluralStringResource(R.plurals.site_audit_loading_photos, ui.adding, ui.adding), "siteAuditItems.loading", PPInk.Ink2) }
         lines(ui)
-        if (draft.items.isEmpty()) {
-            if (ui.adding == 0) item {
+        if (rows.isEmpty()) {
+            item {
                 // iOS `emptyState` (SiteAuditRevampViews.swift:550–564): on the page itself, not in a card.
                 Column(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp).testTag("siteAuditItems.empty"),
@@ -705,15 +724,18 @@ private fun ItemsPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: Sit
             }
         } else {
             // What still stops Submit, in the rulebook's words (an item with no title after Multi-add).
-            ui.problem?.let { item { AuditLine(it, "siteAuditItems.problem", PPInk.Amber) } }
-            itemsIndexed(draft.items, key = { _, item -> item.id }) { index, item ->
-                ItemCard(index + 1, item, actions.photo(item), onClick = { actions.openItem(item.id) }) {
+            ui.problem?.takeIf { draft.items.isNotEmpty() }?.let { item { AuditLine(it, "siteAuditItems.problem", PPInk.Amber) } }
+            itemsIndexed(rows, key = { _, row -> row.id }) { index, row ->
+                // iOS lists every photo picked at once; one still loading cannot be opened, only deleted, which lets the rest go on.
+                val item = row.item ?: SiteAuditDraftItem(row.id, photo = "", fileName = "", takenAtMs = 0, place = 0, title = stringResource(R.string.site_audit_photo_item))
+                val open = { actions.openItem(row.id) }
+                ItemCard(index + 1, item, actions.photo(item), onClick = open.takeIf { row.item != null }, loading = row.item == null) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        IconButton(onClick = { actions.removeItem(item.id) }, modifier = Modifier.testTag("siteAuditItems.row.${item.id}.delete")) {
+                        IconButton(onClick = { actions.removeItem(row.id) }, modifier = Modifier.testTag("siteAuditItems.row.${row.id}.delete")) {
                             Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.site_audit_delete_item, index + 1), tint = PPInk.RedText)
                         }
                         // iOS `line.3.horizontal` under the bin: a picture only, nothing to drag there either.
-                        Icon(Icons.Rounded.Menu, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(15.dp).testTag("siteAuditItems.row.${item.id}.lines"))
+                        Icon(Icons.Rounded.Menu, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(15.dp).testTag("siteAuditItems.row.${row.id}.lines"))
                     }
                 }
             }
@@ -721,15 +743,19 @@ private fun ItemsPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: Sit
     }
 }
 
-/** One photo. [preview]: as iOS's preview has it ("1 · Door", three lines of comments, no person); else as its items list ("#1 Door", two lines). */
+/**
+ * One photo. [preview]: as iOS's preview has it ("1 · Door", three lines of comments, no person); else as its items list ("#1 Door", two lines).
+ * [loading]: a photo of Multi-add still on its way.
+ */
 @Composable
-private fun ItemCard(number: Int, item: SiteAuditDraftItem, photo: File?, onClick: (() -> Unit)? = null, preview: Boolean = false, trailing: @Composable () -> Unit = {}) {
+private fun ItemCard(number: Int, item: SiteAuditDraftItem, photo: File?, onClick: (() -> Unit)? = null, preview: Boolean = false, loading: Boolean = false, trailing: @Composable () -> Unit = {}) {
     PPCard(radius = 20.dp, tag = "siteAuditItems.row.${item.id}", onClick = onClick) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             // iOS `SiteAuditBoundedThumbnail`, filled: 56 square with corners 10 on the items list, 70 with corners 12 on
             // the preview (SiteAuditRevampViews.swift:595, 827); tinted until there is a picture.
-            Box(Modifier.size(if (preview) 70.dp else 56.dp).testTag("siteAuditItems.row.${item.id}.picture").clip(RoundedCornerShape(if (preview) 12.dp else 10.dp)).background(PPInk.BlueTint)) {
+            Box(Modifier.size(if (preview) 70.dp else 56.dp).testTag("siteAuditItems.row.${item.id}.picture").clip(RoundedCornerShape(if (preview) 12.dp else 10.dp)).background(PPInk.BlueTint), contentAlignment = Alignment.Center) {
                 photo?.let { PhotoPreview(it, "siteAuditItems.row.${item.id}.photo", Modifier.fillMaxSize(), ContentScale.Crop) }
+                if (loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
@@ -738,6 +764,7 @@ private fun ItemCard(number: Int, item: SiteAuditDraftItem, photo: File?, onClic
                     style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
                 )
                 if (item.comments.isNotBlank()) Text(item.comments, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = if (preview) 3 else 2, overflow = TextOverflow.Ellipsis)
+                if (loading) SitePill(stringResource(R.string.site_audit_loading_photo), PPInk.Ink2, PPInk.Page, tag = "siteAuditItems.row.${item.id}.loading")
                 if (!preview && item.assignee.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Icon(Icons.Rounded.Person, contentDescription = null, tint = PPInk.Ink2, modifier = Modifier.size(13.dp))
                     Text(item.assignee, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
@@ -788,7 +815,7 @@ private fun ItemPage(ui: SiteAuditCreateUi, item: SiteAuditDraftItem, actions: S
                 OutlinedButton(onClick = pickers.library, enabled = mayPick, contentPadding = IconButtonPadding, modifier = Modifier.weight(1f).testTag("siteAuditItem.library")) { ButtonIcon(Icons.Rounded.PhotoLibrary); Text(stringResource(R.string.site_audit_library)) }
             }
         }
-        if (ui.photoComing) item { AuditLine(stringResource(R.string.site_audit_preparing), "siteAuditItem.photoComing", PPInk.Ink2) }
+        if (ui.photoComing) item { WaitingLine(stringResource(R.string.site_audit_preparing), stringResource(R.string.site_audit_stop_waiting), "siteAuditItem.photoComing", actions::stopPhoto) }
         lines(ui)
         item { SectionTitle(stringResource(R.string.site_audit_details)) }
         item {
