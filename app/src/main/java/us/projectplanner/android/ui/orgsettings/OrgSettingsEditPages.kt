@@ -83,6 +83,7 @@ import us.projectplanner.android.ui.components.OnNavyCircleButton
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PPSwitch
+import us.projectplanner.android.ui.materials.PageUnderSheet
 import us.projectplanner.android.ui.settings.CardDivider
 import us.projectplanner.android.ui.settings.SaveNoteLine
 import us.projectplanner.android.ui.settings.SettingsCard
@@ -222,7 +223,8 @@ internal fun OrgSettingsEditContent(
     val hoursSavedBefore = remember { edit.hoursSaves }
     LaunchedEffect(edit.hoursSaves) { if (section == OrgSection.Hours && edit.hoursSaves != hoursSavedBefore) onBack() }
     UnsavedLeaveGuard(dirty = dirty, onLeave = { actions.discard(); onBack() }, onDiscard = { actions.discard() }) { back ->
-        if (section == OrgSection.Warnings && picking) {
+        val choosing = section == OrgSection.Warnings && picking
+        if (choosing) {
             BackHandler { picking = false }
             ExcludedUsersPicker(
                 excluded = (edit.warnings ?: base.warnings)?.excluded.orEmpty(),
@@ -231,59 +233,63 @@ internal fun OrgSettingsEditContent(
                 onChange = actions.excluded,
                 onBack = { picking = false },
             )
-        } else WithSaveBar(
-            bar = {
-                // Waiting for the server (known issue #128): no "Saving…" spinner; Save stays off until the server answers.
-                val waiting = edit.notes[page] is OrgNote.WaitingForServer
-                // Company details: off while a picked logo is still copied or checked, so Save never drops it, and while a
-                // new country has no region picked (iOS `regionBlocksSave`).
-                val picking = page == OrgSettingsSave.Company && (edit.logoChecking || edit.companyChoices?.regionBlocksSave == true)
-                StickySaveBar(
-                    // Working hours: off while the rulebook refuses the draft (iOS `isFormValid`); its sentence is on the page.
-                    dirty = dirty && !waiting && !picking && !(page == OrgSettingsSave.Hours && edit.hoursPreview?.error != null),
-                    saving = edit.saving == page && !waiting,
-                    onSave = {
-                        closeWhenSaved = section == OrgSection.Company || section == OrgSection.Currency || closesWhenSaved
-                        if (page == OrgSettingsSave.Hours) askApply = true else actions.save(page)
-                    },
-                    tag = "$tag.save",
-                    blockedMessage = blocked,
-                    // iOS: Working hours and Currency have a Save of their own, without the bar's sentence.
-                    tellsWhatSaveDoes = !waiting && section != OrgSection.Hours && section != OrgSection.Currency,
-                )
-            },
-        ) {
-            // iOS: only the Warnings page has the navy header with its subtitle; the others the flat bar.
-            val navyHeader = section == OrgSection.Warnings
-            PPPage(
-                plainBar = !navyHeader,
-                header = { if (navyHeader) OrgWarningsHeading(tag) },
-                title = stringResource(section.titleRes()),
-                tag = tag,
-                onBack = back,
-                actions = {
-                    if (section == OrgSection.Schedule && edit.saving == null) {
-                        OnNavyCircleButton(
-                            36.dp, "$tag.addItem", onClick = { actions.newItem(""); askItem = true },
-                            label = stringResource(R.string.org_edit_add_item_title), glyph = Icons.Rounded.Add,
-                        )
-                    }
+        }
+        // iOS pushes that list, so the page under it stays where it was scrolled to.
+        PageUnderSheet(covered = choosing) {
+            WithSaveBar(
+                bar = {
+                    // Waiting for the server (known issue #128): no "Saving…" spinner; Save stays off until the server answers.
+                    val waiting = edit.notes[page] is OrgNote.WaitingForServer
+                    // Company details: off while a picked logo is still copied or checked, so Save never drops it, and while a
+                    // new country has no region picked (iOS `regionBlocksSave`).
+                    val picking = page == OrgSettingsSave.Company && (edit.logoChecking || edit.companyChoices?.regionBlocksSave == true)
+                    StickySaveBar(
+                        // Working hours: off while the rulebook refuses the draft (iOS `isFormValid`); its sentence is on the page.
+                        dirty = dirty && !waiting && !picking && !(page == OrgSettingsSave.Hours && edit.hoursPreview?.error != null),
+                        saving = edit.saving == page && !waiting,
+                        onSave = {
+                            closeWhenSaved = section == OrgSection.Company || section == OrgSection.Currency || closesWhenSaved
+                            if (page == OrgSettingsSave.Hours) askApply = true else actions.save(page)
+                        },
+                        tag = "$tag.save",
+                        blockedMessage = blocked,
+                        // iOS: Working hours and Currency have a Save of their own, without the bar's sentence.
+                        tellsWhatSaveDoes = !waiting && section != OrgSection.Hours && section != OrgSection.Currency,
+                    )
                 },
             ) {
-                when (section) {
-                    OrgSection.Company -> companyPage(edit, base, actions, tag, settings.logoUrl)
-                    OrgSection.Currency -> currencyPage(edit, base, actions, tag)
-                    OrgSection.Hours -> hoursPage(settings, edit, base, actions, tag, edit.gates[OrgSettingsSave.Hours], dirty = dirty, onSchedule = { actions.openSchedule(); askSchedule = true }, onCancel = { askCancel = true })
-                    OrgSection.Schedule -> schedulePage(edit, base, actions, tag)
-                    OrgSection.CutOff -> cutOffPage(settings, edit, base, actions, tag)
-                    OrgSection.PayRuns -> payRunsPage(settings, edit, base, actions, tag)
-                    OrgSection.Warnings -> warningsPage(settings, edit, base, actions, tag, people, onOpenList = { picking = true }, onSetUpRuns = { onOpenSection(OrgSection.PayRuns) })
-                    OrgSection.Leave -> leavePage(edit, base, actions, tag)
+                // iOS: only the Warnings page has the navy header with its subtitle; the others the flat bar.
+                val navyHeader = section == OrgSection.Warnings
+                PPPage(
+                    plainBar = !navyHeader,
+                    header = { if (navyHeader) OrgWarningsHeading(tag) },
+                    title = stringResource(section.titleRes()),
+                    tag = tag,
+                    onBack = back,
+                    actions = {
+                        if (section == OrgSection.Schedule && edit.saving == null) {
+                            OnNavyCircleButton(
+                                36.dp, "$tag.addItem", onClick = { actions.newItem(""); askItem = true },
+                                label = stringResource(R.string.org_edit_add_item_title), glyph = Icons.Rounded.Add,
+                            )
+                        }
+                    },
+                ) {
+                    when (section) {
+                        OrgSection.Company -> companyPage(edit, base, actions, tag, settings.logoUrl)
+                        OrgSection.Currency -> currencyPage(edit, base, actions, tag)
+                        OrgSection.Hours -> hoursPage(settings, edit, base, actions, tag, edit.gates[OrgSettingsSave.Hours], dirty = dirty, onSchedule = { actions.openSchedule(); askSchedule = true }, onCancel = { askCancel = true })
+                        OrgSection.Schedule -> schedulePage(edit, base, actions, tag)
+                        OrgSection.CutOff -> cutOffPage(settings, edit, base, actions, tag)
+                        OrgSection.PayRuns -> payRunsPage(settings, edit, base, actions, tag)
+                        OrgSection.Warnings -> warningsPage(settings, edit, base, actions, tag, people, onOpenList = { picking = true }, onSetUpRuns = { onOpenSection(OrgSection.PayRuns) })
+                        OrgSection.Leave -> leavePage(edit, base, actions, tag)
+                    }
+                    edit.notes[page]?.let { note -> item { NoteLine(note, page, "$tag.note") } }
+                    item { Spacer(Modifier.padding(bottom = 24.dp)) }
                 }
-                edit.notes[page]?.let { note -> item { NoteLine(note, page, "$tag.note") } }
-                item { Spacer(Modifier.padding(bottom = 24.dp)) }
+                AbbreviationLimit(edit.abbreviationLimits)
             }
-            AbbreviationLimit(edit.abbreviationLimits)
         }
     }
     if (askApply) {

@@ -108,6 +108,7 @@ import us.projectplanner.android.ui.components.namedAlertTitle
 import us.projectplanner.android.ui.components.keepsMoreThanTheBar
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.materials.OfflineNote
+import us.projectplanner.android.ui.materials.PageUnderSheet
 import us.projectplanner.android.ui.materials.RulesRetry
 import us.projectplanner.android.ui.nav.OrganizationCreator
 import us.projectplanner.android.ui.nav.Page
@@ -316,7 +317,7 @@ fun ClientsScreen(session: Session, shared: SessionDataViewModel, viewModel: Cli
     val controller by viewModel.editor.collectAsState()
     ClosesWhenLocked(locked, onBack)
     val c = controller ?: return
-    if (!clientEditorHost(c)) ClientsContent(ui, onBack, onClient, onNew = c::openNew)
+    PageUnderSheet(covered = clientEditorHost(c)) { ClientsContent(ui, onBack, onClient, onNew = c::openNew) }
 }
 
 /** A word in the navy bar (iOS toolbar button: semibold, white). */
@@ -428,7 +429,7 @@ fun ClientDetailScreen(session: Session, shared: SessionDataViewModel, viewModel
 internal fun ClientDetailPage(ui: PageState<ClientDetailUi>, c: ClientEditorController, deleteGate: PageGate, onBack: () -> Unit, onJob: (ClientJobUi) -> Unit) {
     val deleted by c.deleted.collectAsState()
     LaunchedEffect(deleted) { if (deleted) onBack() }
-    if (!clientEditorHost(c, deleteGate)) ClientDetailContent(ui, onBack, onJob, onEdit = c::openEdit)
+    PageUnderSheet(covered = clientEditorHost(c, deleteGate)) { ClientDetailContent(ui, onBack, onJob, onEdit = c::openEdit) }
 }
 
 /** A client's details for one state, with no live data (tests). */
@@ -492,12 +493,19 @@ fun JobTypesScreen(session: Session, shared: SessionDataViewModel, viewModel: Cl
     val locked by viewModel.jobTypesLocked.collectAsStateWithLifecycle()
     val controller by viewModel.jobTypesEditing.collectAsState()
     ClosesWhenLocked(locked, onBack)
-    val c = controller ?: return
+    controller?.let { JobTypesPage(ui, it, onBack) }
+}
+
+/** Job types, or New Job Type over them, for one state (tests). Under the iPhone's sheet the list stays where it was scrolled to. */
+@Composable
+internal fun JobTypesPage(ui: PageState<List<String>>, c: JobTypesController, onBack: () -> Unit) {
     val editing by c.ui.collectAsState()
-    if (editing.adding != null) {
+    val adding = editing.adding != null
+    if (adding) {
         BackHandler(onBack = c::closeAdd)
         AddJobTypeContent(editing, onType = c::type, onCreate = c::add, onDone = c::closeAdd, onRetry = c::retryBlocked)
-    } else {
+    }
+    PageUnderSheet(covered = adding) {
         JobTypesContent(ui, onBack, editing, onAdd = c::openAdd, onRemove = c::remove, onRetry = c::retryBlocked)
     }
     editing.removeProblem?.let { JobTypeNotDeleted(it, onDismiss = c::dismissRemoveProblem) }
