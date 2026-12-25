@@ -51,6 +51,7 @@ import us.projectplanner.android.data.NoticeCard
 import us.projectplanner.android.data.NoticeRow
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.rulebook.ClashTimeline
+import us.projectplanner.android.rulebook.WarningActionLabels
 import us.projectplanner.android.ui.components.Avatar
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.RowDivider
@@ -80,6 +81,9 @@ internal fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, actions: Warnin
     // The drawing only when it is of these bookings, one bar each.
     val timeline = r.cards.timelines[card.cardId]?.takeIf { it.lanes.size == card.bookings.size }
     var open by rememberSaveable(card.cardId) { mutableStateOf(false) }
+    val labels = r.cards.labels
+    // Without the button's words nothing can be approved here, and the card says so.
+    val approve = if (labels == null) ActionGate.RulesUnavailable else r.approveGate
     WarningCardShell(tag) {
         WarningCardHeader(card.title, card.severity, badgeWords(card.severity), warningHeader(card.severity, null), tag)
         Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 13.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -92,19 +96,19 @@ internal fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, actions: Warnin
             timeline?.let { ClashStrip(it, r.cards.hourLabels, "$tag.strip") }
             ClashBookings(card, r, timeline != null, open, tag, onToggle = { open = !open }, onDelete = { actions.onDeleteBooking(card.cardId, it) })
             if (open && timeline != null) FullTimeline(card, timeline, r.cards.hourLabels, "$tag.fullTimeline")
-            if (r.approveGate !is ActionGate.RulesUnavailable) {
+            if (labels != null && approve !is ActionGate.RulesUnavailable) {
                 val busy = card.cardId in r.approving
                 WarningFilledButton(
-                    stringResource(R.string.warnings_approve), Icons.Rounded.Check, WarningApproveFill, "$tag.approve",
-                    onClick = { actions.onApprove(card.cardId) }, enabled = r.approveGate == ActionGate.Enabled && !busy, busy = busy,
+                    labels.approveClash, Icons.Rounded.Check, WarningApproveFill, "$tag.approve",
+                    onClick = { actions.onApprove(card.cardId) }, enabled = approve == ActionGate.Enabled && !busy, busy = busy,
                 )
             }
-            GateReason(r.approveGate, "$tag.approve")
+            GateReason(approve, "$tag.approve")
         }
         CardFooter(
-            r, tag, dismissible = card.dismiss != null, reasonGiven = r.approveGate, onDismiss = { actions.onDismiss(card.cardId) },
+            r, tag, dismissible = card.dismiss != null, reasonGiven = approve, onDismiss = { actions.onDismiss(card.cardId) },
             // Not for a clash with no day (iOS `occurrenceDate` nil opens nothing).
-            links = listOfNotNull(openDayButton(tag, card.dayKey, actions)),
+            links = listOfNotNull(openDayButton(tag, card.dayKey, labels, actions)),
         )
     }
 }
@@ -248,7 +252,7 @@ internal fun NoticeCardView(card: NoticeCard, r: WarningsUi.Ready, actions: Warn
             book = card.bookLabel?.takeIf { r.links.canBook && card.dayKey.isNotEmpty() },
             onBook = { actions.open.bookLabour(card.dayKey, card.personIds) },
             links = listOfNotNull(
-                if (card.kind in OPENS_DAY) openDayButton(tag, card.dayKey, actions) else null,
+                if (card.kind in OPENS_DAY) openDayButton(tag, card.dayKey, labels, actions) else null,
                 if (labels != null && leave != null) FooterButton(labels.annualLeave, "$tag.annualLeave") { actions.open.annualLeave(leave) } else null,
                 if (labels != null && operative != null) FooterButton(labels.openOperative, "$tag.openOperative") { actions.open.operative(operative) } else null,
             ),
@@ -306,11 +310,10 @@ private val AVATARS = listOf(Color(0xFF2C5BBF), Color(0xFF4B7A5C), Color(0xFF7A4
 /** iOS's blue for a clash's person, deep enough for the white initials. */
 private val CLASH_AVATAR = Color(0xFF1F6FD0)
 
-/** "Open daily overview" on the card's day; none for a card with no day. */
-@Composable
-private fun openDayButton(tag: String, dayKey: String, actions: WarningsContentActions): FooterButton? {
-    if (dayKey.isEmpty()) return null
-    return FooterButton(stringResource(R.string.warnings_open_daily_overview), "$tag.openDailyOverview") { actions.open.day(dayKey) }
+/** "Open daily overview" on the card's day; none for a card with no day, or without the button's words. */
+private fun openDayButton(tag: String, dayKey: String, labels: WarningActionLabels?, actions: WarningsContentActions): FooterButton? {
+    if (dayKey.isEmpty() || labels == null) return null
+    return FooterButton(labels.openDailyOverview, "$tag.openDailyOverview") { actions.open.day(dayKey) }
 }
 
 /**

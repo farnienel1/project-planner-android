@@ -76,6 +76,7 @@ import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsTalkWeek
 import us.projectplanner.android.data.ToolboxSignOutcome
+import us.projectplanner.android.rulebook.ToolboxSignerCopy
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -123,10 +124,11 @@ internal fun ToSignBanner(count: Int) {
 @Composable
 internal fun MyTalkCard(
     issue: HsIssueView,
+    copy: ToolboxSignerCopy,
     onSign: () -> Unit,
     onViewSigned: () -> Unit,
     tagPrefix: String = "healthSafety.mine",
-    signLabel: Int = R.string.hs_open_to_sign,
+    signLabel: String = copy.openToSign,
     showProgress: Boolean = false,
     onDetails: (() -> Unit)? = null,
 ) {
@@ -165,7 +167,7 @@ internal fun MyTalkCard(
                     TalkCardButton(stringResource(R.string.hs_details), PPInk.Ink2, PPInk.SlateTint, "$tag.details", details)
                 }
                 TalkCardButton(
-                    stringResource(if (signed) R.string.hs_view_signed else signLabel),
+                    if (signed) copy.viewSigned else signLabel,
                     if (signed) HS.Blue else HS.Green,
                     if (signed) HS.BlueBg else HS.GreenBg,
                     if (signed) "$tag.viewSigned" else "$tag.openToSign",

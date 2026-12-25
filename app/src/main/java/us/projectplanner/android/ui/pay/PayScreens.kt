@@ -985,7 +985,7 @@ internal fun SheetContent(
             if (labour == null && sheet.total != null) item {
                 PPCard(radius = 16.dp, tag = "pay.sheet.totals") {
                     InfoRow(stringResource(R.string.pay_hours_subtotal), sheet.labourTotal, "pay.sheet.labour")
-                    InfoRow(stringResource(R.string.pay_approved_extras), sheet.extrasTotal, "pay.sheet.extras")
+                    sheet.extrasLabel?.let { InfoRow(it, sheet.extrasTotal, "pay.sheet.extras") }
                     InfoRow(stringResource(R.string.pay_total), sheet.total, "pay.sheet.total")
                 }
             }
@@ -1003,16 +1003,9 @@ internal fun SheetContent(
             if (titles != null) {
                 ownEntries(sheet, titles, entries.ui.busy, onOpen = { viewing = it }) { ask = it }
                 sheet.ownEntries?.let { own -> ownEntriesAdding(own, entries.ui, onOpen = { viewing = it }) { ask = it } }
-            } else {
-                val reviewed = sheet.managerSigned
-                entriesCard(
-                    if (reviewed) R.string.pay_price_work_after_review else R.string.pay_price_work,
-                    sheet.priceWork, "pay.sheet.priceWork",
-                )
-                entriesCard(
-                    if (reviewed) R.string.pay_expenses_after_review else R.string.pay_expenses,
-                    sheet.expenses, "pay.sheet.expenses",
-                )
+            } else sheet.listTitles?.let {
+                entriesCard(it.priceWork, sheet.priceWork, "pay.sheet.priceWork")
+                entriesCard(it.expenses, sheet.expenses, "pay.sheet.expenses")
             }
             val own = sheet.note
             if (own != null) item(key = "note") { OwnNoteCard(own, note) }
@@ -1302,8 +1295,8 @@ internal fun TotalsRow(modifier: Modifier, label: @Composable () -> Unit, value:
     }
 }
 
-private fun LazyListScope.entriesCard(@androidx.annotation.StringRes title: Int, entries: List<SheetEntry>, tag: String) {
-    item { GroupTitle(stringResource(title)) }
+private fun LazyListScope.entriesCard(title: String, entries: List<SheetEntry>, tag: String) {
+    item { GroupTitle(title) }
     item {
         PPCard(radius = 16.dp, tag = tag) {
             if (entries.isEmpty()) Text(stringResource(R.string.pay_no_entries), color = PPInk.Ink2, modifier = Modifier.padding(14.dp))

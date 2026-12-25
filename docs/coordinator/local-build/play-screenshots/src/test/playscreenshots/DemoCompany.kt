@@ -261,7 +261,7 @@ internal object DemoCompany {
         cards = NoticeCards(
             byRow = unbooked.associate { it.key to unbookedDay } + (certificate.key to certificateCard),
             copy = WarningDismissCopy(title = "", body = "", notice = "", confirm = "", confirming = "", cancel = "", button = "Dismiss", failed = ""),
-            labels = WarningActionLabels("Annual leave", "Open operative", "Show full timeline", "Hide full timeline"),
+            labels = WarningActionLabels("Annual leave", "Open operative", "Show full timeline", "Hide full timeline", "Approve for weekly report", "Open daily overview"),
             timelines = mapOf("c1|c2" to ClashTimeline(listOf(ClashLane(450, 960, true), ClashLane(450, 960, true)), listOf(ClashRegion(450, 960)))),
             hourLabels = (0..24).associate { it * 60 to "%02d:00".format(it) },
         ),

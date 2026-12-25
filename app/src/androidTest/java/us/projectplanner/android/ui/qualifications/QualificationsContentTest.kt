@@ -554,7 +554,7 @@ class QualificationsContentTest {
     /** Not saved once its form had closed: the alert names the entry. */
     @Test fun anEntryNotSavedLateIsNamed() {
         var closed = 0
-        rule.setContent { LibraryEntryNotSaved(LibraryEntryProblem("IPAF", "A qualification with this name already exists.")) { closed++ } }
+        rule.setContent { LibraryEntryNotSaved(LibraryEntryProblem("IPAF", "A qualification with this name already exists.", "Change not saved")) { closed++ } }
         rule.onNodeWithText("Change not saved: IPAF").assertIsDisplayed()
         rule.onNodeWithTag("qualificationEntry.notSaved").assertTextEquals("A qualification with this name already exists.")
         rule.onNodeWithTag("qualificationEntry.notSaved.ok").performClick()

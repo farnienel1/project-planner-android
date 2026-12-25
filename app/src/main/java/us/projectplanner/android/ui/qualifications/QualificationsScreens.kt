@@ -136,6 +136,7 @@ internal fun libraryEntryController(
             if (who == null || all == null) QualificationOutcome.RulesUnavailable else editor.saveLibraryEntry(who, id, name, all)
         },
         deleteEntry = { id -> session()?.let { editor.deleteLibraryEntry(it, id) } ?: QualificationOutcome.RulesUnavailable },
+        refusalTitle = editor::refusalTitle,
     )
 }
 

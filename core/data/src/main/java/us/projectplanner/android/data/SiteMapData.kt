@@ -41,6 +41,7 @@ import us.projectplanner.android.rulebook.siteMapPostcodeEach
 import us.projectplanner.android.rulebook.siteMapUnplacedReasonEach
 import us.projectplanner.android.rulebook.siteMapUnplacedText
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.textConstant
 
 /**
  * What the site map's lists call a job with no site name (iOS `OrgSitesMapView`, web `useSiteMapJobs`), so its place in
@@ -309,8 +310,8 @@ data class SiteMapJobDay(
     val overtimeHours: String,
     /** The rate, when the job has one rate that day. */
     val overtimeRate: String?,
-    /** Everyone in the company on approved leave that day (`siteMapLeaveSummary`); null: no name known. */
-    val onLeave: List<String?>,
+    /** Everyone in the company on approved leave that day (`siteMapLeaveSummary`); one with no name known reads `UNKNOWN_PERSON_LABEL`. */
+    val onLeave: List<String>,
     val people: List<SiteMapPerson>,
     /** How much of the day's bookings the figures were worked out from ([bookingsArrived]). */
     val bookings: WeekBookings = WeekBookings.Arrived,
@@ -334,6 +335,7 @@ suspend fun RulebookEngine.siteMapJobDay(day: DailyOverviewState.Ready, job: Jso
         "roster" to JsonArray(day.users.map { user -> JsonObject(user + ("name" to (user["displayName"] ?: JsonNull))) }),
         "operatives" to JsonArray(day.operatives),
     ))) ?: return null
+    val names = leave.map { it.text("name") ?: textConstant("UNKNOWN_PERSON_LABEL") ?: return null }
     val bookings = bookingsArrived(this, day.bookingReads, listOf(day.dayKey), downloadUnanswered = false, session.timeZone)
     if (bookings == WeekBookings.RulesUnavailable) return null
     return SiteMapJobDay(
@@ -343,7 +345,7 @@ suspend fun RulebookEngine.siteMapJobDay(day: DailyOverviewState.Ready, job: Jso
         hours = texts[0],
         overtimeHours = texts[1],
         overtimeRate = texts.getOrNull(2),
-        onLeave = leave.map { it.text("name") },
+        onLeave = names,
         people = (card?.get("people") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
             .map { SiteMapPerson(it.text("name").orEmpty(), it.text("subtitle").orEmpty()) },
         bookings = bookings,

@@ -93,7 +93,7 @@ class TasksContentTest {
 
     /** iOS `tasksNavyHeader`'s box (TasksDetailView.swift:329–347) and the job's (ProjectDetailView.swift:3100–3114). */
     @Test fun typingInTheHubsBoxAsksForTheSearchAndAnEmptyListNamesIt() {
-        val nothing = TasksHubUi.Ready(emptyList(), "mine", tabs, "active", emptyList(), offline = false, search = TaskSearchPanel("Search tasks, projects or people"))
+        val nothing = TasksHubUi.Ready(emptyList(), "mine", tabs, "active", emptyList(), offline = false, search = panel)
         val shown = mutableStateOf(nothing)
         val typed = mutableStateOf("")
         rule.setContent { TasksHubContent(shown.value, {}, {}, {}, {}, search = typed.value, onSearch = { typed.value = it; picked += it }) }
@@ -109,7 +109,7 @@ class TasksContentTest {
     }
 
     @Test fun typingInAJobsBoxAsksForTheSearchAndAnEmptyListNamesIt() {
-        val nothing = JobTasksUi.Ready(tabs, "active", emptyList(), offline = false, canCreate = true, search = TaskSearchPanel("Search tasks or people"))
+        val nothing = JobTasksUi.Ready(tabs, "active", emptyList(), offline = false, canCreate = true, search = panel.copy(placeholder = "Search tasks or people"))
         val shown = mutableStateOf(nothing)
         val typed = mutableStateOf("")
         rule.setContent { JobTasksContent(shown.value, {}, {}, {}, search = typed.value, onSearch = { typed.value = it; picked += it }) }
@@ -148,9 +148,26 @@ class TasksContentTest {
         }
     }
 
+    /** `TASK_COPY`'s words for the list and its empty tabs (rulebook 1.176.0). */
+    private val panel = TaskSearchPanel(
+        "Search tasks, projects or people", newTask = "New task",
+        empty = mapOf(
+            "active_mine" to TaskEmptyWords("Nothing assigned to you", "Tasks assigned to you will show here."),
+            "active_everyone" to TaskEmptyWords("No active tasks", "Create a task to get work moving."),
+            "overdue" to TaskEmptyWords("Nothing overdue", "Every active task is on time."),
+            "completed" to TaskEmptyWords("No completed tasks yet", "Completed tasks show here with who finished them."),
+        ),
+    )
+
+    /** No words from the rulebook: the page says so, never a sentence of its own. */
+    @Test fun anEmptyTabWithoutTheRulebooksWordsSaysTheRulesDidNotLoad() {
+        rule.setContent { TasksHubContent(TasksHubUi.Ready(emptyList(), "mine", tabs, "overdue", emptyList(), offline = false), {}, {}, {}, {}) }
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+    }
+
     @Test fun anOperativeHasNoScopePillsAndAnEmptyMessage() {
         rule.setContent {
-            TasksHubContent(TasksHubUi.Ready(emptyList(), "mine", tabs, "active", emptyList(), offline = false), {}, {}, {}, {})
+            TasksHubContent(TasksHubUi.Ready(emptyList(), "mine", tabs, "active", emptyList(), offline = false, search = panel), {}, {}, {}, {})
         }
         rule.onNodeWithText("Nothing assigned to you").assertIsDisplayed()
         rule.onNodeWithTag("tasks.scope.everyone").assertDoesNotExist()
@@ -172,8 +189,9 @@ class TasksContentTest {
     }
 
     @Test fun anEmptyJobTab() {
-        rule.setContent { JobTasksContent(JobTasksUi.Ready(tabs, "overdue", emptyList(), offline = false), {}, {}, {}) }
-        rule.onNodeWithText("No overdue tasks").assertIsDisplayed()
+        rule.setContent { JobTasksContent(JobTasksUi.Ready(tabs, "overdue", emptyList(), offline = false, search = panel), {}, {}, {}) }
+        rule.onNodeWithText("Nothing overdue").assertIsDisplayed()
+        rule.onNodeWithText("Every active task is on time.").assertIsDisplayed()
     }
 
     /**
@@ -181,7 +199,7 @@ class TasksContentTest {
      * the page, on Active only, for whoever may create one.
      */
     @Test fun anEmptyJobOffersCreateATaskOnTheActiveTab() {
-        val empty = JobTasksUi.Ready(tabs, "active", emptyList(), offline = false, canCreate = true)
+        val empty = JobTasksUi.Ready(tabs, "active", emptyList(), offline = false, canCreate = true, search = panel)
         val shown = mutableStateOf(empty)
         rule.setContent { JobTasksContent(shown.value, {}, {}, {}, onNewTask = { picked += "new" }) }
         rule.onNodeWithTag("jobTasks.empty.icon", useUnmergedTree = true).assertIsDisplayed()
@@ -198,7 +216,7 @@ class TasksContentTest {
     /** Launch checklist 6.7: the largest text, dark mode, a small phone and all together. */
     @Test fun anEmptyJobStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         rule.showUnderEachCondition(content = {
-            JobTasksContent(JobTasksUi.Ready(tabs, "active", emptyList(), offline = false, canCreate = true), {}, {}, {}, onNewTask = { picked += "new" })
+            JobTasksContent(JobTasksUi.Ready(tabs, "active", emptyList(), offline = false, canCreate = true, search = panel), {}, {}, {}, onNewTask = { picked += "new" })
         }) { condition ->
             for (stat in listOf("active", "overdue", "completed")) rule.assertTextsNotCut("jobTasks.stat.$stat")
             rule.onNodeWithTag("jobTasks.page").performScrollToNode(hasTestTag("jobTasks.empty"))

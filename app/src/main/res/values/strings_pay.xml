@@ -83,12 +83,9 @@
     <string name="pay_rate_per_day">%1$s/day</string>
     <string name="pay_rate_per_hour">%1$s/hr</string>
     <string name="pay_hours_rate_line">%1$s · %2$s</string>
-    <string name="pay_approved_extras">Approved extras</string>
     <string name="pay_total">Total</string>
     <string name="pay_price_work">Price Work</string>
-    <string name="pay_price_work_after_review">Price work (after review)</string>
     <string name="pay_expenses">Expenses</string>
-    <string name="pay_expenses_after_review">Expenses (after review)</string>
     <string name="pay_no_entries">None</string>
     <string name="pay_note_to_manager">Note to manager</string>
     <string name="pay_signatures">Signatures</string>
@@ -246,7 +243,6 @@
     <string name="pay_sign_note_counter_signed">If you don\'t agree with the hours shown, contact your line manager to amend your booking schedule before signing. Agreed changes appear on a new timesheet.</string>
     <string name="pay_sign_note_self_signed">If you don\'t agree with the hours shown, amend your booking schedule before signing. Agreed changes appear on a new timesheet.</string>
     <string name="pay_sign_continue">Continue to sign</string>
-    <string name="pay_sign_again">Review and sign again</string>
     <string name="pay_sign_title">Sign Timesheet</string>
     <string name="pay_sign_approving">You\'re approving</string>
     <string name="pay_sign_period">Period</string>

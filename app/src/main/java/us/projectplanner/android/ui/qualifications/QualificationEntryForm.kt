@@ -68,7 +68,7 @@ internal interface LibraryEntryActions {
 }
 
 /** The entry called [name] was not saved or deleted, told once its form had closed. */
-internal data class LibraryEntryProblem(val name: String, val message: String)
+internal data class LibraryEntryProblem(val name: String, val message: String, val title: String)
 
 /** The words the form says when a save or delete did not go through. */
 internal class LibraryEntryWords(val rules: String, val tryAgain: String)
@@ -80,6 +80,8 @@ internal class LibraryEntryController(
     private val nameCheck: suspend (name: String, id: String?) -> QualificationNameCheck?,
     private val saveEntry: suspend (id: String?, name: String) -> QualificationOutcome,
     private val deleteEntry: suspend (id: String) -> QualificationOutcome,
+    /** `LATE_REFUSAL_TITLE` ("Change not saved"); null without an answer. */
+    private val refusalTitle: suspend () -> String?,
 ) : LibraryEntryActions {
     private val form = MutableStateFlow<LibraryEntryUi?>(null)
     val ui: StateFlow<LibraryEntryUi?> = form.asStateFlow()
@@ -163,7 +165,7 @@ internal class LibraryEntryController(
     }
 
     /** Done: the form closes. Otherwise it stays, with why; closed meanwhile, why is said over the page, naming [name]. [mine]: the form that asked. */
-    private fun finish(outcome: QualificationOutcome, mine: Int, name: String) {
+    private suspend fun finish(outcome: QualificationOutcome, mine: Int, name: String) {
         val message = when (outcome) {
             QualificationOutcome.Saved, is QualificationOutcome.SavedExcept, is QualificationOutcome.Waiting -> null
             is QualificationOutcome.Offline -> outcome.message
@@ -173,7 +175,7 @@ internal class LibraryEntryController(
         }
         Feedback.saved(message == null)
         if (opened == mine) form.update { if (message == null) null else it?.copy(saving = false, deleting = false, message = message) }
-        else if (message != null) late.value = LibraryEntryProblem(name.trim(), message)
+        else if (message != null) late.value = LibraryEntryProblem(name.trim(), message, refusalTitle() ?: words.rules)
     }
 }
 
@@ -183,7 +185,7 @@ internal fun LibraryEntryNotSaved(problem: LibraryEntryProblem?, onDismiss: () -
     if (problem == null) return
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(namedAlertTitle(stringResource(R.string.sync_refused_title), problem.name)) },
+        title = { Text(namedAlertTitle(problem.title, problem.name)) },
         text = { Text(problem.message, modifier = Modifier.testTag("qualificationEntry.notSaved")) },
         confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("qualificationEntry.notSaved.ok")) { Text(stringResource(R.string.catalogue_ok)) } },
     )

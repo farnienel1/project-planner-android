@@ -51,6 +51,7 @@ class ComplianceAndJobViewContractTest {
         assertEquals("Compliance", texts.hubGroup)
         assertEquals("View", texts.label("view"))
         assertEquals("Only an admin can open insurance & accreditations.", texts.message("noAccess"))
+        assertEquals("This document was removed on another device.", engine.orgComplianceMissingMessage())
     }
 
     @Test fun onlyAdmins() = runTest {

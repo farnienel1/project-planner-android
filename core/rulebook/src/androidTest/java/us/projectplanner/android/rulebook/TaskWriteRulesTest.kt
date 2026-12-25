@@ -169,5 +169,15 @@ class TaskWriteRulesTest {
         assertEquals("Search tasks, projects or people", engine.taskCopy("page", "searchPlaceholder"))
         assertEquals("Search tasks or people", engine.taskCopy("page", "searchPlaceholderLocation"))
         assertEquals(TaskEmptyWords("No tasks match \"gate\"", "Try a different word or clear the filters."), engine.taskNoMatchWords("gate"))
+        assertEquals("New task", engine.taskCopy("page", "newTask"))
+        assertEquals(
+            mapOf(
+                "active_mine" to TaskEmptyWords("Nothing assigned to you", "Tasks assigned to you will show here."),
+                "active_everyone" to TaskEmptyWords("No active tasks", "Create a task to get work moving."),
+                "overdue" to TaskEmptyWords("Nothing overdue", "Every active task is on time."),
+                "completed" to TaskEmptyWords("No completed tasks yet", "Completed tasks show here with who finished them."),
+            ),
+            engine.taskEmptyWords(),
+        )
     }
 }

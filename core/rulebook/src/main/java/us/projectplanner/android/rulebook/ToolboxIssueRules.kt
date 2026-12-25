@@ -321,25 +321,41 @@ suspend fun RulebookEngine.toolboxScheduledTalks(
 
 // MARK: - The counts
 
+/** The figures on a job's Health & Safety page (`healthSafetyHubStats`). */
+data class HealthSafetyHubStats(
+    /** Talks and RAMS people can see now, never a scheduled one. */
+    val talksIssued: Int = 0,
+    val scheduledTalks: Int = 0,
+    val ramsDocuments: Int = 0,
+    /** Everyone the issued talks went to, and those who signed (iOS `trackingSignOffTotals`). */
+    val signatureCount: Int = 0,
+    val signedCount: Int = 0,
+    /** Signatures still waited for (iOS `pendingSignatureCount`): somebody who signed under another of their ids is not. */
+    val awaitingSignatures: Int = 0,
+)
+
 /**
- * `toolboxTalkAwaitingCount({ issues, signatures, nowMs, roster })`: the signatures still waited for on the job's issued
- * (not scheduled) talks. Somebody who signed under another of their ids ([roster]) is not waited for. The lists are the
- * health & safety reader's rows (iOS `pendingSignatureCount`).
+ * `healthSafetyHubStats({ issues, signatures, ramsDocuments, nowMs, roster })`: every figure of the manager's Hub and
+ * Tracking, in one answer. The lists are the health & safety reader's rows; [roster] every id the people go by. iOS:
+ * `managerHub`'s tiles (counted in Swift), `pendingSignatureCount` and `trackingSignOffTotals`.
  */
-suspend fun RulebookEngine.toolboxTalkAwaitingCount(issues: List<JsonObject>, signatures: List<JsonObject>, roster: List<JsonObject>, nowMs: Long): Int? {
+suspend fun RulebookEngine.healthSafetyHubStats(
+    issues: List<JsonObject>, signatures: List<JsonObject>, ramsDocuments: List<JsonObject>, roster: List<JsonObject>, nowMs: Long,
+): HealthSafetyHubStats? {
     val input = JsonObject(mapOf(
-        "issues" to JsonArray(issues), "signatures" to JsonArray(signatures), "roster" to JsonArray(roster), "nowMs" to JsonPrimitive(nowMs),
+        "issues" to JsonArray(issues), "signatures" to JsonArray(signatures), "ramsDocuments" to JsonArray(ramsDocuments),
+        "roster" to JsonArray(roster), "nowMs" to JsonPrimitive(nowMs),
     ))
-    return call("toolboxTalkAwaitingCount", args(input)).valueOrNull().longOrNull()?.toInt()
-}
-
-data class ToolboxSignOffTotals(val signed: Int, val total: Int)
-
-/** `toolboxTalkSignOffTotals({ issues, signatures, nowMs })`: signed out of everyone the issued talks went to (iOS `trackingSignOffTotals`). */
-suspend fun RulebookEngine.toolboxTalkSignOffTotals(issues: List<JsonObject>, signatures: List<JsonObject>, nowMs: Long): ToolboxSignOffTotals? {
-    val input = JsonObject(mapOf("issues" to JsonArray(issues), "signatures" to JsonArray(signatures), "nowMs" to JsonPrimitive(nowMs)))
-    val answer = call("toolboxTalkSignOffTotals", args(input)).valueOrNull() as? JsonObject ?: return null
-    return ToolboxSignOffTotals(answer["signed"].longOrNull()?.toInt() ?: return null, answer["total"].longOrNull()?.toInt() ?: return null)
+    val answer = call("healthSafetyHubStats", args(input)).valueOrNull() as? JsonObject ?: return null
+    fun count(name: String): Int? = answer[name].longOrNull()?.toInt()
+    return HealthSafetyHubStats(
+        talksIssued = count("talksIssued") ?: return null,
+        scheduledTalks = count("scheduledTalks") ?: return null,
+        ramsDocuments = count("ramsDocuments") ?: return null,
+        signatureCount = count("signatureCount") ?: return null,
+        signedCount = count("signedCount") ?: return null,
+        awaitingSignatures = count("awaitingSignatures") ?: return null,
+    )
 }
 
 // MARK: - The writes

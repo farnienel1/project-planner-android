@@ -155,7 +155,7 @@ class SubcontractorDocumentsControllerTest {
     )
 
     private val words = DocumentWords(
-        "Not uploaded — ", "This document could not be saved. Try again.", "This document was removed on another device.",
+        "Not uploaded — ", "This document could not be saved. Try again.",
         "Couldn't load the rules — try again", "Location not removed.",
     )
     private val session = Session("u1", null, "org1", "Acme", "Europe/London", "manager", obj("id" to "u1"), obj())

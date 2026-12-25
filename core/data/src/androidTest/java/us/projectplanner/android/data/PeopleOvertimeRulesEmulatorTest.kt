@@ -307,7 +307,7 @@ class PeopleOvertimeRulesEmulatorTest {
 
     // MARK: - Edit user
 
-    private fun App.sent() = SentInvitations(engine, FirestoreUserDeleteReads(who.db))
+    private fun App.sent() = SentInvitations(engine, FirestoreUserDeleteReads(engine, who.db))
 
     /** Edit user as the app opens it, once it is all read and [ready]. */
     private suspend fun App.edit(id: String, ready: (EditUserState.Ready) -> Boolean = { true }): EditUserState.Ready =

@@ -54,6 +54,20 @@ data class ToolboxSignerRow(
     val recipientCount: Int,
 )
 
+/** The words on a talk to sign and over a manager's own ones (`TOOLBOX_SIGNER_COPY`). */
+data class ToolboxSignerCopy(val openToSign: String = "", val viewSigned: String = "", val assignedTitle: String = "", val signNow: String = "")
+
+/** `TOOLBOX_SIGNER_COPY`: "Open to sign", "View signed", "Assigned to me", "Sign now". iOS: the same words in Swift. */
+suspend fun RulebookEngine.toolboxSignerCopy(): ToolboxSignerCopy? {
+    val copy = constant("TOOLBOX_SIGNER_COPY").valueOrNull() as? JsonObject ?: return null
+    return ToolboxSignerCopy(
+        openToSign = copy.text("openToSign") ?: return null,
+        viewSigned = copy.text("viewSigned") ?: return null,
+        assignedTitle = copy.text("assignedTitle") ?: return null,
+        signNow = copy.text("signNow") ?: return null,
+    )
+}
+
 data class ToolboxSignerWeek(val dayKey: String, val label: String)
 
 /** `toolboxTalksToSign`'s answer. */

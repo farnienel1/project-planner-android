@@ -278,7 +278,6 @@ class SubcontractorsViewModel @Inject constructor(
         DocumentWords(
             notUploadedPrefix = context.getString(R.string.subdocs_not_uploaded_prefix),
             notSaved = context.getString(R.string.subdocs_not_saved),
-            documentGone = context.getString(R.string.subdocs_document_gone),
             rulesUnavailable = context.getString(R.string.engine_failed),
             locationNotRemoved = context.getString(R.string.subdocs_location_not_removed),
         ),

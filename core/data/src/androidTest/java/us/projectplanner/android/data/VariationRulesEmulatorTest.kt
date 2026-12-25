@@ -249,7 +249,7 @@ class VariationRulesEmulatorTest {
             override fun added(session: Session, job: VariationJob, row: JsonObject) = Unit
             override fun renumbered(session: Session, job: VariationJob) { renumbered += job }
         }
-        val saves = VariationRenumbering(engine, rig().writer(site.who.db), FirestoreUserDeleteReads(site.who.db), notices, site.session)
+        val saves = VariationRenumbering(engine, rig().writer(site.who.db), FirestoreUserDeleteReads(engine, site.who.db), notices, site.session)
 
         suspend fun base(vararg ids: String) = VariationTrackerBase(site.job, ids.map { site.opened(it) }, engine.taskViewerRole(site.session.user)!!, managesJob)
         suspend fun stored() = rig().stored(admin.db, "organizations/${rig().org}/variationTrackers/${site.job.id}")

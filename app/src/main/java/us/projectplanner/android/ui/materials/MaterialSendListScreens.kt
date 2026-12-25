@@ -454,7 +454,8 @@ internal fun sendErrorText(error: MaterialSendResult): String = when (error) {
     is MaterialSendResult.Refused -> error.message
     is MaterialSendResult.OnlineOnly -> error.message
     is MaterialSendResult.EmailRefused -> stringResource(R.string.materials_email_not_sent, error.reason)
-    MaterialSendResult.Unconfirmed -> stringResource(R.string.materials_email_unconfirmed)
+    // Without the rulebook's words the app still says it may have gone: never "try again" alone, which could send it twice.
+    is MaterialSendResult.Unconfirmed -> error.message ?: stringResource(R.string.materials_email_unconfirmed)
     MaterialSendResult.StillSending -> stringResource(R.string.materials_email_still_sending)
     MaterialSendResult.NotSignedIn -> stringResource(R.string.materials_email_not_signed_in)
     MaterialSendResult.NotConfigured -> stringResource(R.string.materials_email_not_configured)

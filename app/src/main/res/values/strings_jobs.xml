@@ -42,32 +42,15 @@
     <string name="job_tasks_title">Tasks</string>
     <string name="job_tasks_assigned_to_me">Assigned to me</string>
     <string name="job_tasks_pill_count">%1$s · %2$d</string>
-    <string name="job_tasks_empty_active">No active tasks</string>
-    <string name="job_tasks_empty_active_body">Create your first task to get started. Break it into checklist items, assign it to your team, and set a deadline.</string>
     <string name="job_tasks_create">Create a task</string>
-    <string name="job_tasks_empty_completed">No completed tasks</string>
-    <string name="job_tasks_empty_completed_body">Completed tasks for this project will appear here.</string>
-    <string name="job_tasks_empty_mine">Nothing assigned to you</string>
-    <string name="job_tasks_empty_mine_body">When someone assigns you on a task, it will show here.</string>
-    <string name="job_tasks_empty_overdue">No overdue tasks</string>
-    <string name="job_tasks_empty_overdue_body">Overdue tasks still appear under Active. This filter shows only tasks past their due date.</string>
     <string name="task_created_by">Created by %1$s</string>
 
     <!-- Tasks hub (TasksDetailView) -->
     <string name="tasks_title">Tasks</string>
     <string name="tasks_loading">Loading tasks…</string>
-    <string name="tasks_empty_completed">No completed tasks</string>
-    <string name="tasks_empty_overdue">No overdue tasks</string>
     <!-- iOS `TaskStoreAnswers.failedMessage` and its Retry: the tasks could not be read. -->
     <string name="tasks_load_failed">Tasks did not finish loading. Check the connection and try again.</string>
     <string name="tasks_retry">Retry</string>
-    <string name="tasks_empty_active_mine">Nothing assigned to you</string>
-    <string name="tasks_empty_active_everyone">No active tasks</string>
-    <string name="tasks_empty_active_everyone_body">Active tasks from every project and small work appear here.</string>
-    <string name="tasks_empty_active_mine_body">When someone assigns you on a task, it will show here.</string>
-    <string name="tasks_empty_completed_everyone_body">Completed tasks from every project and small work appear here.</string>
-    <string name="tasks_empty_completed_mine_body">Completed tasks assigned to you will appear here.</string>
-    <string name="tasks_empty_overdue_body">Overdue tasks also stay under Active. This tab shows only tasks past their due date.</string>
     <string name="tasks_checklist_count">%1$d of %2$d items</string>
     <string name="tasks_no_checklist">No checklist</string>
     <!-- iOS TasksDetailView.projectLineText and ProjectDetailView.jobLine; web TaskList -->

@@ -107,6 +107,7 @@ class SubcontractorDocumentEditorTest {
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
         "SUBCONTRACTOR_DOCUMENTS_FULL_MESSAGE" to { _ -> JsonPrimitive("A subcontractor can hold up to 20 documents of each kind. Remove an old one first.") },
         "SUBCONTRACTOR_DOCUMENT_EXPIRY_INVALID_MESSAGE" to { _ -> JsonPrimitive("Enter the expiry date as a date, or leave it empty.") },
+        "ORG_COMPLIANCE_MESSAGES" to { _ -> JsonObject(mapOf("missing" to JsonPrimitive("Removed elsewhere."))) },
         "FILE_KEPT_ON_REMOVE_COPY" to { _ -> JsonPrimitive("Removed from this list. The file itself is kept so an admin can restore it.") },
         "UPLOAD_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
         "uploadAllowed" to { a ->
@@ -308,7 +309,7 @@ class SubcontractorDocumentEditorTest {
         assertEquals("2027-01-01", builderInputs.single().str("expiresOn"))
 
         expiryOutcome = "missing"
-        assertEquals(DocumentOutcome.DocumentGone, rig().editor.setExpiry(session, "s1", "rams", "zz", null))
+        assertEquals(DocumentOutcome.DocumentGone("Removed elsewhere."), rig().editor.setExpiry(session, "s1", "rams", "zz", null))
         expiryOutcome = "invalid"
         assertEquals(DocumentOutcome.Refused("Enter the expiry date as a date, or leave it empty."), rig().editor.setExpiry(session, "s1", "rams", "d1", "bad"))
         expiryOutcome = "unchanged"

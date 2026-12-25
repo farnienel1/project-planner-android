@@ -30,6 +30,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.fileDeletePermission
+import us.projectplanner.android.rulebook.lateRefusalTitle
 import us.projectplanner.android.rulebook.mergeOperativeQualificationWrite
 import us.projectplanner.android.rulebook.mergeQualificationCertificateUrls
 import us.projectplanner.android.rulebook.newQualificationCertificatePath
@@ -139,6 +140,9 @@ class QualificationsEditor(
     /** `NEW_DOCUMENT_ID_FORM`: an upper-case UUID, as iOS (`UUID().uuidString`). */
     private val newId: () -> String = { UUID.randomUUID().toString().uppercase() },
 ) {
+    /** `LATE_REFUSAL_TITLE` ("Change not saved"): what heads a change refused once its form had closed; null without an answer. */
+    suspend fun refusalTitle(): String? = engine.lateRefusalTitle()
+
     /** Whether [actionId] may be pressed now. */
     suspend fun gate(actionId: String): ActionGate = gate.gate(actionId, online.value)
 

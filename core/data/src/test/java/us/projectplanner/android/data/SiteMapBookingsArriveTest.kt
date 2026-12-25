@@ -48,6 +48,9 @@ class SiteMapBookingsArriveTest {
     private class Engine : RulebookEngine {
         val missing = mutableSetOf<String>()
 
+        /** Who `siteMapLeaveSummary` says is away. */
+        var away: List<JsonObject> = emptyList()
+
         /** False: no job has a place. */
         var placed = true
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
@@ -101,7 +104,8 @@ class SiteMapBookingsArriveTest {
             "parseCompanyDetails" -> obj()
             // The card's figures.
             "formatOverviewHours" -> JsonPrimitive((a[0] as JsonPrimitive).content.removeSuffix(".0"))
-            "siteMapLeaveSummary" -> obj("onAnnualLeave" to 0, "people" to emptyList<Any>())
+            "siteMapLeaveSummary" -> obj("onAnnualLeave" to away.size, "people" to away)
+            "UNKNOWN_PERSON_LABEL" -> JsonPrimitive("Nobody known")
             "jobManagerDisplayName" -> JsonPrimitive("")
             "deadlineDayText" -> a[0]
             else -> null
@@ -325,6 +329,19 @@ class SiteMapBookingsArriveTest {
         assertEquals(listOf(true, true, true), listOf(before, unanswered, arrived).map(waitOver::mayShow))
         assertEquals("another day's", false, waitOver.mayShow(arrived.copy(dayKey = "2026-12-23")))
         assertEquals("nothing while the day waits", false, rig.page.copy(bookings = WeekBookings.Loading).mayShow(arrived))
+    }
+
+    /** Somebody away whose name nobody knows reads `UNKNOWN_PERSON_LABEL`; without an answer there are no figures, never words of the app's own. */
+    @Test fun somebodyAwayWithoutANameReadsTheRulebooksWord() = runTest {
+        val reads = Live.Rows(emptyList(), false, 0, window = DownloadStart.From(startMs("2026-12-21")), serverAnswered = true)
+        val engine = Engine().apply { away = listOf(obj("name" to "Al Away"), obj("name" to null)) }
+        val day = DailyOverviewState.Ready(
+            dayKey = "2026-12-22", day = obj("jobCards" to emptyList<Any>()), settings = obj(), holidays = emptyList(), users = emptyList(), operatives = emptyList(),
+            bankHolidayDayKeys = emptyList(), bankHolidayStatus = HolidayStatus.Loaded, fromCache = false, failedSources = 0, bookingReads = listOf(reads, reads),
+        )
+        assertEquals(listOf("Al Away", "Nobody known"), engine.siteMapJobDay(day, obj("id" to "job-1"), emptyList(), session)?.onLeave)
+        engine.missing += "UNKNOWN_PERSON_LABEL"
+        assertEquals(null, engine.siteMapJobDay(day, obj("id" to "job-1"), emptyList(), session))
     }
 
     private companion object {
