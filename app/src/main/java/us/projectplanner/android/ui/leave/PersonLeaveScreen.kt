@@ -274,8 +274,9 @@ internal fun PersonLeaveContent(
     done?.let { DecisionToast(it, onDoneShown, Modifier.align(Alignment.BottomCenter)) }
     }
     adjustDone?.let { AdjustDoneAlert(it, onAdjustDoneShown) }
-    confirm?.let { asked ->
-        BookConfirmDialog(asked, shown?.name.orEmpty(), onCancel = { confirm = null }) {
+    // Kept while Android had closed the app too: it waits for the page, which has the person's name and what the answer is saved with.
+    if (shown != null) confirm?.let { asked ->
+        BookConfirmDialog(asked, shown.name, onCancel = { confirm = null }) {
             confirm = null
             when (asked) {
                 is BookConfirm.Book -> book.onBook(asked.dayKey, asked.slot)

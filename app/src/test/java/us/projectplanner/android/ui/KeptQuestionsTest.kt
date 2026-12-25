@@ -15,7 +15,7 @@ import us.projectplanner.android.ui.schedule.ClashMarkerUi
 class KeptQuestionsTest {
     private val anything = SaverScope { true }
 
-    private fun <T, S : Any> Saver<T, S>.kept(value: T): T? = with(this) { anything.save(value) }?.let(::restore)
+    private fun <T, S : Any> Saver<T, S>.kept(value: T): T? = with(this) { anything.save(value) }?.let { restore(it) }
 
     @Test fun eachQuestionComesBackAsItWas() {
         listOf(BookConfirm.Book("2026-12-22", "22 Dec 2026", "PM"), BookConfirm.Change("h1", "21 Dec 2026", "AM"))

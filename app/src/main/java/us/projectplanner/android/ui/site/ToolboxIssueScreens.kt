@@ -79,6 +79,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.clearOfTheSides
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.materials.SearchField
@@ -163,7 +164,7 @@ internal fun ToolboxIssueContent(form: ToolboxIssueForm, page: PageState<Toolbox
         }
         if (pinned && ready != null) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(PPInk.Line))
-            SendFooter(form, ready, sending, actions::send, Modifier.background(PPInk.Card).navigationBarsPadding())
+            SendFooter(form, ready, sending, actions::send, Modifier.background(PPInk.Card).clearOfTheSides().navigationBarsPadding())
         }
     }
 }

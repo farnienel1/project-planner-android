@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.leave
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -112,6 +113,24 @@ class PersonLeaveBookContentTest {
         rule.onNodeWithTag("personLeave.book.slot.PM").performClick()
         rule.onNodeWithTag("personLeave.book.confirm").performClick()
         tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("personLeave.confirm.text").assertTextEquals("Book PM annual leave for Ollie Op on 22 Dec 2026?")
+        rule.onNodeWithTag("personLeave.confirm.yes").performClick()
+        assertEquals(listOf("2026-12-22:PM"), booked)
+    }
+
+    /** Android closed the app meanwhile, so the page is read again: the question waits for it, or its "Book leave" would book nothing. */
+    @Test fun theKeptConfirmWaitsForThePage() {
+        var ui: PageState<PersonLeavePage> by mutableStateOf(page())
+        rule.setContent {
+            PersonLeaveContent(ui, onBack = {}, onMonth = {}, onReport = {}, book = PersonLeaveBookActions(onBook = { d, s -> booked += "$d:$s" }, onChange = { _, _ -> }))
+        }
+        tapDay("2026-12-22")
+        scrollTo("personLeave.book")
+        rule.onNodeWithTag("personLeave.book.slot.PM").performClick()
+        rule.onNodeWithTag("personLeave.book.confirm").performClick()
+        ui = PageState.Loading
+        rule.onNodeWithTag("personLeave.confirm").assertDoesNotExist()
+        ui = page()
         rule.onNodeWithTag("personLeave.confirm.text").assertTextEquals("Book PM annual leave for Ollie Op on 22 Dec 2026?")
         rule.onNodeWithTag("personLeave.confirm.yes").performClick()
         assertEquals(listOf("2026-12-22:PM"), booked)
