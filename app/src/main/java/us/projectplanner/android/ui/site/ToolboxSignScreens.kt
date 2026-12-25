@@ -79,6 +79,7 @@ import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsTalkWeek
 import us.projectplanner.android.data.ToolboxSignOutcome
+import us.projectplanner.android.rulebook.PackVerifier
 import us.projectplanner.android.rulebook.ToolboxSignerCopy
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.IconTile
@@ -227,10 +228,10 @@ internal fun SignTalkDialog(
     onSubmit: (String) -> Unit,
     onClose: () -> Unit,
 ) {
-    // Kept when the phone turns (sideways is how people make room to sign), as on the iPhone, and only for this talk:
-    // what was ticked and drawn for one never comes back on another.
-    var readConfirmed by key(issue.id) { rememberSaveable { mutableStateOf(false) } }
-    val pad = key(issue.id) { rememberSaveable(saver = SignaturePadState.Saver) { SignaturePadState() } }
+    // Kept as [rememberSignaturePad] says, and only for this talk as it was sent to this person: what was ticked and drawn for
+    // one never comes back on another, nor when they are taken off the talk and sent it again.
+    var readConfirmed by key(issue.id, issue.mine?.id) { rememberSaveable { mutableStateOf(false) } }
+    val pad = rememberSignaturePad(issue.id, issue.mine?.id)
     val density = LocalDensity.current.density
     val canSubmit = readConfirmed && pad.hasDrawing
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -410,20 +411,33 @@ internal class SignaturePadState {
     fun clear() = strokes.clear()
 
     companion object {
-        /** Each stroke as x, y, x, y… */
-        val Saver: Saver<SignaturePadState, ArrayList<FloatArray>> = Saver(
+        /** The [mark] of what is signed, then each stroke as x, y, x, y… A drawing made for another mark is not given back. */
+        fun saver(mark: String): Saver<SignaturePadState, ArrayList<Any>> = Saver(
             save = { pad ->
-                pad.strokes.mapTo(ArrayList<FloatArray>()) { points -> FloatArray(points.size * 2) { i -> if (i % 2 == 0) points[i / 2].x else points[i / 2].y } }
+                pad.strokes.mapTo(arrayListOf<Any>(mark)) { points -> FloatArray(points.size * 2) { i -> if (i % 2 == 0) points[i / 2].x else points[i / 2].y } }
             },
             restore = { kept ->
-                SignaturePadState().apply {
-                    kept.forEach { stroke ->
+                if (kept.firstOrNull() != mark) null else SignaturePadState().apply {
+                    kept.filterIsInstance<FloatArray>().forEach { stroke ->
                         stroke.indices.step(2).forEach { i -> Offset(stroke[i], stroke[i + 1]).let { if (i == 0) start(it) else extend(it) } }
                     }
                 }
             },
         )
     }
+}
+
+/**
+ * The pad for signing what [signed] tells apart from anything else (a talk; a sheet and its figures): empty as soon as one of
+ * them is another. The drawing stays when the phone turns (sideways is how people make room to sign), as on the iPhone. It
+ * also stays when Android closes the app behind the page and opens it there again, where the iPhone loses it (known issue
+ * #952). It is kept with the open page only and goes when that closes; [signed] is kept as a mark, never the figures.
+ */
+@Composable
+internal fun rememberSignaturePad(vararg signed: Any?): SignaturePadState {
+    val what = signed.toList()
+    val mark = remember(what) { PackVerifier.sha256Hex(what.toString().toByteArray()) }
+    return rememberSaveable(mark, saver = SignaturePadState.saver(mark)) { SignaturePadState() }
 }
 
 /**

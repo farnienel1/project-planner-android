@@ -950,6 +950,31 @@ class ManagerReviewContentTest {
         }
     }
 
+    /** Turning the phone: the signature stays, for the same person's sheet, total and signature only. */
+    @Test fun theSignatureStaysWhenThePhoneTurnsUnlessTheSheetMoved() {
+        var shown = managed
+        val tester = StateRestorationTester(rule)
+        tester.setContent { ManagerSignContent(shown, SheetReviewUi(), onBack = {}, onSign = {}) }
+        draw()
+        tester.emulateSavedInstanceStateRestore()
+        onSign("pay.managerSign.confirm").assertIsEnabled()
+        val signedAgain = JsonObject(request.shown + ("operativeSignedAt" to JsonPrimitive("2026-12-09T08:30:00.000Z")))
+        for (other in listOf(
+            managed.copy(totals = managed.totals!!.copy(total = "£1,600.00")),
+            managed.copy(request = request.copy(shown = signedAgain)),
+            managed.copy(request = request.copy(documentId = "timesheet_nia_1")),
+        )) {
+            shown = other
+            tester.emulateSavedInstanceStateRestore()
+            onSign("pay.managerSign.confirm").assertIsNotEnabled()
+            shown = managed
+            tester.emulateSavedInstanceStateRestore()
+            onSign("pay.managerSign.confirm").assertIsNotEnabled()
+            draw()
+            onSign("pay.managerSign.confirm").assertIsEnabled()
+        }
+    }
+
     /** iOS `ManagerTimesheetSignOffView`: the heading and who signs on the page, a card of 12 round the signature alone. */
     @Test fun theSignOffPagesCardIsRoundTheSignatureOnly() {
         rule.setContent { ManagerSignContent(managed, SheetReviewUi(), onBack = {}, onSign = {}) }

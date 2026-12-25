@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import us.projectplanner.android.ui.components.LocalAskingAgain
@@ -166,10 +167,31 @@ private fun SessionRoot(viewModel: SessionViewModel, lockFor: String?, sync: Off
     CompositionLocalProvider(LocalSignOutQueue provides sync.signOutQueue) { SessionScreens(ui, lockFor, viewModel, sync) }
 }
 
+/**
+ * [SessionUi.Checking]: somebody's account is being opened. As the app opens, or after sign-in, on the dark ground of the page
+ * before it ([CheckingScreen]). Opened again over a page of somebody signed in (the terms accepted, "Try again"), which is pale,
+ * on a pale one ([OpeningScreen]), so nothing flashes dark. Composed whatever [ui] is, to know what was up; it draws only then.
+ */
+@Composable
+internal fun OpeningAccount(ui: SessionUi) {
+    var overSignedIn by remember { mutableStateOf(false) }
+    SideEffect {
+        when (ui) {
+            is SessionUi.SignedIn -> overSignedIn = true
+            SessionUi.SignedOut -> overSignedIn = false
+            SessionUi.Checking, SessionUi.Switching -> Unit
+        }
+    }
+    if (ui == SessionUi.Checking) {
+        if (overSignedIn) OpeningScreen() else CheckingScreen()
+    }
+}
+
 @Composable
 private fun SessionScreens(ui: SessionUi, lockFor: String?, viewModel: SessionViewModel, sync: OfflineSyncViewModel) {
+    OpeningAccount(ui)
     when (val s = ui) {
-        SessionUi.Checking -> CheckingScreen()
+        SessionUi.Checking -> Unit
         SessionUi.Switching -> OpeningScreen(switching = true)
         SessionUi.SignedOut -> {
             DropPushTaps()

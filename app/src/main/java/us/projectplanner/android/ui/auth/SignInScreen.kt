@@ -266,7 +266,7 @@ fun SignInContent(
 /**
  * The page's ground, always dark: the sign-in page's, and before it the start page's and "Opening your organisation…"
  * (`StartupScreens.kt`). The launch window is its top colour (`Theme.ProjectPlanner.Start`), so the first change of colour
- * is Home itself.
+ * is Home itself, or the page that stands in its place. Over such a page "Opening your organisation…" is pale (`OpeningAccount`).
  */
 @Composable
 internal fun SignInGround(content: @Composable BoxScope.() -> Unit) {

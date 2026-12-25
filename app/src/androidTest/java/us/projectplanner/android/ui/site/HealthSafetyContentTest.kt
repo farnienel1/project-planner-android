@@ -1,10 +1,13 @@
 package us.projectplanner.android.ui.site
 
+import android.os.Parcel
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
@@ -726,10 +729,52 @@ class HealthSafetyContentTest {
         reach("hsSignTalk.submitSignature").assertIsEnabled().performClick()
         assertTrue("a base64 PNG", submitted.single().startsWith("iVBOR"))
 
-        issue = issue.copy(id = "another-talk")
+        // Another talk; then the first one sent again after they were taken off it.
+        for (other in listOf(issue.copy(id = "another-talk"), issue.copy(mine = mineAwaiting.copy(id = "sent-again")))) {
+            issue = other
+            tester.emulateSavedInstanceStateRestore()
+            reach("hsSignTalk.submitSignature").assertIsNotEnabled()
+            rule.onNodeWithText("Confirm you have read the talk and add your signature to submit.").assertExists()
+        }
+    }
+
+    /** Submit closes the page. Opened again for the same talk (the save was refused, say), it starts empty, on a turned phone too. */
+    @Test fun theSameTalkOpensEmptyAfterSubmit() {
+        var open by mutableStateOf(true)
+        val tester = StateRestorationTester(rule)
+        tester.setContent {
+            if (open) SignTalkDialog(operativePage.issues.first(), onOpenFile = {}, onReportFile = {}, onSubmit = { open = false }, onClose = {})
+        }
+        reach("hsSignTalk.readConfirmed").performClick()
+        reach("hsSignaturePad.canvas").performTouchInput { swipe(centerLeft, centerRight) }
+        tester.emulateSavedInstanceStateRestore()
+        reach("hsSignTalk.submitSignature").performClick()
+        rule.onNodeWithTag("hsSignTalk.page").assertDoesNotExist()
+        rule.runOnIdle { open = true }
+        reach("hsSignTalk.submitSignature").assertIsNotEnabled()
         tester.emulateSavedInstanceStateRestore()
         reach("hsSignTalk.submitSignature").assertIsNotEnabled()
         rule.onNodeWithText("Confirm you have read the talk and add your signature to submit.").assertExists()
+    }
+
+    /** As Android keeps it when it closes the app: written out and read again, which the restoration tester does not do. */
+    @Test fun theSignatureComesBackFromAndroidsOwnCopy() {
+        val pad = SignaturePadState().apply {
+            start(Offset(1f, 2f))
+            extend(Offset(3.5f, 4.25f))
+            start(Offset(9f, 9f))
+        }
+        val saver = SignaturePadState.saver("talk 1")
+        val scope = object : SaverScope {
+            override fun canBeSaved(value: Any) = true
+        }
+        val parcel = Parcel.obtain()
+        parcel.writeValue(with(saver) { scope.save(pad) })
+        parcel.setDataPosition(0)
+        @Suppress("UNCHECKED_CAST")
+        val kept = parcel.readValue(javaClass.classLoader) as ArrayList<Any>
+        parcel.recycle()
+        assertEquals(pad.strokes.map { it.toList() }, saver.restore(kept)!!.strokes.map { it.toList() })
     }
 
     @Test fun clearEmptiesThePad() {
