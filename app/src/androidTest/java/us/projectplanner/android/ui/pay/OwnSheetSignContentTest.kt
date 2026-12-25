@@ -296,8 +296,9 @@ class OwnSheetSignContentTest {
         onPage("pay.sign.confirm").assertIsNotEnabled()
     }
 
-    /** Turning the phone (sideways is how people make room to sign) makes the page again: the drawing stays, for the same sheet and figures only. */
+    /** Turning the phone (sideways is how people make room to sign) makes the page again: the drawing stays, for the same sheet, figures and bookings only. */
     @Test fun theDrawingStaysWhenThePhoneTurnsUnlessTheFiguresMoved() {
+        val shownFirst = page.shown
         var shown = page
         val drawings = mutableListOf<String>()
         val tester = StateRestorationTester(rule)
@@ -306,7 +307,14 @@ class OwnSheetSignContentTest {
         tester.emulateSavedInstanceStateRestore()
         onPage("pay.sign.confirm").assertIsEnabled().performClick()
         assertTrue("a base64 PNG", drawings.single().startsWith("iVBOR"))
-        for (other in listOf(page.copy(total = "£762.00", labour = "£750.00"), page.copy(changes = changes), page.copy(request = request.copy(documentId = "timesheet_sam_2")))) {
+        for (other in listOf(
+            page.copy(total = "£762.00", labour = "£750.00"),
+            page.copy(changes = changes),
+            page.copy(request = request.copy(documentId = "timesheet_sam_2")),
+            // The same totals, but not the same sheet, or not the same bookings.
+            page.copy(shown = shownFirst.copy(sheet = JsonObject(mapOf("managerNote" to JsonPrimitive("another"))))),
+            page.copy(shown = shownFirst.copy(bookings = JsonArray(listOf(JsonObject(mapOf("day" to JsonPrimitive("2026-12-02"))))))),
+        )) {
             shown = other
             tester.emulateSavedInstanceStateRestore()
             onPage("pay.sign.confirm").assertIsNotEnabled()

@@ -31,6 +31,9 @@ sealed interface PasswordResetAnswer {
     data object Unclear : PasswordResetAnswer
 }
 
+/** What a reset route says went wrong, in its own words; null when it said nothing (another page answered in its place). */
+private fun JsonObject?.routeError(): String? = this?.text("error")?.trim()?.ifEmpty { null }
+
 /** One request to the website's reset route ([WebPasswordResetRoute]; a fake in the tests). */
 fun interface PasswordResetRoute {
     suspend fun post(body: String): PasswordResetAnswer
@@ -55,11 +58,15 @@ class PasswordResetSender(private val route: PasswordResetRoute, private val fir
         val body = runCatching { Json.parseToJsonElement(answer.body) as? JsonObject }.getOrNull()
         return when (answer.status) {
             200 -> if ((body?.get("ok") as? JsonPrimitive)?.booleanOrNull == true) AuthResult.Done else NOT_SENT
-            400, 429 -> body?.text("error")?.trim()?.ifEmpty { null }?.let(AuthResult::Failed) ?: NOT_SENT
-            503 -> if (body?.text("fallback") == "firebase") firebase(address) else NOT_SENT
+            400, 429 -> body.routeError()?.let { AuthResult.Failed(it) } ?: NOT_SENT
+            503 -> if (body?.text("fallback") == "firebase") firebase(address) else unanswered(body)
+            in 500..599 -> unanswered(body)
             else -> NOT_SENT
         }
     }
+
+    /** A failure of the website's: in the route's own words nothing was sent; without them its host gave up on the route, as [PasswordResetAnswer.Unclear]. */
+    private fun unanswered(body: JsonObject?): AuthResult = if (body.routeError() != null) NOT_SENT else AuthResult.Failed(UNCONFIRMED, unconfirmed = true)
 
     companion object {
         /** Where the email's page leads back to, as the hand-off note gives it; the server picks the path from the email. */
@@ -103,7 +110,9 @@ class StaffPasswordResetSender(
         val body = runCatching { Json.parseToJsonElement(answer.body) as? JsonObject }.getOrNull()
         if (answer.status in 200..299) return if ((body?.get("ok") as? JsonPrimitive)?.booleanOrNull == true) AuthResult.Done else NOT_SENT
         // The route's own words, as the website shows them ("You cannot send a password reset to this person.").
-        return body?.text("error")?.trim()?.ifEmpty { null }?.let(AuthResult::Failed) ?: NOT_SENT
+        body.routeError()?.let { return AuthResult.Failed(it) }
+        // Without them a 5xx is the website's host, which gave up on the route: the email may have gone before that.
+        return if (answer.status in 500..599) AuthResult.Failed(UNCONFIRMED, unconfirmed = true) else NOT_SENT
     }
 
     companion object {
