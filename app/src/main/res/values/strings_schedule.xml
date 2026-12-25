@@ -39,7 +39,6 @@
     <string name="schedule_pending_leave_label">Pending Annual Leave - %1$s</string>
     <string name="schedule_bookings_section">Bookings</string>
     <string name="schedule_no_bookings_day">No bookings for this day.</string>
-    <string name="schedule_no_bookings">No bookings</string>
     <string name="schedule_projects_section">Project / small works</string>
     <string name="schedule_your_attendance">Your attendance</string>
     <string name="schedule_on_site">On-site bookings</string>
@@ -63,7 +62,6 @@
     <string name="schedule_hours_break">%1$s-minute unpaid break (%2$s–%3$s)</string>
     <string name="schedule_booking_subtitle">%1$s – %2$s · %3$s</string>
     <string name="schedule_ot_chip">OT %1$s</string>
-    <string name="schedule_clash_marker">Booking clash</string>
     <string name="schedule_close">Close</string>
     <string name="schedule_edit">Edit</string>
 

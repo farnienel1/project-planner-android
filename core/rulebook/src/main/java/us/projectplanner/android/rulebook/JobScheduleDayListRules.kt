@@ -71,6 +71,12 @@ private fun JsonElement.dayRow(): JobScheduleDayRow? {
 }
 
 /**
+ * `JOB_SCHEDULE_NO_BOOKINGS_TEXT`: "No bookings", what a day with none says in this list, and on My Schedule's operative
+ * week. iOS: the same words in Swift (`MyScheduleView.dayRow`).
+ */
+suspend fun RulebookEngine.noBookingsText(): String? = textConstant("JOB_SCHEDULE_NO_BOOKINGS_TEXT")
+
+/**
  * `jobScheduleDayList({ dayKeys, jobId?, bookings, managerSiteBookings, subcontractorBookings, settings, timeZone, todayKey })`:
  * the days in order, each with its bookings in the rulebook's order (managers, labour with the bookings made together
  * first, firms), counts and overtime. The bookings are the readers' rows. Null without an answer, or when a day does not

@@ -47,6 +47,7 @@ import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.canScheduleOperatives
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.flag
+import us.projectplanner.android.rulebook.noBookingsText
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.organizationWeek
 import us.projectplanner.android.rulebook.pageDayKey
@@ -162,6 +163,8 @@ sealed interface MyScheduleUi {
         val calendarButton: String? = null,
         /** The week's bookings are still being downloaded ([WeekBookings.Loading]): the button waits and says so. */
         val bookingsLoading: Boolean = false,
+        /** What an empty day of the operative week says (`JOB_SCHEDULE_NO_BOOKINGS_TEXT`). Null there: no answer, and the day says so in its place. */
+        val noBookings: String? = null,
     ) : MyScheduleUi {
         val selected: ScheduleDayUi? get() = days.firstOrNull { it.dayKey == selectedKey }
         /** The header's counts of the rows shown (iOS `managerNavyHeader`, `operativeNavyHeader`): days with a booking, bookings, days of approved leave. */
@@ -228,8 +231,8 @@ class MyScheduleViewModel @Inject constructor(
                     Mode.Unanswered -> flowOf(MyScheduleUi.RulesUnavailable)
                     Mode.Locked -> flowOf(MyScheduleUi.Locked)
                     else -> if (d == null || s == null) flowOf(MyScheduleUi.Loading) else combine(d.week(s, connectivity.isOnline), queued) { week, q -> present(d, week, s, m == Mode.Operative, q) }
-                        // The words on "Add to Calendar", while the rest of the page stands.
-                        .startedAgain(retryAsks) { it is MyScheduleUi.Ready && it.calendarButton == null }
+                        // The words on "Add to Calendar" and of an empty day, while the rest of the page stands.
+                        .startedAgain(retryAsks) { it is MyScheduleUi.Ready && (it.calendarButton == null || it.operative && it.noBookings == null) }
                 }
             }
             .combine(multiDays) { page, picked -> if (page is MyScheduleUi.Ready && !page.operative) page.copy(multiDays = picked) else page },
@@ -389,6 +392,7 @@ class MyScheduleViewModel @Inject constructor(
                 holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
                 calendarButton = engine.scheduleCalendarCopy()?.button,
                 bookingsLoading = state.bookings == WeekBookings.Loading,
+                noBookings = if (operative) engine.noBookingsText() else null,
             ).also { week = state }
         }
     }

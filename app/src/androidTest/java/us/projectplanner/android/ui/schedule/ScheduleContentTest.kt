@@ -6,6 +6,7 @@ import us.projectplanner.android.ui.OnPhone
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -32,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.test.hasText
+import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.assertCornerRadius
 import us.projectplanner.android.ui.assertLiftedTile
@@ -71,7 +73,7 @@ class ScheduleContentTest {
 
     /** [multi]: "Book more than one day" on with these days picked (the strip shows only then, as iOS). */
     private fun ready(operative: Boolean, selected: String = "2026-12-08", multi: List<String>? = null) =
-        MyScheduleUi.Ready(operative, selected, "2026-12-08", "2026-12-07", "2026-12-13", days(), offline = false, multiDays = multi)
+        MyScheduleUi.Ready(operative, selected, "2026-12-08", "2026-12-07", "2026-12-13", days(), offline = false, multiDays = multi, noBookings = "No bookings".takeIf { operative })
 
     private val shifts = mutableListOf<Int>()
     private val picked = mutableListOf<String>()
@@ -141,6 +143,38 @@ class ScheduleContentTest {
     @Test fun anEmptyDaySaysSo() {
         show(ready(operative = false, selected = "2026-12-09"))
         rule.onNodeWithText("No bookings for this day.").assertIsDisplayed()
+    }
+
+    /** An empty day of the operative week says the rulebook's words; without them, that the rules could not be loaded, with Try again. */
+    @Test fun theOperativeWeeksEmptyDaySaysTheRulebooksWords() {
+        var asks = 0
+        var ui by mutableStateOf(ready(operative = true).copy(noBookings = "Nothing booked"))
+        rule.setContent {
+            CompositionLocalProvider(LocalAskAgain provides { asks++ }) {
+                MyScheduleContent(ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {})
+            }
+        }
+        val page = rule.onNodeWithTag("schedule.page")
+        page.performScrollToNode(hasTestTag("schedule.none.2026-12-07"))
+        rule.onNodeWithTag("schedule.none.2026-12-07").assertTextEquals("Nothing booked")
+
+        rule.runOnIdle { ui = ui.copy(noBookings = null) }
+        page.performScrollToNode(hasTestTag("schedule.none.2026-12-07.retry"))
+        rule.onNodeWithTag("schedule.none.2026-12-07.rulesUnavailable").assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("schedule.none.2026-12-07.retry").performClick()
+        assertEquals(1, asks)
+        // The days with a booking stand.
+        page.performScrollToNode(hasTestTag("schedule.booking.m1"))
+        rule.onNodeWithTag("schedule.booking.m1").assertIsDisplayed()
+    }
+
+    /** iOS `.accessibilityLabel(marker.title)`: an approved clash is not read out as one still to settle. */
+    @Test fun theClashMarkerIsReadOutByItsOwnTitle() {
+        var shown by mutableStateOf(marker)
+        rule.setContent { BookingRow(b1.copy(marker = shown), onMarker = {}) }
+        rule.onNodeWithTag("schedule.booking.b1.marker").assertContentDescriptionEquals("Booking clash")
+        rule.runOnIdle { shown = marker.copy(approved = true, title = "Clash approved") }
+        rule.onNodeWithTag("schedule.booking.b1.marker").assertContentDescriptionEquals("Clash approved")
     }
 
     @Test fun theClashMarkerOpensWarnings() {

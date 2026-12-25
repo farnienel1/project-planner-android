@@ -54,6 +54,11 @@ class JobScheduleDayListRulesTest {
         assertTrue(rows.count { it.group != null } >= 2)
     }
 
+    /** My Schedule says it of an empty day too. */
+    @Test fun aDayWithNoBookingsHasItsWords() = runTest {
+        assertEquals("No bookings", engine.noBookingsText())
+    }
+
     @Test fun everyContractLeaveGroupReadsThroughTheWrapper() = runTest {
         val entries = contract("bookingLeaveGroupWriteFields")
         assertTrue("entries: ${entries.size}", entries.size >= 2)
