@@ -419,6 +419,24 @@ class AddUserContentTest {
         }
     }
 
+    /** The same under a ghost's two boxes, said while typing (`typedMoney`, 1.181.0, P778). */
+    @Test fun aGhostsUnclearDayRateIsReadUnderEachCondition() = aGhostsUnclearRateIsRead(AddUserForm.DAY)
+
+    @Test fun aGhostsUnclearHourlyRateIsReadUnderEachCondition() = aGhostsUnclearRateIsRead(AddUserForm.HOURLY)
+
+    private fun aGhostsUnclearRateIsRead(basis: String) {
+        val why = "Type the amount like 1250, 1,250 or 1,250.50."
+        val form = filled.copy(ghost = true, email = "", ghostBasis = basis, operativeRate = "1,25", ghostHourly = "1,25")
+        rule.showUnderEachCondition(content = {
+            AddUserContent(PageState.Ready(ui(form, ghost = true, canProceed = false).copy(rateUnclear = why, disabledTitle = why)), NoAddUserActions, onClose = {})
+        }) { condition ->
+            rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.payRateRequired"))
+            rule.onNodeWithTag("addUser.payRateRequired").assertUsable().assertTextEquals(why)
+            rule.textOf("addUser.payRateRequired").assertTextNotCut()
+            if (condition.dark) rule.textOf("addUser.payRateRequired").assertStandsOutInDark()
+        }
+    }
+
     /** iOS `wizardHeader`: a `Spacer` always parts the title from "Step 1 of 4". */
     @Test fun theTitleKeepsClearOfTheStepUnderEachCondition() = rule.showUnderEachCondition(content = {
         AddUserContent(PageState.Ready(ui(filled.copy(step = 1))), NoAddUserActions, onClose = {})

@@ -78,14 +78,15 @@ class TimesheetEntryAmountEditorTest {
         "isTimesheetAwaitingSignOff" to { _ -> JsonPrimitive(true) },
         // The stored sheet as it is read now: its entries as stored.
         "timesheetLoadedSheet" to { a -> a[0].jsonObject },
+        cannedTypedMoney,
         "timesheetReviewAmountEdit" to { a -> editInput = a[0].jsonObject; edit },
         "timesheetSavePlan" to { a -> planInput = a[0].jsonObject; plan },
     )
 
     private class Rig(val editor: TimesheetEntryAmountEditor, val sink: FakeSink)
 
-    private fun rig(online: Boolean = true, stored: JsonObject? = sheet): Rig {
-        val engine = CannedEngine(answers())
+    private fun rig(online: Boolean = true, stored: JsonObject? = sheet, rules: Map<String, (JsonArray) -> JsonElement> = answers()): Rig {
+        val engine = CannedEngine(rules)
         val sink = FakeSink()
         stored?.let { sink.docs[path] = it }
         val writer = FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000)
@@ -139,28 +140,41 @@ class TimesheetEntryAmountEditorTest {
         assertEquals("SERVER_TIME", fields["updatedAt"])
     }
 
+    /** Rulebook 1.181.0 (P778, P497). Failed before: "£1,250" was refused, though it can only be 1,250. */
     @Test
-    fun textThatIsNotANumberGoesToTheRuleAsTextAndItsRefusalIsShown() = runTest {
+    fun aSignAndAThousandsCommaAreRead() = runTest {
+        assertEquals(AmountEditOutcome.Saved, rig().save("£1,250"))
+        assertEquals(JsonPrimitive(1250.0), editInput!!["newAmount"])
+        assertEquals("a reviewer may type 0", AmountEditOutcome.Saved, rig().save("0"))
+        assertEquals(JsonPrimitive(0.0), editInput!!["newAmount"])
+    }
+
+    @Test
+    fun aTextTheRuleCannotReadIsRefusedInItsWordsAndTheSheetIsNotEvenRead() = runTest {
+        for (typed in listOf("1,25", "ten", "-3")) {
+            val r = rig()
+            assertEquals(typed, AmountEditOutcome.Refused(TYPED_MONEY_UNCLEAR), r.save(typed))
+            assertEquals(null, editInput)
+            assertEquals(0, r.sink.transactionRuns)
+        }
+    }
+
+    @Test
+    fun anEmptyBoxIsAnsweredByTheEditsOwnRule() = runTest {
         edit = json("""{"refusal":"badAmount","message":"Enter an amount of 0 or more.","entry":null,"sheet":{},"reviewWrite":{},"entryReviews":null,
             "follows":{"reapplySignedCopy":false,"signOffAgain":false}}""")
         val r = rig()
-        assertEquals(AmountEditOutcome.Refused("Enter an amount of 0 or more."), r.save("£1,250"))
-        assertEquals(JsonPrimitive("£1,250"), editInput!!["newAmount"])
+        assertEquals(AmountEditOutcome.Refused("Enter an amount of 0 or more."), r.save(""))
+        assertEquals(JsonPrimitive(""), editInput!!["newAmount"])
         assertEquals(null, planInput)
         assertTrue(r.sink.committedUpdates.isEmpty())
     }
 
     @Test
-    fun typedTextIsReadAsADecimalNumberOnly() {
-        assertEquals(JsonPrimitive(12.5), typedAmount(" 12.50 "))
-        assertEquals(JsonPrimitive(-3.0), typedAmount("-3"))
-        assertEquals(JsonPrimitive(0.5), typedAmount(".5"))
-        // A trailing point, as iOS `Double("12.")` takes it.
-        assertEquals(JsonPrimitive(12.0), typedAmount("12."))
-        assertEquals(JsonPrimitive("."), typedAmount("."))
-        assertEquals(JsonPrimitive("12,50"), typedAmount("12,50"))
-        assertEquals(JsonPrimitive(""), typedAmount("  "))
-        assertEquals(JsonPrimitive("1e3"), typedAmount("1e3"))
+    fun noReadingOfTheTypedTextSavesNothing() = runTest {
+        val r = rig(rules = answers() - "typedMoney")
+        assertEquals(AmountEditOutcome.RulesUnavailable, r.save())
+        assertEquals(0, r.sink.transactionRuns)
     }
 
     @Test

@@ -80,10 +80,14 @@ class EditUserPayContentTest {
         rule.onNodeWithTag("editUser.detail.employment").performScrollTo().assertTextContains("Self-Employed").performClick()
         rule.onNodeWithTag("editUser.employment.paye").performClick()
         rule.onNodeWithTag("editUser.dayRate.field").performScrollTo().assertTextContains("200.00").performTextReplacement("220")
-        // Not a rate: refused at the field, so nothing is handed over.
-        rule.onNodeWithTag("editUser.dayRate.field").performTextReplacement("abc")
-        rule.onNodeWithTag("editUser.dayRate.field").assertTextContains("220")
-        assertEquals(listOf("first Ollie", "surname Opp", "mobile 07700 900123", "type paye", "rate 220"), calls)
+        // Whatever is typed is handed over: the rulebook says what it is (`typedMoney`, 1.181.0, P778). Before, "1,250.00" could not be typed.
+        for (typed in listOf("1,250.00", "£1,250", "abc")) {
+            rule.onNodeWithTag("editUser.dayRate.field").performTextReplacement(typed)
+            rule.onNodeWithTag("editUser.dayRate.field").assertTextContains(typed)
+        }
+        assertEquals(
+            listOf("first Ollie", "surname Opp", "mobile 07700 900123", "type paye", "rate 220", "rate 1,250.00", "rate £1,250", "rate abc"), calls,
+        )
     }
 
     @Test fun aPersonWithNoMobileHasOptionalInTheField() {

@@ -470,7 +470,7 @@ private fun EmploymentFields(ui: AddUserUi, actions: AddUserActions) {
         RateField(if (operative) f.operativeRate else f.managerRate, stringResource(R.string.add_user_rate_day_hint), stringResource(R.string.add_user_per_day), "$TAG.eG250", ui.context.currencySymbol) { v ->
             actions.update { if (operative) it.copy(operativeRate = v) else it.copy(managerRate = v) }
         }
-        f.rateFieldError?.let { Text(it, fontSize = 12.sp, color = PPInk.Red, modifier = Modifier.testTag("$TAG.payRateRequired")) }
+        RateError(ui)
         Text(
             when {
                 ui.rateRequired -> ui.rateRequiredMessage
@@ -511,7 +511,14 @@ private fun GhostPay(ui: AddUserUi, actions: AddUserActions) {
     } else {
         RateField(f.operativeRate, stringResource(R.string.add_user_rate_day_hint), stringResource(R.string.add_user_per_day), "$TAG.eG250", ui.context.currencySymbol) { v -> actions.update { it.copy(operativeRate = v) } }
     }
+    RateError(ui)
     Text(ui.ghostWords.rateRequired, fontSize = 12.sp, color = PPInk.Ink2)
+}
+
+/** Why the rate above was refused (`payRateRequiredError`, `typedMoney`). */
+@Composable
+private fun RateError(ui: AddUserUi) {
+    ui.rateError?.let { Text(it, fontSize = 12.sp, color = PPInk.Red, modifier = Modifier.testTag("$TAG.payRateRequired")) }
 }
 
 // MARK: Step 3
