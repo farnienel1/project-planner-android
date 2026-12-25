@@ -106,6 +106,7 @@ import us.projectplanner.android.ui.components.TrackerStep
 import us.projectplanner.android.ui.components.nameInitials
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.components.JobHeaderBlock
+import us.projectplanner.android.ui.schedule.WhenClosed
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPFamily
@@ -146,11 +147,8 @@ fun ScheduleBookingScreen(
     LaunchedEffect(session, jobId, visit) { viewModel.open(session, shared, jobId, kind, visit) }
     val shown by viewModel.visit.collectAsStateWithLifecycle()
     val model by viewModel.model.collectAsStateWithLifecycle()
-    val closed by viewModel.closed.collectAsStateWithLifecycle()
     viewModel.asking.collectAsStateWithLifecycle()
-    LaunchedEffect(closed) {
-        val days = closed ?: return@LaunchedEffect
-        viewModel.closeHandled()
+    WhenClosed(viewModel.closed, viewModel::closeHandled) { days ->
         if (days.isNotEmpty()) onBooked(days)
         onClose()
     }

@@ -143,7 +143,7 @@ class ScheduleSubcontractorModelTest {
 
     private class Harness(val model: ScheduleSubcontractorModel, val closed: MutableList<List<String>>)
 
-    private fun CoroutineScope.harness(source: Source = Source(), saver: SubcontractorBookingSaving = Saver(), online: Boolean = true, calendarRules: RulebookEngine = engine(), asked: Flow<Unit>? = null): Harness {
+    private fun CoroutineScope.harness(source: Source = Source(), saver: SubcontractorBookingSaving = Saver(), online: Boolean = true, calendarRules: RulebookEngine = engine(), asked: Flow<Unit>? = null, refusedAfterLeaving: () -> Unit = {}): Harness {
         val closed = mutableListOf<List<String>>()
         val model = ScheduleSubcontractorModel(
             engine = engine(),
@@ -154,6 +154,7 @@ class ScheduleSubcontractorModelTest {
             online = MutableStateFlow(online),
             scope = this,
             asked = asked,
+            refusedAfterLeaving = refusedAfterLeaving,
             onClose = { closed += it },
         )
         model.start()
@@ -535,6 +536,31 @@ class ScheduleSubcontractorModelTest {
         advanceUntilIdle()
         assertEquals("every day is booked", listOf(MONDAY, TUESDAY), kept)
         assertTrue("the page opened since stays open", h.closed.isEmpty())
+    }
+
+    @Test
+    fun aSaveRefusedAfterThePageWasLeftIsSaidOverTheApp() = runTest(UnconfinedTestDispatcher()) {
+        var refusals = 0
+        val refused = finished(BookingSaveOutcomeText.NOT_SAVED, "Booking not saved", "Missing or insufficient permissions.", clears = false)
+        for (outcome in listOf(refused, CONFIRMED)) {
+            val server = CompletableDeferred<Unit>()
+            val visit = CoroutineScope(backgroundScope.coroutineContext + Job(backgroundScope.coroutineContext[Job]))
+            val slow = SubcontractorBookingSaving { _, request ->
+                server.await()
+                SubcontractorSaveReport(outcome, if (outcome == refused) emptyList() else request.days.map { it.dayKey })
+            }
+            val h = visit.harness(saver = slow, refusedAfterLeaving = { refusals++ })
+            h.model.ready()
+            h.model.selectFirm("F1")
+            advanceUntilIdle()
+            h.model.confirm()
+            advanceUntilIdle()
+            visit.cancel()
+            server.complete(Unit)
+            advanceUntilIdle()
+            assertNull(h.model.alert.value)
+        }
+        assertEquals("the refusal, not the booking made", 1, refusals)
     }
 
     /** The firms can be read before the people are: Confirm would have said "This booking could not be saved." */

@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 import us.projectplanner.android.data.BookLabourData
 import us.projectplanner.android.data.BookingSaver
 import us.projectplanner.android.data.DailyOverviewData
+import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.ScheduleSources
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.offline.Connectivity
@@ -34,6 +35,7 @@ class BookLabourViewModel @Inject constructor(
     private val saver: BookingSaver,
     private val connectivity: Connectivity,
     private val outbox: OutboxStore,
+    private val lateRefusals: LateRefusals,
 ) : ViewModel() {
     private val visits = PageVisit(viewModelScope)
     private val _model = MutableStateFlow<BookLabourModel?>(null)
@@ -85,6 +87,7 @@ class BookLabourViewModel @Inject constructor(
             online = connectivity.isOnline,
             scope = scope,
             selfBooking = selfBooking,
+            refusedAfterLeaving = { lateRefusals.refusedFor(session.uid) },
             onClose = { booked -> _closed.value = booked },
         )
         model.start()

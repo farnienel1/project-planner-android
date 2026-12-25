@@ -30,6 +30,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.BookingSaveExisting
+import us.projectplanner.android.data.BookingSaveInput
 import us.projectplanner.android.data.BookingSaveOutcome
 import us.projectplanner.android.data.BookingSaveReport
 import us.projectplanner.android.data.BookingSaving
@@ -309,6 +310,8 @@ class ScheduleBookingModel(
     private val scope: CoroutineScope,
     /** Somebody pressed Try again ([us.projectplanner.android.data.PlannedListener.retryAsks]). */
     private val asked: Flow<Unit>? = null,
+    /** Something was not saved and the person has left the page (it was opened again since): the app-wide "Change not saved". */
+    private val refusedAfterLeaving: () -> Unit = {},
     /** The screen closes; [bookedDays] are the days just booked (the job's week moves to the first), or empty. */
     private val onClose: (bookedDays: List<String>) -> Unit = {},
 ) {
@@ -864,20 +867,30 @@ class ScheduleBookingModel(
     fun confirm() {
         val ready = _ui.value as? ScheduleBookingUi.Ready ?: return
         if (ready.blocked != null) return
-        val snap = snapshot ?: return
         val d = draft.value
         if (d.saving) return
         draft.update { it.copy(saving = true) }
         scope.launch {
-            val picked = d.people.mapNotNull { key -> snap.people.firstOrNull { it.key == key } }
-            val shared = shared(d)
-            val input = shared?.let { source.input(snap, session, ScheduleBookingSelection(d.days, picked, it, overridesOf(d, picked)), d.decisions, saver) }
             // Once started, every booking is written even if Back is pressed and the page opened again meanwhile, as Book labour.
-            val report = if (input == null) BookingSaveReport(BookingSaveOutcome.RulesUnavailable) else withContext(NonCancellable) { saver.save(session, input) }
+            val report = withContext(NonCancellable) {
+                // Another page's save may still be writing: its days are read after it, so none is booked twice.
+                saver.waitForEarlierSaves()
+                // Left meanwhile: this page's bookings are no longer kept up to date, so nothing is saved on them.
+                val input = if (this@launch.isActive) inputNow(d) else null
+                if (input == null) BookingSaveReport(BookingSaveOutcome.RulesUnavailable) else saver.save(session, input)
+            }
             Feedback.play(FeedbackDecision.bookingSave(report.outcome))
-            // This visit is over: the page opened since is left alone.
-            if (isActive) finished(report, d)
+            // This visit is over: the page opened since is left alone, and what was not saved is said over the app.
+            if (isActive) finished(report, d) else if (report.outcome.leavesSomethingUnsaved) refusedAfterLeaving()
         }
+    }
+
+    /** What [d] saves, on the bookings stored now. Null: no answer. */
+    private suspend fun inputNow(d: Draft): BookingSaveInput? {
+        val snap = snapshot ?: return null
+        val picked = d.people.mapNotNull { key -> snap.people.firstOrNull { it.key == key } }
+        val shared = shared(d) ?: return null
+        return source.input(snap, session, ScheduleBookingSelection(d.days, picked, shared, overridesOf(d, picked)), d.decisions, saver)
     }
 
     private fun finished(report: BookingSaveReport, d: Draft) {
