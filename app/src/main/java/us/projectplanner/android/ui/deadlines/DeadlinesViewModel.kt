@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -31,12 +32,14 @@ import us.projectplanner.android.data.DeadlinesPage
 import us.projectplanner.android.data.DeadlineRow
 import us.projectplanner.android.data.DeadlinesData
 import us.projectplanner.android.data.DeadlinesState
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.attachableAudits
 import us.projectplanner.android.rulebook.DeadlineHistoryLine
 import us.projectplanner.android.rulebook.DeadlineListChoices
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.files.AttachmentIntake
+import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
@@ -168,7 +171,7 @@ class DeadlinesViewModel @Inject constructor(
     private val uploaders: Provider<AttachmentUploader>,
     private val reminderRows: DeadlineReminderWriting,
     @ApplicationContext private val app: Provider<Context>,
-) : ViewModel(), StartsAgain {
+) : ViewModel(), StartsAgain, SaysWhatFailed {
     private val data = MutableStateFlow<DeadlinesPage?>(null)
     private var latest: DeadlinesState.Ready? = null
     private var session: Session? = null
@@ -182,6 +185,13 @@ class DeadlinesViewModel @Inject constructor(
 
     private val _controller = MutableStateFlow<DeadlineEditController?>(null)
     val controller: StateFlow<DeadlineEditController?> = _controller
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]). */
+    override val failed: Flow<LateReason?> get() = _controller.flatMapLatest { it?.failed ?: flowOf(null) }
+
+    override fun failedTold() {
+        _controller.value?.dismissAlert()
+    }
 
     val ui: StateFlow<DeadlinesUi> = data
         .flatMapLatest { source ->

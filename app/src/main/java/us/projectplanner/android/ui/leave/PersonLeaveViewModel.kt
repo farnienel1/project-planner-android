@@ -26,8 +26,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.R
 import us.projectplanner.android.data.AnnualLeaveAdjuster
 import us.projectplanner.android.data.HolidayStatus
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.LeaveAdjustBasis
 import us.projectplanner.android.data.LeaveAdjustPreview
 import us.projectplanner.android.data.LeaveAdjustResult
@@ -50,6 +52,7 @@ import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackDecision
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.feedback.SaveFeedback
+import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.time.YearMonth
@@ -283,7 +286,7 @@ sealed interface AdjustDone {
 class PersonLeaveViewModel @Inject constructor(
     private val adjuster: AnnualLeaveAdjuster,
     private val booker: PersonLeaveBooker,
-) : ViewModel(), StartsAgain {
+) : ViewModel(), StartsAgain, SaysWhatFailed {
     private val source = MutableStateFlow<Pair<PersonLeaveReads, String>?>(null)
     private val monthOffset = MutableStateFlow(0)
     private val draft = MutableStateFlow(AdjustDraft())
@@ -339,6 +342,28 @@ class PersonLeaveViewModel @Inject constructor(
 
     /** The alert after booking or changing the person's leave, until [bookDoneShown]. */
     val bookDone: StateFlow<BookDone?> = bookDoneState.asStateFlow()
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]), under the person's name. */
+    override val failed: Flow<LateReason?>
+        get() = combine(bookDoneState, draft) { booked, adjusting ->
+            val name = (state.value as? PersonLeaveState.Ready)?.let { AnnualLeaveViewModel.nameOf(it.person) }
+            when (booked) {
+                is BookDone.Error -> booked.message?.let { LateReason.Words(it, name) } ?: LateReason.Own(R.string.person_leave_book_failed, name)
+                BookDone.NotAllowed -> LateReason.Own(R.string.person_leave_book_not_allowed, name)
+                BookDone.RulesUnavailable -> LateReason.NoRules(name)
+                is BookDone.Saved, is BookDone.Removed, null -> when (val error = adjusting.error) {
+                    null -> null
+                    is AdjustError.Text -> LateReason.Words(error.text, name)
+                    AdjustError.RulesUnavailable -> LateReason.NoRules(name)
+                    AdjustError.NotSaved -> (words.value as? AdjustWords.Answer)?.words?.copy?.failed?.let { LateReason.Words(it, name) } ?: LateReason.NoRules(name)
+                }
+            }
+        }
+
+    override fun failedTold() {
+        bookDoneState.value = null
+        draft.update { it.copy(error = null) }
+    }
 
     /** Asked again as the connection changes (iOS `.onlineOnly(isOnline:)`). */
     private val bookAvailability: Flow<BookAvailability> = booker.connection

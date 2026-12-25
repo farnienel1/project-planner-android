@@ -1,0 +1,59 @@
+package us.projectplanner.android.ui.offline
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.R
+import us.projectplanner.android.data.LateReason
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
+
+/** "Change not saved" over the app: a booking refused late, and a save that failed once its page had been left ([LateReason]). */
+@RunWith(AndroidJUnit4::class)
+class LateRefusalAlertTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val booking = "This change couldn't be saved. Please check the booking and try again."
+    private val title = "Change not saved"
+
+    @Test fun itSaysWhyUnderWhatItWasAbout() {
+        val rules = rule.activity.getString(R.string.engine_failed)
+        val ui = mutableStateOf(LateRefusalUi(title, booking))
+        var read = 0
+        rule.setContent { LateRefusalAlert(ui.value) { read++ } }
+        rule.onNodeWithText(title).assertExists()
+        for ((shown, words) in listOf(
+            LateRefusalUi(title, booking) to booking,
+            LateRefusalUi(title, null, LateReason.Words("You don't have permission")) to "You don't have permission",
+            LateRefusalUi(title, null, LateReason.Words("You don't have permission", about = "Acme Ltd")) to "Acme Ltd\nYou don't have permission",
+            LateRefusalUi(title, null, LateReason.Own(R.string.deadline_not_allowed, about = "First fix")) to "First fix\n" + rule.activity.getString(R.string.deadline_not_allowed),
+            LateRefusalUi(title, null, LateReason.Own(R.string.job_form_error_failed_project, about = " ", detail = "Offline")) to
+                rule.activity.getString(R.string.job_form_error_failed_project, "Offline"),
+            LateRefusalUi(title, null, LateReason.NoRules(about = "Ann Ay")) to "Ann Ay\n$rules",
+        )) {
+            ui.value = shown
+            rule.waitForIdle()
+            rule.onNodeWithTag("lateRefusal.message").assertTextEquals(words)
+        }
+        rule.onNodeWithTag("lateRefusal.ok").performClick()
+        rule.waitForIdle()
+        assertEquals(1, read)
+    }
+
+    @Test fun itReadsUnderEachPhoneCondition() = rule.showUnderEachCondition(
+        content = { LateRefusalAlert(LateRefusalUi(title, null, LateReason.Words("Missing or insufficient permissions.", about = "Some bookings not saved")), onOk = {}) },
+    ) {
+        rule.assertTextsNotCut("lateRefusal")
+        rule.onNodeWithTag("lateRefusal.ok").assertUsable()
+    }
+}

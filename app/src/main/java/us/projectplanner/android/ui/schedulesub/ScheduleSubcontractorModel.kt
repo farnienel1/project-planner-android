@@ -20,6 +20,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.BookingSaveOutcome
 import us.projectplanner.android.data.HolidayStatus
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.ScheduleSubcontractorSnapshot
 import us.projectplanner.android.data.ScheduleSubcontractorSource
 import us.projectplanner.android.data.ScheduleSubcontractorState
@@ -30,6 +31,7 @@ import us.projectplanner.android.data.SubcontractorBookingSaver
 import us.projectplanner.android.data.SubcontractorBookingSaving
 import us.projectplanner.android.data.SubcontractorDayTimes
 import us.projectplanner.android.data.SubcontractorSaveReport
+import us.projectplanner.android.data.lateReason
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.startedAgain
@@ -187,7 +189,9 @@ class ScheduleSubcontractorModel(
     /** Somebody pressed Try again ([us.projectplanner.android.data.PlannedListener.retryAsks]). */
     private val asked: Flow<Unit>? = null,
     /** Something was not saved and the person has left the page (it was opened again since): the app-wide "Change not saved". */
-    private val refusedAfterLeaving: () -> Unit = {},
+    private val refusedAfterLeaving: (LateReason) -> Unit = {},
+    /** Whether this visit's page is still open ([us.projectplanner.android.ui.nav.OpenPages]): Back closes it, and the save goes on. */
+    private val pageOpen: () -> Boolean = { true },
     /** The screen closes; [bookedDays] are the days kept (the job's week moves to the first), or empty. */
     private val onClose: (bookedDays: List<String>) -> Unit = {},
 ) {
@@ -510,9 +514,9 @@ class ScheduleSubcontractorModel(
             // Once started, every day is saved even if Back is pressed and the page opened again meanwhile, as Book labour.
             val report = withContext(NonCancellable) { saver.save(session, request) }
             Feedback.play(FeedbackDecision.bookingSave(report.outcome))
-            // This visit is over: the page opened since is left alone (its own days stay, and it does not close), and
-            // what was not saved is said over the app.
-            if (isActive) finished(report) else if (report.outcome.leavesSomethingUnsaved) refusedAfterLeaving()
+            // This visit is over, or its page has closed: a page opened since is left alone (its own days stay, and it does
+            // not close), and what was not saved is said over the app, with the reason.
+            if (isActive && pageOpen()) finished(report) else report.outcome.lateReason()?.let(refusedAfterLeaving)
         }
     }
 

@@ -12,8 +12,10 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.LateReason
 
 /**
  * Known issues #815 and #817: a form listens while its page is open and no longer, and a list opened again starts as new
@@ -28,6 +30,13 @@ class OpenPagesTest {
     private class Kept : StartsAgain {
         var starts = 0
         override fun startAgain() { starts++ }
+    }
+
+    /** A page's view model with an alert of its own. */
+    private class Saves : SaysWhatFailed {
+        val alert = MutableStateFlow<LateReason?>(null)
+        override val failed = alert
+        override fun failedTold() { alert.value = null }
     }
 
     /** What [PageHost] tells after each step. */
@@ -119,6 +128,30 @@ class OpenPagesTest {
         assertEquals(0, list.starts)
         step { nav.back() }
         assertEquals(1, list.starts)
+    }
+
+    /** A save goes on after Back: its refusal is the page's to say while that is open, else the app's, once. */
+    @Test fun whatFailsOnceThePageHasClosedIsSaidOverTheApp() = runTest {
+        val page = Page(Routes.DEADLINES, mapOf("id" to "j1"))
+        val refused = LateReason.Words("You don't have permission")
+        val model = Saves()
+        val said = mutableListOf<LateReason>()
+        step { nav.open(Routes.DEADLINES, "id" to "j1") }
+        repeat(2) { pages.sayWhatFailed(model, backgroundScope, page) { why -> said += why } }
+        step { nav.open(Routes.DEADLINE, "id" to "j1") }
+        step { model.alert.value = refused }
+        assertTrue("open, also under another page: it says it itself", said.isEmpty())
+        assertEquals(refused, model.alert.value)
+        step { nav.back() }
+        step { nav.back() }
+        assertTrue("already said by the page", said.isEmpty())
+        model.alert.value = null
+        runCurrent()
+        step { model.alert.value = refused }
+        assertEquals("once, however often the page was opened", listOf<LateReason>(refused), said)
+        assertNull("and not again on the page", model.alert.value)
+        step { model.alert.value = refused }
+        assertEquals("the next one too", 2, said.size)
     }
 
     @Test fun aModelIsWatchedOnce() = runTest {

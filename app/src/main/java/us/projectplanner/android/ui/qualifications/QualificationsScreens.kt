@@ -45,6 +45,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -55,9 +56,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import us.projectplanner.android.R
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.QUALIFICATIONS_LIBRARY_ACTION
 import us.projectplanner.android.data.QualificationChip
 import us.projectplanner.android.data.QualificationLibrary
@@ -82,6 +85,7 @@ import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.components.keepsMoreThanTheBar
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.materials.SearchField
+import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
@@ -231,7 +235,7 @@ internal class StarterLibrary(private val scope: CoroutineScope, private val fil
 class QualificationLibraryViewModel @Inject constructor(
     private val editor: QualificationsEditor,
     @ApplicationContext private val context: Context,
-) : ViewModel(), StartsAgain {
+) : ViewModel(), StartsAgain, SaysWhatFailed {
     private val data = MutableStateFlow<QualificationLibraryData?>(null)
     val query = MutableStateFlow("")
     private val section = MutableStateFlow<String?>(null)
@@ -266,6 +270,12 @@ class QualificationLibraryViewModel @Inject constructor(
 
     /** "Add Qualification" and "Edit Qualification". */
     internal val entry = libraryEntryController(viewModelScope, editor, context, session = { session }, library = { data.value })
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]). */
+    override val failed: Flow<LateReason?>
+        get() = entry.notSaved.map { late -> late?.let { LateReason.Words(it.message, it.name) } }
+
+    override fun failedTold() = entry.dismissNotSaved()
 
     fun search(text: String) {
         query.value = text

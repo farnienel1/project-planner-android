@@ -2,6 +2,8 @@ package us.projectplanner.android.ui.schedulewizard
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.doubleOrNull
+import us.projectplanner.android.data.LateReason
+import us.projectplanner.android.data.lateReason
 import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.ui.booking.breakdownOf
 import us.projectplanner.android.ui.booking.Timeline
@@ -311,7 +313,9 @@ class ScheduleBookingModel(
     /** Somebody pressed Try again ([us.projectplanner.android.data.PlannedListener.retryAsks]). */
     private val asked: Flow<Unit>? = null,
     /** Something was not saved and the person has left the page (it was opened again since): the app-wide "Change not saved". */
-    private val refusedAfterLeaving: () -> Unit = {},
+    private val refusedAfterLeaving: (LateReason) -> Unit = {},
+    /** Whether this visit's page is still open ([us.projectplanner.android.ui.nav.OpenPages]): Back closes it, and the save goes on. */
+    private val pageOpen: () -> Boolean = { true },
     /** The screen closes; [bookedDays] are the days just booked (the job's week moves to the first), or empty. */
     private val onClose: (bookedDays: List<String>) -> Unit = {},
 ) {
@@ -879,12 +883,14 @@ class ScheduleBookingModel(
                 // Another page's save may still be writing: its days are read after it, so none is booked twice.
                 saver.waitForEarlierSaves()
                 // Left meanwhile: this page's bookings are no longer kept up to date, so nothing is saved on them.
-                val input = if (this@launch.isActive) inputNow(d) else null
-                if (input == null) BookingSaveReport(BookingSaveOutcome.RulesUnavailable) else saver.save(session, input)
+                if (!this@launch.isActive) return@withContext null
+                inputNow(d)?.let { saver.save(session, it) } ?: BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
             }
-            Feedback.play(FeedbackDecision.bookingSave(report.outcome))
-            // This visit is over: the page opened since is left alone, and what was not saved is said over the app.
-            if (isActive) finished(report, d) else if (report.outcome.leavesSomethingUnsaved) refusedAfterLeaving()
+            Feedback.play(FeedbackDecision.bookingSave(report?.outcome ?: BookingSaveOutcome.RulesUnavailable))
+            // This visit is over, or its page has closed: a page opened since is left alone, and what was not saved is said
+            // over the app, with the reason.
+            if (report != null && isActive && pageOpen()) finished(report, d)
+            else (if (report == null) LateReason.Booking else report.outcome.lateReason())?.let(refusedAfterLeaving)
         }
     }
 

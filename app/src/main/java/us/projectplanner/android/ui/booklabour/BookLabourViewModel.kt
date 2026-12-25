@@ -3,9 +3,11 @@ package us.projectplanner.android.ui.booklabour
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import us.projectplanner.android.data.BookLabourData
@@ -66,6 +68,7 @@ class BookLabourViewModel @Inject constructor(
         selfBooking: Boolean = false,
         dayKeys: List<String> = listOf(dayKey),
         focusedUserIds: List<String> = emptyList(),
+        pageOpen: Flow<Boolean> = flowOf(true),
     ) {
         val started = visits.start(visit) {
             _model.value = null
@@ -73,6 +76,7 @@ class BookLabourViewModel @Inject constructor(
         }
         if (!started) return
         val scope = visits.scope
+        val stillOpen = pageOpen.stateIn(scope, SharingStarted.Eagerly, true)
         val org = shared.organization(session)
         val sources = ScheduleSources(engine, org, shared.listener, session, scope, queue = outbox.entries)
         val overview = DailyOverviewData(engine, org, shared.listener, session, shared.bankHolidays, scope)
@@ -87,7 +91,8 @@ class BookLabourViewModel @Inject constructor(
             online = connectivity.isOnline,
             scope = scope,
             selfBooking = selfBooking,
-            refusedAfterLeaving = { lateRefusals.refusedFor(session.uid) },
+            refusedAfterLeaving = { why -> lateRefusals.refusedFor(session.uid, why) },
+            pageOpen = { stillOpen.value },
             onClose = { booked -> _closed.value = booked },
         )
         model.start()

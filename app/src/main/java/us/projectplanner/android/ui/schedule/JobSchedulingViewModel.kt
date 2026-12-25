@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.schedule
 
 import kotlinx.coroutines.flow.Flow
+import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.formatPostcodeForDisplay
 import us.projectplanner.android.rulebook.jobTypeDisplay
@@ -217,6 +218,7 @@ class JobSchedulingViewModel @Inject constructor(
     private val saver: BookingSaver,
     private val outbox: OutboxStore,
     pendingWrites: PendingWrites,
+    private val lateRefusals: LateRefusals,
 ) : ViewModel() {
     /** Which bookings still have a change on this phone the server has not confirmed (the day list's "Pending sync"). */
     private val pending = BookingPendingSync.snapshots(outbox, pendingWrites)
@@ -233,6 +235,8 @@ class JobSchedulingViewModel @Inject constructor(
     private var smallWorks = false
     private val collection get() = if (smallWorks) "smallWorks" else "projects"
     private var session: Session? = null
+    /** Whether this visit's page is open ([us.projectplanner.android.ui.nav.OpenPages]). */
+    private var stillOpen: StateFlow<Boolean> = MutableStateFlow(true)
     private var need: ((List<String>) -> Unit)? = null
     /** Try again ([us.projectplanner.android.data.PlannedListener.retryAsks]), for the Edit booking sheet. */
     private var retryAsks: Flow<Unit>? = null
@@ -267,7 +271,7 @@ class JobSchedulingViewModel @Inject constructor(
      * again (rotation, back from a page above) keeps the week shown; a new visit or another job starts on this week,
      * or on [startDay]'s (a booking notice's day; iOS `applyCatalogueDeepLinkFocus`).
      */
-    fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String?, visit: String, startDay: String? = null) {
+    fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String?, visit: String, startDay: String? = null, pageOpen: Flow<Boolean> = flowOf(true)) {
         val started = visits.start(visit) {
             gate.value = Gate.Asking
             data.value = null
@@ -286,6 +290,7 @@ class JobSchedulingViewModel @Inject constructor(
         this.jobId = jobId
         smallWorks = kind == "smallWorks"
         val scope = visits.scope
+        stillOpen = pageOpen.stateIn(scope, SharingStarted.Eagerly, true)
         scope.launch {
             val may = askUntilAnswered({ gate.value = Gate.Unanswered }, shared.listener.retryAsks) { engine.canScheduleOperatives(session.userDocument) }
             if (!may) {
@@ -569,6 +574,7 @@ class JobSchedulingViewModel @Inject constructor(
         val session = session ?: return
         val source = data.value?.quick ?: return
         val parent = visits.scope
+        val open = stillOpen
         val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[kotlinx.coroutines.Job]))
         lateinit var controller: QuickAddController
         controller = QuickAddController(
@@ -582,6 +588,8 @@ class JobSchedulingViewModel @Inject constructor(
             online = connectivity.isOnline,
             scope = scope,
             saveScope = parent,
+            refusedAfterLeaving = { why -> lateRefusals.refusedFor(session.uid, why) },
+            pageOpen = { open.value },
         ) { closed ->
             if (_quickAdd.compareAndSet(controller, null)) {
                 scope.cancel()

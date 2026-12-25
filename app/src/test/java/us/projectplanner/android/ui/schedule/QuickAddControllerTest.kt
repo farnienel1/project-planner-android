@@ -3,6 +3,8 @@ package us.projectplanner.android.ui.schedule
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +30,7 @@ import us.projectplanner.android.data.BookingSaveOutcome
 import us.projectplanner.android.data.BookingSaveReport
 import us.projectplanner.android.data.BookingSaveRequest
 import us.projectplanner.android.data.BookingSaving
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.QuickAddPerson
 import us.projectplanner.android.data.SchedulablePerson
@@ -262,9 +265,11 @@ class QuickAddControllerTest {
         saver: Saver = Saver(plan = { plan() }, report = { BookingSaveReport(outcome(BookingSaveOutcomeText.CONFIRMED, closes = true)) }),
         day: String = WEDNESDAY,
         engine: RulebookEngine = rules(),
+        pageOpen: () -> Boolean = { true },
+        refusedAfterLeaving: (LateReason) -> Unit = {},
     ): Harness {
         val closed = mutableListOf<QuickAddClosed?>()
-        val controller = QuickAddController(engine, source, saver, session, "Ann Ay", listOf("U-1", "OP-1"), day, MutableStateFlow(true), this) { closed += it }
+        val controller = QuickAddController(engine, source, saver, session, "Ann Ay", listOf("U-1", "OP-1"), day, MutableStateFlow(true), this, refusedAfterLeaving = refusedAfterLeaving, pageOpen = pageOpen) { closed += it }
         return Harness(controller, closed)
     }
 
@@ -338,6 +343,36 @@ class QuickAddControllerTest {
         assertEquals(1, saver.saved.size)
         assertEquals("the save's own read, the last", 1L, source.inputSnapshots.last().now)
         assertEquals(listOf(QuickAddClosed(null, null)), h.closed)
+    }
+
+    /**
+     * Refused once the sheet was cancelled (the grid still open), once the page was left, or once it was opened again: the
+     * booking runs to its end and the reason is said over the app. An open sheet says it itself.
+     */
+    @Test
+    fun aRefusalWithNoSheetToSayItOnIsSaidOverTheApp() = runTest(UnconfinedTestDispatcher()) {
+        for (left in listOf("cancelled", "page closed", "opened again", "stays")) for (kind in listOf(BookingSaveOutcomeText.NOT_SAVED, BookingSaveOutcomeText.CONFIRMED)) {
+            val case = "$left, $kind"
+            val refusals = mutableListOf<LateReason>()
+            var open = true
+            val gate = CompletableDeferred<Unit>()
+            val saver = Saver(plan = { plan() }, report = { BookingSaveReport(outcome(kind, closes = kind == BookingSaveOutcomeText.CONFIRMED)) }, gate = gate)
+            val visit = CoroutineScope(backgroundScope.coroutineContext + Job(backgroundScope.coroutineContext[Job]))
+            val h = visit.harness(saver = saver, pageOpen = { open }, refusedAfterLeaving = { refusals += it })
+            h.controller.ready()
+            h.controller.save()
+            when (left) {
+                "cancelled" -> h.controller.cancel()
+                "page closed" -> open = false
+                "opened again" -> visit.cancel()
+            }
+            gate.complete(Unit)
+            runCurrent()
+            assertEquals(case, 1, saver.saved.size)
+            val said = left != "stays" && kind == BookingSaveOutcomeText.NOT_SAVED
+            assertEquals(case, if (said) listOf<LateReason>(LateReason.Words("Message $kind")) else emptyList(), refusals)
+            if (left == "stays" && kind == BookingSaveOutcomeText.NOT_SAVED) assertEquals(QuickAddMessage.Text("Message $kind"), h.controller.ready().message)
+        }
     }
 
     @Test

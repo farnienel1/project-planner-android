@@ -6,6 +6,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -19,6 +20,7 @@ import org.junit.Test
 import us.projectplanner.android.data.ClientEditing
 import us.projectplanner.android.data.ClientInput
 import us.projectplanner.android.data.ClientSave
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.write.ServerConfirmation
 import us.projectplanner.android.ui.components.ServerWaitState
@@ -195,6 +197,7 @@ class ClientEditorControllerTest {
         c.openNew()
         slow.complete(Unit)
         assertEquals("names the client, whose form has closed", ClientAlert.NotSaved("You don't have permission", "Acme Ltd"), c.alert.value)
+        assertEquals(LateReason.Words("You don't have permission", "Acme Ltd"), c.failed.first())
         assertEquals("the form opened since stays, and is free", null to false, c.ui().opened to c.ui().busy)
     }
 

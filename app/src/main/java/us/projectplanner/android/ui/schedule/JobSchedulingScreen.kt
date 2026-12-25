@@ -77,6 +77,7 @@ import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFamily
 
@@ -94,10 +95,12 @@ fun JobSchedulingScreen(
     onBookPeople: () -> Unit = {},
     /** "Book a sub", or an empty day of a firm's row: Schedule subcontractor for this job (S8). */
     onBookSub: () -> Unit = {},
+    /** The page this is drawn on, to know when it has closed ([us.projectplanner.android.ui.nav.OpenPages]). */
+    page: Page? = null,
 ) {
     // This visit of the page (kept across rotation and pages above it, new when the page is opened again).
     val visit = rememberSaveable { UUID.randomUUID().toString() }
-    LaunchedEffect(session, jobId, visit) { viewModel.open(session, shared, jobId, kind, visit, startDay) }
+    LaunchedEffect(session, jobId, visit) { viewModel.open(session, shared, jobId, kind, visit, startDay, shared.openPages.isOpen(page)) }
     val shown by viewModel.visit.collectAsStateWithLifecycle()
     val latest by viewModel.ui.collectAsStateWithLifecycle()
     // Until this visit has started, the view model may still hold the last visit's grid: never show it.

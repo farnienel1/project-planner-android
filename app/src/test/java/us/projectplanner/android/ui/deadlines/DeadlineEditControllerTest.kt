@@ -4,6 +4,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -20,6 +21,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.R
 import us.projectplanner.android.data.AttachableAudit
 import us.projectplanner.android.data.AttachableAudits
 import us.projectplanner.android.data.AttachmentOutcome
@@ -34,6 +36,7 @@ import us.projectplanner.android.data.DeadlineJob
 import us.projectplanner.android.data.DeadlinePerson
 import us.projectplanner.android.data.DeadlineSave
 import us.projectplanner.android.data.DeadlinesState
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.StoredUpload
@@ -731,6 +734,13 @@ class DeadlineEditControllerTest {
             slow.complete(Unit)
             runCurrent()
             assertEquals(said?.let { DeadlineAlert.Late("First fix", it) }, c.alert.value)
+            val overTheApp = when (said) {
+                null -> null
+                DeadlineAlert.NotAllowed -> LateReason.Own(R.string.deadline_not_allowed, "First fix")
+                DeadlineAlert.Overtaken -> LateReason.Own(R.string.server_wait_not_confirmed, "First fix")
+                else -> LateReason.NoRules("First fix")
+            }
+            assertEquals("the app names it too, in the same words", overTheApp, c.failed.first())
             assertEquals("the form opened since stays, and is free", "NEW-1" to false, c.form.value!!.let { it.id to it.busy })
             assertEquals("a press never confirmed is looked up once the save has answered", 1, editing.settled - settled)
             c.dismissAlert()

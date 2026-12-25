@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -27,6 +28,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.AttachmentOutcome
 import us.projectplanner.android.data.AttachmentPlace
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.TaskBoardState
 import us.projectplanner.android.data.TaskDetailState
@@ -462,6 +464,7 @@ class TaskEditControllerTest {
         c.cancelForm()
         runCurrent()
         assertEquals(TaskAlert.Failed("The first.", "Fix gate"), c.alert.value)
+        assertEquals(LateReason.Words("The first.", "Fix gate"), c.failed.first())
         c.dismissAlert()
         runCurrent()
         assertEquals(TaskAlert.Failed("The second.", "Fix gate"), c.alert.value)

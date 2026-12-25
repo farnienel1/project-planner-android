@@ -18,6 +18,7 @@ import us.projectplanner.android.data.BankHolidays
 import us.projectplanner.android.data.DataParityLogStore
 import us.projectplanner.android.data.DataParityMonitor
 import us.projectplanner.android.data.DataParityServer
+import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.OwnLeave
 import us.projectplanner.android.data.ViewerState
@@ -60,6 +61,8 @@ class SessionDataViewModel @Inject constructor(
     private val replayContext: ReplaySessionContext,
     private val siteAudits: SiteAuditSender,
     private val lastSynced: LastSynced,
+    /** What was not saved and has no page left to say it ("Change not saved", over the app). */
+    val lateRefusals: LateRefusals,
 ) : ViewModel() {
     /** The organisation region's bank holidays (Nager.Date through the rulebook's region filter). */
     val bankHolidays = BankHolidays(engine, nagerDate)

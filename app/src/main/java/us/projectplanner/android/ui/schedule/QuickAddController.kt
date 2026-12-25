@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.schedule
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -9,7 +10,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -18,12 +21,14 @@ import us.projectplanner.android.data.BookingSaveInput
 import us.projectplanner.android.data.BookingSaveOutcome
 import us.projectplanner.android.data.BookingSaveReport
 import us.projectplanner.android.data.BookingSaving
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.QuickAddPerson
 import us.projectplanner.android.data.ScheduleBookingSnapshot
 import us.projectplanner.android.data.ScheduleBookingState
 import us.projectplanner.android.data.ScheduleHoursChoice
 import us.projectplanner.android.data.ScheduleQuickAddSource
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.lateReason
 import us.projectplanner.android.data.quickAddWorkingHours
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.rulebook.BookingSavePlan
@@ -169,6 +174,10 @@ class QuickAddController(
     /** Where a save runs: it carries on if the sheet's own [scope] ends while it writes. */
     private val saveScope: CoroutineScope = scope,
     /** The sheet closes: null for Cancel (or the only day dropped), else after a save. Called once. */
+    /** A save that did not go through, or not all of it, once the sheet was closed or its page left: said over the app. */
+    private val refusedAfterLeaving: (LateReason) -> Unit = {},
+    /** Whether the page under the sheet is still open ([us.projectplanner.android.ui.nav.OpenPages]). */
+    private val pageOpen: () -> Boolean = { true },
     private val onClose: (QuickAddClosed?) -> Unit,
 ) {
     private data class Draft(
@@ -388,12 +397,20 @@ class QuickAddController(
         if (d.saving) return
         if (!draft.compareAndSet(d, d.copy(saving = true, message = null))) return
         saveScope.launch {
-            // A booking page left while it was saving may still be writing: its days are read after it, so none is booked twice.
-            saver.waitForEarlierSaves()
-            val input = source.input(snapshot ?: p.snapshot, session, p.person, dayKey, p.choice, d.notes, d.decisions, saver)
-            val report = if (input == null) BookingSaveReport(BookingSaveOutcome.RulesUnavailable) else saver.save(session, input)
-            Feedback.play(FeedbackDecision.bookingSave(report.outcome))
-            finished(report)
+            // Once started, the booking is written even if the page is left and opened again meanwhile, as Schedule booking.
+            val report = withContext(NonCancellable) {
+                // A booking page left while it was saving may still be writing: its days are read after it, so none is booked twice.
+                saver.waitForEarlierSaves()
+                // Opened again meanwhile: this visit's bookings are no longer kept up to date, so nothing is saved on them.
+                if (!this@launch.isActive) return@withContext null
+                source.input(snapshot ?: p.snapshot, session, p.person, dayKey, p.choice, d.notes, d.decisions, saver)
+                    ?.let { saver.save(session, it) } ?: BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
+            }
+            Feedback.play(FeedbackDecision.bookingSave(report?.outcome ?: BookingSaveOutcome.RulesUnavailable))
+            if (report != null && !closed && isActive && pageOpen()) return@launch finished(report)
+            // The sheet was cancelled or its page left: what was not saved is said over the app, with the reason.
+            (if (report == null) LateReason.Booking else report.outcome.lateReason())?.let(refusedAfterLeaving)
+            close(null)
         }
     }
 

@@ -39,9 +39,11 @@ import us.projectplanner.android.data.BookingSaveInput
 import us.projectplanner.android.data.BookingSaveOutcome
 import us.projectplanner.android.data.BookingSaveReport
 import us.projectplanner.android.data.BookingSaving
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.ManagedJob
 import us.projectplanner.android.data.ScheduleHoursChoice
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.lateReason
 import us.projectplanner.android.data.secondBookingPromptInput
 import us.projectplanner.android.rulebook.BookLabourDraft
 import us.projectplanner.android.rulebook.BookLabourQuickSlot
@@ -298,7 +300,9 @@ class BookLabourModel(
      */
     private val selfBooking: Boolean = false,
     /** Something was not saved and the person has left the page (it was opened again since): the app-wide "Change not saved". */
-    private val refusedAfterLeaving: () -> Unit = {},
+    private val refusedAfterLeaving: (LateReason) -> Unit = {},
+    /** Whether this visit's page is still open ([us.projectplanner.android.ui.nav.OpenPages]): Back closes it, and the save goes on. */
+    private val pageOpen: () -> Boolean = { true },
     /** The screen closes ([booked]: a booking was saved). */
     private val onClose: (booked: Boolean) -> Unit = {},
 ) {
@@ -1070,7 +1074,7 @@ class BookLabourModel(
     private suspend fun earlierSavesEnded(): Boolean {
         withContext(NonCancellable) { saver.waitForEarlierSaves() }
         if (currentCoroutineContext().isActive) return true
-        refusedAfterLeaving()
+        refusedAfterLeaving(LateReason.Booking)
         return false
     }
 
@@ -1171,10 +1175,10 @@ class BookLabourModel(
         // Once started, the per-day writes finish even if the page closes (Back) meanwhile: never half a save.
         val report = withContext(NonCancellable) { saver.save(session, input) }
         Feedback.play(FeedbackDecision.bookingSave(report.outcome))
-        // Back, and the page opened again meanwhile: that page is another visit's, so it is left alone (it does not
-        // close), and what was not saved is said over the app.
-        if (!currentCoroutineContext().isActive) {
-            if (report.outcome.leavesSomethingUnsaved) refusedAfterLeaving()
+        // Back meanwhile: what was not saved is said over the app, with the reason. A page opened since is another visit's,
+        // so it is left alone (it does not close).
+        if (!(currentCoroutineContext().isActive && pageOpen())) {
+            report.outcome.lateReason()?.let(refusedAfterLeaving)
             return
         }
         val outcome = report.outcome

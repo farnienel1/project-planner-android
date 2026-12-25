@@ -16,6 +16,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
+import us.projectplanner.android.R
 import us.projectplanner.android.data.AttachableAudit
 import us.projectplanner.android.data.AttachableAudits
 import us.projectplanner.android.data.AttachmentOutcome
@@ -32,6 +33,7 @@ import us.projectplanner.android.data.DeadlinePerson
 import us.projectplanner.android.data.DeadlineRow
 import us.projectplanner.android.data.DeadlineSave
 import us.projectplanner.android.data.DeadlinesState
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.StoredUpload
 import us.projectplanner.android.data.UploadSource
@@ -291,6 +293,9 @@ class DeadlineEditController(
 
     private val _alert = MutableStateFlow<DeadlineAlert?>(null)
     val alert: StateFlow<DeadlineAlert?> = _alert
+
+    /** The same for the app to say once the page has closed ([us.projectplanner.android.ui.nav.SaysWhatFailed]). */
+    val failed: Flow<LateReason?> = _alert.map { it?.lateReason() }
 
     /** A Save progress, Mark complete or Reopen is on its way. */
     private val _busy = MutableStateFlow(false)
@@ -856,4 +861,16 @@ class DeadlineEditController(
         /** An upload that sends nothing for a minute is given up, as the iPhone's (`putStallWatched`). */
         const val STALL_MS = 60_000L
     }
+}
+
+/** [this] as the app says it when no page is left, in the page's own words (`deadlineAlertText`). */
+private fun DeadlineAlert.lateReason(about: String? = null): LateReason = when (this) {
+    is DeadlineAlert.Words -> LateReason.Words(message, about)
+    DeadlineAlert.NotAllowed -> LateReason.Own(R.string.deadline_not_allowed, about)
+    DeadlineAlert.NotSaved -> LateReason.Own(R.string.deadline_not_saved, about)
+    DeadlineAlert.FileNotAttached -> LateReason.Own(R.string.deadline_file_not_attached, about)
+    DeadlineAlert.NotConfirmed -> LateReason.Own(R.string.deadline_not_confirmed, about)
+    DeadlineAlert.Overtaken -> LateReason.Own(R.string.server_wait_not_confirmed, about)
+    is DeadlineAlert.RulesUnavailable -> LateReason.NoRules(about)
+    is DeadlineAlert.Late -> why.lateReason(deadline)
 }

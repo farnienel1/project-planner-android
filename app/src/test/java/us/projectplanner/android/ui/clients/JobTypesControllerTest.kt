@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.clients
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -14,6 +15,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.JobTypeSave
 import us.projectplanner.android.data.JobTypesEditing
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Session
 
 /** "Add New Job Type" and a row's Delete: what the page shows for each answer. The writes are `JobTypesEditorTest`'s. */
@@ -117,6 +119,7 @@ class JobTypesControllerTest {
         assertNull("no second form while the first name is being added", c.ui.value.adding)
         slow.complete(JobTypeSave.Failed("You don't have permission"))
         assertEquals(JobTypeNotAdded("Roofing", JobTypeProblem.Message("You don't have permission")), c.ui.value.lateAddProblem)
+        assertEquals(LateReason.Words("You don't have permission", "Roofing"), c.failed.first())
         assertNull(c.ui.value.adding)
         assertNull(c.ui.value.addProblem)
         assertTrue(c.ui.value.canChange)

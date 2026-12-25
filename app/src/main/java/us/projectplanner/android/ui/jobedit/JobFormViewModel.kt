@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
+import us.projectplanner.android.R
 import us.projectplanner.android.data.ClientEditing
 import us.projectplanner.android.data.FormManager
 import us.projectplanner.android.data.JobEditor
@@ -32,6 +33,7 @@ import us.projectplanner.android.data.JobFormData
 import us.projectplanner.android.data.JobFormInput
 import us.projectplanner.android.data.JobFormState
 import us.projectplanner.android.data.JobSaveOutcome
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WorkCatalogueData
 import us.projectplanner.android.data.officePin
@@ -51,6 +53,7 @@ import us.projectplanner.android.ui.clients.signedInSubject
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.feedback.job
+import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
 
@@ -169,7 +172,7 @@ internal class JobFormSaving {
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class JobFormViewModel @Inject constructor(private val editor: JobEditor, private val clients: ClientEditing) : ViewModel() {
+class JobFormViewModel @Inject constructor(private val editor: JobEditor, private val clients: ClientEditing) : ViewModel(), SaysWhatFailed {
     private var engine: RulebookEngine? = null
     private var session: Session? = null
     private val state = MutableStateFlow<JobFormState>(JobFormState.Loading)
@@ -185,6 +188,26 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
 
     /** "Create client…": New Client over the form, once the form is open. */
     val clientEditor: StateFlow<ClientEditorController?> = _clientEditor.asStateFlow()
+
+    /** Said over the app when it comes once this form has closed ([SaysWhatFailed]), under the job's name as typed. */
+    override val failed: Flow<LateReason?>
+        get() = combine(refusals, _clientEditor.flatMapLatest { it?.failed ?: flowOf(null) }) { refused, client ->
+            val job = input.value?.siteName
+            when (val error = refused.error) {
+                null -> client
+                is JobFormError.Message -> LateReason.Words(error.text, job)
+                JobFormError.RulesUnavailable -> LateReason.NoRules(job)
+                is JobFormError.Failed -> {
+                    val smallWorks = (state.value as? JobFormState.Ready)?.context?.collection == "smallWorks"
+                    LateReason.Own(if (smallWorks) R.string.job_form_error_failed_small_works else R.string.job_form_error_failed_project, job, error.message.orEmpty())
+                }
+            }
+        }
+
+    override fun failedTold() {
+        refusals.update { it.cleared() }
+        _clientEditor.value?.failedTold()
+    }
 
     /** True once a save went through: the screen closes. */
     val closed: StateFlow<Boolean> = saving.closed

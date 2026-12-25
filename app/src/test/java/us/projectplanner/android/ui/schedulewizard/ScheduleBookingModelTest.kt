@@ -35,6 +35,7 @@ import us.projectplanner.android.data.BookingRequestResult
 import us.projectplanner.android.data.BookingSaveExisting
 import us.projectplanner.android.data.BookingSaveInput
 import us.projectplanner.android.data.BookingSaveOutcome
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.data.BookingSaveReport
@@ -227,7 +228,7 @@ open class ScheduleBookingModelTest {
 
     private class Harness(val model: ScheduleBookingModel, val closed: MutableList<List<String>>)
 
-    private fun CoroutineScope.harness(source: Source, saver: Saver, online: Boolean = true, engine: RulebookEngine = engine(), calendarRules: RulebookEngine = engine(), asked: Flow<Unit>? = null, refusedAfterLeaving: () -> Unit = {}): Harness {
+    private fun CoroutineScope.harness(source: Source, saver: Saver, online: Boolean = true, engine: RulebookEngine = engine(), calendarRules: RulebookEngine = engine(), asked: Flow<Unit>? = null, pageOpen: () -> Boolean = { true }, refusedAfterLeaving: (LateReason) -> Unit = {}): Harness {
         val closed = mutableListOf<List<String>>()
         val model = ScheduleBookingModel(
             engine = engine,
@@ -239,6 +240,7 @@ open class ScheduleBookingModelTest {
             scope = this,
             asked = asked,
             refusedAfterLeaving = refusedAfterLeaving,
+            pageOpen = pageOpen,
             onClose = { closed += it },
         )
         model.start()
@@ -370,36 +372,36 @@ open class ScheduleBookingModelTest {
     /** Left while it was still waiting its turn: its bookings are no longer kept up to date, so nothing is saved, and it is said. */
     @Test
     fun aConfirmLeftWhileItWaitsForTheSaveBeforeItSavesNothingAndSaysSo() = runTest(UnconfinedTestDispatcher()) {
-        var refusals = 0
+        val refusals = mutableListOf<LateReason>()
         val saver = noClash().apply { hold = CompletableDeferred() }
         val first = backgroundScope.harness(Source(), saver)
         choose(first, listOf(MONDAY), listOf(ann))
         first.model.ready()
         first.model.confirm()
         val left = backgroundScope.visit()
-        val second = left.harness(Source(), saver, refusedAfterLeaving = { refusals++ })
+        val second = left.harness(Source(), saver, refusedAfterLeaving = { refusals += it })
         choose(second, listOf(MONDAY), listOf(ann))
         second.model.ready()
         second.model.confirm()
         advanceUntilIdle()
         left.cancel()
-        assertEquals(0, refusals)
+        assertTrue(refusals.isEmpty())
         saver.hold!!.complete(Unit)
         advanceUntilIdle()
         assertEquals("only the first is saved", 1, saver.saved.size)
-        assertEquals(1, refusals)
+        assertEquals(listOf<LateReason>(LateReason.Booking), refusals)
     }
 
     @Test
     fun aSaveRefusedAfterThePageWasLeftIsSaidOverTheApp() = runTest(UnconfinedTestDispatcher()) {
-        var refusals = 0
+        val refusals = mutableListOf<LateReason>()
         val refused = BookingSaveOutcome.Finished(
             BookingSaveOutcomeText(BookingSaveOutcomeText.NOT_SAVED, "Booking not saved", "This booking could not be saved.", clearsSelection = false, closesScreen = false),
         )
         for (outcome in listOf(refused, CONFIRMED)) {
             val saver = Saver(plan = { plan(it) }, report = { BookingSaveReport(outcome) }).apply { hold = CompletableDeferred() }
             val left = backgroundScope.visit()
-            val h = left.harness(Source(), saver, refusedAfterLeaving = { refusals++ })
+            val h = left.harness(Source(), saver, refusedAfterLeaving = { refusals += it })
             choose(h, listOf(MONDAY), listOf(ann))
             h.model.ready()
             h.model.confirm()
@@ -410,7 +412,32 @@ open class ScheduleBookingModelTest {
             assertEquals(1, saver.saved.size)
             assertNull(h.model.alert.value)
         }
-        assertEquals("the refusal, not the booking made", 1, refusals)
+        assertEquals("the refusal with its reason, not the booking made", listOf<LateReason>(LateReason.Words("This booking could not be saved.")), refusals)
+    }
+
+    /** Back, and the page never opened again: nothing stops its visit, so the page being closed is what counts. */
+    @Test
+    fun aSaveRefusedOnceItsPageHasClosedIsSaidOverTheAppAndOnlyThen() = runTest(UnconfinedTestDispatcher()) {
+        val refused = BookingSaveOutcome.Finished(
+            BookingSaveOutcomeText(BookingSaveOutcomeText.NOT_SAVED, "Booking not saved", "This booking could not be saved.", clearsSelection = false, closesScreen = false),
+        )
+        for (closes in listOf(true, false)) for (outcome in listOf(refused, CONFIRMED)) {
+            val case = "closed $closes, $outcome"
+            val refusals = mutableListOf<LateReason>()
+            var open = true
+            val saver = Saver(plan = { plan(it) }, report = { BookingSaveReport(outcome) }).apply { hold = CompletableDeferred() }
+            val h = backgroundScope.harness(Source(), saver, pageOpen = { open }, refusedAfterLeaving = { refusals += it })
+            choose(h, listOf(MONDAY), listOf(ann))
+            h.model.ready()
+            h.model.confirm()
+            advanceUntilIdle()
+            open = !closes
+            saver.hold!!.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(case, 1, saver.saved.size)
+            assertEquals(case, if (closes && outcome == refused) listOf<LateReason>(LateReason.Words("This booking could not be saved.")) else emptyList(), refusals)
+            assertEquals("$case: the page says it itself while it is open", !closes && outcome == refused, h.model.alert.value != null)
+        }
     }
 
     @Test
