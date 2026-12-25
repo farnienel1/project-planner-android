@@ -70,6 +70,27 @@ class MaterialsRulesTest {
         assertEquals(false, engine.canManageMaterialCatalogue(JsonNull))
     }
 
+    /**
+     * P782 (1.179.0): the day a line stands on, in the organisation's zone as the wrapper passes it: the stored day, else
+     * that of `date`, else the day it was added (`addedAt`, else `createdAt`). A line with none of them has no day.
+     */
+    @Test fun aLineStoredWithoutADayHasTheDayItWasAddedInTheOrganisationZone() = runTest {
+        fun stored(id: String, vararg dates: Pair<String, JsonElement>) =
+            StoredDocument(id, JsonObject(objOf("""{"projectId":"job1","material":"Cable","quantity":2,"unit":"Drum"}""") + dates))
+        // 23:30 UTC on 30 June 2026: already 1 July in London, still 30 June in New York.
+        val halfPastEleven = JsonObject(mapOf("seconds" to JsonPrimitive(1782862200), "nanoseconds" to JsonPrimitive(0)))
+        val lines = listOf(
+            stored("added", "addedAt" to halfPastEleven),
+            stored("created", "createdAt" to halfPastEleven),
+            stored("dated", "addedAt" to halfPastEleven, "date" to JsonPrimitive("2026-07-09")),
+            stored("day", "addedAt" to halfPastEleven, "date" to JsonPrimitive("2026-07-09"), "dayKey" to JsonPrimitive("2026-07-10")),
+            stored("none"),
+        )
+        suspend fun days(timeZone: String) = answered(engine.parseMaterialLines(lines, timeZone)).map { it.text("dayKey") }
+        assertEquals(listOf("2026-07-01", "2026-07-01", "2026-07-09", "2026-07-10", null), days(zone))
+        assertEquals(listOf("2026-06-30", "2026-06-30", "2026-07-09", "2026-07-10", null), days("America/New_York"))
+    }
+
     @Test fun sendRecordsAreReadWithTheirDeliveryDayOnlyForOrders() = runTest {
         val stored = objOf(
             """{"projectId":"job1","sentAt":{"seconds":1796990400,"nanoseconds":0},"requestType":"Order","materialsDate":"2026-12-14",

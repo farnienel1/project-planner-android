@@ -141,7 +141,7 @@ data class JobMaterials(
     /** Monday to Sunday of the week shown (`organizationWeekDayKeys`). */
     val weekDays: List<String>,
     val selectedDay: String,
-    /** Lines whose `dayKey` (the reader's organisation day) is in the week shown. */
+    /** Lines whose `dayKey` (the reader's organisation day; the day it was added for a line stored without one, P782) is in the week shown. */
     val weekCount: Int,
     /** The week's days that have lines (the day strip's amber dot). */
     val daysWithLines: Set<String>,
