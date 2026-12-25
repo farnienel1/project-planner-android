@@ -360,17 +360,19 @@ internal class SiteAuditCreateController(
     /**
      * "Multi-add": each photo becomes an item called [photoTitle] until it is given its own title, as iOS. [pick] copies the photo when its turn comes (null: it
      * could not be read). One after another, so they stay in the order picked. It goes on when the page closes; the draft
-     * opens again once it is done ([SiteAuditDraftStore.waitForAdding]), so two forms never write one draft.
+     * opens again once it is done ([SiteAuditDraftStore.waitForAdding]), so two forms never write one draft. Only the first
+     * [MOST_PHOTOS_AT_ONCE] are taken: [notAdded] says how many were not, in the place of a photo that was refused.
      */
-    fun multiAdd(picks: List<suspend () -> UploadSource?>) {
+    fun multiAdd(picked: List<suspend () -> UploadSource?>, notAdded: (Int) -> String = { unreadable }) {
+        val picks = picked.take(MOST_PHOTOS_AT_ONCE)
         if (picks.isEmpty()) return
         val id = _ui.value.draft?.id
         if (id == null) {
             // As [itemPhoto]: the form is on its way.
-            scope.launch { _ui.first { it.draft != null }; multiAdd(picks) }
+            scope.launch { _ui.first { it.draft != null }; multiAdd(picked, notAdded) }
             return
         }
-        _ui.update { it.copy(adding = it.adding + picks.size, addError = null) }
+        _ui.update { it.copy(adding = it.adding + picks.size, addError = (picked.size - picks.size).takeIf { more -> more > 0 }?.let(notAdded)) }
         val before = adding
         val job = scope.launch {
             before?.join()

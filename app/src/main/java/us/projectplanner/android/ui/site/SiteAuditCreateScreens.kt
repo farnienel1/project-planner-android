@@ -271,8 +271,8 @@ internal class SiteAuditPickers(val take: () -> Unit = {}, val library: () -> Un
 /** What a submitted audit's page offers. */
 internal class SiteAuditSendActions(val retry: () -> Unit = {}, val discard: () -> Unit = {}, val open: () -> Unit = {}, val sharePdf: () -> Unit = {})
 
-/** The most photos one Multi-add takes (iOS `maxSelectionCount: 20`). */
-private const val MOST_PHOTOS_AT_ONCE = 20
+/** The most photos one Multi-add takes (iOS `maxSelectionCount: 20`). A phone without Android's photo picker lets any number be picked. */
+internal const val MOST_PHOTOS_AT_ONCE = 20
 
 /** "New site audit" (parity A53), from the hub, a job's "+ Add" or a kept draft. */
 @Composable
@@ -340,7 +340,9 @@ fun SiteAuditCreateScreen(
         }
     }
     val many = rememberPhonePicker(ActivityResultContracts.PickMultipleVisualMedia(MOST_PHOTOS_AT_ONCE)) { uris ->
-        form.multiAdd(uris.map { uri -> suspend { adopt(uri, form::addRefused, form::addRefused) } })
+        form.multiAdd(uris.map { uri -> suspend { adopt(uri, form::addRefused, form::addRefused) } }) { more ->
+            context.resources.getQuantityString(R.plurals.variation_evidence_not_added, more, more)
+        }
     }
     val images = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
 

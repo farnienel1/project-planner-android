@@ -118,7 +118,7 @@ fun AppRoot(startup: StartupViewModel = hiltViewModel()) {
     val state by startup.engineState.collectAsStateWithLifecycle()
     when (state) {
         EngineState.Starting -> StartingScreen()
-        is EngineState.Unsupported -> UnsupportedPhoneScreen()
+        is EngineState.Unsupported -> UnsupportedPhoneScreen(onRetry = startup::retry)
         is EngineState.Failed -> EngineFailedScreen(onRetry = startup::retry)
         is EngineState.Ready -> Box(Modifier.fillMaxSize()) {
             val session: SessionViewModel = hiltViewModel()

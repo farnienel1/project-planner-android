@@ -322,6 +322,24 @@ class SiteAuditCreateControllerTest {
         assertNull(r.ui.addError)
     }
 
+    /** A phone whose picker has no limit (Android 10): the first twenty are added, and the page says how many were not. */
+    @Test fun multiAddTakesTwentyAndSaysHowManyWereLeft() = runTest {
+        val r = opened()
+        r.form.next()
+        val copied = mutableListOf<Int>()
+        r.form.multiAdd(List(23) { n -> suspend { copied += n; picked("$n.jpg") } }) { "$it files were not added." }
+        assertEquals(20, r.ui.adding)
+        advanceUntilIdle()
+        assertEquals(List(20) { "$it.jpg" }, r.ui.draft!!.items.map { it.fileName })
+        assertEquals("the others were never copied", List(20) { it }, copied)
+        assertEquals("3 files were not added.", r.ui.addError)
+        r.form.multiAdd(List(20) { n -> suspend { picked("more-$n.jpg") } }) { "$it files were not added." }
+        assertNull("twenty is not too many", r.ui.addError)
+        advanceUntilIdle()
+        assertNull(r.ui.addError)
+        assertEquals(40, r.ui.draft!!.items.size)
+    }
+
     /** No room for one photo of a Multi-add: the next one kept does not hide it. */
     @Test fun aPhotoThePhoneCouldNotKeepIsSaidAfterTheNextOneIs() = runTest {
         val r = opened()
