@@ -82,7 +82,6 @@ import us.projectplanner.android.data.PersonalAuditProgress
 import us.projectplanner.android.data.PersonalSiteAuditEditor
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.StoredFileFetcher
-import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SiteAuditFieldCounter
 import us.projectplanner.android.ui.components.PPCard
@@ -216,18 +215,7 @@ private fun PersonalAuditForm(viewModel: PersonalSiteAuditCreateViewModel, form:
     }
     fun adopt(uri: Uri?) {
         uri ?: return
-        form.addPhoto { refused ->
-            val picked = pickedFacts(context, uri)
-            if (picked == null) {
-                refused(unreadable)
-                return@addPhoto null
-            }
-            // The picker's size first: a photo over the cap is refused before it is copied (never shrunk: P92, Q92).
-            if (picked.size != null && !form.mayCopy(picked.name, picked.type, picked.size)) return@addPhoto null
-            val copied = copyPicked(context, uri, viewModel::folder, "audit", picked.name)
-            if (copied == null) refused(unreadable)
-            copied?.let { UploadSource(it, picked.name, picked.type, photo = true) }
-        }
+        form.libraryPhoto(unreadable, facts = { pickedFacts(context, uri) }) { name -> copyPicked(context, uri, viewModel::folder, "audit", name) }
     }
     val library = rememberPhonePicker(ActivityResultContracts.PickVisualMedia()) { adopt(it) }
 
