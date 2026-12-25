@@ -64,6 +64,9 @@ import us.projectplanner.android.ui.people.LateInvitations
 import us.projectplanner.android.ui.people.LateInvitationsViewModel
 import us.projectplanner.android.ui.people.ManageUsersDeleteNotice
 import us.projectplanner.android.ui.people.ResourceAccountActionWords
+import us.projectplanner.android.ui.people.UserDeleteNoticeHost
+import us.projectplanner.android.ui.people.UserDeleteNotices
+import us.projectplanner.android.ui.people.UserDeleteNoticesViewModel
 import us.projectplanner.android.ui.profile.PhotoAlert
 import us.projectplanner.android.ui.profile.ProfilePhotoDialogs
 import us.projectplanner.android.ui.profile.ProfilePhotoUi
@@ -153,6 +156,25 @@ class AppLockDeferralTest {
         rule.onNodeWithText("EMAIL IN USE").assertIsDisplayed()
         rule.onNodeWithTag("lateInvitation.ok").performClick()
         rule.onNodeWithText("EMAIL IN USE").assertDoesNotExist()
+    }
+
+    /** What a delete left behind: not told while locked, nor lost by it, nor to another account that signs in; OK then closes it. */
+    @Test fun aDeletesNoticeWaitsForTheUnlock() {
+        val deleter = Session("a1", null, "org1", "Test Org", "Europe/London", "admin", JsonObject(emptyMap()), JsonObject(emptyMap()))
+        val viewer = mutableStateOf(deleter)
+        val viewModel = UserDeleteNoticesViewModel(UserDeleteNotices().apply { post(deleter, "BOOKINGS LEFT") })
+        rule.setContent {
+            CompositionLocalProvider(LocalAppLockCovering provides covering.value) { UserDeleteNoticeHost(viewer.value, viewModel) }
+        }
+        rule.onNodeWithText("BOOKINGS LEFT").assertDoesNotExist()
+        rule.runOnIdle { viewer.value = deleter.copy(uid = "a2") }
+        unlock()
+        rule.onNodeWithText("BOOKINGS LEFT").assertDoesNotExist()
+        rule.runOnIdle { viewer.value = deleter }
+        rule.waitForIdle()
+        rule.onNodeWithText("BOOKINGS LEFT").assertIsDisplayed()
+        rule.onNodeWithTag("manageUsers.deleteNoticeOk").performClick()
+        rule.onNodeWithText("BOOKINGS LEFT").assertDoesNotExist()
     }
 
     /** Each of the pages' boxes that opens on an answer: not up while locked, nor lost by it. Its words, and the box. */

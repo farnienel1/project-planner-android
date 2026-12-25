@@ -447,7 +447,7 @@ class EditUserController(
     states: Flow<EditUserState>,
     /** Delete user's writes; null where the page cannot delete (the button is then not offered). */
     private val deleting: UserDeleting? = null,
-    /** Where a delete's notice goes: Manage users shows it once Edit user has closed (iOS `userStore.deleteNotice`). */
+    /** Where a delete's notice goes: told over whatever page is open once Edit user has closed ([UserDeleteNoticeHost]). */
     private val deleteNotices: UserDeleteNotices? = null,
     /** For how long the page listens and asks: the app's until it closes (`whileOpen`). A save runs in [scope], whatever this says. */
     sharing: SharingStarted = SharingStarted.Eagerly,
@@ -896,9 +896,9 @@ class EditUserController(
 
     /**
      * iOS `EditUserView.deleteUser`: the delete, then the page always closes (the person is gone, so the page could only
-     * say "Person not found"); a kept-without-record delete leaves its notice for Manage users ([deleteNotices], iOS
-     * `userStore.deleteNotice` on `ManageUsersView`). A refused or failed delete keeps the page open with the message
-     * above Save (iOS `saveErrorMessage`).
+     * say "Person not found"). What was not removed, or not kept, is told over the page it was opened from, whichever that is
+     * ([deleteNotices], [UserDeleteNoticeHost]; iOS `deleteStopped` on this page, `userStore.deleteNotice` on `ManageUsersView`).
+     * A refused or failed delete keeps the page open with the message above Save (iOS `saveErrorMessage`).
      */
     override fun confirmDelete() {
         val loaded = latest.value as? EditUserState.Ready ?: return
@@ -911,7 +911,7 @@ class EditUserController(
             Feedback.saved(FeedbackOutcomes.personDelete(result))
             when (result) {
                 is UserDeleteResult.Deleted -> {
-                    result.notice?.let { deleteNotices?.post(session.organizationId, it) }
+                    result.notice?.let { deleteNotices?.post(session, it) }
                     _closed.value = true
                 }
                 is UserDeleteResult.Refused -> refusal.value = result.message

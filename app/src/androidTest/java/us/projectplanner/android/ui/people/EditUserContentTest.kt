@@ -7,7 +7,10 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -15,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -43,7 +47,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -67,9 +74,16 @@ import us.projectplanner.android.data.EditUserState
 import us.projectplanner.android.data.PersonState
 import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.data.SensitiveFields
+import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SuperAdminChange
 import us.projectplanner.android.data.SuperAdminSuccessor
 import us.projectplanner.android.data.UnsentInvite
+import us.projectplanner.android.data.UserDeleteResult
+import us.projectplanner.android.data.UserDeleting
+import us.projectplanner.android.data.UserEdit
+import us.projectplanner.android.data.UserEditSave
+import us.projectplanner.android.data.UserEditing
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.DeleteUserQuestion
 import us.projectplanner.android.rulebook.EditUserSections
 import us.projectplanner.android.rulebook.GhostUpgradeWords
@@ -86,6 +100,9 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.keepKeyboardDown
+import us.projectplanner.android.ui.nav.LocalNavigator
+import us.projectplanner.android.ui.nav.PageHost
+import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.profile.PhotoAlert
 import us.projectplanner.android.ui.profile.ProfilePhotoUi
 import us.projectplanner.android.ui.showUnderEachCondition
@@ -724,12 +741,76 @@ class EditUserContentTest {
         assertEquals(List(PhoneCondition.entries.size) { listOf("again", "cancel") }.flatten(), pressed)
     }
 
-    @Test fun manageUsersShowsTheDeleteNoticeOnce() {
+    @Test fun theDeletedAlertClosesOnItsOk() {
         var shown = 0
         rule.setContent { ManageUsersDeleteNotice("The former person record was skipped.") { shown++ } }
         rule.onNodeWithTag("manageUsers.deleteNotice").assertUsable()
         rule.onNodeWithTag("manageUsers.deleteNoticeOk").assertUsable().performClick()
         assertEquals(1, shown)
+    }
+
+    /**
+     * Edit user opened from Warnings, and a delete that stopped half way: the page closes, and what was left behind is told over
+     * Warnings, which has no alert of its own for it.
+     */
+    @Test fun aDeletesNoticeIsToldOverThePageEditUserWasOpenedFrom() {
+        val left = "Olly Operative was deleted, but removing their future bookings failed: no signal. Check the schedule."
+        val admin = Session("a1", null, "org1", "Test Org", "Europe/London", "admin", JsonObject(emptyMap()), JsonObject(emptyMap()))
+        val editing = object : UserEditing {
+            override val connection = MutableStateFlow(true)
+            override suspend fun save(session: Session, edit: UserEdit): UserEditSave = UserEditSave.Saved()
+            override suspend fun changeType(session: Session, loaded: EditUserState.Ready, kind: String, screen: Map<String, Boolean>): UserEditSave = UserEditSave.Saved()
+        }
+        val rules = object : EditUserRules {
+            override suspend fun lineManagerLabel(person: JsonObject, roster: List<JsonObject>): String? = "Mia Manager"
+            override suspend fun lineManagerRequired(person: JsonObject, roster: List<JsonObject>): Answered<String>? = Answered(null)
+            override suspend fun typeRows(kind: String, stored: JsonObject, isSelf: Boolean): List<PermissionToggleRow>? = null
+            override suspend fun lineManagerFields(ids: List<String>, none: Boolean, writerUserId: String): JsonObject? = null
+            override suspend fun tradeLabel(preset: String, custom: String): String? = preset
+            override suspend fun tradeNeedsWords(preset: String): Boolean? = false
+            override suspend fun rowNotUpdated(person: JsonObject, reason: String?): String? = null
+            override suspend fun deleteQuestion(person: JsonObject): DeleteUserQuestion? = question
+        }
+        val deleting = object : UserDeleting {
+            override suspend fun delete(session: Session, loaded: EditUserState.Ready): UserDeleteResult = UserDeleteResult.Deleted(left, complete = false)
+        }
+        val notices = UserDeleteNotices()
+        val told = UserDeleteNoticesViewModel(notices)
+        val controller = EditUserController(MainScope(), admin, editing, rules, MutableStateFlow<EditUserState>(loaded(canDelete = true)), deleting, notices)
+        rule.setContent {
+            PageHost(
+                selectTab = {},
+                tabs = {
+                    val nav = LocalNavigator.current
+                    TextButton(onClick = { nav.open(Routes.WARNINGS) }, modifier = Modifier.testTag("tab")) { Text("Home") }
+                },
+                page = { page ->
+                    val nav = LocalNavigator.current
+                    if (page.route == Routes.WARNINGS) {
+                        TextButton(onClick = { nav.open(Routes.EDIT_USER, "id" to "o1") }, modifier = Modifier.testTag("warnings")) { Text("Open operative") }
+                    } else {
+                        val ui by controller.ui.collectAsStateWithLifecycle()
+                        val closed by controller.closed.collectAsStateWithLifecycle()
+                        LaunchedEffect(closed) { if (closed) nav.back() }
+                        EditUserContent(ui, controller, onCancel = nav::back)
+                    }
+                },
+                always = { UserDeleteNoticeHost(admin, told) },
+            )
+        }
+        rule.onNodeWithTag("tab").performClick()
+        rule.onNodeWithTag("warnings").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("editUser.page").fetchSemanticsNodes().isNotEmpty() && controller.ui.value is PageState.Ready }
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.delete"))
+        rule.onNodeWithTag("editUser.delete").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("editUser.deleteConfirm").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("editUser.deleteConfirm").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("manageUsers.deleteNotice").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("manageUsers.deleteNotice").assertTextEquals(left).assertIsDisplayed()
+        rule.onNodeWithTag("editUser.page").assertDoesNotExist()
+        rule.onNodeWithTag("manageUsers.deleteNoticeOk").performClick()
+        rule.onNodeWithTag("manageUsers.deleteNotice").assertDoesNotExist()
+        rule.onNodeWithTag("warnings").assertIsDisplayed()
     }
 
     private val appAccess = GhostUpgradeWords("Give app access", "Send this person an invitation. They stay bookable as they are until they accept.")

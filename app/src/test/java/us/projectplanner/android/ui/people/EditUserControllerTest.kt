@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.people
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -738,7 +739,7 @@ class EditUserControllerTest {
 
     /**
      * Review of #315: the delete removes `users/{id}`, so the page's state turns NotFound while it runs. The page still
-     * closes, and a skipped-record notice goes to Manage users (iOS `userStore.deleteNotice` on `ManageUsersView`).
+     * closes; a delete with nothing to say leaves no notice.
      */
     @Test
     fun aDeleteClosesThePageEvenOnceThePersonIsGone() = runTest {
@@ -757,11 +758,11 @@ class EditUserControllerTest {
         controller.confirmDelete()
         runCurrent()
         assertTrue(controller.closed.value)
-        assertEquals(null, notices.notice.value?.text)
+        assertEquals(null, notices.first(session).first())
     }
 
     @Test
-    fun aSkippedRecordClosesThePageAndLeavesTheNoticeForManageUsers() = runTest {
+    fun aSkippedRecordClosesThePageAndLeavesTheNoticeForWhoDeleted() = runTest {
         val notices = UserDeleteNotices()
         val states = MutableStateFlow<EditUserState>(ready().copy(canDelete = true))
         val controller = EditUserController(backgroundScope, session, FakeEditing(), FakeRules(), states, FakeDeleting(UserDeleteResult.Deleted("NOTICE")), notices)
@@ -771,9 +772,7 @@ class EditUserControllerTest {
         controller.confirmDelete()
         runCurrent()
         assertTrue(controller.closed.value)
-        assertEquals(UserDeleteNotices.Posted("org1", "NOTICE"), notices.notice.value)
-        notices.shown()
-        assertEquals(null, notices.notice.value?.text)
+        assertEquals("NOTICE", notices.first(session).first()?.text)
     }
 
     @Test

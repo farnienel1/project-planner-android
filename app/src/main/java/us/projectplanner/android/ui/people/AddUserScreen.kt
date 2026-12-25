@@ -190,6 +190,7 @@ private fun WizardPage(ui: PageState<AddUserUi>, actions: AddUserActions, onClos
             }
         },
         header = { if (ready != null && ready.form.created == null) WizardHeader(ready) },
+        listState = list,
     ) {
         stateItems(ui, TAG) { value ->
             val created = value.form.created
