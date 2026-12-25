@@ -62,6 +62,9 @@ class OperativeSheetReadsEmulatorTest {
 
         /** As Tom, but self-employed, so she signs timesheets. */
         private lateinit var bea: WriterRulesRig.Person
+
+        /** Self-employed, and a manager until this pay run: two of the days are stored from then. */
+        private lateinit var kit: WriterRulesRig.Person
         private lateinit var ada: WriterRulesRig.Person
         private val documents = mutableMapOf<String, JsonObject>()
 
@@ -78,9 +81,10 @@ class OperativeSheetReadsEmulatorTest {
                 pia = r.person("pia", "operative")
                 tom = r.person("tom", "operative")
                 bea = r.person("bea", "operative")
+                kit = r.person("kit", "operative")
                 ada = r.person("ada", "admin")
                 val org = "organizations/${r.org}"
-                for ((who, type) in listOf(mia to "self_employed", sam to "self_employed", pia to "paye", tom to "paye", bea to "self_employed", ada to "self_employed")) {
+                for ((who, type) in listOf(mia to "self_employed", sam to "self_employed", pia to "paye", tom to "paye", bea to "self_employed", kit to "self_employed", ada to "self_employed")) {
                     val managed = who != mia
                     val document = JsonObject(who.document + rigObj(
                         "employmentType" to type, "payBasis" to "day", "dayRate" to 255, "formerUserIds" to if (who == tom || who == bea) emptyList() else listOf("old-${who.uid}"),
@@ -107,6 +111,11 @@ class OperativeSheetReadsEmulatorTest {
                 r.seed("$org/bookings", "b2-${bea.uid}", labour("second-${bea.uid}", "2026-12-03"))
                 r.seed("$org/bookings", "b3-${bea.uid}", labour("row-${bea.uid}", "2026-12-04"))
                 r.seed("$org/bookings", "nov-${sam.uid}", labour(sam.uid, "2026-11-27"))
+                r.seed("$org/bookings", "b1-${kit.uid}", labour(kit.uid, "2026-12-02"))
+                // As a manager: a day under this login, and one under the login they had before.
+                for ((id, user, day) in listOf(Triple("m1", kit.uid, "2026-12-03"), Triple("m2", "old-${kit.uid}", "2026-12-04"))) {
+                    r.seed("$org/managerSiteBookings", "$id-${kit.uid}", rigObj("userId" to user, "date" to seconds(day), "timeSlot" to "FULL DAY", "locationType" to "office"))
+                }
                 r.seed("$org/managerSiteBookings", "office", rigObj("userId" to mia.uid, "date" to seconds("2026-12-02"), "timeSlot" to "FULL DAY", "locationType" to "office"))
                 r.seed("$org/overtimeRequests", "request", rigObj("userId" to pia.uid, "rangeStart" to FROM, "rangeEnd" to TO, "status" to "withdrawn", "lines" to emptyList<String>()))
                 r.seed("$org/priceWorkItems", "claim", rigObj("userId" to pia.uid, "title" to "Tiling", "amount" to 120, "startDate" to seconds("2026-12-03")))
@@ -277,16 +286,29 @@ class OperativeSheetReadsEmulatorTest {
         signs(mia, enforced = true, "2026-12-01", "2026-12-15", listOf("office"))
     }
 
-    /** What the fix rests on: the rules refuse an operative the manager site bookings only once the switch is on. */
-    @Test fun theRulesRefuseAnOperativeTheManagerSiteBookings() = runBlocking<Unit> {
+    /**
+     * Known issue #733, whole (RULEBOOK §8 and §17, 1.183.0): the days from when they were a manager are read with the switch
+     * on, and signed for. The one under the login they had before is read too; the rule puts it only on a sheet that was
+     * signed with it.
+     */
+    @Test fun somebodyWhoWasAManagerSignsForThoseDaysToo() = runBlocking<Unit> {
         rig()
-        for (enforced in listOf(false, true)) {
-            val rows = pages(sam, enforced) {
+        signs(kit, enforced = true, "2026-12-01", "2026-12-15", listOf("b1-${kit.uid}", "m1-${kit.uid}"))
+    }
+
+    /**
+     * What that rests on, the security rules of 1.183.0: an operative reads the manager site bookings under their own logins
+     * whatever the switch says, and with it on nobody else's. Before them, theirs were refused too (known issue #1470).
+     */
+    @Test fun theRulesGiveAnOperativeTheirOwnManagerSiteBookingsOnly() = runBlocking<Unit> {
+        rig()
+        for (enforced in listOf(false, true)) for ((whose, refused) in listOf(listOf(kit.uid, "old-${kit.uid}") to false, listOf(mia.uid) to enforced)) {
+            val rows = pages(kit, enforced) {
                 withTimeoutOrNull(30_000) {
-                    FirestorePlannedListener(sam.db).listen(rig().org, listOf(PlannedQuery.Where("managerSiteBookings", "userId", "==", listOf(sam.uid)))).first { it.failedSources > 0 || !it.fromCache }
+                    FirestorePlannedListener(kit.db).listen(rig().org, listOf(PlannedQuery.Where("managerSiteBookings", "userId", "in", whose))).first { it.failedSources > 0 || !it.fromCache }
                 }
             }
-            assertEquals("switch $enforced", if (enforced) 1 else 0, rows?.failedSources)
+            assertEquals("switch $enforced, $whose", if (refused) 1 else 0, rows?.failedSources)
         }
     }
 

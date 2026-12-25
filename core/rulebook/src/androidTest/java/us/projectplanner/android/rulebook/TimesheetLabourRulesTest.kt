@@ -46,6 +46,24 @@ class TimesheetLabourRulesTest {
         assertEquals(JsonNull, engine.signedTimesheetChangeForPeriod(JsonObject(input + ("sheet" to JsonObject(emptyMap())))))
     }
 
+    /** Every contract sample of the days somebody was booked while they were a manager (1.183.0), through the wrapper. */
+    @Test fun theManagerDaysOnAnOwnSheetAreTheContracts() = runTest {
+        val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray
+            .map { it.jsonObject }.filter { it["function"]?.jsonPrimitive?.content == "ownTimesheetManagerBookings" }
+        assertEquals("samples in the contract", 7, samples.size)
+        for (sample in samples) {
+            val input = sample.getValue("input").jsonObject
+            val answer = engine.ownTimesheetManagerBookings(
+                personId = input.getValue("personId").jsonPrimitive.content,
+                sheet = input["sheet"] as? JsonObject,
+                change = input["change"] as? JsonObject,
+                otherSheets = (input["otherSheets"] as? JsonArray)?.map { it.jsonObject },
+                managerSiteBookings = input.getValue("managerSiteBookings").jsonArray.map { it.jsonObject },
+            )
+            assertEquals(sample.getValue("name").jsonPrimitive.content, sample["expected"], answer?.let(::JsonArray))
+        }
+    }
+
     @Test fun linesShowBookingByBookingDayByDay() = runTest {
         val lines = objsOf(
             """[{"id":"a-ot","bookingId":"op-A","bookingCollection":"bookings","dayKey":"2026-11-03","isOvertimeLine":true,"paidHours":3,"amount":50,"details":"16:00–19:00","bookingStartTime":"07:30","bookingEndTime":"19:00"},

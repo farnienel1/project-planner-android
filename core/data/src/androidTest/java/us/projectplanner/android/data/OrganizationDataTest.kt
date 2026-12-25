@@ -186,8 +186,14 @@ class OrganizationDataTest {
         assertTrue("their own uid", "op-uid" in query.values)
         assertTrue("their operatives row on the same email (bookingIdsForAccount)", "row-1" in query.values)
 
+        // Rulebook 1.183.0: only their own days from when they were a manager, and a refusal is none.
         val managerBookings = org.managerBookings.filterNotNull().first() as Live.Rows
-        assertTrue("operatives never list manager bookings", managerBookings.items.isEmpty())
+        assertTrue("they have none", managerBookings.items.isEmpty())
+        val managerQuery = listener.askedFor("managerSiteBookings").single().first.single() as PlannedQuery.Where
+        assertEquals("userId", managerQuery.field)
+        assertTrue("their own uid", "op-uid" in managerQuery.values)
+        assertFalse("never their operatives row", "row-1" in managerQuery.values)
+        assertTrue(managerQuery.skipRefused)
 
         // The first answer is already right: jobs wait for the bookings, so there is no false "no jobs" first. (Their tasks
         // and deadlines, which name none here, may still be to come.)

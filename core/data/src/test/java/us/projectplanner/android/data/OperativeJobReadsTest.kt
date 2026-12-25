@@ -142,6 +142,7 @@ class OperativeJobReadsTest {
         val tasks = MutableStateFlow(tasks)
         val deadlines = MutableStateFlow(deadlines)
         val operatives = MutableStateFlow(PlannedRows(emptyList(), fromCache = false, failedSources = 0))
+        val managerDays = MutableStateFlow<PlannedRows?>(null)
 
         /** The jobs whose documents have said nothing yet. */
         val unread = MutableStateFlow(emptySet<String>())
@@ -156,6 +157,7 @@ class OperativeJobReadsTest {
             return when (query.collection) {
                 "bookings" -> bookings.filterNotNull()
                 "tasks" -> tasks.filterNotNull()
+                "managerSiteBookings" -> managerDays.filterNotNull()
                 "operatives" -> operatives
                 "projects" -> if (query is PlannedQuery.Documents) unread.map { documents(query.ids, it) } else flowOf(PlannedRows(jobs, fromCache = false, failedSources = 0))
                 else -> none
@@ -220,6 +222,28 @@ class OperativeJobReadsTest {
         assertEquals(setOf("job-booked", "job-task", "job-dated"), jobs(all.last()))
         assertTrue("up to date", all.whole().isNotEmpty())
         assertEquals("nothing names them", emptySet<String>(), jobs(Rig(this).last()))
+    }
+
+    /** Known issue #733: the jobs of the days from when they were a manager had no name, on My Schedule and on the overtime report. */
+    @Test fun theJobOfADayBookedAsAManagerIsReadToo() = runTest {
+        val rig = Rig(this, booked, rules = rules + mapOf<String, (JsonArray) -> JsonElement>(
+            "bookingQueryPlan" to { json("""{"queries":[{"kind":"own","collection":"bookings","field":"operativeId","op":"in","values":["sam"]},
+                {"kind":"own","collection":"managerSiteBookings","field":"managerId","op":"in","values":["sam"]}]}""") },
+            "parseManagerSiteBookingDocument" to { a -> JsonObject(mapOf("ok" to JsonPrimitive(true), "booking" to JsonObject(a[1].jsonObject + ("id" to a[0])))) },
+            "bookingJobId" to { a ->
+                assertEquals(JsonPrimitive("managerSiteBookings"), a[0].jsonObject["collection"])
+                a[0].jsonObject["locationId"] ?: JsonNull
+            },
+        ))
+        assertEquals("shown at once, without waiting for those days", setOf("job-booked"), jobs(rig.last()))
+        assertTrue("and more may come", rig.last().moreToCome)
+        rig.listener.managerDays.value = server(
+            StoredDocument("m1", json("""{"managerId":"sam","locationType":"project","locationId":"job-other"}""")),
+            StoredDocument("m2", json("""{"managerId":"sam","locationType":"office"}""")),
+        )
+        runCurrent()
+        assertEquals(setOf("job-booked", "job-other"), jobs(rig.last()))
+        assertTrue("up to date", rig.whole().isNotEmpty())
     }
 
     /** The jobs named so far show at once, and say that more may come; without the bookings nothing is known yet. */

@@ -148,8 +148,7 @@ import us.projectplanner.android.ui.theme.PPFont
 // Edit user (parity A56, A60): iOS `EditUserView` (ManageUsersView.swift), its Change user type sheet and
 // `LineManagersMultiSelectSheet`. Words exactly as iOS; every rule (rows, locks, line manager requirement, writes) is
 // the rulebook's. The name, email, mobile, employment type and day rate are in EditUserPayRows.kt, the photo's change
-// in ProfilePhotoChange.kt (one with My Profile's). Left off for now (known issue #1431): your own email here.
-// Change Super Admin is in SuperAdminChangeParts.kt.
+// in ProfilePhotoChange.kt (one with My Profile's), Change Super Admin in SuperAdminChangeParts.kt.
 
 @Composable
 fun EditUserScreen(

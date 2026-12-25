@@ -1,6 +1,7 @@
 package us.projectplanner.android.data
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
@@ -355,6 +356,40 @@ class UserEditorRulesEmulatorTest {
         assertEquals(after, r.stored(admin.db, "$company/operatives/row-$id")!!.text("email"))
         val managerRow = r.stored(admin.db, "$company/managers/man-$id")!!
         assertEquals(listOf("Olly", after), listOf(managerRow.text("firstName"), managerRow.text("email")))
+    }
+
+    /**
+     * Known issue #1431: Firebase has changed somebody's own sign-in address, and their record and the company's claim are still
+     * on the old one. The rules take all three writes in one batch from an operative and from an administrator, and only a phone that asked sends them.
+     */
+    @Test fun aPersonsOwnNewSignInEmailReachesTheirRecordWhereItWasAskedFor() = runBlocking<Unit> {
+        val r = rig()
+        for (role in listOf("operative", "admin")) {
+            val before = "before-$role-${r.run}@example.test"
+            val olly = r.person("ownmail$role", role, extra = rigObj("email" to before))
+            r.confirmEmail(olly)
+            val claims = "organizations/${r.org}/userEmails"
+            r.seed(claims, before, rigObj("userId" to olly.uid))
+            val asked = mutableMapOf<String, String>()
+            val pending = object : PendingSignInEmail {
+                override fun get(uid: String): String? = asked[uid]
+                override fun set(uid: String, email: String) { asked[uid] = email }
+                override fun clear(uid: String) { asked -= uid }
+            }
+            val change = OwnEmailChange(engine, r.writer(olly.db), FirestoreUserDeleteReads(engine, olly.db), AuthRepository(FirebaseAuth.getInstance(olly.db.app)), pending)
+            val signedIn = SignedInUser(olly.uid, olly.email, emailVerified = true)
+
+            change.follow(signedIn)
+            assertEquals("not asked for here", before, stored(olly.uid).text("email"))
+
+            asked[olly.uid] = olly.email
+            change.follow(signedIn)
+            val record = stored(olly.uid)
+            assertEquals(listOf(olly.email, olly.uid, "android"), listOf(record.text("email"), record.text("updatedBy"), record.text("updatedFrom")))
+            assertEquals(olly.uid, r.stored(admin.db, "$claims/${olly.email}")!!.text("userId"))
+            assertNull("the claim on the old one is gone", r.stored(admin.db, "$claims/$before"))
+            assertTrue("done", asked.isEmpty())
+        }
     }
 
     @Test fun aManagerWithoutOperativesMayNotChangeAMobile() = runBlocking<Unit> {

@@ -227,11 +227,11 @@ private fun TypedField(
     }
 }
 
-/** iOS "Change Employment Type?", the "Employment type" start sheet, "Day rate change" and "PAYE day rate". */
+/** iOS "Change Employment Type?", the "Employment type" start sheet, "Day rate change", "PAYE day rate" and "Check your email". */
 @Composable
 internal fun PayQuestionDialog(question: PayQuestion, actions: EditUserActions, tag: String) {
     // What a save said waits for the app lock; the questions a tap opened keep what was chosen in them.
-    if ((question == PayQuestion.AlreadySaved || question is PayQuestion.NotKept) && LocalAppLockCovering.current) return
+    if ((question == PayQuestion.AlreadySaved || question is PayQuestion.NotKept || question is PayQuestion.EmailSent) && LocalAppLockCovering.current) return
     val cancel: @Composable () -> Unit = {
         TextButton(onClick = actions::closeQuestion, modifier = Modifier.testTag("$tag.payQuestion.cancel")) { Text(stringResource(R.string.edit_user_cancel)) }
     }
@@ -259,6 +259,13 @@ internal fun PayQuestionDialog(question: PayQuestion, actions: EditUserActions, 
                 Text(stringResource(R.string.edit_user_not_kept_message, what.joinToString(", ")), Modifier.testTag("$tag.notKept"))
             },
             confirmButton = { TextButton(onClick = actions::closeQuestion, modifier = Modifier.testTag("$tag.notKept.ok")) { Text(stringResource(R.string.edit_user_ok)) } },
+        )
+        // iOS tells it over Manage users, once this page has closed.
+        is PayQuestion.EmailSent -> AlertDialog(
+            onDismissRequest = actions::closeQuestion,
+            title = { Text(stringResource(R.string.check_your_email)) },
+            text = { Text(question.message, Modifier.testTag("$tag.emailSent")) },
+            confirmButton = { TextButton(onClick = actions::closeQuestion, modifier = Modifier.testTag("$tag.emailSent.ok")) { Text(stringResource(R.string.edit_user_ok)) } },
         )
         PayQuestion.SelfBookOff -> AlertDialog(
             onDismissRequest = actions::closeQuestion,

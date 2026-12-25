@@ -291,7 +291,8 @@ internal class OwnSheetCardBuilder(
         val late = engine.timesheetLateExtraFingerprintMap(rows("lateExtras")) ?: return null
         return engine.signedTimesheetChangeDetails(JsonObject(mapOf(
             "sheet" to sheet,
-            "liveLines" to (engine.timesheetSignedLiveLines(JsonArray(input.labour.payrollLines)) ?: return null),
+            // Every booking's, as the change itself was asked (RULEBOOK §8 1.183.0).
+            "liveLines" to (engine.timesheetSignedLiveLines(JsonArray(input.labour.linesOfEveryBooking)) ?: return null),
             "liveBookings" to bookings,
             "personIds" to JsonArray((engine.bookingIdsForAccount(account, JsonArray(operatives)) ?: return null).map(::JsonPrimitive)),
             "liveLoaded" to JsonPrimitive(input.inputs.bookingsFromServer),

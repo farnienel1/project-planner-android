@@ -146,7 +146,8 @@ class QualificationsEditorViewModelTest {
     )
     private val models = mutableListOf<QualificationsEditorViewModel>()
 
-    @Before fun main() = Dispatchers.setMain(UnconfinedTestDispatcher())
+    /** On the real clock: a test's own clock runs on while it waits, and a busy machine then had the file given up as gone quiet. */
+    @Before fun main() = Dispatchers.setMain(Dispatchers.Unconfined)
 
     @After fun reset() {
         endAll(models)

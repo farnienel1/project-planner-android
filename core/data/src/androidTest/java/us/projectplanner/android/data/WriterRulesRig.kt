@@ -199,6 +199,9 @@ internal class WriterRulesRig(private val tag: String) {
         authAdmin("accounts:update", rigObj("localId" to who.uid, "customAttributes" to claims.toString()))
     }
 
+    /** [who]'s sign-in address is confirmed, as it is once they opened the link in an email to it. The ID token says so once it is refreshed. */
+    fun confirmEmail(who: Person) = authAdmin("accounts:update", rigObj("localId" to who.uid, "emailVerified" to true))
+
     /**
      * The marker the Cloud Function writes, at the rulebook's `authClaimsMarkerPath` (`users/{uid}/private/authClaims`),
      * `{ v }` (created or replaced; rules not applied).

@@ -308,9 +308,10 @@ class DeadlineRulesEmulatorTest {
             .map { it.id to FirestoreJson.document(it.data) }.filter { job.name in it.second.text("message").orEmpty() }
 
     /**
-     * The app gives an operative no change to make and writes nothing for them. The security rules would accept one: web's own
-     * rules test lets any member of the company write `deadlines_…` and `deadlineAssignments` (known issue #605, proposal P635),
-     * so this is the app's check alone.
+     * The app gives an operative no change to make and writes nothing for them: this is the app's check alone. The security
+     * rules of rulebook 1.183.0 refuse such a write too (RULEBOOK §16, known issue #605, proposal P635); the ones before them
+     * let any member of the company write `deadlines_…` and `deadlineAssignments`. A test that the server itself refuses it
+     * comes when the owner has published them (known issue #1471).
      */
     @Test fun anOperativeChangesNothing() = runBlocking<Unit> {
         rig()

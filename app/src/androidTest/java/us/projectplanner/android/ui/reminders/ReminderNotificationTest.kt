@@ -43,9 +43,10 @@ class ReminderNotificationTest {
     @After fun tidy() = manager.cancelAll()
 
     /** The notifications shown, by key; the phone lists one a moment after it is posted. */
-    private fun shown(count: Int): Map<String?, Notification> {
+    private fun shown(count: Int, ready: (List<Notification>) -> Boolean = { true }): Map<String?, Notification> {
         repeat(50) {
-            if (manager.activeNotifications.size < count) Thread.sleep(100)
+            val now = manager.activeNotifications.map { it.notification }
+            if (now.size < count || !ready(now)) Thread.sleep(100)
         }
         return manager.activeNotifications.associate { it.tag to it.notification }
     }
@@ -66,7 +67,8 @@ class ReminderNotificationTest {
     @Test fun theSameOneAgainReplacesTheEarlierOne() {
         poster.post(cutOff)
         poster.post(cutOff.copy(fireAtMs = dueAt + 86_400_000))
-        assertEquals(listOf(dueAt + 86_400_000), shown(1).values.map { it.`when` })
+        // The first is still listed for a moment after the second is posted.
+        assertEquals(listOf(dueAt + 86_400_000), shown(1) { list -> list.any { it.`when` != dueAt } }.values.map { it.`when` })
     }
 
     /** The phone was off for a month: still true by the rulebook, so it shows; the phone would drop it with its own moment on it. */

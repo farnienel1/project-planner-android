@@ -631,4 +631,69 @@ class OwnTimesheetSaverTest {
         assertEquals(SignOutcome.NotNow, r.sign(session, request(), " "))
         assertEquals(0, r.sink.transactionRuns)
     }
+    // MARK: Days booked while they were a manager (RULEBOOK §8, 1.183.0)
+
+    private val moved = inputs.copy(
+        managerSiteBookings = listOf(json("""{"id":"m1","userId":"u1"}"""), json("""{"id":"m2","userId":"u1"}""")),
+        ownManagerDays = OwnManagerDays("u1", otherSheets = emptyList(), answered = true),
+    )
+
+    private fun ids(rows: JsonElement?) = (rows as JsonArray).map { it.jsonObject.text("id") }
+
+    /** [base] with one line and one stored booking for each manager site booking given; the rulebook puts m1 on the sheet and leaves m2 out. */
+    private fun managerDays(base: Map<String, (JsonArray) -> JsonElement> = answers()): Map<String, (JsonArray) -> JsonElement> {
+        fun noted(name: String, answer: (JsonArray) -> JsonElement): Pair<String, (JsonArray) -> JsonElement> = name to { a: JsonArray -> asked[name] = a; answer(a) }
+        return base + mapOf(
+            noted("timesheetPayrollLines") { a ->
+                JsonObject(mapOf("lines" to JsonArray(ids(a[0].jsonObject["managerSiteBookings"]).map { json("""{"id":"mgr-$it"}""") }), "calculationFailed" to JsonPrimitive(false)))
+            },
+            noted("timesheetSignedLiveLines") { a -> a[0] },
+            noted("timesheetBookingDocuments") { a -> a[1] },
+            noted("ownTimesheetManagerBookings") { a -> JsonArray((a[0].jsonObject["managerSiteBookings"] as JsonArray).filter { it.jsonObject.text("id") == "m1" }) },
+        )
+    }
+
+    /** The bookings signed for and the signed copy are of the days the rulebook puts on the stored sheet; the change check is of every booking. */
+    @Test fun whatIsSignedHasTheManagerDaysOfTheSheet() = runTest {
+        val sheet = json("""{"managerNote":"Two sites"}""")
+        val r = rig(managerDays(answers("timesheetSnapshotStep" to json("""{"collectLines":true,"rebuildSnapshot":false,"refreshSignedMoney":true}"""))), stored = sheet)
+        assertEquals(SignOutcome.Signed, r.sign(session, request(moved), "bmV3"))
+        assertEquals(listOf("m1", "m2"), ids(input("signedTimesheetChangeForPeriod")["managerSiteBookings"]))
+        val rule = input("ownTimesheetManagerBookings")
+        assertEquals(listOf(JsonPrimitive("u1"), loaded(sheet), JsonNull, JsonArray(emptyList())), listOf("personId", "sheet", "change", "otherSheets").map(rule::get))
+        assertEquals(listOf("m1", "m2"), ids(rule["managerSiteBookings"]))
+        assertEquals(listOf("mgr-m1"), ids(input("timesheetOwnerSignNext")["liveLines"]))
+        assertEquals(listOf("m1"), ids(input("timesheetOwnerSignNext")["liveBookings"]))
+        assertEquals(listOf("mgr-m1"), ids(input("timesheetSignedSnapshot")["lines"]))
+    }
+
+    /** Nothing stored and the other sheets not readable: the rule is told both, never an empty list for either. */
+    @Test fun theRuleIsToldWhatIsNotThere() = runTest {
+        val r = rig(managerDays())
+        assertEquals(SignOutcome.Signed, r.sign(session, request(moved.copy(ownManagerDays = OwnManagerDays("u1", otherSheets = null, answered = true))), "bmV3"))
+        assertEquals(listOf<JsonElement?>(JsonNull, JsonNull), listOf("sheet", "otherSheets").map(input("ownTimesheetManagerBookings")::get))
+    }
+
+    @Test fun nothingIsSignedBeforeTheOtherSheetsAnsweredOrWithoutTheRulesAnswer() = runTest {
+        val ready = managerDays() + ("timesheetSnapshotReady" to { a: JsonArray ->
+            json(if (a[0].jsonObject["bookingsLoaded"] == JsonPrimitive(true)) """{"ready":true,"failed":false,"message":null}""" else """{"ready":false,"failed":false,"message":"Loading bookings…"}""")
+        })
+        val waiting = rig(ready)
+        val notYet = OwnManagerDays("u1", otherSheets = null, answered = false)
+        assertEquals(SignOutcome.NotLoaded("Loading bookings…"), waiting.sign(session, request(moved.copy(ownManagerDays = notYet)), "bmV3"))
+        waiting.nothingHappened()
+        val silent = rig(ready - "ownTimesheetManagerBookings")
+        assertEquals(SignOutcome.RulesUnavailable, silent.sign(session, request(moved), "bmV3"))
+        silent.nothingHappened()
+    }
+
+    /** The empty signed copy is compared with, and built again from, the days that are on the sheet. */
+    @Test fun aCopyBuiltAgainHasTheManagerDaysOfTheSheet() = runTest {
+        val r = rig(managerDays(rebuilding()), stored = frozen)
+        assertNull(r.saver.rebuildSignedCopy(session, request(moved)))
+        assertEquals(loaded(frozen), input("ownTimesheetManagerBookings")["sheet"])
+        assertEquals(listOf("mgr-m1"), ids(asked.getValue("timesheetSnapshotNeedsRebuild")[1]))
+        assertEquals(listOf("mgr-m1"), ids(input("timesheetSignedSnapshot")["lines"]))
+        assertEquals(1, r.sink.committedUpdates.size)
+    }
 }

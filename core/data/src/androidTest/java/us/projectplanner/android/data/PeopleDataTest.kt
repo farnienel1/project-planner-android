@@ -232,7 +232,7 @@ class PeopleDataTest {
             .first { it is EditUserState.Ready && it.linkedRow != null && it.pay != null } as EditUserState.Ready
         assertTrue(ollie.sensitive is SensitiveFields.Shown)
         assertEquals(listOf(true, true, true, true), listOf(ollie.canChangePhoto, ollie.canChangeMobile, ollie.canDelete, ollie.deleteAllowed))
-        assertTrue("an administrator changes their email too (1.182.0, P776)", ollie.canChangeEmail)
+        assertTrue("an administrator changes their email too (1.182.0, P776)", ollie.canChangeEmail && !ollie.canChangeOwnEmail)
         assertEquals(false, ollie.linkedRow!!.privatePay)
         assertEquals(true to null, ollie.pay!!.let { it.canChange to it.elsewhereMessage })
     }
@@ -295,6 +295,7 @@ class PeopleDataTest {
         val own = pages("cat", withMembers(members, creator = "cat") + ("users/cat" to listOf(cat)), config = JsonObject(emptyMap()), otherCompany = here)
             .second.state("cat").first { it is EditUserState.Ready && it.linkedRow != null && it.pay != null } as EditUserState.Ready
         assertEquals(listOf(true, true, true), listOf(own.isSelf, own.superAdmin, own.canEdit))
+        assertEquals("her own address is confirmed first (#1431)", false to true, own.canChangeEmail to own.canChangeOwnEmail)
         assertNull(own.superAdminChange)
         assertEquals("not her own company's rate", ProfilePay.Shown("self_employed", "day", null), own.summary.pay)
         assertEquals(false to "Change this in Cat's own company.", own.pay!!.let { it.canChange to it.elsewhereMessage })
@@ -306,7 +307,7 @@ class PeopleDataTest {
         val vi = visitorsPage("mia", doc("orgA", "role" to "operative", "accountActive" to false))
         assertEquals(false to false, vi.canEdit to vi.activeKnown)
         assertEquals(listOf(false, false, false, false), listOf(vi.canChangePhoto, vi.canChangeMobile, vi.canDelete, vi.deleteAllowed))
-        assertEquals(false, vi.canChangeEmail)
+        assertEquals(false to false, vi.canChangeEmail to vi.canChangeOwnEmail)
         assertEquals("only to read", false to null, vi.pay!!.let { it.canChange to it.elsewhereMessage })
     }
 

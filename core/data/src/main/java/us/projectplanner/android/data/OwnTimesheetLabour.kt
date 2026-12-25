@@ -17,6 +17,7 @@ import us.projectplanner.android.rulebook.liveDayRateOvertimeTexts
 import us.projectplanner.android.rulebook.multipliedHoursText
 import us.projectplanner.android.rulebook.overlappingBookingNote
 import us.projectplanner.android.rulebook.overlayPayProfile
+import us.projectplanner.android.rulebook.ownTimesheetManagerBookings
 import us.projectplanner.android.rulebook.parseMultipliedHoursTexts
 import us.projectplanner.android.rulebook.parsePayrollTimePolicyState
 import us.projectplanner.android.rulebook.parseTimesheetStatusFields
@@ -130,6 +131,11 @@ sealed interface SheetLabour {
         /** `timesheetPayrollLines`' lines, as they came ([OwnSheetCards]). */
         val payrollLines: List<JsonObject> = emptyList(),
         /**
+         * The lines of every booking, the ones that are not on this sheet too ([OwnLabourInputs.ownManagerDays]): only for what
+         * changed since it was signed ([OwnSheetCards]).
+         */
+        val linesOfEveryBooking: List<JsonObject> = payrollLines,
+        /**
          * Worked out from the last bookings the phone has, because no signal brought the server's (RULEBOOK §2 "Read-only
          * offline"; the iPhone draws them too): what is still waited for. They are only shown: nothing is signed, saved,
          * corrected or judged "changed since signed" from them (`timesheetSnapshotReady`, §8). [totals] are not even shown:
@@ -190,6 +196,19 @@ internal suspend fun RulebookEngine.sheetForFigures(
 }
 
 /**
+ * What says which of the person's days from when they were a manager are on their own sheet (`ownTimesheetManagerBookings`,
+ * RULEBOOK §8 1.183.0), beside the sheet, its change and the bookings.
+ */
+data class OwnManagerDays(
+    /** The person's account: the rule's `personId`. */
+    val accountId: String,
+    /** Their other stored timesheets, without the open one and its other versions; null: not read, or it failed. */
+    val otherSheets: List<JsonObject>?,
+    /** Those are read, or the read failed. Until then nothing is signed: another sheet may already have paid the day. */
+    val answered: Boolean,
+)
+
+/**
  * The reads behind the person's labour lines, as the rulebook takes them (`timesheetPayrollLines`). Bookings and
  * operatives are the readers' rows (`parseBookings`, `parseManagerSiteBookings`, `parseOperatives`); [person] is the
  * person's users row (`parseUserDocument`).
@@ -207,7 +226,7 @@ data class OwnLabourInputs(
     val jobs: List<JsonObject>,
     val payRateHistory: List<JsonObject>,
     val organization: JsonObject,
-    /** The bookings arrived from the server, and so did an answer about the job of each one in the pay run. */
+    /** The bookings arrived from the server, and so did an answer about the job of each one in the pay run and [ownManagerDays]'. */
     val bookingsLoaded: Boolean,
     val bookingsFailed: Boolean,
     /** The bookings came from the server ([signedTimesheetChangeForPeriod]'s `liveLoaded`). */
@@ -216,6 +235,12 @@ data class OwnLabourInputs(
     val rateHistoryLoaded: Boolean,
     /** Not loaded because its read failed, not because it is still to come. */
     val payFailed: PayInputFailed? = null,
+    /**
+     * Only on the own sheet of somebody who does not read every booking, when its days hold a manager site booking: the
+     * rulebook then says which of [managerSiteBookings] are on the sheet ([OwnTimesheetLabour.ownSheetInput]). Null
+     * everywhere else (a manager's sheet, a reviewer's page, the lists, the export): all of them count, as before.
+     */
+    val ownManagerDays: OwnManagerDays? = null,
 )
 
 /**
@@ -230,6 +255,8 @@ data class OwnLabourInputs(
  *   and `timesheetEntryFingerprintMap`; a sheet whose bookings changed since signing, or whose signed copy was frozen with no
  *   labour lines, is priced live ([sheetForFigures]).
  * - Changed since signed: `signedTimesheetChangeForPeriod`; overlaps: `overlappingBookingNote(false)`.
+ * - The days of somebody who was a manager and is not any more: `ownTimesheetManagerBookings` ([ownSheetInput], 1.183.0). The
+ *   lines, totals, signature and documents are made from its answer; what changed since signing is asked of every booking.
  */
 class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZone: String) {
 
@@ -265,12 +292,12 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
         if (held != null && !(lastKnown && inputs.payProfileLoaded && inputs.payFailed == null)) return held
         val policyState = engine.parsePayrollTimePolicyState(inputs.organization, timeZone) ?: return null
         val linesInput = linesInput(inputs, policyState, start, end)
-        val result = engine.timesheetPayrollLines(linesInput) ?: return null
-        if (result.flag("calculationFailed") == true) {
+        val everyResult = engine.timesheetPayrollLines(linesInput) ?: return null
+        if (everyResult.flag("calculationFailed") == true) {
             return held ?: SheetLabour.Failed(engine.textConstant("TIMESHEET_LINES_FAILED_MESSAGE") ?: return null)
         }
-        val lines = (result["lines"] as? JsonArray)?.map { it as? JsonObject ?: return null } ?: return null
-        if (held != null && lines.isEmpty()) return held
+        val everyLine = (everyResult["lines"] as? JsonArray)?.map { it as? JsonObject ?: return null } ?: return null
+        if (held != null && everyLine.isEmpty()) return held
 
         // Changed since signed (1.47.0 / 1.136.0): only once the person or the line manager has signed.
         val change: JsonObject? = if (operativeSigned || managerSigned || sheet["weeklyReportOverride"] is JsonObject) {
@@ -285,6 +312,15 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
                 else -> null
             }
         } else null
+        // From here on the bookings that are on the sheet: every one, but for the days of somebody who was a manager (1.183.0).
+        val lines = if (inputs.ownManagerDays == null) everyLine else {
+            val result = engine.timesheetPayrollLines(ownSheetInput(linesInput, inputs.ownManagerDays, sheet, change) ?: return null) ?: return null
+            if (result.flag("calculationFailed") == true) {
+                return held ?: SheetLabour.Failed(engine.textConstant("TIMESHEET_LINES_FAILED_MESSAGE") ?: return null)
+            }
+            (result["lines"] as? JsonArray)?.map { it as? JsonObject ?: return null } ?: return null
+        }
+        if (held != null && lines.isEmpty()) return held
         val mustSignAgain = change != null && (engine.signedTimesheetActions(change) ?: return null).personMaySignAgain
         val reopened = change?.flag("reopened") == true && change.flag("bookingsChanged") != false
         val figures = if (documentId == null) FiguresSheet(sheet)
@@ -438,6 +474,7 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
             reopened = reopened,
             change = change,
             payrollLines = lines,
+            linesOfEveryBooking = everyLine,
             // Never saved from what the phone has.
             copyBeingRebuilt = figures.beingRebuilt && held == null,
             held = held,
@@ -469,6 +506,19 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
             put("timesheetDays", JsonArray(days.map(::JsonPrimitive)))
             if (fingerprints.isNotEmpty()) put("entryFingerprints", fingerprints)
         }), managerHasSigned = managerSigned)
+
+    /**
+     * [linesInput] with only the manager site bookings that are on the person's own sheet (`ownTimesheetManagerBookings`,
+     * RULEBOOK §8 1.183.0), for its lines, its signature and its signed copy. [sheet]: the stored sheet, null when nothing is
+     * stored. [change]: what changed since it was signed, asked of every booking; null when nobody signed. As it is where the
+     * rule does not apply ([days] null). Null without an answer.
+     */
+    internal suspend fun ownSheetInput(linesInput: JsonObject, days: OwnManagerDays?, sheet: JsonObject?, change: JsonObject?): JsonObject? {
+        if (days == null) return linesInput
+        val every = (linesInput["managerSiteBookings"] as? JsonArray)?.map { it as? JsonObject ?: return null } ?: return null
+        val onSheet = engine.ownTimesheetManagerBookings(days.accountId, sheet, change, days.otherSheets, every) ?: return null
+        return JsonObject(linesInput + ("managerSiteBookings" to JsonArray(onSheet)))
+    }
 
     /** The `timesheetPayrollLines` input (web `rulebookPayrollLinesInput`): the readers' rows with their instants named as the rule reads them. */
     internal fun linesInput(inputs: OwnLabourInputs, policyState: JsonObject, start: String, end: String): JsonObject = JsonObject(buildMap {
