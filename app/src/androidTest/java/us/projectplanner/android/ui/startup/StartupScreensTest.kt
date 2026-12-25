@@ -23,9 +23,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.SessionGate
+import us.projectplanner.android.data.SignedInUser
+import us.projectplanner.android.ui.OpeningAccount
 import us.projectplanner.android.ui.SmallPhoneLargeFont
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.scrollIntoReach
+import us.projectplanner.android.ui.session.SessionUi
 import us.projectplanner.android.ui.textOf
 
 /**
@@ -61,6 +65,27 @@ class StartupScreensTest {
         val after = rule.onNode(spinner).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.center
         assertEquals("the spinner, across", before.x, after.x, 2f)
         assertEquals("the spinner, down", before.y, after.y, 2f)
+    }
+
+    /** Opened again over a signed-in page (the terms accepted, "Try again"), which is pale, the page is pale too: it flashed dark. */
+    @Test fun openingTheAccountAgainOverASignedInPageDoesNotFlashDark() {
+        var ui by mutableStateOf<SessionUi>(SessionUi.Checking)
+        rule.setContent { OpeningAccount(ui) }
+        fun assertOpening(dark: Boolean) {
+            rule.waitForIdle()
+            rule.onNodeWithText("Opening your organisation…").assertIsDisplayed()
+            rule.onNodeWithTag("signInGround").run { if (dark) assertIsDisplayed() else assertDoesNotExist() }
+        }
+        assertOpening(dark = true)
+        ui = SessionUi.SignedIn(SignedInUser("u1", email = null, emailVerified = true), SessionGate.RulesUnavailable)
+        rule.onNodeWithTag("opening").assertDoesNotExist()
+        ui = SessionUi.Checking
+        assertOpening(dark = false)
+        // Signed out: the sign-in page is dark, and so is what follows it.
+        ui = SessionUi.SignedOut
+        rule.onNodeWithTag("opening").assertDoesNotExist()
+        ui = SessionUi.Checking
+        assertOpening(dark = true)
     }
 
     @Test fun atTwiceTheFontSizeTheOpeningWordsAreWhole() {

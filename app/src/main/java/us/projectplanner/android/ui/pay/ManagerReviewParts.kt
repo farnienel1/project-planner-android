@@ -78,8 +78,8 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.RulesUnavailableRow
-import us.projectplanner.android.ui.site.SignaturePadState
 import us.projectplanner.android.ui.site.SignaturePng
+import us.projectplanner.android.ui.site.rememberSignaturePad
 
 /** What the line manager's part of Review Timesheet asks for. */
 internal data class ManagerReviewActions(
@@ -606,11 +606,12 @@ internal fun BookingRemovalDialog(actions: ManagerReviewActions) {
 
 /**
  * iOS `TimesheetManagerSignSheet`: "Manager sign-off", who signs, the pad and "Sign off & finalise". The drawing belongs to
- * the total and the person's signature it was made under: when either moves it is cleared.
+ * the total and the person's signature it was made under: when either moves it is cleared. Otherwise it stays when the phone
+ * turns ([rememberSignaturePad]).
  */
 @Composable
 internal fun ManagerSignContent(managed: ManagerSheet, ui: SheetReviewUi, onBack: () -> Unit, onSign: (String) -> Unit, held: String? = null) {
-    val pad = remember(managed.totals, managed.request.shown.text("operativeSignedAt")) { SignaturePadState() }
+    val pad = rememberSignaturePad(managed.request.documentId, managed.totals, managed.request.shown.text("operativeSignedAt"))
     val density = LocalDensity.current.density
     val saving = ui.busy == SIGN_KEY
     PPPage(title = stringResource(R.string.pay_manager_sign_title), tag = "pay.managerSign", onBack = onBack, systemBar = true) {

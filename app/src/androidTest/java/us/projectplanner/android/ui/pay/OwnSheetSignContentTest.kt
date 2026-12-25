@@ -296,6 +296,29 @@ class OwnSheetSignContentTest {
         onPage("pay.sign.confirm").assertIsNotEnabled()
     }
 
+    /** Turning the phone (sideways is how people make room to sign) makes the page again: the drawing stays, for the same sheet and figures only. */
+    @Test fun theDrawingStaysWhenThePhoneTurnsUnlessTheFiguresMoved() {
+        var shown = page
+        val drawings = mutableListOf<String>()
+        val tester = StateRestorationTester(rule)
+        tester.setContent { SignTimesheetContent(shown, "1–15 Dec 2026", counterSigned = true, ui = SheetSignUi(), onBack = {}, onSign = { drawings += it }) }
+        draw()
+        tester.emulateSavedInstanceStateRestore()
+        onPage("pay.sign.confirm").assertIsEnabled().performClick()
+        assertTrue("a base64 PNG", drawings.single().startsWith("iVBOR"))
+        for (other in listOf(page.copy(total = "£762.00", labour = "£750.00"), page.copy(changes = changes), page.copy(request = request.copy(documentId = "timesheet_sam_2")))) {
+            shown = other
+            tester.emulateSavedInstanceStateRestore()
+            onPage("pay.sign.confirm").assertIsNotEnabled()
+            // The first figures again: what was drawn before the others is not given back either.
+            shown = page
+            tester.emulateSavedInstanceStateRestore()
+            onPage("pay.sign.confirm").assertIsNotEnabled()
+            draw()
+            onPage("pay.sign.confirm").assertIsEnabled()
+        }
+    }
+
     @Test fun theLineManagersChangesShowAFewUntilAllAreAskedFor() {
         rule.setContent { SignTimesheetContent(page.copy(changes = changes), "1–15 Dec 2026", counterSigned = true, ui = SheetSignUi(), onBack = {}, onSign = {}) }
         onPage("pay.sign.changes")

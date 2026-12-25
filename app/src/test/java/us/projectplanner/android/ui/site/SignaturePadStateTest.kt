@@ -4,6 +4,7 @@ import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.geometry.Offset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** The signature kept while the page is made again (the phone turned): every stroke, a dot too, exactly as drawn. */
@@ -13,8 +14,9 @@ class SignaturePadStateTest {
     }
 
     private fun keptAndBack(pad: SignaturePadState): SignaturePadState {
-        val kept = with(SignaturePadState.Saver) { scope.save(pad) }
-        return SignaturePadState.Saver.restore(kept!!)!!
+        val saver = SignaturePadState.saver("talk 1")
+        val kept = with(saver) { scope.save(pad) }
+        return saver.restore(kept!!)!!
     }
 
     @Test fun everyStrokeComesBackAsDrawn() {
@@ -29,4 +31,10 @@ class SignaturePadStateTest {
     }
 
     @Test fun anEmptyPadStaysEmpty() = assertFalse(keptAndBack(SignaturePadState()).hasDrawing)
+
+    @Test fun aDrawingIsNotGivenBackForAnythingElse() {
+        val pad = SignaturePadState().apply { start(Offset(1f, 2f)) }
+        val kept = with(SignaturePadState.saver("talk 1")) { scope.save(pad) }
+        assertNull(SignaturePadState.saver("talk 2").restore(kept!!))
+    }
 }

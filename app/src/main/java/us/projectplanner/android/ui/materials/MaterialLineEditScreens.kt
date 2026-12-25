@@ -216,6 +216,8 @@ private fun SearchField(query: String, onSearch: (String) -> Unit) {
         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialsTheme.Primary) },
         placeholder = { Text(stringResource(R.string.material_line_search), fontSize = 13.sp) },
         singleLine = true,
+        // What is typed here becomes a custom item's name ("Use “…” as custom item").
+        keyboardOptions = materialKeyboard(KeyboardType.Text),
         shape = RoundedCornerShape(14.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card,

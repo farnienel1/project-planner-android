@@ -78,6 +78,7 @@ import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.site.SignaturePadState
 import us.projectplanner.android.ui.site.SignaturePng
+import us.projectplanner.android.ui.site.rememberSignaturePad
 import us.projectplanner.android.ui.theme.ppDynamic
 
 /**
@@ -281,14 +282,15 @@ internal fun SignTimesheetSheet(state: PageState<SheetDetail>, actions: SheetSig
 /**
  * iOS `SignTimesheetView`: "You're approving" with the period, the figures and the navy total, the line manager's changes
  * when there are any, the signature, the statement and the confirm button. A drawing belongs to the figures it was made
- * under: given others, the page clears it ([SignTimesheetSheet] keeps the figures it opened with).
+ * under: given others, the page clears it ([SignTimesheetSheet] keeps the figures it opened with). Under the same ones it stays
+ * when the phone turns ([rememberSignaturePad]).
  * [held]: why it cannot be signed just now; the drawing stays and the confirm button waits.
  */
 @Composable
 internal fun SignTimesheetContent(
     page: SignPage, period: String, counterSigned: Boolean, ui: SheetSignUi, onBack: () -> Unit, onSign: (String) -> Unit, held: String? = null,
 ) {
-    val pad = remember(period, page.labour, page.priceWork, page.expenses, page.total, page.changes) { SignaturePadState() }
+    val pad = rememberSignaturePad(page.request.documentId, period, page.labour, page.priceWork, page.expenses, page.total, page.changes)
     val density = LocalDensity.current.density
     PPPage(title = stringResource(R.string.pay_sign_title), tag = "pay.sign", onBack = onBack, systemBar = true) {
         item {
