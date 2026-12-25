@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -82,6 +83,8 @@ class SiteAuditCreateContentTest {
         override fun saveItem() { asked += "save" }
         override fun closeItem() { asked += "close" }
         override fun removeItem(id: String) { asked += "remove $id" }
+        override fun stopPhoto() { asked += "stop photo" }
+        override fun openWithoutPhotos() { asked += "open without photos" }
         override fun submit() { asked += "submit" }
         override fun photo(item: SiteAuditDraftItem): File? = null
     }
@@ -258,6 +261,41 @@ class SiteAuditCreateContentTest {
         rule.runOnIdle { r.ui = r.ui.copy(photosComing = emptyList()) }
         rule.onNodeWithTag("siteAuditItem.photoComing").assertDoesNotExist()
         rule.onNodeWithTag("siteAuditItem.save").assertIsEnabled()
+    }
+
+    /** iOS lists each photo of Multi-add at once: one still on its way cannot be opened, only deleted. */
+    @Test fun aPhotoOnItsWayIsListedAndCanBeDeleted() {
+        val r = show(base.copy(step = SiteAuditStep.Items, draft = draft.copy(items = listOf(item)), coming = listOf(SiteAuditPhotoComing("c1", before = setOf(item.id)), SiteAuditPhotoComing("c2"))))
+        rule.onNodeWithTag("siteAuditItems.preview").assertIsNotEnabled()
+        scroll("siteAuditItems", "siteAuditItems.count")
+        rule.onNodeWithTag("siteAuditItems.count").assertTextEquals("3 items · Draft saved on this phone")
+        scroll("siteAuditItems", "siteAuditItems.loading")
+        rule.onNodeWithTag("siteAuditItems.loading").assertTextEquals("Loading 2 photos — you can edit the others meanwhile. Photos stored in the cloud download first.")
+        scroll("siteAuditItems", "siteAuditItems.row.c1")
+        rule.onNodeWithText("#1 Photo item").assertExists()
+        rule.onNodeWithTag("siteAuditItems.row.c1.loading", useUnmergedTree = true).assertTextEquals("Loading photo…")
+        rule.onNodeWithTag("siteAuditItems.row.c1").assertHasNoClickAction()
+        rule.onNodeWithTag("siteAuditItems.row.c1.delete", useUnmergedTree = true).performClick()
+        scroll("siteAuditItems", "siteAuditItems.row.i1")
+        rule.onNodeWithTag("siteAuditItems.row.i1.loading", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("siteAuditItems.row.i1").performClick()
+        scroll("siteAuditItems", "siteAuditItems.row.c2")
+        rule.onNodeWithText("#3 Photo item").assertExists()
+        assertEquals(listOf("remove c1", "open i1"), r.asked)
+    }
+
+    /** A photo that never comes, of one item and of a draft left while it was being added: each page has a way on. */
+    @Test fun aPhotoThatNeverComesIsNotWaitedForForEver() {
+        val r = show(base.copy(step = SiteAuditStep.Items, item = item, itemReady = true, photosComing = listOf(item.id)))
+        scroll("siteAuditItem", "siteAuditItem.photoComing.stop")
+        rule.onNodeWithText("Stop waiting").performClick()
+        rule.runOnIdle { r.ui = SiteAuditCreateUi() }
+        rule.onNodeWithTag("siteAuditCreate.photosComing").assertDoesNotExist()
+        rule.runOnIdle { r.ui = SiteAuditCreateUi(opensAfterPhotos = true) }
+        scroll("siteAuditCreate", "siteAuditCreate.photosComing")
+        rule.onNodeWithTag("siteAuditCreate.photosComing").assertTextEquals("Its last photos are still being added.")
+        rule.onNodeWithText("Open without them").performClick()
+        assertEquals(listOf("stop photo", "open without photos"), r.asked)
     }
 
     /** With two photos on their way the slower one would win: another is taken or picked only once this one is there. */
@@ -447,6 +485,8 @@ class SiteAuditCreateContentTest {
             Triple(base, "siteAuditCreate", "siteAuditCreate.visibility"),
             Triple(base.copy(step = SiteAuditStep.Items, draft = draft.copy(items = listOf(item))), "siteAuditItems", "siteAuditItems.row.i1"),
             Triple(base.copy(step = SiteAuditStep.Items, item = item, itemReady = true), "siteAuditItem", "siteAuditItem.field.annotations"),
+            Triple(base.copy(step = SiteAuditStep.Items, coming = listOf(SiteAuditPhotoComing("c1"))), "siteAuditItems", "siteAuditItems.row.c1"),
+            Triple(base.copy(step = SiteAuditStep.Items, item = item, itemReady = true, photosComing = listOf(item.id)), "siteAuditItem", "siteAuditItem.photoComing.stop"),
             Triple(base.copy(step = SiteAuditStep.Preview, draft = draft.copy(items = listOf(item))), "siteAuditPreview", "siteAuditPreview.submit"),
             Triple(base.copy(step = SiteAuditStep.Submitted), "siteAuditSubmitted", "siteAuditSubmitted.done"),
         )
