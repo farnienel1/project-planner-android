@@ -468,7 +468,7 @@ internal fun SiteAuditCreateContent(
                 WaitingLine(stringResource(R.string.site_audit_opens_after_photos), stringResource(R.string.site_audit_open_without_photos), "siteAuditCreate.photosComing", actions::openWithoutPhotos)
             }
         }
-        ui.step == SiteAuditStep.Submitted -> SubmittedPage(draft, sending, send, report, changed = ui.opened != null, onClose)
+        ui.step == SiteAuditStep.Submitted -> SubmittedPage(draft, sending, send, report, changed = ui.opened != null, ui.dropped, onClose)
         else -> {
             val choosing = item == null && picking && !ui.jobLocked
             if (item != null) ItemPage(ui, item, actions, pickers)
@@ -999,7 +999,7 @@ internal fun siteAuditSendText(state: SiteAuditSendState?): String = when (state
 }
 
 @Composable
-private fun SubmittedPage(draft: SiteAuditDraft, state: SiteAuditSendState?, send: SiteAuditSendActions, report: SiteAuditReportUi, changed: Boolean, onDone: () -> Unit) {
+private fun SubmittedPage(draft: SiteAuditDraft, state: SiteAuditSendState?, send: SiteAuditSendActions, report: SiteAuditReportUi, changed: Boolean, dropped: String?, onDone: () -> Unit) {
     var asking by rememberSaveable { mutableStateOf(false) }
     val saved = state == SiteAuditSendState.Saved
     val busy = state is SiteAuditSendState.Uploading || state == SiteAuditSendState.Saving
@@ -1024,6 +1024,7 @@ private fun SubmittedPage(draft: SiteAuditDraft, state: SiteAuditSendState?, sen
                         val why = if (state.rulesUnavailable) stringResource(R.string.engine_failed) else state.message?.let { stringResource(R.string.site_audit_last_error, it) }
                         if (why != null) Text(why, style = MaterialTheme.typography.bodyMedium, color = PPInk.RedText, modifier = Modifier.testTag("siteAuditSubmitted.error"))
                     }
+                    if (dropped != null) Text(dropped, style = MaterialTheme.typography.bodyMedium, color = PPInk.RedText, modifier = Modifier.testTag("siteAuditSubmitted.dropped"))
                     if (!changed && (!saved || report.made == null)) Text(stringResource(if (saved) R.string.site_audit_open_note else R.string.site_audit_kept_note), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
                 }
             }

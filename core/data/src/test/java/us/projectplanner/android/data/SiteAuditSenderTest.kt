@@ -135,27 +135,43 @@ class SiteAuditSenderTest {
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> text("Connect to the internet to change this") },
         "EDIT_OF_MISSING_DOCUMENT_MESSAGE" to { _ -> text("This was deleted on another device.") },
         "siteAuditEditError" to { a -> if (a[0].jsonObject["next"]!!.jsonObject["items"]!!.jsonArray.any { it.jsonObject["title"] == text("") }) text("Each photo needs a title before the audit can be saved.") else JsonNull },
-        "normalizeDocumentId" to { a -> text(a[0].jsonPrimitive.content.trim().lowercase()) },
-        "derivedRowId" to { a -> text("row-${a[2]}") },
-        "mergeStoredRows" to { a -> a[1] },
-        // The title and each photo's title; as the rule, no items without a changed one.
+        // As the contract samples "with the photos: …" (web `siteAuditEdit.samples.ts`), for the title and the photo of an item.
         "siteAuditEditFields" to { a ->
-            val i = a[0].jsonObject
-            fun rows(key: String) = i[key]!!.jsonObject["items"]!!.jsonArray.associate { it.jsonObject["id"]!! to it.jsonObject["title"]!! }
-            val (before, now) = rows("opened") to rows("next")
-            val changed = now.filter { (id, title) -> id in before && before[id] != title }
+            val i = a[0].jsonObject.also { changesAsked += it }
+            fun rows(key: String) = i[key]!!.jsonArray.associate { it.jsonObject["id"]!! to it.jsonObject }
+            fun words(row: JsonObject) = row.filterKeys { it in setOf("title", "location", "comments", "assignee", "annotations") }
+            fun photo(row: JsonObject) = JsonObject(row.filterKeys { it == "imageURL" || it == "imageCapturedAt" })
+            val (before, now) = rows("itemsOpened") to rows("itemsNow")
+            // What each item brings: an added one all of it, another one its new title and its new photo.
+            val changes = now.mapValues { (id, row) ->
+                val was = before[id] ?: return@mapValues JsonObject(words(row) + photo(row) + mapOf("id" to id, "createdAt" to row["createdAt"]!!))
+                JsonObject(
+                    buildMap<String, JsonElement> {
+                        if (was["title"] != row["title"]) put("title", row["title"]!!)
+                        if (was["imageURL"] != row["imageURL"]) putAll(photo(row))
+                    },
+                )
+            }
+            val stored = i["stored"]!!.jsonObject["items"]!!.jsonArray.mapIndexed { index, row -> (row.jsonObject["id"] ?: text("row-$index")) to row.jsonObject }
+            val kept = stored.filter { (id, _) -> id in now || id !in before }.map { (id, row) -> JsonObject(row + changes[id].orEmpty()) }
+            val added = now.keys.filter { it !in before && stored.none { (id, _) -> id == it } }.map { changes.getValue(it) }
+            val dropped = now.keys.filter { id -> id in before && changes.getValue(id).isNotEmpty() && stored.none { it.first == id } }
             val title = i["next"]!!.jsonObject["customTitle"]!!
             val day = i["next"]!!.jsonObject["dateKey"]!!
             val fields = buildMap<String, JsonElement> {
                 if (title != i["opened"]!!.jsonObject["customTitle"]) put("customTitle", title)
-                if (changed.isNotEmpty()) put("items", JsonArray(i["stored"]!!.jsonObject["items"]!!.jsonArray.map { it.jsonObject }
-                    .filter { it["id"] !in before || it["id"] in now }.map { row -> changed[row["id"]]?.let { JsonObject(row + ("title" to it)) } ?: row }))
+                if (before.keys.any { it !in now } || changes.values.any { it.isNotEmpty() }) put("items", JsonArray(kept + added))
             }
-            obj("fields" to JsonObject(fields), "dateKey" to if (day == i["opened"]!!.jsonObject["dateKey"]) JsonNull else day)
+            obj("fields" to JsonObject(fields), "dateKey" to if (day == i["opened"]!!.jsonObject["dateKey"]) JsonNull else day, "droppedItemIds" to JsonArray(dropped))
         },
+        "siteAuditDroppedItemsText" to { a -> if (a[0].jsonArray.isEmpty()) JsonNull else text(tookOff) },
     ) - unanswered
 
     private var mayEdit = true
+
+    /** What `siteAuditEditFields` was asked. */
+    private val changesAsked = mutableListOf<JsonObject>()
+    private val tookOff = "Somebody else took off an item you changed, so your change to it was not saved. The rest was saved."
 
     /** The functions the rulebook gives no answer for. */
     private var unanswered = emptySet<String>()
@@ -619,13 +635,32 @@ class SiteAuditSenderTest {
         assertEquals(listOf("IX"), r.writtenItems().map { it["id"] })
     }
 
-    /** A new photo for an item somebody else deleted meanwhile is not left behind in Storage. */
-    @Test fun aPhotoTheAuditDoesNotShowIsDeleted() = runTest {
+    /** P836: what somebody else took off meanwhile stays off, the person who changed it is told, and its new photo is not left behind in Storage. */
+    @Test fun aChangeToAnItemSomebodyElseTookOffIsTold() = runTest {
         val r = changing(this, savedRow)
-        assertEquals(SiteAuditSubmit.Saved, r.sender.change(session, openedAudit, form.copy(items = listOf(form.items[0], r.photographed("I2", "Window", 1)))))
+        assertEquals(SiteAuditSubmit.SavedExcept(tookOff), r.sender.change(session, openedAudit, form.copy(items = listOf(form.items[0], r.photographed("I2", "Window", 1)))))
+        // The whole list is given; what is stored already is not written again.
         assertTrue(r.sink.committedUpdates.isEmpty())
         assertEquals(r.objects.puts, r.objects.deletes)
         assertEquals(1, r.objects.deletes.size)
+        assertEquals("nothing of the form stays on the phone", 0, folder.walkTopDown().count { it.isFile })
+        // The rest of the same change is saved.
+        val words = changing(this, savedRow)
+        val next = form.copy(items = listOf(form.items[0].copy(title = "Fire door"), form.items[1].copy(title = "Skylight")))
+        assertEquals(SiteAuditSubmit.SavedExcept(tookOff), words.sender.change(session, openedAudit, next))
+        assertEquals(listOf("I1" to "Fire door"), words.writtenItems().map { it["id"] to it["title"] })
+    }
+
+    /** The rule is given every item as the form opened and as it stands: a photo's time only for one taken in this form. */
+    @Test fun theRuleIsGivenTheItemsAsOpenedAndAsTheyStand() = runTest {
+        val r = changing(this)
+        r.sender.change(session, openedAudit, form.copy(items = listOf(form.items[0], r.photographed("I2", "Window", 1))))
+        val asked = changesAsked.single()
+        fun photos(key: String) = asked[key]!!.jsonArray.map { it.jsonObject }.map { row -> listOf("imageURL", "imageCapturedAt", "createdAt").map { row[it].toString().trim('"') } }
+        assertEquals(listOf(listOf("https://files.test/old1", "null", "null"), listOf("https://files.test/old2", "null", "null")), photos("itemsOpened"))
+        val taken = """{"seconds":9,"nanoseconds":0}"""
+        assertEquals(listOf(listOf("https://files.test/old1", "null", "null"), listOf(newLink(1), taken, taken)), photos("itemsNow"))
+        assertEquals("the audit as it is stored now", saved(savedRow, savedRow2)["items"], asked["stored"]!!.jsonObject["items"])
     }
 
     @Test fun aRowStoredWithoutAnIdKeepsItsPlace() = runTest {
@@ -669,7 +704,7 @@ class SiteAuditSenderTest {
     }
 
     @Test fun withoutAnAnswerNothingIsWritten() = runTest {
-        for (function in listOf("offlineAvailability", "siteAuditEditError", "canEditSiteAudit", "normalizeDocumentId", "siteAuditEditFields", "siteAuditWriteFields", "organizationDayStartMs", "writeMetadataFields")) {
+        for (function in listOf("offlineAvailability", "siteAuditEditError", "canEditSiteAudit", "siteAuditEditFields", "siteAuditDroppedItemsText", "siteAuditWriteFields", "organizationDayStartMs", "writeMetadataFields")) {
             unanswered = setOf(function)
             val r = changing(this)
             assertEquals(function, SiteAuditSubmit.RulesUnavailable, r.sender.change(session, openedAudit, form.copy(customTitle = "Roof", date = "2026-12-24", items = form.items.take(1))))

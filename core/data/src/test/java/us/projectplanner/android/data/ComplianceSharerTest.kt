@@ -19,6 +19,7 @@ import org.junit.Test
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.rulebook.ComplianceShareLink
+import us.projectplanner.android.rulebook.ComplianceShareLinkLine
 import us.projectplanner.android.rulebook.ComplianceShareRequest
 
 /**
@@ -57,7 +58,13 @@ class ComplianceSharerTest {
                 else -> json("""{"kind":"tryAgain","message":"That did not work. Try again.","link":null,"links":null}""")
             }
         },
-        "complianceShareLinkStatusText" to { a -> if (a[0].jsonObject["creatorStopped"] == JsonPrimitive(true)) JsonPrimitive("Stopped — creator is no longer an admin") else JsonNull },
+        // As the contract samples of `orgComplianceShareLinkRowText` (web `uploadsAndWords.samples.ts`).
+        "orgComplianceShareLinkRowText" to { a ->
+            assertEquals("the company's time zone", JsonPrimitive("Europe/London"), a[1])
+            if (a[0].jsonObject["creatorStopped"] == JsonPrimitive(true))
+                json("""{"text":"3 documents · Expires 18 Dec 2026, 14:05 · Opened 2 times · Stopped — creator is no longer an admin","title":"3 documents","detail":"Expires 18 Dec 2026, 14:05 · Opened 2 times","warning":"Stopped — creator is no longer an admin"}""")
+            else json("""{"text":"1 document · Opened 1 time","title":"1 document","detail":"Opened 1 time","warning":null}""")
+        },
     )
 
     private val asked = mutableListOf<ComplianceShareRequest>()
@@ -99,15 +106,18 @@ class ComplianceSharerTest {
         answer = ComplianceShareAnswer(
             200,
             """{"links":[
-                {"id":"link-1","documents":["insurance:doc-1","insurance:doc-2"],"state":"active","creatorStopped":false},
+                {"id":"link-1","documents":["insurance:doc-1"],"expiresAtMs":null,"openCount":1,"state":"active","creatorStopped":false},
                 {"id":"link-2","documents":["insurance:doc-1"],"state":"expired","creatorStopped":false},
-                {"id":"link-3","documents":["insurance:doc-1"],"state":"active","creatorStopped":true}]}""",
+                {"id":"link-3","documents":["insurance:doc-1","insurance:doc-2","accreditations:doc-3"],"expiresAtMs":1797602700000,"openCount":2,"state":"active","creatorStopped":true}]}""",
         )
-        val rows = listOf(ComplianceShareLinkRow("link-1", 2, null), ComplianceShareLinkRow("link-3", 1, "Stopped — creator is no longer an admin"))
+        val rows = listOf(
+            ComplianceShareLinkRow("link-1", ComplianceShareLinkLine("1 document", "Opened 1 time", null)),
+            ComplianceShareLinkRow("link-3", ComplianceShareLinkLine("3 documents", "Expires 18 Dec 2026, 14:05 · Opened 2 times", "Stopped — creator is no longer an admin")),
+        )
         assertEquals(ComplianceShareResult.Done(rows), sharer().list(session))
         assertEquals("GET", asked.single().method)
         // The line has no answer: no list, rather than one that says every link works.
-        answers -= "complianceShareLinkStatusText"
+        answers -= "orgComplianceShareLinkRowText"
         assertEquals(ComplianceShareResult.RulesUnavailable, sharer().list(session))
     }
 

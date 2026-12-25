@@ -76,7 +76,6 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -107,6 +106,7 @@ import us.projectplanner.android.data.ComplianceSectionView
 import us.projectplanner.android.data.FileLinks
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteState
+import us.projectplanner.android.rulebook.ComplianceShareCard
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.safeExternalUrl
 import us.projectplanner.android.ui.components.BesideOrUnder
@@ -301,7 +301,7 @@ fun InsuranceAccreditationsScreen(session: Session, shared: SessionDataViewModel
     LaunchedEffect(controller, allowed, ui.linksReachable) { if (allowed) controller?.loadLinks() }
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
-    val clipLabel = stringResource(R.string.compliance_copy_link)
+    val clipLabel = page?.shareCard?.copy.orEmpty()
     // Only once the page is read, is theirs and has a form to give the file to: Android may have closed the app behind the
     // picker (known issue #810).
     val picker = controller?.takeIf { allowed }?.let { c ->
@@ -488,7 +488,7 @@ private fun ShareAndZipBar(page: CompliancePage, ui: ComplianceUi, actions: Comp
             }
             if (ui.zipping || ui.sharing) CircularProgressIndicator(Modifier.size(20.dp).testTag(if (ui.zipping) "orgCompliance.zipping" else "orgCompliance.sharing"), strokeWidth = 2.dp)
         }
-        ui.createdLink?.let { CreatedLinkCard(it.url, page.shareLinkDays, busy = ui.sharing, actions) }
+        ui.createdLink?.let { CreatedLinkCard(it.url, page.shareCard, busy = ui.sharing, actions) }
         when {
             ui.gateUnavailable -> RulesUnavailableRow("orgCompliance.offline", modifier = Modifier, style = MaterialTheme.typography.bodySmall, wordsTag = "orgCompliance.offline")
             ui.saveOffline != null -> Text(ui.saveOffline, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("orgCompliance.offline"))
@@ -501,12 +501,12 @@ private fun ShareAndZipBar(page: CompliancePage, ui: ComplianceUi, actions: Comp
 /** The link just made (iOS, under the buttons): its address, which can be read only now, with Copy link and Share. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CreatedLinkCard(url: String, days: Int, busy: Boolean, actions: ComplianceActionsUi) {
+private fun CreatedLinkCard(url: String, words: ComplianceShareCard, busy: Boolean, actions: ComplianceActionsUi) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(PPInk.Card).padding(10.dp).testTag("orgCompliance.createdLink"),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(stringResource(R.string.compliance_link_heading, days), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+        Text(words.heading, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
         // Not selectable, unlike the iPhone: a long press would copy it without the sensitive mark that Copy link gives it.
         Text(
             url, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = PPInk.Ink, maxLines = 3, overflow = TextOverflow.Ellipsis,
@@ -514,19 +514,18 @@ private fun CreatedLinkCard(url: String, days: Int, busy: Boolean, actions: Comp
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             TextButton(onClick = { actions.onCopyLink(url) }, enabled = !busy, modifier = Modifier.testTag("orgCompliance.createdLink.copy")) {
-                Text(stringResource(R.string.compliance_copy_link), fontWeight = FontWeight.SemiBold)
+                Text(words.copy, fontWeight = FontWeight.SemiBold)
             }
             TextButton(onClick = { actions.onShareLink(url) }, enabled = !busy, modifier = Modifier.testTag("orgCompliance.createdLink.share")) {
-                Text(stringResource(R.string.compliance_share_link), fontWeight = FontWeight.SemiBold)
+                Text(words.share, fontWeight = FontWeight.SemiBold)
             }
         }
     }
 }
 
 /**
- * iOS `linksBlock`: the links that are on, each with Turn off. A row says how many documents it shares, as the iPhone and
- * the website both do, and the rulebook's `complianceShareLinkStatusText` when it stopped. Until when it works and how often
- * it was opened wait for the owner's words (Q83, known issue #1440).
+ * iOS `linksBlock`: the links that are on, each with Turn off. A row says what the rulebook's `orgComplianceShareLinkRowText`
+ * gives: how many documents, until when it works and how often it was opened, and in red why it stopped.
  */
 @Composable
 private fun LinksBlock(ui: ComplianceUi, actions: ComplianceActionsUi) {
@@ -549,11 +548,9 @@ private fun LinksBlock(ui: ComplianceUi, actions: ComplianceActionsUi) {
                     ) {
                         BesideOrUnder(8.dp, Modifier.fillMaxWidth(), atEdge = true) {
                             Column {
-                                Text(
-                                    pluralStringResource(R.plurals.compliance_link_documents, link.documentCount, link.documentCount),
-                                    style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink,
-                                )
-                                link.stopped?.let { Text(it, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.RedText) }
+                                Text(link.line.title, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink)
+                                Text(link.line.detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                                link.line.warning?.let { Text(it, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.RedText) }
                             }
                             TextButton(onClick = { actions.onTurnOffLink(link) }, enabled = ui.mayShare, modifier = Modifier.testTag("orgCompliance.link.${link.id}.turnOff")) {
                                 Text(stringResource(R.string.compliance_turn_off), fontWeight = FontWeight.SemiBold, color = if (ui.mayShare) PPInk.RedText else PPInk.Ink2)

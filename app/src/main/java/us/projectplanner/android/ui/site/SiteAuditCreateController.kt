@@ -117,6 +117,8 @@ data class SiteAuditCreateUi(
     val submitting: Boolean = false,
     /** Submitted before Android closed the app, and not on this phone any more: it is saved ([SiteAuditSender] keeps it until then). */
     val sent: Boolean = false,
+    /** Said with a saved change: somebody else took off an item this person changed (`siteAuditDroppedItemsText`). */
+    val dropped: String? = null,
     /** The saved audit this form changes, as it was opened, under its own id; [draft]'s id is only its folder on this phone. Null: a new audit. */
     val opened: SiteAuditDraft? = null,
     /** The page is for changing a saved audit, also before that is read ([opened]). */
@@ -229,7 +231,7 @@ internal class SiteAuditCreateController(
 
     /** The page as it stood: which audit, where the person was in it, and the item open in the editor. [draft] only when the phone has none. */
     @Serializable
-    private data class Filled(val id: String, val draft: SiteAuditDraft?, val step: SiteAuditStep, val jobLocked: Boolean, val item: SiteAuditDraftItem?, val itemIsNew: Boolean, val opened: SiteAuditDraft? = null, val saving: Boolean = false)
+    private data class Filled(val id: String, val draft: SiteAuditDraft?, val step: SiteAuditStep, val jobLocked: Boolean, val item: SiteAuditDraftItem?, val itemIsNew: Boolean, val opened: SiteAuditDraft? = null, val saving: Boolean = false, val dropped: String? = null)
 
     /**
      * What the page keeps for when Android closes the app; null before the form is open, and while a new audit is being
@@ -243,7 +245,7 @@ internal class SiteAuditCreateController(
             ?.let { store.photo(owner, draft.id, it.photo).parentFile?.keepForPage() }
         // An audit can be long and Android keeps little with a page. Once sent it goes from the phone: its page needs the job.
         val kept = if (submitted) draft.copy(items = emptyList()) else draft.takeIf { !onDisk }
-        return Filled(draft.id, kept, ui.step, ui.jobLocked, ui.item, ui.itemIsNew, ui.opened, saving = ui.submitting).asFilled()
+        return Filled(draft.id, kept, ui.step, ui.jobLocked, ui.item, ui.itemIsNew, ui.opened, saving = ui.submitting, dropped = ui.dropped).asFilled()
     }
 
     /** Starts a new audit, on [job] when opened from one, opens the kept draft [draftId], or goes on from [filled]. Once. */
@@ -310,7 +312,7 @@ internal class SiteAuditCreateController(
             item?.photo?.takeIf { it.isNotEmpty() && draft.items.none { saved -> saved.photo == it } }?.let(unsavedPhotos::add)
             _ui.update {
                 it.copy(
-                    draft = draft, labels = labels, retry = null, sent = sent, opened = changes, mayHide = mayHide,
+                    draft = draft, labels = labels, retry = null, sent = sent, dropped = filled?.dropped, opened = changes, mayHide = mayHide,
                     // A type an old app stored stays one of the choices, as on the website.
                     types = listOfNotNull(changes?.type?.takeIf { type -> type.isNotEmpty() && type !in types }) + types,
                     // Never without a job: they could not pick one.
@@ -681,7 +683,7 @@ internal class SiteAuditCreateController(
                 val ui = _ui.value
                 val draft = ui.draft ?: return@launch
                 val came = if (ui.opened == null) sender.submit(session, draft) else sender.change(session, ui.opened, draft)
-                if (came == SiteAuditSubmit.Kept || came == SiteAuditSubmit.Saved) {
+                if (came == SiteAuditSubmit.Kept || came == SiteAuditSubmit.Saved || came is SiteAuditSubmit.SavedExcept) {
                     submitted = true
                     onDisk = true
                 }
@@ -692,6 +694,7 @@ internal class SiteAuditCreateController(
                 when (result) {
                     SiteAuditSubmit.Kept -> it.copy(submitting = false, step = SiteAuditStep.Submitted)
                     SiteAuditSubmit.Saved -> it.copy(submitting = false, step = SiteAuditStep.Submitted, sent = true)
+                    is SiteAuditSubmit.SavedExcept -> it.copy(submitting = false, step = SiteAuditStep.Submitted, sent = true, dropped = result.message)
                     is SiteAuditSubmit.NotSaved -> it.copy(submitting = false, notice = SiteAuditNotice.NotSaved(result.message))
                     is SiteAuditSubmit.Refused -> it.copy(submitting = false, notice = SiteAuditNotice.Text(result.message))
                     SiteAuditSubmit.NotAllowed -> it.copy(submitting = false, notice = SiteAuditNotice.NotAllowed)

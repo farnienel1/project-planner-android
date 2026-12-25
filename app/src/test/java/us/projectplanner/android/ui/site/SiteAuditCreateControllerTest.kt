@@ -1051,6 +1051,22 @@ class SiteAuditCreateControllerTest {
         assertEquals(SiteAuditStep.Submitted to "A1", again.ui.step to again.ui.opened!!.id)
     }
 
+    /** Somebody else took off an item this person changed: it is saved, and the page says what was not, also after Android closed the app. */
+    @Test fun aSavedChangeSaysWhatWasNotSaved() = runTest {
+        val words = "Somebody else took off an item you changed, so your change to it was not saved. The rest was saved."
+        val r = changing(SiteAuditSubmit.SavedExcept(words))
+        r.form.next()
+        advanceUntilIdle()
+        r.form.submit()
+        advanceUntilIdle()
+        assertEquals(SiteAuditStep.Submitted to words, r.ui.step to r.ui.dropped)
+        assertEquals(SiteAuditSendState.Saved, r.ui.sending(emptyMap()))
+        val again = Rig(this, kept = r.store)
+        again.form.openSaved("A1", "projects", r.form.filled())
+        advanceUntilIdle()
+        assertEquals(SiteAuditStep.Submitted to words, again.ui.step to again.ui.dropped)
+    }
+
     @Test fun nothingMovesWhileAChangeIsSaved() = runTest {
         val r = changing()
         r.form.next()

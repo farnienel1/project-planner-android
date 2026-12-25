@@ -655,6 +655,10 @@ class SiteAuditCreateContentTest {
         rule.onNodeWithTag("siteAuditSubmitted.done").performClick()
         assertEquals(1, shared)
         assertEquals(listOf("closed"), r.asked)
+        rule.onNodeWithTag("siteAuditSubmitted.dropped").assertDoesNotExist()
+        val words = "Somebody else took off 2 items you changed, so your changes to them were not saved. The rest was saved."
+        rule.runOnIdle { r.ui = r.ui.copy(dropped = words) }
+        rule.onNodeWithTag("siteAuditSubmitted.dropped").assertIsDisplayed().assertTextEquals(words)
     }
 
     @Test fun aSavedAuditThatCannotBeOpened() {
@@ -670,7 +674,10 @@ class SiteAuditCreateContentTest {
             Triple(changing, "siteAuditCreate", listOf("siteAuditCreate.author", "siteAuditCreate.visible")),
             Triple(changing.copy(step = SiteAuditStep.Items, notice = SiteAuditNotice.NotSaved(null)), "siteAuditItems", listOf("siteAuditCreate.notice", "siteAuditItems.row.i1")),
             Triple(changing.copy(step = SiteAuditStep.Items, item = stored, itemReady = true), "siteAuditItem", listOf("siteAuditItem.photoUnread", "siteAuditItem.take")),
-            Triple(changing.copy(step = SiteAuditStep.Submitted, sent = true), "siteAuditSubmitted", listOf("siteAuditSubmitted.text", "siteAuditSubmitted.share", "siteAuditSubmitted.done")),
+            Triple(
+                changing.copy(step = SiteAuditStep.Submitted, sent = true, dropped = "Somebody else took off an item you changed, so your change to it was not saved. The rest was saved."),
+                "siteAuditSubmitted", listOf("siteAuditSubmitted.text", "siteAuditSubmitted.dropped", "siteAuditSubmitted.share", "siteAuditSubmitted.done"),
+            ),
         )
         var page by mutableStateOf(pages.first())
         rule.showUnderEachCondition(content = { SiteAuditCreateContent(page.first, Recorder(page.first), onClose = {}, sending = SiteAuditSendState.Saved) }) {

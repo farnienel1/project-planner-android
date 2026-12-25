@@ -30,7 +30,9 @@ import us.projectplanner.android.data.ComplianceEntryView
 import us.projectplanner.android.data.CompliancePage
 import us.projectplanner.android.data.ComplianceSectionView
 import us.projectplanner.android.data.ComplianceShareLinkRow
+import us.projectplanner.android.rulebook.ComplianceShareCard
 import us.projectplanner.android.rulebook.ComplianceShareLink
+import us.projectplanner.android.rulebook.ComplianceShareLinkLine
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
@@ -62,6 +64,7 @@ class InsuranceAccreditationsContentTest {
             ComplianceSectionView("trade", "Trade-specific accreditations", "e.g. NICEIC", "No trade accreditations yet", "Upload scheme certificates.", emptyList()),
         ),
         shareLinkDays = 7,
+        shareCard = ComplianceShareCard("Share link (works for 7 days, read only)", "Copy link", "Share"),
     )
 
     @Test fun statsSectionsAndRows() {
@@ -133,7 +136,10 @@ class InsuranceAccreditationsContentTest {
         assertEquals(1, zipped)
     }
 
-    private val links = listOf(ComplianceShareLinkRow("link-1", 3, null), ComplianceShareLinkRow("link-2", 1, "Stopped — creator is no longer an admin"))
+    private val links = listOf(
+        ComplianceShareLinkRow("link-1", ComplianceShareLinkLine("3 documents", "Expires 18 Dec 2026, 14:05 · Opened 2 times", null)),
+        ComplianceShareLinkRow("link-2", ComplianceShareLinkLine("1 document", "Opened 1 time", "Stopped — creator is no longer an admin")),
+    )
     private val shared = ComplianceUi(createdLink = ComplianceShareLink("link-1", "https://projectplanner.us/shared/compliance/token-1"), links = links, linksRead = true)
 
     @Test fun aShareLinkIsMadeCopiedSharedAndTurnedOff() {
@@ -155,12 +161,15 @@ class InsuranceAccreditationsContentTest {
         rule.onNodeWithTag("orgCompliance.sharing").assertExists()
         rule.runOnIdle { ui = shared }
         rule.onNodeWithText("Share link (works for 7 days, read only)").assertUsable()
+        rule.onNodeWithText("Copy link").assertUsable()
+        rule.onNodeWithText("Share").assertUsable()
         rule.onNodeWithTag("orgCompliance.createdLink.copy").assertUsable().performClick()
         rule.onNodeWithTag("orgCompliance.createdLink.share").assertUsable().performClick()
         rule.onNodeWithTag("orgCompliance.page").performScrollToNode(hasTestTag("orgCompliance.links"))
         rule.onNodeWithTag("orgCompliance.link.link-2.turnOff").assertUsable().performClick()
         rule.onNodeWithText("ACTIVE SHARE LINKS · 2").assertExists()
         rule.onNodeWithText("3 documents").assertExists()
+        rule.onNodeWithText("Expires 18 Dec 2026, 14:05 · Opened 2 times").assertExists()
         rule.onNodeWithText("1 document").assertExists()
         rule.onNodeWithText("Stopped — creator is no longer an admin").assertExists()
         val url = "https://projectplanner.us/shared/compliance/token-1"
