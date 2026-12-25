@@ -263,13 +263,18 @@ fun SignInContent(
     }
 }
 
-/** The page's ground, always dark: the sign-in page's, and the start page's before it, so nothing jumps between them. */
+/**
+ * The page's ground, always dark: the sign-in page's, and before it the start page's and "Opening your organisation…"
+ * (`StartupScreens.kt`). The launch window is its top colour (`Theme.ProjectPlanner.Start`), so the first change of colour
+ * is Home itself.
+ */
 @Composable
 internal fun SignInGround(content: @Composable BoxScope.() -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(LoginBrand.bgDeep, LoginBrand.bgMid, LoginBrand.bgBottom))),
+            .background(Brush.verticalGradient(listOf(LoginBrand.bgDeep, LoginBrand.bgMid, LoginBrand.bgBottom)))
+            .testTag("signInGround"),
     ) {
         Backdrop()
         content()

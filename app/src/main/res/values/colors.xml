@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="window_background">#F2F2F7</color>
+    <!-- The launch window, in both modes: the top of the start page's ground (`SignInGround`, `LoginBrand.bgDeep`). -->
+    <color name="start_background">#060E1A</color>
 </resources>

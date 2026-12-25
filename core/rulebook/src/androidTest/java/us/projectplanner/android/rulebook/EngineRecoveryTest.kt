@@ -69,10 +69,10 @@ class EngineRecoveryTest {
         // A test-only function that keeps the engine busy for so long, then answers its second argument.
         engine.evaluateForTest("ProjectPlannerCanonical.busyForTest=function(ms,name){var end=Date.now()+ms;while(Date.now()<end){}return name};'ok'")
         val before = engine.recoveries
-        engine.callTimeoutForTest = 4.seconds
+        engine.callTimeoutForTest = 8.seconds
         try {
             val answers = listOf("first", "second").map { name ->
-                async { engine.call("busyForTest", JsonArray(listOf(JsonPrimitive(2_500), JsonPrimitive(name)))) }
+                async { engine.call("busyForTest", JsonArray(listOf(JsonPrimitive(5_000), JsonPrimitive(name)))) }
             }.awaitAll()
             assertEquals(listOf("first", "second").map { RuleAnswer.Value(JsonPrimitive(it)) }, answers)
         } finally {

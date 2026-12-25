@@ -71,6 +71,7 @@
         </service>
         <activity
             android:name=".MainActivity"
+            android:theme="@style/Theme.ProjectPlanner.Start"
             android:exported="true"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">

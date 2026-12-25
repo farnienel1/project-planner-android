@@ -25,14 +25,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.ui.session.SessionDataViewModel
-import us.projectplanner.android.R
 import us.projectplanner.android.ui.offline.LateRefusalAlertHost
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SessionGate
@@ -57,8 +55,8 @@ import us.projectplanner.android.ui.switchorg.OtherOrganisationsViewModel
 import us.projectplanner.android.ui.switchorg.SwitchOrganisationScreen
 import us.projectplanner.android.ui.switchorg.SwitchOrganisationViewModel
 import us.projectplanner.android.ui.gates.ForcedUpdateScreen
-import us.projectplanner.android.ui.gates.GateScreen
 import us.projectplanner.android.ui.gates.OpeningScreen
+import us.projectplanner.android.ui.gates.OrganizationNotFoundScreen
 import us.projectplanner.android.ui.home.HomeScreen
 import us.projectplanner.android.ui.legal.LegalTermsScreen
 import us.projectplanner.android.ui.session.ForcedUpdateViewModel
@@ -72,6 +70,7 @@ import us.projectplanner.android.ui.session.SessionViewModel
 import us.projectplanner.android.ui.settings.GateDeleteMyAccountScreen
 import us.projectplanner.android.ui.settings.SettingsScreen
 import us.projectplanner.android.ui.startup.EngineFailedScreen
+import us.projectplanner.android.ui.startup.CheckingScreen
 import us.projectplanner.android.ui.startup.StartingScreen
 import us.projectplanner.android.ui.startup.StartupViewModel
 import us.projectplanner.android.ui.startup.UnsupportedPhoneScreen
@@ -170,7 +169,7 @@ private fun SessionRoot(viewModel: SessionViewModel, lockFor: String?, sync: Off
 @Composable
 private fun SessionScreens(ui: SessionUi, lockFor: String?, viewModel: SessionViewModel, sync: OfflineSyncViewModel) {
     when (val s = ui) {
-        SessionUi.Checking -> OpeningScreen()
+        SessionUi.Checking -> CheckingScreen()
         SessionUi.Switching -> OpeningScreen(switching = true)
         SessionUi.SignedOut -> {
             DropPushTaps()
@@ -213,8 +212,7 @@ private fun SignedInScreens(s: SessionUi.SignedIn, viewModel: SessionViewModel, 
         }
         // The session signs this person out and says why on the sign-in page (`SessionViewModel`); never drawn.
         is SessionGate.TrialBlocked -> OpeningScreen()
-        SessionGate.OrganizationNotFound ->
-            GateScreen(stringResource(R.string.org_not_found), null, "organizationNotFound", viewModel::signOut, onRetry = viewModel::retry)
+        SessionGate.OrganizationNotFound -> OrganizationNotFoundScreen(onRetry = viewModel::retry, onSignOut = viewModel::signOut)
         SessionGate.NoOrganization -> GateWithSwitch(s.user, gate, null) { switch, delete ->
             NoOrganisationGate(onSwitch = switch, onSignOut = viewModel::signOut, onDelete = delete)
         }

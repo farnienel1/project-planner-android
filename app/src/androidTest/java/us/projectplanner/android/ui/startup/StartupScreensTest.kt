@@ -1,6 +1,9 @@
 package us.projectplanner.android.ui.startup
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -11,6 +14,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
@@ -20,10 +24,13 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.ui.SmallPhoneLargeFont
+import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.scrollIntoReach
+import us.projectplanner.android.ui.textOf
 
 /**
- * The three screens shown before the rule engine is ready (AppRoot, by `EngineState`): starting, the rules
+ * The screens shown before the rule engine is ready (AppRoot, by `EngineState`) and before the session is: starting, opening
+ * the organisation, the rules
  * not loading ("Couldn't load the rules — try again", also the session's `SessionGate.RulesUnavailable`), and a phone
  * whose WebView is too old to run them.
  */
@@ -34,10 +41,32 @@ class StartupScreensTest {
     /** As the iPhone, no words of its own; the screen reader is still told what the spinner is for. */
     @Test fun theStartPageIsASpinnerWithoutWordsThatTheScreenReaderCanSay() {
         rule.setContent { StartingScreen() }
+        rule.onNodeWithTag("signInGround").assertIsDisplayed()
         rule.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertIsDisplayed()
             .assertContentDescriptionEquals("Opening Project Planner")
         rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)).assertDoesNotExist()
         rule.onNodeWithText("Try again").assertDoesNotExist()
+    }
+
+    /** Between the start page and Home: the same dark ground in light mode too, and the spinner where it was. */
+    @Test fun openingTheOrganisationStaysOnTheStartPagesGround() {
+        var checking by mutableStateOf(false)
+        rule.setContent { if (checking) CheckingScreen() else StartingScreen() }
+        val spinner = hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)
+        val before = rule.onNode(spinner).fetchSemanticsNode().boundsInRoot.center
+        checking = true
+        rule.waitForIdle()
+        rule.onNodeWithTag("signInGround").assertIsDisplayed()
+        rule.onNodeWithText("Opening your organisation…").assertIsDisplayed()
+        val after = rule.onNode(spinner).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.center
+        assertEquals("the spinner, across", before.x, after.x, 2f)
+        assertEquals("the spinner, down", before.y, after.y, 2f)
+    }
+
+    @Test fun atTwiceTheFontSizeTheOpeningWordsAreWhole() {
+        rule.setContent { SmallPhoneLargeFont { CheckingScreen() } }
+        rule.onNodeWithText("Opening your organisation…").assertIsDisplayed()
+        rule.textOf("opening").assertTextNotCut()
     }
 
     @Test fun whenTheRulesDontLoadItSaysSoAndTryAgainRetries() {
