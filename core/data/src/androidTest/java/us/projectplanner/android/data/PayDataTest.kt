@@ -519,6 +519,22 @@ class PayDataTest {
         assertNull(unread(emptySet()))
     }
 
+    /** Known issue #1410: the same for the timesheet lists and their counts, and for the people of Users' overtime. */
+    @Test fun timesheetListsThatWereNotReadAreNotNone() = runTest(timeout = 120.seconds) {
+        suspend fun <T> unread(flow: Flow<PayLoad<T>>): NotRead? = (flow.first { it !is PayLoad.Loading } as PayLoad.Ready).unread
+        val offline = data("mia", fromCache = true, drop = setOf("settings"))
+        assertEquals(NotRead.WAITING, unread(offline.userTimesheets))
+        val landing = ready(offline.landing.filter { (it as? PayLoad.Ready)?.offline == true })
+        assertEquals("no 0 of what nobody read", listOf(null, null, null), listOf(landing.awaiting, landing.signed, landing.exported))
+        val own = data("ollie", fromCache = true, drop = setOf("settings")).myTimesheets.filter { (it as? PayLoad.Ready)?.value?.ownPay == null }
+        assertEquals(NotRead.WAITING, unread(own))
+        // This phone's own copy of them is something to show.
+        assertNull(unread(data("mia", fromCache = true).userTimesheets))
+        assertNull(unread(data("ollie", fromCache = true).myTimesheets.filter { (it as? PayLoad.Ready)?.value?.ownPay == null }))
+        // The server says there are none.
+        assertNull(unread(data("mia", drop = setOf("settings")).userTimesheets))
+    }
+
     /** Nobody has said it was never saved, so the page does not show it as a new one (iOS `periodLoadFailed`). */
     @Test fun aSheetThePhoneHoldsNoCopyOfOfflineIsUnread() = runTest(timeout = 120.seconds) {
         val sheetId = engine.timesheetDocumentId("ollie", "2026-12-07", zone)!!

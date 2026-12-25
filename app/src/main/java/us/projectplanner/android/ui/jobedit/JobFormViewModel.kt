@@ -34,6 +34,7 @@ import us.projectplanner.android.data.JobFormInput
 import us.projectplanner.android.data.JobFormState
 import us.projectplanner.android.data.JobSaveOutcome
 import us.projectplanner.android.data.LateReason
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WorkCatalogueData
 import us.projectplanner.android.data.officePin
@@ -115,6 +116,8 @@ sealed interface JobFormUi {
         /** No `jobManagerCandidates` row at all: the pick sheet shows [noCandidatesMessage]. */
         val hasNoCandidates: Boolean,
         val noCandidatesMessage: String,
+        /** [hasNoCandidates] because the people were not read: the pick sheet says so instead. */
+        val candidatesUnread: NotRead? = null,
         /** `jobFormRequiredProgress`: how many of [requiredTotal] required fields are filled (0 of 0 while asked). */
         val requiredFilled: Int,
         val requiredTotal: Int,
@@ -462,6 +465,7 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
                     pickRows = pickerRows(input.managers, context.candidates),
                     hasNoCandidates = context.candidates.isEmpty(),
                     noCandidatesMessage = context.noCandidatesMessage,
+                    candidatesUnread = context.candidatesUnread,
                     requiredFilled = progress?.filled ?: 0,
                     requiredTotal = progress?.total ?: 0,
                     requiredMessage = progress?.firstError,

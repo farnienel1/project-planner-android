@@ -26,6 +26,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import us.projectplanner.android.data.MyWorksPicker
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.OwnAccountWriter
 import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.data.Session
@@ -307,6 +308,19 @@ class WorksListViewModelTest {
         // Nothing failed: an empty list stays an empty list.
         val empty = harness(list = MutableStateFlow(list.copy(counts = mapOf("all" to 0)))).model.ui.value
         assertEquals(empty, empty.whileAsking(true))
+    }
+
+    /** Known issue #1410: the ⚙ sheet said "none" and "All · 0" of jobs this phone had not read, and stayed empty once they came. */
+    @Test fun aSheetOpenedBeforeTheJobsWereReadSaysSoAndStartsOnceTheyCome() = runTest(UnconfinedTestDispatcher()) {
+        val jobs = MutableStateFlow<WorksListState>(list.copy(unread = NotRead.WAITING, picker = MyWorksPicker(emptyList(), emptyList(), startsFromPrefill = false, unread = NotRead.WAITING)))
+        val h = harness(list = jobs)
+        h.model.openPicker()
+        assertEquals(NotRead.WAITING, h.model.sheet.value!!.unread)
+        jobs.value = list
+        val open = h.model.sheet.value!!
+        assertNull(open.unread)
+        assertEquals(listOf("j1", "j2"), open.shown!!.map { it.id })
+        assertEquals("the saved list is ticked", listOf("j1"), open.ids)
     }
 
     /** Known issue #792: Try again on the ⚙ sheet's "Couldn't load the rules — try again" shows the list, the ticks kept. */

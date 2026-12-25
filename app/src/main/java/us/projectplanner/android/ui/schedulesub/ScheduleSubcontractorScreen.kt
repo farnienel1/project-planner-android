@@ -83,6 +83,7 @@ import us.projectplanner.android.ui.booking.TimeTile
 import us.projectplanner.android.ui.booklabour.TilesOrStack
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IosLineLimitShrink
+import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -264,6 +265,7 @@ private fun FirmsSection(r: ScheduleSubcontractorUi.Ready, actions: ScheduleSubc
         for (trade in r.trades) Pill(trade, r.trade == trade, "scheduleSubcontractor.trade.$trade") { actions.onTrade(trade) }
     }
     when {
+        r.firmsUnread != null -> NotReadCard(r.firmsUnread, "scheduleSubcontractor")
         r.noFirms -> EmptyCard(stringResource(R.string.schedule_sub_none), "scheduleSubcontractor.none")
         r.firms.isEmpty() -> EmptyCard(stringResource(R.string.schedule_sub_no_match), "scheduleSubcontractor.noMatch")
         else -> PPCard(tag = "scheduleSubcontractor.firms", radius = 18.dp) {

@@ -40,6 +40,7 @@ import us.projectplanner.android.data.MaterialCatalogue
 import us.projectplanner.android.data.MaterialLineEditor
 import us.projectplanner.android.data.MaterialSuggestionPool
 import us.projectplanner.android.data.MaterialSuggestions
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.fromServer
 import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.Answered
@@ -201,10 +202,10 @@ class JobMaterialsViewModel @Inject constructor(private val editing: MaterialLin
         val catalogue = MaterialCatalogueData(shared.engine, shared.listener, session, viewModelScope)
         viewModelScope.launch {
             controller.editor.map { it != null }.distinctUntilChanged().flatMapLatest { open ->
-                if (!open) flowOf<Pair<MaterialSuggestionPool?, Boolean>>(null to false)
-                else combine(catalogue.state(""), lines.allLines) { c, l -> c to l }.mapLatest { (c, l) -> pool(shared, suggestions, c, l) }
-                    .startedAgain(shared.listener.retryAsks) { it == null }.map { it to true }
-            }.collect { (pool, open) -> if (open) controller.setPool(pool) }
+                if (!open) flowOf<Triple<MaterialSuggestionPool?, NotRead?, Boolean>>(Triple(null, null, false))
+                else combine(catalogue.state(""), lines.allLines) { c, l -> c to l }.mapLatest { (c, l) -> pool(shared, suggestions, c, l) to if (c == ReadState.Loading) NotRead.WAITING else (c as? ReadState.Ready)?.unread }
+                    .startedAgain(shared.listener.retryAsks) { it.first == null }.map { (pool, unread) -> Triple(pool, unread, true) }
+            }.collect { (pool, unread, open) -> if (open) controller.setPool(pool, unread) }
         }
         // The catalogue a typed material is checked against and joins, and the categories to suggest (iOS: the
         // catalogue's and the job's past lines').

@@ -93,7 +93,10 @@ class OvertimeWorkTest {
     private suspend fun page(w: World, personId: String, requests: List<StoredDocument>, reports: List<StoredDocument> = emptyList(), bookings: List<StoredDocument> = listOf(b1, b2)): OvertimePage =
         (load(w, personId, requests, reports, bookings) as PayLoad.Ready).value
 
-    private suspend fun load(w: World, personId: String, requests: List<StoredDocument>, reports: List<StoredDocument> = emptyList(), bookings: List<StoredDocument> = listOf(b1, b2)): PayLoad<OvertimePage> {
+    private suspend fun load(
+        w: World, personId: String, requests: List<StoredDocument>, reports: List<StoredDocument> = emptyList(), bookings: List<StoredDocument> = listOf(b1, b2),
+        labour: PlannedRows = rows(*bookings.toTypedArray()), site: PlannedRows = rows(),
+    ): PayLoad<OvertimePage> {
         val scope = CoroutineScope(Dispatchers.Unconfined)
         val org = OrganizationData(w.engine, NoListener, w.session, flowOf(null), flowOf(emptyList()), scope)
         val pay = PayData(w.engine, org, NoListener, w.session, scope)
@@ -115,7 +118,7 @@ class OvertimeWorkTest {
         val jobs = listOf(JsonObject(mapOf("id" to JsonPrimitive("j1"), "jobNumber" to JsonPrimitive("P-1"), "siteName" to JsonPrimitive("Acme House"))))
         return work.build(
             base, shell, person, listOf(personId),
-            listOf(rows(*bookings.toTypedArray()), rows(), rows(*requests.toTypedArray()), rows(), rows(*reports.toTypedArray())),
+            listOf(labour, site, rows(*requests.toTypedArray()), rows(), rows(*reports.toTypedArray())),
             jobs, emptyList(), viewer, "Total overtime", "There is no overtime in this range.", offline = false,
         )
     }
@@ -236,6 +239,17 @@ class OvertimeWorkTest {
         val writes = actions(w)
         assertEquals(OvertimeWriteResult.Saved(), writes.actions.withdraw(p, "r1"))
         assertEquals("withdrawn", writes.sink.written.single().second["status"])
+    }
+
+    /** Known issue #1410: bookings nobody had read were "There is no overtime in this range". */
+    @Test fun noLinesIsNoOvertimeOnlyOnceTheBookingsWereRead() = runTest {
+        val w = world("sam", OvertimeCanned.engine(given = nothingBooked))
+        val none = emptyList<StoredDocument>()
+        suspend fun unread(labour: PlannedRows, site: PlannedRows = rows()) = (load(w, "sam", listOf(r1), labour = labour, site = site) as PayLoad.Ready).unread
+        assertNull("the server says there is none", unread(rows()))
+        assertEquals(NotRead.WAITING, unread(PlannedRows(none, fromCache = true, failedSources = 0)))
+        assertEquals(NotRead.FAILED, unread(PlannedRows(none, fromCache = true, failedSources = 1)))
+        assertEquals("their site days", NotRead.WAITING, unread(rows(), PlannedRows(none, fromCache = true, failedSources = 0)))
     }
 
     /** Which requests wait, and in what order, is the rulebook's answer for the page's own days. */

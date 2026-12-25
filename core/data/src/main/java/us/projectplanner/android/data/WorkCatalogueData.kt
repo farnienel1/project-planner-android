@@ -194,15 +194,15 @@ class WorkCatalogueData(
     val jobTypes: Flow<CatalogueState<List<String>>> = combine(jobTypesDocument, org.jobs, waited()) { doc, jobs, waited -> Triple(doc, jobs, waited) }
         .mapLatest { (doc, jobs, waited) ->
             if (doc == null || jobs is Live.RulesUnavailable) return@mapLatest CatalogueState.RulesUnavailable
-            // A cache-only "no document" waits for the server; after the wait it reads as none (the rulebook's list)
-            // with the offline banner.
+            // A cache-only "no document" waits for the server; after the wait it reads as none (the rulebook's list), and
+            // `unread` tells the page that the company's own list is not in it (known issue 1410).
             val cacheMiss = doc.fromCache && doc.documents.isEmpty() && doc.failedSources == 0
             if (jobs == null || (cacheMiss && !waited)) return@mapLatest CatalogueState.Loading
             jobs as Live.Rows
             val stored = engine.parseJobTypesDocument(doc.documents.firstOrNull()?.data, null) ?: return@mapLatest CatalogueState.RulesUnavailable
             val recovered = engine.jobTypesRecoveredFromJobs(jobs.stored) ?: return@mapLatest CatalogueState.RulesUnavailable
             val names = engine.mergeJobTypeCatalogues(stored, recovered) ?: return@mapLatest CatalogueState.RulesUnavailable
-            CatalogueState.Ready(names, doc.fromCache || jobs.fromCache, doc.failedSources + jobs.failedSources, offline = cacheMiss)
+            CatalogueState.Ready(names, doc.fromCache || jobs.fromCache, doc.failedSources + jobs.failedSources, offline = cacheMiss, unread = doc.notRead())
         }
         .startedAgain(org.asked) { it == CatalogueState.RulesUnavailable }
         .distinctUntilChanged()

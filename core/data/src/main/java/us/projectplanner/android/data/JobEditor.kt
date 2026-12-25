@@ -97,6 +97,8 @@ data class JobFormContext(
     val managerRows: List<JsonObject> = emptyList(),
     /** The organisation's users documents (`parseUserDocument`), for `jobManagerUserIds` on save. */
     val userRows: List<JsonObject> = emptyList(),
+    /** No [candidates] because the people list was not read ([NotRead]). */
+    val candidatesUnread: NotRead? = null,
 ) {
     /**
      * This form as opened, with [latest]'s permissions and lookups (who may change managers, candidates, clients, job
@@ -270,6 +272,7 @@ class JobFormData(
                 noCandidatesMessage = noCandidates,
                 managerRows = managers.items,
                 userRows = users.items,
+                candidatesUnread = users.notRead(),
             ),
         )
     }

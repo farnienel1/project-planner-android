@@ -136,6 +136,7 @@ import us.projectplanner.android.ui.components.NavyPageTitle
 import us.projectplanner.android.ui.components.NavyPill
 import us.projectplanner.android.ui.components.NavyStat
 import us.projectplanner.android.ui.components.NavyStats
+import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.OvertimeTile
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -658,6 +659,7 @@ private fun OwnPayWaitCard(wait: OwnPayWait, tag: String = "pay.landing.ownPay")
 @Composable
 internal fun MyTimesheetsContent(state: PageState<MyTimesheets>, onBack: () -> Unit, onOpen: (doc: String, start: String, end: String) -> Unit) {
     val ready = (state as? PageState.Ready)?.value
+    val unread = (state as? PageState.Ready)?.unread
     PPPage(
         title = stringResource(R.string.pay_my_timesheets),
         tag = "pay.mine",
@@ -666,7 +668,7 @@ internal fun MyTimesheetsContent(state: PageState<MyTimesheets>, onBack: () -> U
             if (ready != null) {
                 // iOS `myTimesheetsNavyHeader` (InvoicingView.swift:2643–2661).
                 NavyPageTitle(PayFormat.compactRun(ready.run.startDayKey, ready.run.endDayKey), "pay.mine", Modifier.padding(top = 16.dp), eyebrow = stringResource(R.string.pay_current_pay_run_period))
-                val dash = stringResource(R.string.pay_count_unknown).takeIf { ready.ownPay != null }
+                val dash = stringResource(R.string.pay_count_unknown).takeIf { ready.ownPay != null || unread != null }
                 NavyStats(
                     listOf(
                         NavyStat(dash ?: "${ready.pending.size}", stringResource(R.string.pay_pending_manager_signature), "pay.mine.pendingCount", tint = statTint(ready.pending.isNotEmpty())),
@@ -677,7 +679,7 @@ internal fun MyTimesheetsContent(state: PageState<MyTimesheets>, onBack: () -> U
             }
         },
     ) {
-        stateItems(state, "pay.mine") { mine ->
+        stateItems(state, "pay.mine", saysUnread = true) { mine ->
             mine.ownPay?.let { wait ->
                 item { OwnPayWaitCard(wait, "pay.mine.ownPay") }
                 return@stateItems
@@ -687,6 +689,11 @@ internal fun MyTimesheetsContent(state: PageState<MyTimesheets>, onBack: () -> U
                     stringResource(R.string.pay_current_pay_run_period), mine.run.label, stringResource(R.string.pay_current_period_detail),
                     Icons.Rounded.CalendarMonth, PPFamily.Plan, "pay.mine.current", mine.current,
                 ) { onOpen(mine.currentDocumentId, mine.run.startDayKey, mine.run.endDayKey) }
+            }
+            // Without the stored sheets every earlier run would read as one with no sheet yet.
+            if (unread != null) {
+                item { NotReadCard(unread, "pay.mine") }
+                return@stateItems
             }
             if (mine.pending.isNotEmpty()) {
                 item { GroupTitle(stringResource(R.string.pay_pending_timesheets)) }
@@ -806,15 +813,17 @@ internal fun UserTimesheetsContent(
         onBack = onBack,
         header = {
             val dash = stringResource(R.string.pay_count_unknown)
+            // Lists that were not read have no figures.
+            val counted = (state as? PageState.Ready)?.takeIf { it.unread == null }?.value
             // iOS `userTimesheetsNavyHeader`: `PPNavyPageTitle(eyebrow: "Pay period", title: week.title)`.
             ready?.run?.let { run ->
                 NavyPageTitle(PayFormat.compactRun(run.startDayKey, run.endDayKey), "pay.users", Modifier.padding(top = 16.dp), eyebrow = stringResource(R.string.pay_period))
             }
             NavyStats(
                 listOf(
-                    NavyStat(ready?.awaiting?.size?.toString() ?: dash, stringResource(R.string.pay_awaiting_sign_off), "pay.users.stat.awaiting", tint = statTint(ready?.awaiting?.isNotEmpty() == true)),
-                    NavyStat(ready?.signed?.size?.toString() ?: dash, stringResource(R.string.pay_signed_off), "pay.users.stat.signed"),
-                    NavyStat(ready?.exported?.size?.toString() ?: dash, stringResource(R.string.pay_exported), "pay.users.stat.exported"),
+                    NavyStat(counted?.awaiting?.size?.toString() ?: dash, stringResource(R.string.pay_awaiting_sign_off), "pay.users.stat.awaiting", tint = statTint(counted?.awaiting?.isNotEmpty() == true)),
+                    NavyStat(counted?.signed?.size?.toString() ?: dash, stringResource(R.string.pay_signed_off), "pay.users.stat.signed"),
+                    NavyStat(counted?.exported?.size?.toString() ?: dash, stringResource(R.string.pay_exported), "pay.users.stat.exported"),
                 ),
                 Modifier.padding(top = 18.dp),
             )

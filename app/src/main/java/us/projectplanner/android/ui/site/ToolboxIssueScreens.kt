@@ -344,7 +344,9 @@ private fun LazyListScope.recipients(form: ToolboxIssueForm, page: ToolboxIssueP
         ChipRow(chips, form.peopleTrade, "toolboxIssue.trade") { trade -> actions.edit { it.copy(peopleTrade = trade) } }
     }
     item { SearchField(form.peopleSearch, page.copy.searchPeople, "toolboxIssue.search") { text -> actions.edit { it.copy(peopleSearch = text) } } }
-    if (page.people.groups.isEmpty()) {
+    if (page.peopleUnread != null && page.people.groups.isEmpty()) {
+        item { NotReadCard(page.peopleUnread, "toolboxIssue.people") }
+    } else if (page.people.groups.isEmpty()) {
         item { TalkCard(null, page.people.emptyText, "toolboxIssue.noPeople") }
     } else {
         itemsIndexed(page.people.groups, key = { index, group -> "people-$index-${group.trade}" }) { _, group ->

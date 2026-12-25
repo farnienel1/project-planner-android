@@ -42,6 +42,7 @@ import us.projectplanner.android.data.BookingSaveReport
 import us.projectplanner.android.data.BookingSaving
 import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.ManagedJob
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.ScheduleHoursChoice
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.holding
@@ -277,6 +278,10 @@ sealed interface BookLabourUi {
         val clock: BookLabourClockUi? = null,
         /** Book yourself in's hours page, on [BookLabourStep.Slot]. */
         val hours: BookYourselfHoursUi? = null,
+        /** [list] is [BookLabourList.EMPTY] and the people were not read: not "Everyone is booked". */
+        val unread: NotRead? = null,
+        /** [jobsTotal] is 0 because the jobs were not read: not "No live projects". */
+        val jobsUnread: NotRead? = null,
     ) : BookLabourUi
 }
 
@@ -526,6 +531,8 @@ class BookLabourModel(
             weekendNotes = notes,
             saving = d.saving,
             offline = snap.failedSources > 0,
+            unread = snap.peopleUnread.takeIf { candidates.isEmpty() },
+            jobsUnread = snap.jobsUnread,
             selfBooking = selfBooking,
             managedJobs = managedJobs,
             placeSearch = d.placeSearch,

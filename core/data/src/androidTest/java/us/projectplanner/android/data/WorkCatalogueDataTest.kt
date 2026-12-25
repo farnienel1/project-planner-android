@@ -52,25 +52,26 @@ class WorkCatalogueDataTest {
         "organizations/orgA/settings/jobTypes" to listOf(doc("jobTypes", "jobTypes" to listOf("Maintenance", "Loft conversion"))),
     )
 
-    private class Listener(private val stored: Map<String, List<StoredDocument>>) : PlannedListener {
+    private class Listener(private val stored: Map<String, List<StoredDocument>>, private val unanswered: Set<String> = emptySet()) : PlannedListener {
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
             flowOf(PlannedRows(queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id }, false, 0))
         override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), false, 0))
         override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), false, 0))
-        override fun listenDocument(path: String) = flowOf(PlannedRows(stored[path].orEmpty(), false, 0))
+        override fun listenDocument(path: String) = flowOf(PlannedRows(stored[path].orEmpty(), fromCache = path in unanswered, failedSources = 0))
     }
 
-    private suspend fun data(docs: Map<String, List<StoredDocument>> = stored()): WorkCatalogueData {
+    /** [unanswered]: documents the server has said nothing of (no signal). */
+    private suspend fun data(docs: Map<String, List<StoredDocument>> = stored(), unanswered: Set<String> = emptySet()): WorkCatalogueData {
         val raw = docs.getValue("users").first().data
         val person = (engine.call("parseUserDocument", JsonArray(listOf(
             JsonPrimitive("admin-uid"), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
         ))) as RuleAnswer.Value).json as JsonObject
         val session = Session("admin-uid", null, "orgA", "Acme Build", zone, "admin", person, raw)
-        val listener = Listener(docs)
+        val listener = Listener(docs, unanswered)
         val scope = CoroutineScope(Dispatchers.Default)
         val now = { Instant.parse("2026-12-08T10:00:00Z").toEpochMilli() }
         val org = OrganizationData(engine, listener, session, flowOf(null), flowOf(emptyList()), scope, nowMs = now)
-        return WorkCatalogueData(engine, org, listener, session, scope, nowMs = now)
+        return WorkCatalogueData(engine, org, listener, session, scope, waitMs = 200, nowMs = now)
     }
 
     /**
@@ -136,6 +137,15 @@ class WorkCatalogueDataTest {
         val names = ready(data().jobTypes.first { it !is CatalogueState.Loading })
         assertTrue("got $names", names.containsAll(listOf("Maintenance", "Loft conversion", "Fit out", "Shopfit")))
         assertEquals(names, names.distinct())
+    }
+
+    /** Known issue #1410: the rulebook's defaults stood there as the company's whole list. */
+    @Test fun jobTypesThatWereNotReadAreToldToThePage() = runTest(timeout = 120.seconds) {
+        val path = "organizations/orgA/settings/jobTypes"
+        suspend fun unread(data: WorkCatalogueData) = (data.jobTypes.first { it !is CatalogueState.Loading } as CatalogueState.Ready).unread
+        assertEquals("no signal, none kept", NotRead.WAITING, unread(data(stored() - path, unanswered = setOf(path))))
+        assertEquals("this phone's copy", null, unread(data(unanswered = setOf(path))))
+        assertEquals("the server says there is none", null, unread(data(stored() - path)))
     }
 
     @Test fun noJobTypesDocumentStillGivesTheRulebooksList() = runTest(timeout = 120.seconds) {

@@ -292,7 +292,7 @@ class ClientsViewModel @Inject constructor(private val clientEditor: ClientEditi
         if (data.value != null) return
         data.value = catalogue
         _editor.value = ClientEditorController(clientEditor, viewModelScope, session, user = { signedInSubject(engine, listener, session) })
-        _jobTypesEditing.value = JobTypesController(jobTypesEditor, viewModelScope, session, shown = { (jobTypes.value as? PageState.Ready)?.value })
+        _jobTypesEditing.value = JobTypesController(jobTypesEditor, viewModelScope, session, shown = { (jobTypes.value as? PageState.Ready)?.takeIf { it.unread == null }?.value })
         if (fromJobForm) {
             jobTypesGate.value = PageGate.Open
             return
@@ -569,7 +569,7 @@ internal fun JobTypesContent(
         actions = { if (list != null) BarAction(stringResource(R.string.job_types_add), "$tag.add", editing.canChange, onAdd) },
         header = {
             if (list != null) OverviewTitle(
-                stringResource(R.string.job_types_eyebrow), "${list.size}", pluralStringResource(R.plurals.job_types_count_label, list.size), tag,
+                stringResource(R.string.job_types_eyebrow), figure("${list.size}", (ui as? PageState.Ready)?.unread), pluralStringResource(R.plurals.job_types_count_label, list.size), tag,
                 Modifier.padding(top = 12.dp), note = stringResource(R.string.job_types_subtitle),
             )
         },

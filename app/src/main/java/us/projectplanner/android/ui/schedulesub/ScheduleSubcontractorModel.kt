@@ -21,6 +21,7 @@ import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.BookingSaveOutcome
 import us.projectplanner.android.data.HolidayStatus
 import us.projectplanner.android.data.LateReason
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.ScheduleSubcontractorSnapshot
 import us.projectplanner.android.data.ScheduleSubcontractorSource
 import us.projectplanner.android.data.ScheduleSubcontractorState
@@ -155,6 +156,8 @@ sealed interface ScheduleSubcontractorUi {
         val blocked: SubBlocked?,
         val saving: Boolean,
         val offline: Boolean,
+        /** [noFirms] because the firms were not read: not "No sub contractors available". */
+        val firmsUnread: NotRead? = null,
     ) : ScheduleSubcontractorUi
 }
 
@@ -308,6 +311,7 @@ class ScheduleSubcontractorModel(
             },
             saving = d.saving,
             offline = snap.failedSources > 0,
+            firmsUnread = snap.firmsUnread,
         )
     }
 

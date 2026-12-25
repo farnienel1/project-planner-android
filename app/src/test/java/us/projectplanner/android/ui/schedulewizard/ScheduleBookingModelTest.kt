@@ -42,6 +42,7 @@ import us.projectplanner.android.data.BookingSaveRequest
 import us.projectplanner.android.data.BookingSaving
 import us.projectplanner.android.data.HolidayStatus
 import us.projectplanner.android.data.Live
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.ScheduleBookingSelection
 import us.projectplanner.android.data.ScheduleBookingSnapshot
 import us.projectplanner.android.data.ScheduleBookingSource
@@ -568,6 +569,18 @@ open class ScheduleBookingModelTest {
         h.model.toggleDay(TUESDAY)
         advanceUntilIdle()
         assertEquals(WizardSlot.FULL_DAY, h.model.ready().slot)
+    }
+
+    /** Known issue #1410: Select people said "No matching people" of a list this phone never read. */
+    @Test
+    fun peopleThatWereNotReadAreToldToSelectPeople() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source()
+        source.state.value = ScheduleBookingState.Ready(snapshot().copy(people = emptyList(), peopleUnread = NotRead.WAITING))
+        val h = backgroundScope.harness(source, noClash())
+        h.model.ready()
+        h.model.openPicker()
+        advanceUntilIdle()
+        assertEquals(NotRead.WAITING, h.model.picker.value!!.unread)
     }
 
     @Test

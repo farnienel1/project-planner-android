@@ -37,6 +37,7 @@ import us.projectplanner.android.data.BookingSaveOutcome
 import us.projectplanner.android.data.BookingSaveReport
 import us.projectplanner.android.data.BookingSaving
 import us.projectplanner.android.data.HolidayStatus
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.SchedulablePerson
 import us.projectplanner.android.data.ScheduleBookingData
 import us.projectplanner.android.data.ScheduleBookingSelection
@@ -291,6 +292,8 @@ data class PickerUi(
     val trades: List<StaffTradeType> = emptyList(),
     /** The trade picked; "" for all. */
     val trade: String = "",
+    /** There is nobody to choose because the people were not read: not "No matching people". */
+    val unread: NotRead? = null,
 )
 
 /**
@@ -865,7 +868,7 @@ class ScheduleBookingModel(
         }
         val blocks = chosen?.blocks?.map { b -> WizardBlock(b.personKey, b.name, b.dayKeys.map { engine.timesheetChangeDayLabel(it) ?: return null }, b.message) }
         val canSave = d.days.isNotEmpty() && !unavailable && !loading && (chosen == null || (chosen.blocks.isEmpty() && chosen.unresolvedRequestIds.isEmpty()))
-        return PickerUi(p.search, p.filter, loading, shown, blocks, unavailable, canSave, trades, p.trade)
+        return PickerUi(p.search, p.filter, loading, shown, blocks, unavailable, canSave, trades, p.trade, snap.peopleUnread)
     }
 
     // MARK: - Save

@@ -163,8 +163,9 @@ class PersonLeaveDataTest {
         year: String? = null,
         config: JsonObject = JsonObject(emptyMap()),
         nager: NagerDateSource = FakeNagerDate(),
+        refused: Set<String> = emptySet(),
     ): LeaveReportState {
-        val (session, org, listener) = setUp(uid, docs, config)
+        val (session, org, listener) = setUp(uid, docs, config, refused = refused)
         val snapshot = PlatformConfigSnapshot(config, fromCache = false, failed = false)
         val data = LeaveReportData(engine, org, listener, session, flowOf(snapshot), BankHolidays(engine, nager), testScope(), nowMs = now)
         return data.state(userId, year).first { it !is LeaveReportState.Loading }
@@ -587,6 +588,12 @@ class PersonLeaveDataTest {
     }
 
     // MARK: Annual leave report
+
+    /** Known issue #1410: a report of leave that was not read said "0 days approved" and "No approved annual leave". */
+    @Test fun aReportOfLeaveThatWasNotReadSaysSo() = runTest(timeout = 120.seconds) {
+        assertEquals(NotRead.FAILED, ready(report("mia", "ollie", refused = setOf("holidayBookings"))).unread)
+        assertEquals(null, ready(report("mia", "ollie")).unread)
+    }
 
     @Test fun theReportCountsApprovedLeaveInTheLeaveYear() = runTest(timeout = 120.seconds) {
         val s = ready(report("mia", "ollie"))

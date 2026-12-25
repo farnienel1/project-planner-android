@@ -62,6 +62,14 @@ class CatalogueContentTest {
         rule.onNodeWithText("No Clients Added Yet").assertIsDisplayed()
     }
 
+    /** Known issue #1410: the rulebook's defaults stood there, counted, as the company's whole list. */
+    @Test fun jobTypesThatWereNotReadAreNotTheWholeList() {
+        rule.setContent { WithSignal(online = false) { JobTypesContent(PageState.Ready(listOf("CAT A", "Fit out"), unread = NotRead.WAITING), {}) } }
+        rule.onNodeWithTag("jobTypes.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("jobTypes.row.CAT A").assertDoesNotExist()
+        rule.onNodeWithTag("jobTypes.count").assertTextEquals("–")
+    }
+
     /** Known issue #1221: a list this phone never read said "No Clients Added Yet" and 0. */
     @Test fun clientsThatWereNotReadAreNotNone() {
         rule.setContent { WithSignal(online = false) { ClientsContent(PageState.Ready(emptyList(), unread = NotRead.WAITING), {}, {}) } }

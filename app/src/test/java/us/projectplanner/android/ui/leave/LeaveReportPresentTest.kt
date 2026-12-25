@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import us.projectplanner.android.data.LeaveReportState
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.ui.components.PageState
 
 /** The report's display of the rulebook's answers: year pill titles, day ranges, and no guess on a missing figure. */
@@ -52,6 +53,12 @@ class LeaveReportPresentTest {
         assertEquals(true, missing.holidaysMissing)
         // The rulebook's figures are still shown, counted without the bank holidays that did not load.
         assertEquals("3 days", missing.totalText)
+    }
+
+    /** Known issue #1410: the page's list then says "Not loaded yet", never "0 days". */
+    @Test fun leaveThatWasNotReadIsToldToThePage() {
+        assertEquals(NotRead.WAITING, (LeaveReportViewModel.present(state().copy(unread = NotRead.WAITING)) as PageState.Ready).unread)
+        assertEquals(null, (LeaveReportViewModel.present(state()) as PageState.Ready).unread)
     }
 
     @Test fun aMissingFigureIsNeverGuessed() {

@@ -1022,6 +1022,19 @@ class PayContentTest {
         return layouts.first().lineCount
     }
 
+    /** Known issue #1410: sheets this phone had never read were "0" and "nothing awaiting". */
+    @Test fun userTimesheetsThatWereNotReadAreNotNone() {
+        val users = UserTimesheets("2026-12-08", true, emptyList(), emptyList(), emptyList())
+        rule.setContent {
+            WithSignal(online = false) {
+                UserTimesheetsContent(PageState.Ready(users, unread = NotRead.WAITING), UserTimesheetsTab.Awaiting, "Europe/London", onTab = {}, onBack = {}, onOpen = {})
+            }
+        }
+        rule.onNodeWithTag("pay.users.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("pay.users.empty").assertDoesNotExist()
+        assertEquals("no 0", 3, rule.onAllNodesWithText("–", useUnmergedTree = true).fetchSemanticsNodes().size)
+    }
+
     /** Known issue #1227: claims this phone had never read were "none in this period". */
     @Test fun claimsThatWereNotReadAreNotNone() {
         val claims = PayeClaims("Pat Paye", true, true, emptyList(), "£0.00", "26 Nov – 25 Dec")

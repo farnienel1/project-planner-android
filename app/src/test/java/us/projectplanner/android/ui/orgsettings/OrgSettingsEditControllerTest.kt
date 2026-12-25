@@ -39,6 +39,7 @@ import us.projectplanner.android.data.SheetDeadlineEdit
 import us.projectplanner.android.data.LeaveDefaultsDraft
 import us.projectplanner.android.data.LeaveDefaultsBase
 import us.projectplanner.android.data.HoursPreview
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.OrgChoice
 import us.projectplanner.android.data.OrgSettingsEditBase
 import us.projectplanner.android.data.OrgSettingsSave
@@ -1556,6 +1557,16 @@ class OrgSettingsEditControllerTest {
         val asked = asks
         tryAgain.emit(Unit)
         assertEquals("it has its answer", asked, asks)
+    }
+
+    /** Known issue #1410: "No active manager or admin users to exclude." was said of a people list this phone never read. */
+    @Test fun peopleToLeaveOutThatWereNotReadAreToldToThePage() = runTest(UnconfinedTestDispatcher()) {
+        val users = MutableStateFlow<Live>(Live.Rows(emptyList(), fromCache = true, failedSources = 0))
+        val seen = mutableListOf<AccountLoad<List<ExcludablePerson>>>()
+        backgroundScope.launch { exclusionList(users, null) { emptyList() }.collect { seen += it } }
+        assertEquals(AccountLoad.Ready(emptyList<ExcludablePerson>(), unread = NotRead.WAITING), seen.last())
+        users.value = Live.Rows(emptyList(), fromCache = false, failedSources = 0)
+        assertEquals("the server says there is nobody", AccountLoad.Ready(emptyList<ExcludablePerson>()), seen.last())
     }
 }
 

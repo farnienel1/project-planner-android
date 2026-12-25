@@ -307,6 +307,8 @@ class OvertimeWork(
                 incomplete = rows.take(4).any { it.failedSources > 0 },
             ),
             offline = b.offline || offline,
+            // No line is "no overtime" only once the bookings were read (known issue 1410).
+            unread = if (items.isEmpty()) notReadAmong(rows[0], rows[1]) else null,
         )
     }
 

@@ -557,6 +557,8 @@ class ComplianceController(
         loadingLinks = scope.launch {
             if ((quiet || _ui.value.linksRead) && sharer.gate() != ActionGate.Enabled) return@launch
             val result = sharer.list(session)
+            // The list no longer has it: it was turned off after all, so there is nothing to say over the app.
+            if (notOff != null && result is ComplianceShareResult.Done && result.value.none { it.id == notOff }) _failed.value = null
             _ui.update {
                 when {
                     result is ComplianceShareResult.Done ->

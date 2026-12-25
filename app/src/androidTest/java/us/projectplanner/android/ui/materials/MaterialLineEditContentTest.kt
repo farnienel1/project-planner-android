@@ -28,6 +28,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.MaterialLineInput
 import us.projectplanner.android.data.MaterialSuggestion
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
@@ -60,6 +61,18 @@ class MaterialLineEditContentTest {
         MaterialLineEditorUi(opened = null, form = form, units = units, suggestions = suggestions, blocked = blocked)
 
     private val noop: (String) -> Unit = {}
+
+    /** Known issue #1410. */
+    @Test fun aCatalogueThatWasNotReadIsNotNoItemsMatch() {
+        rule.setContent {
+            MaterialLineEditorContent(
+                newSheet(MaterialLineForm(dayKey = "2026-12-21", query = "twin")).copy(catalogueUnread = NotRead.WAITING),
+                onCancel = {}, onSave = {}, onSearch = noop, onPick = {}, onUseCustom = {}, onClearMatch = {},
+                onToggleDetails = {}, onChange = {}, onUnit = noop, onMeasure = noop, onDay = noop, onRetryUnits = {},
+            )
+        }
+        rule.onNodeWithTag("materialLine.suggestions.count").assertTextEquals("Not loaded yet")
+    }
 
     @Test fun aNewLineWithoutANameCannotBeSaved() {
         val searched = mutableListOf<String>()
