@@ -81,6 +81,8 @@ data class QualificationsForm(
     val gate: ActionGate = ActionGate.Enabled,
     /** The red line above the list: what the last Save or picked file came to. */
     val problem: String? = null,
+    /** How many Saves and picked files were refused: the same words after another one are said anew. */
+    val refusals: Int = 0,
     /** What is typed in "Filter list" (iOS `qualificationSearchText`): [rows] holds only what it finds. */
     val filter: String = "",
     /** The `operatives` row these are kept on: the parent of a reported certificate. */
@@ -129,6 +131,7 @@ class QualificationsEditorViewModel @Inject constructor(
         val saving: Boolean = false,
         val waiting: Boolean = false,
         val problem: String? = null,
+        val refusals: Int = 0,
         val hint: String? = null,
         val gate: ActionGate = ActionGate.Enabled,
         val keeper: LibraryKeeperUi = LibraryKeeperUi(),
@@ -164,8 +167,8 @@ class QualificationsEditorViewModel @Inject constructor(
                             engine?.qualificationsFiltered(now.draft.rows(value.items), filter) ?: return@combine PageState.RulesUnavailable,
                             now.draft.hasChanges, now.saving, now.waiting,
                             libraryEmpty = !filling && libraryEmpty(templates),
-                            keepsLibrary = now.keeper.allowed, hint = now.hint, gate = now.gate, problem = now.problem, filter = filter, operativeId = value.operativeId,
-                            certificatePeople = certificatePeople, preparing = now.preparing.keys,
+                            keepsLibrary = now.keeper.allowed, hint = now.hint, gate = now.gate, problem = now.problem, refusals = now.refusals,
+                            filter = filter, operativeId = value.operativeId, certificatePeople = certificatePeople, preparing = now.preparing.keys,
                         ),
                     )
                 },
@@ -255,7 +258,7 @@ class QualificationsEditorViewModel @Inject constructor(
         viewModelScope.launch {
             val zone = session?.timeZone ?: return@launch
             val today = engine?.dayKeyInOrganizationZone(DailyOverviewInput.iso(System.currentTimeMillis()), zone)
-            if (today == null) working.update { it.copy(problem = context.getString(R.string.engine_failed)) } else setExpiryDay(id, today)
+            if (today == null) refuse(context.getString(R.string.engine_failed)) else setExpiryDay(id, today)
         }
     }
 
@@ -310,7 +313,7 @@ class QualificationsEditorViewModel @Inject constructor(
      */
     fun attach(id: String, uri: Uri) {
         val pick = ++picks
-        working.update { it.copy(preparing = it.preparing + (id to pick)) }
+        working.update { it.copy(preparing = it.preparing + (id to pick), problem = null) }
         viewModelScope.launch {
             val wanted = { working.value.preparing[id] == pick }
             makeReady(id, uri, wanted)
@@ -348,7 +351,7 @@ class QualificationsEditorViewModel @Inject constructor(
         }
     }
 
-    private fun refuse(words: String) = working.update { it.copy(problem = words) }
+    private fun refuse(words: String) = working.update { it.copy(problem = words, refusals = it.refusals + 1) }
 
     /** Save, in iOS's order: the list and dates, then each certificate. A file that fails stays for the next Save. */
     fun save() {
@@ -388,7 +391,7 @@ class QualificationsEditorViewModel @Inject constructor(
             }
             val left = listOfNotNull(problem, skipped).joinToString("\n").ifEmpty { null }
             Feedback.saved(left == null)
-            working.update { it.copy(saving = false, problem = left) }
+            working.update { it.copy(saving = false, problem = left, refusals = if (left == null) it.refusals else it.refusals + 1) }
             if (left == null) mutableSaved.update { it + 1 }
         }
     }

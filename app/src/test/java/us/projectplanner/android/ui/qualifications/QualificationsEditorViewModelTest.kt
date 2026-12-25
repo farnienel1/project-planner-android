@@ -209,6 +209,27 @@ class QualificationsEditorViewModelTest {
         assertTrue(form.rows.none { it.pending != null })
     }
 
+    /** What was said of the last file goes when another is picked, and refused in the same words that one counts as another refusal. */
+    @Test fun aFileRefusedInTheSameWordsIsAnotherRefusal() = runTest {
+        val model = model()
+        fun gone(name: String): Uri = Uri.parse("content://drive.test/$name").also {
+            shadowOf(app.contentResolver).registerInputStream(it, object : InputStream() {
+                override fun read(): Int = throw IOException("gone")
+            })
+        }
+        model.attach("Q1", gone("one.pdf"))
+        val first = model.form { it.problem != null && it.preparing.isEmpty() }
+        val slow = PickedFile("ipaf.pdf")
+        val copying = model.pick("Q2", slow)
+        assertNull(model.form { it.preparing == setOf("Q2") }.problem)
+        slow.arrive()
+        copying.join()
+
+        model.attach("Q1", gone("two.pdf"))
+        val second = model.form { it.problem != null && it.preparing.isEmpty() }
+        assertEquals(first.problem to first.refusals + 1, second.problem to second.refusals)
+    }
+
     /** Cancelled while it was copied: the form is as saved, and stays so when the file does come. */
     @Test fun cancelLetsGoOfACertificateStillBeingCopied() = runTest {
         val model = model()

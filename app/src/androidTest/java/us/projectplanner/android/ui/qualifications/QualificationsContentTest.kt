@@ -325,7 +325,10 @@ class QualificationsContentTest {
             reach(page, "add").assertIsDisplayed()
             shown = changed.copy(problem = "Not saved.")
             rule.onNodeWithTag("$page.problem").assertIsDisplayed()
-            // Once: the page is the person's again.
+            // Once: the page is the person's again, until another Save or picked file is refused, in the same words too.
+            reach(page, "add").assertIsDisplayed()
+            shown = shown.copy(refusals = 1)
+            rule.onNodeWithTag("$page.problem").assertIsDisplayed()
             reach(page, "add").assertIsDisplayed()
             shown = changed.copy(saving = true)
             rule.waitForIdle()
