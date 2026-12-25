@@ -9,7 +9,6 @@ import android.os.Bundle
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,6 +40,7 @@ import us.projectplanner.android.data.OrganizationSwitcher
 import us.projectplanner.android.data.PushTapResolver
 import us.projectplanner.android.data.SessionRepository.SwitchCheck
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.ui.components.AlertDialog
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.nav.Routes
