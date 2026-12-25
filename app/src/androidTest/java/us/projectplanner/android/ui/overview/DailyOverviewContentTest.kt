@@ -62,6 +62,23 @@ class DailyOverviewContentTest {
         DailyOverviewContent(ui, onClose = { closes++ }, onToday = { todays++ }, onBack = { backs++ }, onNext = { nexts++ })
     }
 
+    /**
+     * Not synced's "Open day" by somebody who may not see Daily Overview: the page closes, once, where it said it was loading for
+     * ever. While it is not known yet, and for whoever may see it, the page stays.
+     */
+    @Test fun whoeverMayNotSeeItHasThePageClosed() {
+        var canOpen by mutableStateOf<Boolean?>(null)
+        rule.setContent {
+            DailyOverviewGate(canOpen, onClose = { closes++ }) { DailyOverviewContent(OverviewUi.Loading, onClose = {}, onToday = {}, onBack = {}, onNext = {}) }
+        }
+        rule.onNodeWithTag("dailyOverview").assertExists()
+        rule.runOnIdle { canOpen = true }
+        rule.onNodeWithTag("dailyOverview").assertExists()
+        rule.runOnIdle { assertEquals(0, closes); canOpen = false }
+        rule.onNodeWithTag("dailyOverview").assertDoesNotExist()
+        rule.runOnIdle { assertEquals(1, closes) }
+    }
+
     /** iOS starts the day's name at `.title2`, 22 (DailyOverviewView.swift:315–320), and makes it smaller only when it does not fit. */
     @Test fun theDaysNameStartsAtTheIphonesSize() {
         rule.setContent { ProjectPlannerTheme { DailyOverviewContent(OverviewUi.Ready(view().copy(dayLabel = "Tue 8")), onClose = {}, onToday = {}, onBack = {}, onNext = {}) } }

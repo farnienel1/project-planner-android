@@ -64,6 +64,7 @@ import us.projectplanner.android.ui.booking.BookingEditNotice
 import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.BookingHoursEditor
 import us.projectplanner.android.ui.booking.BookingLeaveGateHost
+import us.projectplanner.android.ui.clients.ClosesWhenLocked
 import us.projectplanner.android.ui.components.CONTENT_SHEET_CORNER_OVERHANG
 import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.NavyStat
@@ -90,6 +91,24 @@ import us.projectplanner.android.ui.theme.PPFont
  */
 @Composable
 fun DailyOverviewScreen(viewModel: DailyOverviewViewModel, onClose: () -> Unit) {
+    val canOpen by viewModel.canOpen.collectAsStateWithLifecycle()
+    DailyOverviewGate(canOpen, onClose) { OpenDailyOverview(viewModel, onClose) }
+}
+
+/**
+ * Not synced's "Open day", a notice and a warning open this page for anybody. Whoever may not see it
+ * ([DailyOverviewViewModel.canOpen] false: nothing is read for them, so it would load for ever) gets the page closed, as web's
+ * (`DailyOverviewScreen.tsx`, `canViewDailyOverview`) and as the other pages the rulebook refuses. While that is worked out
+ * ([canOpen] null) the page shows that it is loading.
+ */
+@Composable
+internal fun DailyOverviewGate(canOpen: Boolean?, onClose: () -> Unit, content: @Composable () -> Unit) {
+    ClosesWhenLocked(canOpen == false, onClose)
+    if (canOpen != false) content()
+}
+
+@Composable
+private fun OpenDailyOverview(viewModel: DailyOverviewViewModel, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     val ui by viewModel.selected.collectAsStateWithLifecycle()
     val editor by viewModel.editor.collectAsStateWithLifecycle()

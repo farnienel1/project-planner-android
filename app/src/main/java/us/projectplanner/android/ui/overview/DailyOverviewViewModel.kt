@@ -175,8 +175,8 @@ class DailyOverviewViewModel @Inject constructor(
 
     /**
      * Whether this person may open Daily Overview: not in operative mode (`taskViewerRole`) and the `dailyOverview`
-     * permission in effect (`effectivePermissions`). iOS: `UserStore.canViewDailyOverview`. Null while it is worked out;
-     * false when the engine had no answer (the card is hidden rather than guessed).
+     * permission in effect (`effectivePermissions`). iOS: `UserStore.canViewDailyOverview`. Null while it is worked out,
+     * also while the engine has no answer (it is asked again). False: nothing is read, and the page closes ([DailyOverviewGate]).
      */
     private val _canOpen = MutableStateFlow<Boolean?>(null)
     val canOpen: StateFlow<Boolean?> = _canOpen
@@ -193,7 +193,7 @@ class DailyOverviewViewModel @Inject constructor(
         opened = true
         retryAsks = shared.listener.retryAsks
         viewModelScope.launch {
-            // The engine may be restarting: ask again (1 s, 2 s … 30 s) rather than hide the card for the session.
+            // The engine may be restarting: ask again (1 s, 2 s … 30 s) rather than close the page for the session.
             var wait = 1_000L
             var allowed: Boolean? = null
             while (allowed == null) {
