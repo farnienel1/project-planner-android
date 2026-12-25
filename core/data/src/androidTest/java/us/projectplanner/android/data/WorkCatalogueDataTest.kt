@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -72,6 +73,13 @@ class WorkCatalogueDataTest {
         return WorkCatalogueData(engine, org, listener, session, scope, nowMs = now)
     }
 
+    /**
+     * One client's page once it is read, on real time. In `runTest`'s own time nobody waits for midnight: it comes again and
+     * again, and each one starts the page's work anew, so a page with as much to ask as its clock would never be ready.
+     */
+    private suspend fun WorkCatalogueData.read(id: String): ClientEntry? =
+        ready(client(id).flowOn(Dispatchers.Default).first { it !is CatalogueState.Loading })
+
     private fun <T> ready(state: CatalogueState<T>): T {
         assertTrue("got $state", state is CatalogueState.Ready)
         return (state as CatalogueState.Ready).value
@@ -82,11 +90,11 @@ class WorkCatalogueDataTest {
         val clients = ready(data.clients.first { it !is CatalogueState.Loading })
         assertEquals("in the rulebook's order", listOf("Acme Homes", "Bolt Retail"), clients.map { it.client.text("name") })
         assertEquals("the address as iOS and web show it", listOf("1 High Street, London SW1X 9HR", null), clients.map { it.address })
-        val acme = ready(data.client("c1").first { it !is CatalogueState.Loading })!!
+        val acme = data.read("c1")!!
         assertEquals(clients.first(), acme.client)
         assertEquals("01234 567890", acme.client.client.text("phone"))
         assertEquals("Edit starts from the stored address", true, acme.client.client.text("address")!!.contains("sw1x9hr"))
-        assertEquals("a client that is not there", null, ready(data.client("c9").first { it !is CatalogueState.Loading }))
+        assertEquals("a client that is not there", null, data.read("c9"))
     }
 
     /**
@@ -96,7 +104,7 @@ class WorkCatalogueDataTest {
     @Test fun aJobStoredAsAProjectAndASmallWorkIsInBothOfAClientsLists() = runTest(timeout = 120.seconds) {
         suspend fun jobs(smallWorkOf: String, client: String): List<String> {
             val docs = stored() + ("smallWorks" to listOf(doc("p1", "jobNumber" to "S1", "siteName" to "Mill, small", "client" to mapOf("id" to smallWorkOf, "name" to "x"))))
-            return ready(data(docs).client(client).first { it !is CatalogueState.Loading })!!.jobs.map { "${it.job.text("collection")}/${it.job.text("id")} ${it.job.text("jobNumber")}" }
+            return data(docs).read(client)!!.jobs.map { "${it.job.text("collection")}/${it.job.text("id")} ${it.job.text("jobNumber")}" }
         }
         assertEquals(listOf("projects/p1 P1", "smallWorks/p1 S1"), jobs(smallWorkOf = "c1", client = "c1"))
         assertEquals(listOf("projects/p2 P2"), jobs(smallWorkOf = "c1", client = "c2"))
@@ -106,7 +114,7 @@ class WorkCatalogueDataTest {
 
     /** A client's job is the Projects list's card, each answer the rulebook's own for that job on the organisation's day. */
     @Test fun aClientsJobHasItsCard() = runTest(timeout = 120.seconds) {
-        val job = ready(data().client("c1").first { it !is CatalogueState.Loading })!!.jobs.single()
+        val job = data().read("c1")!!.jobs.single()
         assertEquals("p1", job.job.text("id"))
         assertEquals("2 Mill Lane, Leeds LS1 2AB", job.address)
         val now = "2026-12-08T10:00:00.000Z"
