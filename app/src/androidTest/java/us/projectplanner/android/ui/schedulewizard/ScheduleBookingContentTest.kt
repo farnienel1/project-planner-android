@@ -1,9 +1,12 @@
 package us.projectplanner.android.ui.schedulewizard
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.ui.assertFamilyTile
 import us.projectplanner.android.ui.components.LocalAskAgain
@@ -15,6 +18,7 @@ import us.projectplanner.android.ui.booking.Breakdown
 import us.projectplanner.android.rulebook.StaffTradeType
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
@@ -498,7 +502,7 @@ class ScheduleBookingContentTest {
             )
         }
         rule.onNodeWithText("Select people").assertExists()
-        on("selectOperatives.save").assertIsNotEnabled()
+        rule.onNodeWithTag("selectOperatives.save").assertIsNotEnabled()
         on("selectOperatives.row.ann@x.test").let { rule.onNodeWithTag("selectOperatives.row.ann@x.test.triangle", useUnmergedTree = true) }.assertExists()
         rule.onNodeWithText("Dropped from booking: Tue 15 Dec").assertExists()
         on("selectOperatives.row.max@x.test.toggle").assertUsable().performClick()
@@ -506,6 +510,22 @@ class ScheduleBookingContentTest {
         rule.onNodeWithTag("checkDays.row.${clashRow.requestId}.confirm", useUnmergedTree = true).assertUsable()
         assertEquals(listOf("max@x.test"), toggled)
         assertEquals(0, saved)
+    }
+
+    /** The iPhone's bar stays: somebody ticked at the end of a long list, and Save is still there. */
+    @Test fun saveStaysInSightDownTheListOfPeople() {
+        var saved = 0
+        rule.setContent {
+            Box(Modifier.height(300.dp)) {
+                SelectPeopleContent(
+                    picker(selectedAnn = true, canSave = true), check, "Remove",
+                    onBack = {}, onSave = { saved++ }, onSearch = {}, onFilter = {}, onToggle = {}, onRemove = {}, onDecide = { _, _ -> },
+                )
+            }
+        }
+        on("selectOperatives.row.max@x.test.toggle").assertIsDisplayed()
+        rule.onNodeWithTag("selectOperatives.save").assertIsDisplayed().performClick()
+        assertEquals(1, saved)
     }
 
     @Test fun selectPeopleUnderEachCondition() {

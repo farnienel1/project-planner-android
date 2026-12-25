@@ -158,6 +158,14 @@ class JobFormContentTest {
         assertEquals(1, cancels)
     }
 
+    /** The iPhone's bar stays: at the end of the form Save is still there. */
+    @Test fun saveStaysInSightDownTheForm() {
+        show(ready(creating = false))
+        rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.managers.add"))
+        rule.onNodeWithTag("jobForm.save").assertIsDisplayed().performClick()
+        assertEquals(1, saves)
+    }
+
     @Test fun offlineEditCannotSaveAndSaysWhy() {
         show(ready(creating = false, offline = "Connect to the internet to change this"))
         rule.onNodeWithTag("jobForm.save").assertIsNotEnabled()

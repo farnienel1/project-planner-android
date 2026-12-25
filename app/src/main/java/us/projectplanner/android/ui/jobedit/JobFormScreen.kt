@@ -209,6 +209,8 @@ internal fun JobFormContent(ui: JobFormUi, creating: Boolean, smallWorks: Boolea
         Box(Modifier.weight(1f)) {
             PPPage(
                 plainBar = true,
+                // Save is in it; a new job's Create button has its own bar at the foot.
+                barStays = !creating,
                 title = title,
                 tag = "jobForm",
                 onBack = null,
