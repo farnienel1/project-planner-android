@@ -1,7 +1,13 @@
 package us.projectplanner.android.ui.files
 
+import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Delay
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.InternalCoroutinesApi
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -22,6 +28,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.CountDownLatch
+import kotlin.coroutines.CoroutineContext
 
 /** Copying a picked file into the app: slow is waited for, silence is not, and nobody is held by a read that hangs. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -41,6 +48,41 @@ class PickedFilesTest {
         }
         assertEquals("whole", whole)
         assertEquals(94_000L, currentTime)
+    }
+
+    /** The app in the background is frozen by Android for ten minutes while a cloud photo is on its way: it still comes. */
+    @OptIn(InternalCoroutinesApi::class)
+    @Test fun aFrozenAppDoesNotCountAsAPhotoGoneQuiet() = runTest {
+        val clock = StandardTestDispatcher(testScheduler)
+        // What is due while it is frozen happens when it goes on.
+        val phone = object : CoroutineDispatcher(), Delay {
+            private fun due(ms: Long): Long = if (currentTime + ms in 1_000L..600_000L) 600_000L - currentTime else ms
+            override fun dispatch(context: CoroutineContext, block: Runnable) = clock.dispatch(context, block)
+            override fun scheduleResumeAfterDelay(timeMillis: Long, continuation: CancellableContinuation<Unit>) =
+                clock.scheduleResumeAfterDelay(due(timeMillis), continuation)
+            override fun invokeOnTimeout(timeMillis: Long, block: Runnable, context: CoroutineContext): DisposableHandle =
+                clock.invokeOnTimeout(due(timeMillis), block, context)
+        }
+        val whole = withContext(phone) {
+            unlessItHangs(firstMs = 20_000, quietMs = 10_000, phone) { moreCame ->
+                delay(3_000)
+                delay(4_000)
+                moreCame()
+                delay(9_000)
+                "whole"
+            }
+        }
+        assertEquals("whole", whole)
+        assertEquals(613_000L, currentTime)
+    }
+
+    @Test fun whatIsADayOldIsCleared() = runBlocking {
+        val now = System.currentTimeMillis()
+        for ((name, age) in listOf("old" to 25, "new" to 1)) File(temp.root, name).apply { writeText(name) }.setLastModified(now - age * 60 * 60 * 1000L)
+        File(temp.root, "kept").apply { writeText("kept") }.keepForPage()
+        clearDayOld { temp.root }
+        assertEquals(listOf("kept", "new"), temp.root.list().orEmpty().sorted())
+        clearDayOld { File(temp.root, "none") }
     }
 
     @Test fun whatGoesQuietIsGivenUp() = runTest {

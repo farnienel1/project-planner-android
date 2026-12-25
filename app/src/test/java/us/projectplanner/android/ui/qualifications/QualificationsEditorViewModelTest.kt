@@ -35,6 +35,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import us.projectplanner.android.R
 import us.projectplanner.android.data.DocumentRead
 import us.projectplanner.android.data.DocumentReader
 import us.projectplanner.android.data.MyQualification
@@ -61,6 +62,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.endAll
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -192,6 +194,19 @@ class QualificationsEditorViewModelTest {
         val ready = model.form { it.preparing.isEmpty() }
         assertTrue(ready.canSave)
         assertEquals(listOf("Q1", "Q2"), ready.rows.filter { it.pending != null }.map { it.id })
+    }
+
+    /** Gone from the drive, or its connection: said as that, and not as what the rulebook says of an empty file. */
+    @Test fun aCertificateThatCannotBeReadIsSaidToBeSo() = runTest {
+        val model = model()
+        val gone = Uri.parse("content://drive.test/gone.pdf")
+        shadowOf(app.contentResolver).registerInputStream(gone, object : InputStream() {
+            override fun read(): Int = throw IOException("gone")
+        })
+        model.attach("Q1", gone)
+        val form = model.form { it.problem != null && it.preparing.isEmpty() }
+        assertEquals(app.getString(R.string.qualifications_edit_file_unreadable), form.problem)
+        assertTrue(form.rows.none { it.pending != null })
     }
 
     /** Cancelled while it was copied: the form is as saved, and stays so when the file does come. */

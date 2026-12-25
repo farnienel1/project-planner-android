@@ -10,6 +10,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.InputStream
@@ -31,18 +32,22 @@ import java.util.concurrent.atomic.AtomicReference
  */
 internal class PickedFacts(val name: String, val size: Long?, val type: String?)
 
-/** How long a cloud drive has for the first bytes of a picked file: it may fetch the whole file before it gives any. */
-private const val FIRST_BYTES_MS = 5 * 60_000L
+/** How long a cloud drive has for the first bytes of a picked file: some fetch the whole file before they give any. */
+private const val FIRST_BYTES_MS = 15 * 60_000L
 
 /** How long for the next ones, as an upload's (60 seconds). */
 private const val NEXT_BYTES_MS = 60_000L
+
+/** The quiet is counted in steps of this ([unlessItHangs]). */
+private const val QUIET_STEP_MS = 5_000L
 
 /** Not a small step: the caller is told of each. */
 private const val COPIED_AT_ONCE = 64 * 1024
 
 /**
  * [work]'s answer, or null once it has been quiet for [quietMs] (at first for [firstMs]): counted from the last time it said that
- * more had come and not from its start, so a big file on a slow line is never cut off. It runs apart from the caller, who goes on
+ * more had come and not from its start, so a big file on a slow line is never cut off. Counted in short steps: Android freezes the
+ * app in the background and the clock goes on, and that time is one step however long it was. It runs apart from the caller, who goes on
  * at once when it is given up or cancelled: a read that hangs in a cloud drive cannot be stopped, and `withContext` would wait
  * for its end. Its `isActive` is false from then on.
  */
@@ -59,10 +64,32 @@ internal suspend fun <T : Any> unlessItHangs(
     }
     try {
         var limit = firstMs
-        while (withTimeoutOrNull(limit) { signs.receiveCatching().isSuccess } ?: return null) limit = quietMs
+        var quiet = 0L
+        while (true) {
+            val step = minOf(QUIET_STEP_MS, limit - quiet)
+            when (withTimeoutOrNull(step) { signs.receiveCatching().isSuccess }) {
+                true -> {
+                    quiet = 0
+                    limit = quietMs
+                }
+                false -> break
+                null -> {
+                    quiet += step
+                    if (quiet >= limit) return null
+                }
+            }
+        }
         return apart.await()
     } finally {
         apart.cancel()
+    }
+}
+
+/** Deletes what is over a day old in [folder], left behind when the app was closed; a page's own ([keepForPage]) stays longer. */
+internal suspend fun clearDayOld(folder: () -> File) {
+    withContext(Dispatchers.IO) {
+        val dayAgo = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+        folder().listFiles()?.filter { it.lastModified() < dayAgo }?.forEach { it.delete() }
     }
 }
 

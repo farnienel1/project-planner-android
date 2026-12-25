@@ -218,7 +218,9 @@ private fun PersonalAuditForm(viewModel: PersonalSiteAuditCreateViewModel, form:
     }
     fun adopt(uri: Uri?) {
         uri ?: return
-        form.libraryPhoto(unreadable, facts = { pickedFacts(context, uri) }) { name -> copyPicked(context, uri, viewModel::folder, "audit", name) }
+        // The copy may outlast this page.
+        val app = context.applicationContext
+        form.libraryPhoto(unreadable, facts = { pickedFacts(app, uri) }) { name -> copyPicked(app, uri, viewModel::folder, "audit", name) }
     }
     val library = rememberPhonePicker(ActivityResultContracts.PickVisualMedia()) { adopt(it) }
 

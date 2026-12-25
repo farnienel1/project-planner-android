@@ -283,6 +283,28 @@ class ProfilePhotoChangeTest {
         assertFalse("the one it replaces is let go", taken.exists())
     }
 
+    /** Picked, and the page left before it was copied, or before its square was chosen: neither opens at the next visit. */
+    @Test fun aPhotoOfAPageThatWasLeftDoesNotOpenAtTheNextVisit() = runTest {
+        val change = change()
+        val late = CompletableDeferred<File?>()
+        change.libraryPhoto { late.await() }
+        runCurrent()
+        change.leave()
+        late.complete(photo())
+        runCurrent()
+        assertEquals(ProfilePhotoUi(), change.ui.value)
+        val taken = photo()
+        change.crop(taken)
+        change.leave()
+        assertEquals(ProfilePhotoUi(), change.ui.value)
+        assertFalse(taken.exists())
+        // One picked at the next visit opens as ever.
+        val next = photo()
+        change.libraryPhoto { next }
+        runCurrent()
+        assertEquals(next, change.ui.value.cropping)
+    }
+
     /** Known issue #810: Android closed the app over the square. */
     @Test fun thePhotoWhoseSquareWasBeingChosenComesBack() = runTest {
         val change = change()

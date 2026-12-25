@@ -344,16 +344,19 @@ fun SiteAuditCreateScreen(
         }
     }
 
+    // The copy may outlast this page.
+    val app = context.applicationContext
+
     /** Copies a picked photo out of the library; null (with the reason given to [refused]) when it could not be, or is too big. */
     suspend fun adopt(uri: Uri, unreadable: () -> Unit, refused: (String) -> Unit): UploadSource? {
-        val picked = pickedFacts(context, uri)
+        val picked = pickedFacts(app, uri)
         if (picked == null) {
             unreadable()
             return null
         }
         val size = picked.size
         if (size != null && !form.mayCopy(picked.name, picked.type, size, refused)) return null
-        val copied = copyPicked(context, uri, viewModel::folder, "audit", picked.name)
+        val copied = copyPicked(app, uri, viewModel::folder, "audit", picked.name)
         if (copied == null) unreadable()
         return copied?.let { UploadSource(it, picked.name, picked.type, photo = true) }
     }

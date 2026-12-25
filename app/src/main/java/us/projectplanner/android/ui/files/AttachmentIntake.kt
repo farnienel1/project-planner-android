@@ -165,12 +165,7 @@ fun rememberAttachmentPicker(
     val cameraName = stringResource(R.string.attach_camera_name)
     // Kept across the activity being made again while the camera is open.
     var cameraPath by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) {
-            val dayAgo = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
-            pickedFolder(context).listFiles()?.filter { it.lastModified() < dayAgo }?.forEach { it.delete() }
-        }
-    }
+    LaunchedEffect(Unit) { clearDayOld { pickedFolder(context) } }
 
     /** [source] for the form it was picked for; closed since, the copy goes. */
     suspend fun give(source: UploadSource, wanted: () -> Boolean) {
