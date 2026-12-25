@@ -73,7 +73,7 @@ data class PersonalAuditFormUi(
     val taken: Map<String, String> = emptyMap(),
     /** A photo that could not be added (the rulebook's words, or Android's for a location that could not be removed). */
     val photoError: String? = null,
-    /** Picked before Android closed the app and gone from the phone since: said above Save until each has been added again since ([PersonalAuditFormController.pickerOpened]). */
+    /** Picked before Android closed the app and gone from the phone since: said above Save until each has been added again with this line showing ([PersonalAuditFormController.pickerOpened]). */
     val photosGone: Int = 0,
     val progress: PersonalAuditProgress? = null,
     val notice: PersonalAuditNotice? = null,
@@ -132,17 +132,18 @@ class PersonalAuditFormController(
     private val unplaced = mutableSetOf<File>()
 
     /**
-     * A picker was opened since the form came back. The photo whose camera Android closed the app behind arrives after that too,
-     * and is not one that was gone. Kept here, not on the page: the camera often turns the page round.
+     * The last picker was opened with the line about a missing photo already showing, so what it brings may stand for that photo. The
+     * one whose camera was open when the photo went missing does not. Kept with the form ([Filled]): Android may close the app
+     * behind this picker too, and what it brings then still counts.
      */
-    private var startedHere = false
+    private var forGone = false
 
     fun pickerOpened() {
-        startedHere = true
+        forGone = (_ui.value?.photosGone ?: 0) > 0
     }
 
     @Serializable
-    private data class Filled(val jobNumber: String, val jobName: String, val customTitle: String, val date: String, val type: String, val photos: List<FilledPhoto>, val gone: Int = 0)
+    private data class Filled(val jobNumber: String, val jobName: String, val customTitle: String, val date: String, val type: String, val photos: List<FilledPhoto>, val gone: Int = 0, val forGone: Boolean = false)
 
     @Serializable
     private data class FilledPhoto(val id: String, val file: FilledFile, val title: String, val location: String, val comments: String, val takenAtMs: Long)
@@ -153,7 +154,7 @@ class PersonalAuditFormController(
         Filled(
             draft.jobNumber, draft.jobName, draft.customTitle, draft.date, draft.type,
             draft.photos.map { FilledPhoto(it.id, FilledFile.of(it.source), it.title, it.location, it.comments, it.takenAtMs) },
-            ui.photosGone,
+            ui.photosGone, forGone,
         ).asFilled()
     }
 
@@ -168,7 +169,7 @@ class PersonalAuditFormController(
             )
         }
         val gone = if (before == null || draft == null) 0 else before.gone + before.photos.size - draft.photos.size
-        startedHere = false
+        forGone = before?.forGone == true
         _ui.value = PersonalAuditFormUi(words = null, draft = draft ?: PersonalAuditDraft(), photosGone = gone)
         load()
     }
@@ -269,9 +270,9 @@ class PersonalAuditFormController(
      * Checks one picked photo, removes its location and adds it (taken now). A photo the rulebook refuses, or whose
      * location could not be removed, is deleted and its refusal shown.
      */
-    fun addPhoto(source: UploadSource) = add(source, startedHere)
+    fun addPhoto(source: UploadSource) = add(source, forGone)
 
-    private fun add(source: UploadSource, startedHere: Boolean) {
+    private fun add(source: UploadSource, forGone: Boolean) {
         val asked = generation
         unplaced += source.file
         scope.launch {
@@ -291,7 +292,7 @@ class PersonalAuditFormController(
                         _ui.update { it?.copy(photoError = locationRefused) }
                     } else {
                         val photo = PersonalAuditPhoto(id = newId(), source = source, takenAtMs = nowMs())
-                        _ui.update { it?.copy(draft = it.draft.copy(photos = it.draft.photos + photo), photoError = null, photosGone = if (startedHere) (it.photosGone - 1).coerceAtLeast(0) else it.photosGone) }
+                        _ui.update { it?.copy(draft = it.draft.copy(photos = it.draft.photos + photo), photoError = null, photosGone = if (forGone) (it.photosGone - 1).coerceAtLeast(0) else it.photosGone) }
                         refresh()
                     }
                 }
@@ -301,7 +302,7 @@ class PersonalAuditFormController(
                     _ui.update { it?.copy(photoError = checked.message) }
                 }
                 // Kept (in [unplaced]) for Try again; deleted if the form closes first.
-                UploadCheckResult.RulesUnavailable -> _ui.update { it?.copy(notice = PersonalAuditNotice.RulesUnavailable { add(source, startedHere) }) }
+                UploadCheckResult.RulesUnavailable -> _ui.update { it?.copy(notice = PersonalAuditNotice.RulesUnavailable { add(source, forGone) }) }
             }
         }
     }

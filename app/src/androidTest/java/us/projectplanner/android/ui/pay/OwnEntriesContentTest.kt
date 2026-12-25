@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.pay
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -54,8 +56,10 @@ import us.projectplanner.android.ui.pay.claims.ClaimFormActions
 import us.projectplanner.android.ui.pay.claims.ClaimFormCheck
 import us.projectplanner.android.ui.pay.claims.ClaimFormUi
 import us.projectplanner.android.ui.pay.claims.ClaimWords
+import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
 
 /** Adding, changing and deleting price work, expenses and late extras on your own timesheet (A65), as the owner would tap it. */
 @RunWith(AndroidJUnit4::class)
@@ -159,6 +163,44 @@ class OwnEntriesContentTest {
         rule.onNodeWithTag("pay.sheet.entries.question").assertTextEquals(lateConfirm)
         rule.onNodeWithText("Continue").performClick()
         assertEquals(listOf("edit priceWork l1 true", "delete expense l2 true", "add expense true"), done)
+    }
+
+    /** Known issue #810: a sheet nobody could read looks as if it had no entries. The form kept for one waits until it is read. */
+    @Test fun aSheetThatCouldNotBeReadNeverUsesUpTheKeptForm() {
+        val unread = sheet(open.copy(starts = emptyMap())).copy(exists = false, unread = true)
+        var form: String? = "typed"
+        var page by mutableStateOf<PageState<SheetDetail>>(PageState.Ready(sheet(open)))
+        val given = mutableListOf<Pair<Int, String>>()
+        val tester = StateRestorationTester(rule)
+        tester.setContent {
+            // Its view model goes with the app.
+            DisposableEffect(Unit) { onDispose { form = null } }
+            KeptEntryForm("timesheet_sam_1", page.entriesRead(), now = { form }) { entries, filled -> given += entries.starts.size to filled }
+        }
+        rule.waitForIdle()
+        page = PageState.Ready(unread)
+        // Closed twice before the sheet is read.
+        repeat(2) {
+            tester.emulateSavedInstanceStateRestore()
+            rule.waitForIdle()
+        }
+        assertEquals(emptyList<Pair<Int, String>>(), given)
+        page = PageState.Ready(sheet(open))
+        rule.waitForIdle()
+        assertEquals(listOf(1 to "typed"), given)
+    }
+
+    /** Known issue #810: its entry has left the sheet, so the form is not brought back. */
+    @Test fun aFormWhoseEntryHasGoneSaysSoInABoxOnEveryPhone() {
+        val words = "This entry is no longer on the timesheet."
+        rule.showUnderEachCondition(content = { EntryFormGone(words, onDismiss = { done += "ok" }) }) { condition ->
+            rule.onNodeWithTag("pay.entry.reopen.gone").assertIsDisplayed().assertTextEquals(words)
+            rule.assertTextsNotCut("pay.entry.reopen.gone")
+            if (condition.dark) rule.textOf("pay.entry.reopen.gone").assertStandsOutInDark()
+            done.clear()
+            rule.onNodeWithTag("pay.entry.reopen.gone.ok").performClick()
+            assertEquals(listOf("ok"), done)
+        }
     }
 
     /** Known issue #810: Android closed the app over the form and the rulebook has no words for it at that moment. */

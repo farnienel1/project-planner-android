@@ -5,7 +5,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,9 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
 import us.projectplanner.android.data.BookingHours
 import us.projectplanner.android.data.BookingHoursAsked
@@ -68,7 +65,6 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.TimesheetAmountEditLists
 import us.projectplanner.android.rulebook.englishDayKeyText
 import us.projectplanner.android.rulebook.payeCustomRange
-import us.projectplanner.android.rulebook.timesheetEntryGoneMessage
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.pay.claims.AuditCopyPdf
@@ -163,7 +159,27 @@ class PayViewModel @Inject constructor(
         versionState.value = null
     }
 
-    private val entriesState = MutableStateFlow(OwnEntriesUi())
+    private val entryForms: OwnEntryForms = OwnEntryForms(
+        viewModelScope,
+        engine = { engine },
+        noAnswer = { context.getString(R.string.engine_failed) },
+        work = { entries, entry, start ->
+            val engine = engine
+            val session = session
+            if (engine == null || session == null) null
+            else OwnEntryFormWork(
+                engine, entriesSaver, session, entries.request, entry, start, entries.form,
+                unconfirmed = context.getString(R.string.pay_entry_unconfirmed),
+                onSaved = { message -> entrySaved(entries.request.documentId, message) },
+            )
+        },
+        controller = ::claimFormController,
+    )
+    private val entriesState: MutableStateFlow<OwnEntriesUi> = entryForms.entries
+
+    private fun entrySaved(sheetId: String, message: String?) {
+        entriesState.value = OwnEntriesUi(sheetId, message = message)
+    }
 
     /** Changing the price work and expenses of your own timesheet: what is running and the last answer's words (A65). */
     val ownEntries: StateFlow<OwnEntriesUi> = entriesState.asStateFlow()
@@ -184,7 +200,7 @@ class PayViewModel @Inject constructor(
 
     fun noteDropMine(note: OwnNote) { session?.let { ownNotes.dropMine(it, note.request) } }
 
-    private val entryFormState = MutableStateFlow<OwnEntryForm?>(null)
+    private val entryFormState: MutableStateFlow<OwnEntryForm?> = entryForms.form
 
     /** The open Add / Edit form of the person's own timesheet; kept here so it outlives a rotation or the camera. */
     val entryForm: StateFlow<OwnEntryForm?> = entryFormState.asStateFlow()
@@ -616,60 +632,16 @@ class PayViewModel @Inject constructor(
      */
     fun openEntry(entries: OwnSheetEntries, kind: String, late: Boolean, edit: OwnEntryRef? = null) =
         // A new entry's id is made once, as iOS (`UUID().uuidString`; `NEW_DOCUMENT_ID_FORM`).
-        openEntryForm(entries, edit ?: OwnEntryRef(kind, UUID.randomUUID().toString().uppercase(Locale.ROOT), late), isNew = edit == null)
+        entryForms.open(entries, edit ?: OwnEntryRef(kind, UUID.randomUUID().toString().uppercase(Locale.ROOT), late), isNew = edit == null)
 
-    /**
-     * Opens the form again as [filled] ([OwnEntryForm.filled]) left it, with the same entry, so saving it again replaces it.
-     * With no answer to its words it waits ([OwnEntriesUi.waiting]) and the sheet offers Try again.
-     */
-    fun reopenEntry(entries: OwnSheetEntries, filled: String) {
-        val before = OwnEntryForm.before(filled) ?: return forget(filled)
-        openEntryForm(entries, before.entry, before.isNew, filled)
-    }
+    /** [OwnEntryForms.reopen]. */
+    fun reopenEntry(entries: OwnSheetEntries, filled: String) = entryForms.reopen(entries, filled)
 
-    /** Cancel on that Try again, or the page is left: what was typed goes, and the files picked for it. */
-    fun dropWaitingEntry() {
-        entriesState.value.waiting?.let(::forget)
-    }
+    /** [OwnEntryForms.giveUp]. */
+    fun dropWaitingEntry() = entryForms.giveUp()
 
-    private fun forget(filled: String) {
-        entriesState.update { it.copy(waiting = null) }
-        val picks = OwnEntryForm.before(filled)?.picks.orEmpty()
-        // Not in the page's scope: it may be closing, and these are people's documents.
-        if (picks.isNotEmpty()) CoroutineScope(Dispatchers.IO).launch { picks.forEach { it.delete() } }
-    }
-
-    /** The entry to change has left the sheet (deleted on another device): said on the sheet, in the rulebook's words. */
-    private fun entryGone(engine: RulebookEngine, sheetId: String, filled: String?) {
-        filled?.let(::forget)
-        viewModelScope.launch {
-            val words = engine.timesheetEntryGoneMessage() ?: context.getString(R.string.engine_failed)
-            if (!entriesState.value.busy) entriesState.value = OwnEntriesUi(sheetId, message = words)
-        }
-    }
-
-    private fun openEntryForm(entries: OwnSheetEntries, entry: OwnEntryRef, isNew: Boolean, filled: String? = null) {
-        val session = session ?: return
-        val engine = engine ?: return
-        if (entriesState.value.busy || entryFormState.value != null) return
-        val sheetId = entries.request.documentId
-        val start = if (isNew) null else entries.starts[entry] ?: return entryGone(engine, sheetId, filled)
-        entriesState.value = OwnEntriesUi(sheetId, busy = true, waiting = filled)
-        viewModelScope.launch {
-            val look = OwnEntryFormLook.load(engine, entry.kind, editing = !isNew)
-            val words = look?.let { ClaimWords.load(engine, entry.kind) }
-            entriesState.update { it.afterWords(answered = words != null, noAnswer = context.getString(R.string.engine_failed)) }
-            if (look == null || words == null) return@launch
-            val work = OwnEntryFormWork(
-                engine, entriesSaver, session, entries.request, entry, start, entries.form,
-                unconfirmed = context.getString(R.string.pay_entry_unconfirmed),
-                onSaved = { message -> entriesState.value = OwnEntriesUi(sheetId, message = message) },
-            )
-            val form = claimFormController(work)
-            if (filled == null || OwnEntryForm.before(filled)?.form?.let(form::reopen) != true) form.open(if (isNew) null else JsonObject(emptyMap()))
-            entryFormState.value = OwnEntryForm(sheetId, entry, isNew, form, words, look)
-        }
-    }
+    /** [OwnEntryForms.goneRead]. */
+    fun entryGoneRead() = entryForms.goneRead()
 
     /**
      * Every timesheet and claims page has closed: the forms and the question left open on them go, as the iPhone's sheets do.

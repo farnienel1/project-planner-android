@@ -238,7 +238,7 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             OpensVersion(page, version, onOpened = vm::versionOpened)
             val correcting by vm.correcting.collectAsStateWithLifecycle()
             val note = rememberOwnNote(vm, (state as? PageState.Ready)?.value?.note)
-            OwnEntryFormRoute(vm, doc, (read as? PageState.Ready)?.value?.ownEntries)
+            OwnEntryFormRoute(vm, doc, read.entriesRead())
             SheetContent(
                 state,
                 onBack = nav::back,

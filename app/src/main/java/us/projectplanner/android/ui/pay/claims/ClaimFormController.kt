@@ -92,8 +92,8 @@ data class ClaimFormUi(
     val evidenceError: String? = null,
     /**
      * Picked before Android closed the app and gone from the phone since: said on the Evidence card and right above Save, so
-     * nothing goes in without its receipt unseen, until each has been added again. Only a pick started since the form came
-     * back counts as one added again ([ClaimFormActions.pickerOpened]).
+     * nothing goes in without its receipt unseen, until each has been added again. Only a pick whose picker was
+     * opened with this line showing counts as one added again ([ClaimFormActions.pickerOpened]).
      */
     val picksGone: Int = 0,
     /** Picks still being copied, checked or cleaned ([ClaimFormActions.whileAddingEvidence], [ClaimFormActions.addEvidence]): Save waits for them. */
@@ -327,14 +327,15 @@ class ClaimFormController(
     /** Picks whose check had no rulebook answer, kept for the Evidence card's Try again ([ClaimFormUi.evidenceRetry]). */
     private val held = mutableListOf<Held>()
 
-    /** A held pick; [startedHere]: its picker was opened after the form came back. */
-    private class Held(val piece: PendingClaimEvidence, val startedHere: Boolean)
+    /** A held pick; [forGone]: its picker was opened with the line about a missing pick showing. */
+    private class Held(val piece: PendingClaimEvidence, val forGone: Boolean)
 
     /**
-     * A picker was opened since the form came back. The photo whose camera Android closed the app behind arrives after that too,
-     * and is not one that was gone. Kept here, not on the page: the camera often turns the page round.
+     * The last picker was opened with the line about a missing pick already showing, so what it brings may stand for that pick. The
+     * photo whose camera was open when the pick went missing does not. Kept with the form ([Filled]): Android may close the app
+     * behind this picker too, and what it brings then still counts.
      */
-    private var startedHere = false
+    private var forGone = false
     /** The form has its first values: the rulebook's answer ([ClaimFormWork.start]) or what the page kept. */
     private var begun = false
     /**
@@ -344,7 +345,7 @@ class ClaimFormController(
     private val removedWhileSaving = mutableListOf<PendingClaimEvidence>()
 
     @Serializable
-    private data class Filled(val editing: JsonObject?, val fields: ClaimFields, val kept: List<JsonObject>, val pending: List<FilledPick>, val gone: Int = 0)
+    private data class Filled(val editing: JsonObject?, val fields: ClaimFields, val kept: List<JsonObject>, val pending: List<FilledPick>, val gone: Int = 0, val forGone: Boolean = false)
 
     @Serializable
     private data class FilledPick(val file: FilledFile, val label: String, val kind: String, val audit: JsonObject?)
@@ -356,7 +357,7 @@ class ClaimFormController(
 
     /** What the page keeps for when Android closes the app; null while the form is closed, being saved or saved, or before its first values came. */
     fun filled(): String? = _ui.value?.takeIf { begun && it.saving == null && !it.waitingForServer && !it.done }?.let { ui ->
-        Filled(ui.editing, ui.fields, ui.kept, ui.pending.map { FilledPick(FilledFile.of(it.source), it.label, it.kind, it.audit) }, ui.picksGone).asFilled()
+        Filled(ui.editing, ui.fields, ui.kept, ui.pending.map { FilledPick(FilledFile.of(it.source), it.label, it.kind, it.audit) }, ui.picksGone, forGone).asFilled()
     }
 
     /**
@@ -376,7 +377,7 @@ class ClaimFormController(
     private fun openAs(editing: JsonObject?, before: Filled?) {
         // A new form: anything still running for an earlier one (a pick, a count, a server answer) is not this one's.
         opened++
-        startedHere = false
+        forGone = before?.forGone == true
         begun = before != null
         scope.launch {
             val start = work.start(editing)
@@ -453,13 +454,13 @@ class ClaimFormController(
      * Checks one picked file (`uploadAllowed` for claim evidence, `photoPrepareRefusal` for a photo), redraws a photo and
      * keeps it. A file that is refused, or cannot be redrawn, is deleted.
      */
-    override fun addEvidence(piece: PendingClaimEvidence) = add(piece, startedHere)
+    override fun addEvidence(piece: PendingClaimEvidence) = add(piece, forGone)
 
     override fun pickerOpened() {
-        startedHere = true
+        forGone = (_ui.value?.picksGone ?: 0) > 0
     }
 
-    private fun add(piece: PendingClaimEvidence, startedHere: Boolean) {
+    private fun add(piece: PendingClaimEvidence, forGone: Boolean) {
         // While saving or waiting, a pick joins the form but not the save under way (it uploads the picks taken at Save),
         // as on iOS; if that save ends the form, the pick goes with it ([close]).
         // No form open (closed while the screen was still copying it): the pick is not wanted (#185 review).
@@ -471,7 +472,7 @@ class ClaimFormController(
         countAdding(form, +1)
         scope.launch {
             try {
-                checkPick(piece, form, startedHere)
+                checkPick(piece, form, forGone)
             } finally {
                 countAdding(form, -1)
             }
@@ -480,7 +481,7 @@ class ClaimFormController(
     }
 
     /** Checks one pick (`uploadAllowed` / `photoPrepareRefusal`), gets it ready and keeps it, for the form [form]. */
-    private suspend fun checkPick(piece: PendingClaimEvidence, form: Int, startedHere: Boolean) {
+    private suspend fun checkPick(piece: PendingClaimEvidence, form: Int, forGone: Boolean) {
         val checked = if (piece.audit != null) work.checkEvidence(piece.source) else work.checkPick(piece.source)
         // The form was closed meanwhile: its pick is not wanted.
         if (form != opened) {
@@ -498,7 +499,7 @@ class ClaimFormController(
                         _ui.update {
                             it?.copy(
                                 pending = it.pending + (made?.named(it.evidenceCount) ?: piece), evidenceError = null,
-                                picksGone = if (startedHere) (it.picksGone - 1).coerceAtLeast(0) else it.picksGone,
+                                picksGone = if (forGone) (it.picksGone - 1).coerceAtLeast(0) else it.picksGone,
                             )
                         }
                     }
@@ -506,14 +507,14 @@ class ClaimFormController(
                         deletePicks(listOf(piece))
                         _ui.update { it?.copy(evidenceError = ready.message) }
                     }
-                    PreparedEvidence.RulesUnavailable -> hold(Held(piece, startedHere))
+                    PreparedEvidence.RulesUnavailable -> hold(Held(piece, forGone))
                 }
             }
             is UploadCheckResult.Refused -> {
                 deletePicks(listOf(piece))
                 _ui.update { it?.copy(evidenceError = checked.message) }
             }
-            UploadCheckResult.RulesUnavailable -> hold(Held(piece, startedHere))
+            UploadCheckResult.RulesUnavailable -> hold(Held(piece, forGone))
         }
     }
 
@@ -539,7 +540,7 @@ class ClaimFormController(
         val picks = held.toList()
         held.clear()
         _ui.update { it?.copy(evidenceRetry = null) }
-        picks.forEach { add(it.piece, it.startedHere) }
+        picks.forEach { add(it.piece, it.forGone) }
     }
 
     /**
