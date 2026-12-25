@@ -379,7 +379,7 @@ class PeopleOvertimeRulesEmulatorTest {
 
             val page = edit(vic.uid) { it.active }
             assertEquals(who.key, listOf(true, true, true, false, false), listOf(page.canEdit, page.canChangePhoto, page.canChangeMobile, page.canDelete, page.deleteAllowed))
-            assertTrue("their email is a box too: the save says whose it is", page.canChangeEmail)
+            assertFalse("their email is to read: only an admin of their own company may change it", page.canChangeEmail)
             assertEquals(SensitiveFields.OtherCompanys, page.sensitive)
             assertEquals(who.key, UserEditSave.Saved(), editor().save(session, UserEdit(page, lineManagers = pick, name = NameEdit("Vicky", who.key), active = false)))
             assertEquals(JsonPrimitive(false), stored(membership)!!["accountActive"])

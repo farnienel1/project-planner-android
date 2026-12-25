@@ -593,7 +593,8 @@ class EditUserData(
             organizationName = session.organizationName,
             canChangePhoto = canChangePhoto,
             canChangeMobile = access.canEdit && person.flag("ghost") != true,
-            canChangeEmail = access.canEdit && access.sections.adminMembershipWrite && !isSelf && person.flag("ghost") != true,
+            // Not of a person at home in another company: the security rules let only an admin of that company change it.
+            canChangeEmail = access.canEdit && access.sections.adminMembershipWrite && !isSelf && !away && person.flag("ghost") != true,
         )
     }
 

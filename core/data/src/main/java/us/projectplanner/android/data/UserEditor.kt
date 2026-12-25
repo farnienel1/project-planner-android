@@ -278,7 +278,8 @@ class UserEditor(
         val identity = if (edit.name == null && edit.email == null && edit.mobile == null) null
         else when (val plan = identitySave(engine, writer, reads, session, edit, nowMs())) {
             null -> return UserEditSave.RulesUnavailable
-            IdentitySave.Unread -> return UserEditSave.Failed(ADDRESS_UNREAD)
+            // A roster row left behind by the save before is still left behind: the next Save tries it again.
+            IdentitySave.Unread -> return UserEditSave.Failed(ADDRESS_UNREAD, rowNotUpdated = edit.retryRow)
             is IdentitySave.Refused -> return UserEditSave.Refused(plan.message)
             is IdentitySave.Writes -> plan
         }
@@ -288,7 +289,7 @@ class UserEditor(
 
         // The person's pay copy is written with a changed rate: read before anything is written, never taken as missing.
         val payCopy = if (payWrite?.changesRate == true) {
-            readPayCopy(session, loaded.stored.text("id").orEmpty()) ?: return UserEditSave.Failed(PAY_COPY_UNREAD)
+            readPayCopy(session, loaded.stored.text("id").orEmpty()) ?: return UserEditSave.Failed(PAY_COPY_UNREAD, rowNotUpdated = edit.retryRow)
         } else null
 
         // The profile's writes are built, and refused, before anything is sent: a save the rulebook refuses writes nothing.

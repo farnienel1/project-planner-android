@@ -174,6 +174,10 @@ class UserEditorIdentityTest {
             assertEquals(failing, UserEditSave.Failed(UserEditor.ADDRESS_UNREAD), save(all, reads = AddressReads(failing = setOf(failing))))
         }
         assertEquals(UserEditSave.Failed(UserEditor.ADDRESS_UNREAD), save(all, reads = null))
+        assertEquals(
+            "a roster row left behind before is still left behind",
+            UserEditSave.Failed(UserEditor.ADDRESS_UNREAD, rowNotUpdated = true), save(all.copy(retryRow = true, retryEmail = "sam@x.test"), reads = null),
+        )
         assertTrue(sink.written.isEmpty())
     }
 
