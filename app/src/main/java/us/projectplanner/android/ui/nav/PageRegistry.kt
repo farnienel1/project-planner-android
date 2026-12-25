@@ -454,7 +454,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             onOpenDeadline = { other -> nav.open(Routes.DEADLINE, "id" to page.arg("id").orEmpty(), "kind" to page.arg("kind").orEmpty(), "deadline" to other) },
         )
         Routes.PERSON_LEAVE -> PersonLeaveScreen(
-            session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(),
+            session, shared, listModel(page, shared), page.arg("id").orEmpty(),
             onBack = nav::back,
             onReport = { nav.open(Routes.LEAVE_REPORT, "id" to it) },
             // This visit's too, so a decline half typed on the last one is not shown again.

@@ -18,6 +18,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -593,6 +594,21 @@ class AnnualLeaveContentTest {
         rule.onNodeWithTag("leave.trade").performClick()
         rule.onNodeWithTag("leave.trade.all").performClick()
         assertEquals(listOf("search ele", "sort surname", "trade Plumber", "trade null"), listCalls)
+    }
+
+    /** Known issue #1162: the tab keeps its page's saved state, but its list starts again at each visit; the box must not still say the last search. */
+    @Test fun theSearchBoxStartsAgainWithTheList() {
+        var ui by mutableStateOf(ready(page = LeavePage.Team))
+        val search = TeamListActions(onSearch = { ui = ui.copy(team = ui.team.copy(query = ui.team.query.copy(search = it))) })
+        val tester = StateRestorationTester(rule)
+        tester.setContent { AnnualLeaveContent(ui, onPage = {}, onMonth = {}, teamList = search) }
+        scrollTo("leave.searchNameOrTrade")
+        rule.onNodeWithTag("leave.searchNameOrTrade").performTextInput("ele")
+        rule.onNodeWithTag("leave.searchNameOrTrade").assertTextContains("ele")
+        ui = ready(page = LeavePage.Team)
+        tester.emulateSavedInstanceStateRestore()
+        scrollTo("leave.searchNameOrTrade")
+        rule.onNodeWithText("ele").assertDoesNotExist()
     }
 
     @Test fun nobodyMatchingSaysHowToSeeTheTeam() {

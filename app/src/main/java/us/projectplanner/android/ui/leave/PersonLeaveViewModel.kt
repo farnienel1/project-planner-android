@@ -50,6 +50,7 @@ import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackDecision
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.feedback.SaveFeedback
+import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.time.YearMonth
 import javax.inject.Inject
@@ -282,7 +283,7 @@ sealed interface AdjustDone {
 class PersonLeaveViewModel @Inject constructor(
     private val adjuster: AnnualLeaveAdjuster,
     private val booker: PersonLeaveBooker,
-) : ViewModel() {
+) : ViewModel(), StartsAgain {
     private val source = MutableStateFlow<Pair<PersonLeaveReads, String>?>(null)
     private val monthOffset = MutableStateFlow(0)
     private val draft = MutableStateFlow(AdjustDraft())
@@ -384,6 +385,14 @@ class PersonLeaveViewModel @Inject constructor(
 
     fun moveMonth(by: Int) {
         monthOffset.value += by
+    }
+
+    /** iOS: the month and the form's amount and reason are the view's own, so they go with it. A save that is running keeps its form. */
+    override fun startAgain() {
+        monthOffset.value = 0
+        if (draft.value.saving) return
+        draft.value = AdjustDraft()
+        reason = ""
     }
 
     /** "Adjust leave for this year" (iOS `isOpen = true`). */
