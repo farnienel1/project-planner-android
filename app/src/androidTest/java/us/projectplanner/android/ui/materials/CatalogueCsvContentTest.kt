@@ -1,11 +1,16 @@
 package us.projectplanner.android.ui.materials
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -172,6 +177,24 @@ class CatalogueCsvContentTest {
         rule.onNodeWithTag("catalogueCsv.rowErrors").assertTextEquals(errors.take(8).joinToString("\n") + "\n…and 2 more")
         rule.onNodeWithTag("catalogueCsv.rowErrors.import").assertTextEquals("Import the other rows").performClick()
         assertEquals(listOf("importOther"), taps)
+    }
+
+    /** At the largest text eight refused rows are longer than a small phone: the words scroll, the buttons stay. */
+    @Test fun theLongMessagesScroll() {
+        var alert by mutableStateOf<CsvAlert>(CsvAlert.RowErrors((1..10).map { "Row $it" }, importable = 2))
+        rule.setContent {
+            CatalogueCsvContent(
+                catalogueReady = true, busy = false, manage = CatalogueManage.Allowed(null), limit = CsvLimit.Text(LIMIT), upload = null, alert = alert,
+                onBack = {}, onDownload = {}, onConfirmDownload = {}, onUpload = {}, onReplace = {}, onConfirmReplace = {},
+                onImportOtherRows = {}, onCancelRowErrors = {}, onCloseResult = {}, onRetryUpload = {}, onRetryManage = {},
+                onDismissAlert = {}, onRetry = {}, replaceShown = true,
+            )
+        }
+        rule.onNodeWithTag("catalogueCsv.rowErrors").assert(hasScrollAction())
+        rule.runOnIdle { alert = CsvAlert.ReplaceConfirm }
+        rule.onNodeWithTag("catalogueCsv.replaceConfirm").assert(hasScrollAction())
+        rule.runOnIdle { alert = CsvAlert.DownloadWarning(CsvDownload.Catalogue) }
+        rule.onNodeWithTag("catalogueCsv.warning").assert(hasScrollAction())
     }
 
     @Test fun withNoRowLeftOnlyCancelIsOffered() {

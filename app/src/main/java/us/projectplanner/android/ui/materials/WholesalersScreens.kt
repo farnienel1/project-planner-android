@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.text.style.TextOverflow
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.EmptyCard
@@ -137,7 +138,7 @@ fun WholesalersScreen(session: Session, shared: SessionDataViewModel, viewModel:
     val controller by viewModel.controller.collectAsState()
     val c = controller ?: return
     // "+" and "Add wholesaler" only for whom `canManageWholesalers` allows ([WholesalerEditFlags] switches the editor off).
-    if (!wholesalerEditorHost(c)) {
+    PageUnderSheet(covered = wholesalerEditorHost(c)) {
         WholesalersContent(
             ui, onBack, onWholesaler,
             onAdd = if (WholesalerEditFlags.ENABLED && manage == WholesalerManage.Allowed) c::openNew else null,
@@ -285,10 +286,10 @@ private fun WholesalerCard(w: WholesalerUi, onClick: () -> Unit) {
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(c.name, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+                                Text(c.name, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.weight(1f, fill = false))
                                 if (c.primary) { Spacer(Modifier.width(6.dp)); PrimaryTag() }
                             }
-                            Text(c.email.ifEmpty { stringResource(R.string.wholesalers_no_email) }, fontSize = 11.5.sp, color = PPInk.Ink2, maxLines = 1)
+                            Text(c.email.ifEmpty { stringResource(R.string.wholesalers_no_email) }, fontSize = 11.5.sp, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("wholesalers.row.${w.id}.email.${c.id}"))
                         }
                     }
                 }
@@ -314,18 +315,18 @@ fun WholesalerScreen(session: Session, shared: SessionDataViewModel, viewModel: 
     val deleted by c.deleted.collectAsState()
     // Deleted from its editor: back to the list (iOS closes the sheet and the list no longer holds the firm).
     LaunchedEffect(deleted) { if (deleted) onBack() }
-    if (!wholesalerEditorHost(c)) {
-        val w = (ui as? PageState.Ready)?.value
+    val editing = wholesalerEditorHost(c)
+    val w = (ui as? PageState.Ready)?.value
+    val sent = (activity as? WholesalerActivityUi.Shown)?.takeIf { showHistory && !editing }
+    if (w != null && sent != null) {
+        val history by viewModel.history.collectAsStateWithLifecycle()
+        val today by viewModel.today.collectAsStateWithLifecycle()
+        BackHandler { showHistory = false }
+        WholesalerHistoryContent(w.name, sent, history, today, onClose = { showHistory = false }, onFilter = viewModel::filterHistory)
+    }
+    PageUnderSheet(covered = editing || (w != null && sent != null)) {
         // Edit (and the sheet's Delete) only for whom `canManageWholesalers` allows.
         val enabled = WholesalerEditFlags.ENABLED
-        val sent = activity
-        if (showHistory && w != null && sent is WholesalerActivityUi.Shown) {
-            val history by viewModel.history.collectAsStateWithLifecycle()
-            val today by viewModel.today.collectAsStateWithLifecycle()
-            BackHandler { showHistory = false }
-            WholesalerHistoryContent(w.name, sent, history, today, onClose = { showHistory = false }, onFilter = viewModel::filterHistory)
-            return
-        }
         WholesalerContent(
             ui, onBack,
             onEdit = w?.takeIf { enabled && manage == WholesalerManage.Allowed }?.let { row -> { c.openEdit(row) } },
@@ -413,7 +414,7 @@ internal fun WholesalerContent(
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(c.name, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+                                    Text(c.name, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.weight(1f, fill = false))
                                     if (c.primary) { Spacer(Modifier.width(6.dp)); PrimaryTag() }
                                 }
                                 Text(c.email.ifEmpty { stringResource(R.string.wholesalers_no_email) }, fontSize = 11.5.sp, color = PPInk.Ink2)

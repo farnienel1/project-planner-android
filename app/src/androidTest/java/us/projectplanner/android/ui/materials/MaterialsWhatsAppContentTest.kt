@@ -23,6 +23,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.rulebook.MaterialWhatsAppRecipient
 import us.projectplanner.android.rulebook.MaterialWhatsAppRow
+import us.projectplanner.android.ui.OnPhone
+import us.projectplanner.android.ui.SmallPhoneSize
+import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.components.PageState
 
 /**
@@ -156,6 +159,21 @@ class MaterialsWhatsAppContentTest {
         rule.onNodeWithTag("materialsWhatsApp.page").performScrollToNode(hasTestTag("materialsWhatsApp.open"))
         rule.onNodeWithTag("materialsWhatsApp.copy").assertIsEnabled()
         rule.onNodeWithTag("materialsWhatsApp.open").assertIsNotEnabled()
+    }
+
+    /** A contact and firm with long names leave the row's own word "Contact" whole beside them. */
+    @Test fun aLongContactLeavesTheRowsWordWhole() {
+        val long = MaterialWhatsAppRecipient("c1", "Alexandria Cholmondeley", "The Very Long Name Electrical Trade Supplies Company", "07700 900123")
+        rule.setContent {
+            OnPhone(1f, dark = false, size = SmallPhoneSize) {
+                MaterialsWhatsAppContent(
+                    WhatsAppUi(WhatsAppType.Order, listOf(long, jo), "c1", long.phone, WhatsAppRowState.Ready(okRow), hint = null),
+                    onBack = {}, onType = {}, onRecipient = {}, onPhone = {}, onRetry = {}, onCopy = {}, onOpen = {},
+                )
+            }
+        }
+        rule.onNodeWithText("Contact", useUnmergedTree = true).assertTextNotCut()
+        rule.onNodeWithTag("materialsWhatsApp.contact.value", useUnmergedTree = true).assertTextNotCut()
     }
 
     @Test fun theHintsUseTheIPhonesWords() {

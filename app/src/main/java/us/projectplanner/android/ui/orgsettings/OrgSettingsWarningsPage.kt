@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -20,6 +21,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -54,6 +56,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -66,6 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.ExcludablePerson
@@ -404,7 +409,8 @@ private fun CoverageRow(
 }
 
 /**
- * iOS `WarningCoverageTimeField`: an `HH:MM` field. What is typed goes to the draft once it is a time, so Save has it
+ * iOS `WarningCoverageTimeField`: an `HH:MM` field, 72 wide with the time in its middle, so two of them stand beside "Hours to
+ * cover"; [label] ("From", "To") is TalkBack's only. What is typed goes to the draft once it is a time, so Save has it
  * whatever has the keyboard; leaving the field, or Done, writes it as "08:00", or puts the last time back when it is not one.
  */
 @Composable
@@ -413,24 +419,35 @@ private fun TimeField(label: String, value: String, tag: String, enabled: Boolea
     var focused by remember { mutableStateOf(false) }
     // Only while the field has the keyboard; else the field shows [value].
     var typed by remember { mutableStateOf<String?>(null) }
-    OutlinedTextField(
-        value = typed ?: value,
+    val shown = typed ?: value
+    val style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, color = if (enabled) PPInk.Ink else PPInk.Ink2)
+    // 72 at the phone's normal text; larger text widens it with the time.
+    val width = with(LocalDensity.current) { 36.dp + 36.sp.toDp() }
+    BasicTextField(
+        value = shown,
         onValueChange = { text ->
             typed = text
             typedClock(text)?.takeIf { it != value }?.let(onChange)
         },
-        label = { Text(label) },
         enabled = enabled,
         singleLine = true,
-        placeholder = { Text("07:30") },
+        textStyle = style,
+        cursorBrush = SolidColor(PPInk.Blue),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { keyboard.clearFocus() }),
-        shape = RoundedCornerShape(10.dp),
-        colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
-        modifier = Modifier.width(96.dp).onFocusChanged {
+        modifier = Modifier.width(width).onFocusChanged {
             if (focused && !it.isFocused) typed = null
             focused = it.isFocused
-        }.testTag(tag),
+        }.semantics { contentDescription = label }.testTag(tag),
+        decorationBox = { inner ->
+            Box(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp)).background(PPInk.Page).padding(horizontal = 4.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (shown.isEmpty()) Text("07:30", style = style, color = PPInk.Ink2)
+                inner()
+            }
+        },
     )
 }
 
