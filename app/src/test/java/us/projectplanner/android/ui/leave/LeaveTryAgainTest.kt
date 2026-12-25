@@ -57,7 +57,8 @@ import us.projectplanner.android.data.write.WriteSink
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.LeavePageList
 import us.projectplanner.android.rulebook.LeavePersonPageLists
-import us.projectplanner.android.rulebook.LeavePersonRows
+import us.projectplanner.android.rulebook.LeavePhoneList
+import us.projectplanner.android.rulebook.LeavePhoneLists
 import us.projectplanner.android.rulebook.LeaveTeamRow
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
@@ -133,12 +134,13 @@ class LeaveTryAgainTest {
         organizationId = "o1", uid = "u1", timeZone = "Europe/London", todayKey = "2026-12-24", person = none, roster = emptyList(),
         records = emptyList(), nonWorkingDayKeys = emptyList(), balance = null, selfBooks = false, submitLabel = "", noLineManagerNotice = false, requesterName = null,
     )
+    private val noLeave = LeavePhoneList(title = "", note = "", emptyText = "", rows = emptyList())
     private fun leave(balance: JsonObject) = AnnualLeaveState.Ready(
         todayKey = "2026-12-24", yearStartKey = "2026-01-01", yearEndKey = "2026-12-31", mine = emptyList(),
         monthKey = "2026-12", dayKinds = emptyMap(), teamVisible = true, teamPeople = emptyList(), waiting = emptyList(), teamEmptyMessage = "", teamMonthKey = "2026-12",
         teamDays = emptyMap(), teamDayColours = emptyMap(), teamDayTitles = emptyMap(), teamSoon = TeamLeaveSoon(emptyList(), emptyList(), 0, 0, ""), yearLabel = "",
         waitingWords = emptyMap(), alsoOff = emptyMap(), users = emptyList(), balance = LeaveBalance.Shown(balance, none, null), bankHolidays = emptyMap(), bankHolidayStatus = HolidayStatus.Loaded,
-        fromCache = false, failedSources = 0, lists = LeavePersonRows(emptyList(), emptyList(), emptyList(), emptyList()), dayColours = emptyMap(), request = request, team = team,
+        fromCache = false, failedSources = 0, lists = LeavePhoneLists(noLeave, noLeave), dayColours = emptyMap(), request = request, team = team,
     )
 
     private inner class Reads(var balance: JsonObject) : AnnualLeaveReads {
