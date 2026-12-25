@@ -207,7 +207,7 @@ class SiteAuditCreateViewModel @Inject constructor(
         val made = SiteAuditCreateController(
             engine = shared.engine, sender = sender, store = sender.store, session = session, scope = viewModelScope,
             persistIn = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-            redraw = { file, spec -> withContext(Dispatchers.IO) { redrawSiteAuditPhoto(file, spec) } },
+            redraw = { file, spec, stamp -> withContext(Dispatchers.IO) { redrawSiteAuditPhoto(file, spec, stamp) } },
             unreadable = context.getString(R.string.pay_claims_file_unreadable),
             photoNotKept = context.getString(R.string.site_audit_photo_not_kept),
             photoTitle = context.getString(R.string.site_audit_photo_item),

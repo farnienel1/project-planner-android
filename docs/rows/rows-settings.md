@@ -2,7 +2,6 @@
 
 ## docs/ANDROID_PARITY_CHECKLIST.md
 
-| P700 (new, A53 photos, known issue #693) | **The date printed on a site audit photo.** One function for the words (and where they go), so the three apps print the same. The same ask as P131 (a); the photo's size is P131 (b). What is printed is answered by the owner on 25 Dec, comes in rulebook 1.181.0 (`docs/reports/WEB_PROMPT_P700_P701_P702.md`). | Site audits |
 | P701 (new, A53 visibility, known issue #695) | **Who may hide a site audit from operatives.** `canSetSiteAuditVisibility(user)`; web lets everybody, the iPhone only admins and managers, not in operative mode. Who may is answered by the owner on 25 Dec, comes in rulebook 1.182.0, after the owner has published its Firestore rules (`docs/reports/WEB_PROMPT_P700_P701_P702.md`). | Site audits |
 | P702 (new, A53 edit, known issue #694) | **Who may edit or delete a site audit, and its checks before saving.** `canEditSiteAudit`, `canDeleteSiteAudit` and `siteAuditValidationError`. Today only the iPhone can change one (an admin, a manager or its author), the website cannot, and no app deletes one. Who may is answered by the owner on 25 Dec, comes in rulebook 1.182.0, after the owner has published its Firestore rules (`docs/reports/WEB_PROMPT_P700_P701_P702.md`). | Site audits |
 

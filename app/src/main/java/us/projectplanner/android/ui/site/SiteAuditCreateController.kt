@@ -42,6 +42,7 @@ import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.siteAuditFieldCounters
 import us.projectplanner.android.rulebook.siteAuditFieldLabels
 import us.projectplanner.android.rulebook.siteAuditPhotoSpec
+import us.projectplanner.android.rulebook.siteAuditPhotoStampText
 import us.projectplanner.android.rulebook.siteAuditTypeChips
 import us.projectplanner.android.rulebook.siteAuditTypes
 import us.projectplanner.android.ui.feedback.Feedback
@@ -160,7 +161,7 @@ internal class SiteAuditCreateController(
     private val scope: CoroutineScope,
     private val persistIn: CoroutineScope,
     /** [redrawSiteAuditPhoto] off the main thread in the app; a fake in tests. */
-    private val redraw: suspend (file: File, spec: SiteAuditPhotoSpec) -> Boolean,
+    private val redraw: suspend (file: File, spec: SiteAuditPhotoSpec, stamp: String) -> Boolean,
     /** Android's words for a photo that could not be read or drawn. */
     private val unreadable: String,
     /** Android's words for a photo the phone could not keep. */
@@ -422,7 +423,7 @@ internal class SiteAuditCreateController(
                 // After Android closed the app behind the camera, the photo is here before the form is open again.
                 _ui.first { it.draft != null }
                 val source = copied(pick) ?: return@launch
-                val photo = keepWhole(source) { if (wait in waits) photoRefused(itemId, it) } ?: return@launch
+                val photo = keepWhole(source, nowMs()) { if (wait in waits) photoRefused(itemId, it) } ?: return@launch
                 if (itemId == null || wait !in waits || _ui.value.item?.id != itemId) return@launch dropPhoto(photo)
                 unsavedPhotos += photo.name
                 _ui.update { ui -> ui.copy(item = ui.item?.copy(photo = photo.name, fileName = photo.fileName, declaredType = JPEG, takenAtMs = photo.takenAtMs), photoError = null) }
@@ -466,7 +467,7 @@ internal class SiteAuditCreateController(
     }
 
     /** [keep], to its end even when nobody waits any more: half-way it would leave a file behind. */
-    private suspend fun keepWhole(source: UploadSource, refused: (String) -> Unit): KeptPhoto? = withContext(NonCancellable) { keep(source, refused) }
+    private suspend fun keepWhole(source: UploadSource, takenAtMs: Long, refused: (String) -> Unit): KeptPhoto? = withContext(NonCancellable) { keep(source, takenAtMs, refused) }
 
     /** A photo kept for an item that no longer wants it. */
     private fun dropPhoto(photo: KeptPhoto) {
@@ -531,12 +532,12 @@ internal class SiteAuditCreateController(
     private suspend fun bring(id: String, pickedAt: Long, pick: suspend () -> UploadSource?) {
         try {
             val source = copied(pick) ?: return
-            val photo = keepWhole(source) { if (comes(id)) addRefused(it) } ?: return
+            val photo = keepWhole(source, pickedAt) { if (comes(id)) addRefused(it) } ?: return
             // Let go meanwhile, or the draft is open on another page by now ([openWithoutPhotos]).
             if (!comes(id) || !currentCoroutineContext().isActive) return dropPhoto(photo)
             _ui.update { ui ->
                 val draft = ui.draft ?: return@update ui
-                val item = SiteAuditDraftItem(id, photo.name, photo.fileName, JPEG, pickedAt, draft.nextPlace, title = photoTitle, assignee = draft.authorName)
+                val item = SiteAuditDraftItem(id, photo.name, photo.fileName, JPEG, photo.takenAtMs, draft.nextPlace, title = photoTitle, assignee = draft.authorName)
                 val at = ui.coming.indexOfFirst { it.id == id }
                 val place = ui.coming[at].placeAmong(draft.items.map { it.id })
                 ui.copy(
@@ -562,16 +563,17 @@ internal class SiteAuditCreateController(
     private class KeptPhoto(val name: String, val fileName: String, val takenAtMs: Long)
 
     /**
-     * Checks a picked photo, draws it again as `SITE_AUDIT_PHOTO_SPEC` says and keeps that one with the draft, so the
-     * draft, the PDF and the upload all have the same photo.
+     * Checks a picked photo, draws it again as `SITE_AUDIT_PHOTO_SPEC` says with its date on it and keeps that one with the
+     * draft, so the draft, the PDF and the upload all have the same photo. The date is `siteAuditPhotoStampText` of
+     * [takenAtMs], the moment the item stores, in the organisation's zone (P700).
      */
-    private suspend fun keep(source: UploadSource, refused: (String) -> Unit): KeptPhoto? {
-        val taken = nowMs()
+    private suspend fun keep(source: UploadSource, takenAtMs: Long, refused: (String) -> Unit): KeptPhoto? {
         val id = _ui.value.draft?.id ?: return null
         val refusal = when (val checked = sender.checkPhoto(source)) {
             is UploadCheckResult.Allowed -> {
                 val spec = engine.siteAuditPhotoSpec() ?: return noRules(source)
-                unreadable.takeUnless { redraw(source.file, spec) }
+                val stamp = engine.siteAuditPhotoStampText(takenAtMs, session.timeZone) ?: return noRules(source)
+                unreadable.takeUnless { redraw(source.file, spec, stamp) }
             }
             is UploadCheckResult.Refused -> checked.message
             UploadCheckResult.RulesUnavailable -> return noRules(source)
@@ -588,7 +590,7 @@ internal class SiteAuditCreateController(
             refused(photoNotKept)
             return null
         }
-        return KeptPhoto(name, source.fileName.substringBeforeLast('.').ifBlank { "photo" } + ".jpg", taken)
+        return KeptPhoto(name, source.fileName.substringBeforeLast('.').ifBlank { "photo" } + ".jpg", takenAtMs)
     }
 
     /** No rulebook answer: the photo is not taken, and the page says so. */
