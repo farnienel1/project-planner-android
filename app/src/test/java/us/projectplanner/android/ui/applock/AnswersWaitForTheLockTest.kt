@@ -38,8 +38,8 @@ class AnswersWaitForTheLockTest {
         assertEquals(emptyList<String>(), found.filter { (_, body) -> "LocalAppLockCovering.current" !in body }.map { it.first }.sorted())
     }
 
-    /** What an effect calls to open the share sheet: `shareViewerFile(context, …)`, `OvertimeReportPdf.share(context, …)`; or the browser. */
-    private val opensSheet = Regex("""(share\w*|openSafeLink)\(context""", RegexOption.IGNORE_CASE)
+    /** What an effect calls to open the share sheet: `shareViewerFile(context, …)`, `OvertimeReportPdf.share(context, …)`; the browser; or another app. */
+    private val opensSheet = Regex("""(share\w*|openSafeLink)\(context|\bonOpen\(""", RegexOption.IGNORE_CASE)
 
     /** The first `{ … }` from [from] on. */
     private fun block(source: String, from: Int): String {
@@ -61,6 +61,6 @@ class AnswersWaitForTheLockTest {
         assertEquals(listOf("CatalogueCsvScreens.kt"), bodies("LaunchedEffect").map { it.first })
         assertTrue("if (!covering)" in bodies("LaunchedEffect").single().second)
         val waiting = bodies("ShareOnceUnlocked")
-        assertTrue("${waiting.size} found", waiting.size >= 13)
+        assertTrue("${waiting.size} found", waiting.size >= 14)
     }
 }

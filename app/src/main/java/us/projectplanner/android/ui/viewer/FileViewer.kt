@@ -101,6 +101,9 @@ import kotlinx.coroutines.withContext
 import us.projectplanner.android.R
 import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.StoredFileFetcher
+import us.projectplanner.android.ui.applock.AppLockMainWindowCover
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
+import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.filereport.FileReportMenu
@@ -189,72 +192,75 @@ fun FileViewerContent(
 ) {
     val document = request.style == ViewerStyle.Document
     val more = rememberFileReportMenu(request.report)
-    Surface(Modifier.fillMaxSize().testTag("fileViewer"), color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-            Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp)) {
-                TextButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterStart).testTag(if (document) "fileViewer.done" else "fileViewer.close")) {
-                    Text(stringResource(if (document) R.string.viewer_done else R.string.viewer_close), fontWeight = FontWeight.SemiBold)
-                }
-                Text(
-                    request.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 96.dp).testTag("fileViewer.title"),
-                )
-                val shown = when (phase) {
-                    is ViewerPhase.Pdf -> phase.file to "application/pdf"
-                    is ViewerPhase.Image -> phase.file to phase.mimeType
-                    is ViewerPhase.OtherApp -> phase.file to phase.mimeType
-                    is ViewerPhase.Failed -> phase.file?.let { it to (phase.mimeType ?: "application/octet-stream") }
-                    ViewerPhase.Loading, ViewerPhase.RulesUnavailable -> null
-                }
-                Row(Modifier.align(Alignment.CenterEnd)) {
-                    if (shown != null) {
-                        IconButton(onClick = { onShare(shown.first, shown.second) }, modifier = Modifier.testTag("fileViewer.share")) {
-                            Icon(Icons.Rounded.IosShare, contentDescription = stringResource(R.string.viewer_share), tint = PPInk.Blue)
-                        }
+    // The viewer has a window of its own, which the lock's window alone would not cover while it is being replaced.
+    AppLockMainWindowCover(LocalAppLockCovering.current) {
+        Surface(Modifier.fillMaxSize().testTag("fileViewer"), color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp)) {
+                    TextButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterStart).testTag(if (document) "fileViewer.done" else "fileViewer.close")) {
+                        Text(stringResource(if (document) R.string.viewer_done else R.string.viewer_close), fontWeight = FontWeight.SemiBold)
                     }
-                    if (more.offered) {
-                        Box {
-                            IconButton(onClick = { more.open = true }, modifier = Modifier.testTag("fileViewer.more")) {
-                                Icon(Icons.Rounded.MoreHoriz, contentDescription = stringResource(R.string.viewer_more), tint = PPInk.Blue)
+                    Text(
+                        request.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.align(Alignment.Center).padding(horizontal = 96.dp).testTag("fileViewer.title"),
+                    )
+                    val shown = when (phase) {
+                        is ViewerPhase.Pdf -> phase.file to "application/pdf"
+                        is ViewerPhase.Image -> phase.file to phase.mimeType
+                        is ViewerPhase.OtherApp -> phase.file to phase.mimeType
+                        is ViewerPhase.Failed -> phase.file?.let { it to (phase.mimeType ?: "application/octet-stream") }
+                        ViewerPhase.Loading, ViewerPhase.RulesUnavailable -> null
+                    }
+                    Row(Modifier.align(Alignment.CenterEnd)) {
+                        if (shown != null) {
+                            IconButton(onClick = { onShare(shown.first, shown.second) }, modifier = Modifier.testTag("fileViewer.share")) {
+                                Icon(Icons.Rounded.IosShare, contentDescription = stringResource(R.string.viewer_share), tint = PPInk.Blue)
                             }
-                            FileReportMenu(more, "fileViewer.more", onReport)
+                        }
+                        if (more.offered) {
+                            Box {
+                                IconButton(onClick = { more.open = true }, modifier = Modifier.testTag("fileViewer.more")) {
+                                    Icon(Icons.Rounded.MoreHoriz, contentDescription = stringResource(R.string.viewer_more), tint = PPInk.Blue)
+                                }
+                                FileReportMenu(more, "fileViewer.more", onReport)
+                            }
                         }
                     }
                 }
-            }
-            HorizontalDivider(color = PPInk.Line)
-            Box(Modifier.fillMaxSize().background(if (phase is ViewerPhase.Pdf) PPInk.Page else MaterialTheme.colorScheme.surface)) {
-                when (phase) {
-                    ViewerPhase.Loading -> Column(
-                        Modifier.align(Alignment.Center).testTag("fileViewer.loading"),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        CircularProgressIndicator()
-                        Text(
-                            if (document) stringResource(R.string.viewer_loading, request.noun) else stringResource(R.string.viewer_opening),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = PPInk.Ink2,
-                        )
-                    }
-                    ViewerPhase.RulesUnavailable -> Retry(stringResource(R.string.engine_failed), "fileViewer.rulesUnavailable", onRetry)
-                    is ViewerPhase.Failed -> if (phase.problem == ViewerProblem.AttachmentFailed) {
-                        Retry(stringResource(R.string.viewer_attachment_failed), "fileViewer.failed", onRetry)
-                    } else {
-                        Failure(request.noun, problemText(phase.problem, request.noun))
-                    }
-                    is ViewerPhase.OtherApp -> InAnotherApp(request.ref, phase, onOpen, onShare)
-                    is ViewerPhase.Pdf -> PdfPages(phase.file, phase.pages)
-                    is ViewerPhase.Image -> FittedImage(phase.file) {
-                        if (document) {
-                            Failure(request.noun, stringResource(R.string.viewer_cannot_open))
-                        } else {
+                HorizontalDivider(color = PPInk.Line)
+                Box(Modifier.fillMaxSize().background(if (phase is ViewerPhase.Pdf) PPInk.Page else MaterialTheme.colorScheme.surface)) {
+                    when (phase) {
+                        ViewerPhase.Loading -> Column(
+                            Modifier.align(Alignment.Center).testTag("fileViewer.loading"),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            CircularProgressIndicator()
+                            Text(
+                                if (document) stringResource(R.string.viewer_loading, request.noun) else stringResource(R.string.viewer_opening),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = PPInk.Ink2,
+                            )
+                        }
+                        ViewerPhase.RulesUnavailable -> Retry(stringResource(R.string.engine_failed), "fileViewer.rulesUnavailable", onRetry)
+                        is ViewerPhase.Failed -> if (phase.problem == ViewerProblem.AttachmentFailed) {
                             Retry(stringResource(R.string.viewer_attachment_failed), "fileViewer.failed", onRetry)
+                        } else {
+                            Failure(request.noun, problemText(phase.problem, request.noun))
+                        }
+                        is ViewerPhase.OtherApp -> InAnotherApp(request.ref, phase, onOpen, onShare)
+                        is ViewerPhase.Pdf -> PdfPages(phase.file, phase.pages)
+                        is ViewerPhase.Image -> FittedImage(phase.file) {
+                            if (document) {
+                                Failure(request.noun, stringResource(R.string.viewer_cannot_open))
+                            } else {
+                                Retry(stringResource(R.string.viewer_attachment_failed), "fileViewer.failed", onRetry)
+                            }
                         }
                     }
                 }
@@ -306,8 +312,8 @@ private fun InAnotherApp(ref: String, shown: ViewerPhase.OtherApp, onOpen: (File
     // null: not tried yet; false: no app on the phone can open it.
     var opened by rememberSaveable(ref) { mutableStateOf<Boolean?>(null) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(shown) {
-        // The person may have left the app while the file came: it opens when they are back, never over another app.
+    ShareOnceUnlocked(shown) {
+        // The person may have left the app while the file came: it opens when they are back, never over another app or the lock.
         if (opened == null) lifecycle.withResumed { opened = onOpen(shown.file, shown.mimeType) }
     }
     Column(
