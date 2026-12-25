@@ -305,8 +305,7 @@ fun VariationsListScreen(
     val context = LocalContext.current
     var filter by rememberSaveable { mutableStateOf("all") }
     val editor by viewModel.editor.collectAsStateWithLifecycle()
-    // Under the iPhone's sheet the list stays where it was scrolled to.
-    PageUnderSheet(covered = variationEditorPage(editor, state)) {
+    UnderVariationForm(editor, state) {
         VariationsListContent(
             state.asPage(),
             filter,
@@ -325,6 +324,11 @@ fun VariationsListScreen(
         }
     }
 }
+
+/** [page] and the variation form over it ([variationEditorPage]): under the iPhone's sheet the page stays where it was scrolled to. */
+@Composable
+internal fun UnderVariationForm(controller: VariationEditorController?, state: SiteState<VariationsPage>, page: @Composable () -> Unit) =
+    PageUnderSheet(covered = variationEditorPage(controller, state), page)
 
 /**
  * The form over the page while it is open (iOS `.sheet { VariationEditorSheet }`), and what went wrong; true while it is open. It
@@ -608,7 +612,7 @@ fun VariationDetailScreen(viewModel: VariationsViewModel, session: Session, shar
     LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId, kind) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val editor by viewModel.editor.collectAsStateWithLifecycle()
-    PageUnderSheet(covered = variationEditorPage(editor, state)) {
+    UnderVariationForm(editor, state) {
         val statusBusy = editor?.statusBusy?.collectAsStateWithLifecycle()?.value == true
         val opening = editor?.opening?.collectAsStateWithLifecycle()?.value == variationId
         // iOS `VariationEvidenceViewer`: `InAppRemoteDocumentViewer(title: "Evidence")`, noun "document" (parity A24).

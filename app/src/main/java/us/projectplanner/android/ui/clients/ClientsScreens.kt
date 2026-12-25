@@ -317,6 +317,12 @@ fun ClientsScreen(session: Session, shared: SessionDataViewModel, viewModel: Cli
     val controller by viewModel.editor.collectAsState()
     ClosesWhenLocked(locked, onBack)
     val c = controller ?: return
+    ClientsPage(ui, c, onBack, onClient)
+}
+
+/** The clients and New Client over them (iOS `.sheet`): after it the list is where it was scrolled to. */
+@Composable
+internal fun ClientsPage(ui: PageState<List<ClientUi>>, c: ClientEditorController, onBack: () -> Unit, onClient: (String) -> Unit) {
     PageUnderSheet(covered = clientEditorHost(c)) { ClientsContent(ui, onBack, onClient, onNew = c::openNew) }
 }
 
