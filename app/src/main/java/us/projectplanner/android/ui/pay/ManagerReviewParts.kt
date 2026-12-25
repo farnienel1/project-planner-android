@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -168,7 +169,10 @@ internal fun LazyListScope.managerReviewItems(
     when (val signOff = managed.signOff) {
         ManagerSignOff.None -> Unit
         ManagerSignOff.Done -> reviewSignOff(sheet, managed.correction)
-        is ManagerSignOff.Open -> item { SignOffPart(signOff, review.ui, actions) }
+        is ManagerSignOff.Open -> item {
+            // What could not be read is said with Retry in the Breakdown card, as the iPhone says it in its top card.
+            SignOffPart(signOff, review.ui, actions, waiting = managed.wait?.message.takeIf { sheetFailure(sheet) == null })
+        }
     }
 }
 
@@ -480,9 +484,12 @@ private fun LateExtraRow(late: ManagerLateExtra, index: Int, managed: ManagerShe
     }
 }
 
-/** iOS `reviewSignOffSection`: the orange line while something waits for a decision, then the green button. */
+/**
+ * iOS `reviewSignOffSection`: the orange line while something waits for a decision, then the green button, and under it what
+ * is still being read while it is grey for that ([waiting]; iOS `operativeTimesheetReview.checkingBookings`).
+ */
 @Composable
-private fun SignOffPart(signOff: ManagerSignOff.Open, ui: SheetReviewUi, actions: ManagerReviewActions) {
+private fun SignOffPart(signOff: ManagerSignOff.Open, ui: SheetReviewUi, actions: ManagerReviewActions, waiting: String?) {
     var askReview by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (signOff.decisionsPending) Text(
@@ -497,6 +504,13 @@ private fun SignOffPart(signOff: ManagerSignOff.Open, ui: SheetReviewUi, actions
             stringResource(if (signOff.again) R.string.pay_manager_sign_again else R.string.pay_manager_sign_off),
             enabled = signOff.enabled && ui.busy == null, tag = "pay.manager.signOff",
         ) { if (signOff.decisionsPending) askReview = true else actions.onSignOpen(true) }
+        if (waiting != null) Row(
+            Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = PPInk.Ink2)
+            // `fill = false`: beside the spinner in the middle, and on more lines at the largest text.
+            Text(waiting, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.weight(1f, fill = false).testTag("pay.manager.signOff.waiting"))
+        }
     }
     if (askReview) AlertDialog(
         onDismissRequest = { askReview = false },
