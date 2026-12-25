@@ -70,6 +70,25 @@ suspend fun RulebookEngine.materialSendLineQuantityFields(lines: List<JsonObject
     return batchInTrips(quantities.map { RuleCall("materialSendLineQuantityFields", args(it)) }).map { it.valueOrNull() as? JsonObject ?: return null }
 }
 
+/** `materialDraftSend`'s answer: [show] the banner, and the day ([dayKey]) and lines ([lineIds]) its Send list opens with. */
+data class MaterialDraftSend(val show: Boolean, val dayKey: String, val lineIds: List<String>)
+
+/**
+ * `materialDraftSend({ lines, selectedDayKey })` (1.169.0, P692): a job's "Draft ready to send" shows while any line of
+ * the job is a draft, on any day, and opens the day on screen with that day's lines ticked. [lines] is every line of the
+ * job as its reader gives it. Null without an answer. iOS: none yet (`MaterialsDraftSendBanner`, `materialsForSend`).
+ */
+suspend fun RulebookEngine.materialDraftSend(lines: List<JsonObject>, selectedDayKey: String): MaterialDraftSend? {
+    val rows = lines.map { line -> JsonObject(listOf("id", "dayKey", "status").associateWith { line[it] ?: JsonNull }) }
+    val input = JsonObject(mapOf("lines" to JsonArray(rows), "selectedDayKey" to JsonPrimitive(selectedDayKey)))
+    val answer = call("materialDraftSend", args(input)).valueOrNull() as? JsonObject ?: return null
+    return MaterialDraftSend(
+        show = (answer["show"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull ?: return null,
+        dayKey = answer["dayKey"].asText() ?: return null,
+        lineIds = (answer["lineIds"] as? JsonArray)?.map { it.asText() ?: return null } ?: return null,
+    )
+}
+
 /** `materialSendRetryStep`'s answer: try again after [Retry.afterMillis], or stop (`offline`: the online-only words). */
 sealed interface MaterialSendRetryStep {
     data class Retry(val afterMillis: Long) : MaterialSendRetryStep

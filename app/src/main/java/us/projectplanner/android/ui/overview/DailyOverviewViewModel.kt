@@ -74,8 +74,8 @@ import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.dates.DayPickerBounds
 import us.projectplanner.android.rulebook.overviewDayWords
 import us.projectplanner.android.rulebook.organizationDayStartMs
-import us.projectplanner.android.rulebook.taskViewerRole
-import us.projectplanner.android.rulebook.effectivePermissions
+import us.projectplanner.android.rulebook.homeQuickActionEligible
+import us.projectplanner.android.rulebook.homeQuickActionOptions
 import java.time.Instant
 import javax.inject.Inject
 import us.projectplanner.android.ui.booking.PendingChangeUi
@@ -87,6 +87,16 @@ sealed interface OverviewUi {
     data object RulesUnavailable : OverviewUi
     data class Ready(val view: OverviewView) : OverviewUi
 }
+
+/**
+ * Whether the person may open Daily Overview: the rulebook's answer for its tile on Home (`homeQuickActionEligible`,
+ * `staff-daily`, RULEBOOK §38), so the page and the tile agree. Only the stored level and permissions count for that
+ * tile, so the organisation's creator is not waited for as in the menu. The rulebook has no answer of the page's own yet
+ * (`canOpenDailyOverview`, proposal P815). Null without an answer.
+ */
+internal suspend fun mayOpenDailyOverview(engine: RulebookEngine, session: Session): Boolean? = engine.homeQuickActionEligible(
+    "staff-daily", session.userDocument, homeQuickActionOptions(profileLoading = false, organizationId = session.organizationId),
+)
 
 /**
  * Daily Overview for the signed-in session (RULEBOOK §6). One per session: it lives in the session's view-model store
@@ -180,9 +190,8 @@ class DailyOverviewViewModel @Inject constructor(
     private val editorScopes = java.util.concurrent.ConcurrentHashMap<BookingEditorController, CoroutineScope>()
 
     /**
-     * Whether this person may open Daily Overview: not in operative mode (`taskViewerRole`) and the `dailyOverview`
-     * permission in effect (`effectivePermissions`). iOS: `UserStore.canViewDailyOverview`. Null while it is worked out,
-     * also while the engine has no answer (it is asked again). False: nothing is read, and the page closes ([DailyOverviewGate]).
+     * Whether this person may open Daily Overview ([mayOpenDailyOverview]). iOS: `UserStore.canViewDailyOverview`. Null
+     * while it is worked out, also while the engine has no answer (it is asked again). False: nothing is read, and the page closes ([DailyOverviewGate]).
      */
     private val _canOpen = MutableStateFlow<Boolean?>(null)
     val canOpen: StateFlow<Boolean?> = _canOpen
@@ -203,11 +212,8 @@ class DailyOverviewViewModel @Inject constructor(
             var wait = 1_000L
             var allowed: Boolean? = null
             while (allowed == null) {
-                val role = engine.taskViewerRole(session.userDocument)
-                val permissions = engine.effectivePermissions(session.userDocument)
-                if (role != null && permissions != null) {
-                    allowed = !role.flag("isOperativeMode") && permissions.flag("dailyOverview")
-                } else {
+                allowed = mayOpenDailyOverview(engine, session)
+                if (allowed == null) {
                     delay(wait)
                     wait = (wait * 2).coerceAtMost(30_000)
                 }
@@ -602,9 +608,6 @@ class DailyOverviewViewModel @Inject constructor(
         _notice.update { if (it?.id == id) null else it }
     }
 }
-
-/** A rulebook answer's boolean field (true only when the rulebook said true). */
-private fun JsonObject.flag(key: String): Boolean = (this[key] as? JsonPrimitive)?.takeUnless { it.isString }?.content == "true"
 
 /**
  * The bookings to download for the days shown ([shown]: today, the day picked, Date Overview's day): each day and the day

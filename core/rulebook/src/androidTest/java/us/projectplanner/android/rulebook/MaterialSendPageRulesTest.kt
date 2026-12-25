@@ -51,6 +51,17 @@ class MaterialSendPageRulesTest {
         assertEquals(emptyList<JsonObject>(), engine.materialSendLineQuantityFields(emptyList()))
     }
 
+    /** "Draft ready to send" (1.169.0, P692): a draft on any day shows it, and it opens the day on screen. */
+    @Test fun theDraftBannerAndWhatItOpens() = runTest {
+        fun line(id: String, day: String, status: String) =
+            JsonObject(mapOf("id" to JsonPrimitive(id), "dayKey" to JsonPrimitive(day), "status" to JsonPrimitive(status), "material" to JsonPrimitive("Cable")))
+        val draft = listOf(line("m1", "2026-12-08", "ordered"), line("m2", "2026-12-08", "sentForQuote"), line("m3", "2026-12-15", "draft"))
+        assertEquals(MaterialDraftSend(true, "2026-12-08", listOf("m1", "m2")), engine.materialDraftSend(draft, "2026-12-08"))
+        assertEquals(MaterialDraftSend(true, "2026-12-07", emptyList()), engine.materialDraftSend(draft, "2026-12-07"))
+        assertEquals(false, engine.materialDraftSend(draft.dropLast(1), "2026-12-08")!!.show)
+        assertEquals(false, engine.materialDraftSend(emptyList(), "2026-12-08")!!.show)
+    }
+
     @Test fun tryingAgain() = runTest {
         assertEquals(MaterialSendRetryStep.Retry(500), engine.materialSendRetryStep("connection", isOnline = true, retriesSoFar = 0, hasRequestId = true))
         assertEquals(MaterialSendRetryStep.Retry(1_500), engine.materialSendRetryStep("connection", isOnline = true, retriesSoFar = 1, hasRequestId = true))

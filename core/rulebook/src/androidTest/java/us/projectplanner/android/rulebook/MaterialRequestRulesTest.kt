@@ -17,8 +17,8 @@ import org.junit.runner.RunWith
 /**
  * The materials quote and order wrappers (MaterialRequestRules.kt, parity A49) answer from the real packed rulebook:
  * who may send (`canSendMaterialOrders`), to whom (`materialOrderRecipientCheck`, `MATERIAL_ORDER_TYPED_RECIPIENTS_MAX`
- * and its message), the line's next status (`materialSendStatusWriteFields`) and the stored send record
- * (`materialSendRecordCreateFields`). iOS twins: the `CanonicalBusinessEngine` wrappers of the same names
+ * and its message), the line's next status (`materialSendStatusUpdate`) and the stored send record
+ * (`materialSendRecordCreateDocument`), each with the fields stored as Timestamps. iOS twins: the `CanonicalBusinessEngine` wrappers of the same names
  * (`Rulebook+MaterialOrderAccess.swift`, `Rulebook+OperationsDocuments.swift`).
  */
 @RunWith(AndroidJUnit4::class)
@@ -67,11 +67,15 @@ class MaterialRequestRulesTest {
     }
 
     @Test fun anOrderMakesALineOrderedAndAQuoteNeverDowngradesIt() = runTest {
-        assertEquals("ordered", engine.materialSendStatusWriteFields("draft", "order")!!["status"]!!.jsonPrimitive.content)
-        assertEquals("sentForQuote", engine.materialSendStatusWriteFields("draft", "quote")!!["status"]!!.jsonPrimitive.content)
-        val quoted = engine.materialSendStatusWriteFields("ordered", "quote")!!
-        assertEquals("ordered", quoted["status"]!!.jsonPrimitive.content)
-        assertEquals("Quote", quoted["lastSentRequestType"]!!.jsonPrimitive.content)
+        val now = 1796900000000L
+        assertEquals("ordered", engine.materialSendStatusUpdate("draft", "order", now)!!.set["status"]!!.jsonPrimitive.content)
+        assertEquals("sentForQuote", engine.materialSendStatusUpdate("draft", "quote", now)!!.set["status"]!!.jsonPrimitive.content)
+        val quoted = engine.materialSendStatusUpdate("ordered", "quote", now)!!
+        assertEquals(setOf("status", "lastSentRequestType", "lastSentAt"), quoted.set.keys)
+        assertEquals("ordered", quoted.set["status"]!!.jsonPrimitive.content)
+        assertEquals("Quote", quoted.set["lastSentRequestType"]!!.jsonPrimitive.content)
+        assertEquals(now, quoted.set["lastSentAt"]!!.jsonPrimitive.content.toDouble().toLong())
+        assertEquals(listOf("lastSentAt"), quoted.timestampFields)
     }
 
     @Test fun theSendRecordKeepsADeliveryOnlyOnAnOrder() = runTest {
@@ -89,10 +93,14 @@ class MaterialRequestRulesTest {
                 "materialsDate" to JsonPrimitive(1796860800000L), "deliveryRequiredAt" to JsonPrimitive(1796976000000L),
             ),
         )
-        val order = engine.materialSendRecordCreateFields(input("order"))!!
+        val written = engine.materialSendRecordCreateDocument(input("order"))!!
+        assertEquals(listOf("sentAt", "materialsDate", "deliveryRequiredAt"), written.timestampFields)
+        val order = written.set
         assertEquals("Order", order["requestType"]!!.jsonPrimitive.content)
         assertEquals(1796976000000L, order["deliveryRequiredAt"]!!.jsonPrimitive.content.toDouble().toLong())
-        val quote = engine.materialSendRecordCreateFields(input("quote"))!!
+        val writtenQuote = engine.materialSendRecordCreateDocument(input("quote"))!!
+        assertEquals(listOf("sentAt", "materialsDate"), writtenQuote.timestampFields)
+        val quote = writtenQuote.set
         assertEquals("Quote", quote["requestType"]!!.jsonPrimitive.content)
         assertNull(quote["deliveryRequiredAt"])
         // No wholesaler for a one-off, and the legacy "Custom" brand is none.

@@ -12,7 +12,8 @@ import kotlinx.serialization.json.intOrNull
 // only"; web `lib/canonical/materialOrderAccess.ts`, `operationsDocuments.ts`). iOS: `CanonicalBusinessEngine`
 // `canSendMaterialOrders`, `materialOrderRecipientCheck`, `materialOrderTypedRecipientsMax` /
 // `materialOrderTypedRecipientsMessage` (`Rulebook+MaterialOrderAccess.swift`), `materialSendStatusWriteFields` and
-// `materialSendRecordCreateFields` (`Rulebook+OperationsDocuments.swift`). Who may send, which addresses go, the line's
+// `materialSendRecordCreateFields` (`Rulebook+OperationsDocuments.swift`; here inside `materialSendStatusUpdate` and
+// `materialSendRecordCreateDocument`, web `materialSend.ts`). Who may send, which addresses go, the line's
 // next status and the stored send record are the rulebook's; Kotlin passes the values in and returns the answers.
 
 private fun args(vararg values: JsonElement) = JsonArray(values.toList())
@@ -99,22 +100,30 @@ suspend fun RulebookEngine.materialOrderNoRecipientMessage(): String? =
     constant("MATERIAL_ORDER_NO_RECIPIENT_MESSAGE").valueOrNull().asText()
 
 /**
- * `materialSendStatusWriteFields(currentStatus, requestType)` → `{ status, lastSentRequestType }`: an order makes the
- * line `ordered`, a quote `sentForQuote` (an ordered line stays ordered). [requestType] is `quote` / `order` (the
- * rulebook reads either case). Null without an answer. iOS: `CanonicalBusinessEngine.materialSendStatusWriteFields`.
+ * What a send stores (1.147.0, P404): the fields ([set]), and which of them ([timestampFields]) are instants, given as
+ * epoch milliseconds and stored as Timestamps.
  */
-suspend fun RulebookEngine.materialSendStatusWriteFields(currentStatus: String?, requestType: String): JsonObject? {
-    val row = call("materialSendStatusWriteFields", args(str(currentStatus), JsonPrimitive(requestType))).valueOrNull() as? JsonObject
-        ?: return null
-    if (row["status"].asText() == null || row["lastSentRequestType"].asText() == null) return null
-    return row
+data class MaterialSendWrite(val set: JsonObject, val timestampFields: List<String>)
+
+private fun JsonElement?.asSendWrite(): MaterialSendWrite? {
+    val row = this as? JsonObject ?: return null
+    return MaterialSendWrite(row["set"] as? JsonObject ?: return null, row["timestampFields"].asStrings() ?: return null)
 }
 
 /**
- * `materialSendRecordCreateFields(input)`: the stored shape of a new `materialSendRecords` document (written once;
- * `requestType` Quote / Order; `deliveryRequiredAt` only on an order; each line's `quantityText`). Instants go in and
- * come back as epoch milliseconds. Null without an answer. iOS: `CanonicalBusinessEngine.materialSendRecordCreateFields`
- * (`FirebaseBackend.materialSendRecordPayload`).
+ * `materialSendStatusUpdate(currentStatus, requestType, sentAtMs)`: a sent line's partial update: an order makes the line
+ * `ordered`, a quote `sentForQuote` (an ordered line stays ordered), with what was sent and when. [requestType] is
+ * `quote` / `order` (the rulebook reads either case). Null without an answer. iOS: `materialSendStatusWriteFields`, with
+ * `lastSentAt` added in Swift (`FirebaseBackend.updateMaterialWorkflowStatuses`).
  */
-suspend fun RulebookEngine.materialSendRecordCreateFields(input: JsonObject): JsonObject? =
-    call("materialSendRecordCreateFields", args(input)).valueOrNull() as? JsonObject
+suspend fun RulebookEngine.materialSendStatusUpdate(currentStatus: String?, requestType: String, sentAtMs: Long): MaterialSendWrite? =
+    call("materialSendStatusUpdate", args(str(currentStatus), JsonPrimitive(requestType), JsonPrimitive(sentAtMs))).valueOrNull().asSendWrite()
+
+/**
+ * `materialSendRecordCreateDocument(input)`: a new `materialSendRecords` document (written once; `requestType` Quote /
+ * Order; `deliveryRequiredAt` only on an order; each line's `quantityText`). Instants go in as epoch milliseconds. Null
+ * without an answer, and without an id, a job or `sentAt`. iOS: `CanonicalBusinessEngine.materialSendRecordCreateFields`,
+ * with the instants named in Swift (`FirebaseBackend.materialSendRecordPayload`).
+ */
+suspend fun RulebookEngine.materialSendRecordCreateDocument(input: JsonObject): MaterialSendWrite? =
+    call("materialSendRecordCreateDocument", args(input)).valueOrNull().asSendWrite()
