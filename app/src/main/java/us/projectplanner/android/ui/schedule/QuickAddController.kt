@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.schedule
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +26,7 @@ import us.projectplanner.android.data.ScheduleHoursChoice
 import us.projectplanner.android.data.ScheduleQuickAddSource
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.quickAddWorkingHours
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.rulebook.BookingSavePlan
 import us.projectplanner.android.rulebook.OfflineAvailability
@@ -134,6 +136,8 @@ sealed interface QuickAddUi {
         val saving: Boolean = false,
         /** Save can be tapped (iOS: times to book and nothing running). */
         val canSave: Boolean = false,
+        /** The rulebook did not say what the booking clashes with, so Save is off: [message] says so, with Try again. */
+        val planUnavailable: Boolean = false,
     ) : QuickAddUi
 }
 
@@ -168,6 +172,8 @@ class QuickAddController(
     scope: CoroutineScope,
     /** Where a save runs: it carries on if the sheet's own [scope] ends while it writes. */
     private val saveScope: CoroutineScope = scope,
+    /** Somebody pressed Try again ([us.projectplanner.android.data.PlannedListener.retryAsks]): what had no answer is asked again. */
+    asked: Flow<Unit>? = null,
     /** The sheet closes: null for Cancel (or the only day dropped), else after a save. Called once. */
     private val onClose: (QuickAddClosed?) -> Unit,
 ) {
@@ -200,6 +206,7 @@ class QuickAddController(
 
     val ui: StateFlow<QuickAddUi> = combine(source.state(), draft, online) { state, d, on -> Triple(state, d, on) }
         .mapLatest { (state, d, on) -> build(state, d, on) ?: QuickAddUi.RulesUnavailable }
+        .startedAgain(asked) { it == QuickAddUi.RulesUnavailable || (it is QuickAddUi.Ready && it.planUnavailable) }
         .stateIn(scope, SharingStarted.Eagerly, QuickAddUi.Loading)
 
     private suspend fun build(state: ScheduleBookingState, d: Draft, online: Boolean): QuickAddUi? {
@@ -332,6 +339,7 @@ class QuickAddController(
             message = message,
             saving = d.saving,
             canSave = !d.saving && plan != null && plan.blocks.isEmpty(),
+            planUnavailable = planUnavailable,
         )
     }
 

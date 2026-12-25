@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.leave
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
@@ -32,6 +33,7 @@ class LeaveDecisionsControllerTest {
         var blockedAnswer: LeaveDecisionResult? = null
         var answer: LeaveDecisionResult = LeaveDecisionResult.Saved
         val decided = mutableListOf<Pair<String, LeaveDecision>>()
+        var slow: CompletableDeferred<Unit>? = null
         var offer: (JsonObject) -> Answered<LeaveDecisionKind>? = { Answered(LeaveDecisionKind.REQUEST) }
         var asked = 0
         override suspend fun blocked(): LeaveDecisionResult? = blockedAnswer
@@ -42,6 +44,7 @@ class LeaveDecisionsControllerTest {
         }
         override suspend fun decide(session: Session, basis: LeaveDecisionBasis, recordId: String, decision: LeaveDecision): LeaveDecisionResult {
             decided += recordId to decision
+            slow?.await()
             return answer
         }
     }
@@ -116,6 +119,41 @@ class LeaveDecisionsControllerTest {
         deciding.connection.value = false
         deciding.connection.value = true
         assertTrue(c.ui.value.enabled)
+    }
+
+    /** "Request approved." and the Decline sheet go with their page (iOS: the view's own); why a decision was not saved is still told. */
+    @Test fun whatWasSaidGoesWithItsPage() = runTest(UnconfinedTestDispatcher()) {
+        val deciding = FakeDeciding()
+        val c = controller(deciding)
+        c.approve("h1")
+        assertEquals(LeaveDecisionAlert.Done(approved = true), c.alert.value)
+        c.openDecline("h2", "Ollie Op", "18 Dec 2026")
+        c.startAgain()
+        assertNull(c.alert.value)
+        assertNull(c.decline.value)
+        deciding.answer = LeaveDecisionResult.NoLongerWaiting
+        c.approve("h1")
+        c.startAgain()
+        assertEquals(LeaveDecisionAlert.NoLongerWaiting, c.alert.value)
+    }
+
+    /** Back before the answer has come: "Request approved." is not kept for the next visit; why a decision was not saved is. */
+    @Test fun whatIsAnsweredAfterThePageClosedIsOnlySaidWhenItWasNotSaved() = runTest(UnconfinedTestDispatcher()) {
+        val deciding = FakeDeciding()
+        val c = controller(deciding)
+        fun closedBeforeTheAnswer(answer: LeaveDecisionResult): LeaveDecisionAlert? {
+            val slow = CompletableDeferred<Unit>()
+            deciding.slow = slow
+            deciding.answer = answer
+            c.approve("h1")
+            c.startAgain()
+            slow.complete(Unit)
+            assertNull(c.ui.value.busyId)
+            return c.alert.value
+        }
+        assertNull(closedBeforeTheAnswer(LeaveDecisionResult.Saved))
+        assertEquals(LeaveDecisionAlert.NoLongerWaiting, closedBeforeTheAnswer(LeaveDecisionResult.NoLongerWaiting))
+        assertEquals(2, deciding.decided.size)
     }
 
     @Test fun whatADecisionSaysWhenItDoesNotGoThrough() = runTest(UnconfinedTestDispatcher()) {

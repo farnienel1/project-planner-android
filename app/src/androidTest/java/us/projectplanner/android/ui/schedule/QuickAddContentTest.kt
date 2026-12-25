@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.schedule
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -30,6 +31,7 @@ import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.booking.Breakdown
 import us.projectplanner.android.ui.booking.BreakdownRow
+import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.schedulewizard.WizardConflictRow
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
@@ -182,6 +184,23 @@ class QuickAddContentTest {
     @Test fun noRulesSaysSo() {
         rule.setContent { QuickAddContent(QuickAddUi.RulesUnavailable, QuickAddActions()) }
         rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+    }
+
+    /** No answer for what the booking clashes with: Save is off, so the words have a Try again of their own. A save that got none keeps Save for that. */
+    @Test fun aSaveThatWaitsForTheRulesHasATryAgain() {
+        val noRules = weekday.copy(message = QuickAddMessage.RulesUnavailable)
+        var ui by mutableStateOf(noRules.copy(canSave = false, planUnavailable = true))
+        var asks = 0
+        rule.setContent { CompositionLocalProvider(LocalAskAgain provides { asks++ }) { QuickAddContent(ui, QuickAddActions()) } }
+        rule.onNodeWithTag("scheduleQuickAdd.save").performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithText("Couldn't load the rules — try again").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("scheduleQuickAdd.retry").performScrollTo().assertIsEnabled().performClick()
+        assertEquals(1, asks)
+        ui = noRules
+        rule.waitForIdle()
+        rule.onNodeWithTag("scheduleQuickAdd.message").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("scheduleQuickAdd.retry").assertDoesNotExist()
+        rule.onNodeWithTag("scheduleQuickAdd.save").performScrollTo().assertIsEnabled()
     }
 
     @Test fun savingSaysSo() {
