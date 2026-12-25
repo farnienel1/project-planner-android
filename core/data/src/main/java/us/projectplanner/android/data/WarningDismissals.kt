@@ -78,7 +78,7 @@ class WarningDismissals(
         val write = engine.qualificationDismissWriteFields(
             qualification.operativeId, qualification.qualificationId, qualification.expiryDayKey, session.uid, PLATFORM,
         ) ?: return@async ClashApprovalResult.RulesUnavailable
-        write(session, listOf(write.value ?: return@async ClashApprovalResult.Failed(NOT_DISMISSIBLE, null))) {}
+        write(session, listOf(write.value ?: return@async ClashApprovalResult.Failed(QUALIFICATION_NOT_DISMISSIBLE, null))) {}
     }.await()
 
     /** The rulebook's [documents] in one batch; [saved] runs once the server has them, now or later. */
@@ -151,5 +151,8 @@ class WarningDismissals(
         private const val PLATFORM = "android"
 
         private const val NOT_DISMISSIBLE = "This warning cannot be dismissed."
+
+        /** iOS `FirebaseBackend.dismissExpiredQualification`, the rule's own null. */
+        private const val QUALIFICATION_NOT_DISMISSIBLE = "This qualification warning cannot be dismissed."
     }
 }

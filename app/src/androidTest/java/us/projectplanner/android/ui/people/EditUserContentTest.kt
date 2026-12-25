@@ -743,7 +743,7 @@ class EditUserContentTest {
             override fun sendSetupEmailAgain() { calls += "again" }
         }
         val shown = AccountActionsUi(
-            passwordReset = true, appAccess = appAccess, leaveReport = true, note = "App access was given, but the set-up email was not sent: 500.",
+            passwordReset = true, appAccess = appAccess, leaveReport = true, note = "App access was given, but the set-up email was not sent: 500. Use Resend on their profile.",
             unsent = UnsentInvite("org1", "gus@x.test", "i1"),
         )
         rule.setContent { EditUserContent(PageState.Ready(ui()), NoEditUserActions, onCancel = {}, account = shown, accountActions = account, onLeaveReport = { calls += "report" }) }
@@ -757,7 +757,7 @@ class EditUserContentTest {
 
     /** A set-up email that failed once the page was left: the alert over any page says whose invitation. */
     @Test fun aLateInvitationAlertNamesThePerson() {
-        val why = "App access was given, but the set-up email was not sent: 500."
+        val why = "App access was given, but the set-up email was not sent: 500. Use Resend on their profile."
         val failed = LateInvitations.Failed(1, "a1", "org1", "Gus Ghost", why, UnsentInvite("org1", "gus@x.test", "i1"))
         val pressed = mutableListOf<String>()
         rule.showUnderEachCondition(content = { LateInvitationAlert(failed, online = true, onSendAgain = { pressed += "again" }, onOk = { pressed += "ok" }) }) { _ ->

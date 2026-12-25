@@ -475,6 +475,6 @@ sealed interface PickerNote {
      */
     data class ReplayRefused(val message: String?) : PickerNote
 
-    /** "Could not save your list.": the rulebook refused it with a reason code; [code] is kept for tests, never shown. */
+    /** "Could not save your list. Try again.": the rulebook refused it with a reason code; [code] is kept for tests, never shown. */
     data class Refused(val code: String) : PickerNote
 }
