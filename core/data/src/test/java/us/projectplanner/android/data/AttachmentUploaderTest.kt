@@ -212,6 +212,24 @@ class AttachmentUploaderTest {
         assertEquals(AttachableAudits.Loading, attachableAudits(CannedEngine(rules), listener, session, flowOf(ViewerState.Loading), "job-1").toList().last())
     }
 
+    /** Known issue #792: audits the rules gave no answer for are asked for again on a Try again. */
+    @Test fun tryAgainAsksForTheAuditsAgain() = runTest {
+        val retries = ReadRetries()
+        var answering = false
+        val listener = object : PlannedListener by Rows(listOf(PlannedRows(emptyList(), fromCache = false, failedSources = 0))) {
+            override val retryAsks: Flow<Unit> = retries.asked
+        }
+        val rules: Map<String, (JsonArray) -> JsonElement> = mapOf("jobIdQueryValues" to spellings, "siteAuditsVisibleToViewer" to { a -> if (answering) a[0] else JsonNull })
+        var last: AttachableAudits? = null
+        backgroundScope.launch { attachableAudits(CannedEngine(rules), listener, session, mia, "job-1").collect { last = it } }
+        runCurrent()
+        assertEquals(AttachableAudits.RulesUnavailable, last)
+        answering = true
+        retries.askAndWait()
+        runCurrent()
+        assertEquals(AttachableAudits.Ready(emptyList()), last)
+    }
+
     @Test fun theJobsAuditsAreOfferedNewestFirstUnderTheRulebooksTitles() = runTest {
         fun audit(id: String, at: Long, title: String) = JsonObject(mapOf(
             "id" to JsonPrimitive(id), "createdAtMs" to JsonPrimitive(at), "customTitle" to JsonPrimitive(title), "type" to JsonPrimitive("Snagging"), "dayKey" to JsonPrimitive("2026-12-11"),

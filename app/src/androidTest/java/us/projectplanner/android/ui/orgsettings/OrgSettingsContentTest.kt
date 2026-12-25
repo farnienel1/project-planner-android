@@ -16,6 +16,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -644,9 +648,11 @@ class OrgSettingsContentTest {
         var edit by mutableStateOf(payRunsState.copy(payRunCheck = PayRunCheck.Refused(refused)))
         rule.setContent { payPage(edit)() }
         scrollPay("orgSettings.payRuns.check")
-        rule.onNodeWithTag("orgSettings.payRuns.check").assertTextEquals(refused)
+        // TalkBack reads the words out when they come or change.
+        val readOut = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+        rule.onNodeWithTag("orgSettings.payRuns.check").assertTextEquals(refused).assert(readOut)
         rule.runOnIdle { edit = edit.copy(payRunCheck = PayRunCheck.RulesUnavailable) }
-        rule.onNodeWithTag("orgSettings.payRuns.check").assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("orgSettings.payRuns.check").assertTextEquals("Couldn't load the rules — try again").assert(readOut)
         rule.runOnIdle { edit = edit.copy(notes = mapOf(OrgSettingsSave.PayRuns to OrgNote.Failed(refused))) }
         rule.onNodeWithTag("orgSettings.payRuns.check").assertDoesNotExist()
     }

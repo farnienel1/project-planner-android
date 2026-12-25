@@ -120,6 +120,27 @@ class OrganisationHubDataTest {
         assertEquals("and the next read moves it", AccountLoad.Ready("2 listed"), after(Live.Rows(listOf(bea, ann), fromCache = false, failedSources = 0)))
     }
 
+    /** Known issue #792: an owner with no answer is asked for again on a Try again. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun tryAgainAsksForTheOwnerAgain() = runTest {
+        val retries = ReadRetries()
+        var answering = false
+        val engine = CannedEngine(rules + ("isOrganizationSuperAdmin" to { a: JsonArray -> if (answering) rules.getValue("isOrganizationSuperAdmin")(a) else JsonNull }))
+        var last: OrganisationHubPeople? = null
+        backgroundScope.launch {
+            OrganisationHubData(
+                engine, flowOf(Live.Rows(listOf(json("""{"creatorUserId":"u1"}""")), false, 0)), flowOf(Live.Rows(listOf(bea, ann), false, 0)), session, flowOf(null),
+                asked = retries.asked,
+            ).people.collect { last = it }
+        }
+        runCurrent()
+        assertEquals(AccountLoad.RulesUnavailable to AccountLoad.Ready("2 listed"), last!!.owner to last!!.roleCounts)
+        answering = true
+        retries.askAndWait()
+        runCurrent()
+        assertEquals(AccountLoad.Ready(OwnerLine("Ann Boss", isYou = false)) to AccountLoad.Ready("2 listed"), last!!.owner to last!!.roleCounts)
+    }
+
     @Test fun theOwnerNeverWaitsForTheCounts() = runTest {
         val people = OrganisationHubData(
             CannedEngine(rules), flowOf(Live.Rows(listOf(json("""{"creatorUserId":"u1"}""")), false, 0)), flowOf(Live.Rows(listOf(ann), false, 0)), session, emptyFlow(),

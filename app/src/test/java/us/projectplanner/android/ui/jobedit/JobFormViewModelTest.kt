@@ -252,13 +252,46 @@ class JobFormViewModelTest {
         }
     }
 
-    /** No answers but [texts]. */
+    /** And so do the words on its Save, while what is on the form stays. */
+    @Test fun saveIsAskedAboutAgainOnTryAgain() = runTest(UnconfinedTestDispatcher()) {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val engine = NoAnswers().apply { texts["jobFormDefaultEndDay"] = "2027-01-15" }
+        val editor = JobEditor(
+            engine, FirestoreWriter(engine, NoWrites, PendingWrites()), OfflineGate(engine), MutableStateFlow(true),
+            JobCreatedNotices { error("nothing is saved here") }, backgroundScope,
+        )
+        val model = JobFormViewModel(editor, NoClients)
+        val retries = ReadRetries()
+        try {
+            model.readWhile(MutableStateFlow(true), MutableStateFlow<JobFormState>(JobFormState.Ready(context())), engine, retries.asked)
+            backgroundScope.launch { model.ui.collect {} }
+            model.edit { it.copy(siteName = "High Street") }
+            runCurrent()
+            assertTrue((model.ui.value as JobFormUi.Ready).rulesUnanswered)
+            engine.progress = JsonObject(mapOf(
+                "missing" to JsonArray(listOf(JsonPrimitive("managers"))), "filled" to JsonPrimitive(6), "total" to JsonPrimitive(7),
+                "firstError" to JsonPrimitive("Please assign at least one manager"), "complete" to JsonPrimitive(false),
+            ))
+            retries.askAndWait()
+            runCurrent()
+            val shown = model.ui.value as JobFormUi.Ready
+            assertFalse(shown.rulesUnanswered)
+            assertEquals("Please assign at least one manager", shown.requiredMessage)
+            assertEquals("High Street", shown.input.siteName)
+        } finally {
+            model.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    /** No answers but [texts] and [progress] (`jobFormRequiredProgress`). */
     private class NoAnswers : RulebookEngine {
         val texts = mutableMapOf<String, String>()
+        var progress: JsonObject? = null
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
-            texts[function]?.let { RuleAnswer.Value(JsonPrimitive(it)) } ?: RuleAnswer.NoAnswer("not canned: $function")
+            (if (function == "jobFormRequiredProgress") progress else texts[function]?.let { JsonPrimitive(it) })?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer("not canned: $function")
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args) }
     }
 

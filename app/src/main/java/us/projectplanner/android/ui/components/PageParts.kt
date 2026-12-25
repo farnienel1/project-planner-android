@@ -684,6 +684,7 @@ val LocalAskingAgain = staticCompositionLocalOf<StateFlow<Boolean>> { MutableSta
 /**
  * "Couldn't load the rules — try again" with a Try again to tap; none while [onRetry] is null (it can't be used).
  * [color], [style] and [wordsTag]: a part of a page keeps the look and the tag its words had. [onNavy]: words and button white.
+ * [wordsModifier] is for the words alone (a live region reads out only the text it is on).
  */
 @Composable
 internal fun RulesUnavailableRow(
@@ -694,9 +695,10 @@ internal fun RulesUnavailableRow(
     color: Color = if (onNavy) Color.White else PPInk.Ink2,
     style: TextStyle = LocalTextStyle.current,
     wordsTag: String = "$tag.rulesUnavailable",
+    wordsModifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxWidth()) {
-        Text(stringResource(R.string.engine_failed), style = style, color = color, modifier = Modifier.testTag(wordsTag))
+        Text(stringResource(R.string.engine_failed), style = style, color = color, modifier = wordsModifier.testTag(wordsTag))
         onRetry?.let {
             val colors = if (onNavy) ButtonDefaults.textButtonColors(contentColor = Color.White, disabledContentColor = PPColor.OnNavySecondary) else ButtonDefaults.textButtonColors()
             val asking by LocalAskingAgain.current.collectAsStateWithLifecycle()
@@ -712,9 +714,12 @@ internal fun RulesUnavailableRow(
  * ([RulesUnavailableRow]); any other reason is only words.
  */
 @Composable
-internal fun ReasonOrRetry(reason: String, tag: String, modifier: Modifier = Modifier, color: Color = PPInk.Ink2, style: TextStyle = LocalTextStyle.current, wordsTag: String = tag) {
-    if (reason == stringResource(R.string.engine_failed)) RulesUnavailableRow(tag, modifier = modifier, color = color, style = style, wordsTag = wordsTag)
-    else Text(reason, style = style, color = color, modifier = modifier.testTag(wordsTag))
+internal fun ReasonOrRetry(
+    reason: String, tag: String, modifier: Modifier = Modifier, color: Color = PPInk.Ink2, style: TextStyle = LocalTextStyle.current, wordsTag: String = tag,
+    wordsModifier: Modifier = Modifier,
+) {
+    if (reason == stringResource(R.string.engine_failed)) RulesUnavailableRow(tag, modifier = modifier, color = color, style = style, wordsTag = wordsTag, wordsModifier = wordsModifier)
+    else Text(reason, style = style, color = color, modifier = modifier.then(wordsModifier).testTag(wordsTag))
 }
 
 /**

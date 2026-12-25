@@ -176,7 +176,7 @@ internal fun SheetPayRunsCard(runs: SheetPayRuns) {
     PPCard(radius = 12.dp, tag = "pay.sheet.payRuns") {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.own_pay_runs), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-            if (runs.runs == null) Text(stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodyMedium, color = PPInk.RedText, modifier = Modifier.testTag("pay.sheet.payRuns.noRules"))
+            if (runs.runs == null) RulesUnavailableRow("pay.sheet.payRuns", modifier = Modifier, color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, wordsTag = "pay.sheet.payRuns.noRules")
             runs.runs?.forEachIndexed { i, run ->
                 val days = run.days
                 val words = if (days != null) stringResource(R.string.own_pay_runs_days, days.first, days.second) else stringResource(R.string.own_pay_runs_week, run.week.orEmpty())
