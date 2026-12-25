@@ -666,8 +666,8 @@ class EditUserContentTest {
     }
 
     /**
-     * The sentence beside a rate that is another company's to change (`homeCompanyEditRefusal`, while private pay is off):
-     * nothing to type, and the words whole on a small phone with the largest text, and readable in the dark.
+     * The sentence in the place of a rate that is another company's to change (`homeCompanyEditRefusal`, while private pay is
+     * off): no rate (1.184.0, P811), nothing to type, and the words whole on a small phone with the largest text, and readable in the dark.
      */
     @Test fun whosePayItIsToChangeIsSaidWhole() {
         val pay = EditPayUi(
@@ -677,7 +677,9 @@ class EditUserContentTest {
         rule.showUnderEachCondition(content = { EditUserContent(PageState.Ready(ui().copy(pay = pay)), NoEditUserActions, onCancel = {}) }) { condition ->
             rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.payElsewhere"))
             rule.onNodeWithTag("editUser.payElsewhere").assertTextEquals("Change this in Olly's own company.").assertTextNotCut()
+            rule.onNodeWithText("Pay rate").assertExists()
             rule.onNodeWithTag("editUser.dayRate.field").assertDoesNotExist()
+            rule.onNodeWithTag("editUser.dayRate").assertDoesNotExist()
             if (condition.dark) rule.textOf("editUser.payElsewhere").assertStandsOutInDark()
         }
     }

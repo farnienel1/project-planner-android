@@ -22,7 +22,7 @@ class PersonQualificationsRowTest {
     private fun json(text: String) = Json.parseToJsonElement(text) as JsonObject
 
     private val me = json("""{"id":"u1","email":"mia@example.test","firstName":"Mia"}""")
-    private val cal = json("""{"id":"u-cal","email":"cal@example.test","firstName":"Cal"}""")
+    private val cal = json("""{"id":"u-cal","email":"cal@example.test","firstName":"Cal","formerUserIds":["u-cal-old"]}""")
     private val session = Session("u1", "mia@example.test", "org1", "Acme", "Europe/London", "manager", me, json("""{"role":"manager"}"""))
     private val stored = listOf(StoredDocument("op1", json("""{"email":"other@example.test"}""")))
     private val rows = Live.Rows(listOf(json("""{"id":"op1","email":"other@example.test"}""")), fromCache = false, failedSources = 0, stored = stored)
@@ -52,7 +52,9 @@ class PersonQualificationsRowTest {
         val mine = answer("""{"decision":"existing","rowId":"op1","viewerMayCreate":true,"message":null}""") as MyQualifications.Listed
         assertEquals(listOf("op1", null), listOf(mine.operativeId, mine.newRowFor))
         assertEquals(1, mine.items.size)
-        assertEquals(json("""{"id":"u-cal","email":"cal@example.test"}"""), asked["person"])
+        assertEquals(json("""{"id":"u-cal","email":"cal@example.test","formerUserIds":["u-cal-old"]}"""), asked["person"])
+        // Every account of the company as it is stored: whose an entry under an old login or a shared email is (#658).
+        assertEquals(JsonArray(listOf(json("""{"email":"cal@example.test","id":"u-cal"}"""))), asked["users"])
         assertEquals(listOf("manager", "true"), listOf("viewerLevel", "listLoaded").map { (asked[it] as JsonPrimitive).content })
     }
 
@@ -73,6 +75,12 @@ class PersonQualificationsRowTest {
     @Test fun whoMayNotMakeOneIsToldTheProfileIsNotLinked() = runTest {
         assertEquals(MyQualifications.NotLinked("No operative record matches this email."), answer("""{"decision":"create","rowId":"u-cal","viewerMayCreate":false,"message":null}"""))
         assertEquals(MyQualifications.NotLinked("No email."), answer("""{"decision":"none","rowId":null,"viewerMayCreate":true,"message":"No email."}"""))
+    }
+
+    /** 1.184.0: the entry on their email is a colleague's. It is not opened, and no second one is made beside it. */
+    @Test fun aColleaguesRowIsNotOpened() = runTest {
+        val words = "The entry on the Operatives list with this email belongs to somebody else. Give each person their own email, then try again."
+        assertEquals(MyQualifications.NotLinked(words), answer("""{"decision":"none","rowId":null,"viewerMayCreate":true,"message":"$words"}""", duplicate = null))
     }
 
     @Test fun aSecondRowForTheSamePersonIsNotOffered() = runTest {

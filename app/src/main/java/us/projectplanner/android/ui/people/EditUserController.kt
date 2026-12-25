@@ -169,7 +169,7 @@ data class EditPayUi(
     val previousRates: List<PreviousRate>,
     /** A rate is typed and not saved yet: the field keeps it; else it follows the stored one. */
     val rateEdited: Boolean = false,
-    /** Beside the rate, read only: why it can't be changed here ([EditPay.elsewhereMessage]). */
+    /** In the place of the rate: where it is changed ([EditPay.elsewhereMessage]). */
     val elsewhereMessage: String? = null,
 )
 
