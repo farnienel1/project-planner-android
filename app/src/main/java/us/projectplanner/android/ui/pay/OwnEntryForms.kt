@@ -50,14 +50,15 @@ internal class OwnEntryForms(
 
     /**
      * Opens the form that adds ([isNew]) or changes [entry]. Its words are read first: with no answer the sheet says so and no
-     * form opens. [filled]: the form as it was left; with no answer it waits ([OwnEntriesUi.waiting]) and the sheet offers Try again.
+     * form opens. [filled]: the form as it was left; with no answer, or nobody signed in yet, it waits ([OwnEntriesUi.waiting]) and
+     * the sheet offers Try again.
      */
     fun open(sheet: OwnSheetEntries, entry: OwnEntryRef, isNew: Boolean, filled: String? = null) {
-        val rules = engine() ?: return
-        if (entries.value.busy || form.value != null) return
         val sheetId = sheet.request.documentId
+        if (entries.value.busy || form.value != null) return
+        val rules = engine() ?: return keepWaiting(sheetId, filled)
         val start = if (isNew) null else sheet.starts[entry] ?: return entryGone(rules, sheetId, filled)
-        val asked = work(sheet, entry, start) ?: return
+        val asked = work(sheet, entry, start) ?: return keepWaiting(sheetId, filled)
         entries.value = OwnEntriesUi(sheetId, busy = true, waiting = filled)
         scope.launch {
             val words = load(rules, entry.kind, !isNew)
@@ -83,6 +84,11 @@ internal class OwnEntryForms(
 
     /** The person has read that the entry is gone ([OwnEntriesUi.gone]). */
     fun goneRead() = entries.update { it.copy(gone = null) }
+
+    /** Nobody is signed in yet: a form being brought back is kept for Try again; any other is asked for again. */
+    private fun keepWaiting(sheetId: String, filled: String?) {
+        if (filled != null) entries.value = OwnEntriesUi(sheetId, waiting = filled)
+    }
 
     /** The form being brought back was given up while the rulebook was asked. */
     private fun givenUp(filled: String?): Boolean = filled != null && entries.value.waiting != filled

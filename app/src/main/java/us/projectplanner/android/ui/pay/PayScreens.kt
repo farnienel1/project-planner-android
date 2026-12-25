@@ -240,7 +240,7 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             val note = rememberOwnNote(vm, (state as? PageState.Ready)?.value?.note)
             // The document is the person's own: a reviewer's page has no use for it.
             val document = if (person == session.uid) rememberOwnDocument(session, doc) else OwnDocumentActions()
-            OwnEntryFormRoute(vm, doc, read.entriesRead())
+            OwnEntryFormRoute(vm, doc, read)
             SheetContent(
                 state,
                 onBack = nav::back,

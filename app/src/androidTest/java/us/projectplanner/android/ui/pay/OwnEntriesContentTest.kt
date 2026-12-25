@@ -175,7 +175,7 @@ class OwnEntriesContentTest {
         tester.setContent {
             // Its view model goes with the app.
             DisposableEffect(Unit) { onDispose { form = null } }
-            KeptEntryForm("timesheet_sam_1", page.entriesRead(), now = { form }) { entries, filled -> given += entries.starts.size to filled }
+            KeptEntryForm("timesheet_sam_1", page, now = { form }) { entries, filled -> given += entries.starts.size to filled }
         }
         rule.waitForIdle()
         page = PageState.Ready(unread)

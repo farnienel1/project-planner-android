@@ -276,8 +276,8 @@ class TaskEditControllerTest {
     // MARK: - With files (parity A42)
 
     private val uploads = FakeTaskUploads()
-    private fun TestScope.withFiles(editing: FakeEditing) = TaskEditController(
-        TaskFilesEngine(engine()), editing, CoroutineScope(backgroundScope.coroutineContext), session, newId = { "NEW" }, nowMs = { clock },
+    private fun TestScope.withFiles(editing: FakeEditing, rules: RulebookEngine = TaskFilesEngine(engine())) = TaskEditController(
+        rules, editing, CoroutineScope(backgroundScope.coroutineContext), session, newId = { "NEW" }, nowMs = { clock },
         attaching = TaskAttaching(uploads, AttachmentIntake(uploads, "task_attachment", { _, _ -> LocationStrip.Clean }, "location", UnconfinedTestDispatcher(testScheduler)), "not uploaded", null),
     )
     private fun TestScope.pick(c: TaskEditController, name: String) {
@@ -1080,13 +1080,94 @@ class TaskEditControllerTest {
         }
     }
 
-    /** [rules], or no answer to anything while [silent]. */
+    /** New task with a title and "one.jpg", and the complete step of [task] with notes and "one.jpg", as the page keeps them: with the file. */
+    private fun TestScope.leftWithAFile(): List<Triple<JsonObject?, String, File>> = listOf(null, task).map { on ->
+        val c = withFiles(FakeEditing())
+        if (on == null) c.openNew(board(), "J1") else c.openComplete(on, isAssignee = true)
+        runCurrent()
+        if (on == null) c.change(c.form.value!!.draft.copy(title = "Fix gate")) else c.changeNotes("Lock fitted")
+        val file = File.createTempFile("pick", ".bin").apply { deleteOnExit(); writeBytes(ByteArray(10)) }
+        c.files!!.pick(UploadSource(file, "one.jpg", null, photo = false))
+        runCurrent()
+        Triple(on, c.filled()!!, file)
+    }
+
+    /** Known issue #810: the files picked for a form wait with it, however often the app is closed, and go when Cancel gives it up. */
+    @Test fun aWaitingFormKeepsItsFilesUntilItIsGivenUp() = runTest {
+        for ((on, filled, file) in leftWithAFile()) {
+            val quiet = Quiet(TaskFilesEngine(engine())).apply { silent = true }
+            val second = withFiles(FakeEditing(), quiet)
+            second.reopen(board(), on, filled)
+            runCurrent()
+            val third = withFiles(FakeEditing(), quiet)
+            third.reopen(board(), on, second.filled()!!)
+            runCurrent()
+            assertTrue(file.exists())
+            quiet.silent = false
+            third.retryAlert()
+            runCurrent()
+            assertEquals(listOf("one.jpg"), third.files!!.ui.value!!.files.map { it.name })
+            assertNull("no file is missing", third.alert.value)
+
+            second.dismissAlert()
+            runCurrent()
+            assertNull(second.alert.value)
+            assertNull(second.filled())
+            assertFalse("Cancel: its file goes too", file.exists())
+        }
+    }
+
+    /** A push tap closes a page under its box: what waited there goes with it, and never opens by itself on the next visit. */
+    @Test fun aWaitingFormGoesWhenItsPageCloses() = runTest {
+        for (stillAsked in listOf(false, true)) for ((on, filled, file) in leftWithAFile()) {
+            val asked = CompletableDeferred<Unit>()
+            val quiet = Quiet(TaskFilesEngine(engine()))
+            if (stillAsked) quiet.held = asked else quiet.silent = true
+            val c = withFiles(FakeEditing(), quiet)
+            c.reopen(board(), on, filled)
+            runCurrent()
+            assertEquals("the box is up", !stillAsked, (c.alert.value as? TaskAlert.RulesUnavailable)?.broughtBack == true)
+            c.pageClosed()
+            assertNull(c.alert.value)
+            assertNull(c.filled())
+            asked.complete(Unit)
+            runCurrent()
+            assertNull(c.form.value)
+            assertNull(c.complete.value)
+            assertNull(c.files!!.ui.value)
+            assertNull("nothing is said on a page that has closed", c.alert.value)
+            assertFalse(file.exists())
+        }
+    }
+
+    /** Given up while the rulebook is asked, and then it has no answer: no box for a form that is not waiting. */
+    @Test fun noBoxForAFormGivenUpMeanwhile() = runTest {
+        for ((on, filled, _) in leftWithAFile()) {
+            val asked = CompletableDeferred<Unit>()
+            val quiet = Quiet(TaskFilesEngine(engine())).apply { held = asked }
+            val c = withFiles(FakeEditing(), quiet)
+            c.reopen(board(), on, filled)
+            runCurrent()
+            c.pageClosed()
+            quiet.silent = true
+            asked.complete(Unit)
+            runCurrent()
+            assertNull(c.alert.value)
+        }
+    }
+
+    /** [rules], once [held] is over; no answer to anything while [silent]. */
     private class Quiet(private val rules: RulebookEngine) : RulebookEngine by rules {
         var silent = false
-        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
-            if (silent) RuleAnswer.NoAnswer("silent") else rules.call(function, args, memo)
-        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> =
-            if (silent) calls.map { RuleAnswer.NoAnswer("silent") } else rules.batch(calls)
+        var held: CompletableDeferred<Unit>? = null
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+            held?.await()
+            return if (silent) RuleAnswer.NoAnswer("silent") else rules.call(function, args, memo)
+        }
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> {
+            held?.await()
+            return if (silent) calls.map { RuleAnswer.NoAnswer("silent") } else rules.batch(calls)
+        }
     }
 
     @Test fun anEditAndTheCompleteStepComeBackOnTheirOwnTask() = runTest {

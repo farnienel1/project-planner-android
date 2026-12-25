@@ -94,21 +94,23 @@ data class OwnEntryFormLook(val title: String, val saveChanges: String) {
  */
 internal fun PageState<SheetDetail>.entriesRead(): OwnSheetEntries? = (this as? PageState.Ready)?.value?.takeUnless { it.unread }?.ownEntries
 
-/** Android closed the app with the form open (behind the camera, say): [reopen] has it, once, as soon as [entries] are read ([entriesRead]). */
+/** Android closed the app with the form open (behind the camera, say): [reopen] has it, once, as soon as [sheet]'s entries are read ([entriesRead]). */
 @Composable
-internal fun KeptEntryForm(documentId: String, entries: OwnSheetEntries?, now: () -> String?, reopen: (OwnSheetEntries, String) -> Unit) {
+internal fun KeptEntryForm(documentId: String, sheet: PageState<SheetDetail>, now: () -> String?, reopen: (OwnSheetEntries, String) -> Unit) {
+    val entries = sheet.entriesRead()
     val filled = rememberFilledForm(documentId, now = now)
     LaunchedEffect(entries != null) { if (entries != null) filled.take()?.let { reopen(entries, it) } }
 }
 
-/** The open form over the sheet [documentId], if there is one. [entries]: what the person may change on it, once it is read ([entriesRead]). */
+/** The open form over the sheet [documentId], if there is one. [sheet]: that sheet as its page has it. */
 @Composable
-internal fun OwnEntryFormRoute(vm: PayViewModel, documentId: String, entries: OwnSheetEntries?) {
+internal fun OwnEntryFormRoute(vm: PayViewModel, documentId: String, sheet: PageState<SheetDetail>) {
     val open by vm.entryForm.collectAsStateWithLifecycle()
     val entry = open?.takeIf { it.documentId == documentId }
     val opening by vm.ownEntries.collectAsStateWithLifecycle()
     val waiting = opening.forSheet(documentId).waiting
-    KeptEntryForm(documentId, entries, now = { entry?.filled() ?: waiting }, reopen = vm::reopenEntry)
+    KeptEntryForm(documentId, sheet, now = { entry?.filled() ?: waiting }, reopen = vm::reopenEntry)
+    val entries = sheet.entriesRead()
     if (waiting != null && entries != null && !opening.busy) EntryFormWaiting(onRetry = { vm.reopenEntry(entries, waiting) }, onDismiss = vm::dropWaitingEntry)
     opening.forSheet(documentId).gone?.let { EntryFormGone(it, onDismiss = vm::entryGoneRead) }
     if (entry == null) return
