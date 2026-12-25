@@ -133,7 +133,8 @@ interface MaterialEmailSending {
  *   The request id is the send record's id. While an earlier press of the same email is not confirmed, or is still being
  *   recorded, it is that press's id: the function never emails it twice (iOS `MaterialRequestRetryIds`), and one email
  *   has one record, also when Quote or Order is pressed, the page left, opened again and the button pressed again
- *   (iOS gives each press its own record).
+ *   (iOS gives each press its own record). The same email is the same words for the same lines: two days' lists of a job
+ *   can read alike and are two emails (iOS compares the words only).
  * - **Trying again by itself**: `materialSendRetryStep` after a dropped connection or an unconfirmed send, with the same
  *   request id (iOS `MaterialRequestSendRetry`); no answer from it stops.
  * - **After a send**: each line's `materialSendStatusUpdate(status, requestType, now)` (this phone's time, as iOS) as a
@@ -160,8 +161,13 @@ class MaterialRequestSender(
 ) : MaterialEmailSending {
     override val connection: StateFlow<Boolean> get() = online
 
-    /** Request ids of emails not confirmed and recorded yet, by content signature (iOS `MaterialRequestRetryIds`). */
-    private val retryIds = HashMap<String, String>()
+    /** One email's request id, and the presses of it in the order they were made: the last one's answer says whether the id is still wanted. */
+    private class Kept(val requestId: String) {
+        val presses = mutableListOf<Any>()
+    }
+
+    /** Emails not confirmed and recorded yet, by their lines' ids and content signature (iOS `MaterialRequestRetryIds`). */
+    private val retryIds = HashMap<String, Kept>()
 
     override suspend fun maySend(session: Session): Boolean? {
         val role = engine.taskViewerRole(session.userDocument) ?: return null
@@ -229,8 +235,10 @@ class MaterialRequestSender(
             senderPhone = session.user.text("mobileNumber"),
             requestId = freshId,
         )
-        val signature = MaterialRequestEmailPayload.contentSignature(draft)
-        val requestId = synchronized(retryIds) { retryIds.getOrPut(signature) { freshId } }
+        val signature = input.lines.map { it.text("id") }.toString() + MaterialRequestEmailPayload.contentSignature(draft)
+        val press = Any()
+        val kept = synchronized(retryIds) { retryIds.getOrPut(signature) { Kept(freshId) }.also { it.presses += press } }
+        val requestId = kept.requestId
         val request = draft.copy(requestId = requestId)
 
         // Once the email request leaves, it and the records of it always finish, even if the person leaves the page
@@ -245,8 +253,9 @@ class MaterialRequestSender(
                     recordStatuses(session, input)
                     recordSend(session, input, lines, sentBy, requestId, delivery)
                 } finally {
-                    // Only now is the same email a new one; a later press's own id stays.
-                    synchronized(retryIds) { if (retryIds[signature] == requestId) retryIds.remove(signature) }
+                    // Only now is the same email a new one, unless it was pressed again meanwhile: that press may end as
+                    // not confirmed, and its Send again is still this email.
+                    synchronized(retryIds) { if (retryIds[signature] === kept && kept.presses.lastOrNull() === press) retryIds.remove(signature) }
                 }
                 MaterialSendResult.Sent(
                     recipientCount = if (answer.failed.isEmpty()) input.recipients.size else answer.sentCount,
@@ -254,7 +263,11 @@ class MaterialRequestSender(
                     refused = answer.failed,
                 )
             }
-            MaterialEmailAnswer.StillSending -> MaterialSendResult.StillSending
+            MaterialEmailAnswer.StillSending -> {
+                // The press that is sending it says how it ended, not this one.
+                synchronized(retryIds) { kept.presses -= press }
+                MaterialSendResult.StillSending
+            }
             MaterialEmailAnswer.Unconfirmed -> MaterialSendResult.Unconfirmed(engine.textConstant("MATERIAL_SEND_UNCONFIRMED_SAFE_MESSAGE"))
             MaterialEmailAnswer.NoConnection -> engine.offlineOnlineOnlyMessage()?.let { MaterialSendResult.OnlineOnly(it) } ?: unavailable
             MaterialEmailAnswer.NotSignedIn -> MaterialSendResult.NotSignedIn

@@ -53,6 +53,8 @@ import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.offline.WithSignal
+import us.projectplanner.android.ui.offline.assertStandsOver
+import us.projectplanner.android.ui.offline.assertTypingOutlastsTheSignal
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 
@@ -147,16 +149,47 @@ class ToolboxIssueContentTest {
         assertEquals(1, sent)
     }
 
-    /** Issuing is online only (`offlineAvailability`): said at the top before a talk is picked, and Issue is off however full the form is. */
-    @Test fun withoutASignalItSaysSoAtTheTopAndSendsNothing() {
+    /** Issuing is online only (`offlineAvailability`): said over Issue, which stays in sight, before a talk is picked, and Issue is off however full the form is. */
+    @Test fun withoutASignalItSaysSoOverTheButtonAndSendsNothing() {
         form = form.copy(talk = isolation, chosen = listOf("U-2"), includeIssuer = false)
         var online by mutableStateOf(false)
         rule.setContent { WithSignal(online) { ToolboxIssueContent(form, pageFor(form), false, actions) } }
         rule.onNodeWithTag("toolboxIssue.offline").assertUsable()
+        rule.onNodeWithTag("toolboxIssue.offlineTop").assertDoesNotExist()
         rule.onNodeWithTag("toolboxIssue.send").assertIsNotEnabled()
+        rule.assertStandsOver("toolboxIssue.offline", "toolboxIssue.send")
         rule.runOnIdle { online = true }
         rule.onNodeWithTag("toolboxIssue.offline").assertDoesNotExist()
         rule.onNodeWithTag("toolboxIssue.send").assertIsEnabled()
+    }
+
+    /** With large text the button scrolls with the page, out of sight at first: said at the top too. */
+    @Test fun withLargeTextItIsSaidAtTheTopTooAndNothingIsCut() {
+        rule.showUnderEachCondition(content = { WithSignal(false) { ToolboxIssueContent(form, pageFor(form), false, actions) } }) { condition ->
+            if (condition.fontScale > 1.3f) {
+                reach("toolboxIssue.offlineTop").assertUsable()
+                rule.assertTextsNotCut("toolboxIssue.offlineTop")
+                reach("toolboxIssue.offline")
+            } else {
+                rule.onNodeWithTag("toolboxIssue.offlineTop").assertDoesNotExist()
+            }
+            rule.onNodeWithTag("toolboxIssue.offline").assertUsable()
+            rule.assertTextsNotCut("toolboxIssue.offline")
+        }
+    }
+
+    /**
+     * Failed before: the words at the top, and "Last updated" once the lists are this phone's own copy, were rows that came and
+     * went, and the search below them was then a new field.
+     */
+    @Test fun theSignalGoingAndComingNeverTakesTheKeyboardFromTheSearch() {
+        var online by mutableStateOf(true)
+        rule.setContent {
+            WithSignal(online) { ToolboxIssueContent(form, (pageFor(form) as PageState.Ready).copy(offline = !online), false, actions) }
+        }
+        reach("toolboxIssue.search")
+        rule.assertTypingOutlastsTheSignal("toolboxIssue.search") { online = it }
+        reach("toolboxIssue.lastUpdated").assertUsable()
     }
 
     @Test fun aWholeTradeIsSelectedAndCleared() {
