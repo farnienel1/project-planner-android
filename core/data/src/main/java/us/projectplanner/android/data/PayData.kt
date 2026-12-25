@@ -1978,7 +1978,7 @@ class PayData(
                 entryTitles = entryTitles,
                 ownEntries = ownEntries,
                 cardsInput = cardsInput(data, documentId, revisionLabel, sheetStart, sheetEnd, who, signerIds, labourRead, labour, b),
-                payRuns = if (labourRead == null) null else SheetPayRuns(b.run.label, b.invoicing.text("noteToUsers")?.takeIf(String::isNotBlank)),
+                payRuns = if (labourRead == null) null else SheetPayRuns(engine.sheetPayRuns(b.invoicing), b.invoicing.text("noteToUsers")?.takeIf(String::isNotBlank)),
                 signAgain = signAgain,
                 noSignal = when {
                     read == null || !read.offline -> null

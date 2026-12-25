@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -32,6 +33,7 @@ import us.projectplanner.android.data.SheetLabour
 import us.projectplanner.android.data.SheetLabourTotals
 import us.projectplanner.android.data.SheetLeaveLine
 import us.projectplanner.android.data.SheetNotice
+import us.projectplanner.android.data.SheetPayRun
 import us.projectplanner.android.data.SheetPayRuns
 import us.projectplanner.android.data.TimesheetEntryKinds
 import us.projectplanner.android.rulebook.OwnTimesheetCorrection
@@ -55,7 +57,7 @@ class OwnSheetCardsContentTest {
         byManager = changes.copy(heading = "Changed by your line manager", rows = changes.rows.take(1), showAllLabel = null),
         leave = listOf(SheetLeaveLine("h1", "2026-11-04", "Annual leave (morning)")),
     )
-    private val runs = SheetPayRuns("Sun 1 Nov – Sun 15 Nov · paid Fri 20 Nov", "Send every sheet by Monday noon.")
+    private val runs = SheetPayRuns(listOf(SheetPayRun("1" to "15", payoutDay = "20"), SheetPayRun("16" to "31")), "Send every sheet by Monday noon.")
 
     private fun sheet(cards: OwnSheetCards?, runs: SheetPayRuns? = this.runs) = SheetDetail(
         documentId = "sheet1", personName = "Sam Self", startDayKey = "2026-11-01", endDayKey = "2026-11-15", revisionLabel = "REV 1",
@@ -92,8 +94,28 @@ class OwnSheetCardsContentTest {
         rule.onNodeWithText("Annual leave (morning)", useUnmergedTree = true).assertExists()
         rule.onNodeWithText("No hours or pay", useUnmergedTree = true).assertExists()
         none("pay.sheet.labour.empty")
-        to("pay.sheet.payRuns.run").assertTextEquals("Sun 1 Nov – Sun 15 Nov · paid Fri 20 Nov")
+        to("pay.sheet.payRuns.run.0").assertTextEquals("• Run: 1 - 15")
+        to("pay.sheet.payRuns.payout.0").assertTextEquals("• Payout day 20")
+        to("pay.sheet.payRuns.run.1").assertTextEquals("• Run: 16 - 31")
+        none("pay.sheet.payRuns.payout.1")
+        none("pay.sheet.payRuns.noRules")
         to("pay.sheet.payRuns.note").assertTextEquals("Send every sheet by Monday noon.")
+    }
+
+    /** A weekly run in the rulebook's words, paid on the organisation's weekday. */
+    @Test fun aWeeklyRunSaysItsWeekAndItsPayday() {
+        rule.setContent { SheetContent(PageState.Ready(sheet(cards, SheetPayRuns(listOf(SheetPayRun(week = "In arrears: Monday to Sunday (of the previous week)", payoutWeekday = "Friday")), null))), onBack = {}) }
+        to("pay.sheet.payRuns.run.0").assertTextEquals("• In arrears: Monday to Sunday (of the previous week)")
+        to("pay.sheet.payRuns.payout.0").assertTextEquals("• Payout every Friday")
+    }
+
+    /** iOS `TimesheetTopCard`: whose turn it is, what changed and the notices are inside one card; the other cards are not. */
+    @Test fun whoseTurnWhatChangedAndTheNoticesAreOneCard() {
+        rule.setContent { SheetContent(PageState.Ready(sheet(cards)), onBack = {}) }
+        val inTop = hasAnyAncestor(hasTestTag("pay.sheet.topCard"))
+        for (tag in listOf("pay.sheet.statusCard", "pay.sheet.changes", "pay.sheet.notices")) rule.onNode(hasTestTag(tag) and inTop, useUnmergedTree = true).assertExists()
+        to("pay.sheet.earlier")
+        rule.onNode(hasTestTag("pay.sheet.earlier") and inTop, useUnmergedTree = true).assertDoesNotExist()
     }
 
     /** A failed or late read of the leave is said under the period's lines, never shown as no leave. */
@@ -108,11 +130,12 @@ class OwnSheetCardsContentTest {
     }
 
     @Test fun aSheetWaitsForNoCardAndSaysWhatIsDoneElsewhere() {
-        var shown by mutableStateOf(sheet(null, SheetPayRuns("Run", null)))
+        var shown by mutableStateOf(sheet(null, SheetPayRuns(null, null)))
         rule.setContent { SheetContent(PageState.Ready(shown), onBack = {}) }
         rule.onNodeWithTag("pay.sheet.notice.change").assertIsDisplayed()
         none("pay.sheet.statusCard")
         to("pay.sheet.labour.empty").assertExists()
+        to("pay.sheet.payRuns.noRules").assertTextEquals("Couldn't load the rules — try again")
         none("pay.sheet.payRuns.note")
         shown = sheet(OwnSheetCards(status = OwnSheetStatus("Signed off", "done", generatePrompt = "Next: generate your timesheet")))
         rule.waitForIdle()
@@ -168,7 +191,7 @@ class OwnSheetCardsContentTest {
     @Test fun theCardsStayReadableAtTheLargestTextInDarkModeAndOnASmallPhone() = rule.showUnderEachCondition(content = {
         SheetContent(PageState.Ready(sheet(correcting("reviewAndSignAgain").copy(leaveNotLoaded = true))), onBack = {})
     }) {
-        for (tag in listOf("pay.sheet.statusCard", "pay.sheet.correct", "pay.sheet.earlier", "pay.sheet.leave.h1", "pay.sheet.leave.notLoaded", "pay.sheet.payRuns")) {
+        for (tag in listOf("pay.sheet.topCard", "pay.sheet.correct", "pay.sheet.earlier", "pay.sheet.leave.h1", "pay.sheet.leave.notLoaded", "pay.sheet.payRuns")) {
             to(tag).assertExists()
             rule.assertTextsNotCut(tag)
         }

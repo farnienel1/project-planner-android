@@ -288,6 +288,9 @@ class ManagerReviewContentTest {
         onSheet("pay.manager.line.op-b1-normal")
         for (button in listOf("approve", "remove", "edit")) rule.onNodeWithTag("pay.manager.line.op-b1-normal.$button").assertDoesNotExist()
         rule.onNodeWithTag("pay.review.expenses.e1.edit").assertDoesNotExist()
+        // While it can be corrected, "Signed off. Once exported…" is not said, as on the iPhone.
+        onSheet("pay.review.signedOff")
+        rule.onNodeWithTag("pay.review.signedOffNote").assertDoesNotExist()
         onSheet("pay.manager.correct.help").assertTextContains("sign it off again", substring = true)
         onSheet("pay.manager.correct.button").assertTextContains("Correct this timesheet").performClick()
         assertEquals("2026-12-08T09:00:00.000Z", making)
@@ -310,6 +313,21 @@ class ManagerReviewContentTest {
         onSheet("pay.manager.correct.label").assertTextEquals("Correct this timesheet")
         onSheet("pay.manager.correct.help").assertTextEquals("This timesheet was signed before 14 Nov.")
         rule.onNodeWithTag("pay.manager.correct.button").assertDoesNotExist()
+        onSheet("pay.review.signedOff")
+        rule.onNodeWithTag("pay.review.signedOffNote").assertDoesNotExist()
+    }
+
+    /** iOS and web: a person who signs for themselves has no line manager's signature part; everybody else has. */
+    @Test fun aSelfSignedPersonsSheetHasNoLineManagersSignature() {
+        var self by mutableStateOf(true)
+        rule.setContent {
+            val page = sheet(managed.copy(signOff = ManagerSignOff.None))
+            SheetContent(PageState.Ready(page.copy(review = page.review!!.copy(who = who.copy(subjectSelfSigned = self)))), onBack = {})
+        }
+        onSheet("pay.review.signatures")
+        rule.onNodeWithTag("pay.review.managerSignatureBox").assertDoesNotExist()
+        rule.runOnIdle { self = false }
+        onSheet("pay.review.managerSignatureBox").assertExists()
     }
 
     private val cancelling = managed.copy(cancelChanges = ManagerCancelChanges("Cancel changes", "Cancel the 2 changes you made? Bookings go back to how they were."))

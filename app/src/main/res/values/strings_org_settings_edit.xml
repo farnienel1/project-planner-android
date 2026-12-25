@@ -50,6 +50,7 @@
     <string name="org_edit_pay_periods_detail_ranges">Both runs together must cover days 1–31 with no gaps or overlaps, e.g. run 1: 1–15, run 2: 16–31.</string>
     <string name="org_edit_pay_periods_detail_recurring">The working week each payment covers.</string>
     <string name="org_edit_pay_day_detail">When operatives are paid for each run.</string>
+    <string name="org_edit_pay_day_specific">Set payment date/s</string>
     <string name="org_edit_pay_day_recurring">Recurring payment date</string>
     <string name="org_edit_pay_note_detail">Shown on operative timesheet pages. Add anything specific, e.g. submit price work by Thursday.</string>
     <string name="org_edit_pay_select">Select</string>

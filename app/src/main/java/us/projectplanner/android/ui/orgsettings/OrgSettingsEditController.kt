@@ -612,7 +612,7 @@ class OrgSettingsEditController(
 
     /**
      * The payment runs draft changed. The run mode and its payment date setting stay as the draft has them: only
-     * [payRunMode] changes them, through the rulebook, so the pair never changes apart.
+     * [payRunMode] changes them together, through the rulebook, and [payDateMode] the second one, as the person picks it.
      */
     fun payRuns(draft: PayRunsDraft) {
         val current = currentPayRuns() ?: return
@@ -640,6 +640,15 @@ class OrgSettingsEditController(
             mutable.update { it.copy(payRuns = followPayRuns(switched, now, current), notes = it.notes - OrgSettingsSave.PayRuns) }
             refreshReminder()
         }
+    }
+
+    /** Step 3's two ways to set the payment date (iOS `dateModeButton`, web's `paymentDateMode` choice): [mode] as picked. */
+    fun payDateMode(mode: String) {
+        if (mutable.value.saving != null) return
+        val now = currentPayRuns() ?: return
+        if (mode == now.payDateMode) return
+        mutable.update { it.copy(payRuns = now.copy(payDateMode = mode), notes = it.notes - OrgSettingsSave.PayRuns) }
+        refreshReminder()
     }
 
     fun paymentDate(index: Int, text: String) {

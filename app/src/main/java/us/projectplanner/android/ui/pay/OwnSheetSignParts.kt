@@ -420,7 +420,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawInk(points: Lis
 @Composable
 internal fun SheetChangesCard(changes: SheetChanges, tag: String) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    PPCard(radius = 14.dp, tag = tag) {
+    SheetPartCard(radius = 14.dp, tag = tag) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(changes.heading, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)

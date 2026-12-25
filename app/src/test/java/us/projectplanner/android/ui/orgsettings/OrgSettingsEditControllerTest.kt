@@ -603,6 +603,17 @@ class OrgSettingsEditControllerTest {
         assertEquals("x", saves.payRunsCall!!.first.note)
     }
 
+    /** Step 3's own choice (iOS `dateModeButton`): the run mode stays, and a stored pair that does not fit can be put right. */
+    @Test fun theChosenPaymentDateIsSavedWithTheSameRunMode() = scope {
+        val (c, saves) = controller(edit = base(payRuns = PayRunsDraft(ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("20", "5"), payDateMode = "recurring_date")))
+        c.payDateMode("recurring_date")
+        assertNull("the choice already in use changes nothing", c.state.value.payRuns)
+        c.payDateMode("specific_dates")
+        assertTrue(saves.modeAsks.isEmpty())
+        c.save(OrgSettingsSave.PayRuns)
+        assertEquals("date_ranges" to "specific_dates", saves.payRunsCall!!.first.runMode to saves.payRunsCall!!.first.payDateMode)
+    }
+
     @Test fun atAGlanceFollowsTheUnsavedChoices() = scope {
         // Review of #372 (M3): iOS `currentRunLine` over the draft, in the organisation's zone.
         val (c, saves) = controller(edit = base(payRuns = PayRunsDraft(ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("20", "5"))))
