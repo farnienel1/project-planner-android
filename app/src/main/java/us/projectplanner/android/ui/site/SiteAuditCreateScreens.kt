@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -513,6 +514,9 @@ private fun auditTypeNote(type: String): Int? = when (type.lowercase()) {
     else -> null
 }
 
+/** Two buttons share a row: with an icon each, Material's own 24 at the sides would break "Choose photo" on a small phone. */
+internal val IconButtonPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+
 /** The small icon before a button's words. */
 @Composable
 internal fun ButtonIcon(icon: ImageVector) {
@@ -659,8 +663,8 @@ private fun ItemsPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: Sit
         }
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = actions::newItem, modifier = Modifier.weight(1f).testTag("siteAuditItems.add")) { ButtonIcon(Icons.Rounded.Add); Text(stringResource(R.string.site_audit_add_item)) }
-                OutlinedButton(onClick = pickers.many, modifier = Modifier.weight(1f).testTag("siteAuditItems.multiAdd")) { ButtonIcon(Icons.Rounded.PhotoLibrary); Text(stringResource(R.string.site_audit_multi_add)) }
+                Button(onClick = actions::newItem, contentPadding = IconButtonPadding, modifier = Modifier.weight(1f).testTag("siteAuditItems.add")) { ButtonIcon(Icons.Rounded.Add); Text(stringResource(R.string.site_audit_add_item)) }
+                OutlinedButton(onClick = pickers.many, contentPadding = IconButtonPadding, modifier = Modifier.weight(1f).testTag("siteAuditItems.multiAdd")) { ButtonIcon(Icons.Rounded.PhotoLibrary); Text(stringResource(R.string.site_audit_multi_add)) }
             }
         }
         if (ui.adding > 0) item { AuditLine(pluralStringResource(R.plurals.site_audit_loading_photos, ui.adding, ui.adding), "siteAuditItems.loading", PPInk.Ink2) }
@@ -763,11 +767,11 @@ private fun ItemPage(ui: SiteAuditCreateUi, item: SiteAuditDraftItem, actions: S
         }
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = pickers.take, modifier = Modifier.weight(1f).testTag("siteAuditItem.take")) {
+                OutlinedButton(onClick = pickers.take, contentPadding = IconButtonPadding, modifier = Modifier.weight(1f).testTag("siteAuditItem.take")) {
                     ButtonIcon(Icons.Rounded.CameraAlt)
                     Text(stringResource(if (photo == null) R.string.personal_audit_take_photo else R.string.site_audit_retake))
                 }
-                OutlinedButton(onClick = pickers.library, modifier = Modifier.weight(1f).testTag("siteAuditItem.library")) { ButtonIcon(Icons.Rounded.PhotoLibrary); Text(stringResource(R.string.site_audit_library)) }
+                OutlinedButton(onClick = pickers.library, contentPadding = IconButtonPadding, modifier = Modifier.weight(1f).testTag("siteAuditItem.library")) { ButtonIcon(Icons.Rounded.PhotoLibrary); Text(stringResource(R.string.site_audit_library)) }
             }
         }
         lines(ui)

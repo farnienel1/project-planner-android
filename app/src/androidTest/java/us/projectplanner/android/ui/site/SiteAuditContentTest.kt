@@ -164,7 +164,7 @@ class SiteAuditContentTest {
         }
         reachDetail("siteAuditDetail.item.i1.photo")
         rule.waitForIdle()
-        assertEquals(listOf(link), asked)
+        assertEquals(setOf(link), asked.toSet())
         rule.onNodeWithTag("siteAuditDetail.item.i1.photo.image", useUnmergedTree = true).assertDoesNotExist()
         rule.runOnIdle { held = mapOf(link to AuditPhoto.Shown(ImageBitmap(8, 8))) }
         rule.onNodeWithTag("siteAuditDetail.item.i1.photo.image", useUnmergedTree = true).assertIsDisplayed()

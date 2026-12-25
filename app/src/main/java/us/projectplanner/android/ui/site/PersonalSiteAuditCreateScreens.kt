@@ -334,11 +334,11 @@ internal fun PersonalSiteAuditCreateContent(
         }
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = onTakePhoto, enabled = enabled, modifier = Modifier.weight(1f).testTag("personalAuditCreate.takePhoto")) {
+                OutlinedButton(onClick = onTakePhoto, enabled = enabled, contentPadding = IconButtonPadding, modifier = Modifier.weight(1f).testTag("personalAuditCreate.takePhoto")) {
                     ButtonIcon(Icons.Rounded.CameraAlt)
                     Text(stringResource(R.string.personal_audit_take_photo))
                 }
-                OutlinedButton(onClick = onChoosePhoto, enabled = enabled, modifier = Modifier.weight(1f).testTag("personalAuditCreate.choosePhoto")) {
+                OutlinedButton(onClick = onChoosePhoto, enabled = enabled, contentPadding = IconButtonPadding, modifier = Modifier.weight(1f).testTag("personalAuditCreate.choosePhoto")) {
                     ButtonIcon(Icons.Rounded.PhotoLibrary)
                     Text(stringResource(R.string.personal_audit_photo_library))
                 }

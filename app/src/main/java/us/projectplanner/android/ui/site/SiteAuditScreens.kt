@@ -697,8 +697,8 @@ internal fun SiteAuditDetailContent(
                 item { EmptyCard(stringResource(R.string.site_audit_not_found), "siteAuditDetail.notFound") }
                 return@stateItems
             }
-            // iOS `SiteAuditDetailView`: "Share" ("Preparing…" while the PDF is made) above the summary.
             item { AuditCard(shown) }
+            // iOS `SiteAuditDetailView`: "Share" ("Preparing…" while the PDF is made) above the summary.
             item { ShareReportRow(report, onShare = { onShare(shown.audit, page.reportJob) }) }
             item { SectionTitle(stringResource(R.string.site_audit_summary)) }
             item {

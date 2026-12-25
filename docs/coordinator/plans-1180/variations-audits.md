@@ -30,14 +30,14 @@ iPhone: `VariationEditorSheet.swift`:392 (the unit beside each suggestion), :182
 1. RULES/`VariationSaveRules.kt`:314, beside `variationMaterialUnits`.
 2. UI/`VariationEditorController.kt`:184 `suggestions` holds name and unit, not only the name; :676 to :688 `setMaterial` keeps the item's default unit and asks the rule; :693 `pickMaterial` sets both. No answer: the unit stays as chosen, as today.
 3. UI/`VariationEditorScreens.kt`:630 to :640: the unit at the end of each suggestion.
-Tests: RULETEST wrapper for each unit of the fixture; JVM `aMaterialIsPicked…` with its unit; UITEST `aMaterialIsTypedOrPicked`.
+Tests: RULETEST wrapper for each unit of the fixture; JVM (new) a picked material takes its unit, and keeps the chosen one with no answer; UITEST `aMaterialIsTypedOrPicked`.
 
 ## 5. `SITE_AUDIT_PHOTO_SPEC` (P131 (b), #693, #78 (2)): 1280 px, JPEG quality 0.72
 iPhone: `SiteAudit/SiteAuditMediaProcessor.swift`:16, :25, :90.
 1. RULES/`SiteAuditRules.kt`: the constant's wrapper. The two numbers are never written in Kotlin.
 2. The redraw exists for profile photos: `ui/profile/ProfilePhotoJpeg.kt`:19 (turned upright, no EXIF or GPS). Lift the part that draws one file at a size and a quality; do not copy it.
 3. Where: when the photo is picked, before it is kept, so the draft, the PDF and the upload all hold the small one.
-   - A job's audit: UI/`SiteAuditCreateController.kt`:399 (beside `stripLocation`, :123), wired at UI/`SiteAuditCreateScreens.kt`:203. `SiteAuditSender.kt`:314 to :317 then sends what is kept; its "never shrunk" comment (:140) goes.
+   - A job's audit: UI/`SiteAuditCreateController.kt`:399 (beside `stripLocation`, :123), wired at UI/`SiteAuditCreateScreens.kt`:204. `SiteAuditSender.kt`:314 to :317 then sends what is kept; its "never shrunk" comment (:140) goes.
    - A personal audit: UI/`PersonalAuditFormController.kt`:261 (beside `stripLocation`, :113), wired at UI/`PersonalSiteAuditCreateScreens.kt`:135; sent at `PersonalSiteAuditEditor.kt`:208.
    - The kept file is a JPEG then: its name and type go with it (`uploadFileExtension`). A photo that cannot be drawn is refused as today, never sent whole.
 Tests: RULETEST/`SiteAuditRulesTest.kt`; JVM: both controllers keep the smaller file, no answer = the photo is not taken and the rules line shows; emulator: a 4000 px photo comes out 1280 on its longer side, upright, a small one is not enlarged.
@@ -46,7 +46,7 @@ Tests: RULETEST/`SiteAuditRulesTest.kt`; JVM: both controllers keep the smaller 
 iPhone: `SiteAuditView.swift`:2271 to :2282 (alert), :2422 to :2443 (share); `SiteAudit/SiteAuditPDFBuilder.swift`:199.
 1. RULES/`SiteAuditReportRules.kt`: the wrapper (`Answered`: nothing to say is an answer).
 2. UI/`SiteAuditReportController.kt`:156 `build()`: count the photos with a link (`photoLoads`) and those not drawn, and hand both to the rule after the file is written; `Built.Ready` (:151) carries its words. :67 `SiteAuditReportUi`: `warning: String? = null`, with the file held back; new `shareAnyway()` and `cancelShare()` (the file is deleted).
-3. The alert "Some photos are missing" with "Share anyway" and "Cancel" on the audit's page (UI/`SiteAuditScreens.kt`:668, beside the share effect) and on the Submitted page (UI/`SiteAuditCreateScreens.kt`:368). The iPhone warns on these only, not for a personal audit's PDF (UI/`SiteAuditScreens.kt`:884): follow RULEBOOK §29 if it says otherwise.
+3. The alert "Some photos are missing" with "Share anyway" and "Cancel" on the audit's page (UI/`SiteAuditScreens.kt`:668, beside the share effect) and on the Submitted page (UI/`SiteAuditCreateScreens.kt`:369). The iPhone warns on these only, not for a personal audit's PDF (UI/`SiteAuditScreens.kt`:884): follow RULEBOOK §29 if it says otherwise.
 Tests: RULETEST/`SiteAuditReportRulesTest.kt` (none, one, some, all missing); JVM/`SiteAuditReportControllerTest.kt`: warned before sharing, Share anyway, Cancel deletes the file, all loaded = shared at once; UITEST/`SiteAuditContentTest.kt` the alert, and under each phone condition.
 
 ## When these are in
