@@ -80,14 +80,14 @@ sealed interface LeaveChangeMessage {
     /** iOS `successMessage = "Leave updated."` after a slot change. */
     data object Updated : LeaveChangeMessage
 
-    /** iOS `successMessage` after a removal: `ownLeaveRemoveOutcomeText`'s words, in the same toast. */
-    data class Removal(val text: String) : LeaveChangeMessage
+    /** iOS `successMessage` after a removal: `ownLeaveRemoveOutcomeText`'s words, in the same toast; also those for one that failed ([removed] false). */
+    data class Removal(val text: String, val removed: Boolean = true) : LeaveChangeMessage
 
     /** The "Error" alert: [text] the rulebook's or the server's words; null for "Couldn't load the rules — try again". */
     data class Error(val text: String?) : LeaveChangeMessage
 
-    /** As [BookMessage.forNextVisit]: "Leave updated." goes with its page, an error is still told. */
-    fun forNextVisit(): LeaveChangeMessage? = this as? Error
+    /** As [BookMessage.forNextVisit]: "Leave updated." goes with its page; an error, or that leave was not removed, is still told. */
+    fun forNextVisit(): LeaveChangeMessage? = takeIf { it is Error || (it is Removal && !it.removed) }
 }
 
 /** The changes' part of My leave: the open editor, a change in flight, the last outcome. */
@@ -154,8 +154,17 @@ class OwnLeaveChanges(
         message.value = null
     }
 
+    /** Counts the page's visits ([tell]). */
+    private var visit = 0
+
+    /** Says [said] about what was asked on the visit [asked]. Once that page has closed only why it was not saved ([LeaveChangeMessage.forNextVisit]). */
+    private fun tell(said: LeaveChangeMessage, asked: Int) {
+        (if (asked == visit) said else said.forNextVisit())?.let { message.value = it }
+    }
+
     /** The page closed: its editor, question and toast go with it. */
     fun startAgain() {
+        visit++
         closeEditor()
         keep()
         message.update { it?.forNextVisit() }
@@ -178,8 +187,11 @@ class OwnLeaveChanges(
      */
     fun askRemove(recordId: String, dates: String) {
         if (busy.value || record(recordId) == null) return
+        val asked = visit
         scope.launch {
             val copy = changer.removeCopy()
+            // The page has closed meanwhile: nothing was asked yet.
+            if (asked != visit) return@launch
             if (copy == null) message.value = LeaveChangeMessage.Error(null) else removal.value = RemoveConfirmUi(recordId, dates, copy)
         }
     }
@@ -205,6 +217,7 @@ class OwnLeaveChanges(
             return
         }
         busy.value = true
+        val asked = visit
         scope.launch {
             val (result, text) = try {
                 withContext(NonCancellable) {
@@ -215,7 +228,7 @@ class OwnLeaveChanges(
                 busy.value = false
             }
             Feedback.play(removalFeedbackFor(result))
-            message.value = text?.let { LeaveChangeMessage.Removal(it) } ?: errorFor(result)
+            tell(text?.let { LeaveChangeMessage.Removal(it, removed = result is LeaveChangeResult.Saved) } ?: errorFor(result), asked)
         }
     }
 
@@ -233,6 +246,7 @@ class OwnLeaveChanges(
         }
         busy.value = true
         val mine = opened
+        val asked = visit
         scope.launch {
             val result = try {
                 withContext(NonCancellable) { change(basis, record) }
@@ -240,7 +254,7 @@ class OwnLeaveChanges(
                 busy.value = false
             }
             Feedback.play(feedbackFor(result))
-            settle(result, fromEditor, open = opened == mine)
+            settle(result, fromEditor, open = opened == mine, asked)
         }
     }
 
@@ -248,14 +262,14 @@ class OwnLeaveChanges(
      * Shows [result]: a saved or unchanged slot closes its editor when still [open] ("Leave updated." when saved, also when
      * it was closed meanwhile, as iOS); a failure alerts either way.
      */
-    private fun settle(result: LeaveChangeResult, fromEditor: Boolean, open: Boolean) {
+    private fun settle(result: LeaveChangeResult, fromEditor: Boolean, open: Boolean, asked: Int) {
         if (result is LeaveChangeResult.Saved || result == LeaveChangeResult.NothingToChange) {
             if (fromEditor) {
                 if (open) editor.value = null
-                if (result is LeaveChangeResult.Saved) message.value = LeaveChangeMessage.Updated
+                if (result is LeaveChangeResult.Saved) tell(LeaveChangeMessage.Updated, asked)
             }
         } else {
-            message.value = errorFor(result)
+            tell(errorFor(result), asked)
         }
     }
 

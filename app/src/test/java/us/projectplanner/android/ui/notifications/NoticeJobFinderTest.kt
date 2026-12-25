@@ -2,9 +2,11 @@ package us.projectplanner.android.ui.notifications
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -20,6 +22,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import us.projectplanner.android.data.DocumentRead
 import us.projectplanner.android.data.DocumentReader
+import us.projectplanner.android.data.Live
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
@@ -158,6 +161,21 @@ class NoticeJobFinderTest {
         assertEquals("at once, not after the wait", 0L, currentTime)
         // No such job is an answer too: the job list, and nobody is asked twice.
         assertEquals(NoticeJob.None(null), untilAnswered(onMiss = { misses++ }, asked = tryAgain) { finder().find("o1", "gone", null, null) })
+        assertEquals(1, misses)
+    }
+
+    /** The job list asks the rulebook again itself on Try again and answers a moment later: the job opens then, not after another wait of seconds. */
+    @Test fun theJobOpensAsSoonAsTheListAnswersATryAgain() = runTest {
+        val tryAgain = MutableSharedFlow<Unit>()
+        val list = MutableStateFlow<Live?>(Live.RulesUnavailable)
+        backgroundScope.launch { tryAgain.collect { delay(300); list.value = Live.Rows(jobs, fromCache = false, failedSources = 0) } }
+        var misses = 0
+        val found = async { untilAnswered({ misses++ }, tryAgain) { NoticeJobFinder(Engine(silent = false), reader) { list.jobsOnceAnswered { misses++ } }.find("o1", "P1", null, null) } }
+        runCurrent()
+        assertEquals("told once, and still looking", 1 to false, misses to found.isCompleted)
+        tryAgain.emit(Unit)
+        assertEquals(NoticeJob.Found("P1", "projects"), found.await())
+        assertEquals(300L, currentTime)
         assertEquals(1, misses)
     }
 }

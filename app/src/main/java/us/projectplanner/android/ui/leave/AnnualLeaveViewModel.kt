@@ -480,6 +480,7 @@ class AnnualLeaveViewModel @Inject constructor(
      * are the view's own. Days being sent stay picked until their answer has come.
      */
     override fun startAgain() {
+        visit++
         page.value = LeavePage.Mine
         monthOffset.value = 0
         teamMonthOffset.value = 0
@@ -489,6 +490,9 @@ class AnnualLeaveViewModel @Inject constructor(
         messageState.update { it?.forNextVisit() }
         changes.startAgain()
     }
+
+    /** Counts the page's visits: a request answered after its page closed is only told when it was not saved. */
+    private var visit = 0
 
     /** "Search name or trade". */
     fun searchTeam(text: String) {
@@ -540,6 +544,7 @@ class AnnualLeaveViewModel @Inject constructor(
         val chosen = picks.value
         if (chosen.isEmpty() || saving.value) return
         saving.value = true
+        val asked = visit
         viewModelScope.launch {
             val result = try {
                 withContext(NonCancellable) { requester.submit(basis, chosen.map { (day, slot) -> LeavePick(day, slot) }) }
@@ -548,11 +553,12 @@ class AnnualLeaveViewModel @Inject constructor(
             }
             Feedback.play(FeedbackDecision.leave(result))
             picks.update { picksAfter(result, it) }
-            messageState.value = when (result) {
+            val said = when (result) {
                 is LeaveRequestResult.Sent -> BookMessage.Done(result.selfBooked, chosen.size)
                 is LeaveRequestResult.PartlySent -> errorFor(result.problem)
                 else -> errorFor(result)
             }
+            (if (asked == visit) said else said.forNextVisit())?.let { messageState.value = it }
         }
     }
 

@@ -179,12 +179,17 @@ class LeaveDecisionsController(
 
     /** The page closed: the Decline sheet and "Request approved." go with it; why a decision was not saved is still told. */
     fun startAgain() {
+        visit++
         cancelDecline()
         _alert.update { it.takeUnless { said -> said is LeaveDecisionAlert.Done } }
     }
 
+    /** Counts the page's visits: "Request approved." is said on the one it was tapped on, or not at all. */
+    private var visit = 0
+
     private fun run(id: String, decision: LeaveDecision) {
         if (!_ui.value.enabled) return
+        val tapped = visit
         _ui.update { it.copy(busyId = id) }
         scope.launch {
             // Runs to its end even if the page closes, so a decision is never left half made.
@@ -197,7 +202,8 @@ class LeaveDecisionsController(
                 _ui.update { it.copy(busyId = null) }
             }
             Feedback.play(feedback(result, decision))
-            _alert.value = alertFor(result, decision)
+            val said = alertFor(result, decision)
+            if (visit == tapped || said !is LeaveDecisionAlert.Done) _alert.value = said
         }
     }
 
