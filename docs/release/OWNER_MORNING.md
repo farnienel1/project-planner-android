@@ -76,7 +76,7 @@ First wait until I say the newest app is on `main` and green. Use the **test org
 
 ## E. Google's questions about the app (25 minutes). Closes 4.5, 4.8, 4.9 and 4.10
 
-Testers don't need blocks E, F and G [Certain]. The public launch does, and Google then checks the app first: for some accounts that takes up to seven days, or longer in exceptional cases [Certain: its help page, 25 Dec]. For 1 January, do all three as soon as you can.
+Testers don't need blocks E, F and G [Certain]. The public launch does, and Google then checks the app first: "a few hours or up to seven days (or longer in exceptional cases)" [Certain: its help page, 25 Dec]. None of the three waits for any code, so for 1 January do them today or tomorrow. The texts to paste are in [PLAY_STORE_LISTING.md](PLAY_STORE_LISTING.md).
 
 First, on the website, invite one account for Google's reviewers to the **test organisation** as a manager. Sign in as it once, and accept anything it asks.
 
@@ -85,8 +85,8 @@ First, on the website, invite one account for Google's reviewers to the **test o
 | 35 | In Play Console: **Monitor and improve**, **Policy and programs**, **App content** | A list of forms. Save each one, and it shows as done |
 | 36 | **Privacy policy**: `https://projectplanner.us/privacy` | Done |
 | 37 | **Ads**: **No** | Done |
-| 38 | **Sign-in details** (or App access): restricted, then the reviewer's email and password. That password goes nowhere else | Done |
-| 39 | **Content rating**: a business app that people use inside their own company | A rating |
+| 38 | **Sign-in details** (or App access): restricted, then the reviewer's email and password, and the text from "Every other box Google asks for" in the listing page. That password goes nowhere else | Done |
+| 39 | **Content rating**: a tool for work. The answers are in "Content rating answers" in the listing page | A rating |
 | 40 | **Target audience**: **16–17** and **18 and over** only | Done |
 | 41 | **Advertising ID**: **No** | Done |
 | 42 | **News**: **No** | Done |
@@ -118,6 +118,7 @@ First, on the website, invite one account for Google's reviewers to the **test o
 | 55 | In Play Console: **Grow users**, **Store presence**, **Store listings**. Paste the name and both descriptions | Each count under its limit |
 | 56 | Drag in `play/icon-512.png`, `play/feature-1024x500.png` and the six files in `play/screenshots/` (all in `docs/release/`) | The icon, the banner and six pictures, with no size error |
 | 57 | Click **Save** | No red message |
+| 58 | In **Store settings** (same menu): category **Business**, a company email, website `https://projectplanner.us`, then **Save**. Everybody can see that email | All three filled in |
 
 ## Then tell me, in one message
 
