@@ -433,6 +433,18 @@ class OrganisationSettingsEditorTest {
         assertEquals(null to null, centreGiven())
     }
 
+    /** The page can stop the save until then ([OrgSettingsSaves.saveCompany]'s `beforeWrite`). */
+    @Test fun thePageIsToldAfterTheAddressIsLookedUpAndBeforeAnythingIsWritten() = runTest {
+        var told = 0
+        assertEquals(SettingsSave.Saved, mapEditor(mapRules(), FoundPlace(53.79, -1.54)).saveCompany(session(), saved, company) {
+            told++
+            assertEquals("looked up already", 1, asksFor.size)
+            assertTrue("nothing written yet", sink.written.isEmpty())
+        })
+        assertEquals(1, told)
+        assertEquals(1, sink.written.size)
+    }
+
     @Test fun withoutAnAnswerAboutTheMapNothingIsSaved() = runTest {
         for (rule in mapRules().keys) {
             assertEquals(rule, SettingsSave.RulesUnavailable, mapEditor(mapRules() - rule, FoundPlace(53.79, -1.54)).saveCompany(session(), saved, company))

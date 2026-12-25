@@ -578,6 +578,8 @@ open class ScheduleBookingModelTest {
         source.state.value = ScheduleBookingState.Ready(snapshot().copy(people = emptyList(), peopleUnread = NotRead.WAITING))
         val h = backgroundScope.harness(source, noClash())
         h.model.ready()
+        h.model.toggleDay(MONDAY)
+        advanceUntilIdle()
         h.model.openPicker()
         advanceUntilIdle()
         assertEquals(NotRead.WAITING, h.model.picker.value!!.unread)
