@@ -45,8 +45,8 @@ import javax.inject.Singleton
 
 /**
  * Invitations of "Give app access" that did not go, or whose set-up email did not, once Edit user had been left; a sign-up
- * email asked for again there, and either email of a row of Manage users, that did not go: the person who sent one is told
- * over the page they are on, once each. Kept for who sent it in which organisation, so nobody else who signs in on this
+ * email asked for again or a password reset email, there or on a row of Manage users, that did not go: the person who sent
+ * one is told over the page they are on, once each. Kept for who sent it in which organisation, so nobody else who signs in on this
  * phone, and no other organisation, is told. Display only: the words are the page's own.
  */
 @Singleton
