@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -203,10 +204,12 @@ internal fun JobVisibilityContent(
                     Modifier.padding(top = 14.dp).horizontalScroll(rememberScrollState()).testTag("projectVisibilitySettings.filter"),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    VisibilityFilter.entries.forEach { f ->
-                        HeaderChip(stringResource(f.label), selected = f == filter, tag = "projectVisibilitySettings.filter.${f.name.lowercase()}") { filter = f }
+                    Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        VisibilityFilter.entries.forEach { f ->
+                            HeaderChip(stringResource(f.label), selected = f == filter, tag = "projectVisibilitySettings.filter.${f.name.lowercase()}") { filter = f }
+                        }
                     }
-                    HeaderChip(stringResource(R.string.job_view_search), selected = searching, tag = "projectVisibilitySettings.button") {
+                    HeaderChip(stringResource(R.string.job_view_search), selected = searching, tag = "projectVisibilitySettings.button", toggle = true) {
                         searching = !searching
                         if (!searching) search = ""
                     }

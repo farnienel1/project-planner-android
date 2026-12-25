@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -656,11 +657,11 @@ internal fun TasksHubContent(
                 NavyStats(ready.tabs.map { (key, label, count) -> NavyStat("$count", label, "tasks.stat.$key", tint = statTint(key == "overdue" && count > 0)) }, Modifier.padding(top = 16.dp))
                 ready.search?.let { HubSearch(search, it.placeholder, onSearch) }
                 if (ready.scopes.isNotEmpty()) {
-                    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.padding(top = 12.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ready.scopes.forEach { (key, label) -> HeaderChip(label, ready.scope == key, "tasks.scope.$key") { onScope(key) } }
                     }
                 }
-                Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.padding(top = 12.dp).selectableGroup().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ready.tabs.forEach { (key, label, count) ->
                         HeaderChip(stringResource(R.string.job_tasks_pill_count, label, count), ready.tab == key, "tasks.tab.$key") { onTab(key) }
                     }
@@ -801,7 +802,7 @@ internal fun JobTasksContent(
             job.filter?.let { filter -> item { TaskFilterSortBar(filter, "jobTasks", { showingFilters = true }, onSort, onFilters) } }
             // Under the filters, as iOS (ProjectDetailView.swift:3115–3136).
             item {
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp).selectableGroup().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     HeaderChip(stringResource(R.string.job_tasks_assigned_to_me), job.pill == "mine", "jobTasks.pill.mine") { onPill("mine") }
                     job.counts.forEach { (key, label, count) ->
                         // iOS: "Active · n" always; Overdue and Completed show their count only above 0.

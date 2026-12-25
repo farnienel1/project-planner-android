@@ -235,7 +235,7 @@ internal fun DeadlinesContent(ui: DeadlinesUi, onBack: () -> Unit, onChoose: (De
                     list.summary, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary,
                     modifier = Modifier.padding(top = 12.dp).testTag("deadlines.summary"),
                 )
-                Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.padding(top = 12.dp).selectableGroup().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     list.tabs.forEach { (key, label, count) ->
                         HeaderChip(stringResource(R.string.job_tasks_pill_count, label, count), tab == key, "deadlines.tab.$key") { choose(list.filters.choices.copy(tab = key, search = search)) }
                     }

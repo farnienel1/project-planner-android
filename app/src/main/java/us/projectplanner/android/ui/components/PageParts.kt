@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -1074,10 +1075,11 @@ fun EmptyCard(text: String, tag: String, radius: Dp = 22.dp) {
 /**
  * A filter chip on the navy header (selected = a white capsule with dark text, in both modes); off the navy
  * ([LocalOnNavy] false) a page chip. [maxLines] 1 where the
- * iOS twin is one line with "…" (the warnings sort chips); no limit otherwise.
+ * iOS twin is one line with "…" (the warnings sort chips); no limit otherwise. [toggle]: a button that is on or off, not one of
+ * several (TalkBack offers no press on a chosen tab, so one that a second press closes could not be closed).
  */
 @Composable
-fun HeaderChip(text: String, selected: Boolean, tag: String, accent: Color = PPColor.Brand, maxLines: Int = Int.MAX_VALUE, onClick: () -> Unit) {
+fun HeaderChip(text: String, selected: Boolean, tag: String, accent: Color = PPColor.Brand, maxLines: Int = Int.MAX_VALUE, toggle: Boolean = false, onClick: () -> Unit) {
     // Off the navy ([PPSystemBar]): iOS's page chip, the card colour with a separator edge, the chosen one brand blue
     // with white words (the warnings filter chips' look).
     val onNavy = LocalOnNavy.current
@@ -1091,7 +1093,8 @@ fun HeaderChip(text: String, selected: Boolean, tag: String, accent: Color = PPC
         modifier = Modifier.clip(CircleShape)
             .background(if (onNavy) { if (selected) Color.White else PPColor.OnNavyFill } else { if (selected) PPInk.BrandFill else PPInk.Card })
             .then(if (!onNavy && !selected) Modifier.border(0.5.dp, PPSystem.Separator, CircleShape) else Modifier)
-            .selectable(selected, role = Role.Tab, onClick = onClick).padding(horizontal = 15.dp, vertical = 9.dp).testTag(tag),
+            .then(if (toggle) Modifier.toggleable(selected, role = Role.Button) { onClick() } else Modifier.selectable(selected, role = Role.Tab, onClick = onClick))
+            .padding(horizontal = 15.dp, vertical = 9.dp).testTag(tag),
     )
 }
 
