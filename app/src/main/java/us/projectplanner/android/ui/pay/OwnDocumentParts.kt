@@ -188,12 +188,17 @@ internal fun rememberOwnDocument(session: Session, documentId: String): OwnDocum
  */
 internal fun LazyListScope.ownDocument(sheet: SheetDetail, actions: OwnDocumentActions) {
     val offer = sheet.ownDocument ?: return
+    // Before the button's words, which may have had no answer either: the page would say nothing, with no Try again.
+    if (offer == OwnDocumentOffer.RulesUnavailable) {
+        item {
+            RulesUnavailableRow("pay.sheet.document", color = PPInk.RedText, style = MaterialTheme.typography.bodySmall, wordsTag = "pay.sheet.document.why")
+        }
+        return
+    }
     val words = actions.words ?: return
     when (offer) {
         is OwnDocumentOffer.Ready -> item { ReadyDocument(offer, words, actions) }
-        OwnDocumentOffer.RulesUnavailable -> item {
-            RulesUnavailableRow("pay.sheet.document", color = PPInk.RedText, style = MaterialTheme.typography.bodySmall, wordsTag = "pay.sheet.document.why")
-        }
+        OwnDocumentOffer.RulesUnavailable -> Unit // Said above.
         is OwnDocumentOffer.Checking -> {
             item { GenerateButton(words.generate, enabled = false, busy = false) {} }
             item {
