@@ -129,13 +129,14 @@ internal fun MaterialLineEditorContent(
         if (form.showsDetails) {
             item { Section(stringResource(R.string.material_line_section_details)) }
             item {
-                PPCard {
+                // iOS `customDetailsSection`: the boxes stand straight on the page, no card round them.
+                Column(Modifier.testTag("materialLine.details")) {
                     if (matched == null) {
                         Field(stringResource(R.string.material_line_item_name), form.name, required = true, placeholder = stringResource(R.string.material_line_item_name_placeholder), tag = "materialLine.itemName") { onChange(form.copy(name = it)) }
                     }
                     Field(stringResource(R.string.material_line_category), form.category, required = true, placeholder = stringResource(R.string.material_line_category_placeholder), tag = "materialLine.category") { onChange(form.copy(category = it)) }
                     if (ui.categoryChips.isNotEmpty()) {
-                        CategoryChips(ui.categoryChips, "materialLine.chips", Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) { onChange(form.copy(category = it)) }
+                        CategoryChips(ui.categoryChips, "materialLine.chips", Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { onChange(form.copy(category = it)) }
                     }
                     Field(null, form.brand, placeholder = stringResource(R.string.material_line_manufacturer), tag = "materialLine.manufacturer") { onChange(form.copy(brand = it)) }
                     Field(null, form.productCode, placeholder = stringResource(R.string.material_line_code_optional), tag = "materialLine.code") { onChange(form.copy(productCode = it)) }
@@ -162,20 +163,16 @@ internal fun MaterialLineEditorContent(
         }
         item { Section(stringResource(R.string.material_line_notes)) }
         item {
-            PPCard(radius = 11.dp) {
-                Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
-                    OutlinedTextField(
-                        value = form.notes,
-                        onValueChange = { onChange(form.copy(notes = it)) },
-                        placeholder = { Text(stringResource(R.string.material_line_notes_placeholder)) },
-                        minLines = 2,
-                        maxLines = 4,
-                        shape = RoundedCornerShape(11.dp),
-                        colors = fieldColors(),
-                        modifier = Modifier.fillMaxWidth().testTag("materialLine.notes"),
-                    )
-                }
-            }
+            OutlinedTextField(
+                value = form.notes,
+                onValueChange = { onChange(form.copy(notes = it)) },
+                placeholder = { Text(stringResource(R.string.material_line_notes_placeholder)) },
+                minLines = 2,
+                maxLines = 4,
+                shape = RoundedCornerShape(11.dp),
+                colors = fieldColors(),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("materialLine.notes"),
+            )
         }
         ui.serverWait?.let { item { ServerWaitNote(it, "materialLine", Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) } }
         item { Spacer(Modifier.height(24.dp)) }
@@ -439,7 +436,7 @@ private fun Field(
     tag: String,
     onChange: (String) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp)) {
         if (label != null) {
             Row {
                 Text(label, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink2)
