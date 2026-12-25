@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -266,6 +268,7 @@ class WorkingHoursPageTest {
         rule.showUnderEachCondition(content = page(edit = OrgEditState(hoursPreview = preview, hoursFrom = "2027-09-28"))) {
             reach("schedule").performClick()
             rule.assertTextsNotCut(tag("scheduleDate"))
+            rule.onNodeWithTag(tag("scheduleDate")).assertHeightIsAtLeast(48.dp)
         }
     }
 

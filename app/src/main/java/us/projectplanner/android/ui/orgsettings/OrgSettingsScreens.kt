@@ -78,6 +78,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.ComplianceData
@@ -91,6 +92,7 @@ import us.projectplanner.android.data.OrgSettingsSaves
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.claimedEmailsOf
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.data.WeekendCoverView
 import us.projectplanner.android.rulebook.PayrollPolicyHistoryRow
 import us.projectplanner.android.ui.components.GroupTitle
@@ -134,6 +136,19 @@ enum class OrgSection(val id: String) {
 }
 
 /**
+ * Who the Warnings page's exclusion list offers ([OrgSettingsSaves.excludablePeople] over the organisation's [users]). While
+ * either has no rulebook answer, Try again ([asked], `PlannedListener.retryAsks`) asks once more.
+ */
+internal fun exclusionList(
+    users: Flow<Live>, asked: Flow<Unit>?, people: suspend (List<JsonObject>) -> List<ExcludablePerson>?,
+): Flow<AccountLoad<List<ExcludablePerson>>> = users.map<Live, AccountLoad<List<ExcludablePerson>>> { live ->
+    when (live) {
+        Live.RulesUnavailable -> AccountLoad.RulesUnavailable
+        is Live.Rows -> people(live.items)?.let { AccountLoad.Ready(it) } ?: AccountLoad.RulesUnavailable
+    }
+}.startedAgain(asked) { it == AccountLoad.RulesUnavailable }
+
+/**
  * Organisation settings (A70–A76): [OrganisationSettingsData] over the live organisation document, and the saves (wave 6
  * slice 1) through [OrgSettingsEditController] over [OrgSettingsSaves].
  */
@@ -171,25 +186,18 @@ class OrgSettingsViewModel @Inject constructor(
         .flatMapLatest { it?.people ?: flowOf(OrganisationHubPeople()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OrganisationHubPeople())
 
-    private val users = MutableStateFlow<Flow<Live>?>(null)
+    private val exclusions = MutableStateFlow<Flow<AccountLoad<List<ExcludablePerson>>>?>(null)
 
-    /** The Warnings page's exclusion list ([OrgSettingsSaves.excludablePeople] over the organisation's users). */
-    val people: StateFlow<AccountLoad<List<ExcludablePerson>>> = users
-        .flatMapLatest { source -> source?.map<Live, Live?> { it } ?: flowOf<Live?>(null) }
-        .map { live ->
-            when (live) {
-                null -> AccountLoad.Loading
-                Live.RulesUnavailable -> AccountLoad.RulesUnavailable
-                is Live.Rows -> saves.excludablePeople(live.items)?.let { AccountLoad.Ready(it) } ?: AccountLoad.RulesUnavailable
-            }
-        }
+    /** The Warnings page's exclusion list ([exclusionList]). */
+    val people: StateFlow<AccountLoad<List<ExcludablePerson>>> = exclusions
+        .flatMapLatest { it ?: flowOf(AccountLoad.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountLoad.Loading)
 
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
         val account = accountData(session, shared, config, viewModelScope)
         data.value = OrganisationSettingsData(shared.engine, account.organizationDocument, session, asked = shared.listener.retryAsks)
-        users.value = shared.organization(session).users
+        exclusions.value = exclusionList(shared.organization(session).users, shared.listener.retryAsks, saves::excludablePeople)
         hubData.value = OrganisationHubData(
             shared.engine, account.organizationDocument, shared.organization(session).users, session,
             claimedEmails = claimedEmailsOf(shared.listener, session.organizationId), asked = shared.listener.retryAsks,

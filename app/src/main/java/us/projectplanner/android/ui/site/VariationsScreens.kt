@@ -733,10 +733,8 @@ internal fun VariationDetailContent(
                     EvidenceGrid(shown.evidence) { file, tile ->
                         // Not on the person's own uploads, as iOS (`fileReportAllowed`).
                         val report = FileReportTarget(VARIATION_EVIDENCE_SURFACE, shown.id, file.storagePath, file.name)
-                        EvidenceTile(file, report, FileReportPeople(viewerUserId, uploadedByUserId = file.uploadedByUid), { if (!opening) onReportFile(it) }, tile) {
-                            // The form comes over the page any moment: nothing opens under it, to be there again once it closes.
-                            if (!opening) onOpenFile(file)
-                        }
+                        // While the form is about to come over the page nothing opens under it, to be there again once it closes.
+                        EvidenceTile(file, report, FileReportPeople(viewerUserId, uploadedByUserId = file.uploadedByUid), { if (!opening) onReportFile(it) }, tile, enabled = !opening) { onOpenFile(file) }
                     }
                 }
             }
@@ -878,12 +876,12 @@ private fun EvidenceGrid(files: List<VariationFile>, tile: @Composable (Variatio
 }
 
 @Composable
-private fun EvidenceTile(file: VariationFile, report: FileReportTarget, people: FileReportPeople, onReport: (FileReportTarget) -> Unit, modifier: Modifier, onClick: () -> Unit) {
+private fun EvidenceTile(file: VariationFile, report: FileReportTarget, people: FileReportPeople, onReport: (FileReportTarget) -> Unit, modifier: Modifier, enabled: Boolean, onClick: () -> Unit) {
     val menu = rememberFileReportMenu(report, people)
     Box(modifier) {
         Column(
             Modifier.fillMaxWidth().heightIn(min = 80.dp).clip(RoundedCornerShape(16.dp)).background(PPInk.Card)
-                .reportableClickable(menu, if (file.url != null) onClick else null)
+                .then(if (enabled) Modifier.reportableClickable(menu, if (file.url != null) onClick else null) else Modifier)
                 .padding(8.dp).testTag("variation.evidence.${file.id}"),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {

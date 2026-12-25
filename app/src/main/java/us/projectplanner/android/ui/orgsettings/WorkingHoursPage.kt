@@ -417,13 +417,18 @@ internal fun ScheduleHoursDialog(edit: OrgEditState, actions: OrgEditActions, ta
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 val label = stringResource(R.string.hours_schedule_from)
-                TwoSides(
+                // The box is the button: [TwoSides] is only as tall as its words.
+                Box(
                     Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { picking = true }
                         .semantics(mergeDescendants = true) {}.testTag("$tag.scheduleDate"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    title = { Text(label, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink) },
+                    contentAlignment = Alignment.CenterStart,
                 ) {
-                    Text(if (edit.hoursFrom.isBlank()) "—" else dayLabel(edit.hoursFrom), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.textFor(PPInk.Blue))
+                    TwoSides(
+                        Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        title = { Text(label, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink) },
+                    ) {
+                        Text(if (edit.hoursFrom.isBlank()) "—" else dayLabel(edit.hoursFrom), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.textFor(PPInk.Blue))
+                    }
                 }
                 Text(stringResource(R.string.hours_schedule_note), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             }

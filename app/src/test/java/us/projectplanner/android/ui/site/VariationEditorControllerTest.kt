@@ -903,6 +903,24 @@ class VariationEditorControllerTest {
         assertNull(c.alert.value)
     }
 
+    /** The page closed while a variation was still being read: Edit is not greyed out at the next visit, and the late answer changes nothing. */
+    @Test fun aVariationStillBeingReadIsForgottenWhenThePageCloses() = test {
+        val late = CompletableDeferred<Unit>()
+        saving.openHold = late
+        val c = controller()
+        c.openEdit("v1")
+        c.cancel()
+        assertNull(c.opening.value)
+        val now = CompletableDeferred<Unit>()
+        saving.openHold = now
+        c.openEdit("v1")
+        late.complete(Unit)
+        assertEquals("the one asked for now is still on its way", "v1", c.opening.value)
+        assertNull(c.alert.value)
+        now.complete(Unit)
+        assertNull(c.opening.value)
+    }
+
     // MARK: - Evidence
 
     private val VariationEditorController.names get() = ui.evidence.map { it.name to it.queued }

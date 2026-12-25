@@ -1,6 +1,8 @@
 package us.projectplanner.android.ui.site
 
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.activity.ComponentActivity
@@ -20,6 +22,9 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -171,6 +176,17 @@ class VariationsContentTest {
         rule.onNodeWithText("Costs · £300.00").assertExists()
         rule.onNodeWithTag("variation.evidence.e1").performClick()
         assertEquals(listOf("e1"), files)
+    }
+
+    /** Edit was pressed and the form is on its way: a file opened now would be there again once the form closes. */
+    @Test fun aFileCannotBePressedWhileTheVariationOpensForEdit() {
+        var opening by mutableStateOf(false)
+        rule.setContent { VariationDetailContent(PageState.Ready(page), "v1", "Europe/London", onBack = {}, onOpenFile = {}, opening = opening) }
+        rule.onNodeWithTag("variation.page").performScrollToNode(hasTestTag("variation.evidence.e1"))
+        rule.onNodeWithTag("variation.evidence.e1").assertHasClickAction()
+        opening = true
+        rule.waitForIdle()
+        rule.onNodeWithTag("variation.evidence.e1").assertHasNoClickAction()
     }
 
     /** iOS `VariationDetailView`: "Report a problem with this file" on a long press, not on what you uploaded yourself (P80). */
