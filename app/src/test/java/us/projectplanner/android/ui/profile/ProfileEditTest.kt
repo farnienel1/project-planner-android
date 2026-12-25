@@ -104,7 +104,7 @@ class ProfileEditTest {
         val queued = QueuedValues(mobile = "0711")
         val edit = ProfileEdit(
             mobile = "0799", vat = SensitiveDraft(typed = "GB9"), utr = SensitiveDraft(removed = true), queued = queued,
-            mobileNote = ProfileNote.Saved, billingNote = ProfileNote.SavedOffline, maxLength = 20,
+            mobileNote = ProfileNote.Saved, billingNote = ProfileNote.SavedOffline, notKept = ProfileNote.NotKept(vat = true, utr = false), maxLength = 20,
         )
         assertTrue(edit.dirty(p))
         val left = edit.discarded()
@@ -114,6 +114,7 @@ class ProfileEditTest {
         assertEquals(SensitiveDraft(), left.utr)
         assertNull(left.mobileNote)
         assertNull(left.billingNote)
+        assertNull(left.notKept)
         assertEquals(queued, left.queued)
         assertEquals(20, left.maxLength)
     }
@@ -126,29 +127,34 @@ class ProfileEditTest {
         assertFalse(text, "GB999" in text || "9876543210" in text)
 
         val back = ProfileEdit(maxLength = 20).back(readFilled<FilledProfile>(text)!!)
-        assertEquals(ProfileEdit(mobile = "0799", billingNote = ProfileNote.NotKept(vat = true, utr = true), maxLength = 20), back)
-        assertEquals("closed again before it was typed again: still said", back.billingNote, ProfileEdit().back(back.filled()!!).billingNote)
+        assertEquals(ProfileEdit(mobile = "0799", notKept = ProfileNote.NotKept(vat = true, utr = true), maxLength = 20), back)
+        assertEquals("closed again before it was typed again: still said", back.notKept, ProfileEdit().back(back.filled()!!).notKept)
 
         // Only one was typed, and the other removed: a Remove is no number, so it stays pressed.
         val one = ProfileEdit(vat = SensitiveDraft(removed = true), utr = SensitiveDraft(typed = "9876543210"))
-        assertEquals(ProfileEdit(vat = SensitiveDraft(removed = true), billingNote = ProfileNote.NotKept(vat = false, utr = true)), ProfileEdit().back(one.filled()!!))
+        assertEquals(ProfileEdit(vat = SensitiveDraft(removed = true), notKept = ProfileNote.NotKept(vat = false, utr = true)), ProfileEdit().back(one.filled()!!))
 
         // What was typed since stays, and nothing is said over it.
         val since = ProfileEdit(mobile = "0711", vat = SensitiveDraft(typed = "GB1"))
         assertEquals(since, since.back(typed.filled()!!))
     }
 
-    /** The line names what is still to be entered again: one number entered, or the mobile saved alone, does not clear the other. */
+    /** The line names what is still to be entered again. Entering one number, or a Save and what it says, does not clear the other. */
     @Test fun whatWasNotKeptIsSaidUntilItIsEnteredAgain() {
-        val p = profile()
-        val both = ProfileEdit(mobile = "0799", billingNote = ProfileNote.NotKept(vat = true, utr = true))
-        assertEquals(ProfileNote.NotKept(vat = false, utr = true), both.billingNoteAfter(vat = true))
-        assertEquals(ProfileNote.NotKept(vat = true, utr = false), both.billingNoteAfter(utr = true))
-        assertNull(ProfileEdit(billingNote = ProfileNote.NotKept(vat = true, utr = false)).billingNoteAfter(vat = true))
-        assertNull(ProfileEdit().billingNoteAfter(vat = true))
+        val both = ProfileEdit(mobile = "0799", billingNote = ProfileNote.Saved, notKept = ProfileNote.NotKept(vat = true, utr = true))
+        val vat = SensitiveDraft(typed = "GB999")
+        val utr = SensitiveDraft(typed = "9876543210")
+        val vatTyped = both.withVat(vat)
+        assertEquals("the last Save's words go, the other number's line stays", both.copy(vat = vat, billingNote = null, notKept = ProfileNote.NotKept(vat = false, utr = true)), vatTyped)
+        assertEquals(ProfileNote.NotKept(vat = true, utr = false), both.withUtr(utr).notKept)
+        assertNull(vatTyped.withUtr(utr).notKept)
+        assertNull(ProfileEdit().withVat(vat).notKept)
 
-        assertEquals("only the mobile is saved", both.billingNote, both.billingNoteKept(p))
-        assertNull("a Save of a VAT number says its own result", both.copy(vat = SensitiveDraft(typed = "GB999")).billingNoteKept(p))
-        assertNull(ProfileEdit(mobile = "0799").billingNoteKept(p))
+        // The VAT number saved, or refused: its own words, and the UTR number is still asked for, also after the app closes again.
+        for (said in listOf(ProfileNote.Saved, ProfileNote.SavedOffline, ProfileNote.Failed("offline"))) {
+            val after = vatTyped.copy(vat = SensitiveDraft(), mobile = null, billingNote = said)
+            assertEquals(ProfileNote.NotKept(vat = false, utr = true), after.notKept)
+            assertEquals(after.notKept, ProfileEdit().back(after.filled()!!).notKept)
+        }
     }
 }

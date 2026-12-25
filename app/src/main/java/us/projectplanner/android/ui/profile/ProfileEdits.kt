@@ -89,6 +89,8 @@ data class ProfileEdit(
     val saving: Boolean = false,
     val mobileNote: ProfileNote? = null,
     val billingNote: ProfileNote? = null,
+    /** What is still to be entered again after Android closed the app. Not [billingNote]: a Save says its own result there, and this stays. */
+    val notKept: ProfileNote.NotKept? = null,
     /** `SENSITIVE_VALUE_MAX`: typing stops there (iOS `SensitiveFieldEditor`); null while unknown (Save still asks). */
     val maxLength: Int? = null,
 ) {
@@ -119,20 +121,18 @@ data class ProfileEdit(
      * iOS `ProfileLeaveGuard.onLeave` (Continue on "Unsaved changes"): the drafts and the notes go; what was queued
      * offline (a real pending write), a save in flight and [maxLength] stay.
      */
-    fun discarded(): ProfileEdit = copy(mobile = null, vat = SensitiveDraft(), utr = SensitiveDraft(), mobileNote = null, billingNote = null)
+    fun discarded(): ProfileEdit = copy(mobile = null, vat = SensitiveDraft(), utr = SensitiveDraft(), mobileNote = null, billingNote = null, notKept = null)
 
-    /** The line under the billing details once [vat] or [utr] is entered again: [ProfileNote.NotKept] goes on naming the other one. */
-    fun billingNoteAfter(vat: Boolean = false, utr: Boolean = false): ProfileNote? =
-        (billingNote as? ProfileNote.NotKept)?.let { it.copy(vat = it.vat && !vat, utr = it.utr && !utr) }?.takeIf { it.vat || it.utr }
+    /** With [vat] entered again or removed: what was said of the last Save goes, and [notKept] names only the UTR number, if that is still missing. */
+    fun withVat(vat: SensitiveDraft): ProfileEdit = copy(vat = vat, billingNote = null, notKept = notKept?.copy(vat = false)?.takeIf { it.utr })
 
-    /** The line that stays while a Save runs and after it: [ProfileNote.NotKept], when the Save has nothing of the billing details. */
-    fun billingNoteKept(p: MyProfile): ProfileNote? = billingNote.takeIf { it is ProfileNote.NotKept && !billingDirty(p) }
+    /** [withVat] for the UTR number. */
+    fun withUtr(utr: SensitiveDraft): ProfileEdit = copy(utr = utr, billingNote = null, notKept = notKept?.copy(utr = false)?.takeIf { it.vat })
 
     /** [FilledProfile] of what is typed and not saved; null: nothing is. */
     fun filled(): FilledProfile? {
-        val lost = billingNote as? ProfileNote.NotKept
         return FilledProfile(
-            mobile, vatTyped = vat.typed.isNotBlank() || lost?.vat == true, utrTyped = utr.typed.isNotBlank() || lost?.utr == true,
+            mobile, vatTyped = vat.typed.isNotBlank() || notKept?.vat == true, utrTyped = utr.typed.isNotBlank() || notKept?.utr == true,
             vatRemoved = vat.removed, utrRemoved = utr.removed,
         ).takeIf { it != FilledProfile() }
     }
@@ -140,10 +140,10 @@ data class ProfileEdit(
     /** With [before] back; what was typed since stays. */
     fun back(before: FilledProfile): ProfileEdit {
         val withMobile = copy(mobile = mobile ?: before.mobile)
-        if (vat != SensitiveDraft() || utr != SensitiveDraft() || billingNote != null) return withMobile
+        if (vat != SensitiveDraft() || utr != SensitiveDraft() || billingNote != null || notKept != null) return withMobile
         return withMobile.copy(
             vat = SensitiveDraft(removed = before.vatRemoved), utr = SensitiveDraft(removed = before.utrRemoved),
-            billingNote = ProfileNote.NotKept(before.vatTyped, before.utrTyped).takeIf { it.vat || it.utr },
+            notKept = ProfileNote.NotKept(before.vatTyped, before.utrTyped).takeIf { it.vat || it.utr },
         )
     }
 

@@ -50,14 +50,14 @@ class MyProfileEditContentTest {
 
     /** Known issue #810: typed when Android closed the app, never kept, and said in plain words on every phone. */
     @Test fun aPrivateNumberThatWasNotKeptIsSaid() {
-        val tag = "settingsProfileDetail.billingMessage"
+        val tag = "settingsProfileDetail.billingNotKept"
         val shown = listOf(
             ProfileNote.NotKept(vat = true, utr = false) to "The VAT number you typed was not kept when the app closed, because it is private. Type it again.",
             ProfileNote.NotKept(vat = false, utr = true) to "The UTR number you typed was not kept when the app closed, because it is private. Type it again.",
             ProfileNote.NotKept(vat = true, utr = true) to "The VAT and UTR numbers you typed were not kept when the app closed, because they are private. Type them again.",
         )
         val note = mutableStateOf(shown.first().first)
-        rule.showUnderEachCondition(content = { MyProfileContent(AccountLoad.Ready(profile()), onBack = {}, edit = ProfileEdit(billingNote = note.value)) }) { condition ->
+        rule.showUnderEachCondition(content = { MyProfileContent(AccountLoad.Ready(profile()), onBack = {}, edit = ProfileEdit(notKept = note.value)) }) { condition ->
             for ((said, words) in shown) {
                 note.value = said
                 rule.waitForIdle()
@@ -66,6 +66,17 @@ class MyProfileEditContentTest {
                 rule.textOf(tag).assertTextNotCut()
                 if (condition.dark) rule.textOf(tag).assertStandsOutInDark()
             }
+        }
+    }
+
+    /** One number entered again and saved: that is said, and the other one is still asked for. */
+    @Test fun aSaveDoesNotHideTheNumberStillToBeEntered() {
+        rule.setContent {
+            MyProfileContent(AccountLoad.Ready(profile()), onBack = {}, edit = ProfileEdit(billingNote = ProfileNote.Saved, notKept = ProfileNote.NotKept(vat = false, utr = true)))
+        }
+        for (tag in listOf("settingsProfileDetail.billingNotKept", "settingsProfileDetail.billingMessage")) {
+            rule.onNodeWithTag("settingsProfileDetail.page").performScrollToNode(hasTestTag(tag))
+            rule.onNodeWithTag(tag).assertExists()
         }
     }
 
