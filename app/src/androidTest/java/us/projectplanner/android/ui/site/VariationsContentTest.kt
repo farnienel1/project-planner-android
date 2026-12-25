@@ -187,6 +187,8 @@ class VariationsContentTest {
     @Test fun duplicateIdsDoNotCrashTheList() {
         val twin = variation("v1", "VO-009", "open", "Twin")
         rule.setContent { VariationsListContent(PageState.Ready(page.copy(variations = page.variations + twin)), "all", onFilter = {}, onBack = {}, onOpen = {}) }
+        // Under the phone's own bars the third card can start below the edge, where the list has not made it yet.
+        rule.onNodeWithTag("variations.page").performScrollToNode(hasText("Twin"))
         rule.onNodeWithText("Twin").assertExists()
     }
 
