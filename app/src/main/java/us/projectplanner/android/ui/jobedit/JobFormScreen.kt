@@ -375,7 +375,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.createBody(
         ) { v -> actions.onEdit { it.copy(description = v) } }
     }
     ui.error?.let { item { ErrorText(it, ui.smallWorks) } }
-    item { Spacer(Modifier.height(24.dp)) }
 }
 
 @Composable
@@ -831,7 +830,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editBody(
         RulesUnavailableRow("jobForm.error", modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = PPInk.RedText, style = MaterialTheme.typography.bodySmall, wordsTag = "jobForm.error")
     }
     ui.error?.let { item { ErrorText(it, ui.smallWorks) } }
-    item { Spacer(Modifier.height(28.dp)) }
 }
 
 @Composable

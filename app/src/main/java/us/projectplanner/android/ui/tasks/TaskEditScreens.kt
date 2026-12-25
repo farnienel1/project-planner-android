@@ -299,7 +299,6 @@ internal fun TaskFormContent(
                 }
             }
         }
-        item { Spacer(Modifier.height(32.dp)) }
     } }
     if (picking) {
         OrganizationDayPickerDialog(
@@ -398,7 +397,6 @@ internal fun TaskCompleteContent(
                 FormField(ui.notes, word("notesPlaceholder"), ui.notesMax, "taskComplete.notes", singleLine = false, onChange = onNotes)
             }
         }
-        item { Spacer(Modifier.height(24.dp)) }
     } }
 }
 

@@ -220,7 +220,6 @@ internal fun ScheduleSubcontractorContent(ui: ScheduleSubcontractorUi, actions: 
                     r.firmName?.let { name -> item { AttendanceSection(name, r, actions) } }
                     item { CalendarSection(r, actions) }
                     if (r.days.isNotEmpty()) item { SelectedDatesSection(r, actions) }
-                    item { Spacer(Modifier.padding(bottom = 24.dp)) }
                 }
             }
         }

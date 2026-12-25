@@ -197,6 +197,7 @@ import us.projectplanner.android.data.VariationNotices
 import us.projectplanner.android.data.VariationNotifier
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.session.OneSignOut
 import javax.inject.Singleton
 
 /** Logcat tag for a held save's clean-up that failed after its page had gone (known issue #128). */
@@ -1177,15 +1178,12 @@ object DataModule {
 
     /**
      * Sends Delete my account one press at a time, in a scope that lives as long as the app, so leaving the page cannot
-     * cancel the request or the clean-up after the server deleted the login (forget this phone's queue, then sign out;
-     * iOS `finishDeletedLogin`).
+     * cancel the request or the clean-up after the server deleted the login: the app's one sign-out ([OneSignOut]), waited for
+     * (iOS `finishDeletedLogin`, whose `signOut` is `AppSignOut.perform`).
      */
     @Provides @Singleton
-    fun provideAccountDeletionRunner(deleter: AccountDeleter, offlineSync: OfflineSyncControl, auth: AuthRepository): AccountDeletionRunner =
-        AccountDeletionRunner(deleter, CoroutineScope(SupervisorJob() + Dispatchers.Default)) {
-            offlineSync.clearOnSignOut()
-            auth.signOut()
-        }
+    fun provideAccountDeletionRunner(deleter: AccountDeleter, oneSignOut: OneSignOut): AccountDeletionRunner =
+        AccountDeletionRunner(deleter, CoroutineScope(SupervisorJob() + Dispatchers.Default)) { oneSignOut.finish() }
 
     /** Whether a write control may be used offline: the rulebook's `offlineAvailability` (RULEBOOK §2). */
     @Provides @Singleton

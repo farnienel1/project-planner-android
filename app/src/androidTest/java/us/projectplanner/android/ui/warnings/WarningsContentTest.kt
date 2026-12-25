@@ -362,6 +362,15 @@ class WarningsContentTest {
         rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.notice.materials-j1-2026-12-15"))
     }
 
+    /** Two checks under one chip, and one could not run or is still loading: the chip counts what the other found. */
+    @Test fun aChipOfTwoChecksCountsWhatTheOtherOneFound() {
+        show(WarningsUi.Ready(listOf(clash, qualification), emptyList(), "oldest", null, false, skipped = listOf("manager clashes"), waiting = listOf("unverified accounts")))
+        rule.onNodeWithTag("warnings.skipped").assertExists()
+        rule.onNodeWithTag("warnings.waiting").assertExists()
+        rule.onNodeWithTag("warnings.filter.clashes").performScrollTo().assertTextEquals("Clashes · 1")
+        rule.onNodeWithTag("warnings.filter.qualifications").performScrollTo().assertTextEquals("Qualifications · 1")
+    }
+
     /** The same for the Clashes chip when either clash check had no answer (review of #382, Low). */
     @Test fun clashesThatCouldNotRunAreNeverNone() {
         show(WarningsUi.Ready(listOf(material), emptyList(), "oldest", null, false, skipped = listOf("manager clashes")))

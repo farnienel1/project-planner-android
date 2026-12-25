@@ -281,7 +281,6 @@ internal fun OrgSettingsEditContent(
                     OrgSection.Leave -> leavePage(edit, base, actions, tag)
                 }
                 edit.notes[page]?.let { note -> item { NoteLine(note, page, "$tag.note") } }
-                item { Spacer(Modifier.padding(bottom = 24.dp)) }
             }
             AbbreviationLimit(edit.abbreviationLimits)
         }
