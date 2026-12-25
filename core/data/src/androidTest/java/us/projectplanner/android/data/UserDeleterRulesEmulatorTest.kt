@@ -128,7 +128,7 @@ class UserDeleterRulesEmulatorTest {
         val rosters = SessionNoticeRosters(engine, ReplaySessionContext(), { who.uid }, reader, FirestoreOrganizationUsersQuery(who.db))
         val notices = BookingLeaveNotices(engine, writer, reader, rosters, DeferredLeaveNoticeQueue(NoQueue), scope) { who.uid }
         val deleter = UserDeleter(
-            engine, writer, FirestoreUserDeleteReads(who.db), NoJobs, MutableStateFlow(true),
+            engine, writer, FirestoreUserDeleteReads(engine, who.db), NoJobs, MutableStateFlow(true),
             deletedNotices = OperativeDeletedNotifier(engine, rosters, notices, scope),
         )
         val result = deleter.delete(rig().session(who), opened(person))
