@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.qualifications
 
+import android.content.res.Configuration
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -8,9 +9,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -297,6 +300,50 @@ class QualificationsContentTest {
             rule.onNodeWithTag("$page.save").assertIsDisplayed().performClick()
         }
         assertEquals(listOf("save", "save"), actions.calls)
+    }
+
+    /** [content] on a phone that says it is [height] dp tall; its page has 400 of them. */
+    @Composable
+    private fun PhoneOf(height: Int, content: @Composable () -> Unit) =
+        CompositionLocalProvider(LocalConfiguration provides Configuration(LocalConfiguration.current).apply { screenHeightDp = height }) { Box(Modifier.height(400.dp)) { content() } }
+
+    /**
+     * Save can be pressed from anywhere down the list, and what comes of it is said at the top. Failed before: nothing in sight changed.
+     * On a phone under 600 dp tall the title goes with the page, and the bar alone stays.
+     */
+    @Test fun aRefusedOrWaitingSaveIsSaidInSight() {
+        val changed = form(gold, ipaf).copy(hasChanges = true)
+        var shown by mutableStateOf(changed)
+        var mine by mutableStateOf(true)
+        var height by mutableStateOf(800)
+        rule.setContent { key(mine, height) { PhoneOf(height) { MyQualificationsContent(listed(shown), onBack = {}, mine = mine) } } }
+        for (tall in listOf(800, 568)) for (page in listOf("myQualifications", "personQualifications")) {
+            shown = changed
+            height = tall
+            mine = page == "myQualifications"
+            rule.waitForIdle()
+            reach(page, "add").assertIsDisplayed()
+            shown = changed.copy(problem = "Not saved.")
+            rule.onNodeWithTag("$page.problem").assertIsDisplayed()
+            // Once: the page is the person's again.
+            reach(page, "add").assertIsDisplayed()
+            shown = changed.copy(saving = true)
+            rule.waitForIdle()
+            shown = changed.copy(saving = true, waiting = true)
+            rule.onNodeWithTag("$page.waiting").assertIsDisplayed()
+            rule.onNodeWithTag("$page.save").assertIsDisplayed()
+        }
+    }
+
+    @Test fun aRefusalAlreadyShownMovesNothingWhenThePhoneIsTurned() {
+        var height = 800
+        val tester = StateRestorationTester(rule)
+        tester.setContent { PhoneOf(height) { MyQualificationsContent(listed(form(gold, ipaf).copy(hasChanges = true, problem = "Not saved.")), onBack = {}) } }
+        rule.onNodeWithTag("myQualifications.problem").assertIsDisplayed()
+        reach("myQualifications", "add").assertIsDisplayed()
+        height = 568
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("myQualifications.add").assertIsDisplayed()
     }
 
     @Test fun theDayIsPickedOnTheOrganisationsCalendar() {

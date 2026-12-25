@@ -439,19 +439,15 @@ fun PPPage(
         body()
         item { PageFoot() }
     }
-    if (barStays) {
-        Column(Modifier.fillMaxSize().background(PPInk.Page).clearOfTheSides()) {
-            top(true, headerStays != false)
-            LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("$tag.page"), state = listState) {
-                if (headerStays == false) item { top(false, true) }
-                rows()
-            }
+    // One list, whatever stays over it, and its first row is always the top's, also with nothing left for it: a page may keep more
+    // over the list on a phone upright than on its side ([keepsMoreThanTheBar]), and a turn must not lose what is open in a row,
+    // nor the place it is scrolled to.
+    Column(Modifier.fillMaxSize().background(PPInk.Page).clearOfTheSides()) {
+        if (barStays) top(true, headerStays != false)
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("$tag.page"), state = listState) {
+            item { if (!barStays) top(true, true) else if (headerStays == false) top(false, true) }
+            rows()
         }
-        return
-    }
-    LazyColumn(Modifier.fillMaxSize().background(PPInk.Page).clearOfTheSides().testTag("$tag.page"), state = listState) {
-        item { top(true, true) }
-        rows()
     }
 }
 

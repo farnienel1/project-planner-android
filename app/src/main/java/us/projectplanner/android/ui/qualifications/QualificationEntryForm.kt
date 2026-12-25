@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import us.projectplanner.android.ui.components.AlertDialog
@@ -201,7 +202,8 @@ internal fun LibraryEntryNotSaved(problem: LibraryEntryProblem?, onDismiss: () -
 internal fun LibraryEntryDialog(ui: LibraryEntryUi?, actions: LibraryEntryActions) {
     if (ui == null) return
     Dialog(onDismissRequest = actions::cancel, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Box(Modifier.fillMaxSize().background(PPInk.Page)) { LibraryEntryContent(ui, actions) }
+        // Its own window: the room for the keyboard is made here, not by the shell.
+        Box(Modifier.fillMaxSize().background(PPInk.Page).imePadding()) { LibraryEntryContent(ui, actions) }
     }
 }
 
