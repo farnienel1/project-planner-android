@@ -115,6 +115,7 @@ import us.projectplanner.android.data.SiteAuditsPage
 import us.projectplanner.android.data.SiteJob
 import us.projectplanner.android.data.SiteState
 import us.projectplanner.android.data.StoredFileFetcher
+import us.projectplanner.android.data.keptWhileReadAgain
 import us.projectplanner.android.data.organizationLogoUrl
 import us.projectplanner.android.data.siteAuditJob
 import us.projectplanner.android.rulebook.EngineState
@@ -208,7 +209,7 @@ class JobSiteAuditsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SiteAuditReportUi())
 
     val state: StateFlow<SiteState<SiteAuditsPage>> = data
-        .flatMapLatest { it?.page ?: flowOf(SiteState.Loading) }
+        .flatMapLatest { it?.page?.keptWhileReadAgain() ?: flowOf(SiteState.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SiteState.Loading)
 
     fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String) {
@@ -804,7 +805,7 @@ private fun ShareReportRow(report: SiteAuditReportUi, onShare: () -> Unit) {
                 TextButton(onClick = notice.retry, modifier = Modifier.testTag("siteAuditDetail.share.retry")) { Text(stringResource(R.string.try_again)) }
             }
             SiteAuditReportNotice.Failed -> Text(
-                stringResource(R.string.viewer_cannot_open),
+                stringResource(R.string.hsp_failed),
                 color = PPInk.RedText,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 6.dp).testTag("siteAuditDetail.share.failed"),

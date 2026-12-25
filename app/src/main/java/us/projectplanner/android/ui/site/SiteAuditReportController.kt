@@ -61,7 +61,7 @@ sealed interface SiteAuditReportNotice {
     /** "Couldn't load the rules — try again" with Try again. */
     data class RulesUnavailable(val retry: () -> Unit) : SiteAuditReportNotice
 
-    /** The PDF could not be written: Android's generic "could not be opened" line. */
+    /** The PDF could not be made: "The PDF could not be made. Try again.", as for a toolbox talk's (iOS says nothing here). */
     data object Failed : SiteAuditReportNotice
 }
 

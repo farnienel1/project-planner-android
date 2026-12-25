@@ -1,5 +1,8 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.runningReduce
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.rulebook.text
 
@@ -17,6 +20,16 @@ sealed interface SiteState<out T> {
         val offline: Boolean,
     ) : SiteState<T>
 }
+
+/**
+ * What is shown stays while it is read again. A page's lists stop a few seconds after the app is left (a phone call, the
+ * screen off) and start from "not read yet" when it is back: without this the page went back to its spinner then, and took
+ * down whatever stood over it, the toolbox talk being signed with its drawing too. Until something is there, Loading is
+ * still Loading, and "Couldn't load the rules" always comes through.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+fun <T> Flow<SiteState<T>>.keptWhileReadAgain(): Flow<SiteState<T>> =
+    runningReduce { shown, next -> if (next == SiteState.Loading && shown is SiteState.Ready) shown else next }
 
 /** The job a site page belongs to, as `parseJobDocument` read it: its number and site name for the header. */
 data class SiteJob(val id: String, val kind: String, val jobNumber: String, val siteName: String) {
