@@ -1,12 +1,23 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.rulebook.OrganizationSessionProfile
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.memberLineManagerPathAnswer
 import us.projectplanner.android.rulebook.organizationOpenDecision
 import us.projectplanner.android.rulebook.organizationSessionUser
+import us.projectplanner.android.rulebook.parseUserDocument
 import us.projectplanner.android.rulebook.permissionLevelOf
+import us.projectplanner.android.rulebook.text
 
 /**
  * What a company that is not the person's home one knows about them, as the session read it: the inputs of the
@@ -126,4 +137,34 @@ suspend fun RulebookEngine.sessionUserDocument(session: Session, stored: JsonObj
         creatorUserId = inputs.creatorUserId,
         lineManagerRecord = inputs.lineManagerRecord,
     )?.user
+}
+
+/** The signed-in person's own name and photo, as `parseUserDocument` reads them. Display only. */
+data class SignedInPerson(val firstName: String?, val surname: String?, val displayName: String?, val photoUrl: String?) {
+    companion object {
+        fun of(user: JsonObject) = SignedInPerson(user.text("firstName"), user.text("surname"), user.text("displayName"), user.text("profilePhotoURL"))
+    }
+}
+
+/**
+ * [SignedInPerson] from the live `users/{uid}` (iOS `userStore.currentUser`), so a photo or a name changed while the app
+ * is open shows on Home and in Settings at once: [Session.user] is the copy from when the company opened, and a change
+ * that gives no other access leaves it as it is ([SessionAccessWatch]). The session's copy first; after that the last one
+ * shown, also when it is collected again, while the document is not there or the rulebook has no answer.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+fun signedInPerson(engine: RulebookEngine, listener: PlannedListener, session: Session): Flow<SignedInPerson> {
+    val last = MutableStateFlow(SignedInPerson.of(session.user))
+    return listener.listenDocument("users/${session.uid}")
+        .mapNotNull { it.documents.firstOrNull()?.data }
+        .distinctUntilChanged()
+        .mapLatest { stored ->
+            engine.sessionUserDocument(session, stored)
+                ?.let { engine.parseUserDocument(session.uid, it, session.annualLeaveDefaults, session.timeZone) }
+                ?.let { SignedInPerson.of(it) }
+        }
+        .filterNotNull()
+        .onEach { last.value = it }
+        .onStart { emit(last.value) }
+        .distinctUntilChanged()
 }

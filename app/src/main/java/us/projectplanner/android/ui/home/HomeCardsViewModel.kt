@@ -10,9 +10,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -20,6 +20,8 @@ import us.projectplanner.android.data.HomeCardsData
 import us.projectplanner.android.data.HomeCardsState
 import us.projectplanner.android.data.OnboardingDismisser
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SignedInPerson
+import us.projectplanner.android.data.signedInPerson
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.safeExternalUrl
 import us.projectplanner.android.rulebook.settingsHeaderText
@@ -55,13 +57,28 @@ internal suspend fun greetingFromEmail(engine: RulebookEngine, session: Session)
 }
 
 /**
+ * The avatar of [person]: the same name and `safeExternalUrl` photo the Settings hub shows. Null without the rulebook's
+ * answer. As the Settings header: the stored name, else the email's first part.
+ */
+internal suspend fun homeAvatar(engine: RulebookEngine, person: SignedInPerson, email: String?): HomeAvatar? {
+    val photo = engine.safeExternalUrl(person.photoUrl) ?: return null
+    val name = person.displayName?.trim()?.ifEmpty { null } ?: email?.substringBefore('@')?.replaceFirstChar { it.uppercase() } ?: ""
+    return HomeAvatar(name, photo.value)
+}
+
+/**
  * Home's admin cards ([HomeCardsData]) and the avatar that opens the profile page. iOS: `HomeView` with
  * `GettingStartedHomeCard`, `OrgComplianceHomeReminderCard` and the header's `ProfilePhotoAvatar`.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class HomeCardsViewModel @Inject constructor(private val dismisser: OnboardingDismisser) : ViewModel() {
-    private val data = MutableStateFlow<Pair<HomeCardsData, Flow<HomeAvatar?>>?>(null)
+    private val data = MutableStateFlow<HomeCardsData?>(null)
+
+    /** [signedInPerson] of the open session, with what [homeAvatar] needs beside it. */
+    private class Me(val engine: RulebookEngine, val email: String?, val live: Flow<SignedInPerson>)
+
+    private val me = MutableStateFlow<Me?>(null)
     private val _emailGreeting = MutableStateFlow<String?>(null)
     private var session: Session? = null
 
@@ -71,11 +88,19 @@ class HomeCardsViewModel @Inject constructor(private val dismisser: OnboardingDi
     val hideProblem: StateFlow<HideProblem?> = _hideProblem.asStateFlow()
 
     val cards: StateFlow<HomeCardsState> = data
-        .flatMapLatest { it?.first?.state ?: flowOf(HomeCardsState.Loading) }
+        .flatMapLatest { it?.state ?: flowOf(HomeCardsState.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeCardsState.Loading)
 
-    val avatar: StateFlow<HomeAvatar?> = data
-        .flatMapLatest { it?.second ?: flowOf(null) }
+    /** The signed-in person's name and photo, live; null until Home opens. */
+    val person: StateFlow<SignedInPerson?> = me
+        .flatMapLatest { it?.live ?: flowOf(null) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val avatar: StateFlow<HomeAvatar?> = person
+        .mapLatest { now ->
+            val asked = me.value
+            if (now == null || asked == null) null else homeAvatar(asked.engine, now, asked.email)
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** The greeting's name for an account with no first name ([greetingFromEmail]), null until the rulebook answers. */
@@ -85,7 +110,8 @@ class HomeCardsViewModel @Inject constructor(private val dismisser: OnboardingDi
         if (data.value != null) return
         val cards = HomeCardsData(shared.engine, shared.organization(session), shared.listener, session, hidden = dismisser.hidden)
         this.session = session
-        data.value = cards to avatar(shared.engine, session)
+        data.value = cards
+        me.value = Me(shared.engine, session.email ?: session.user.text("email"), signedInPerson(shared.engine, shared.listener, session))
         viewModelScope.launch { _emailGreeting.value = greetingFromEmail(shared.engine, session) }
     }
 
@@ -94,7 +120,7 @@ class HomeCardsViewModel @Inject constructor(private val dismisser: OnboardingDi
      * and is never waited on; the server's answer plays the haptic, and a refusal brings the card back with the iOS words.
      */
     fun hide() {
-        val cards = data.value?.first ?: return
+        val cards = data.value ?: return
         val session = session ?: return
         _hideProblem.value = null
         viewModelScope.launch {
@@ -120,23 +146,6 @@ class HomeCardsViewModel @Inject constructor(private val dismisser: OnboardingDi
 
     /** "Try again" under "Couldn't load the rules": the cards ask the rulebook again. */
     fun retry() {
-        data.value?.first?.retry()
-    }
-
-    /**
-     * The avatar from the signed-in users document only (no listeners): the same name and `safeExternalUrl` photo the
-     * Settings hub shows, without a second set of organisation and config listeners. Null without the rulebook's answer.
-     */
-    private fun avatar(engine: RulebookEngine, session: Session): Flow<HomeAvatar?> = flow {
-        val photo = engine.safeExternalUrl(session.user.text("profilePhotoURL"))
-        if (photo == null) {
-            emit(null)
-            return@flow
-        }
-        // As the Settings header: the stored name, else the email's first part.
-        val displayName = session.user.text("displayName")?.trim()?.ifEmpty { null }
-        val email = session.email ?: session.user.text("email")
-        val name = displayName ?: email?.substringBefore('@')?.replaceFirstChar { it.uppercase() } ?: ""
-        emit(HomeAvatar(name, photo.value))
+        data.value?.retry()
     }
 }

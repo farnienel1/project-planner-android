@@ -42,7 +42,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import us.projectplanner.android.R
 import us.projectplanner.android.data.HomeFiguresState
 import us.projectplanner.android.data.Session
-import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.data.SignedInPerson
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -97,6 +97,8 @@ fun HomeScreen(
     val hideProblem by extras.hideProblem.collectAsStateWithLifecycle()
     val avatar by extras.avatar.collectAsStateWithLifecycle()
     val emailGreeting by extras.emailGreeting.collectAsStateWithLifecycle()
+    // Live, so a name put right in Manage users is the one greeted; the session's own until Home has read it.
+    val person = extras.person.collectAsStateWithLifecycle().value ?: SignedInPerson.of(session.user)
     LaunchedEffect(session) { home.open(session, shared) }
     val homeState by home.state.collectAsStateWithLifecycle()
     val dayLabel by home.dayLabel.collectAsStateWithLifecycle()
@@ -150,7 +152,7 @@ fun HomeScreen(
             ) {
                 HomeGreetingRow(
                     dayLabel = dayLabel,
-                    greeting = stringResource(R.string.home_greeting, greetingName(session, emailGreeting)),
+                    greeting = stringResource(R.string.home_greeting, greetingName(person, emailGreeting)),
                     refreshing = refreshing,
                     unread = (unread ?: 0) > 0,
                     avatar = avatar,
@@ -298,8 +300,8 @@ internal fun HomeGreetingRow(
 
 /** iOS `greetingFirstName`: the stored first name, else the sign-in email's first part ([emailGreeting]), else "there". */
 @Composable
-private fun greetingName(session: Session, emailGreeting: String?): String =
-    session.user.text("firstName")?.takeIf { it.isNotBlank() }
+private fun greetingName(person: SignedInPerson, emailGreeting: String?): String =
+    person.firstName?.takeIf { it.isNotBlank() }
         ?: emailGreeting
         ?: stringResource(R.string.home_greeting_fallback)
 
