@@ -98,6 +98,7 @@ import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.iosSpacer
 import us.projectplanner.android.ui.components.ppNavyBackdrop
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.components.rememberTypedText
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
@@ -756,13 +757,18 @@ internal fun SearchField(
     asTyped: Boolean = false,
     onChange: (String) -> Unit,
 ) {
+    val typed = rememberTypedText(value)
+    val change = { text: String ->
+        typed.type(text)
+        onChange(text)
+    }
     OutlinedTextField(
-        value = value,
-        onValueChange = onChange,
+        value = typed.text,
+        onValueChange = change,
         placeholder = { Text(placeholder) },
         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = PPInk.Ink3) },
-        trailingIcon = clearLabel?.takeIf { value.isNotEmpty() }?.let { label ->
-            { IconButton(onClick = { onChange("") }, modifier = Modifier.testTag("$tag.clear")) { Icon(Icons.Rounded.Cancel, contentDescription = label, tint = PPInk.Ink3) } }
+        trailingIcon = clearLabel?.takeIf { typed.text.isNotEmpty() }?.let { label ->
+            { IconButton(onClick = { change("") }, modifier = Modifier.testTag("$tag.clear")) { Icon(Icons.Rounded.Cancel, contentDescription = label, tint = PPInk.Ink3) } }
         },
         singleLine = true,
         keyboardOptions = if (asTyped) KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false) else KeyboardOptions.Default,

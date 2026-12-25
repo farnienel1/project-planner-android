@@ -48,7 +48,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -240,9 +243,14 @@ private fun Header(r: ScheduleSubcontractorUi.Ready) {
 @Composable
 private fun FirmsSection(r: ScheduleSubcontractorUi.Ready, actions: ScheduleSubcontractorActions) {
     SectionTitle(stringResource(R.string.schedule_sub_choose))
+    // The words being typed live here: the list answers a moment later, and must not take a letter back.
+    var typed by remember { mutableStateOf(r.search) }
     OutlinedTextField(
-        value = r.search,
-        onValueChange = actions.onSearch,
+        value = typed,
+        onValueChange = {
+            typed = it
+            actions.onSearch(it)
+        },
         leadingIcon = { Icon(Icons.Rounded.Search, null) },
         placeholder = { Text(stringResource(R.string.schedule_sub_search)) },
         singleLine = true,

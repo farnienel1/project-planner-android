@@ -347,6 +347,8 @@ class ScheduleContentTest {
         assertEquals(listOf(1), moved)
         rule.onNodeWithTag("jobgrid.page").performScrollToNode(hasTestTag("jobgrid.legend"))
         rule.onNodeWithText("Std + OT").assertIsDisplayed()
+        // iOS `SchedulingV2Legend`: each word has a square in the colour of the tiles it stands for.
+        for (tone in listOf("standard", "split", "otOnly", "leave", "halfDay", "requested")) rule.onNodeWithTag("jobgrid.legend.$tone").assertExists()
     }
 
     private fun fullGrid() = grid().let { g ->

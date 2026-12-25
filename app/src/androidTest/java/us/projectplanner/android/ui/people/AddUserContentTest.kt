@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -143,6 +144,18 @@ class AddUserContentTest {
         rule.onNodeWithTag("addUser.accountType.operative").assertUsable()
         rule.onNodeWithTag("addUser.accountType.admin").assertDoesNotExist()
         rule.onNodeWithTag("addUser.accountType.manager").assertDoesNotExist()
+    }
+
+    /** The page is worked out again after each letter and answers later: until then what was typed stays, and is what is kept. */
+    @Test fun lettersTypedBeforeThePageAnswersAreKept() {
+        val actions = Recorder()
+        val form = filled.copy(firstName = "")
+        rule.setContent { AddUserContent(PageState.Ready(ui(form)), actions, onClose = {}) }
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.enterFirstName"))
+        rule.onNodeWithTag("addUser.enterFirstName").performTextInput("Jo")
+        rule.onNodeWithTag("addUser.enterFirstName").performTextInput("anna")
+        rule.waitForIdle()
+        assertEquals("Joanna", actions.updates.last()(form).firstName)
     }
 
     @Test fun nextIsGreyedOutUntilTheRulebookIsSatisfied() {

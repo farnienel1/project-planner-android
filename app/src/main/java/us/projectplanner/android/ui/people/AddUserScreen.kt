@@ -100,6 +100,7 @@ import us.projectplanner.android.ui.components.StepTracker
 import us.projectplanner.android.ui.components.TrackerStep
 import us.projectplanner.android.ui.components.barButtonFontSize
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.components.rememberTypedText
 import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFamily
@@ -476,11 +477,11 @@ private fun EmploymentFields(ui: AddUserUi, actions: AddUserActions) {
         SideBySide(
             {
                 Label(stringResource(R.string.add_user_vat))
-                BoxedInput(f.vat, stringResource(R.string.add_user_vat_hint), "$TAG.ifVATRegistered") { v -> actions.update { it.copy(vat = v.take(max)) } }
+                BoxedInput(f.vat, stringResource(R.string.add_user_vat_hint), "$TAG.ifVATRegistered", max) { v -> actions.update { it.copy(vat = v) } }
             },
             {
                 Label(stringResource(R.string.add_user_utr))
-                BoxedInput(f.utr, stringResource(R.string.add_user_utr_hint), "$TAG.uniqueTaxpayerReference") { v -> actions.update { it.copy(utr = v.take(max)) } }
+                BoxedInput(f.utr, stringResource(R.string.add_user_utr_hint), "$TAG.uniqueTaxpayerReference", max) { v -> actions.update { it.copy(utr = v) } }
             },
         )
     }
@@ -860,12 +861,17 @@ private fun Field(label: String, value: String, hint: String, tag: String, keybo
 }
 
 @Composable
-private fun Input(value: String, hint: String, tag: String, keyboard: KeyboardType = KeyboardType.Text, capitals: Boolean = false, onChange: (String) -> Unit) {
+private fun Input(value: String, hint: String, tag: String, keyboard: KeyboardType = KeyboardType.Text, capitals: Boolean = false, max: Int = Int.MAX_VALUE, onChange: (String) -> Unit) {
+    val typed = rememberTypedText(value)
     Box(Modifier.fillMaxWidth().heightIn(min = 30.dp), contentAlignment = Alignment.CenterStart) {
-        if (value.isEmpty()) Text(hint, fontSize = 15.sp, color = PPInk.Ink2)
+        if (typed.text.isEmpty()) Text(hint, fontSize = 15.sp, color = PPInk.Ink2)
         BasicTextField(
-            value = value,
-            onValueChange = onChange,
+            value = typed.text,
+            onValueChange = {
+                val kept = it.take(max)
+                typed.type(kept)
+                onChange(kept)
+            },
             singleLine = true,
             keyboardOptions = KeyboardOptions(
                 keyboardType = keyboard,
@@ -913,10 +919,10 @@ private fun Pills(items: List<Pair<String, String>>, selected: String, tag: Stri
 
 /** A tax number's own box (iOS `ppFormField`). */
 @Composable
-private fun BoxedInput(value: String, hint: String, tag: String, onChange: (String) -> Unit) {
+private fun BoxedInput(value: String, hint: String, tag: String, max: Int, onChange: (String) -> Unit) {
     val shape = RoundedCornerShape(12.dp)
     Box(Modifier.fillMaxWidth().clip(shape).background(PPInk.Page).border(0.5.dp, PPInk.Line, shape).padding(horizontal = 12.dp, vertical = 10.dp)) {
-        Input(value, hint, tag, capitals = true, onChange = onChange)
+        Input(value, hint, tag, capitals = true, max = max, onChange = onChange)
     }
 }
 

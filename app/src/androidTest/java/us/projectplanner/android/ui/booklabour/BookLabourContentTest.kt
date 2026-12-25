@@ -694,4 +694,15 @@ class BookLabourContentTest {
             rule.assertTextsNotCut("managerScheduleContent.secondBooking")
         }
     }
+
+    /** The list answers a moment after each letter: until then what was typed stays. */
+    @Test fun lettersTypedBeforeTheListAnswersAreKept() {
+        val heard = mutableListOf<String>()
+        val job = BookLabourJobUi("job-1", "C1", "One Riverside Walk", "Acme Homes")
+        rule.setContent { BookLabourContent(ready(step = BookLabourStep.Jobs(false), jobs = listOf(job), jobsTotal = 1), BookLabourActions(onSearch = { heard += it })) }
+        on("bookLabourFlow.search").performTextInput("River")
+        on("bookLabourFlow.search").performTextInput("side")
+        rule.waitForIdle()
+        assertEquals("Riverside", heard.last())
+    }
 }

@@ -129,6 +129,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.components.rememberTypedText
 import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.leave.LeavePalette
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
@@ -653,11 +654,15 @@ private fun TradePicker(ui: EditUserUi, actions: EditUserActions, tag: String) {
         }
     }
     if (ui.tradeCustomShown) {
+        val typed = rememberTypedText(ui.trade.custom)
         Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 60.dp, end = 14.dp, bottom = 10.dp), contentAlignment = Alignment.CenterStart) {
-            if (ui.trade.custom.isEmpty()) Text(stringResource(R.string.edit_user_trade_custom_hint), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
+            if (typed.text.isEmpty()) Text(stringResource(R.string.edit_user_trade_custom_hint), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
             BasicTextField(
-                value = ui.trade.custom,
-                onValueChange = actions::setTradeCustom,
+                value = typed.text,
+                onValueChange = {
+                    typed.type(it)
+                    actions.setTradeCustom(it)
+                },
                 enabled = !ui.saving,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = PPInk.Ink, fontWeight = FontWeight.Medium),
@@ -687,13 +692,12 @@ private fun TaxIdsCard(ui: EditUserUi, actions: EditUserActions, tag: String) {
             is SensitiveFields.Shown -> {
                 // `sections.sensitive`: admins edit VAT and UTR (P226).
                 val enabled = ui.loaded.sections.sensitive
-                fun limit(text: String) = text.take(sensitive.maxLength)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 14.dp)) {
                     IconChip(Icons.Rounded.Description, PPInk.Violet, PPInk.VioletTint)
                     SensitiveEditor(
                         label = stringResource(R.string.edit_user_vat), placeholder = stringResource(R.string.edit_user_vat_placeholder),
-                        saved = sensitive.vat, masked = sensitive.vatMasked, draft = ui.draft.vat, enabled = enabled, tag = "$tag.vatNumber",
-                        onType = { actions.setVat(ui.draft.vat.copy(typed = limit(it), removed = if (it.isNotEmpty()) false else ui.draft.vat.removed)) },
+                        saved = sensitive.vat, masked = sensitive.vatMasked, draft = ui.draft.vat, enabled = enabled, tag = "$tag.vatNumber", maxLength = sensitive.maxLength,
+                        onType = { actions.setVat(ui.draft.vat.copy(typed = it, removed = if (it.isNotEmpty()) false else ui.draft.vat.removed)) },
                         onRemoved = { actions.setVat(ui.draft.vat.copy(typed = "", removed = it)) },
                     )
                 }
@@ -702,8 +706,8 @@ private fun TaxIdsCard(ui: EditUserUi, actions: EditUserActions, tag: String) {
                     IconChip(Icons.Rounded.Tag, PPInk.Amber, PPInk.AmberTint)
                     SensitiveEditor(
                         label = stringResource(R.string.edit_user_utr), placeholder = stringResource(R.string.edit_user_utr_placeholder),
-                        saved = sensitive.utr, masked = sensitive.utrMasked, draft = ui.draft.utr, enabled = enabled, tag = "$tag.utrNumber",
-                        onType = { actions.setUtr(ui.draft.utr.copy(typed = limit(it), removed = if (it.isNotEmpty()) false else ui.draft.utr.removed)) },
+                        saved = sensitive.utr, masked = sensitive.utrMasked, draft = ui.draft.utr, enabled = enabled, tag = "$tag.utrNumber", maxLength = sensitive.maxLength,
+                        onType = { actions.setUtr(ui.draft.utr.copy(typed = it, removed = if (it.isNotEmpty()) false else ui.draft.utr.removed)) },
                         onRemoved = { actions.setUtr(ui.draft.utr.copy(typed = "", removed = it)) },
                     )
                 }

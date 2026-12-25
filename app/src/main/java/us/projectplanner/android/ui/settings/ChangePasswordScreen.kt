@@ -58,6 +58,7 @@ import us.projectplanner.android.rulebook.passwordPolicyError
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.rememberTypedText
 import us.projectplanner.android.ui.auth.SignedOutNotice
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.util.UUID
@@ -259,16 +260,20 @@ internal fun ChangePasswordContent(
 @Composable
 internal fun SecureRow(label: String, placeholder: String, value: String, enabled: Boolean, tag: String, onChange: (String) -> Unit) {
     var shown by rememberSaveable(tag) { mutableStateOf(false) }
+    val typed = rememberTypedText(value)
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
-                if (value.isEmpty()) {
+                if (typed.text.isEmpty()) {
                     Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
                 }
                 BasicTextField(
-                    value = value,
-                    onValueChange = onChange,
+                    value = typed.text,
+                    onValueChange = {
+                        typed.type(it)
+                        onChange(it)
+                    },
                     enabled = enabled,
                     singleLine = true,
                     visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
