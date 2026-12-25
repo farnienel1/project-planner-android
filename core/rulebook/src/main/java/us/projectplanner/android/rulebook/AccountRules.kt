@@ -126,11 +126,17 @@ suspend fun RulebookEngine.dataCheckPanelVisible(viewerIsAdmin: Boolean, enabled
 
 /** `readStoredRates({ payBasis, dayRate, hourlyRate })`: `{ payBasis, dayRate, hourlyRate }`. iOS: `CanonicalBusinessEngine.readStoredRates`. */
 suspend fun RulebookEngine.readStoredRates(person: JsonObject): JsonObject? =
-    answer("readStoredRates", JsonObject(mapOf(
-        "payBasis" to (person["payBasis"] ?: JsonNull),
-        "dayRate" to (person["dayRate"] ?: JsonNull),
-        "hourlyRate" to (person["hourlyRate"] ?: JsonNull),
-    ))) as? JsonObject
+    answer("readStoredRates", storedRates(person)) as? JsonObject
+
+/** [readStoredRates] of each of [people], in order, in trips ([batchInTrips]); null when any had no answer. */
+suspend fun RulebookEngine.readPeoplesStoredRates(people: List<JsonObject>): List<JsonObject>? =
+    batchInTrips(people.map { RuleCall("readStoredRates", args(storedRates(it))) }).map { it.valueOrNull() as? JsonObject ?: return null }
+
+private fun storedRates(person: JsonObject) = JsonObject(mapOf(
+    "payBasis" to (person["payBasis"] ?: JsonNull),
+    "dayRate" to (person["dayRate"] ?: JsonNull),
+    "hourlyRate" to (person["hourlyRate"] ?: JsonNull),
+))
 
 /**
  * `formatMoney(amount, currencyCode, { decimals: 2 })`. iOS: `OrgMoney.format` (`RulebookFoundation.swift` :100–103),

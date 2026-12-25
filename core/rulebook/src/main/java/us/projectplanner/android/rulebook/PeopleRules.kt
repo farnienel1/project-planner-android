@@ -122,6 +122,12 @@ suspend fun RulebookEngine.canManageSubcontractors(user: JsonObject): Boolean? =
 suspend fun RulebookEngine.canViewPersonPay(viewer: JsonObject, subject: JsonObject, roster: List<JsonObject>, context: String): Boolean? =
     call("canViewPersonPay", args(viewer, subject, JsonArray(roster), JsonObject(mapOf("context" to JsonPrimitive(context))))).valueOrNull().bool()
 
+/** [canViewPersonPay] for each of [subjects], in order, in trips ([batchInTrips]); null when any had no answer. */
+suspend fun RulebookEngine.canViewPeoplePay(viewer: JsonObject, subjects: List<JsonObject>, roster: List<JsonObject>, context: String): List<Boolean>? {
+    val options = JsonObject(mapOf("context" to JsonPrimitive(context)))
+    return batchInTrips(subjects.map { RuleCall("canViewPersonPay", args(viewer, it, JsonArray(roster), options)) }).map { it.valueOrNull().bool() ?: return null }
+}
+
 // MARK: Pay (§8)
 
 /**
@@ -166,3 +172,57 @@ suspend fun RulebookEngine.mergeJobTypeCatalogues(stored: List<String>, recovere
 
 /** A text constant the rulebook exports (`USER_MISSING_LEVEL_MESSAGE`, …). iOS: `CanonicalBusinessEngine.constant`. */
 suspend fun RulebookEngine.textConstant(name: String): String? = constant(name).valueOrNull().text()
+
+// MARK: Finding a person on the lists (§11, 1.178.0, P350; web `lib/canonical/peopleSearch.ts`, phones only)
+
+/**
+ * `peopleSearch({ people, query })`: the people the search box finds, best match first; nothing typed, everybody by name.
+ * Each person `{ firstName, surname, email, mobileNumber }` with an `id`, which comes back as given. iOS has no wrapper yet
+ * (`ManageOperativesSearch.matches` / `rank` / `sorted`; its hand-off v1.178.0). Null: no answer, never the whole list.
+ */
+suspend fun RulebookEngine.peopleSearch(people: List<JsonObject>, query: String): List<JsonObject>? =
+    call("peopleSearch", args(JsonObject(mapOf("people" to JsonArray(people), "query" to JsonPrimitive(query))))).valueOrNull().objects()
+
+/**
+ * `peopleFilter({ people, field, text, pending })`: the people whose [field] (a [PeopleFilterField.field]) holds [text], in the
+ * order given. For the last three fields of Operatives each person also has `startDateText`, `qualificationNames`, and
+ * `dayRate` / `hourlyRate` (`readStoredRates`, null unless `canViewPersonPay` lets this viewer see them); [pending] (the
+ * Pending tab) leaves everybody in for those. iOS has no wrapper yet (`operativeUserPassesTextFilter`,
+ * `ManagersView.filteredManagers`; its hand-off v1.178.0). Null: no answer, never the whole list.
+ */
+suspend fun RulebookEngine.peopleFilter(people: List<JsonObject>, field: String, text: String, pending: Boolean): List<JsonObject>? =
+    call(
+        "peopleFilter",
+        args(JsonObject(mapOf(
+            "people" to JsonArray(people), "field" to JsonPrimitive(field), "text" to JsonPrimitive(text), "pending" to JsonPrimitive(pending),
+        ))),
+    ).valueOrNull().objects()
+
+/** One field of a filter sheet: its key for [peopleFilter], its name, and the words in the empty text box while it is chosen. */
+data class PeopleFilterField(val field: String, val label: String, val placeholder: String)
+
+/** A page's filter sheet: its title, the heading over the fields (null: none), the one over the text, and its fields in order. */
+data class PeopleFilterSheet(val title: String, val fieldHeading: String?, val textHeading: String, val fields: List<PeopleFilterField>)
+
+/**
+ * `PEOPLE_FILTER_SHEETS[page]`, [page] "operatives" or "managers". iOS has no wrapper yet (`OperativeFilterOptionsView`,
+ * `ManagerFilterOptionsView`; its hand-off v1.178.0). Null: no answer.
+ */
+suspend fun RulebookEngine.peopleFilterSheet(page: String): PeopleFilterSheet? {
+    val sheet = (constant("PEOPLE_FILTER_SHEETS").valueOrNull() as? JsonObject)?.get(page) as? JsonObject ?: return null
+    return PeopleFilterSheet(
+        title = sheet["title"].text() ?: return null,
+        fieldHeading = sheet["fieldHeading"].text(),
+        textHeading = sheet["textHeading"].text() ?: return null,
+        fields = sheet["fields"].objects()?.map {
+            PeopleFilterField(it["field"].text() ?: return null, it["label"].text() ?: return null, it["placeholder"].text() ?: return null)
+        }?.takeIf { it.isNotEmpty() } ?: return null,
+    )
+}
+
+/**
+ * `peopleFilterLine(field, text)`: the line over a filtered list, "Filter: Surname - smith". Ask it only with a text: the
+ * rulebook has no line without one, so null here is no answer. iOS has no wrapper yet (its hand-off v1.178.0).
+ */
+suspend fun RulebookEngine.peopleFilterLine(field: String, text: String): String? =
+    call("peopleFilterLine", args(JsonPrimitive(field), JsonPrimitive(text))).valueOrNull().text()

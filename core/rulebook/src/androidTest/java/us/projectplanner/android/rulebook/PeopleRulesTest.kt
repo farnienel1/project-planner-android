@@ -2,6 +2,7 @@ package us.projectplanner.android.rulebook
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -228,5 +229,80 @@ class PeopleRulesTest {
             JsonObject(mapOf("tradeTypePreset" to JsonPrimitive("Other"), "tradeTypeCustom" to JsonPrimitive(" Glazier "))),
         )
         assertEquals(listOf("Electrician", "—", "Glazier"), engine.staffTradeLabels(people))
+    }
+
+    // MARK: - Finding a person on the lists (1.178.0, P350)
+
+    /** People as web's fixture has them (CrossPlatformContract.json `ruleCalls`); the expected orders are its answers. */
+    private val searched = objsOf(
+        """[{"id":"ann","firstName":"Ann","surname":"Smith","email":"ann@site.example","mobileNumber":"07700 900123","startDateText":"12 Jan 2026","dayRate":150.25,"qualificationNames":["ECS Gold Card","First Aid"]},
+           {"id":"joann","firstName":"Jo","surname":"Annand","email":"jo@site.example","startDateText":"3 Feb 2025","hourlyRate":22.5},
+           {"id":"dan","firstName":"Dan","surname":"Hann","email":"annex@site.example","startDateText":"1 Dec 2024","dayRate":1500,"hourlyRate":22},
+           {"id":"zoe","firstName":"Zoë","surname":"Élan","email":"zoe@site.example","mobileNumber":"+44 7700 900456","dayRate":0},
+           {"id":"smith","firstName":"Smith","surname":"Ann-Marie","email":"sam@site.example","mobileNumber":""},
+           {"id":"invited","firstName":"","surname":"","email":"anna@site.example"}]""",
+    )
+
+    @Test fun theSearchFindsPeopleBestMatchFirst() = runTest {
+        // Nothing typed: everybody, by name.
+        assertEquals(listOf("ann", "invited", "dan", "joann", "smith", "zoe"), ids(engine.peopleSearch(searched, "")))
+        // A name that starts with it comes before one that only holds it.
+        assertEquals(listOf("ann", "invited", "joann", "smith", "dan"), ids(engine.peopleSearch(searched, " ANN ")))
+        // Every word must match, in the name's own order first.
+        assertEquals(listOf("ann", "smith"), ids(engine.peopleSearch(searched, "ann smith")))
+        assertEquals(listOf("ann"), ids(engine.peopleSearch(searched, "900123")))
+        assertEquals(emptyList<String>(), ids(engine.peopleSearch(searched, "nobody")))
+        assertEquals("each person comes back as given", searched.first(), answered(engine.peopleSearch(searched, "ann smith")).first())
+    }
+
+    @Test fun theFilterKeepsWhoseFieldHoldsTheText() = runTest {
+        suspend fun found(field: String, text: String, pending: Boolean = false) = ids(engine.peopleFilter(searched, field, text, pending))
+        assertEquals(listOf("ann", "dan"), found("firstName", "AN"))
+        assertEquals(listOf("joann", "dan", "smith"), found("surname", "ann"))
+        assertEquals(listOf("dan"), found("email", "annex"))
+        assertEquals(listOf("ann", "zoe"), found("mobileNumber", "7700"))
+        assertEquals(listOf("ann"), found("startDate", "jan 2026"))
+        assertEquals(listOf("ann"), found("qualifications", "gold"))
+        assertEquals(listOf("ann", "dan"), found("dayRate", "150"))
+        assertEquals("nothing typed keeps everybody", searched.size, found("surname", "").size)
+        // On Pending the last three leave everybody in; the others still count.
+        listOf("startDate" to "jan 2026", "qualifications" to "gold", "dayRate" to "150").forEach { (field, text) ->
+            assertEquals(field, searched.size, found(field, text, pending = true).size)
+        }
+        assertEquals(listOf("dan"), found("email", "annex", pending = true))
+        // Somebody whose pay the viewer may not see is sent with no rate, so no rate finds them.
+        val hidden = searched.map { JsonObject(it - "dayRate" - "hourlyRate" + ("dayRate" to JsonNull) + ("hourlyRate" to JsonNull)) }
+        assertEquals(emptyList<String>(), ids(engine.peopleFilter(hidden, "dayRate", "150", false)))
+    }
+
+    @Test fun theFilterSheetsAndTheLineAreTheRulebooks() = runTest {
+        val operatives = answered(engine.peopleFilterSheet("operatives"))
+        assertEquals(listOf("Filter", null, "Search text"), listOf(operatives.title, operatives.fieldHeading, operatives.textHeading))
+        assertEquals(listOf("firstName", "surname", "email", "startDate", "qualifications", "dayRate"), operatives.fields.map { it.field })
+        val managers = answered(engine.peopleFilterSheet("managers"))
+        assertEquals(listOf("Filter Managers", "Filter By", "Search"), listOf(managers.title, managers.fieldHeading, managers.textHeading))
+        assertEquals(listOf("firstName", "surname", "email", "mobileNumber"), managers.fields.map { it.field })
+        assertEquals(setOf("Enter search term"), managers.fields.map { it.placeholder }.toSet())
+        assertEquals("Filter: Start Date - ann", engine.peopleFilterLine("startDate", "ann"))
+        (operatives.fields + managers.fields).forEach { assertEquals("Filter: ${it.label} - x", engine.peopleFilterLine(it.field, "x")) }
+        assertEquals("a page with no sheet", null, engine.peopleFilterSheet("admins"))
+    }
+
+    /** The list forms answer as the single ones do, in order. */
+    @Test fun theListFormsAnswerAsTheSingleOnes() = runTest {
+        val viewers = listOf(roster[0], roster[1], roster[2])
+        viewers.forEach { viewer ->
+            assertEquals(roster.map { engine.canViewPersonPay(viewer, it, roster, "profile") }, engine.canViewPeoplePay(viewer, roster, roster, "profile"))
+        }
+        assertEquals(searched.map { engine.readStoredRates(it) }, engine.readPeoplesStoredRates(searched))
+        val rows = objsOf(
+            """[{"id":"r1","email":"op1@example.test","firstName":"Sam","lastName":"Hill","linkedUserId":"op1","qualifications":[{"id":"cscs","name":"CSCS"}]},
+               {"id":"r2","email":"op2@example.test","firstName":"Ann","lastName":"Cole"}]""",
+        )
+        val people = roster.filter { it.containsKey("email") }.map { JsonObject(mapOf("id" to it.getValue("id"), "email" to it.getValue("email"))) }
+        val own = answered(engine.operativeRowsForPeople(people, rows, roster))
+        assertEquals(people.map { engine.operativeRowsForPerson(it, rows, roster) }, own)
+        assertEquals(listOf("r1"), ids(own[people.indexOfFirst { it["id"] == JsonPrimitive("op1") }]))
+        assertEquals(own.map { engine.personQualifications(it, null) }, engine.peoplesQualifications(own))
     }
 }
