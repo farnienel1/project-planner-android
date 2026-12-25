@@ -297,6 +297,8 @@ class BookLabourModel(
      * every bookable project or small work), and Back there closes it.
      */
     private val selfBooking: Boolean = false,
+    /** Something was not saved and the person has left the page (it was opened again since): the app-wide "Change not saved". */
+    private val refusedAfterLeaving: () -> Unit = {},
     /** The screen closes ([booked]: a booking was saved). */
     private val onClose: (booked: Boolean) -> Unit = {},
 ) {
@@ -995,13 +997,16 @@ class BookLabourModel(
      * arrived since Continue), then the save plan; rows to decide open "Check these days", else it saves.
      */
     private fun book(place: BookLabourPlace, hours: ScheduleHoursChoice, namedSlot: String? = null, warned: Boolean = false) {
-        val snap = snapshot ?: return
-        if (draft.value.saving || finished) return
-        val party = partyOf(snap, draft.value)
-        if (party.isEmpty()) return
+        val tapped = draft.value
+        if (tapped.saving || finished) return
+        if (partyOf(snapshot ?: return, tapped).isEmpty()) return
         draft.update { it.copy(saving = true) }
         scope.launch {
             val stop = { alert: BookLabourAlert -> draft.update { it.copy(saving = false) }; post(alert) }
+            if (!earlierSavesEnded()) return@launch
+            val snap = snapshot ?: return@launch stop(BookLabourAlert.RulesUnavailable)
+            val party = partyOf(snap, tapped)
+            if (party.isEmpty()) return@launch stop(BookLabourAlert.RulesUnavailable)
             if (party.size > 1) {
                 val blocks = source.blocks(snap, party) ?: return@launch stop(BookLabourAlert.BlocksUnavailable)
                 if (blocks.isNotEmpty()) return@launch stop(BookLabourAlert.Blocked(blocks.map { it.name }, blocks.first().message))
@@ -1049,6 +1054,18 @@ class BookLabourModel(
             }
             proceed(input, asked)
         }
+    }
+
+    /**
+     * Another page's save may still be writing: the bookings are read after it has ended, so none is made twice. False:
+     * the page was left and opened again meanwhile. Nothing is saved then (this visit's bookings are no longer kept up
+     * to date), and the app says so.
+     */
+    private suspend fun earlierSavesEnded(): Boolean {
+        withContext(NonCancellable) { saver.waitForEarlierSaves() }
+        if (currentCoroutineContext().isActive) return true
+        refusedAfterLeaving()
+        return false
     }
 
     /** Rows to decide open "Check these days"; with none, it saves. */
@@ -1125,12 +1142,12 @@ class BookLabourModel(
     /** "Book" on "Check these days". */
     fun bookChecked() {
         val p = pending.value ?: return
-        val snap = snapshot ?: return
         if (_check.value?.canBook != true || draft.value.saving) return
         draft.update { it.copy(saving = true) }
         pending.value = null
         scope.launch {
-            val input = source.input(snap, session, partyOf(snap, draft.value), p.place, p.hours, p.decisions, saver)
+            if (!earlierSavesEnded()) return@launch
+            val input = snapshot?.let { snap -> source.input(snap, session, partyOf(snap, draft.value), p.place, p.hours, p.decisions, saver) }
             if (input == null) {
                 draft.update { it.copy(saving = false) }
                 return@launch post(BookLabourAlert.RulesUnavailable)
@@ -1148,8 +1165,12 @@ class BookLabourModel(
         // Once started, the per-day writes finish even if the page closes (Back) meanwhile: never half a save.
         val report = withContext(NonCancellable) { saver.save(session, input) }
         Feedback.play(FeedbackDecision.bookingSave(report.outcome))
-        // Back, and the page opened again meanwhile: that page is another visit's, so it is left alone (it does not close).
-        if (!currentCoroutineContext().isActive) return
+        // Back, and the page opened again meanwhile: that page is another visit's, so it is left alone (it does not
+        // close), and what was not saved is said over the app.
+        if (!currentCoroutineContext().isActive) {
+            if (report.outcome.leavesSomethingUnsaved) refusedAfterLeaving()
+            return
+        }
         val outcome = report.outcome
         // Set before Save works again, so no tap falls between the two.
         val closesNow = outcome.closesScreen && outcome.kind == BookingSaveOutcomeText.CONFIRMED && report.replaceWarning == null

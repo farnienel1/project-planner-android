@@ -1,7 +1,10 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -49,6 +52,7 @@ class SubcontractorBookingSaverTest {
         """{"role":{"isAdmin":false,"isSuperAdmin":false,"isManager":false,"isOperativeMode":true},"ids":["u1"],"uid":"u1","email":"sam@x.test"}""",
     ).jsonObject
     private var lateRefusals = 0
+    private var signedIn: String? = "u1"
 
     private fun engine(vararg overrides: Pair<String, (JsonArray) -> JsonElement>): CannedEngine {
         val calls = SUB_RULE_CALLS + SAVER_RULE_CALLS.filter { it.first == "bookingWriteWaitSeconds" || it.first == "bookingSaveOutcome" }
@@ -65,11 +69,12 @@ class SubcontractorBookingSaverTest {
         return CannedEngine(answers)
     }
 
-    private fun TestScope.saver(engine: CannedEngine): SubcontractorBookingSaver {
-        val ids = ArrayDeque(listOf("ID-1", "ID-2", "ID-3"))
+    private fun TestScope.saver(engine: CannedEngine, newIds: List<String> = listOf("ID-1", "ID-2", "ID-3")): SubcontractorBookingSaver {
+        val ids = ArrayDeque(newIds)
         return SubcontractorBookingSaver(
             engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 15_000), online,
             now = { 1_765_700_000_000L }, newId = { ids.removeFirst() }, lateRefusal = { lateRefusals++ },
+            signedInUid = { signedIn },
         )
     }
 
@@ -115,6 +120,26 @@ class SubcontractorBookingSaverTest {
         assertEquals("08:00" to "14:00", second["workStartTime"] to second["workEndTime"])
         assertEquals(false, second["isBreakRemoved"])
         assertEquals("TIMESTAMP(1797465600000)", second["date"])
+    }
+
+    /** The page left while it was saving, and another booking confirmed: the second writes nothing until the first has ended. */
+    @Test fun twoSavesAreMadeOneAfterTheOther() = runTest {
+        sink.answerAtOnce = null
+        val saver = saver(engine(), newIds = listOf("ID-1", "ID-2", "ID-1", "ID-2"))
+        val first = launch { saver.save(session, request(custom, fullDay)) }
+        val second = launch { saver.save(session, request(custom, fullDay)) }
+        runCurrent()
+        assertEquals("only the first is writing", 1, sink.sets.size)
+        joinAll(first, second)
+        assertEquals(listOf("ID-1", "ID-2", "ID-1", "ID-2"), sink.sets.map { it.first.substringAfterLast('/') })
+    }
+
+    @Test fun anotherAccountSignedInWhileSavingSavesNoMoreDaysInTheFirstsName() = runTest {
+        sink.onUpdate = { signedIn = "u2" }
+        val report = saver(engine()).save(session, request(custom, fullDay))
+        assertEquals(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, report.outcome.kind)
+        assertEquals(listOf("2026-12-16"), report.keptDays)
+        assertEquals(1, sink.sets.size)
     }
 
     /** A finish of 24:00 (offered only when it is already the finish) is stored as "24:00", on the booking's own day. */

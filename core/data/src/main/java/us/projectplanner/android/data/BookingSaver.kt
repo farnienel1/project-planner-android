@@ -5,6 +5,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -307,6 +309,16 @@ sealed interface BookingSaveOutcome {
     /** The rulebook's kind of a finished save (`BookingSaveOutcomeText.CONFIRMED` …), else null. */
     val kind: String?
         get() = (this as? Finished)?.text?.kind
+
+    /**
+     * Whether something asked for may not be saved: a refusal of all or part of it, a plan that could not book yet, or
+     * no rulebook answer. A page the person has left cannot show it, so the app says "Change not saved" ([LateRefusals]).
+     */
+    val leavesSomethingUnsaved: Boolean
+        get() = when (this) {
+            is Finished -> text.kind == BookingSaveOutcomeText.NOT_SAVED || text.kind == BookingSaveOutcomeText.SAVED_WITH_PROBLEM
+            is NotReady, RulesUnavailable, Unworded -> true
+        }
 }
 
 /**
@@ -343,6 +355,12 @@ interface BookingSaving {
 
     /** A stored booking as the plan reads it. Null: no answer; a null value: the reader rejects it. */
     suspend fun existing(collection: String, id: String, stored: JsonObject, mayDelete: Boolean, timeZone: String): Answered<BookingSaveExisting>?
+
+    /**
+     * Ends when the saves already on their way have written every booking of theirs. A page asks it before it reads the
+     * stored bookings it saves on: what an earlier save has still to write is not among them yet, and would be booked twice.
+     */
+    suspend fun waitForEarlierSaves() = Unit
 
     /** Saves [input]. */
     suspend fun save(session: Session, input: BookingSaveInput): BookingSaveReport
@@ -390,6 +408,10 @@ data class BookingSaveReport(
  *
  * Dates go to the rulebook in the session's organisation zone ([Session.timeZone]), never the phone's.
  *
+ * - **One save at a time** in the whole app: a page can be left, and another booking confirmed, while its save goes on.
+ *   The next save waits for it ([waitForEarlierSaves]), so its plan sees every booking the first has written (the
+ *   iPhone puts all of a save's bookings in its store before the first wait, `BookingStore.swift` :611).
+ *
  * - **Words** (1.125.0): the outcome is `bookingSaveOutcome`; a refusal's words are the rulebook's
  *   (`BOOKING_REPLACE_*_MESSAGE`, `BOOKING_ORGANIZATION_CHANGED_MESSAGE`, `BOOKING_PERSON_UNRESOLVED_MESSAGE`), read
  *   before anything is written.
@@ -418,8 +440,15 @@ class BookingSaver(
      * `LATE_REFUSAL_MESSAGE`). The booking already showed as Pending sync; nothing else is undone here.
      */
     private val lateRefusal: () -> Unit = {},
+    /** The account signed in now: a save stops before its next booking when that is not the one it was made by. Null: not checked. */
+    private val signedInUid: (() -> String?)? = null,
 ) : BookingSaving {
     private val json = Json { encodeDefaults = true }
+
+    /** Held for the whole of a save, so two saves never run together. */
+    private val oneSave = Mutex()
+
+    override suspend fun waitForEarlierSaves() = oneSave.withLock { }
 
     /** `bookingSavePlan` for [input] (the rows, blocks and Book button of "Check these days"). Null: no answer. */
     override suspend fun plan(input: BookingSaveInput, timeZone: String, newGroupId: String?): BookingSavePlan? =
@@ -462,8 +491,10 @@ class BookingSaver(
         ))
     }
 
-    /** Saves [input] for [session] (see the class comment). */
-    override suspend fun save(session: Session, input: BookingSaveInput): BookingSaveReport {
+    /** Saves [input] for [session] (see the class comment), once the saves before it have ended. */
+    override suspend fun save(session: Session, input: BookingSaveInput): BookingSaveReport = oneSave.withLock { saveNow(session, input) }
+
+    private suspend fun saveNow(session: Session, input: BookingSaveInput): BookingSaveReport {
         val startedAt = now()
         val zone = session.timeZone
         val plan = engine.bookingSavePlan(planInput(input, zone, newId())) ?: return BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
@@ -515,6 +546,7 @@ class BookingSaver(
             }
             val result = when {
                 built.document == null -> BookingRequestResult.NotSaved(built.refusal)
+                accountChanged(session) -> BookingRequestResult.NotSaved(null)
                 organizationChanged(session) -> BookingRequestResult.NotSaved(words.organizationChanged)
                 else -> replace(session, built, refs, existingByRef, replaceQueueable, run)
             }
@@ -525,6 +557,7 @@ class BookingSaver(
             val built = documents.getValue(requestId)
             results[requestId] = when {
                 built.document == null -> BookingRequestResult.NotSaved(built.refusal)
+                accountChanged(session) -> BookingRequestResult.NotSaved(null)
                 organizationChanged(session) -> BookingRequestResult.NotSaved(words.organizationChanged)
                 else -> create(session, built, run.wait, createQueueable)
             }
@@ -622,6 +655,9 @@ class BookingSaver(
             is CreateDocumentAnswer.Refused -> Build.Refused(null)
         }
     }
+
+    /** The account that asked for the save is no longer the one signed in: nothing more is written or queued in its name. */
+    private fun accountChanged(session: Session): Boolean = signedInUid != null && signedInUid.invoke() != session.uid
 
     /** iOS `BookingStore.organizationChanged`: the save's organisation and the open one, trimmed, both known and different. */
     private fun organizationChanged(session: Session): Boolean {

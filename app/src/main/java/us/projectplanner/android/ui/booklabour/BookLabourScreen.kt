@@ -107,6 +107,7 @@ import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.nameInitials
 import us.projectplanner.android.ui.components.rememberTypedText
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.schedule.WhenClosed
 import us.projectplanner.android.ui.schedulewizard.WizardHoursSheetHost
 import us.projectplanner.android.ui.schedulewizard.WizardSlot
 import us.projectplanner.android.ui.schedulewizard.conflictRowUi
@@ -174,13 +175,8 @@ fun BookLabourScreen(
     LaunchedEffect(session, dayKey, dayKeys, visit) { viewModel.open(session, shared, dayKey, visit, selfBooking, dayKeys, focusedUserIds) }
     val shown by viewModel.visit.collectAsStateWithLifecycle()
     val model by viewModel.model.collectAsStateWithLifecycle()
-    val closed by viewModel.closed.collectAsStateWithLifecycle()
     viewModel.asking.collectAsStateWithLifecycle()
-    LaunchedEffect(closed) {
-        if (closed == null) return@LaunchedEffect
-        viewModel.closeHandled()
-        onClose()
-    }
+    WhenClosed(viewModel.closed, viewModel::closeHandled) { onClose() }
     val m = model.takeIf { shown == visit }
     if (m == null) {
         BookLabourContent(BookLabourUi.Loading, BookLabourActions(onBack = onClose), selfBooking)

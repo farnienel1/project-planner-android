@@ -192,6 +192,9 @@ class QuickAddController(
 
     private val draft = MutableStateFlow(Draft())
     @Volatile private var planned: Planned? = null
+
+    /** The bookings as last read. */
+    @Volatile private var snapshot: ScheduleBookingSnapshot? = null
     @Volatile private var closed = false
     private val zone = session.timeZone
 
@@ -205,6 +208,7 @@ class QuickAddController(
             ScheduleBookingState.RulesUnavailable, ScheduleBookingState.NotFound -> return null
             is ScheduleBookingState.Ready -> state.snapshot
         }
+        snapshot = snap
         val person = (source.person(snap, session, personIds) ?: return null).value ?: return QuickAddUi.NotBookable
         val settings = source.settings(snap, dayKey) ?: return null
         val policy = settings["payrollPolicy"] ?: return null
@@ -384,7 +388,9 @@ class QuickAddController(
         if (d.saving) return
         if (!draft.compareAndSet(d, d.copy(saving = true, message = null))) return
         saveScope.launch {
-            val input = source.input(p.snapshot, session, p.person, dayKey, p.choice, d.notes, d.decisions, saver)
+            // A booking page left while it was saving may still be writing: its days are read after it, so none is booked twice.
+            saver.waitForEarlierSaves()
+            val input = source.input(snapshot ?: p.snapshot, session, p.person, dayKey, p.choice, d.notes, d.decisions, saver)
             val report = if (input == null) BookingSaveReport(BookingSaveOutcome.RulesUnavailable) else saver.save(session, input)
             Feedback.play(FeedbackDecision.bookingSave(report.outcome))
             finished(report)
