@@ -865,7 +865,7 @@ fun PersonalSiteAuditsScreen(
 @Composable
 internal fun PersonalSiteAuditsContent(state: PageState<PersonalAuditsPage>, onBack: () -> Unit, onOpen: (String) -> Unit, onCreate: (() -> Unit)? = null) {
     val page = (state as? PageState.Ready)?.value
-    PPPage(plainBar = true, title = page?.label ?: stringResource(R.string.site_audit_personal), tag = "personalAudits", onBack = onBack, subtitle = page?.note) {
+    PPPage(plainBar = true, title = page?.label.orEmpty(), tag = "personalAudits", onBack = onBack, subtitle = page?.note) {
         stateItems(state, "personalAudits") { ready ->
             // iOS `PersonalSiteAuditsView`: "Create Personal Site Audit" (`PERSONAL_SITE_AUDIT_CREATE_LABEL`) above the list.
             if (onCreate != null && ready.createLabel.isNotBlank()) item {

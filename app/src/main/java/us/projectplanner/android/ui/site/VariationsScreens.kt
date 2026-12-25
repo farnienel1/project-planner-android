@@ -23,6 +23,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -63,6 +65,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -484,6 +487,7 @@ private fun ExportNotice(notice: VariationsExportNotice) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StatusBar(open: Int, submitted: Int, closed: Int) {
     val total = maxOf(open + submitted + closed, 1).toFloat()
@@ -494,7 +498,11 @@ private fun StatusBar(open: Int, submitted: Int, closed: Int) {
         val rest = 1f - (open + submitted + closed) / total
         if (rest > 0f) Spacer(Modifier.weight(rest))
     }
-    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    // On to a second line where they do not fit beside each other (large text, a small phone): no count is cut.
+    FlowRow(
+        Modifier.padding(top = 10.dp).testTag("variations.counts"),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         Legend(VariationColors.Open, stringResource(R.string.variations_filter_open, open))
         Legend(VariationColors.Submitted, stringResource(R.string.variations_filter_submitted, submitted))
         Legend(VariationColors.Closed, stringResource(R.string.variations_filter_closed, closed))
@@ -523,12 +531,13 @@ private fun FilterControl(filters: List<Pair<String, String>>, filter: String, o
 
 /**
  * A segment's words: one line, smaller where the phone has no room. The iPhone's control keeps its 13 pt whatever the
- * text size, so at the largest text these may shrink to 9 dp: "Submitted 12" stays whole on the smallest phone.
+ * text size, so whatever that is these may shrink to 9 dp, never smaller: "Submitted 12" stays whole on the smallest phone.
  */
 @Composable
 private fun SegmentWords(text: String, selected: Boolean) = Text(
     text, fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, color = PPSystem.Label,
-    textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = IosLineLimitShrink(13.sp, minScale = 0.35f),
+    textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
+    autoSize = IosLineLimitShrink(13.sp, minScale = with(LocalDensity.current) { 9.dp.toSp().value } / 13f),
 )
 
 /** iOS `.saturation(0.85)` with `.opacity` on a card that is not open any more. */
