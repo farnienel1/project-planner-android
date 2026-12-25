@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -139,6 +140,8 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.UnavailableNotice
+import us.projectplanner.android.ui.components.clearOfTheSides
+import us.projectplanner.android.ui.components.keepsMoreThanTheBar
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
@@ -457,20 +460,21 @@ internal fun BarPill(text: String, tag: String, enabled: Boolean = true, label: 
 }
 
 /** What stops the page, under its content: a photo, the phone, or the rulebook. */
-private fun LazyListScope.lines(ui: SiteAuditCreateUi) {
-    (if (ui.item != null) ui.photoError else ui.addError)?.let { item { AuditLine(it, "siteAuditCreate.photoError", PPInk.Red) } }
+private fun LazyListScope.lines(ui: SiteAuditCreateUi) = item { Column { StopLines(ui) } }
+
+@Composable
+private fun StopLines(ui: SiteAuditCreateUi) {
+    (if (ui.item != null) ui.photoError else ui.addError)?.let { AuditLine(it, "siteAuditCreate.photoError", PPInk.Red) }
     ui.retry?.let { retry ->
-        item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.engine_failed), color = PPInk.Ink2, modifier = Modifier.weight(1f).testTag("siteAuditCreate.rulesUnavailable"))
-                TextButton(onClick = retry, modifier = Modifier.testTag("siteAuditCreate.retryRules")) { Text(stringResource(R.string.try_again)) }
-            }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.engine_failed), color = PPInk.Ink2, modifier = Modifier.weight(1f).testTag("siteAuditCreate.rulesUnavailable"))
+            TextButton(onClick = retry, modifier = Modifier.testTag("siteAuditCreate.retryRules")) { Text(stringResource(R.string.try_again)) }
         }
     }
     when (val notice = ui.notice) {
-        is SiteAuditNotice.Text -> item { AuditLine(notice.message, "siteAuditCreate.notice", PPInk.Red) }
-        SiteAuditNotice.NotAllowed -> item { AuditLine(stringResource(R.string.personal_audit_cannot_save), "siteAuditCreate.notice", PPInk.Red) }
-        SiteAuditNotice.NotKept -> item { AuditLine(stringResource(R.string.site_audit_not_kept), "siteAuditCreate.notice", PPInk.Red) }
+        is SiteAuditNotice.Text -> AuditLine(notice.message, "siteAuditCreate.notice", PPInk.Red)
+        SiteAuditNotice.NotAllowed -> AuditLine(stringResource(R.string.personal_audit_cannot_save), "siteAuditCreate.notice", PPInk.Red)
+        SiteAuditNotice.NotKept -> AuditLine(stringResource(R.string.site_audit_not_kept), "siteAuditCreate.notice", PPInk.Red)
         null -> Unit
     }
 }
@@ -809,57 +813,71 @@ private fun ItemField(ui: SiteAuditCreateUi, name: String, value: String, hint: 
 
 @Composable
 private fun PreviewPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: SiteAuditCreateActions, client: String?) {
-    PPPage(title = stringResource(R.string.site_audit_preview_title), tag = "siteAuditPreview", onBack = { actions.back() }, subtitle = stringResource(R.string.site_audit_report), header = { Eyebrow(draft.type) }) {
-        item { SectionTitle(stringResource(R.string.site_audit_summary)) }
-        item {
-            PPCard(radius = 20.dp, tag = "siteAuditPreview.summary") {
-                val job = draft.job
-                InfoRow(stringResource(kindName(job?.kind.orEmpty())), job?.let { jobLine(it.jobNumber, it.siteName) })
-                RowDivider(14.dp)
-                if (draft.customTitle.isNotBlank()) {
-                    InfoRow(stringResource(R.string.site_audit_custom_title), draft.customTitle)
-                    RowDivider(14.dp)
+    // iOS keeps Edit and Submit at the foot of the screen (SiteAuditRevampViews.swift:723).
+    val footStays = keepsMoreThanTheBar()
+    Column(Modifier.fillMaxSize().background(PPInk.Page)) {
+        Box(Modifier.weight(1f)) {
+            PPPage(title = stringResource(R.string.site_audit_preview_title), tag = "siteAuditPreview", onBack = { actions.back() }, subtitle = stringResource(R.string.site_audit_report), header = { Eyebrow(draft.type) }) {
+                item { SectionTitle(stringResource(R.string.site_audit_summary)) }
+                item {
+                    PPCard(radius = 20.dp, tag = "siteAuditPreview.summary") {
+                        val job = draft.job
+                        InfoRow(stringResource(kindName(job?.kind.orEmpty())), job?.let { jobLine(it.jobNumber, it.siteName) })
+                        RowDivider(14.dp)
+                        if (draft.customTitle.isNotBlank()) {
+                            InfoRow(stringResource(R.string.site_audit_custom_title), draft.customTitle)
+                            RowDivider(14.dp)
+                        }
+                        InfoRow(stringResource(R.string.site_audit_date), ui.dateText)
+                        RowDivider(14.dp)
+                        InfoRow(stringResource(R.string.site_audit_author), draft.authorName)
+                        if (!client.isNullOrBlank()) {
+                            RowDivider(14.dp)
+                            InfoRow(stringResource(R.string.site_audit_client), client, "siteAuditPreview.client")
+                        }
+                        RowDivider(14.dp)
+                        InfoRow(stringResource(R.string.site_audit_items), pluralStringResource(R.plurals.site_audit_photo_items, draft.items.size, draft.items.size))
+                    }
                 }
-                InfoRow(stringResource(R.string.site_audit_date), ui.dateText)
-                RowDivider(14.dp)
-                InfoRow(stringResource(R.string.site_audit_author), draft.authorName)
-                if (!client.isNullOrBlank()) {
-                    RowDivider(14.dp)
-                    InfoRow(stringResource(R.string.site_audit_client), client, "siteAuditPreview.client")
-                }
-                RowDivider(14.dp)
-                InfoRow(stringResource(R.string.site_audit_items), pluralStringResource(R.plurals.site_audit_photo_items, draft.items.size, draft.items.size))
+                item { SectionTitle(stringResource(R.string.site_audit_items), detail = draft.items.size.toString()) }
+                itemsIndexed(draft.items, key = { _, item -> item.id }) { index, item -> ItemCard(index + 1, item, actions.photo(item), preview = true) }
+                if (!footStays) item { Column { PreviewFoot(ui, actions) } }
             }
         }
-        item { SectionTitle(stringResource(R.string.site_audit_items), detail = draft.items.size.toString()) }
-        itemsIndexed(draft.items, key = { _, item -> item.id }) { index, item -> ItemCard(index + 1, item, actions.photo(item), preview = true) }
-        ui.problem?.let { item { AuditLine(it, "siteAuditPreview.problem", PPInk.Amber) } }
-        lines(ui)
-        item {
-            val edit: @Composable (Modifier) -> Unit = {
-                OutlinedButton(onClick = { actions.back() }, enabled = !ui.submitting, modifier = it.testTag("siteAuditPreview.edit")) {
-                    ButtonIcon(Icons.Rounded.Edit)
-                    Text(stringResource(R.string.site_audit_edit))
-                }
-            }
-            val submit: @Composable (Modifier) -> Unit = {
-                Button(onClick = actions::submit, enabled = ui.canSubmit, contentPadding = IconButtonPadding, modifier = it.testTag("siteAuditPreview.submit")) {
-                    // iOS `arrow.up.circle.fill` (SiteAuditRevampViews.swift:738).
-                    ButtonIcon(Icons.Rounded.ArrowCircleUp, "siteAuditPreview.submit.icon")
-                    Text(stringResource(if (ui.submitting) R.string.site_audit_working else R.string.site_audit_submit), textAlign = TextAlign.Center)
-                }
-            }
-            if (LocalDensity.current.fontScale <= SIDE_BY_SIDE_MAX_SCALE) {
-                Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    edit(Modifier.weight(1f))
-                    submit(Modifier.weight(1.6f))
-                }
-            } else {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    submit(Modifier.fillMaxWidth())
-                    edit(Modifier.fillMaxWidth())
-                }
-            }
+        if (footStays) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(PPInk.Line))
+            Column(Modifier.fillMaxWidth().background(PPInk.Card).clearOfTheSides().navigationBarsPadding()) { PreviewFoot(ui, actions) }
+        }
+    }
+}
+
+/** What stops the audit from being sent, then Edit and Submit: together, so a grey Submit always has its reason beside it. */
+@Composable
+private fun PreviewFoot(ui: SiteAuditCreateUi, actions: SiteAuditCreateActions) {
+    ui.problem?.let { AuditLine(it, "siteAuditPreview.problem", PPInk.Amber) }
+    StopLines(ui)
+    val edit: @Composable (Modifier) -> Unit = {
+        OutlinedButton(onClick = { actions.back() }, enabled = !ui.submitting, modifier = it.testTag("siteAuditPreview.edit")) {
+            ButtonIcon(Icons.Rounded.Edit)
+            Text(stringResource(R.string.site_audit_edit))
+        }
+    }
+    val submit: @Composable (Modifier) -> Unit = {
+        Button(onClick = actions::submit, enabled = ui.canSubmit, contentPadding = IconButtonPadding, modifier = it.testTag("siteAuditPreview.submit")) {
+            // iOS `arrow.up.circle.fill` (SiteAuditRevampViews.swift:738).
+            ButtonIcon(Icons.Rounded.ArrowCircleUp, "siteAuditPreview.submit.icon")
+            Text(stringResource(if (ui.submitting) R.string.site_audit_working else R.string.site_audit_submit), textAlign = TextAlign.Center)
+        }
+    }
+    if (LocalDensity.current.fontScale <= SIDE_BY_SIDE_MAX_SCALE) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            edit(Modifier.weight(1f))
+            submit(Modifier.weight(1.6f))
+        }
+    } else {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            submit(Modifier.fillMaxWidth())
+            edit(Modifier.fillMaxWidth())
         }
     }
 }

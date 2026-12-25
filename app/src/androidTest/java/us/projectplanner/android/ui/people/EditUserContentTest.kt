@@ -35,7 +35,6 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
@@ -277,10 +276,21 @@ class EditUserContentTest {
         rule.onNodeWithTag("editUser.changeUserType").performClick()
         rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.activeAction"))
         rule.onNodeWithTag("editUser.activeAction").performClick()
-        // Save is in the bar, which scrolls with the page: back to the top first.
-        rule.onNodeWithTag("editUser.page").performScrollToIndex(0)
-        rule.onNodeWithTag("editUser.save").assertUsable().performClick()
+        rule.onNodeWithTag("editUser.saveFooter").assertUsable().performClick()
         assertEquals(listOf("toggle siteAudit true", "type", "deactivate", "save"), actions.calls)
+    }
+
+    /** The iPhone's bar stays, with Cancel and Save, beside the Save at the foot. */
+    @Test fun cancelAndSaveStayInSightDownThePage() {
+        val actions = Recorder()
+        var cancelled = 0
+        rule.setContent { EditUserContent(PageState.Ready(ui(hasChanges = true)), actions, onCancel = { cancelled++ }) }
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.activeAction"))
+        rule.onNodeWithTag("editUser.activeAction").assertIsDisplayed()
+        rule.onNodeWithTag("editUser.save").assertIsDisplayed().performClick()
+        rule.onNodeWithTag("editUser.cancel").assertIsDisplayed().performClick()
+        assertEquals(listOf("save"), actions.calls)
+        assertEquals(1, cancelled)
     }
 
     /** iOS `editUserSaveFooter`: why Save will not go through stands above Save, in sight at the top of the page and at its end. */
@@ -477,6 +487,17 @@ class EditUserContentTest {
         rule.onNodeWithTag("lineManagersMultiSelect.row.m2").performClick()
         rule.onNodeWithTag("lineManagersMultiSelect.done").performClick()
         assertEquals(listOf(listOf("m2") to false), picked)
+    }
+
+    /** The iPhone's bar stays: down a long list Done is still there. */
+    @Test fun doneStaysInSightDownTheLineManagers() {
+        val picked = mutableListOf<Pair<List<String>, Boolean>>()
+        val many = (1..30).map { LineManagerCandidate("m$it", "Manager $it", "manager") }
+        rule.setContent { LineManagersSheet(many, listOf("m1"), none = false, options = loaded().lineManagerOptions, onDone = { ids, none -> picked += ids to none }) }
+        rule.onNodeWithTag("lineManagersMultiSelect.page").performScrollToNode(hasTestTag("lineManagersMultiSelect.clearAll"))
+        rule.onNodeWithTag("lineManagersMultiSelect.row.m30").assertIsDisplayed()
+        rule.onNodeWithTag("lineManagersMultiSelect.done").assertIsDisplayed().performClick()
+        assertEquals(listOf(listOf("m1") to false), picked)
     }
 
     /** Turning the phone draws the page anew: the ticks stay. */

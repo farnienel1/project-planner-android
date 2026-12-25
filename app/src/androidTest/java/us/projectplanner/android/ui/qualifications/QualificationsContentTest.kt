@@ -49,6 +49,7 @@ import us.projectplanner.android.data.QualificationChip
 import us.projectplanner.android.data.QualificationDraftRow
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.ui.OnPhone
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.filereport.LocalFileReports
@@ -100,6 +101,28 @@ class QualificationsContentTest {
         rule.setContent { QualificationLibraryContent(library(rows = emptyList(), filtered = true), "zz", onBack = {}, onSearch = {}, onChip = {}) }
         rule.onNodeWithTag("qualifications.noMatch").assertTextEquals("No qualifications match that search.")
     }
+
+    /** The iPhone's bar, count and two tabs are over the list: down a long one they are still there. */
+    @Test fun addAndTheTabsStayInSightDownTheLibrary() {
+        var adds = 0
+        rule.setContent { QualificationLibraryContent(library(long, total = 30), "", {}, {}, {}, keeper, onAdd = { adds++ }) { QualificationsHubSwitch(true) {} } }
+        reach("qualifications", "row.Q30").assertIsDisplayed()
+        for (tag in listOf("count", "tab.organisation", "tab.mine")) rule.onNodeWithTag("qualifications.$tag").assertIsDisplayed()
+        rule.onNodeWithTag("qualifications.add").assertIsDisplayed().performClick()
+        assertEquals(1, adds)
+    }
+
+    /** With very large text the bar alone stays: the count and the tabs would leave next to nothing of the list. */
+    @Test fun withVeryLargeTextTheBarAloneStaysOverTheLibrary() {
+        rule.setContent { OnPhone(2f, dark = false, size = null) { QualificationLibraryContent(library(long, total = 30), "", {}, {}, {}, keeper) { QualificationsHubSwitch(true) {} } } }
+        rule.onNodeWithTag("qualifications.count").assertIsDisplayed()
+        reach("qualifications", "row.Q30").assertIsDisplayed()
+        rule.onNodeWithTag("qualifications.count").assertDoesNotExist()
+        rule.onNodeWithTag("qualifications.add").assertIsDisplayed()
+        reach("qualifications", "tab.mine").assertIsDisplayed()
+    }
+
+    private val long = (1..30).map { LibraryRowUi("Q$it", "Qualification $it", "JIB") }
 
     // MARK: - Adding to and changing the library
 
@@ -481,8 +504,7 @@ class QualificationsContentTest {
     /** The iPhone's bar stays: down a long library Done is still there. */
     @Test fun doneStaysInSightDownThePicker() {
         var done = 0
-        val many = (1..30).map { LibraryRowUi("Q$it", "Qualification $it", "JIB") }
-        rule.setContent { Box(Modifier.height(400.dp)) { QualificationPickerContent(QualificationPickerUi(library(many, total = 30), emptySet(), "", keeper), {}, {}, {}, { done++ }) } }
+        rule.setContent { Box(Modifier.height(400.dp)) { QualificationPickerContent(QualificationPickerUi(library(long, total = 30), emptySet(), "", keeper), {}, {}, {}, { done++ }) } }
         reach("qualificationPicker", "row.Q30").assertIsDisplayed()
         rule.onNodeWithTag("qualificationPicker.add").assertIsDisplayed()
         rule.onNodeWithTag("qualificationPicker.done").assertIsDisplayed().performClick()
@@ -665,8 +687,10 @@ class QualificationsContentTest {
             rule.onNodeWithTag("qualificationPicker.done").assertUsable()
             picker = false
             rule.waitForIdle()
-            for (tag in listOf("add", "row.Q1")) reach("qualifications", tag).assertUsable()
-            for (tag in listOf("tab.organisation", "tab.mine")) reach("qualifications", tag).assertUsable()
+            // The page opens at its top: the tabs are there, over the list or first in it.
+            for (tag in listOf("tab.organisation", "tab.mine")) rule.onNodeWithTag("qualifications.$tag").assertUsable()
+            reach("qualifications", "row.Q1").assertUsable()
+            rule.onNodeWithTag("qualifications.add").assertUsable()
         }
     }
 }

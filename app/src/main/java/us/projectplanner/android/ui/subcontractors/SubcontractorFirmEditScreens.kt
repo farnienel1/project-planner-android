@@ -104,6 +104,7 @@ private fun EditorPage(
         tag = tag,
         onBack = null,
         inlineTitle = true,
+        barStays = true,
         actions = {
             TextButton(onClick = onCancel, modifier = Modifier.testTag("$tag.cancel")) {
                 Text(stringResource(R.string.catalogue_cancel), color = Color.White)
