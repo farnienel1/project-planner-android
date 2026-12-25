@@ -92,6 +92,7 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.files.AttachmentPicker
 import us.projectplanner.android.ui.materials.OfflineNote
 import us.projectplanner.android.ui.materials.RulesRetry
@@ -280,7 +281,7 @@ private fun Field(
         keyboardActions = KeyboardActions(onDone = onDone?.let { done -> { done() } }),
         shape = RoundedCornerShape(14.dp),
         colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
-        modifier = Modifier.fillMaxWidth().takesFocus(focus, onFocused).semantics { contentDescription = spoken }.testTag(tag),
+        modifier = Modifier.fillMaxWidth().takesFocus(focus, onFocused).spokenField(spoken, value).testTag(tag),
     )
 }
 
@@ -602,7 +603,7 @@ private fun Stepper(
                 keyboardActions = KeyboardActions(onDone = onDone?.let { done -> { done() } }),
                 shape = RoundedCornerShape(11.dp),
                 colors = bareFieldColours(),
-                modifier = Modifier.weight(1f).takesFocus(focus, onFocused).semantics { contentDescription = field }.testTag(tag),
+                modifier = Modifier.weight(1f).takesFocus(focus, onFocused).spokenField(field, value).testTag(tag),
             )
             StepButton("+", more, "$tag.more", true, onRaise)
         }
