@@ -1,0 +1,12 @@
+# Rows from branch tester-operative
+
+An operative's first day, from sign in to sign out, read against the iPhone's code (nobody has tried it on a phone). The one clear fault is fixed in the branch; what is left waits for a web session.
+
+## docs/ANDROID_PARITY_CHECKLIST.md
+
+| P815 (new, known issue #1040) | **Who may open Daily Overview, and where its links go for whoever may not**: the rulebook has the answer only inside `homeQuickActionChoices` (`staff-daily`), so web, iOS and Android each work it out themselves, and the iPhone's page does not ask at all. Wanted: `canOpenDailyOverview`, and `notificationDestination` and `offlineSyncResultRows` told whether the viewer may open it, so that no link leads to a page that closes. Paste-ready in `docs/reports/WEB_PROMPT_P815.md` | Daily Overview, Not synced, Notifications, Warnings |
+
+## docs/ANDROID_KNOWN_ISSUES.md
+
+| 1040 | **A link to Daily Overview for somebody who may not see it** ("Open day" on Not synced, a booking's notice, a warning's day; an operative who was a manager when the change was made, or a manager without the Daily Overview permission). ~~The page said "Loading…" and never ended~~ **Fixed** (branch `tester-operative`): it closes, as the website's does [Certain, read in the code; the test is written, not run; not tried on a phone] | Such a link still leads nowhere: the page closes at once and says nothing. Nothing of the company's day was or is shown. **The iPhone does not ask** (`DailyOverviewView` has no check; `NotSyncedView.swift:62`, `HomeView.swift:238` and `WarningsDetailView.swift:317` open it for anybody), so there the same person sees who is booked, who is off and on which jobs | P815 (web): the rulebook says who may open it and gives the links another place to go, or none. For the owner: the iPhone's page needs the check in an iOS session |
+| 1041 | **Home's Tasks number counts an operative's own qualifications that have run out or soon will, and the Tasks page does not show them** (A42; iOS `TasksDetailView.swift:55–78`) [Certain, from the code]. The number is the rulebook's (`homePendingTasks`: own open tasks and own expiring qualifications) and is the same on the iPhone, whose Tasks page lists them above the tasks as "Qualification reminders" | An operative with no tasks and one card about to run out reads "1 pending" on Home, opens Tasks and finds nothing. My qualifications on the menu does show the card and its date | P791 (web, `docs/reports/WEB_PROMPT_P791.md`): the reminders' words, then the section on Android. Not in rulebook 1.178.0 |
