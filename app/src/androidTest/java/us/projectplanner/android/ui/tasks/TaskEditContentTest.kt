@@ -1,9 +1,13 @@
 package us.projectplanner.android.ui.tasks
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -20,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -90,7 +95,7 @@ class TaskEditContentTest {
 
     private fun complete(done: Int) = TaskCompleteUi(
         taskId = "T1", isAssignee = true, items = draft.items, ticks = draft.items.take(done).map { it.id }, notes = "",
-        step = step(done), copy = completeCopy, notesMax = 1000,
+        step = step(done), copy = completeCopy, notesMax = 1000, ticked = draft.items.take(done).map { it.id }.toSet(),
     )
 
     private val actions = TaskActionsUi(
@@ -270,7 +275,7 @@ class TaskEditContentTest {
     /** Web `TaskForm`: Edit has a box before each checklist line, named after the line; New task has none. */
     @Test fun editHasABoxBeforeEachChecklistLine() {
         val toggled = mutableListOf<String>()
-        val shown = mutableStateOf(form(editing = true).let { it.copy(draft = it.draft.copy(ticks = listOf("i1"))) })
+        val shown = mutableStateOf(form(editing = true).let { it.copy(draft = it.draft.copy(ticks = listOf("i1")), ticked = setOf("i1")) })
         rule.setContent { TaskFormContent(shown.value, {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}, onToggleItem = { toggled += it }) }
         rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.checklist"))
         rule.onNodeWithTag("taskForm.item.0.tick").assertIsOn().assert(hasContentDescription("Isolate supply ticked")).performClick()
@@ -284,11 +289,18 @@ class TaskEditContentTest {
     @Test fun editEndsWithDeleteTaskForWhoeverMayDelete() {
         var deletes = 0
         val shown = mutableStateOf(form(editing = true).copy(deleteLabel = "Delete task"))
-        rule.setContent { TaskFormContent(shown.value, {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}, onDelete = { deletes++ }) }
+        val deleting = mutableStateOf(false)
+        rule.setContent { TaskFormContent(shown.value, {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}, onDelete = { deletes++ }, deleting = deleting.value) }
         rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.delete"))
         rule.textOf("taskForm.delete").assertTextEquals("Delete task")
         rule.onNodeWithTag("taskForm.delete").performClick()
         assertEquals(1, deletes)
+        // On its way: "Deleting…", and neither it nor Save can be tapped.
+        deleting.value = true
+        rule.textOf("taskForm.delete").assertTextEquals("Deleting…")
+        rule.onNodeWithTag("taskForm.delete").assertHasNoClickAction()
+        rule.onNodeWithTag("taskForm.save").assertIsNotEnabled()
+        deleting.value = false
         shown.value = form(editing = true)
         rule.onNodeWithTag("taskForm.delete").assertDoesNotExist()
     }
@@ -406,6 +418,16 @@ class TaskEditContentTest {
                 rule.onNodeWithTag(tag).assertUsable()
                 rule.assertTextsNotCut(tag)
             }
+        }
+    }
+
+    /** About what a small phone has left with the keyboard open: at the largest text the hint gives its room to the notes. */
+    @Test fun theHintMakesRoomForTheKeyboardAtTheLargestText() {
+        rule.showUnderEachCondition(content = { Box(Modifier.height(300.dp)) { TaskCompleteContent(complete(1), {}, {}, {}, {}, {}) } }) { condition ->
+            if (condition.fontScale > 1f) rule.onNodeWithTag("taskComplete.hint").assertDoesNotExist() else rule.onNodeWithTag("taskComplete.hint").assertIsDisplayed()
+            rule.onNodeWithTag("taskComplete.confirm").assertIsDisplayed()
+            rule.onNodeWithTag("taskComplete.page").performScrollToNode(hasTestTag("taskComplete.notes"))
+            rule.onNodeWithTag("taskComplete.notes").assertUsable()
         }
     }
 

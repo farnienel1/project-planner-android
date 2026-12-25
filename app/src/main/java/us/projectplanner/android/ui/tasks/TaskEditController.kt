@@ -38,6 +38,7 @@ import us.projectplanner.android.rulebook.taskCopyGroup
 import us.projectplanner.android.rulebook.taskDefaultPriority
 import us.projectplanner.android.rulebook.taskEditStatusOptions
 import us.projectplanner.android.rulebook.taskFieldLimits
+import us.projectplanner.android.rulebook.taskItemsTicked
 import us.projectplanner.android.rulebook.taskPriorityFilterChoices
 import us.projectplanner.android.rulebook.taskShortDateText
 import us.projectplanner.android.rulebook.taskToggleChecklistItem
@@ -109,6 +110,8 @@ data class TaskFormUi(
     val task: JsonObject? = null,
     /** Edit only: `TASK_COPY.detail.delete`, where `taskAccess(role).canDelete`; null: no "Delete task" (iOS `canDeleteTask`). */
     val deleteLabel: String? = null,
+    /** Edit only: the lines whose box is ticked, `taskItemTicked` for each with [ticks]. */
+    val ticked: Set<String> = emptySet(),
 ) {
     val changed: Boolean get() = draft != opened
 
@@ -131,6 +134,8 @@ data class TaskCompleteUi(
     val busy: Boolean = false,
     /** The task as this step opened it. The save writes only what differs from it (`taskEditFields`). */
     val task: JsonObject? = null,
+    /** The lines shown ticked: `taskItemTicked` for each with [ticks]. */
+    val ticked: Set<String> = emptySet(),
 )
 
 /** The task page's buttons (iOS `CompletedTaskDetailView` toolbar and action bar). */
@@ -320,6 +325,7 @@ class TaskEditController(
         val deleteLabel = if (id == null || board.access["canDelete"] != true) null else engine.taskCopyGroup("detail")?.get("delete") ?: return rulesUnavailable(retry)
         // Android closed the app: what this person changed is still judged against the task as the page first opened it.
         val openedTask = before?.form?.task ?: task
+        val ticked = if (id == null) emptySet() else tickedIn(draft.items, draft.ticks ?: openedTask?.let { ticksOf(it) }.orEmpty()) ?: return rulesUnavailable(retry)
         if (files?.open(id ?: before?.files?.taskId ?: newId(), jobId, openedTask, proof = false, before = before?.files) == false) return rulesUnavailable(retry)
         _form.value = TaskFormUi(
             editingId = id,
@@ -335,7 +341,15 @@ class TaskEditController(
             dueText = dueText,
             task = openedTask,
             deleteLabel = deleteLabel,
+            ticked = ticked,
         )
+    }
+
+    /** The ids of [items] whose box is ticked with [ticks]: `taskItemTicked` for each. Null: no answer. */
+    private suspend fun tickedIn(items: List<TaskDraftItem>, ticks: List<String>): Set<String>? {
+        val ids = items.map { it.id }
+        val answers = engine.taskItemsTicked(JsonObject(mapOf("completedItemIds" to JsonArray(ticks.map(::JsonPrimitive)))), ids) ?: return null
+        return ids.filterIndexed { at, _ -> answers[at] }.toSet()
     }
 
     /** The picker's people: `taskAssigneeCandidates` plus anyone already on the task, named by `taskAssigneeDisplay`, with their trade (`staffTradeLabel`). */
@@ -382,17 +396,32 @@ class TaskEditController(
 
     fun removeItem(id: String) = _form.update { ui -> ui?.copy(draft = ui.draft.copy(items = ui.draft.items.filterNot { it.id == id })) }
 
-    /** One tap on a line's box at a time ([toggleFormTick]), so two quick taps both count. */
+    /** One tap on a line's box at a time ([toggleFormTick], [toggleTick]), so two quick taps both count. A save waits for it ([ticksIn]). */
     private val ticking = Mutex()
+
+    /** How many taps on a box had no answer (each said so). */
+    private var missedTicks = 0
+
+    /** Waits for the boxes tapped before Save was pressed. False: one of them had no answer since [missed], so nothing is saved without it. */
+    private suspend fun ticksIn(missed: Int): Boolean {
+        ticking.withLock {}
+        return missedTicks == missed
+    }
 
     /** Edit: a checklist line's box tapped (web `TaskForm`): `taskToggleChecklistItem`. The save keeps the ticks of the lines still there. */
     fun toggleFormTick(itemId: String) {
         val editingId = _form.value?.editingId ?: return
         scope.launch {
             ticking.withLock {
-                val ui = _form.value?.takeIf { it.editingId == editingId && !it.busy } ?: return@launch
-                val ticks = engine.taskToggleChecklistItem(ui.ticks, itemId) ?: return@launch rulesUnavailable { toggleFormTick(itemId) }
-                _form.update { if (it?.editingId == editingId && !it.busy) it.copy(draft = it.draft.copy(ticks = ticks)) else it }
+                // Tapped before Save, so it counts though the save is waiting for it: the box itself is off while it saves.
+                val ui = _form.value?.takeIf { it.editingId == editingId } ?: return@launch
+                val ticks = engine.taskToggleChecklistItem(ui.ticks, itemId)
+                val ticked = ticks?.let { tickedIn(ui.draft.items, it) }
+                if (ticks == null || ticked == null) {
+                    missedTicks++
+                    return@launch rulesUnavailable { toggleFormTick(itemId) }
+                }
+                _form.update { if (it?.editingId == editingId) it.copy(draft = it.draft.copy(ticks = ticks), ticked = ticked) else it }
             }
         }
     }
@@ -429,6 +458,7 @@ class TaskEditController(
         saving = null
         _form.value = null
         _complete.value = null
+        cancelDelete()
         return true
     }
 
@@ -483,6 +513,7 @@ class TaskEditController(
 
     private fun closeForm(saved: Boolean) {
         _form.value = null
+        cancelDelete()
         files?.close(saved)
     }
 
@@ -490,12 +521,18 @@ class TaskEditController(
 
     /** "Create task" / "Save changes". */
     fun saveForm() {
-        val ui = _form.value ?: return
-        if (ui.busy || files?.uploading == true) return
-        _form.value = ui.copy(busy = true, errors = emptyMap())
+        val pressed = _form.value ?: return
+        if (pressed.busy || files?.uploading == true) return
+        _form.value = pressed.copy(busy = true, errors = emptyMap())
         val run = SaveRun()
         current = run
+        val missed = missedTicks
         saving = scope.launch {
+            if (!ticksIn(missed)) {
+                _form.update { it?.copy(busy = false) }
+                return@launch
+            }
+            val ui = _form.value ?: return@launch
             // RULEBOOK §34 (P209): a job holding `JOB_TASK_LIMIT` tasks refuses the next new one, in the rulebook's
             // words, before anything is written. An edit is never refused.
             if (ui.editingId == null) {
@@ -608,19 +645,28 @@ class TaskEditController(
             val helper = engine.taskCopyGroup("form")?.get(CHECKLIST_HELPER) ?: return@launch rulesUnavailable(retry)
             val copy = words + (CHECKLIST_HELPER to helper)
             val step = engine.taskCompleteStep(items.map(::itemRow), ticks) ?: return@launch rulesUnavailable(retry)
+            val ticked = tickedIn(items, ticks) ?: return@launch rulesUnavailable(retry)
             val limits = engine.taskFieldLimits() ?: return@launch rulesUnavailable(retry)
             if (files?.open(id, "", task, proof = true, before = before?.files) == false) return@launch rulesUnavailable(retry)
-            _complete.value = TaskCompleteUi(id, isAssignee, items, ticks, before?.step?.notes ?: task.text("completionNotes").orEmpty(), step, copy, limits["completionNotesMax"], task = task)
+            _complete.value = TaskCompleteUi(id, isAssignee, items, ticks, before?.step?.notes ?: task.text("completionNotes").orEmpty(), step, copy, limits["completionNotesMax"], task = task, ticked = ticked)
         }
     }
 
     /** A checklist line tapped: `taskToggleChecklistItem`, then `taskCompleteStep` again. */
     fun toggleTick(itemId: String) {
-        val ui = _complete.value ?: return
+        val taskId = _complete.value?.taskId ?: return
         scope.launch {
-            val ticks = engine.taskToggleChecklistItem(ui.ticks, itemId) ?: return@launch rulesUnavailable { toggleTick(itemId) }
-            val step = engine.taskCompleteStep(ui.items.map(::itemRow), ticks) ?: return@launch rulesUnavailable { toggleTick(itemId) }
-            _complete.update { if (it?.taskId == ui.taskId) it.copy(ticks = ticks, step = step) else it }
+            ticking.withLock {
+                val ui = _complete.value?.takeIf { it.taskId == taskId } ?: return@launch
+                val ticks = engine.taskToggleChecklistItem(ui.ticks, itemId)
+                val step = ticks?.let { engine.taskCompleteStep(ui.items.map(::itemRow), it) }
+                val ticked = ticks?.let { tickedIn(ui.items, it) }
+                if (ticks == null || step == null || ticked == null) {
+                    missedTicks++
+                    return@launch rulesUnavailable { toggleTick(itemId) }
+                }
+                _complete.update { if (it?.taskId == taskId) it.copy(ticks = ticks, ticked = ticked, step = step) else it }
+            }
         }
     }
 
@@ -641,13 +687,19 @@ class TaskEditController(
     fun saveProgress() = finish(completing = false)
 
     private fun finish(completing: Boolean) {
-        val ui = _complete.value ?: return
-        val opened = ui.task ?: return
-        if (ui.busy || files?.uploading == true) return
-        _complete.value = ui.copy(busy = true)
+        val pressed = _complete.value ?: return
+        val opened = pressed.task ?: return
+        if (pressed.busy || files?.uploading == true) return
+        _complete.value = pressed.copy(busy = true)
         val run = SaveRun()
         current = run
+        val missed = missedTicks
         saving = scope.launch {
+            if (!ticksIn(missed)) {
+                _complete.update { it?.copy(busy = false) }
+                return@launch
+            }
+            val ui = _complete.value ?: return@launch
             // The proof first: the task is written once, after every file is up (web `TaskComplete`).
             if (files?.changed == true) {
                 val stop = editing.blocked()
@@ -691,14 +743,19 @@ class TaskEditController(
         val items = itemsOf(task)
         val ticks = strings(task, "completedItemIds")
         val step = engine.taskCompleteStep(items.map(::itemRow), ticks) ?: return
-        _complete.update { ui -> ui?.copy(items = items, ticks = ticks, step = step, task = ui.task?.let { if (stored == null) it else JsonObject(it + stored) }) }
+        val ticked = tickedIn(items, ticks) ?: return
+        _complete.update { ui -> ui?.copy(items = items, ticks = ticks, ticked = ticked, step = step, task = ui.task?.let { if (stored == null) it else JsonObject(it + stored) }) }
     }
 
     // MARK: - Delete
 
-    /** "Delete task": asks first, in `TASK_COPY.delete` words. */
+    /** The question on its way ([askDelete]). */
+    private var asking: Job? = null
+
+    /** "Delete task": asks first, in `TASK_COPY.delete` words. A form or page closed meanwhile takes the question with it ([cancelDelete]). */
     fun askDelete(taskId: String, title: String) {
-        scope.launch {
+        asking?.cancel()
+        asking = scope.launch {
             val heading = engine.taskCopy("delete", "title", mapOf("title" to title)) ?: return@launch rulesUnavailable { askDelete(taskId, title) }
             val body = engine.taskCopy("delete", "body") ?: return@launch rulesUnavailable { askDelete(taskId, title) }
             val confirm = engine.taskCopy("delete", "confirm") ?: return@launch rulesUnavailable { askDelete(taskId, title) }
@@ -708,6 +765,7 @@ class TaskEditController(
     }
 
     fun cancelDelete() {
+        asking?.cancel()
         _deleteConfirm.value = null
     }
 

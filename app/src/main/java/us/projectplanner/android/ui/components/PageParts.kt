@@ -330,6 +330,11 @@ fun PPPage(
     systemBarTitle: String? = null,
     /** With [systemBarTitle]: what stands at the right of the content's title (the task's status capsule); under it where the title needs the room. */
     titleEnd: (@Composable () -> Unit)? = null,
+    /**
+     * With [systemBarTitle]: the title, the [subtitle] and the [header] stand in one card (tag `$tag.heading`; iOS
+     * `summaryHeroCard`, ProjectDetailView.swift:6795–6830: 16 in, 18 pt corners, a hairline, the title 18 medium, 10 between).
+     */
+    titleCard: Boolean = false,
     /** With [systemBar]: the page's colour when the iOS twin sets its own (the job location's works canvas); null: [PPInk.Page]. */
     systemBarPage: Color? = null,
     /**
@@ -352,7 +357,7 @@ fun PPPage(
     val onBack = if (leading != null) null else onBack
     if (refresh != null) {
         PPRefreshBox(refresh, tag, Modifier.fillMaxSize()) {
-            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, inlineOver, startTitle, glassBack, contentSheet, refresh = null, plainBar = plainBar, systemBar = systemBar, systemBarTitle = systemBarTitle, titleEnd = titleEnd, systemBarPage = systemBarPage, roundedTitle = roundedTitle, leading = leading, listState = listState, body = body)
+            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, inlineOver, startTitle, glassBack, contentSheet, refresh = null, plainBar = plainBar, systemBar = systemBar, systemBarTitle = systemBarTitle, titleEnd = titleEnd, titleCard = titleCard, systemBarPage = systemBarPage, roundedTitle = roundedTitle, leading = leading, listState = listState, body = body)
         }
         return
     }
@@ -362,7 +367,7 @@ fun PPPage(
         DarkStatusBarIconsWhile(true)
         val page = systemBarPage ?: PPInk.Page
         LazyColumn(Modifier.fillMaxSize().background(page).testTag("$tag.page"), state = listState) {
-            item { PPSystemBar(title, tag, onBack, subtitle, actions, header, systemBarTitle, titleEnd, page) }
+            item { PPSystemBar(title, tag, onBack, subtitle, actions, header, systemBarTitle, titleEnd, titleCard, page) }
             body()
             item { Spacer(Modifier.height(32.dp)) }
         }
@@ -433,6 +438,7 @@ private fun PPSystemBar(
     header: @Composable ColumnScope.() -> Unit,
     barTitle: String?,
     titleEnd: (@Composable () -> Unit)?,
+    titleCard: Boolean,
     page: Color,
 ) {
     Column(Modifier.fillMaxWidth().background(page).statusBarsPadding().padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 8.dp).testTag("$tag.systemBar")) {
@@ -478,13 +484,25 @@ private fun PPSystemBar(
         }
         // iOS keeps a fixed word in its bar on some pages ("Task", "Personal site audit", "Expense"): the page's own
         // title is then the first line of the content, whole, with no line limit.
-        if (barTitle != null) {
-            val heading: @Composable () -> Unit = { Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.testTag("$tag.title")) }
-            if (titleEnd == null) Box(Modifier.padding(top = 8.dp)) { heading() }
-            else BesideOrUnder(10.dp, Modifier.padding(top = 8.dp).fillMaxWidth(), align = Alignment.Top, atEdge = true) { heading(); titleEnd() }
+        val inCard = titleCard && barTitle != null
+        val content: @Composable ColumnScope.() -> Unit = {
+            if (barTitle != null) {
+                val style = MaterialTheme.typography.titleLarge.let { if (inCard) it.copy(fontSize = 18.sp, lineHeight = 23.sp) else it }
+                val heading: @Composable () -> Unit = { Text(title, style = style, fontWeight = if (inCard) FontWeight.Medium else FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.testTag("$tag.title")) }
+                val top = Modifier.padding(top = if (inCard) 0.dp else 8.dp)
+                if (titleEnd == null) Box(top) { heading() }
+                else BesideOrUnder(10.dp, top.fillMaxWidth(), align = Alignment.Top, atEdge = true) { heading(); titleEnd() }
+            }
+            subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(top = if (inCard) 10.dp else 4.dp)) }
+            CompositionLocalProvider(LocalOnNavy provides false) { header() }
         }
-        subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(top = 4.dp)) }
-        CompositionLocalProvider(LocalOnNavy provides false) { header() }
+        if (inCard) {
+            val shape = RoundedCornerShape(18.dp)
+            Column(
+                Modifier.padding(top = 8.dp).fillMaxWidth().clip(shape).background(PPInk.Card).border(0.5.dp, PPInk.Line, shape).padding(16.dp).testTag("$tag.heading"),
+                content = content,
+            )
+        } else content()
     }
 }
 
