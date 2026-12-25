@@ -42,14 +42,14 @@ class PersonLeaveBookerTest {
     /** Each notice input the stand-in was asked to word. */
     private val noticeInputs = mutableListOf<JsonObject>()
 
-    private fun noticeRow(i: JsonObject, type: String, nameKey: String): JsonElement {
+    private fun noticeRow(i: JsonObject, type: String, managerKey: String): JsonElement {
         noticeInputs += i
         val user = text(i["recipientUserId"]) ?: return JsonNull
         return JsonObject(mapOf(
             "id" to JsonPrimitive("N-" + text(i["holidayId"])),
             "type" to JsonPrimitive(type),
             "title" to JsonPrimitive("T"),
-            "message" to JsonPrimitive("${text(i[nameKey])} for ${text(i["startDayKey"])} (${text(i["timeSlot"])})"),
+            "message" to JsonPrimitive("${text(i[managerKey]!!.jsonObject["firstName"])} for ${text(i["startDayKey"])} (${text(i["timeSlot"])})"),
             "userId" to JsonPrimitive(user),
             "relatedId" to JsonPrimitive(text(i["holidayId"])!!.uppercase()),
         ))
@@ -87,10 +87,9 @@ class PersonLeaveBookerTest {
         "parseHolidayDocuments" to { a ->
             JsonArray(a[0].jsonArray.map { doc -> JsonObject(doc.jsonObject["data"]!!.jsonObject + ("id" to doc.jsonObject["id"]!!)) })
         },
-        "noticePersonName" to { a -> JsonPrimitive(text(a[0].jsonObject["firstName"]) ?: "Someone") },
         // The pack's rows for these inputs (node, 23 Dec), keyed on what the test checks.
-        "holidayBookedForYouNotice" to { a -> noticeRow(a[0].jsonObject, "holiday_booked_for_you", "bookedByName") },
-        "holidayCancelledByManagerNotice" to { a -> noticeRow(a[0].jsonObject, "holiday_cancelled_by_manager", "managerName") },
+        "holidayBookedForYouNotice" to { a -> noticeRow(a[0].jsonObject, "holiday_booked_for_you", "bookedBy") },
+        "holidayCancelledByManagerNotice" to { a -> noticeRow(a[0].jsonObject, "holiday_cancelled_by_manager", "manager") },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
         "canBookLeaveFor" to { a ->
             askedAbout += text(a[1].jsonObject["id"])

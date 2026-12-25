@@ -83,7 +83,7 @@ class HomeCardsViewModel @Inject constructor(private val dismisser: OnboardingDi
 
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
-        val cards = HomeCardsData(shared.engine, shared.organization(session), shared.listener, session)
+        val cards = HomeCardsData(shared.engine, shared.organization(session), shared.listener, session, hidden = dismisser.hidden)
         this.session = session
         data.value = cards to avatar(shared.engine, session)
         viewModelScope.launch { _emailGreeting.value = greetingFromEmail(shared.engine, session) }
@@ -100,19 +100,18 @@ class HomeCardsViewModel @Inject constructor(private val dismisser: OnboardingDi
         viewModelScope.launch {
             // A send already under way finishes even if Home is left (as every other send in the app).
             val outcome = withContext(NonCancellable) {
-                dismisser.dismiss(session.organizationId, session.uid, onSending = cards::hideLocally)
+                val answer = dismisser.dismiss(session.organizationId, session.uid, onSending = cards::hideLocally)
+                // Here, so a refusal brings the card back even when this page has gone.
+                if (answer == OnboardingDismisser.Outcome.Failed || answer == OnboardingDismisser.Outcome.RulesUnavailable) cards.undoHide()
+                answer
             }
             when (outcome) {
                 OnboardingDismisser.Outcome.Saved -> Feedback.saved(true)
                 OnboardingDismisser.Outcome.Failed -> {
-                    cards.undoHide()
                     _hideProblem.value = HideProblem.NotHidden
                     Feedback.saved(false)
                 }
-                OnboardingDismisser.Outcome.RulesUnavailable -> {
-                    cards.undoHide()
-                    _hideProblem.value = HideProblem.RulesUnavailable
-                }
+                OnboardingDismisser.Outcome.RulesUnavailable -> _hideProblem.value = HideProblem.RulesUnavailable
                 // As iOS: no signed-in user or organisation, nothing written and nothing shown.
                 OnboardingDismisser.Outcome.NotSent -> Unit
             }

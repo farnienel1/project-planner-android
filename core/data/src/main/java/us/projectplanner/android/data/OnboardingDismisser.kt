@@ -1,5 +1,10 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.LateServerAnswer
 import us.projectplanner.android.data.write.RulebookWrite
@@ -8,6 +13,20 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.onboardingDismissWriteFields
 import us.projectplanner.android.rulebook.textConstant
+
+/**
+ * When Hide was sent from this phone, by company (epoch ms), until the app closes or the server refuses it. iOS keeps the
+ * same time on its one copy of the organisation (`currentOrganization`), whatever page is open.
+ */
+class OnboardingHides {
+    private val sentAtMs = MutableStateFlow<Map<String, Long>>(emptyMap())
+
+    fun at(organizationId: String): Flow<Long?> = sentAtMs.map { it[organizationId] }.distinctUntilChanged()
+
+    fun hide(organizationId: String, atMs: Long) = sentAtMs.update { it + (organizationId to atMs) }
+
+    fun undo(organizationId: String) = sentAtMs.update { it - organizationId }
+}
 
 /**
  * An admin hides Home's Getting started card for the company (RULEBOOK §33 "Hide", parity A13). The twin of iOS
@@ -21,6 +40,9 @@ import us.projectplanner.android.rulebook.textConstant
  * `onFailure`). Firestore keeps the write and sends it when it can; it is never cancelled.
  */
 class OnboardingDismisser(private val engine: RulebookEngine, private val writer: FirestoreWriter) {
+    /** The app's one record of what was hidden on this phone: a Home page built again before the server answers keeps the card hidden. */
+    val hidden = OnboardingHides()
+
     enum class Outcome {
         /** The server has the write. */
         Saved,

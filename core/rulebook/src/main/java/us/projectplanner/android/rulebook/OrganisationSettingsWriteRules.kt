@@ -200,6 +200,13 @@ suspend fun RulebookEngine.formatMaterialCutOffClocks(clocks: List<JsonObject>):
     return batchInTrips(clocks.map { RuleCall("formatMaterialCutOffClock", args(it)) }).map { it.valueOrNull().asText() ?: return null }
 }
 
+/**
+ * `SETTINGS_CLOCK_OPTIONS` (P677): the times the settings pages offer for the material cut-off and the timesheet
+ * reminders, as minutes of the day. Null without an answer. iOS: `materialCutOffTimeOptions` (its own list, in Swift).
+ */
+suspend fun RulebookEngine.settingsClockOptions(): List<Int>? =
+    (constant("SETTINGS_CLOCK_OPTIONS").valueOrNull() as? JsonArray)?.map { (it as? JsonPrimitive)?.intOrNull ?: return null }
+
 // MARK: - Annual leave defaults (iOS OrganisationAnnualLeaveDefaultsView, FirebaseBackend.updateOrganizationAnnualLeaveSettings)
 
 /** [annualLeaveDefaultsWriteFields]' answer: the fields to save, or the sentence that refuses them. */

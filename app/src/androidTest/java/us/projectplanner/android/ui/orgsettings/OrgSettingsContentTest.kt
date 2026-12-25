@@ -712,6 +712,22 @@ class OrgSettingsContentTest {
         assertEquals("GB-SCT", drafts.last().regionId)
     }
 
+    /** iOS `TextField("e.g. 25")` with "days" after it, and the usual limit in the empty "Most days carried over" box. */
+    @Test fun theLeaveBoxesShowTheirExamplesAndDays() {
+        var draft by mutableStateOf(leaveBase.leave!!.draft)
+        rule.setContent {
+            OrgSettingsEditContent(OrgSection.Leave, settings.copy(edit = leaveBase), OrgEditState(mayEdit = true, leave = draft), OrgEditActions(leave = { draft = it }), onBack = {})
+        }
+        scrollLeave("orgSettings.leave.days")
+        rule.onNodeWithText("days", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("orgSettings.leave.days").performTextReplacement("")
+        rule.onNodeWithTag("orgSettings.leave.days").performClick()
+        rule.onNodeWithText("e.g. 25", useUnmergedTree = true).assertIsDisplayed()
+        scrollLeave("orgSettings.leave.carryMax")
+        rule.onNodeWithTag("orgSettings.leave.carryMax").performClick()
+        rule.onNodeWithText("5", useUnmergedTree = true).assertIsDisplayed()
+    }
+
     /** The rulebook's sentence for days it refuses (P678), whole on every phone, with what was typed still in the box. */
     @Test fun leaveDaysThatAreRefusedAreExplained() {
         val refused = "Enter a valid annual leave allowance (a positive number of days, up to 365)."

@@ -65,15 +65,20 @@ class LeaveForOtherNoticeRulesTest {
     private fun subject(endDayKey: String = "2026-12-08", timeSlot: String = "FULL DAY", person: JsonObject? = sam, recipient: String? = "u1") =
         LeaveNoticeSubject("abc-1", recipient, "2026-12-08", endDayKey, timeSlot, person)
 
+    private val pat = objOf("""{"id":"boss","firstName":"Pat","surname":"Lee"}""")
+
+    /** A record with neither a name nor an email. */
+    private val nobody = objOf("""{"id":"boss","firstName":" "}""")
+
     @Test fun theBookedNoticeIsTheIphonesWords() = runTest {
         assertEquals(
             objOf(
                 """{"id":"5480E458-B102-4088-810C-3F58F5702A10","type":"holiday_booked_for_you","title":"Annual Leave Booking Confirmation",
                    "message":"Pat Lee booked your annual leave for 8 Dec 2026 (FULL DAY). Tap to view your annual leave.","userId":"u1","relatedId":"ABC-1"}""",
             ),
-            engine.holidayBookedForYouNotice(subject(), "Pat Lee")?.value,
+            engine.holidayBookedForYouNotice(subject(), pat)?.value,
         )
-        // A blank name: "Your manager" (owner, 21 Dec: P410 fill the blank name).
+        // Nobody to name, or a record with neither a name nor an email: "Your manager" (owner, 21 Dec: P410 fill the blank name).
         assertEquals(
             "Your manager booked your annual leave for 8 Dec 2026 \u2013 10 Dec 2026 (AM). Tap to view your annual leave.",
             engine.holidayBookedForYouNotice(subject(endDayKey = "2026-12-10", timeSlot = "AM"), null)?.value?.text("message"),
@@ -86,17 +91,34 @@ class LeaveForOtherNoticeRulesTest {
                 """{"id":"AC34D5EC-B194-42C5-94A4-83CCA7F2E536","type":"holiday_cancelled_by_manager","title":"Annual Leave Cancelled",
                    "message":"Pat Lee has cancelled your annual leave request for 8 Dec 2026 (FULL DAY).","userId":"u1","relatedId":"ABC-1"}""",
             ),
-            engine.holidayCancelledByManagerNotice(subject(), "Pat Lee")?.value,
+            engine.holidayCancelledByManagerNotice(subject(), pat)?.value,
         )
         assertEquals(
             "Manager has cancelled your annual leave request for 8 Dec 2026 (FULL DAY).",
-            engine.holidayCancelledByManagerNotice(subject(), " ")?.value?.text("message"),
+            engine.holidayCancelledByManagerNotice(subject(), nobody)?.value?.text("message"),
+        )
+    }
+
+    /** P500: the rulebook names the manager from their own record, by their email when it has no name. */
+    @Test fun aManagerWithNoNameIsNamedByTheirEmail() = runTest {
+        val email = roster[0].text("email")
+        assertEquals(
+            "$email booked your annual leave for 8 Dec 2026 (FULL DAY). Tap to view your annual leave.",
+            engine.holidayBookedForYouNotice(subject(), roster[0])?.value?.text("message"),
+        )
+        assertEquals(
+            "$email has cancelled your annual leave request for 8 Dec 2026 (FULL DAY).",
+            engine.holidayCancelledByManagerNotice(subject(), roster[0])?.value?.text("message"),
+        )
+        assertEquals(
+            "Your manager booked your annual leave for 8 Dec 2026 (FULL DAY). Tap to view your annual leave.",
+            engine.holidayBookedForYouNotice(subject(), nobody)?.value?.text("message"),
         )
     }
 
     @Test fun aGhostOrNoRecipientGetsNoNotice() = runTest {
-        assertEquals(Answered<JsonObject>(null), engine.holidayBookedForYouNotice(subject(person = objOf("""{"id":"u1","ghost":true}""")), "Pat"))
-        assertEquals(Answered<JsonObject>(null), engine.holidayCancelledByManagerNotice(subject(recipient = null), "Pat"))
+        assertEquals(Answered<JsonObject>(null), engine.holidayBookedForYouNotice(subject(person = objOf("""{"id":"u1","ghost":true}""")), pat))
+        assertEquals(Answered<JsonObject>(null), engine.holidayCancelledByManagerNotice(subject(recipient = null), pat))
     }
 
     @Test fun theTitlesAreTheRulebooks() = runTest {

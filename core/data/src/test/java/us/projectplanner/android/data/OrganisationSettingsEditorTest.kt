@@ -90,6 +90,7 @@ class OrganisationSettingsEditorTest {
         },
         "materialCutOffToFirestore" to { a -> a[0] },
         "parseMaterialCutOff" to { a -> a[0] },
+        "SETTINGS_CLOCK_OPTIONS" to { _ -> JsonArray((0..1410 step 30).map { JsonPrimitive(it) }) },
         "formatMaterialCutOffClock" to { a ->
             val o = a[0].jsonObject
             JsonPrimitive("%02d:%02d".format(o["materialCutOffHour"]!!.jsonPrimitive.content.toInt(), o["materialCutOffMinute"]!!.jsonPrimitive.content.toInt()))
@@ -591,13 +592,13 @@ class OrganisationSettingsEditorTest {
         assertTrue(sink.written.isEmpty())
     }
 
-    /** The times iOS and web offer, each named by the rulebook. */
+    /** The rulebook's times (P677), each named by the rulebook; no list or no names is no answer, never the app's own list. */
     @Test fun cutOffTimesAreEveryHalfHour() = runTest {
         val times = editor().cutOffTimes()!!
         assertEquals(48, times.size)
         assertEquals(OrgChoice("0", "00:00"), times.first())
         assertEquals(OrgChoice("1410", "23:30"), times.last())
-        assertNull(editor(engine(silent = setOf("formatMaterialCutOffClock"))).cutOffTimes())
+        for (silent in listOf("SETTINGS_CLOCK_OPTIONS", "formatMaterialCutOffClock")) assertNull(silent, editor(engine(silent = setOf(silent))).cutOffTimes())
     }
 
     // MARK: annual leave defaults

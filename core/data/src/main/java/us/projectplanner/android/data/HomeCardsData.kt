@@ -85,6 +85,8 @@ class HomeCardsData(
     private val listener: PlannedListener,
     private val session: Session,
     private val nowMs: () -> Long = System::currentTimeMillis,
+    /** What was hidden on this phone, kept beyond this page ([OnboardingDismisser.hidden]). */
+    private val hidden: OnboardingHides = OnboardingHides(),
 ) {
     private val zone = session.timeZone
 
@@ -101,16 +103,16 @@ class HomeCardsData(
      * once Hide is sent, null otherwise. Firestore reads a pending server time as missing, so without it the card would
      * stay until the server answered (and for ever offline).
      */
-    private val hiddenAtMs = MutableStateFlow<Long?>(null)
+    private val hiddenAtMs: Flow<Long?> = hidden.at(session.organizationId)
 
     /** Hide was sent: the card hides now (iOS `dismissOnboardingChecklist` sets the time on `currentOrganization`). */
     fun hideLocally() {
-        hiddenAtMs.value = nowMs()
+        hidden.hide(session.organizationId, nowMs())
     }
 
     /** The server refused Hide: the card comes back as the stored document says (iOS puts the previous copy back). */
     fun undoHide() {
-        hiddenAtMs.value = null
+        hidden.undo(session.organizationId)
     }
 
     private sealed interface OrgDoc {

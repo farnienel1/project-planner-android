@@ -1,5 +1,8 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -29,7 +32,7 @@ import us.projectplanner.android.data.write.cannedWriteRules
 class LeaveDeciderTest {
     private val session = Session(
         uid = "boss", email = null, organizationId = "org1", organizationName = "Test organisation",
-        timeZone = "Europe/London", permissionLevel = "manager", user = JsonObject(emptyMap()), userDocument = JsonObject(emptyMap()),
+        timeZone = "Europe/London", permissionLevel = "manager", user = JsonObject(mapOf("firstName" to JsonPrimitive("Lee"))), userDocument = JsonObject(emptyMap()),
     )
     private val basis = LeaveDecisionBasis(
         viewer = JsonObject(mapOf("id" to JsonPrimitive("boss"), "role" to JsonObject(emptyMap()))),
@@ -93,13 +96,12 @@ class LeaveDeciderTest {
                         (refusalMetadata?.let { mapOf("withWriteMetadata" to it) } ?: emptyMap()),
                 )
             },
-            // The notice's rules (canned): the record's person, told unless they decided it; the decider's roster name.
+            // The notice's rules (canned): the record's person, told unless they decided it; the words name the record passed.
             "leaveDecisionRequester" to { a: JsonArray -> JsonObject(mapOf("id" to a[0].jsonObject["userId"]!!)) },
             "holidayDecisionRecipients" to { a: JsonArray ->
                 val requester = a[0].jsonObject["id"]!!.jsonPrimitive.content
                 JsonArray(if (!requesterHasAccount || requester == a[1].jsonObject["id"]!!.jsonPrimitive.content) emptyList() else listOf(JsonPrimitive(requester)))
             },
-            "annualLeaveAdjustmentAuthorName" to { _: JsonArray -> JsonPrimitive("Lee Boss") },
             "personSignatureName" to { a: JsonArray -> JsonPrimitive("Name of ${a[0].jsonObject["id"]?.jsonPrimitive?.content ?: "nobody"}") },
             // The other line managers' rows (canned): one for each of [peers], echoing what the decider passed.
             "leaveDecisionPeerNotices" to { a: JsonArray ->
@@ -124,7 +126,7 @@ class LeaveDeciderTest {
                     "id" to JsonPrimitive("N-${i["kind"]!!.jsonPrimitive.content}-${i["holidayId"]!!.jsonPrimitive.content}"),
                     "type" to JsonPrimitive("holiday_request_approved"),
                     "title" to JsonPrimitive("Annual Leave Approved"),
-                    "message" to JsonPrimitive("${i["decidedByName"]!!.jsonPrimitive.content}: ${(i["reason"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: "-"}"),
+                    "message" to JsonPrimitive("${i["decidedBy"]!!.jsonObject["firstName"]?.jsonPrimitive?.content}: ${(i["reason"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: "-"}"),
                     "userId" to i["recipientUserId"]!!,
                     "relatedId" to i["holidayId"]!!,
                 ))
@@ -145,15 +147,22 @@ class LeaveDeciderTest {
     private val told = mutableListOf<Pair<List<JsonObject>, String>>()
     private var noticeFails = false
     private var noticesTried = 0
+    /** Set: the inbox answers only when this completes (a slow signal). */
+    private var inboxAnswers: CompletableDeferred<Unit>? = null
     private val notices = CompanyActivityNotices { rows, actor ->
         noticesTried++
+        inboxAnswers?.await()
         if (noticeFails) throw IllegalStateException("inbox down")
         told += rows to actor
         NoticeReport(written = rows.size)
     }
 
     private fun decider(engine: CannedEngine, sink: FakeSink, online: Boolean = true) =
-        LeaveDecider(engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), MutableStateFlow(online), notices)
+        LeaveDecider(
+            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), MutableStateFlow(online), notices,
+            // The notices are sent in the call, so the tests see them.
+            scope = CoroutineScope(Dispatchers.Unconfined),
+        )
 
     @Test fun approveWritesTheRulebooksFieldsWithTheServerTimeAndMetadata() = runTest {
         val engine = engine()
@@ -305,7 +314,7 @@ class LeaveDeciderTest {
         val row = rows.single()
         assertEquals("N-declined-h1", row["id"]!!.jsonPrimitive.content)
         assertEquals("u1", row["userId"]!!.jsonPrimitive.content)
-        assertEquals("Lee Boss:  Busy ", row["message"]!!.jsonPrimitive.content)
+        assertEquals("Lee:  Busy ", row["message"]!!.jsonPrimitive.content)
         assertEquals("org1", row["organizationId"]!!.jsonPrimitive.content)
         assertEquals("boss", row["actorUserId"]!!.jsonPrimitive.content)
         told.clear()
@@ -317,6 +326,16 @@ class LeaveDeciderTest {
         told.clear()
         decider(engine(), sink()).decide(session, basis, "h1", LeaveDecision.Approve)
         assertEquals("N-approved-h1", told.single().first.single()["id"]!!.jsonPrimitive.content)
+    }
+
+    /** The rulebook names the decider from their own record (P500): their roster row (ids without case), else the signed-in account. */
+    @Test fun theRequestersNoticeNamesTheDecidersOwnRecord() = runTest {
+        decider(engine(), sink()).decide(session, basis, "h1", LeaveDecision.Approve)
+        assertEquals("not on the roster: the account", "Lee: -", rowsTold().single()["message"]!!.jsonPrimitive.content)
+        told.clear()
+        val onRoster = basis.copy(roster = basis.roster + JsonObject(mapOf("id" to JsonPrimitive("BOSS"), "firstName" to JsonPrimitive("Leah"))))
+        decider(engine(), sink()).decide(session, onRoster, "h1", LeaveDecision.Approve)
+        assertEquals("Leah: -", rowsTold().single()["message"]!!.jsonPrimitive.content)
     }
 
     // MARK: - The other line managers' notice (P664)
@@ -358,7 +377,7 @@ class LeaveDeciderTest {
     }
 
     @Test fun noAnswerForOneNoticeStillSendsTheOther() = runTest {
-        for (missing in listOf("holidayDecisionNotice", "holidayDecisionRecipients", "annualLeaveAdjustmentAuthorName")) {
+        for (missing in listOf("holidayDecisionNotice", "holidayDecisionRecipients")) {
             told.clear()
             decider(engine(peers = listOf("kim"), silent = setOf(missing)), sink()).decide(session, basis, "h1", LeaveDecision.Approve)
             assertEquals(missing, listOf("P-approved-kim"), ids())
@@ -376,6 +395,15 @@ class LeaveDeciderTest {
         noticeFails = true
         assertEquals(LeaveDecisionResult.Saved, decider(engine(peers = listOf("kim")), sink()).decide(session, basis, "h1", LeaveDecision.Approve))
         assertEquals("both were tried", 2, noticesTried)
+    }
+
+    /** Known issue #203 (f): as the iPhone, "saved" never waits for the notices, which are still written. */
+    @Test fun savedIsSaidBeforeTheNoticesAreWritten() = runTest {
+        val slow = CompletableDeferred<Unit>().also { inboxAnswers = it }
+        assertEquals(LeaveDecisionResult.Saved, decider(engine(peers = listOf("kim")), sink()).decide(session, basis, "h1", LeaveDecision.Approve))
+        assertTrue("the inbox has not answered yet", told.isEmpty())
+        slow.complete(Unit)
+        assertEquals(listOf("N-approved-h1", "P-approved-kim"), ids())
     }
 
     @Test fun nothingWrittenTellsNobody() = runTest {

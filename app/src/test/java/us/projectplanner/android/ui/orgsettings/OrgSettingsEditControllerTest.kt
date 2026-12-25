@@ -476,6 +476,28 @@ class OrgSettingsEditControllerTest {
         assertEquals(listOf("schedule:2027-01-04", "cancel"), saves.calls)
     }
 
+    /** iOS goes back once the hours are saved or scheduled; never after a refusal, "Cancel scheduled change" or another page's save. */
+    @Test fun onlyHoursSavedOrScheduledGoBack() = scope {
+        val (c, saves) = controller()
+        c.hoursField(listOf("saturday", "breakPaid"), JsonPrimitive(false))
+        saves.answer = SettingsSave.Failed("Not saved")
+        c.save(OrgSettingsSave.Hours)
+        saves.answer = SettingsSave.Saved
+        c.cancelScheduledHours()
+        c.currency("EUR")
+        c.save(OrgSettingsSave.Currency)
+        assertEquals(3, saves.calls.size)
+        assertEquals(0, c.state.value.hoursSaves)
+        c.save(OrgSettingsSave.Hours)
+        assertEquals(1, c.state.value.hoursSaves)
+        // The page opened again starts from here: an earlier save never closes it.
+        c.discard()
+        assertEquals(1, c.state.value.hoursSaves)
+        c.hoursFrom("2027-01-04")
+        c.scheduleHours()
+        assertEquals(2, c.state.value.hoursSaves)
+    }
+
     @Test fun scheduleItemsAreAddedAsTheRulebookCleansThem() = scope {
         val (c, saves) = controller()
         c.newItem(" Yard ")

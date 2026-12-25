@@ -33,7 +33,6 @@ import us.projectplanner.android.rulebook.holidayRequestRanges
 import us.projectplanner.android.rulebook.holidaySlotChangeWriteFields
 import us.projectplanner.android.rulebook.leaveDecisionRequester
 import us.projectplanner.android.rulebook.leaveRequestCheck
-import us.projectplanner.android.rulebook.noticePersonName
 import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.otherLeaveRemoveCopy
@@ -56,7 +55,7 @@ import java.util.UUID
  *   "day already has leave" check; [nonWorkingDayKeys] the region's bank holidays that have loaded.
  * @property mayBook `canBookLeaveFor(viewer, person, roster)`: false shows iOS's "Only this person's line manager or an
  *   admin can book their annual leave." and the buttons are off.
- * @property actor the viewer's users row (else the session's), named in the person's notice by `noticePersonName`.
+ * @property actor the viewer's users row (else the session's), named in the person's notice by the rulebook.
  * @property removable the ids of [records] the viewer may remove: `canDecideLeave(viewer, leaveDecisionRequester(record,
  *   roster), roster)` (1.137.0, P411; iOS `canDecide(booking)` on the change panel).
  */
@@ -127,8 +126,8 @@ sealed interface PersonLeaveBookResult {
  * - **The person's notice** (1.137.0, P410; iOS `notifyAnnualLeaveBookingConfirmation` after a book or change,
  *   `notifyAnnualLeaveCancelledByManager` after a removal): `holidayBookedForYouNotice` / `holidayCancelledByManagerNotice`
  *   to `holidayDecisionRecipients(leaveDecisionRequester(record, roster), viewer, roster)` (RULEBOOK §13: the two notices
- *   go to `holidayDecisionRecipients`), named after the viewer (`noticePersonName`), written as every
- *   other notice ([CompanyActivityNotices], `notificationCreateDocument`). The rulebook answers nothing for a ghost or a
+ *   go to `holidayDecisionRecipients`), naming the viewer, written as every other
+ *   notice ([CompanyActivityNotices], `notificationCreateDocument`). The rulebook answers nothing for a ghost or a
  *   person with no account. Best effort, only once the server has the change: a book or change that Firestore still
  *   holds past its wait tells the person when it lands (`onSettledAfterTimeout` with no error), never when it is
  *   refused. A notice that fails never undoes the leave (as iOS).
@@ -318,9 +317,9 @@ class PersonLeaveBooker(
     /**
      * The person's notice of a book, change or removal the server has, as [LeaveDecider] tells a decision: whose leave
      * it is (`leaveDecisionRequester(owner, roster)`, [owner] the record or its `userId` / `operativeId`), who is told
-     * (`holidayDecisionRecipients(requester, viewer, roster)`, never the viewer), then one rulebook row each, named
-     * after the viewer (`noticePersonName`). Best effort: no answer, no recipient or a ghost writes nothing, and
-     * nothing here undoes the save.
+     * (`holidayDecisionRecipients(requester, viewer, roster)`, never the viewer), then one rulebook row each, given
+     * the viewer's own record for the rulebook to name them (P500). Best effort: no answer, no recipient or a ghost
+     * writes nothing, and nothing here undoes the save.
      */
     private suspend fun tell(basis: PersonLeaveBookBasis, notice: Notice, owner: JsonObject, subject: LeaveNoticeSubject) {
         try {
@@ -328,12 +327,12 @@ class PersonLeaveBooker(
             val requester = engine.leaveDecisionRequester(owner, basis.roster)?.value ?: return
             val recipients = engine.holidayDecisionRecipients(requester, JsonObject(mapOf("id" to JsonPrimitive(basis.uid))), basis.roster) ?: return
             if (recipients.isEmpty()) return
-            val name = engine.noticePersonName(basis.actor ?: JsonObject(mapOf("id" to JsonPrimitive(basis.uid)))) ?: return
+            val manager = basis.actor ?: JsonObject(mapOf("id" to JsonPrimitive(basis.uid)))
             val rows = recipients.mapNotNull { recipient ->
                 val to = subject.copy(recipientUserId = recipient)
                 val row = when (notice) {
-                    Notice.BOOKED -> engine.holidayBookedForYouNotice(to, name)
-                    Notice.CANCELLED -> engine.holidayCancelledByManagerNotice(to, name)
+                    Notice.BOOKED -> engine.holidayBookedForYouNotice(to, manager)
+                    Notice.CANCELLED -> engine.holidayCancelledByManagerNotice(to, manager)
                 }?.value ?: return@mapNotNull null
                 JsonObject(row + mapOf("organizationId" to JsonPrimitive(org), "actorUserId" to JsonPrimitive(basis.uid)))
             }
