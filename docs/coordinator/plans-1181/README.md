@@ -271,8 +271,8 @@ iPhone: `Core/NotificationService.swift` :1521, :1540 and :1477 `notifyLineManag
    test that a `line_manager_peer_update` row that names a sheet opens Review timesheet: written on `ready-1181` (`AccountWrappersTest`).
    **One about a leave decision does not open leave today**, here or on the iPhone; the website does open it. Its row names nobody, and
    Android passes the row's own `userId` instead, the line manager it was sent to (RULES`/AccountRules.kt` :352; iPhone
-   `Navigation/NotificationDeepLink.swift` :31), so the rule opens the signed timesheets. Not part of P671: it needs a word on
-   which is right, and a look at the other types that may lean on that `userId`, before anybody changes it.
+   `Navigation/NotificationDeepLink.swift` :31), so the rule opens the signed timesheets. Known issue #1320, web proposal P830. **Leave
+   that line alone until P830 is in the rulebook:** a timesheet signed on an iPhone opens the right list only because of it.
 
 Tests: DATATEST`/TimesheetSignedNotifierTest.kt` :66 `theOtherLineManagersRowsAreNotWrittenYet` becomes "each is told once, and the row names
 the sheet"; :71 `nobodyIsToldWhenTheRuleHasNoRowForThePerson`: they signed it themself, so only the others are told.

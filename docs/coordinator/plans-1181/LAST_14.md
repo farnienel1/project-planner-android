@@ -26,6 +26,7 @@ version yet · `[owner]` only the owner can answer or do it. What a coming versi
 
 **What can still hold up the end:** 1.183.0 is to bring P110, P111 (e), P709 and P710, P776 and P812. The prompts are written, but three of
 them need the owner's answer first: questions 1 to 3 at the foot. And 1.182.0 can only be used after he has published the rules.
+**After launch:** P809, P819, P820 and P821. None of them holds a row.
 
 ---
 
@@ -111,7 +112,7 @@ The owner publishes the Firestore rules first; then the sync.
 2. `[1.182]` Hiding an audit from operatives (P701, #695): part 5.
 3. `[1.182]` Changing a saved audit (P702, #694): part 6, the longest of all.
 
-Does not hold it: #77, #78, #696, #900, P819.
+Does not hold it: #77, #78, #696, #900, P819 (after launch).
 
 ## With 1.183.0
 
@@ -151,7 +152,7 @@ change that. P110 is on the list for 1.183.0, so keep to it, and ask him again o
 3. `[A]` after 2: "Send for signatures" with the list of people that a talk has already. Signing a RAMS and following it up work on Android today.
 
 Does not hold it: version and status of a new RAMS (P709, #706 (1); same prompt, so take it along), the layout of the signed PDF and the blank
-template (P471, P746, #755: as the iPhone), the count in Tracking (P809, #964), #931 (1) and (2).
+template (P471, P746, #755: as the iPhone), the count in Tracking (P809, #964, after launch), #931 (1) and (2).
 
 ### A71 Company details
 1. `[owner]` Where the map opens, and how much of the address is looked up: question 3.

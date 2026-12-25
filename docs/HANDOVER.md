@@ -57,7 +57,7 @@ the time the allowance comes back. On 25 Dec seven hours were lost that way.
   `LAST_14.md` beside it. Nothing is built before its version is on web's main. **P670, P498 and P795 are not answered.**
 - **Branch `use-rulebook-1167`**: its "Generate Timesheet" part was built anew on 1.178.0. Never merge that branch.
 - **P783, P784 and P786** were sent to the web chat on 24 Dec; none is needed before launch. P783 also needs the owner's word.
-- **After launch, by web's own list:** P530 and P780. Neither holds a screen back by `LAST_14.md`; the row of A71 still names P530 (the logo's words). P709, P710, P111 (e) and P110
+- **After launch, by web's own list:** P530, P780, P809, P819, P820 and P821. None of them holds a screen back by `LAST_14.md`; the row of A71 still names P530 (the logo's words). P709, P710, P111 (e) and P110
   were on that list and now come with 1.183.0.
 - **#387** (sign-out clears the phone's saved copy) and the library updates #326 to #328: after launch.
 
