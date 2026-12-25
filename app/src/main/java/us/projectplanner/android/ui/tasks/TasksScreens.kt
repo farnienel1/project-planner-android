@@ -577,7 +577,7 @@ private fun TaskSearchBox(
 private fun TasksHubUi.pageState(): PageState<TasksHubUi.Ready> = when (this) {
     TasksHubUi.Loading -> PageState.Loading
     TasksHubUi.RulesUnavailable -> PageState.RulesUnavailable
-    is TasksHubUi.Ready -> PageState.Ready(this, offline && !failed)
+    is TasksHubUi.Ready -> PageState.Ready(this, offline && unread == null)
 }
 
 @Composable
@@ -717,7 +717,7 @@ private fun JobTasksUi.pageState(): PageState<JobTasksUi.Ready> = when (this) {
     JobTasksUi.Loading -> PageState.Loading
     // NotFound is drawn before the states (its own card); never "Couldn't load the rules".
     JobTasksUi.RulesUnavailable, JobTasksUi.NotFound -> PageState.RulesUnavailable
-    is JobTasksUi.Ready -> PageState.Ready(this, offline && !failed)
+    is JobTasksUi.Ready -> PageState.Ready(this, offline && unread == null)
 }
 
 @Composable
