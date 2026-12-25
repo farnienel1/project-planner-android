@@ -44,6 +44,7 @@ import us.projectplanner.android.rulebook.ghostWords
 import us.projectplanner.android.rulebook.inviteDetailsError
 import us.projectplanner.android.rulebook.inviteNeedsTrade
 import us.projectplanner.android.rulebook.inviteDraftLineManagerSubject
+import us.projectplanner.android.rulebook.leaveAllowanceDaysText
 import us.projectplanner.android.rulebook.leaveYearEndMonth
 import us.projectplanner.android.rulebook.lineManagerCandidates
 import us.projectplanner.android.rulebook.lineManagerOptions
@@ -60,6 +61,7 @@ import us.projectplanner.android.rulebook.staffTradeLabel
 import us.projectplanner.android.rulebook.staffTradeTypes
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.swiftDecimals
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.feedback.addUser
@@ -288,7 +290,7 @@ class AddUserController(
             seededLevel = level,
             lineManagerIds = lineManagers,
             leaveEnabled = true,
-            leaveDays = days(c.leaveDefaults.daysPerYear),
+            leaveDays = daysField(c.leaveDefaults.daysPerYear),
             leaveStart = c.leaveDefaults.startMonth,
             leaveEnd = c.leaveDefaults.endMonth,
             leaveCarries = c.leaveDefaults.carriesOver,
@@ -387,7 +389,7 @@ class AddUserController(
             tradeShown = tradeShown,
             tradeCustomShown = tradeCustomShown,
             tradeReview = if (tradeShown && (f.step == AddUserForm.STEPS || f.tradePreset.isNotBlank())) engine.staffTradeLabel(f.tradePreset.ifBlank { null }, f.tradeCustom.ifBlank { null }) ?: return null else null,
-            leaveDaysReview = if (f.step == AddUserForm.STEPS) days(engine.addUserLeaveDays(f.leaveDays, c.leaveDefaults.daysPerYear) ?: return null) else "",
+            leaveDaysReview = if (f.step == AddUserForm.STEPS) engine.leaveAllowanceDaysText(engine.addUserLeaveDays(f.leaveDays, c.leaveDefaults.daysPerYear) ?: return null) ?: return null else "",
             lineManagerRequired = required,
             lineManagerMessage = lineManagerMessage,
             maySetPay = maySetPay,
@@ -454,7 +456,7 @@ class AddUserController(
             lineManagerIds = picks.first,
             hasNoLineManager = picks.second,
             leaveEnabled = true,
-            leaveDays = days(c.leaveDefaults.daysPerYear),
+            leaveDays = daysField(c.leaveDefaults.daysPerYear),
             leaveStart = c.leaveDefaults.startMonth,
             leaveEnd = c.leaveDefaults.endMonth,
             leaveCarries = c.leaveDefaults.carriesOver,
@@ -613,8 +615,8 @@ class AddUserController(
         /** iOS `parseDayRate`: the typed number, a comma read as a decimal point; null when blank or not a number. */
         fun rate(text: String): Double? = text.trim().replace(',', '.').takeIf { it.isNotEmpty() }?.toDoubleOrNull()
 
-        /** The days figure as iOS shows it: whole numbers without a decimal point. */
-        fun days(value: Double): String = if (value % 1.0 == 0.0) value.toLong().toString() else String.format(java.util.Locale.UK, "%.1f", value)
+        /** The days a year as the field starts (iOS `resetAnnualLeaveInviteDefaults`): a whole number without a decimal point, else one. */
+        fun daysField(value: Double): String = if (value % 1.0 == 0.0) value.toLong().toString() else swiftDecimals(value, 1)
 
         private fun JsonObject.textOf(key: String): String = (this[key] as? JsonPrimitive)?.content.orEmpty()
     }

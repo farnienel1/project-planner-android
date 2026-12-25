@@ -361,8 +361,9 @@ class AnnualLeaveContentTest {
             "carriedForward" to JsonPrimitive(0), "allowanceBeforeAdjustments" to JsonPrimitive(25), "allowance" to JsonPrimitive(25),
         ))
         val notes = JsonObject(emptyMap())
-        assertEquals(BalanceUi.RulesUnavailable, AnnualLeaveViewModel.balance(LeaveBalance.Shown(answer, notes, null)))
-        val complete = AnnualLeaveViewModel.balance(LeaveBalance.Shown(JsonObject(answer + ("remaining" to JsonPrimitive(19.5))), notes, null))
+        val words = mapOf("remaining" to "19.5", "shownTaken" to "5", "shownPending" to "0.5", "carriedForward" to "0", "allowance" to "25")
+        assertEquals(BalanceUi.RulesUnavailable, AnnualLeaveViewModel.balance(LeaveBalance.Shown(answer, notes, null, dayWords = words)))
+        val complete = AnnualLeaveViewModel.balance(LeaveBalance.Shown(JsonObject(answer + ("remaining" to JsonPrimitive(19.5))), notes, null, dayWords = words))
         assertEquals("19.5", (complete as BalanceUi.Shown).hero.headline)
         show(ready().copy(balance = BalanceUi.RulesUnavailable))
         rule.onNodeWithTag("leave.balance.rulesUnavailable").assertIsDisplayed()

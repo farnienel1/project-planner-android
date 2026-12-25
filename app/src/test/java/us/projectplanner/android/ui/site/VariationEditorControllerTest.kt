@@ -1200,6 +1200,8 @@ class VariationEditorControllerTest {
 
     @Test fun numbersAsTyped() {
         assertEquals(listOf("8", "2.5", "0.125", "10", "0"), listOf(8.0, 2.5, 0.125, 10.0, 0.0).map(::numberInput))
+        // As Swift's "%.3f": a half goes to the even digit ("0.062" on the iPhone, not "0.063").
+        assertEquals(listOf("12.25", "12.75", "0.062"), listOf(12.25, 12.75, 0.0625).map(::numberInput))
         assertEquals(listOf(2.5, null, null), listOf(" 2,5 ", "", "two").map(::typedNumber))
     }
 }

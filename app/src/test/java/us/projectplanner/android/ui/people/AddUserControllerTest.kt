@@ -46,7 +46,8 @@ import us.projectplanner.android.ui.nav.whileOpen
  * `addUserLeaveDays`, `inviteDetailsError`, `staffTradeComplete`, `STAFF_TRADE_TYPES` — with 1.128.0) for exactly the calls
  * these tests make (the fake engine answers only a call whose arguments match). Every entry was re-run against 1.132.0
  * with node: only an admin's two operative `addUserDefaultLineManagers` answers changed (`[]` to `["a1"]`), and the ghost
- * form's first `ghostCreateError` call with that pick was added. The tests check that the page shows what the rulebook answers and hands
+ * form's first `ghostCreateError` call with that pick was added. `leaveAllowanceDaysText`'s answer was read from web's
+ * source (leaveRequestCheck.ts), not run. The tests check that the page shows what the rulebook answers and hands
  * the adder what was typed; the writes themselves are `UserAdderTest`'s.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -261,6 +262,7 @@ class AddUserControllerTest {
         s.controller.update { it.copy(firstName = "Mia", surname = "Manager", email = "mia2@x.test", operativeRate = "150", lineManagerIds = listOf("m1")) }
         repeat(3) { s.controller.next() }
         runCurrent()
+        assertEquals("Review's days are the rulebook's words", "25", s.ui().leaveDaysReview)
         s.adding.result = AddUserResult.SameName(listOf(SameNamePerson("m1", "Mia Manager", "m1@x.test", ghost = false, segment = "active")))
         s.controller.create()
         runCurrent()
@@ -437,5 +439,11 @@ class AddUserControllerTest {
         assertEquals(true, ui.form.toggles["adminAccess"])
         assertEquals("25", ui.form.leaveDays)
         assertTrue(ui.summary.isNotEmpty())
+    }
+
+    /** The field starts as Swift's "%.1f" writes the company's days: a half goes to the even digit. */
+    @Test
+    fun theDaysFieldStartsAsTheIPhoneWritesIt() {
+        assertEquals(listOf("25", "22.5", "12.2", "12.8", "0.1"), listOf(25.0, 22.5, 12.25, 12.75, 0.0625).map { AddUserController.daysField(it) })
     }
 }

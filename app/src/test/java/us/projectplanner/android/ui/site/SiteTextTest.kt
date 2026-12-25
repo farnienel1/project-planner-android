@@ -11,6 +11,7 @@ class SiteTextTest {
     @Test fun hoursAreWrittenAsTheIPhoneWritesThem() {
         val written = listOf(0.0, 8.0, 7.5, 7.25, 7.75, 8.25, 8.04, 7.96, 0.1, 112.5).map(SiteText::hours)
         assertEquals(listOf("0", "8", "7.5", "7.2", "7.8", "8.2", "8", "8", "0.1", "112.5"), written)
+        assertEquals(listOf("12.2", "12.8", "0.1"), listOf(12.25, 12.75, 0.0625).map(SiteText::hours))
     }
 
     @Test fun wordsStartWithACapitalLetterAndNumbersDoNot() {
