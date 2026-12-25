@@ -61,8 +61,16 @@ fun StickySaveBar(
     tag: String,
     blockedMessage: String? = null,
     title: String = stringResource(R.string.own_save),
+    /** iOS: the sentence above Save, and "Saving…" beside the wheel while it saves. */
+    tellsWhatSaveDoes: Boolean = false,
 ) {
     Column(Modifier.fillMaxWidth().background(PPInk.Card).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        if (tellsWhatSaveDoes) {
+            Text(
+                stringResource(if (dirty) R.string.save_bar_unsaved else R.string.save_bar_nothing_to_save),
+                style = SettingsText.Footnote, color = PPInk.Ink2, modifier = Modifier.padding(bottom = 6.dp).testTag("$tag.sentence"),
+            )
+        }
         blockedMessage?.let {
             Text(it, style = SettingsText.Footnote, color = PPInk.Ink2, modifier = Modifier.padding(bottom = 6.dp).testTag("$tag.offline"))
         }
@@ -75,6 +83,7 @@ fun StickySaveBar(
         ) {
             if (saving) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                if (tellsWhatSaveDoes) Text(stringResource(R.string.own_saving), fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
             } else {
                 Text(title, fontWeight = FontWeight.SemiBold)
             }

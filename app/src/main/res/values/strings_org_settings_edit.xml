@@ -38,6 +38,8 @@
     <string name="org_schedule_intro">My Schedule: Add or remove admin/manager additional options within My Schedule. Office, Working From Home and Site Survey have been included as standard.</string>
     <string name="org_schedule_additional">Additional Options</string>
     <string name="org_schedule_custom">Custom Items</string>
+    <!-- iOS MyScheduleGeneralOptionsView's "Not saved" alert; %1$s is why. -->
+    <string name="org_schedule_not_saved">Schedule options were not saved. %1$s</string>
     <string name="org_edit_add_item_title">Add My Schedule Item</string>
     <string name="org_edit_add_item_message">Create an extra booking option for admin/manager My Schedule.</string>
     <string name="org_edit_new_item">Item name</string>

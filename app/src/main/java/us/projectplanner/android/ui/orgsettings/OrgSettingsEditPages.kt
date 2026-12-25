@@ -246,6 +246,8 @@ internal fun OrgSettingsEditContent(
                     },
                     tag = "$tag.save",
                     blockedMessage = blocked,
+                    // iOS: Working hours and Currency have a Save of their own, without the bar's sentence.
+                    tellsWhatSaveDoes = !waiting && section != OrgSection.Hours && section != OrgSection.Currency,
                 )
             },
         ) {
@@ -363,7 +365,8 @@ private fun NoteLine(note: OrgNote, page: OrgSettingsSave, tag: String) {
         )
         OrgNote.NotAllowed -> SaveNoteLine(stringResource(R.string.org_edit_not_allowed), ok = false, tag = tag)
         OrgNote.RulesUnavailable -> SaveNoteLine(stringResource(R.string.engine_failed), ok = false, tag = tag)
-        is OrgNote.Failed -> SaveNoteLine(note.message, ok = false, tag = tag)
+        // Schedule options: iOS "Not saved" alert's sentence, with the reason after it.
+        is OrgNote.Failed -> SaveNoteLine(if (page == OrgSettingsSave.Schedule) stringResource(R.string.org_schedule_not_saved, note.message) else note.message, ok = false, tag = tag)
         // The logo's upload or link failed; Storage may give no words (iOS shows `error.localizedDescription`).
         is OrgNote.LogoFailed -> {
             val fallback = stringResource(R.string.org_logo_failed)

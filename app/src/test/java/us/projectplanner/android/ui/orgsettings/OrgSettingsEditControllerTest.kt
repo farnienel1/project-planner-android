@@ -498,6 +498,27 @@ class OrgSettingsEditControllerTest {
         assertEquals(2, c.state.value.hoursSaves)
     }
 
+    /** iOS `cancelScheduledChange` says nothing once cancelled, at once or late; a refusal is still said, and hours being changed stay. */
+    @Test fun cancellingAScheduledChangeNeverSaysTheHoursWereSaved() = scope {
+        val (c, saves) = controller()
+        c.hoursField(listOf("saturday", "breakPaid"), JsonPrimitive(false))
+        val typed = c.state.value.hours
+        c.cancelScheduledHours()
+        assertEquals(listOf("cancel"), saves.calls)
+        assertEquals(null, c.state.value.saving)
+        assertEquals(null, c.state.value.notes[OrgSettingsSave.Hours])
+        saves.answer = SettingsSave.Failed("No signal")
+        c.cancelScheduledHours()
+        assertEquals(OrgNote.Failed("No signal"), c.state.value.notes[OrgSettingsSave.Hours])
+        val late = CompletableDeferred<SettingsSave>()
+        saves.answer = SettingsSave.WaitingForServer(ServerConfirmation { late.await() })
+        c.cancelScheduledHours()
+        assertEquals(OrgNote.WaitingForServer(red = false), c.state.value.notes[OrgSettingsSave.Hours])
+        late.complete(SettingsSave.Saved)
+        assertEquals(null, c.state.value.notes[OrgSettingsSave.Hours])
+        assertEquals(typed, c.state.value.hours)
+    }
+
     @Test fun scheduleItemsAreAddedAsTheRulebookCleansThem() = scope {
         val (c, saves) = controller()
         c.newItem(" Yard ")

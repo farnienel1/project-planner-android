@@ -675,6 +675,57 @@ class OrgSettingsContentTest {
         ),
     )
 
+    /**
+     * iOS `SettingsStickySaveBar`: what Save does, above it, until something is changed; then that it would be lost; and
+     * "Saving…" on the button. Not while the server has not answered (the page's amber note says that), and not on
+     * Working hours and Currency, whose Save on the iPhone is their own.
+     */
+    @Test fun theBarSaysWhatSaveDoesAsIos() {
+        val base = leaveBase.copy(payRuns = payRunsBase.payRuns)
+        val clean = payRunsState.copy(warningsPreview = warningsPreview)
+        val changed = mapOf(
+            OrgSection.Company to clean.copy(company = base.company.copy(name = "Acme Two")),
+            OrgSection.Schedule to clean.copy(schedule = base.scheduleOptions.copy(customItems = listOf("Yard"))),
+            OrgSection.CutOff to clean.copy(cutOff = base.cutOff.copy(saturday = true)),
+            OrgSection.PayRuns to clean.copy(payRuns = base.payRuns!!.copy(note = "Send price work by Thursday")),
+            OrgSection.Warnings to clean.copy(warnings = base.warnings!!.copy(days = 14)),
+            OrgSection.Leave to clean.copy(leave = base.leave!!.draft.copy(days = "30")),
+        )
+        var shown by mutableStateOf(OrgSection.Company to clean)
+        rule.setContent {
+            val (section, edit) = shown
+            androidx.compose.runtime.key(section) { OrgSettingsEditContent(section, settings.copy(edit = base), edit, OrgEditActions(), onBack = {}) }
+        }
+        for ((section, edit) in changed) {
+            val save = "orgSettings.${section.id}.save"
+            rule.runOnIdle { shown = section to clean }
+            rule.onNodeWithTag("$save.sentence").assertTextEquals("Changes are only saved when you press Save.")
+            rule.runOnIdle { shown = section to edit }
+            rule.onNodeWithTag("$save.sentence").assertTextEquals("Save your changes, or they will be lost if you leave.")
+            rule.runOnIdle { shown = section to edit.copy(saving = section.save) }
+            rule.onNodeWithTag(save).assertTextEquals("Saving…")
+            rule.runOnIdle { shown = section to edit.copy(saving = section.save, notes = mapOf(section.save to OrgNote.WaitingForServer(red = false))) }
+            rule.onNodeWithTag("$save.sentence").assertDoesNotExist()
+        }
+        for (section in listOf(OrgSection.Hours, OrgSection.Currency)) {
+            rule.runOnIdle { shown = section to clean }
+            rule.onNodeWithTag("orgSettings.${section.id}.save.sentence").assertDoesNotExist()
+        }
+    }
+
+    /** iOS `MyScheduleGeneralOptionsView`: "Schedule options were not saved." and why; what was added stays. */
+    @Test fun refusedScheduleOptionsSaySoAndKeepWhatWasAdded() {
+        val edit = OrgEditState(mayEdit = true, schedule = leaveBase.scheduleOptions.copy(customItems = listOf("Yard")), notes = mapOf(OrgSettingsSave.Schedule to OrgNote.Failed("No signal")))
+        rule.showUnderEachCondition(content = {
+            OrgSettingsEditContent(OrgSection.Schedule, settings.copy(edit = leaveBase), edit, OrgEditActions(), onBack = {})
+        }) { _ ->
+            rule.onNodeWithTag("orgSettings.schedule.page").performScrollToNode(hasTestTag("orgSettings.schedule.note"))
+            rule.onNodeWithTag("orgSettings.schedule.note").assertTextEquals("Schedule options were not saved. No signal").assertTextNotCut()
+            rule.onNodeWithTag("orgSettings.schedule.save.sentence").assertTextNotCut()
+            rule.onNodeWithTag("orgSettings.schedule.page").performScrollToNode(hasText("Yard"))
+        }
+    }
+
     private fun scrollLeave(tag: String) = rule.onNodeWithTag("orgSettings.leave.page").performScrollToNode(hasTestTag(tag))
 
     @Test fun anAdminEditsTheLeaveDefaultsAsIos() {

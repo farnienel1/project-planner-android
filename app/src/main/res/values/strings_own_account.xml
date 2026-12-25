@@ -5,6 +5,9 @@
     <!-- The sticky Save bar (iOS SettingsStickySaveBar). -->
     <string name="own_save">Save</string>
     <string name="own_saving">Saving…</string>
+    <!-- iOS SettingsStickySaveBar's sentence above Save. -->
+    <string name="save_bar_unsaved">Save your changes, or they will be lost if you leave.</string>
+    <string name="save_bar_nothing_to_save">Changes are only saved when you press Save.</string>
 
     <!-- The unsaved-changes alert (iOS settingsUnsavedLeave). -->
     <string name="unsaved_title">Unsaved changes</string>
