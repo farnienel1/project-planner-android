@@ -111,6 +111,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -552,7 +553,7 @@ internal fun VariationNumberBody(ui: NumberChangeUi, labels: VariationTrackerLab
             singleLine = true,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { onSave(false) }),
-            modifier = Modifier.fillMaxWidth().testTag("variationNumberChange.field").semantics { contentDescription = title },
+            modifier = Modifier.fillMaxWidth().testTag("variationNumberChange.field").spokenField(title, ui.typed),
         )
         ui.error?.let {
             Text(messageText(it), style = MaterialTheme.typography.bodyMedium, color = PPInk.AmberText, modifier = Modifier.testTag("variationNumberChange.error"))

@@ -55,6 +55,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.ServerWaitNote
+import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.materials.CategoryChips
 import us.projectplanner.android.ui.materials.OfflineNote
 import us.projectplanner.android.ui.materials.RulesRetry
@@ -280,7 +281,7 @@ private fun Field(
             keyboardOptions = KeyboardOptions(capitalization = capitals, autoCorrectEnabled = false, keyboardType = keyboard),
             shape = RoundedCornerShape(10.dp),
             colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
-            modifier = Modifier.fillMaxWidth().testTag(tag).semantics { contentDescription = label },
+            modifier = Modifier.fillMaxWidth().testTag(tag).spokenField(label, value),
         )
     }
 }

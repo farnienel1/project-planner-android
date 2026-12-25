@@ -21,8 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -35,6 +33,7 @@ import us.projectplanner.android.data.OwnEntryOutcome
 import us.projectplanner.android.data.OwnNote
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.spokenField
 
 /** What the note card does ([us.projectplanner.android.data.OwnTimesheetNotes]). */
 internal data class OwnNoteActions(
@@ -84,7 +83,7 @@ internal fun OwnNoteCard(note: OwnNote, actions: OwnNoteActions) {
                 minLines = 3,
                 shape = RoundedCornerShape(12.dp),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 74.dp).semantics { contentDescription = label }.testTag("pay.sheet.note.text"),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 74.dp).spokenField(label, field.text).testTag("pay.sheet.note.text"),
             )
             if (ui == null || ui.saved) return@Column
             val other = ui.other
