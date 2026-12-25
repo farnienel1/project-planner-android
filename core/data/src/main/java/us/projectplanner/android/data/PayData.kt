@@ -1568,9 +1568,12 @@ class PayData(
      * One timesheet, read only: `settings/{documentId}` (an id from the rulebook: `timesheetDocumentId` or a listed
      * version), its signatures, its price work and expenses (`parseTimesheetEntries`), and the signed snapshot's totals.
      * Money only where `canViewPersonPay(viewer, person, roster, { context: 'timesheetReview' })` allows.
+     *
+     * Loading each time the page starts reading, also when it comes back after a while away and the people it reads for still
+     * stand ([OrganizationData.viewer]): what is signed or exported is read again first, as [KeptPage] says.
      */
     fun sheet(documentId: String, personId: String, startDayKey: String?, endDayKey: String?): Flow<PayLoad<SheetDetail>> =
-        sheetPage(documentId, personId, startDayKey, endDayKey, noneStored = AtomicBoolean())
+        sheetPage(documentId, personId, startDayKey, endDayKey, noneStored = AtomicBoolean()).onStart { emit(PayLoad.Loading) }.distinctUntilChanged()
 
     /**
      * [noneStored]: the server's last word on this sheet was that there is none. Kept for the whole page, not read from

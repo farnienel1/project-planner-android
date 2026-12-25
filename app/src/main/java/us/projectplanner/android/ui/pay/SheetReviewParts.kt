@@ -143,9 +143,10 @@ internal fun LazyListScope.reviewEntries(sheet: SheetDetail, actions: SheetRevie
  * iOS `TimesheetManagerAmountEditSheet`, opened by ⚙ while the reviewer may decide. Drawn by the page outside its list,
  * so scrolling never closes it. It keeps the entry it opened with, and saves over that sheet, whatever the page loads while
  * they type: an amount the person changed meanwhile is never decided on unseen (`timesheetSavePlan`, RULEBOOK §8 1.171.0).
+ * [waiting]: [sheet] is the one shown before and is being read again; nothing is saved until it has been.
  */
 @Composable
-internal fun ReviewAmountEdit(sheet: SheetDetail, actions: SheetReviewActions) {
+internal fun ReviewAmountEdit(sheet: SheetDetail, actions: SheetReviewActions, waiting: Boolean = false) {
     val editing = actions.editing ?: return
     val now = (sheet.expenses + sheet.priceWork).firstOrNull { SheetReviewUi.key(it) == editing && sheet.buttons(it) != EntryButtons.NONE } ?: return
     OpenedOn(editing, sheet.shownToReviewer, sheet.shownReadAtMs, now, onChanged = { actions.onEditing(null) }) { shown, entry ->
@@ -154,7 +155,7 @@ internal fun ReviewAmountEdit(sheet: SheetDetail, actions: SheetReviewActions) {
             currencySymbol = sheet.currencySymbol,
             // iOS keeps the box open on a refusal: its words show in the box.
             message = actions.ui.message?.takeIf { actions.ui.entryKey == editing },
-            saving = actions.ui.busy == editing,
+            saving = waiting || actions.ui.busy == editing,
             onCancel = { actions.onEditing(null) },
             onSave = { text -> actions.onEditAmount(sheet.savingOn(shown), entry, text) },
         )

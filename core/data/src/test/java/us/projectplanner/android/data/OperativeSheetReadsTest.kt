@@ -635,6 +635,19 @@ class OperativeSheetReadsTest {
         }
     }
 
+    /**
+     * The app was left for a minute: who the sheet is read for still stands ([OrganizationData.viewer]), the sheet does not.
+     * What is signed or exported from it is read again first, so the page is loading until then, as before.
+     */
+    @Test fun aSheetThatComesBackIsReadAgainFirst() = runTest(UnconfinedTestDispatcher()) {
+        val sam = pages("sam", Rules("sam", true), true)
+        val sheet = sam.pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13")
+        settled(sheet)
+        advanceTimeBy(60_000)
+        assertEquals(PayLoad.Loading, sheet.first())
+        settled(sheet)
+    }
+
     /** Private pay the server refused is an answer: the page says that read failed, and never that there is no signal. */
     @Test fun refusedPrivatePayIsNotNoSignal() = runTest(UnconfinedTestDispatcher()) {
         val withProfiles = rules + mapOf<String, (JsonArray) -> JsonElement>(

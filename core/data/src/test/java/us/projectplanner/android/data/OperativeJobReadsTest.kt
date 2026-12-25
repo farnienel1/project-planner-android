@@ -1,6 +1,7 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asFlow
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -195,8 +197,10 @@ class OperativeJobReadsTest {
         val org = OrganizationData(engine, listener, session, config, flowOf(emptyList()), scope.backgroundScope, nowMs = { now })
         val seen = mutableListOf<Live?>()
 
+        /** Reads the jobs until it is cancelled (the app was left). */
+        val reading: Job = scope.backgroundScope.launch { org.jobs.collect { seen += it } }
+
         init {
-            scope.backgroundScope.launch { org.jobs.collect { seen += it } }
             scope.runCurrent()
         }
 
@@ -345,6 +349,32 @@ class OperativeJobReadsTest {
     }
 
     private fun WorksListState.jobIds() = (this as WorksListState.Ready).visible.map { it.text("id") }.toSet()
+
+    /** The app left for a minute: the list still stands when it is back, never the spinner, and is read again (known issue #1171). */
+    @Test fun theListStillStandsWhenTheAppIsBack() = runTest {
+        val rig = Rig(this, bookings = booked, tasks = tasked, rules = pageRules)
+        val works = WorksListData(rig.engine, rig.org, rig.listener, rig.session, "projects", backgroundScope, nowMs = { now })
+        val before = mutableListOf<WorksListState>()
+        val page = backgroundScope.launch { works.list.collect { before += it } }
+        runCurrent()
+        val two = setOf<String?>("job-booked", "job-task")
+        assertEquals(two, before.last().jobIds())
+
+        page.cancel()
+        rig.reading.cancel()
+        advanceTimeBy(60_000)
+        rig.listener.started.clear()
+        rig.listener.bookings.value = null
+        val back = mutableListOf<WorksListState>()
+        backgroundScope.launch { works.list.collect { back += it } }
+        runCurrent()
+        assertTrue("the bookings are read again", "bookings" in rig.listener.started)
+        assertEquals("and have not answered yet", two, back.last().jobIds())
+        rig.listener.bookings.value = booked
+        runCurrent()
+        assertEquals(two, back.last().jobIds())
+        assertTrue("never the spinner", back.none { it == WorksListState.Loading })
+    }
 
     /** A list kept while one more job is read is never one made for other ids than the person has now. */
     @Test fun aKeptListIsNotShownToAViewerWhoHasChanged() = runTest {

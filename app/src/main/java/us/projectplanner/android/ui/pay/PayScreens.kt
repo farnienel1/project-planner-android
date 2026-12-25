@@ -934,7 +934,8 @@ internal fun SheetContent(
     viewing?.let { FileViewerDialog(it) { viewing = null } }
     val ready = (state as? PageState.Ready)?.value
     val reviewing = review.copy(onOpenFile = { viewing = it })
-    ready?.let { ReviewAmountEdit(it, review) }
+    // The ⚙ box and the amount typed in it stay while the sheet is read again (the app was left for a minute); Save waits for it.
+    keptWhileLoading("pay.sheet.amount", state == PageState.Loading, ready)?.let { ReviewAmountEdit(it, review, waiting = ready == null) }
     SignTimesheetSheet(state, sign)
     ManagerReviewSheets(state, review.ui, manager)
     OwnDocumentDialogs(ready?.ownDocument, document)
