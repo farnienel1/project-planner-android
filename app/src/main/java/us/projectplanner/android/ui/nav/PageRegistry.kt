@@ -189,7 +189,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         }
         // On since rulebook 1.128.0 (web P226, `editUserAccess`); `PeopleFeatures.editUser`, known issue #150.
         Routes.EDIT_USER -> if (!PeopleFeatures.editUser) PageNotOpened(page) else {
-            val vm: EditUserViewModel = hiltViewModel(key = page.encode())
+            val vm: EditUserViewModel = sayingWhatFailed(page, shared, session, hiltViewModel(key = page.encode()))
             val id = page.arg("id").orEmpty()
             EditUserScreen(
                 session, shared, vm, id, onBack = nav::back, onQualifications = { nav.open(Routes.PERSON_QUALIFICATIONS, "id" to id) },
@@ -244,7 +244,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             onCreate = { draft -> if (draft == null) nav.openNewSiteAudit() else nav.open(Routes.SITE_AUDIT_CREATE, "draft" to draft) },
         )
         Routes.SITE_AUDIT_CREATE -> SiteAuditCreateScreen(
-            hiltViewModel(key = page.encode()), session, shared, page.arg("job"), page.arg("kind"), page.arg("draft"), page.arg("audit"), onClose = nav::back,
+            sayingWhatFailed(page, shared, session, hiltViewModel(key = page.encode())), session, shared, page.arg("job"), page.arg("kind"), page.arg("draft"), page.arg("audit"), onClose = nav::back,
             onOpenAudit = { audit, job -> nav.open(Routes.SITE_AUDIT_DETAIL, "id" to audit, "job" to job.id, "kind" to job.kind) },
         )
         Routes.SITE_AUDIT_JOBS -> page.arg("kind")?.takeIf { it in JOB_KINDS }?.let { kind ->
@@ -476,7 +476,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             // Started again after each visit, so what the last one's decision said is not said again.
             decisionsViewModel = sayingWhatFailed(page, shared, session, listModel(page, shared, ".decisions")),
         )
-        Routes.INSURANCE_ACCREDITATIONS -> InsuranceAccreditationsScreen(session, shared, listModel(page, shared), onBack = nav::back)
+        Routes.INSURANCE_ACCREDITATIONS -> InsuranceAccreditationsScreen(session, shared, sayingWhatFailed(page, shared, session, listModel(page, shared)), onBack = nav::back)
         Routes.JOB_VISIBILITY -> jobArgs(page)?.let { (id, kind) ->
             JobVisibilityScreen(session, shared, hiltViewModel(key = page.encode()), id, kind, onBack = nav::back)
         } ?: PageNotOpened(page)

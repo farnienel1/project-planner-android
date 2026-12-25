@@ -40,6 +40,7 @@ import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.files.rememberOnceTrue
 import us.projectplanner.android.ui.files.rememberPhonePicker
+import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
 import us.projectplanner.android.ui.files.copyPicked
@@ -89,6 +90,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -105,6 +107,7 @@ import us.projectplanner.android.data.ComplianceEntryView
 import us.projectplanner.android.data.CompliancePage
 import us.projectplanner.android.data.ComplianceSectionView
 import us.projectplanner.android.data.FileLinks
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteState
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -139,7 +142,7 @@ class InsuranceAccreditationsViewModel @Inject constructor(
     private val zipper: ComplianceZipper,
     private val sharer: ComplianceSharer,
     @ApplicationContext private val context: Context,
-) : ViewModel(), StartsAgain {
+) : ViewModel(), StartsAgain, SaysWhatFailed {
     private val data = MutableStateFlow<ComplianceData?>(null)
     private val _controller = MutableStateFlow<ComplianceController?>(null)
 
@@ -180,6 +183,13 @@ class InsuranceAccreditationsViewModel @Inject constructor(
                 File(context.cacheDir, name).listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.deleteRecursively() }
             }
         }
+    }
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]). */
+    override val failed: Flow<LateReason?> get() = _controller.flatMapLatest { it?.failed ?: flowOf(null) }
+
+    override fun failedTold() {
+        _controller.value?.failedTold()
     }
 
     /** iOS `InsuranceAccreditationsView`: its form, its Remove question and `selected` are the view's own. */

@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -23,6 +24,7 @@ import us.projectplanner.android.data.EditPayChange
 import us.projectplanner.android.data.EditUserState
 import us.projectplanner.android.data.LeaveEntitlement
 import us.projectplanner.android.data.LeaveEntitlementChange
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.LineManagerPick
 import us.projectplanner.android.data.NameEdit
 import us.projectplanner.android.data.OwnEmailAsking
@@ -489,6 +491,21 @@ class EditUserController(
     val closed: StateFlow<Boolean> = _closed.asStateFlow()
 
     private val latest = MutableStateFlow<EditUserState>(EditUserState.Loading)
+
+    /** What was not saved or deleted, for the app to say once the page has closed ([us.projectplanner.android.ui.nav.SaysWhatFailed]). */
+    val failed: Flow<LateReason?> = refusal.map { words ->
+        val person = (latest.value as? EditUserState.Ready)?.let { nameOf(it.person) }
+        when (words) {
+            null -> null
+            RULES_UNAVAILABLE -> LateReason.NoRules(person)
+            else -> LateReason.Words(words, person)
+        }
+    }
+
+    /** [failed] is said over the app instead. */
+    fun failedTold() {
+        refusal.value = null
+    }
 
     private data class DeleteChrome(val confirm: Boolean = false, val busy: Boolean = false, val question: DeleteUserQuestion? = null)
 
