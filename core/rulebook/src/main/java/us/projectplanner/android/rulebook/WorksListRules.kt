@@ -39,6 +39,14 @@ suspend fun RulebookEngine.worksListMembership(jobs: List<JsonObject>, kind: Str
 suspend fun RulebookEngine.visibleJobs(jobs: List<JsonObject>, viewer: JsonObject, context: JsonObject): List<JsonObject>? =
     call("visibleJobs", args(JsonArray(jobs), viewer, context)).valueOrNull().objects()
 
+/**
+ * `operativeJobIds(viewer, context)`: the stored ids of the jobs an operative is on through their own bookings, the tasks
+ * assigned to them and [context]'s `deadlineJobIds`, each once without case (RULEBOOK §21). [context] is [visibleJobs]'s.
+ * These are the ids their `jobQueryPlan` reads (P26). iOS: `CanonicalBusinessEngine.operativeJobIds`.
+ */
+suspend fun RulebookEngine.operativeJobIds(viewer: JsonObject, context: JsonObject): List<String>? =
+    call("operativeJobIds", args(viewer, context)).valueOrNull().strings()
+
 /** `worksTabCounts(jobs, now, timeZone)`: `{ all, active, upcoming, completed }`. */
 suspend fun RulebookEngine.worksTabCounts(jobs: List<JsonObject>, nowIso: String, timeZone: String): JsonObject? =
     call("worksTabCounts", args(JsonArray(jobs), JsonPrimitive(nowIso), JsonPrimitive(timeZone))).valueOrNull() as? JsonObject

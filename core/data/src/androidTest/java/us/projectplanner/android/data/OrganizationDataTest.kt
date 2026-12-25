@@ -195,6 +195,28 @@ class OrganizationDataTest {
         assertTrue("job-1" in jobQuery.ids)
     }
 
+    /** Known issue #11: a job only a task names, and one only a deadline names (its key is the job's id in capitals). */
+    @Test fun anOperativeAlsoReadsTheJobsOfTheirTasksAndDeadlines() = runTest(timeout = 120.seconds) {
+        val listener = FakeListener(stored + mapOf(
+            "bookings" to emptyList(),
+            "projects" to listOf("job-1", "job-2", "job-3").map { doc(it, "jobNumber" to it, "siteName" to it) },
+            "smallWorks" to listOf(doc("sw-1", "jobNumber" to "S1", "siteName" to "Small")),
+            "tasks" to listOf(
+                doc("t1", "title" to "Paint", "projectId" to "job-2", "status" to "To Do", "assignedOperativeIds" to listOf("row-1")),
+                doc("t2", "title" to "Not theirs", "projectId" to "job-3", "status" to "To Do", "assignedOperativeIds" to listOf("row-9")),
+            ),
+            "organizations/orgA/settings/deadlineAssignments" to listOf(
+                doc("deadlineAssignments", "projects" to mapOf("SW-1" to listOf("op-uid"), "JOB-3" to listOf("someone-else"))),
+            ),
+        ))
+        val org = data(sessionFor("op-uid", raw("op-uid")), listener)
+        // The first answer is already whole: it waits for the bookings, the tasks and the deadlines.
+        val jobs = org.jobs.filterNotNull().first() as Live.Rows
+        assertEquals(listOf("job-2", "sw-1"), jobs.items.map { it.text("id") })
+        assertEquals(false to 0, jobs.fromCache to jobs.failedSources)
+        assertTrue("never the whole collection", listener.askedFor("projects").all { (queries, _) -> queries.all { it is PlannedQuery.Documents } })
+    }
+
     @Test fun anOperativeReadsOnlyTheirOwnLeaveOnceTheSwitchIsOn() = runTest(timeout = 120.seconds) {
         val off = FakeListener(stored)
         data(sessionFor("op-uid", raw("op-uid")), off).leave.filterNotNull().first()

@@ -67,7 +67,7 @@ fun organizationTasks(engine: RulebookEngine, listener: PlannedListener, session
                     refuseUnread = true,
                     rowCount = { LiveSnapshotMerge.readableRowCount(engine, it.map(StoredDocument::id)) },
                     parse = { engine.parseTasks(it, session.timeZone) },
-                ) { rows, items -> Live.Rows(items, rows.fromCache, rows.failedSources) }
+                ) { rows, items -> Live.Rows(items, rows.fromCache, rows.failedSources, serverAnswered = rows.serverAnswered) }
             },
     )
 }.distinctUntilChanged()
@@ -76,6 +76,7 @@ fun organizationTasks(engine: RulebookEngine, listener: PlannedListener, session
  * The stored ids of the jobs whose deadlines name the signed-in operative (`deadlineAssignedProjectIds` over
  * `settings/{DEADLINE_ASSIGNMENTS_DOCUMENT_ID}`, every id the person goes by, mapped back to the loaded jobs' ids), as
  * `{ id }` rows. iOS: `ProjectsView.refreshDeadlineAssignedProjectIds` (operative mode only; anyone else: none).
+ * Null [jobs]: before any job is loaded, the document's own keys, for the job reads themselves ([OrganizationData.jobs]).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 fun operativeDeadlineJobIds(
@@ -83,7 +84,7 @@ fun operativeDeadlineJobIds(
     listener: PlannedListener,
     session: Session,
     viewer: Flow<ViewerState>,
-    jobs: Flow<Live?>,
+    jobs: Flow<Live?>?,
 ): Flow<Live?> = viewer
     .map { state ->
         when (state) {
@@ -105,9 +106,11 @@ fun operativeDeadlineJobIds(
                     id = engine.deadlineAssignmentsDocumentId()
                 }
                 val ids = need.second
-                emitAll(combine(listener.listenDocument("organizations/${session.organizationId}/settings/$id"), jobs, listener.askRounds()) { doc, jobRows, _ ->
-                    deadlineIdsOf(engine, doc, jobRows, ids)
-                })
+                val document = listener.listenDocument("organizations/${session.organizationId}/settings/$id")
+                emitAll(
+                    if (jobs == null) combine(document, listener.askRounds()) { doc, _ -> deadlineIdsAmong(engine, doc, null, ids) }
+                    else combine(document, jobs, listener.askRounds()) { doc, jobRows, _ -> deadlineIdsOf(engine, doc, jobRows, ids) },
+                )
             }
         }
     }
@@ -116,13 +119,14 @@ fun operativeDeadlineJobIds(
 private suspend fun deadlineIdsOf(engine: RulebookEngine, doc: PlannedRows, jobRows: Live?, personIds: List<String>): Live? = when (jobRows) {
     null -> null
     Live.RulesUnavailable -> Live.RulesUnavailable
-    is Live.Rows -> {
-        val jobIds = jobRows.items.mapNotNull { it.text("id") }
-        engine.deadlineAssignedProjectIds(doc.documents.firstOrNull()?.data, personIds, jobIds)
-            ?.let { found -> Live.Rows(found.map { JsonObject(mapOf("id" to JsonPrimitive(it))) }, doc.fromCache, doc.failedSources) }
-            ?: Live.RulesUnavailable
-    }
+    is Live.Rows -> deadlineIdsAmong(engine, doc, jobRows.items.mapNotNull { it.text("id") }, personIds)
 }
+
+/** Among [jobIds], or (null) the document's own keys. */
+private suspend fun deadlineIdsAmong(engine: RulebookEngine, doc: PlannedRows, jobIds: List<String>?, personIds: List<String>): Live =
+    engine.deadlineAssignedProjectIds(doc.documents.firstOrNull()?.data, personIds, jobIds)
+        ?.let { found -> Live.Rows(found.map { JsonObject(mapOf("id" to JsonPrimitive(it))) }, doc.fromCache, doc.failedSources, serverAnswered = doc.serverAnswered) }
+        ?: Live.RulesUnavailable
 
 /** `taskViewerRole`'s operative mode, as the read viewer carries it. */
 internal fun operativeMode(viewer: JsonObject): Boolean =

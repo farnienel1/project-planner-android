@@ -185,7 +185,8 @@ internal fun plannedQueries(plan: JsonElement?): List<PlannedQuery>? {
 
 /**
  * `jobQueryPlan(viewer, { documentIds, enforced })`: the job reads (`projects`, `smallWorks`). [documentIds] are the
- * job ids of an operative's own bookings. iOS: `FirebaseBackend.jobReadSources`.
+ * job ids an operative reads by: their own bookings', tasks' and deadlines' ([operativeJobIds]); staff read every job
+ * whatever is given. iOS: `FirebaseBackend.jobReadSources`.
  */
 suspend fun RulebookEngine.jobQueryPlan(viewer: JsonObject, documentIds: List<String>, enforced: Boolean): List<PlannedQuery>? =
     plannedQueries(

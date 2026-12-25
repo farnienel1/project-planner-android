@@ -107,6 +107,9 @@ class OperativeSheetReadsTest {
             val queries = if (!staff && ids.jsonArray.isEmpty()) "" else listOf("projects", "smallWorks").joinToString(",") { if (staff) """{"kind":"all","collection":"$it"}""" else """{"kind":"documents","collection":"$it","ids":$ids}""" }
             json("""{"queries":[$queries]}""")
         },
+        // An operative's jobs are also those of their tasks and deadlines (known issue #11): nobody here has one.
+        "liveCollection" to { json("""{"path":"organizations/{orgId}/tasks"}""") },
+        "operativeJobIds" to { empty },
         cannedWorkDocuments,
         "parseJobDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
         "parseInvoicing" to { json("{}") },
