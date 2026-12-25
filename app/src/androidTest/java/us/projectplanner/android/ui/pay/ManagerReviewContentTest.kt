@@ -552,6 +552,42 @@ class ManagerReviewContentTest {
         rule.onNodeWithTag("pay.manager.total").assertDoesNotExist()
         rule.onNodeWithTag("pay.review.help").assertDoesNotExist()
         onSheet("pay.manager.signOff").assertTextContains("Sign off & finalise").assertIsNotEnabled()
+        // The card can be off a small screen: what it waits for is said under the grey button too.
+        onSheet("pay.manager.signOff.waiting").assertTextEquals("Loading bookings…")
+    }
+
+    @Test fun aButtonThatMayBePressedSaysNothingUnderIt() {
+        show(sheet())
+        onSheet("pay.manager.signOff").assertIsEnabled()
+        rule.onNodeWithTag("pay.manager.signOff.waiting").assertDoesNotExist()
+    }
+
+    @Test fun whatTheButtonWaitsForHoldsUnderEachPhoneCondition() {
+        val waiting = managed.copy(
+            wait = ManagerWait("Loading bookings…", failed = false), lines = emptyList(), totals = null, notices = emptyList(), canReview = false,
+            signOff = ManagerSignOff.Open(again = false, enabled = false, decisionsPending = false),
+        )
+        rule.showUnderEachCondition(content = { SheetContent(PageState.Ready(sheet(waiting)), onBack = {}) }) { condition ->
+            onSheet("pay.manager.signOff.waiting").assertIsDisplayed()
+            rule.assertTextsNotCut("pay.manager.signOff.waiting")
+            if (condition.dark) rule.onNodeWithTag("pay.manager.signOff.waiting").assertStandsOutInDark()
+        }
+    }
+
+    /** iOS `OperativeTimesheetReviewView`'s title: somebody else's sheet never opens as "Timesheet" first. */
+    @Test fun somebodyElsesSheetIsReviewTimesheetBeforeItIsRead() {
+        var state by mutableStateOf<PageState<SheetDetail>>(PageState.Loading)
+        var others by mutableStateOf(true)
+        rule.setContent { SheetContent(state, onBack = {}, someoneElses = others) }
+        rule.onNodeWithText("Review Timesheet").assertIsDisplayed()
+        state = PageState.Ready(sheet())
+        rule.onNodeWithText("Review Timesheet").assertIsDisplayed()
+        // Their own, opened as an older login id of theirs.
+        state = PageState.Ready(sheet().copy(review = null, manager = null, signElsewhere = true))
+        rule.onNodeWithText("Timesheet").assertIsDisplayed()
+        others = false
+        state = PageState.Loading
+        rule.onNodeWithText("Timesheet").assertIsDisplayed()
     }
 
     private val halfDay = SheetLeaveLine("h1", "2026-12-02", "Annual leave (PM) · 11:45–16:00")
@@ -608,6 +644,8 @@ class ManagerReviewContentTest {
         onSheet("pay.manager.waiting").assertTextEquals("Pay details for Ollie Op could not be loaded, so their pay cannot be worked out. Check your connection and try again.")
         onSheet("pay.sheet.retry").assertIsEnabled()
         onSheet("pay.manager.signOff").assertIsNotEnabled()
+        // Nothing is being read any more: no spinner under the button.
+        rule.onNodeWithTag("pay.manager.signOff.waiting").assertDoesNotExist()
     }
 
     @Test fun aLateExtraIsApprovedDeclinedOrGivenAnotherAmount() {
