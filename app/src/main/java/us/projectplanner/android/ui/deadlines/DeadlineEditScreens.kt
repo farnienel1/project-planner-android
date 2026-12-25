@@ -129,12 +129,12 @@ internal fun DeadlineBottomBar(modifier: Modifier = Modifier, content: @Composab
 }
 
 @Composable
-private fun ColumnScope.SaveButton(text: String, hold: DeadlineSave?, overtaken: DeadlineSave?, busy: Boolean, tag: String, onRefresh: (() -> Unit)?, onClick: () -> Unit) {
+private fun ColumnScope.SaveButton(text: String, hold: DeadlineSave?, overtaken: DeadlineSave?, busy: Boolean, tag: String, onRefresh: (() -> Unit)?, onClick: () -> Unit, waits: Boolean = false) {
     val stop = overtaken ?: hold
     stop?.let { ReasonOrRetry(it.words(), "$tag.hold", Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall.copy(textAlign = TextAlign.Center)) }
     // Somebody else saved it since: Reschedule opens again on what is stored now; the form asks again how to keep what was typed.
     if (overtaken != null && onRefresh != null) TextButton(onClick = onRefresh, modifier = Modifier.align(Alignment.CenterHorizontally).testTag("$tag.refresh")) { Text(stringResource(R.string.home_refresh), fontWeight = FontWeight.SemiBold) }
-    Button(onClick = onClick, enabled = stop == null && !busy, shape = CircleShape, modifier = Modifier.fillMaxWidth().testTag(tag)) {
+    Button(onClick = onClick, enabled = stop == null && !busy && !waits, shape = CircleShape, modifier = Modifier.fillMaxWidth().testTag(tag)) {
         Text(if (busy) stringResource(R.string.deadline_form_saving) else text, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
     }
 }
@@ -148,6 +148,8 @@ internal fun DeadlineFormContent(
     ui: DeadlineFormUi, onClose: () -> Unit, onChange: (DeadlineFormFields) -> Unit, onStart: (Boolean) -> Unit, onRefresh: () -> Unit, onSave: () -> Unit,
     /** Null: a file, or a site audit, can't be attached here. */
     onFile: (() -> Unit)? = null, onAudit: (() -> Unit)? = null,
+    /** The file is on its way: Save waits for it. */
+    fileComing: Boolean = false,
 ) {
     val f = ui.fields
     var picking by rememberSaveable { mutableStateOf<PickingDay?>(null) }
@@ -158,7 +160,7 @@ internal fun DeadlineFormContent(
         bar = {
             // Deleted by somebody else: the rulebook's words, and nothing to ask again.
             val overtaken = ui.overtaken?.let { if (ui.said == null) it else DeadlineSave.Refused(ui.said, deleted = true) }
-            SaveButton(stringResource(if (ui.opened == null) R.string.deadline_form_add else R.string.deadline_form_save), ui.hold, overtaken, ui.busy, "deadlineForm.save", onRefresh.takeIf { ui.said == null }, onSave)
+            SaveButton(stringResource(if (ui.opened == null) R.string.deadline_form_add else R.string.deadline_form_save), ui.hold, overtaken, ui.busy, "deadlineForm.save", onRefresh.takeIf { ui.said == null }, onSave, waits = fileComing)
         },
     ) {
         // What was typed was kept over somebody else's change: what to check before saving again, still there once the alert is closed.
@@ -232,7 +234,7 @@ internal fun DeadlineFormContent(
             item { GroupTitle(stringResource(R.string.deadline_form_attach)) }
             item {
                 PPCard {
-                    onFile?.let { FieldLine(RowTile(Icons.Rounded.AttachFile, HS.Blue, HS.BlueBg), stringResource(R.string.deadline_file), ui.fileName ?: stringResource(R.string.deadline_form_no_file), "deadlineForm.file", enabled = !ui.busy, onClick = it) }
+                    onFile?.let { FieldLine(RowTile(Icons.Rounded.AttachFile, HS.Blue, HS.BlueBg), stringResource(R.string.deadline_file), if (fileComing) stringResource(R.string.site_audit_preparing) else ui.fileName ?: stringResource(R.string.deadline_form_no_file), "deadlineForm.file", enabled = !ui.busy, onClick = it) }
                     if (onFile != null && onAudit != null) RowDivider(start = 62.dp)
                     onAudit?.let { FieldLine(RowTile(Icons.AutoMirrored.Rounded.Assignment, PPInk.Blue, PPInk.BlueTint), stringResource(R.string.deadline_site_audit), ui.siteAudit?.title ?: stringResource(R.string.deadline_form_no_audit), "deadlineForm.audit", enabled = !ui.busy, onClick = it) }
                 }

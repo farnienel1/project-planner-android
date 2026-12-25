@@ -47,7 +47,7 @@ import us.projectplanner.android.ui.files.rememberAttachmentPicker
 /** [ui] wired to [c]: the camera, the photo library, the phone's files and the job's site audits. */
 @Composable
 internal fun TaskFilesHost(c: TaskFilesController, ui: TaskFilesUi, enabled: Boolean) {
-    val picker = rememberAttachmentPicker(c::mayPick, c::pick, c::pickFailed)
+    val picker = rememberAttachmentPicker(c::bring, c::mayPick, c::pick, c::pickFailed)
     var auditing by rememberSaveable { mutableStateOf(false) }
     TaskFilesSection(
         ui, enabled = enabled && !ui.uploading,
@@ -92,6 +92,7 @@ internal fun TaskFilesSection(ui: TaskFilesUi, enabled: Boolean, onSource: (Stri
                 AttachedRow(Icons.AutoMirrored.Rounded.Assignment, audit.title, "taskFiles.audit", ui.remove, enabled, onRemoveAudit)
             }
         }
+        if (ui.coming) HelperText(stringResource(R.string.site_audit_preparing), "taskFiles.coming")
         ui.progress?.let { HelperText(it, "taskFiles.progress") }
     }
 }

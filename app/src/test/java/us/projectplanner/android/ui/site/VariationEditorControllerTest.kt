@@ -1018,9 +1018,31 @@ class VariationEditorControllerTest {
         assertEquals(VariationEditorError.Words("Files must be 10 MB or smaller."), c.ui.error)
         assertTrue(c.ui.evidence.isEmpty())
         assertTrue(c.ui.canSave)
-        c.copyingEvidence(true)
+        val copied = CompletableDeferred<Unit>()
+        c.bringEvidence { copied.await() }
         assertFalse("Save waits for a file being copied", c.ui.canSave)
-        c.copyingEvidence(false)
+        copied.complete(Unit)
+        assertTrue(c.ui.canSave)
+    }
+
+    /** Files on their way when the form closes are not the next form's: it neither waits for them nor gets them. */
+    @Test fun aFileOnItsWayIsForgottenWithItsForm() = test {
+        val c = controller()
+        c.openNew()
+        c.setHeading("Extra lighting")
+        val copied = CompletableDeferred<Unit>()
+        var wanted: Boolean? = null
+        c.bringEvidence { stillWanted -> copied.await(); wanted = stillWanted() }
+        c.cancel()
+        c.openNew()
+        c.setHeading("Extra sockets")
+        assertTrue(c.ui.canSave)
+        copied.complete(Unit)
+        assertEquals(false, wanted)
+        assertTrue(c.ui.canSave)
+        c.bringEvidence { stillWanted -> wanted = stillWanted(); c.pickEvidence(photo("wall.jpg")) }
+        assertEquals(true, wanted)
+        assertEquals(1, c.ui.evidence.size)
         assertTrue(c.ui.canSave)
     }
 

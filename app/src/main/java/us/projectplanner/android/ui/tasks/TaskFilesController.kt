@@ -48,6 +48,7 @@ import us.projectplanner.android.rulebook.taskUploadProgressText
 import us.projectplanner.android.rulebook.taskUploadRules
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.files.AttachmentIntake
+import us.projectplanner.android.ui.files.ComingFiles
 import us.projectplanner.android.ui.files.FilledFile
 import us.projectplanner.android.ui.files.PickResult
 import us.projectplanner.android.ui.files.PickedFile
@@ -79,11 +80,16 @@ data class TaskFilesUi(
     val remove: String,
     val files: List<TaskFileUi> = emptyList(),
     val audit: DeadlineAudit? = null,
+    /** Files are on their way from the camera or the phone, or being checked: Save waits for them. */
+    val coming: Boolean = false,
     /** Files are going up: the page can still be left, which stops them. */
     val uploading: Boolean = false,
     /** `taskUploadProgressText`, while they do. */
     val progress: String? = null,
-)
+) {
+    /** Nothing is saved while one is on its way: it would go without it. */
+    val busy: Boolean get() = coming || uploading
+}
 
 /** What a task's pages upload with, and the job's site audits they may offer (null: none). */
 class TaskAttaching(val uploads: AttachmentUploads, val intake: AttachmentIntake, val notUploaded: String, val audits: ((jobId: String) -> Flow<AttachableAudits>)?)
@@ -148,6 +154,14 @@ class TaskFilesController(
 
     val uploading: Boolean get() = _ui.value?.uploading == true
 
+    /** [TaskFilesUi.busy]: Save waits. */
+    val busy: Boolean get() = _ui.value?.busy == true
+
+    private val coming = ComingFiles(scope) { n -> _ui.update { it?.copy(coming = n > 0) } }
+
+    /** Moves or copies a picked file here, with the form: turning the phone does not lose it. */
+    fun bring(work: suspend (wanted: () -> Boolean) -> Unit) = coming.bring(work)
+
     /** Something was picked or taken off. */
     val changed: Boolean get() = open.let { it != null && (it.picks.isNotEmpty() || it.kept != it.opened) }
 
@@ -189,6 +203,7 @@ class TaskFilesController(
         )
         val picks = before?.picks.orEmpty().mapNotNull { pick -> pick.file.source()?.let { Pick("pick-${++made}", PickedFile(it, pick.contentType)) } }
         open = Open(taskId, proof, kept, now, if (proof && task != null) task.links("completionImages").size + task.links("completionFiles").size else 0, picks)
+        coming.formClosed()
         _ui.value = words
         show()
         val gone = before?.picks.orEmpty().size - picks.size
@@ -227,19 +242,19 @@ class TaskFilesController(
 
     fun pick(source: UploadSource) {
         val at = open?.taskId ?: return
-        scope.launch {
+        coming.bring {
             val result = attaching.intake.take(source)
-            if (result !is PickResult.Ready) return@launch say(result) { pick(source) }
+            if (result !is PickResult.Ready) return@bring say(result) { pick(source) }
             val file = result.file
-            val now = open?.takeIf { it.taskId == at && !uploading } ?: return@launch attaching.intake.drop(source)
+            val now = open?.takeIf { it.taskId == at && !uploading } ?: return@bring attaching.intake.drop(source)
             val refused = engine.taskAttachmentRefusal(
                 file.name, file.contentType, source.file.length(),
                 existingFiles = now.storedProof + now.kept.images.size + (if (now.kept.document != null) 1 else 0) + now.picks.size,
                 existingDocuments = (if (now.kept.document != null) 1 else 0) + now.picks.count { !it.file.isImage },
-            ) ?: return@launch say(PickResult.RulesUnavailable) { pick(source) }
+            ) ?: return@bring say(PickResult.RulesUnavailable) { pick(source) }
             // The form moved on while the rulebook answered: this file was counted for a form that is gone.
-            if (open !== now) return@launch pick(source)
-            refused.value?.let { attaching.intake.drop(source); return@launch alert(TaskAlert.Failed(it)) }
+            if (open !== now) return@bring pick(source)
+            refused.value?.let { attaching.intake.drop(source); return@bring alert(TaskAlert.Failed(it)) }
             change { it.copy(picks = it.picks + Pick("pick-${++made}", file)) }
         }
     }
@@ -363,6 +378,7 @@ class TaskFilesController(
         open = null
         job.value = null
         _ui.value = null
+        coming.formClosed()
         return { saved -> drop(picks, takeBack = !saved) }
     }
 

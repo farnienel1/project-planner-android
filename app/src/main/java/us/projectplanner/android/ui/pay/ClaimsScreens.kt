@@ -52,7 +52,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -523,7 +522,6 @@ internal fun ClaimFormRoute(
     LaunchedEffect(current.done) { if (current.done) onClose() }
     var pickingAudit by rememberSaveable { mutableStateOf(false) }
     var viewing by rememberFileViewerRequest()
-    val scope = rememberCoroutineScope()
     val copyFailed = stringResource(R.string.pay_claims_audit_copy_failed)
     ClaimFormDialog(current, kind, words, form, vm::claimFolder, onClose, onPickAudit = { pickingAudit = true }, onOpen = { viewing = it }, timesheet = timesheet)
     if (pickingAudit) {
@@ -532,12 +530,10 @@ internal fun ClaimFormRoute(
             form.pickerOpened()
             // The audit's frozen copy is made now (iOS makes it on Add) and checked like any other file.
             // Save waits while the copy is drawn and checked (#179 review).
-            scope.launch {
-                form.whileAddingEvidence {
-                    val file = vm.auditCopy().make(audit.audit)
-                    if (file == null) form.evidenceRefused(copyFailed)
-                    else form.addEvidence(PendingClaimEvidence(UploadSource(file, file.name, "application/pdf", photo = false), audit.title, "personalSiteAudit", audit.audit))
-                }
+            form.addEvidence { refused ->
+                val file = vm.auditCopy().make(audit.audit)
+                if (file == null) refused(copyFailed)
+                file?.let { PendingClaimEvidence(UploadSource(it, it.name, "application/pdf", photo = false), audit.title, "personalSiteAudit", audit.audit) }
             }
         }
     }
@@ -577,7 +573,6 @@ internal fun ClaimFormDialog(
 ) {
     val priceWork = kind == "priceWork"
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val unreadable = stringResource(R.string.pay_claims_file_unreadable)
     val noCamera = stringResource(R.string.pay_claims_no_camera)
     // The camera's file is kept across the activity being recreated while the camera is open.
@@ -594,41 +589,37 @@ internal fun ClaimFormDialog(
             return@rememberLauncherForActivityResult
         }
         // Save waits from here until the photo is in (#179 review: a photo taken just before Save was lost).
-        scope.launch {
-            form.whileAddingEvidence {
-                // Out of the viewer's swept folder into the claim picks' own (the form redraws it once checked).
-                val file = withContext(Dispatchers.IO) {
-                    if (shot.length() <= 0) null
-                    else File(claimFolder(), shot.name).takeIf { shot.renameTo(it) || runCatching { shot.copyTo(it, overwrite = true); shot.delete() }.isSuccess }
-                }
-                // A camera photo is JPEG: its name gives `uploadFileExtension` "jpg"; the bytes are checked by `uploadAllowed`.
-                if (file == null) form.evidenceRefused(unreadable)
-                else form.addEvidence(PendingClaimEvidence(UploadSource(file, "${file.nameWithoutExtension}.jpg", null, photo = true), photoName, "photo"))
+        form.addEvidence { refused ->
+            // Out of the viewer's swept folder into the claim picks' own (the form redraws it once checked).
+            val file = withContext(Dispatchers.IO) {
+                if (shot.length() <= 0) null
+                else File(claimFolder(), shot.name).takeIf { shot.renameTo(it) || runCatching { shot.copyTo(it, overwrite = true); shot.delete() }.isSuccess }
             }
+            if (file == null) refused(unreadable)
+            // A camera photo is JPEG: its name gives `uploadFileExtension` "jpg"; the bytes are checked by `uploadAllowed`.
+            file?.let { PendingClaimEvidence(UploadSource(it, "${it.nameWithoutExtension}.jpg", null, photo = true), photoName, "photo") }
         }
     }
     fun adopt(uri: Uri?, photo: Boolean) {
         uri ?: return
         // Save waits from here until the pick is in (#179 review), the copy included.
-        scope.launch {
-            form.whileAddingEvidence<Unit> {
-                val picked = pickedFacts(context, uri)
-                if (picked == null) {
-                    form.evidenceRefused(unreadable)
-                    return@whileAddingEvidence
-                }
-                // The picker's size first: a file over the cap is refused before it is copied.
-                if (picked.size != null && !form.mayCopy(picked.name, picked.type, picked.size)) return@whileAddingEvidence
-                // The form redraws a photo once the rulebook has read its type.
-                // A file the picker gives no name keeps an empty name: `payeClaimEvidenceWriteFields` then names it.
-                val copied = copyPicked(context, uri, claimFolder, "claim", picked.name)
-                if (copied == null) form.evidenceRefused(unreadable)
-                else form.addEvidence(
-                    PendingClaimEvidence(
-                        UploadSource(copied, picked.name, picked.type, photo),
-                        if (photo) photoName else picked.name,
-                        if (photo) "photo" else "file",
-                    ),
+        form.addEvidence { refused ->
+            val picked = pickedFacts(context, uri)
+            if (picked == null) {
+                refused(unreadable)
+                return@addEvidence null
+            }
+            // The picker's size first: a file over the cap is refused before it is copied.
+            if (picked.size != null && !form.mayCopy(picked.name, picked.type, picked.size)) return@addEvidence null
+            // The form redraws a photo once the rulebook has read its type.
+            // A file the picker gives no name keeps an empty name: `payeClaimEvidenceWriteFields` then names it.
+            val copied = copyPicked(context, uri, claimFolder, "claim", picked.name)
+            if (copied == null) refused(unreadable)
+            copied?.let {
+                PendingClaimEvidence(
+                    UploadSource(it, picked.name, picked.type, photo),
+                    if (photo) photoName else picked.name,
+                    if (photo) "photo" else "file",
                 )
             }
         }

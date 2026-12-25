@@ -197,7 +197,7 @@ class OwnEntryFormWorkTest {
         val form = form(engine, OwnEntryRef("expense", "L1")) { _, _ -> PreparedEvidence.Ready(drawn, redrawn = true) }
         form.open(null)
         advanceUntilIdle()
-        form.addEvidence(PendingClaimEvidence(UploadSource(picked, "camera.jpg", "image/jpeg", true), "Photo 1", "photo"))
+        form.addEvidence { PendingClaimEvidence(UploadSource(picked, "camera.jpg", "image/jpeg", true), "Photo 1", "photo") }
         advanceUntilIdle()
         assertEquals(null, form.ui.value!!.evidenceError)
         assertEquals(listOf(PendingClaimEvidence(drawn, "Photo 1", "photo")), form.ui.value!!.pending)

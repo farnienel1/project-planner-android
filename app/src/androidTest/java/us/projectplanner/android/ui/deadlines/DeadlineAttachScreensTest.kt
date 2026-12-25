@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -82,6 +83,19 @@ class DeadlineAttachScreensTest {
         rule.onNodeWithTag("deadlineForm.said").assertTextEquals(said)
         rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag("deadlineForm.file"))
         rule.onNodeWithTag("deadlineForm.file.value", useUnmergedTree = true).assertTextEquals("Riser plan.pdf")
+        rule.onNodeWithTag("deadlineForm.save").performClick()
+        assertEquals(listOf("save"), events)
+    }
+
+    /** The file is on its way from the phone: its line says so and Save waits for it. */
+    @Test fun aFileOnItsWayIsSaidAndSaveWaits() {
+        var coming by mutableStateOf(true)
+        rule.setContent { DeadlineFormContent(DeadlineSample.form(), {}, {}, {}, {}, { events += "save" }, onFile = {}, fileComing = coming) }
+        rule.onNodeWithTag("deadlineForm.save").assertIsNotEnabled()
+        rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag("deadlineForm.file"))
+        rule.onNodeWithTag("deadlineForm.file.value", useUnmergedTree = true).assertTextEquals("Preparing\u2026")
+        coming = false
+        rule.onNodeWithTag("deadlineForm.file.value", useUnmergedTree = true).assertTextEquals("None \u2014 tap to upload")
         rule.onNodeWithTag("deadlineForm.save").performClick()
         assertEquals(listOf("save"), events)
     }

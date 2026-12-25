@@ -336,6 +336,34 @@ class TaskEditControllerTest {
         assertTrue(uploads.back.isEmpty())
     }
 
+    /** A file still on its way from the camera or the phone: neither the form nor the complete step is saved without it. */
+    @Test fun nothingIsSavedWhileAFileIsOnItsWay() = runTest {
+        for (step in listOf(false, true)) {
+            val editing = FakeEditing()
+            val c = withFiles(editing)
+            if (step) c.openComplete(task, isAssignee = true) else c.openNew(board(), "J1")
+            runCurrent()
+            val moved = CompletableDeferred<Unit>()
+            val photo = UploadSource(File.createTempFile("pick", ".bin").apply { deleteOnExit(); writeBytes(ByteArray(10)) }, "one.jpg", null, photo = true)
+            c.files!!.bring { moved.await(); c.files!!.pick(photo) }
+            runCurrent()
+            assertTrue(c.files!!.ui.value!!.coming)
+            fun save() = if (step) c.saveProgress() else c.saveForm()
+            fun saving() = if (step) c.complete.value!!.busy else c.form.value!!.busy
+            save()
+            assertFalse("Save would leave the file out", saving())
+            moved.complete(Unit)
+            runCurrent()
+            assertFalse(c.files!!.busy)
+            assertEquals(listOf("one.jpg"), c.files!!.ui.value!!.files.map { it.name })
+            uploads.sent.clear()
+            editing.answers += TaskSave.Saved
+            save()
+            runCurrent()
+            assertEquals("and with it once it is here", listOf("one.jpg"), uploads.sent.map { it.second })
+        }
+    }
+
     /** The save's answer never came: the task may name the file, so leaving the form does not take it out of Storage. */
     @Test fun aFileOfASaveThatMayBeStoredIsNotTakenBack() = runTest {
         val answers = listOf(TaskSave.Failed("Not saved."), TaskSave.Failed("Not saved.", maybeSaved = true), TaskSave.RulesUnavailable, TaskSave.RulesUnavailableMaybeSaved)

@@ -120,6 +120,39 @@ class DeadlineEditControllerTest {
     private fun picked(name: String) = UploadSource(File.createTempFile("pick", ".pdf").apply { deleteOnExit() }, name, "application/pdf", photo = false)
     private fun up(name: String) = StoredUpload("path/$name", "https://files.test/$name")
 
+    /** A file still on its way from the phone: the deadline is not saved without it. Closed meanwhile, the next form does not wait for it. */
+    @Test fun nothingIsSavedWhileTheFileIsOnItsWay() = runTest {
+        val c = attaching()
+        c.openEdit("D-1")
+        runCurrent()
+        val copied = CompletableDeferred<Unit>()
+        c.bringFile { copied.await(); c.pickFile(picked("plan.pdf")) }
+        runCurrent()
+        assertTrue(c.fileComing.value)
+        c.saveForm()
+        runCurrent()
+        assertFalse("Save would leave the file out", c.form.value!!.busy)
+        assertTrue(editing.drafts.isEmpty())
+        copied.complete(Unit)
+        runCurrent()
+        assertFalse(c.fileComing.value)
+        assertEquals("plan.pdf", c.form.value!!.fileName)
+
+        val late = CompletableDeferred<Unit>()
+        var wanted: Boolean? = null
+        c.bringFile { stillWanted -> late.await(); wanted = stillWanted() }
+        runCurrent()
+        c.closeForm()
+        assertFalse(c.fileComing.value)
+        c.openEdit("D-1")
+        runCurrent()
+        late.complete(Unit)
+        runCurrent()
+        assertEquals(false, wanted)
+        assertFalse(c.fileComing.value)
+        assertNull(c.form.value!!.fileName)
+    }
+
     /** The file goes up first and the deadline is saved with its link; a refused save tried again never sends it twice. */
     @Test fun aPickedFileGoesUpBeforeTheDeadlineIsSaved() = runTest {
         val c = attaching()
