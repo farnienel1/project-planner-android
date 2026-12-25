@@ -59,7 +59,7 @@ class TasksContentTest {
     private val late = TaskCardUi(
         id = "t-late", title = "Fix fuse board", details = "Board in the riser", statusLabel = "To do", statusTone = "grey",
         priorityLabel = "High", priorityTone = "amber", dueLabel = "7 days overdue", dueSecondary = "1 Dec 2026", dueTone = "red",
-        overdue = true, checklistDone = 1, checklistTotal = 2, jobLine = "P-104 · High Street", jobIsSmallWorks = false,
+        overdue = true, checklistDone = 1, checklistTotal = 2, jobLine = "P-104 High Street", jobIsSmallWorks = false,
         managers = listOf("Mo Manager"), operatives = listOf("Al Op"), createdBy = "Bo Boss",
         assignees = listOf("Mo Manager" to false, "Al Op" to false),
     )
@@ -80,7 +80,7 @@ class TasksContentTest {
         rule.onNodeWithTag("tasks.stat.active").assertIsDisplayed()
         rule.onNodeWithText("Active · 3").assertIsDisplayed()
         rule.onNodeWithTag("tasks.row.t-late.due", useUnmergedTree = true).assertTextEquals("7 days overdue")
-        rule.onNodeWithText("P-104 · High Street").assertIsDisplayed()
+        rule.onNodeWithText("P-104 High Street").assertIsDisplayed()
         rule.onNodeWithTag("tasks.scope.mine").performClick()
         rule.onNodeWithTag("tasks.tab.overdue").performClick()
         rule.onNodeWithTag("tasks.row.t-late").performClick()
@@ -240,6 +240,25 @@ class TasksContentTest {
         rule.onNodeWithTag("jobTasks.row.t-late.people", useUnmergedTree = true).assertDoesNotExist()
     }
 
+    /**
+     * iOS `ProjectTaskRow` (ProjectDetailView.swift:3522–3603): the priority in capitals beside the title, the due day on
+     * the left under the people, who created it last, and no checklist line or progress bar.
+     */
+    @Test fun aJobsCardIsInTheIphonesOrder() {
+        rule.setContent { JobTasksContent(JobTasksUi.Ready(tabs, "active", listOf(late), offline = false, canEdit = true), {}, {}, {}) }
+        val row = "jobTasks.row.t-late"
+        rule.onNodeWithTag("jobTasks.page").performScrollToNode(hasTestTag(row))
+        fun bounds(tag: String) = rule.onNodeWithTag("$row$tag", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        rule.textOf("$row.priority").assertTextEquals("HIGH")
+        assertTrue("the priority stands right after the title", bounds(".priority").left >= bounds(".title").right && bounds(".priority").right <= bounds(".edit").left)
+        assertTrue("the pencil, then the status", bounds(".edit").right <= bounds(".status").left)
+        val manager = rule.onNodeWithText("Mo Manager", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val created = rule.onNodeWithText("Created by Bo Boss", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue("the due day under the people and over who created it", manager.bottom <= bounds(".due").top && bounds(".due").bottom <= created.top)
+        assertTrue("the due day on the left", bounds(".due").right < (bounds("").left + bounds("").right) / 2)
+        for (none in listOf(".checklist", ".progress", ".people")) rule.onNodeWithTag("$row$none", useUnmergedTree = true).assertDoesNotExist()
+    }
+
     /** iOS `projectLineText` and `jobLine`: a task whose job is not there says so on the hub and on its page. */
     @Test fun aTaskWithoutItsJobSaysUnknownJob() {
         val lost = late.copy(jobLine = null)
@@ -349,7 +368,7 @@ class TasksContentTest {
 
     private fun detail(card: TaskCardUi = late) = TaskDetailUi.Ready(
         card = card, createdDay = "20 Nov", removedNote = null, checklist = listOf("Isolate" to true, "Replace" to false), photos = 1, hasFile = true, fileName = "spec.pdf",
-        completedBy = null, completedDay = null, completionNotes = null, completionPhotos = emptyList(), completionFiles = emptyList(), offline = false,
+        completedBy = null, completedAt = null, completionNotes = null, completionPhotos = emptyList(), completionFiles = emptyList(), offline = false,
     )
     private val mayComplete = TaskActionsUi(
         actions = listOf("start" to "Start", "complete" to "Complete"), primary = "start", canEdit = false, canDelete = false,
@@ -384,17 +403,94 @@ class TasksContentTest {
         assertEquals(List(PhoneCondition.entries.size) { "complete" }, picked)
     }
 
+    /** iOS `CompletedTaskDetailView`: the main button stays at the bottom wherever the page is scrolled; Edit and Delete task are in the "…". */
+    @Test fun theButtonsStayAtTheBottomAndTheMenuHasEditAndDelete() {
+        val may = mutableStateOf(mayComplete.copy(canEdit = true, canDelete = true))
+        rule.setContent {
+            TaskDetailContent(
+                detail().copy(createdAt = "20 Nov 2026, 10:00"), onBack = {}, actions = TaskActionsState.Ready(may.value),
+                onAction = { picked += it }, onEdit = { picked += "edit" }, onDelete = { picked += "delete" },
+            )
+        }
+        rule.onNodeWithTag("task.action.start").assertIsDisplayed()
+        rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.activity"))
+        rule.onNodeWithTag("task.action.start").assertIsDisplayed().performClick()
+        val page = rule.onNodeWithTag("task.page").getUnclippedBoundsInRoot()
+        val bar = rule.onNodeWithTag("task.actions").getUnclippedBoundsInRoot()
+        assertTrue("the bar under the page, never over it: $page, $bar", bar.top >= page.bottom - 1.dp)
+        rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.systemBar"))
+        for (item in listOf("edit", "delete")) {
+            rule.onNodeWithTag("task.more").performClick()
+            rule.onNodeWithTag("task.$item").performClick()
+            rule.onNodeWithTag("task.$item").assertDoesNotExist()
+        }
+        assertEquals(listOf("start", "edit", "delete"), picked)
+        may.value = mayComplete
+        rule.onNodeWithTag("task.more").assertDoesNotExist()
+    }
+
+    /** iOS `summaryHeroCard`: the status at the right of the title. */
+    @Test fun theStatusStandsAtTheTitlesRight() {
+        rule.setContent { TaskDetailContent(detail(), onBack = {}) }
+        val title = rule.onNodeWithTag("task.title").getUnclippedBoundsInRoot()
+        val status = rule.onNodeWithTag("task.status").getUnclippedBoundsInRoot()
+        assertTrue("$title, $status", status.left >= title.right && status.top < title.bottom)
+    }
+
+    /** iOS `readOnlyChecklistCard`: the bar over the lines holds the rulebook's share, 1 of 2 here. */
+    @Test fun theBarOverTheChecklistShowsTheShareDone() {
+        val shown = mutableStateOf(detail())
+        rule.setContent { TaskDetailContent(shown.value, onBack = {}) }
+        fun width(tag: String) = rule.onNodeWithTag(tag, useUnmergedTree = true).getUnclippedBoundsInRoot().let { it.right - it.left }
+        rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.checklist"))
+        assertEquals(width("task.checklist.bar").value / 2, width("task.checklist.bar.done").value, 1f)
+        shown.value = detail(late.copy(checklistDone = 0))
+        assertEquals("none done: iOS's 8 points", 8f, width("task.checklist.bar.done").value, 0.5f)
+    }
+
+    /** iOS `attachmentRow`: "Tap to view" and an eye on a file that opens; neither without a link. */
+    @Test fun anAttachmentThatOpensSaysTapToViewWithAnEye() {
+        rule.setContent { TaskDetailContent(detail().copy(fileUrl = "https://files.test/spec.pdf"), onBack = {}) }
+        rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.attachments"))
+        rule.onNodeWithTag("task.attachment.file.note", useUnmergedTree = true).assertTextEquals("Tap to view")
+        rule.onNodeWithTag("task.attachment.file.eye", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("task.attachment.file.chevron", useUnmergedTree = true).assertDoesNotExist()
+        for (none in listOf("note", "eye", "chevron")) rule.onNodeWithTag("task.attachment.image.1.$none", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    /** iOS `activityCard`: who created the task and when. */
+    @Test fun theActivityCardSaysWhoCreatedTheTaskAndWhen() {
+        val shown = mutableStateOf(detail().copy(createdAt = "20 Nov 2026, 10:00"))
+        rule.setContent { CompositionLocalProvider(LocalNameInitials provides initials) { TaskDetailContent(shown.value, onBack = {}) } }
+        rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.activity"))
+        rule.onNodeWithTag("task.activity.created", useUnmergedTree = true).assertTextEquals("Bo Boss created this task")
+        rule.onNodeWithTag("task.activity.createdAt", useUnmergedTree = true).assertTextEquals("20 Nov 2026, 10:00")
+        rule.onNodeWithTag("task.activity.initials", useUnmergedTree = true).assertTextEquals("BB")
+        shown.value = detail(late.copy(createdBy = null))
+        rule.onNodeWithTag("task.activity").assertDoesNotExist()
+    }
+
+    /** iOS `assigneeAvatarStack`: four circles at most beside the names. */
+    @Test fun thePeopleOnATaskHaveTheirInitialsBesideTheNames() {
+        val five = late.copy(assignees = listOf("Mo Manager" to false, "Removed user" to true, "Al Op" to false, "Cy Drew" to false, "Di Ever" to false))
+        rule.setContent { CompositionLocalProvider(LocalNameInitials provides initials) { TaskDetailContent(detail(five), onBack = {}) } }
+        rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.assigned"))
+        listOf("MM", "?", "AO", "CD").forEachIndexed { at, letters -> rule.onNodeWithTag("task.assigned.people.$at", useUnmergedTree = true).assertTextEquals(letters) }
+        rule.onNodeWithTag("task.assigned.people.4", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithText("Mo Manager, Al Op").assertExists()
+    }
+
     /** iOS `attachmentsSection`: "1 file", "2 files", the file above the photos. */
     @Test fun theAttachmentsCountTheirFilesAndTheFileComesFirst() {
         val shown = mutableStateOf(detail())
         rule.setContent { TaskDetailContent(shown.value, onBack = {}) }
         rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.attachments"))
-        rule.onNodeWithText("ATTACHMENTS · 2 FILES").assertExists()
+        rule.onNodeWithText("ATTACHMENTS · 2 files").assertExists()
         val file = rule.onNodeWithTag("task.attachment.file", useUnmergedTree = true).getUnclippedBoundsInRoot().top
         val photo = rule.onNodeWithTag("task.attachment.image.1", useUnmergedTree = true).getUnclippedBoundsInRoot().top
         assertTrue("the file at $file, the photo at $photo", file < photo)
         shown.value = detail().copy(photos = 0)
-        rule.onNodeWithText("ATTACHMENTS · 1 FILE").assertExists()
+        rule.onNodeWithText("ATTACHMENTS · 1 file").assertExists()
     }
 
     /** Known issue #19: a job that isn't loaded shows "Project unavailable", as its own page, never "no tasks". */
@@ -411,7 +507,7 @@ class TasksContentTest {
                 TaskDetailUi.Ready(
                     card = late, createdDay = "20 Nov", removedNote = "Someone on this task was removed. Edit the task to assign someone else.",
                     checklist = listOf("Isolate" to true, "Replace" to false), photos = 1, hasFile = true, fileName = "spec.pdf",
-                    completedBy = null, completedDay = null, completionNotes = null, completionPhotos = emptyList(), completionFiles = emptyList(), offline = false,
+                    completedBy = null, completedAt = null, completionNotes = null, completionPhotos = emptyList(), completionFiles = emptyList(), offline = false,
                 ),
                 onBack = {},
             )
@@ -422,8 +518,9 @@ class TasksContentTest {
         rule.onNodeWithText("Bo Boss · 20 Nov").assertIsDisplayed()
         rule.onNodeWithText("Mo Manager, Al Op").assertIsDisplayed()
         rule.onNodeWithTag("task.removedNote").assertIsDisplayed()
-        rule.onNodeWithTag("task.page").performScrollToNode(hasText("CHECKLIST · 1 OF 2 DONE"))
-        rule.onNodeWithText("CHECKLIST · 1 OF 2 DONE").assertIsDisplayed()
+        rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.checklist.header"))
+        rule.onNodeWithText("CHECKLIST").assertIsDisplayed()
+        rule.onNodeWithTag("task.checklist.header.count").assertIsDisplayed().assertTextEquals("1 of 2 done")
         rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.attachments"))
         rule.onNodeWithText("spec.pdf").assertIsDisplayed()
     }
@@ -434,7 +531,7 @@ class TasksContentTest {
             TaskDetailContent(
                 TaskDetailUi.Ready(
                     card = late, createdDay = "20 Nov", removedNote = null, checklist = emptyList(), photos = 1, hasFile = true, fileName = "spec.pdf",
-                    completedBy = null, completedDay = null, completionNotes = null, completionPhotos = emptyList(), completionFiles = emptyList(), offline = false,
+                    completedBy = null, completedAt = null, completionNotes = null, completionPhotos = emptyList(), completionFiles = emptyList(), offline = false,
                     fileUrl = "https://files.test/spec.pdf", imageUrls = listOf("https://files.test/p1.jpg"),
                 ),
                 onBack = {},
@@ -457,7 +554,7 @@ class TasksContentTest {
 
     private fun completed(photos: List<StoredLink>, files: List<StoredLink>, by: String? = "Al Op") = TaskDetailUi.Ready(
         card = late, createdDay = null, removedNote = null, checklist = emptyList(), photos = 0, hasFile = false, fileName = null,
-        completedBy = by, completedDay = "5 Dec", completionNotes = null, completionPhotos = photos, completionFiles = files, offline = false,
+        completedBy = by, completedAt = "5 Dec 2026, 14:05", completionNotes = null, completionPhotos = photos, completionFiles = files, offline = false,
     )
 
     @Test fun completionProofOpensTheAttachmentViewer() {
@@ -517,14 +614,14 @@ class TasksContentTest {
     }
 
     @Test fun proofAloneShowsTheCompletionCard() {
-        rule.setContent { TaskDetailContent(completed(photos = listOf(StoredLink("https://files.test/p.jpg", "https://files.test/p.jpg")), files = emptyList(), by = null).copy(completedDay = null), onBack = {}) }
+        rule.setContent { TaskDetailContent(completed(photos = listOf(StoredLink("https://files.test/p.jpg", "https://files.test/p.jpg")), files = emptyList(), by = null).copy(completedAt = null), onBack = {}) }
         rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.completion"))
         rule.onNodeWithTag("task.completion.image.1", useUnmergedTree = true).assertIsDisplayed()
     }
 
     /** iOS `completionSummarySection` draws no "Completed by" line without a name, and no date line without a date. */
     @Test fun proofWithNoCompletedByOrDayShowsNoCompletedByRow() {
-        rule.setContent { TaskDetailContent(completed(photos = listOf(StoredLink("https://files.test/p.jpg", "https://files.test/p.jpg")), files = emptyList(), by = null).copy(completedDay = null), onBack = {}) }
+        rule.setContent { TaskDetailContent(completed(photos = listOf(StoredLink("https://files.test/p.jpg", "https://files.test/p.jpg")), files = emptyList(), by = null).copy(completedAt = null), onBack = {}) }
         rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.completion"))
         rule.onNodeWithTag("task.completedBy").assertDoesNotExist()
         rule.onNodeWithTag("task.completedDay").assertDoesNotExist()
@@ -536,12 +633,12 @@ class TasksContentTest {
         rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.completion"))
         rule.onNodeWithTag("task.completedBy").assertDoesNotExist()
         rule.onNodeWithTag("task.completedDay").assertIsDisplayed()
-        rule.onNodeWithText("5 Dec").assertIsDisplayed()
+        rule.onNodeWithText("5 Dec 2026, 14:05").assertIsDisplayed()
         rule.onAllNodesWithText("Completed by").assertCountEquals(0)
     }
 
     @Test fun aNameAloneShowsCompletedByButNoDate() {
-        rule.setContent { TaskDetailContent(completed(photos = emptyList(), files = emptyList()).copy(completedDay = null), onBack = {}) }
+        rule.setContent { TaskDetailContent(completed(photos = emptyList(), files = emptyList()).copy(completedAt = null), onBack = {}) }
         rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.completion"))
         rule.onNodeWithTag("task.completedBy").assertIsDisplayed()
         rule.onNodeWithText("Al Op").assertIsDisplayed()
@@ -577,7 +674,7 @@ class TasksContentTest {
     }
 
     @Test fun notCompletedAndNoProofShowsNoCompletionCard() {
-        rule.setContent { TaskDetailContent(completed(photos = emptyList(), files = emptyList(), by = null).copy(completedDay = null), onBack = {}) }
+        rule.setContent { TaskDetailContent(completed(photos = emptyList(), files = emptyList(), by = null).copy(completedAt = null), onBack = {}) }
         rule.waitForIdle()
         rule.onNodeWithTag("task.completion").assertDoesNotExist()
     }
@@ -630,16 +727,28 @@ class TasksContentTest {
                     // A long title: it is the page's first line, whole, with no line limit (iOS `.fixedSize`, :6775).
                     card = late.copy(title = "Fix the fuse board in the riser cupboard on the third floor before the electrician's second visit"), createdDay = "20 Nov", removedNote = "Someone on this task was removed. Edit the task to assign someone else.",
                     checklist = listOf("Isolate" to true, "Replace" to false), photos = 1, hasFile = true, fileName = "spec.pdf",
-                    completedBy = null, completedDay = null, completionNotes = null, completionPhotos = emptyList(), completionFiles = emptyList(), offline = false,
+                    completedBy = null, completedAt = null, completionNotes = null, completionPhotos = emptyList(), completionFiles = emptyList(), offline = false,
+                    fileUrl = "https://files.test/spec.pdf", createdAt = "20 Nov 2026, 10:00",
                 ),
                 onBack = {},
+                actions = TaskActionsState.Ready(mayComplete.copy(canEdit = true, canDelete = true)),
             )
         }) { condition ->
             rule.onNodeWithTag("task.back").assertUsable()
+            for (button in listOf("task.action.start", "task.action.complete")) {
+                rule.onNodeWithTag(button).assertUsable()
+                rule.assertTextsNotCut(button)
+            }
+            rule.onNodeWithTag("task.more").assertUsable().performClick()
+            for (item in listOf("task.edit", "task.delete")) {
+                rule.onNodeWithTag(item).assertUsable()
+                rule.assertTextsNotCut(item)
+            }
+            rule.onNodeWithTag("task.edit").performClick()
             rule.onNodeWithTag("task.title").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("task.barTitle").assertUsable().assertTextNotCut()
             listOf("task.status", "task.priority").forEach { rule.onNodeWithTag(it).assertUsable().assertTextNotCut() }
-            rule.onNode(hasText("P-104 · High Street") and hasAnyAncestor(hasTestTag("task.page")), useUnmergedTree = true).assertUsable().assertTextNotCut()
+            rule.onNode(hasText("P-104 High Street") and hasAnyAncestor(hasTestTag("task.page")), useUnmergedTree = true).assertUsable().assertTextNotCut()
             listOf("task.createdBy", "task.due", "task.assigned").forEach { row ->
                 rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag(row))
                 rule.onNodeWithTag(row).assertUsable()
@@ -648,7 +757,7 @@ class TasksContentTest {
             if (condition.dark) rule.onNode(hasText("Mo Manager, Al Op") and hasAnyAncestor(hasTestTag("task.assigned")), useUnmergedTree = true).assertStandsOutInDark()
             rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.removedNote"))
             rule.onNodeWithTag("task.removedNote").assertUsable().assertTextNotCut()
-            listOf("task.checklist.0", "task.checklist.1").forEach { row ->
+            listOf("task.checklist.header", "task.checklist.0", "task.checklist.1", "task.activity").forEach { row ->
                 rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag(row))
                 rule.onNodeWithTag(row).assertUsable()
                 rule.assertTextsNotCut(row)

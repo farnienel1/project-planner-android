@@ -21,6 +21,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.TaskWords
 import us.projectplanner.android.rulebook.constant
+import us.projectplanner.android.rulebook.dayAndTimeTextEach
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.valueOrNull
 import us.projectplanner.android.rulebook.deadlineAssignedProjectIds
@@ -237,8 +238,8 @@ sealed interface TaskDetailState {
         val task: JsonObject,
         /** `taskShortDateText` of the organisation day it was created (`dayKeyInOrganizationZone`); null without a date. */
         val createdDay: String?,
-        /** `taskShortDateText` of the organisation day it was completed; null when not completed. */
-        val completedDay: String?,
+        /** When it was completed on the organisation's clock, "5 Dec 2026, 14:05" (`savedReportTimeText`); null when not completed. */
+        val completedAt: String?,
         /** `taskItemTicked` for each checklist item, in order. */
         val ticked: List<Boolean>,
         /** `TASK_COPY.detail.reassign`: the note shown when someone on the task was removed. */
@@ -250,6 +251,8 @@ sealed interface TaskDetailState {
          */
         val completionImages: List<StoredLink> = emptyList(),
         val completionFiles: List<StoredLink> = emptyList(),
+        /** When it was created, as [completedAt]. */
+        val createdAt: String? = null,
     ) : TaskDetailState
 }
 
@@ -258,6 +261,9 @@ sealed interface TaskDetailState {
  * link `safeExternalUrl` accepts for it ([link]; null when the rulebook refused it, so the screen shows no link).
  */
 data class StoredLink(val ref: String, val link: String?)
+
+/** A reader's moment field ([name], epoch milliseconds); null when there is none. */
+private fun JsonObject.moment(name: String): Double? = (this[name] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull()
 
 /** The strings of a reader's list field ([name]), in order; anything that is not a string is left out. */
 private fun JsonObject.linkList(name: String): List<String> =
@@ -493,14 +499,15 @@ class TasksData(
 
     private suspend fun detail(b: TaskBoardState.Ready, task: JsonObject): TaskDetailState.Ready? {
         suspend fun dayText(field: String): Pair<Boolean, String?> {
-            val ms = (task[field] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull()?.toLong() ?: return true to null
+            val ms = task.moment(field)?.toLong() ?: return true to null
             val key = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(ms), session.timeZone) ?: return false to null
             val text = engine.taskShortDateText(key) ?: return false to null
             return true to text
         }
         val created = dayText("createdAtMs")
-        val completed = dayText("completedAtMs")
-        if (!created.first || !completed.first) return null
+        if (!created.first) return null
+        val times = engine.dayAndTimeTextEach(listOf(task.moment("createdAtMs"), task.moment("completedAtMs")), session.timeZone) ?: return null
+        val (createdAt, completedAt) = times.map { it.ifBlank { null } }
         val itemIds = (task["items"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.text("id") } ?: emptyList()
         val ticked = engine.taskItemsTicked(task, itemIds) ?: return null
         val copy = engine.constant("TASK_COPY").valueOrNull() as? JsonObject ?: return null
@@ -510,6 +517,6 @@ class TasksData(
         val files = task.linkList("completionFiles")
         val safe = engine.safeExternalUrls(images + files) ?: return null
         val links = (images + files).mapIndexed { index, ref -> StoredLink(ref, safe.getOrNull(index)) }
-        return TaskDetailState.Ready(b, task, created.second, completed.second, ticked, reassign, links.take(images.size), links.drop(images.size))
+        return TaskDetailState.Ready(b, task, created.second, completedAt, ticked, reassign, links.take(images.size), links.drop(images.size), createdAt)
     }
 }

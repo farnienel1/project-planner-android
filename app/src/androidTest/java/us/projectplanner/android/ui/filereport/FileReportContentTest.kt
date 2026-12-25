@@ -245,12 +245,12 @@ class FileReportContentTest {
     private val card = TaskCardUi(
         id = "t-late", title = "Fix fuse board", details = "Board in the riser", statusLabel = "To do", statusTone = "grey",
         priorityLabel = "High", priorityTone = "amber", dueLabel = "7 days overdue", dueSecondary = "1 Dec 2026", dueTone = "red",
-        overdue = true, checklistDone = 1, checklistTotal = 2, jobLine = "P-104 · High Street", jobIsSmallWorks = false,
+        overdue = true, checklistDone = 1, checklistTotal = 2, jobLine = "P-104 High Street", jobIsSmallWorks = false,
         managers = listOf("Mo Manager"), operatives = listOf("Al Op"), createdBy = "Bo Boss",
     )
     private val task = TaskDetailUi.Ready(
         card = card, createdDay = null, removedNote = null, checklist = emptyList(), photos = 1, hasFile = true, fileName = "spec.pdf",
-        completedBy = null, completedDay = null, completionNotes = null, completionPhotos = emptyList(), completionFiles = emptyList(), offline = false,
+        completedBy = null, completedAt = null, completionNotes = null, completionPhotos = emptyList(), completionFiles = emptyList(), offline = false,
         fileUrl = "https://files.test/spec.pdf", imageUrls = listOf("https://files.test/p1.jpg"),
     )
 
