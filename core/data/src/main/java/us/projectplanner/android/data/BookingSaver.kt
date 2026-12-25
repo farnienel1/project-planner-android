@@ -359,6 +359,7 @@ interface BookingSaving {
     /**
      * Ends when the saves already on their way have written every booking of theirs. A page asks it before it reads the
      * stored bookings it saves on: what an earlier save has still to write is not among them yet, and would be booked twice.
+     * The page's own list hears of a booking a moment after it is written, so the last ones may still be missing from it.
      */
     suspend fun waitForEarlierSaves() = Unit
 
@@ -409,8 +410,9 @@ data class BookingSaveReport(
  * Dates go to the rulebook in the session's organisation zone ([Session.timeZone]), never the phone's.
  *
  * - **One save at a time** in the whole app: a page can be left, and another booking confirmed, while its save goes on.
- *   The next save waits for it ([waitForEarlierSaves]), so its plan sees every booking the first has written (the
- *   iPhone puts all of a save's bookings in its store before the first wait, `BookingStore.swift` :611).
+ *   The next save waits for it ([waitForEarlierSaves]), so its plan sees what the first has written, as far as the
+ *   page's list has heard of it: an exact repeat of the last day is rarely, not never, booked twice (the iPhone puts all
+ *   of a save's bookings in its store before the first wait, `BookingStore.swift` :611).
  *
  * - **Words** (1.125.0): the outcome is `bookingSaveOutcome`; a refusal's words are the rulebook's
  *   (`BOOKING_REPLACE_*_MESSAGE`, `BOOKING_ORGANIZATION_CHANGED_MESSAGE`, `BOOKING_PERSON_UNRESOLVED_MESSAGE`), read

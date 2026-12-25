@@ -30,6 +30,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.SheetEntry
 import us.projectplanner.android.data.TimesheetEntryKinds
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.components.swiftDecimals
 
 /**
@@ -41,20 +42,24 @@ import us.projectplanner.android.ui.components.swiftDecimals
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AmountEditSheet(
-    entry: SheetEntry, currencySymbol: String, message: String?, saving: Boolean, onCancel: () -> Unit, onSave: (String) -> Unit,
+    entry: SheetEntry, currencySymbol: String, message: String?, saving: Boolean, onCancel: () -> Unit, onSave: (String) -> Unit, held: String? = null,
 ) {
     ModalBottomSheet(onDismissRequest = onCancel, modifier = Modifier.testTag("pay.review.amountEdit")) {
-        AmountEditBody(entry, currencySymbol, onCancel, onSave, message, saving)
+        AmountEditBody(entry, currencySymbol, onCancel, onSave, message, saving, held)
     }
 }
 
 /** The box's opening text: [amount], in whole pence already (`roundPennies`), with two decimals; blank for none. */
 internal fun amountField(amount: Double?): String = amount?.let { swiftDecimals(it, 2) }.orEmpty()
 
-/** The sheet's content, on its own so a screen test can draw it without the sheet's window. */
+/**
+ * The sheet's content, on its own so a screen test can draw it without the sheet's window. [held]: why nothing can be saved just
+ * now ([heldWords]), said in the box while Save waits.
+ */
 @Composable
 internal fun AmountEditBody(
     entry: SheetEntry, currencySymbol: String, onCancel: () -> Unit, onSave: (String) -> Unit, message: String? = null, saving: Boolean = false,
+    held: String? = null,
 ) {
     var text by rememberSaveable(SheetReviewUi.key(entry)) {
         mutableStateOf(amountField(entry.editAmount))
@@ -67,7 +72,7 @@ internal fun AmountEditBody(
         // Cancel and Save on one line, the title on its own line under them, so large text wraps whole words only.
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
             TextButton(onClick = onCancel, modifier = Modifier.testTag("pay.review.amountEdit.cancel")) { Text(stringResource(R.string.pay_review_cancel)) }
-            TextButton(onClick = { onSave(text) }, enabled = !saving, modifier = Modifier.testTag("pay.review.amountEdit.save")) {
+            TextButton(onClick = { onSave(text) }, enabled = !saving && held == null, modifier = Modifier.testTag("pay.review.amountEdit.save")) {
                 Text(stringResource(R.string.pay_review_save), fontWeight = FontWeight.Bold)
             }
         }
@@ -88,6 +93,7 @@ internal fun AmountEditBody(
         message?.let {
             Text(it, color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("pay.review.amountEdit.message"))
         }
+        held?.let { ReasonOrRetry(it, "pay.review.amountEdit.held", style = MaterialTheme.typography.bodyMedium) }
         entry.editAmountText?.let {
             Text(
                 stringResource(R.string.pay_review_amount_original, it), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2,

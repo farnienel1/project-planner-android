@@ -906,6 +906,82 @@ class BookLabourModelTest {
         assertEquals("the refusal, not the booking made", 1, refusals)
     }
 
+    /** Ann, whose day already holds a booking, on the clock page of the job, and Save tapped. */
+    private suspend fun TestScope.bookAnnOnTheJob(h: Harness) {
+        h.model.ready()
+        h.model.tapPerson(ann.userId)
+        advanceUntilIdle()
+        h.model.openJobs(smallWorks = false)
+        advanceUntilIdle()
+        h.model.pickJob("job-1")
+        advanceUntilIdle()
+        h.model.clockSave()
+        advanceUntilIdle()
+    }
+
+    /** Back to the people list, and Max tapped. */
+    private suspend fun TestScope.goBackAndTapMax(h: Harness) {
+        while (h.model.ready().step != BookLabourStep.People) {
+            h.model.back()
+            advanceUntilIdle()
+        }
+        h.model.tapPerson(max.userId)
+        advanceUntilIdle()
+        assertEquals(BookLabourStep.Destination, h.model.ready().step)
+    }
+
+    /** Ann's day clashes; Max's does not. */
+    private fun annClashes() = Saver(
+        plan = { input -> if (input.requests.any { it.personName == ann.name }) plan(listOf(clash(input))) else plan() },
+        report = { BookingSaveReport(CONFIRMED) },
+    )
+
+    private fun namesSaved(saver: Saver) = saver.saved.map { input -> input.requests.map { it.personName } }
+
+    /**
+     * "Book" on "Check these days" waits while an earlier save is still writing, and the page can be used meanwhile: whoever is
+     * tapped then, the one booked is the one the list was for.
+     */
+    @Test
+    fun theOneOnTheCheckIsBookedWhoeverIsTappedWhileItWaits() = runTest(UnconfinedTestDispatcher()) {
+        val saver = annClashes()
+        val h = backgroundScope.harness(Source(snapshot()), saver)
+        bookAnnOnTheJob(h)
+        val id = BookLabourModel.requestId(ann.userId, DAY)
+        h.model.decide(id, BookingConflictDecision.CONFIRM)
+        advanceUntilIdle()
+        // Another page, left while it saves.
+        saver.hold = CompletableDeferred()
+        bookMaxToTheOffice(backgroundScope.harness(Source(snapshot()), saver))
+        h.model.bookChecked()
+        goBackAndTapMax(h)
+        assertTrue("both wait", saver.saved.isEmpty())
+        saver.hold!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(listOf(max.name), listOf(ann.name)), namesSaved(saver))
+        assertEquals("job-1", saver.saved.last().requests.single().locationId)
+        assertEquals(mapOf(id to BookingConflictDecision.CONFIRM), saver.saved.last().decisions)
+    }
+
+    /** The same when the list itself only opens once the earlier save has ended, with the page already on somebody else. */
+    @Test
+    fun aCheckOpenedAfterTheWaitIsStillForTheOneItLists() = runTest(UnconfinedTestDispatcher()) {
+        val saver = annClashes().apply { hold = CompletableDeferred() }
+        bookMaxToTheOffice(backgroundScope.harness(Source(snapshot()), saver))
+        val h = backgroundScope.harness(Source(snapshot()), saver)
+        bookAnnOnTheJob(h)
+        assertNull("it waits", h.model.check.value)
+        goBackAndTapMax(h)
+        saver.hold!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(ann.name), h.model.check.value!!.rows.map { it.personName })
+        h.model.decide(BookLabourModel.requestId(ann.userId, DAY), BookingConflictDecision.CONFIRM)
+        advanceUntilIdle()
+        h.model.bookChecked()
+        advanceUntilIdle()
+        assertEquals(listOf(listOf(max.name), listOf(ann.name)), namesSaved(saver))
+    }
+
     private suspend fun TestScope.bookMaxToTheOffice(h: Harness) {
         h.model.ready()
         h.model.tapPerson(max.userId)
