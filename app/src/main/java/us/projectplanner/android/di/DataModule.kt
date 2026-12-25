@@ -556,12 +556,13 @@ object DataModule {
 
     /** Late refusals of booking writes, for the app-wide "Change not saved" alert (iOS `SDKPendingWrites.lateRefusal`). */
     @Provides @Singleton
-    fun provideLateRefusals(): LateRefusals = LateRefusals()
+    fun provideLateRefusals(): LateRefusals = LateRefusals(signedInUid = { Firebase.auth.currentUser?.uid })
 
     /**
      * A booking save (S4, wired by the Schedule booking wizard, S5; iOS `ScheduleOperativeView.proceedWithBooking`):
      * the "You've Been Booked" notices ([BookingLeaveNotices]), the Replace's signed-timesheet warning
-     * ([SignedTimesheetSheets]), the company-switch check (the open session's organisation) and a late refusal's alert.
+     * ([SignedTimesheetSheets]), the company-switch check (the open session's organisation), the account check and a
+     * late refusal's alert. One for the whole app: its saves run one after the other.
      * What a Replace deletes is told as "Booking cancelled" and the overtime reopen notice. Notices run in the app's scope.
      */
     @Provides @Singleton
@@ -588,6 +589,7 @@ object DataModule {
         replaceFollowUps = cancelled.replaceFollowUps().and(reopened.replaceFollowUps()),
         openOrganizationId = replayContext::openOrganizationId,
         lateRefusal = lateRefusals::refused,
+        signedInUid = { Firebase.auth.currentUser?.uid },
     )
 
     /**
@@ -607,6 +609,7 @@ object DataModule {
         online = connectivity.isOnline,
         gate = gate,
         lateRefusal = lateRefusals::refused,
+        signedInUid = { Firebase.auth.currentUser?.uid },
     )
 
     /**

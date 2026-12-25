@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -148,6 +149,8 @@ class QuickAddControllerTest {
         var target: ScheduleQuickAddTarget? = labour
         var covered: Boolean? = true
         val inputs = mutableListOf<Triple<ScheduleHoursChoice, String?, Map<String, String>>>()
+        /** The snapshot each of [inputs] was read from. */
+        val inputSnapshots = mutableListOf<ScheduleBookingSnapshot>()
         val dayHoursAsked = mutableListOf<JsonObject?>()
         override fun state(): Flow<ScheduleBookingState> = state
         override suspend fun collections(snapshot: ScheduleBookingSnapshot, rows: Map<String, List<String>>) = emptyMap<String, String>()
@@ -186,6 +189,7 @@ class QuickAddControllerTest {
             saver: BookingSaving,
         ): BookingSaveInput {
             inputs += Triple(hours, notes, decisions)
+            inputSnapshots += snapshot
             return BookingSaveInput(
                 requests = listOf(BookingSaveRequest(
                     requestId = REQUEST,
@@ -213,6 +217,9 @@ class QuickAddControllerTest {
         val gate: CompletableDeferred<Unit>? = null,
     ) : BookingSaving {
         val saved = mutableListOf<BookingSaveInput>()
+        /** Another page's save still writing: when set, a save waits for it. */
+        var earlier: CompletableDeferred<Unit>? = null
+        override suspend fun waitForEarlierSaves() { earlier?.await() }
         override suspend fun plan(input: BookingSaveInput, timeZone: String, newGroupId: String?) = plan(input)
         override suspend fun existing(collection: String, id: String, stored: JsonObject, mayDelete: Boolean, timeZone: String): Answered<BookingSaveExisting>? = null
         override suspend fun save(session: Session, input: BookingSaveInput): BookingSaveReport {
@@ -308,6 +315,28 @@ class QuickAddControllerTest {
         assertTrue(h.closed.isEmpty())
         gate.complete(Unit)
         assertEquals(1, saver.saved.size)
+        assertEquals(listOf(QuickAddClosed(null, null)), h.closed)
+    }
+
+    /** A booking page left while it was saving may still be writing: this booking is planned on what that save wrote. */
+    @Test
+    fun aSaveWaitsForTheOneBeforeItAndReadsTheBookingsAgain() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source()
+        val earlier = CompletableDeferred<Unit>()
+        val saver = Saver(plan = { plan() }, report = { BookingSaveReport(outcome(BookingSaveOutcomeText.CONFIRMED, closes = true)) })
+        saver.earlier = earlier
+        val h = backgroundScope.harness(source, saver)
+        h.controller.ready()
+        h.controller.save()
+        runCurrent()
+        assertTrue(saver.saved.isEmpty())
+        // The earlier save's bookings reach the phone's own listener (`now` 1), then it ends.
+        source.state.value = ScheduleBookingState.Ready(snapshot().copy(now = 1L))
+        runCurrent()
+        earlier.complete(Unit)
+        runCurrent()
+        assertEquals(1, saver.saved.size)
+        assertEquals("the save's own read, the last", 1L, source.inputSnapshots.last().now)
         assertEquals(listOf(QuickAddClosed(null, null)), h.closed)
     }
 
