@@ -192,8 +192,21 @@ class EditUserPayTest {
         act(run) { confirmEmployment() }
         assertEquals(PayQuestion.EmploymentStart("paye", StartDays("2026-12-31", "2027-01-01")), run.ui.question)
         act(run) { startPayChange("2027-01-04") }
-        // iOS: with both changed only the type's day is asked for; the rate starts today.
-        assertEquals(EditPayChange("paye", "2027-01-04", Answered(220.0), null), run.editing.saves.single().pay)
+        // As the website: the rate has its own day. It started today, unasked, and paid the days before the new type at the new rate.
+        assertTrue("nothing is saved before the rate's day is chosen too", run.editing.saves.isEmpty())
+        assertEquals(PayQuestion.RateStart(StartDays("2026-12-31", "2027-01-01"), employmentDay = "2027-01-04"), run.ui.question)
+        act(run) { startPayChange("2027-01-01") }
+        assertEquals(EditPayChange("paye", "2027-01-04", Answered(220.0), "2027-01-01"), run.editing.saves.single().pay)
+        assertNull(run.ui.question)
+    }
+
+    @Test fun aNewTypeAloneAsksForOneDay() = runTest {
+        val run = start()
+        act(run) { setEmploymentType("paye") }
+        act(run) { save() }
+        act(run) { confirmEmployment() }
+        act(run) { startPayChange("2027-01-04") }
+        assertEquals(EditPayChange("paye", "2027-01-04", null, null), run.editing.saves.single().pay)
     }
 
     @Test fun cancelSavesNothingAndKeepsWhatWasPicked() = runTest {

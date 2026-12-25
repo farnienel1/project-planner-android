@@ -133,8 +133,8 @@ sealed interface PayQuestion {
      */
     data object SelfBookOff : PayQuestion
 
-    /** "Day rate change": Today or Tomorrow. */
-    data class RateStart(val days: StartDays) : PayQuestion
+    /** "Day rate change": Today or Tomorrow. [employmentDay]: the day just chosen for a new employment type, saved with it. */
+    data class RateStart(val days: StartDays, val employmentDay: String? = null) : PayQuestion
 
     /** "PAYE day rate": a rate was typed for someone who is PAYE. */
     data object PayeRate : PayQuestion
@@ -869,8 +869,8 @@ class EditUserController(
     }
 
     /**
-     * The day chosen on either sheet. With both changed the employment type's day is asked for and the new rate starts
-     * today, as iOS (`runPersistUserEdits(dayRateEffectiveAt: nil, …)`).
+     * The day chosen on either sheet. With both changed each has its own day, asked one after the other, as the website: the
+     * rate starting today unasked could pay days before the new terms at the new rate (the iPhone still does that).
      */
     override fun startPayChange(dayKey: String) {
         val question = asking.value.question
@@ -889,12 +889,20 @@ class EditUserController(
             when {
                 rate == null -> refusal.value = RULES_UNAVAILABLE
                 rate.refused != null -> refuseRate(rate.refused)
-                else -> startPay(edit(loaded, d, rate.change), question is PayQuestion.EmploymentStart, dayKey, canSave)
+                else -> {
+                    val edit = edit(loaded, d, rate.change)
+                    when {
+                        question is PayQuestion.EmploymentStart && edit.pay?.employmentType != null && edit.pay.rate != null && canSave ->
+                            asking.update { it.copy(question = PayQuestion.RateStart(question.days, employmentDay = dayKey)) }
+                        question is PayQuestion.EmploymentStart -> startPay(edit, employmentDay = dayKey, rateDay = null, canSave)
+                        else -> startPay(edit, (question as? PayQuestion.RateStart)?.employmentDay, rateDay = dayKey, canSave)
+                    }
+                }
             }
         }
     }
 
-    private fun startPay(edit: UserEdit, newType: Boolean, dayKey: String, canSave: Boolean) {
+    private fun startPay(edit: UserEdit, employmentDay: String?, rateDay: String?, canSave: Boolean) {
         val pay = edit.pay
         if (pay == null) {
             // Somebody else stored the same pay while the question was open: said, or the rest of the page is saved.
@@ -902,7 +910,7 @@ class EditUserController(
             if (!edit.hasChanges) return asking.update { it.copy(question = PayQuestion.AlreadySaved) }
         }
         if (!canSave) return
-        run(edit.copy(pay = if (newType) pay?.copy(employmentStartDay = dayKey) else pay?.copy(rateStartDay = dayKey)), closeOnSave = true)
+        run(edit.copy(pay = pay?.copy(employmentStartDay = employmentDay, rateStartDay = rateDay)), closeOnSave = true)
     }
 
     /** Deactivate user (after "Deactivate user?") or Reactivate user: saved at once, as iOS `toggleActiveStatus`. */
