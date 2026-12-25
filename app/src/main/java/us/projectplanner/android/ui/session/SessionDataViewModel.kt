@@ -30,6 +30,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SessionKeyed
 import us.projectplanner.android.data.SiteAuditSender
 import us.projectplanner.android.data.offline.Connectivity
+import us.projectplanner.android.data.offline.LastSynced
 import us.projectplanner.android.data.offline.ReplaySessionContext
 import us.projectplanner.android.data.offline.SessionListsReplayReads
 import us.projectplanner.android.ui.nav.OpenPages
@@ -58,6 +59,7 @@ class SessionDataViewModel @Inject constructor(
     private val connectivity: Connectivity,
     private val replayContext: ReplaySessionContext,
     private val siteAudits: SiteAuditSender,
+    private val lastSynced: LastSynced,
 ) : ViewModel() {
     /** The organisation region's bank holidays (Nager.Date through the rulebook's region filter). */
     val bankHolidays = BankHolidays(engine, nagerDate)
@@ -85,7 +87,10 @@ class SessionDataViewModel @Inject constructor(
     private val organizations = SessionKeyed { session ->
         // Every screen's needed days together: the bookings download covers them all (`bookingLoadStart`).
         val neededDays = requests.map { all -> all.values.flatten().distinct().sorted() }.distinctUntilChanged()
-        val org = OrganizationData(engine, listener, session, platformConfig, neededDays, viewModelScope)
+        val org = OrganizationData(
+            engine, listener, session, platformConfig, neededDays, viewModelScope,
+            onBookingsFromServer = { lastSynced.mark(session.organizationId) },
+        )
         replayReads?.let(replayContext::closed)
         val reads = SessionListsReplayReads(
             session = session,

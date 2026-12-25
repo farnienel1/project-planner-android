@@ -111,6 +111,18 @@ class OfflineSyncUiTest {
         assertTrue("never the phone's zone", engine.asked.isEmpty())
     }
 
+    // MARK: - "Last updated …" (known issue #970, RULEBOOK §2)
+
+    @Test fun offlineSaysWhenTheServerLastAnsweredInTheOrganisationsZone() = runTest {
+        val engine = StampEngine()
+        assertEquals("21 Dec 2026, 14:05", engine.lastUpdatedText(online = false, at = queuedAt, timeZone = "Europe/London"))
+        assertEquals(listOf("offlineLastUpdatedLabel" to JsonArray(listOf(JsonPrimitive("2026-12-21T14:05:00Z"), JsonPrimitive("Europe/London")))), engine.asked)
+        assertNull("online there is no line, as on the iPhone", engine.lastUpdatedText(online = true, at = queuedAt, timeZone = "Europe/London"))
+        assertNull("the server never answered on this phone", engine.lastUpdatedText(online = false, at = null, timeZone = "Europe/London"))
+        assertEquals("neither is asked", 1, engine.asked.size)
+        assertNull("no answer: no made-up words", StampEngine(answers = false).lastUpdatedText(online = false, at = queuedAt, timeZone = "Europe/London"))
+    }
+
     // MARK: - Which booking a change is about (known issue #53)
 
     /** Answers `offlineSyncBookingText` with the day and place it was given. */

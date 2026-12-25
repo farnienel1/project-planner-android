@@ -46,6 +46,7 @@ import us.projectplanner.android.data.PayrunSnapshotRow
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.PayrunCell
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.LastUpdatedLabel
 import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -110,7 +111,7 @@ internal fun PayrunSnapshotContent(
             is PayrunSnapshotUiState.Ready -> {
                 val ui = state.ui
                 if (state.offline) item {
-                    Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("payrunSnapshot.lastUpdated"))
+                    LastUpdatedLabel(Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("payrunSnapshot.lastUpdated"))
                 }
                 item { SectionTitle(stringResource(R.string.payrun_period), rounded = false) }
                 item {

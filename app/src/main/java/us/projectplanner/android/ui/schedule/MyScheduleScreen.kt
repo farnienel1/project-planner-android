@@ -279,7 +279,7 @@ internal fun MyScheduleContent(
                     }
                     return@PPPage
                 }
-                stateItems(state, "schedule") { ready ->
+                stateItems(state, "schedule", readOnlyOffline = true) { ready ->
                     // Bank holidays that could not be loaded (Q149's recommended answer; the person calendar's notice).
                     if (ready.holidaysMissing) item(key = "holidaysMissing") {
                         Text(stringResource(R.string.holidays_not_counted), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("schedule.holidaysMissing"))

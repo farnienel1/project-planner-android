@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,6 +16,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -23,6 +26,7 @@ import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.OwnAccountWriter
 import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.offline.Connectivity
+import us.projectplanner.android.data.offline.LastSynced
 import us.projectplanner.android.data.offline.OfflineSyncControl
 import us.projectplanner.android.data.offline.OfflineSyncResultRecord
 import us.projectplanner.android.data.offline.OutboxEntry
@@ -35,11 +39,13 @@ import us.projectplanner.android.rulebook.OfflineSyncResultTexts
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.claimEvidencePhotoStampTextEach
 import us.projectplanner.android.rulebook.lateRefusalTitle
+import us.projectplanner.android.rulebook.offlineLastUpdatedLabel
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.offlineSyncResultTexts
 import javax.inject.Inject
 import us.projectplanner.android.data.offline.SyncSummaryBooking
 import us.projectplanner.android.rulebook.offlineSyncBookingText
+import java.time.Instant
 
 /**
  * One queued change as the sync list shows it. [operation] and [collection] name a booking change (iOS
@@ -137,7 +143,14 @@ internal suspend fun Flow<String?>.whenPersonGoes(gone: () -> Unit) {
 }
 
 /** The signed-in account and its organisation's zone, for "Not synced" and for when each change was queued. */
-private data class NotSyncedAccount(val uid: String, val timeZone: String)
+private data class NotSyncedAccount(val uid: String, val timeZone: String, val organizationId: String)
+
+/**
+ * "Last updated 24 Oct 2026, 14:05" (`offlineLastUpdatedLabel`) of the moment [at], in the organisation's [timeZone]. Null while
+ * the phone is online (iOS `LastUpdatedOfflineLabel` shows only offline), before any moment, and without an answer.
+ */
+internal suspend fun RulebookEngine.lastUpdatedText(online: Boolean, at: Long?, timeZone: String): String? =
+    if (online || at == null) null else offlineLastUpdatedLabel(Instant.ofEpochMilli(at).toString(), timeZone)
 
 /** The "Not synced" page (iOS `NotSyncedView`): rows and words are the rulebook's. */
 sealed interface NotSyncedUi {
@@ -149,6 +162,7 @@ sealed interface NotSyncedUi {
     data class Ready(val texts: OfflineSyncResultTexts, val rows: List<OfflineSyncResultRow>) : NotSyncedUi
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class OfflineSyncViewModel @Inject constructor(
     connectivity: Connectivity,
@@ -158,6 +172,7 @@ class OfflineSyncViewModel @Inject constructor(
     private val opener: NotSyncedOpener,
     lateRefusals: LateRefusals,
     retries: ReadRetries,
+    lastSynced: LastSynced,
 ) : ViewModel() {
     private val account = MutableStateFlow<NotSyncedAccount?>(null)
 
@@ -232,10 +247,16 @@ class OfflineSyncViewModel @Inject constructor(
         return if (words == null || rows == null) NotSyncedUi.NoRules else NotSyncedUi.Ready(words, rows)
     }
 
-    /** The signed-in screens opened for [uid] in an organisation whose zone is [timeZone]. */
-    fun showAccount(uid: String, timeZone: String) {
-        account.value = NotSyncedAccount(uid, timeZone)
+    /** The signed-in screens opened for [uid] in the organisation [organizationId], whose zone is [timeZone]. */
+    fun showAccount(uid: String, timeZone: String, organizationId: String) {
+        account.value = NotSyncedAccount(uid, timeZone, organizationId)
     }
+
+    /** [lastUpdatedText] for the open organisation, for the pages that show saved rows offline. Asked again once [texts] answer. */
+    val lastUpdated: StateFlow<String?> = account.flatMapLatest { who ->
+        if (who == null) flowOf(null)
+        else combine(connectivity.isOnline, lastSynced.at(who.organizationId), texts) { online, at, _ -> engine.lastUpdatedText(online, at, who.timeZone) }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     fun openNotSynced() = opener.request()
 

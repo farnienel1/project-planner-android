@@ -122,7 +122,7 @@ Still the admin.
 
 | Step | Do this | You should see | Settles | ☐ |
 |---|---|---|---|---|
-| 49 | On **Daily overview** tap **View by date** and go to the day from step 33. Now turn on *aeroplane mode*. Tap the booking you made there, tap the bin, then **Delete booking**. Go back to today and change the end of the spare person's booking | **Pending sync** on both, with a line saying what will change, and a bar at the top that says you are working offline. The old times stay until the phone is back online | 6.11, 6.12 | ☐ |
+| 49 | On **Daily overview** tap **View by date** and go to the day from step 33. Now turn on *aeroplane mode*. Tap the booking you made there, tap the bin, then **Delete booking**. Go back to today and change the end of the spare person's booking | **Pending sync** on both, with a line saying what will change, a bar at the top that says you are working offline, and **Last updated** with a day and time. The old times stay until the phone is back online | 6.11, 6.12 | ☐ |
 | 50 | Tap that bar. On **Changes to sync**, tap **Undo delete** | Two changes waiting, then one | 6.11, 6.12 | ☐ |
 | 51 | Still offline, open the photo of the task from H (**Image 1**). Turn *aeroplane mode* off and tap **Try again** | First "This file can't be opened. Check your connection and try again.", then the photo. The bar goes, and the iPhone shows the new end time | 6.11, 6.13 | ☐ |
 | 52 | **Settings**, turn on **Lock with fingerprint**. Swipe the app away and open it again. Then turn it off again | **Project Planner is locked**. **Unlock with fingerprint** opens it | 6.12 | ☐ |
