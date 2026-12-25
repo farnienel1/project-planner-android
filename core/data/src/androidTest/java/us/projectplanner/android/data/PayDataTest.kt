@@ -372,7 +372,7 @@ class PayDataTest {
         assertEquals(false, cards.rulesUnavailable)
         assertNull(cards.changes)
         assertEquals(emptyList<EarlierVersion>(), cards.earlier)
-        assertEquals("Mon 7 Dec – Sun 13 Dec · paid Fri 18 Dec", sheet.payRuns!!.label)
+        assertEquals(listOf(SheetPayRun(week = "In arrears: Monday to Sunday (of the previous week)", payoutWeekday = "Friday")), sheet.payRuns!!.runs)
 
         val unsigned = doc(id, "userId" to "ollie", "weekStartKey" to "2026-11-30", "weekEndKey" to "2026-12-06")
         assertEquals(OwnSheetStatus("Your turn: sign your timesheet", "action"), opened(mapOf("settings" to listOf(unsigned))).cards!!.status)
