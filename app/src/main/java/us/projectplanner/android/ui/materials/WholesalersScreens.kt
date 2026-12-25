@@ -217,7 +217,7 @@ internal fun WholesalersContent(
                 }
             }
             if (onRetryManage != null) item { RulesRetry("wholesalers.actions", onRetryManage) }
-            item { SearchField(query, stringResource(R.string.wholesalers_search), "wholesalers.search", onChange = onSearch) }
+            item { SearchField(query, stringResource(R.string.wholesalers_search), "wholesalers.search", asTyped = true, onChange = onSearch) }
             if (rows.isEmpty()) {
                 item {
                     PPCard(tag = "wholesalers.empty") {

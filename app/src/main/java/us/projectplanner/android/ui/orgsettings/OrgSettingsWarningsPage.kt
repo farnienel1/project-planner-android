@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -368,8 +370,10 @@ private fun ToggleRow(title: String, detail: String, footnote: String?, on: Bool
 
 /**
  * iOS `weekendCoverageRow`: the day's switch and, when on, its "Hours to cover" as two `HH:MM` fields. A field shows the
- * stored time, else the hours the day is checked against now (`resolveWeekendCoverageDay`).
+ * stored time, else the hours the day is checked against now (`resolveWeekendCoverageDay`). The fields go under their
+ * words where a small phone or large text has no room for both (they are wider here than iOS's 72 pt).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CoverageRow(
     day: String,
@@ -384,11 +388,16 @@ private fun CoverageRow(
         CardDivider(0.dp)
         ToggleRow(title, stringResource(R.string.org_warn_day_detail, title), null, stored.enabled, tag, enabled) { actions.coverDay(day, it) }
         if (stored.enabled) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.org_warnings_hours_to_cover), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.weight(1f))
-                TimeField(stringResource(R.string.org_warn_cover_start), stored.start ?: resolved.start.orEmpty(), "$tag.coverStart", enabled) { actions.coverTime(day, true, it) }
-                Text("–", color = PPInk.Ink2)
-                TimeField(stringResource(R.string.org_warn_cover_end), stored.end ?: resolved.end.orEmpty(), "$tag.coverEnd", enabled) { actions.coverTime(day, false, it) }
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.org_warnings_hours_to_cover), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2,
+                    modifier = Modifier.padding(end = 12.dp).testTag("$tag.coverHours"),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TimeField(stringResource(R.string.org_warn_cover_start), stored.start ?: resolved.start.orEmpty(), "$tag.coverStart", enabled) { actions.coverTime(day, true, it) }
+                    Text("–", color = PPInk.Ink2)
+                    TimeField(stringResource(R.string.org_warn_cover_end), stored.end ?: resolved.end.orEmpty(), "$tag.coverEnd", enabled) { actions.coverTime(day, false, it) }
+                }
             }
         }
     }

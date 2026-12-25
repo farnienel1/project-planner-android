@@ -65,6 +65,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -871,6 +872,7 @@ private fun Input(value: String, hint: String, tag: String, keyboard: KeyboardTy
                 autoCorrectEnabled = false,
             ),
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = PPInk.Ink),
+            cursorBrush = SolidColor(PPInk.Blue),
             modifier = Modifier.fillMaxWidth().testTag(tag),
         )
     }

@@ -68,7 +68,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
@@ -546,7 +545,7 @@ private fun LazyListScope.cutOffPage(settings: OrganisationSettings, edit: OrgEd
     item { GroupTitle(stringResource(R.string.org_cut_off_section)) }
     item {
         SettingsCard {
-            ChoiceRow(stringResource(R.string.org_cut_off_time), edit.cutOffTimes.orEmpty(), d.minutes?.toString().orEmpty(), "$tag.time", choosing, chosenTitle = time) {
+            ChoiceRow(stringResource(R.string.org_cut_off_time), edit.cutOffTimes.orEmpty(), d.minutes?.toString().orEmpty(), "$tag.time", choosing, chosenTitle = time, valueColor = MenuBlue) {
                 actions.cutOff(d.copy(minutes = it.toIntOrNull() ?: d.minutes))
             }
         }
@@ -586,9 +585,9 @@ private fun LazyListScope.leavePage(edit: OrgEditState, base: OrgSettingsEditBas
     item {
         SettingsCard {
             val months = (1..12).map { OrgChoice(it.toString(), monthLong(it)) }
-            ChoiceRow(stringResource(R.string.org_edit_leave_starts), months, d.startMonth.toString(), "$tag.start", enabled) { it.toIntOrNull()?.let(actions.leaveStart) }
+            ChoiceRow(stringResource(R.string.org_edit_leave_starts), months, d.startMonth.toString(), "$tag.start", enabled, valueColor = MenuBlue) { it.toIntOrNull()?.let(actions.leaveStart) }
             CardDivider()
-            ChoiceRow(stringResource(R.string.org_edit_leave_ends), months, d.endMonth.toString(), "$tag.end", enabled) { it.toIntOrNull()?.let(actions.leaveEnd) }
+            ChoiceRow(stringResource(R.string.org_edit_leave_ends), months, d.endMonth.toString(), "$tag.end", enabled, valueColor = MenuBlue) { it.toIntOrNull()?.let(actions.leaveEnd) }
             CardDivider()
             Text(
                 stringResource(R.string.org_leave_year_value, monthLong(d.startMonth), monthLong(d.endMonth)),
@@ -618,7 +617,7 @@ private fun LazyListScope.leavePage(edit: OrgEditState, base: OrgSettingsEditBas
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("$tag.noRegions"),
                 )
             } else {
-                ChoiceRow(stringResource(R.string.org_edit_leave_region), stored.regions, d.regionId, "$tag.region", enabled, chosenTitle = title.ifEmpty { null }) { actions.leave(d.copy(regionId = it)) }
+                ChoiceRow(stringResource(R.string.org_edit_leave_region), stored.regions, d.regionId, "$tag.region", enabled, chosenTitle = title.ifEmpty { null }, valueColor = MenuBlue) { actions.leave(d.copy(regionId = it)) }
             }
             if (title.isNotEmpty()) {
                 Text(
@@ -861,19 +860,19 @@ private fun ChoiceRow(
     selected: String,
     tag: String,
     enabled: Boolean,
+    /** iOS `dayMenuRow` and its like: the value in this colour, semibold, with the up and down arrows of a menu. */
+    valueColor: Color,
     /** What to show for a saved value that is not one of [choices]. */
     chosenTitle: String? = null,
-    /** iOS `dayMenuRow` and its like: the value in this colour, semibold, with the up and down arrows of a menu. */
-    valueColor: Color? = null,
     /** False: only the value is drawn, and [title] is read out before it (iOS's `Picker(title)` as a menu on its own). */
     titleShown: Boolean = true,
     onPick: (String) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     val value = choices.firstOrNull { it.id == selected }?.title ?: chosenTitle ?: stringResource(R.string.org_edit_choose)
-    // A long title and its value do not fit beside each other in large text, nor a long value at any size: a menu row puts
-    // the value under it.
-    val stacked = !titleShown || (valueColor != null && (LocalDensity.current.fontScale > 1.3f || value.length > LONG_MENU_VALUE))
+    // A long title and its value do not fit beside each other in large text, nor a long value at any size: the value goes
+    // under it.
+    val stacked = !titleShown || LocalDensity.current.fontScale > 1.3f || value.length > LONG_MENU_VALUE
     Box {
         Row(
             Modifier.fillMaxWidth().clickable(enabled = enabled && choices.isNotEmpty()) { open = true }
@@ -882,15 +881,13 @@ private fun ChoiceRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // A menu's value is a word or two and stays whole: on a small phone the title wraps beside it.
-            Column(if (valueColor != null) Modifier.weight(1f) else Modifier) {
+            Column(Modifier.weight(1f)) {
                 if (titleShown) Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
                 if (stacked) MenuValue(value, valueColor, enabled)
             }
             if (!stacked) {
                 Spacer(Modifier.width(12.dp))
-                // As `ValueRow`: a long value wraps after the gap instead of touching its title.
-                if (valueColor == null) Text(value, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
-                else MenuValue(value, valueColor, enabled)
+                MenuValue(value, valueColor, enabled)
             }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -906,8 +903,8 @@ private const val LONG_MENU_VALUE = 20
 
 /** What a menu row has chosen, with the menu's up and down arrows: [color], or grey while it cannot be opened. */
 @Composable
-private fun MenuValue(value: String, color: Color?, enabled: Boolean) {
-    val shown = if (enabled && color != null) color else PPInk.Ink2
+private fun MenuValue(value: String, color: Color, enabled: Boolean) {
+    val shown = if (enabled) color else PPInk.Ink2
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = shown, modifier = Modifier.weight(1f, fill = false))
         Icon(Icons.Rounded.UnfoldMore, contentDescription = null, tint = shown, modifier = Modifier.padding(start = 6.dp).size(18.dp))

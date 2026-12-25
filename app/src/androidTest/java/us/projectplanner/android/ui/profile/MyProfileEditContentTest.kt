@@ -32,6 +32,7 @@ import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.SmallPhoneSize
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
@@ -237,8 +238,17 @@ class MyProfileEditContentTest {
             rule.onNodeWithTag("settingsProfileDetail.page").performScrollToNode(hasTestTag(tag))
             fun bounds(text: String) = rule.onNode(hasText(text) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true).getUnclippedBoundsInRoot()
             val gap = bounds(value).left - bounds(title).right
-            assertTrue("$title and its value are $gap apart", gap >= 11.dp)
+            // An email too wide for its side goes under its title (`TwoSides`).
+            assertTrue("$title and its value are $gap apart", gap >= 11.dp || bounds(value).top >= bounds(title).bottom)
         }
+    }
+
+    /** At the largest text the title used to leave its value a strip too narrow for a word. */
+    @Test fun aValueKeepsItsWordsWholeUnderEachCondition() = rule.showUnderEachCondition(content = {
+        MyProfileContent(AccountLoad.Ready(profile().copy(organizationName = "Northern Electrical Contractors Ltd")), onBack = {})
+    }) {
+        rule.onNodeWithTag("settingsProfileDetail.page").performScrollToNode(hasTestTag("settingsProfileDetail.organisation"))
+        rule.assertTextsNotCut("settingsProfileDetail.organisation")
     }
 
     @Test fun changeTheNumberAndSaveStayUsableUnderEachCondition() {
