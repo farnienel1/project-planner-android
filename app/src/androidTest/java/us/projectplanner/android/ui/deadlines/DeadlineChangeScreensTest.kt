@@ -167,6 +167,17 @@ class DeadlineChangeScreensTest {
         assertEquals(listOf("progress 75", "reschedule", "complete", "edit"), events)
     }
 
+    /** iOS `DLProgressPicker`: five steps of one width on one line. */
+    @Test fun theProgressStepsStandOnOneLine() {
+        rule.setContent { DeadlineDetailContent(page(), "d1", onBack = {}, actions = actions()) }
+        rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.progress"))
+        val steps = listOf(0, 25, 50, 75, 100).map { rule.onNodeWithTag("deadline.progress.$it").getUnclippedBoundsInRoot() }
+        steps.forEach {
+            assertEquals("one line", steps[0].top.value, it.top.value, 0.6f)
+            assertEquals("one width", steps[0].width.value, it.width.value, 1.1f)
+        }
+    }
+
     @Test fun aFinishedOneCanBeReopenedOrMoved() {
         rule.setContent { DeadlineDetailContent(page(open.copy(done = true, group = "completed", progressPercent = 100, paceText = null)), "d1", onBack = {}, actions = actions()) }
         rule.onNodeWithTag("deadline.progress.picker").assertDoesNotExist()

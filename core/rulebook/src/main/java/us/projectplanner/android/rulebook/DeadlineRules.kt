@@ -157,6 +157,16 @@ suspend fun RulebookEngine.deadlineMovedNotes(items: List<JsonObject>, timeZone:
         .map { it.valueOrNull().asText() ?: return null }
 }
 
+/**
+ * `deadlineStatusLabel(status)` of each read deadline (`parseDeadlineItem`), in order: its stored status in words ("In
+ * progress"), never the worked-out one ([deadlineDisplays]). In trips ([batchInTrips]). Null when any answer is missing.
+ * iOS: `DLStatus.label` in Swift (`DLModels.swift`); web: the badge on a deadline's page.
+ */
+suspend fun RulebookEngine.deadlineStatusLabels(items: List<JsonObject>): List<String>? {
+    if (items.isEmpty()) return emptyList()
+    return batchInTrips(items.map { RuleCall("deadlineStatusLabel", args(it["status"] ?: JsonNull)) }).map { it.valueOrNull().asText() ?: return null }
+}
+
 /** One line of a deadline's history: what happened, and who and when. [type] is the stored entry's, for its symbol only. */
 data class DeadlineHistoryLine(val id: String, val text: String, val stamp: String, val type: String)
 

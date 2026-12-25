@@ -621,6 +621,8 @@ class HealthSafetyContentTest {
         rule.setContent { HealthSafetyContent(PageState.Ready(page), "projects", "hub", onTab = {}, onBack = {}, onOpenFile = {}, onIssueTalk = { issuing++ }) }
         rule.onNodeWithTag("healthSafety.hub.mine.empty").assertIsDisplayed()
         rule.onNodeWithText("Nothing to sign").assertIsDisplayed()
+        // iOS `HSEmptyState`: its symbol over the words.
+        rule.onNodeWithTag("healthSafety.hub.mine.empty.icon", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("healthSafety.hub.mine.empty.action", useUnmergedTree = true).performClick()
         assertEquals(1, issuing)
     }
@@ -638,6 +640,8 @@ class HealthSafetyContentTest {
         reachRow("healthSafety.hub.stats")
         rule.onNodeWithTag("healthSafety.hub.stat.scheduled.value", useUnmergedTree = true).assertTextEquals("1")
         rule.onNodeWithTag("healthSafety.hub.stat.scheduled").performClick()
+        rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.hub.issue"))
+        rule.onNodeWithTag("healthSafety.hub.issue.chevron", useUnmergedTree = true).assertExists()
         reachRow("healthSafety.hub.issue").performClick()
         reachRow("healthSafety.hub.scheduled")
         rule.onNodeWithTag("healthSafety.hub.scheduled.badge", useUnmergedTree = true).assertTextEquals("1")

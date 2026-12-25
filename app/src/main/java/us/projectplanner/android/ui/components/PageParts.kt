@@ -921,7 +921,8 @@ fun InfoRow(label: String, value: String?, tag: String? = null) {
 /**
  * One file or link row (iOS `DLFieldRow` on the deadline's Attached card; the task's attachment and completion-proof
  * rows): icon, an optional small label, the value, and a chevron (tagged `<tag>.chevron`) on a row that opens something. With [menu] a long
- * press offers "Report a problem with this file" (iOS `.fileReportContextMenu`); the caller places the menu itself.
+ * press offers "Report a problem with this file" (iOS `.fileReportContextMenu`); the caller places the menu itself. With
+ * [tile] the row is `DLFieldRow`'s own: the icon in a 36 tile of that colour and the label in small capitals.
  */
 @Composable
 fun AttachedRow(
@@ -933,6 +934,7 @@ fun AttachedRow(
     tag: String,
     menu: FileReportMenuState?,
     onClick: (() -> Unit)?,
+    tile: Color? = null,
 ) {
     val tap = when {
         menu != null -> Modifier.reportableClickable(menu, onClick)
@@ -940,15 +942,31 @@ fun AttachedRow(
         else -> Modifier
     }
     Row(tap.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            label?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2) }
+        if (tile != null) IconTile(icon, tint, tile, size = 36.dp) else Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(if (tile != null) 12.dp else 14.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (tile != null) 3.dp else 0.dp)) {
+            label?.let { if (tile != null) FieldLabel(it) else Text(it, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2) }
             Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.value"))
         }
         if (chevron) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Slate, modifier = Modifier.size(18.dp).testTag("$tag.chevron"))
     }
 }
+
+/** iOS `DLFieldRow` (DLComponents.swift:610): the icon in a 36 tile, a small label in capitals and the value under it, wrapping whole. */
+@Composable
+fun FieldRow(icon: ImageVector, tint: Color, tile: Color, label: String, value: String, tag: String) {
+    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+        IconTile(icon, tint, tile, size = 36.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            FieldLabel(label)
+            Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+        }
+    }
+}
+
+@Composable
+private fun FieldLabel(text: String) = Text(text.uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = PPInk.Ink2)
 
 /** A status capsule with a dot ("Active", "Pending approval"). */
 @Composable

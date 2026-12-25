@@ -342,7 +342,7 @@ private fun Field(value: String, hint: String, tag: String, lines: Int = 1, stro
     )
 }
 
-/** A chip to pick (iOS `locationChip`, the reason chips and the progress steps). */
+/** A chip to pick (iOS `locationChip`, the reason chips). */
 @Composable
 internal fun PickChip(text: String, on: Boolean, tag: String, enabled: Boolean = true, onClick: () -> Unit) {
     val style = MaterialTheme.typography.labelLarge

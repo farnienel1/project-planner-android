@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.IosRowChevron
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 
@@ -92,6 +93,8 @@ internal fun HsActionRow(icon: ImageVector, tint: Color, tile: Color, title: Str
                 Spacer(Modifier.width(8.dp))
                 SitePill(badge.toString(), tint, tile, tag = "$tag.badge")
             }
+            // iOS `HSActionRow`'s `chevron.right`.
+            Box(Modifier.padding(start = 10.dp).testTag("$tag.chevron")) { IosRowChevron() }
         }
     }
 }

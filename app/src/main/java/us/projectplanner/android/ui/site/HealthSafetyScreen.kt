@@ -5,6 +5,10 @@ import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,15 +22,18 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.EventRepeat
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,11 +47,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -641,14 +651,16 @@ internal fun HealthSafetyContent(
                             else -> null
                         }
                         val selected = key == shown
-                        Text(
-                            if (count != null) "$label ($count)" else label,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (selected) PPInkLight.Ink else Color.White,
-                            modifier = Modifier.clip(CircleShape).background(if (selected) Color.White else PPColor.OnNavyFill)
+                        val ink = if (selected) PPInkLight.Ink else Color.White
+                        Row(
+                            Modifier.clip(CircleShape).background(if (selected) Color.White else PPColor.OnNavyFill)
                                 .clickable(role = Role.Tab) { onTab(key) }.padding(horizontal = 15.dp, vertical = 9.dp).testTag("healthSafety.tab.$key"),
-                        )
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(tabIcon(key), contentDescription = null, tint = ink, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (count != null) "$label ($count)" else label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = ink)
+                        }
                     }
                 }
             }
@@ -674,7 +686,7 @@ internal fun HealthSafetyContent(
                         )
                     }
                     if (mine.isEmpty()) {
-                        item { Empty(stringResource(R.string.hs_nothing_to_sign), stringResource(R.string.hs_nothing_to_sign_message), "healthSafety.hub.mine.empty", stringResource(R.string.tbi_issue_a_talk), onIssueTalk) }
+                        item { Empty(stringResource(R.string.hs_nothing_to_sign), stringResource(R.string.hs_nothing_to_sign_message), "healthSafety.hub.mine.empty", Icons.Rounded.Verified, stringResource(R.string.tbi_issue_a_talk), onIssueTalk) }
                     } else {
                         itemsIndexed(assignedShown(mine, showAllAssignedInHub), key = { index, issue -> "hub-$index-${issue.id}" }) { _, issue ->
                             MyTalkCard(
@@ -720,9 +732,17 @@ internal fun HealthSafetyContent(
                         belowChips = {
                             val pdfs = LocalTalkPdfs.current
                             val words = LocalContext.current.resources
-                            Column {
-                                BlueGhostButton(stringResource(R.string.hsp_blank_template), Icons.Rounded.Download, "healthSafety.library.blank") { pdfs(ToolboxTalkDocument.blank(words), null) }
-                                UploadYourOwn { onUpload(HsUploadKind.Talk) }
+                            val blank: @Composable (Modifier) -> Unit = { width ->
+                                BlueGhostButton(stringResource(R.string.hsp_blank_template), Icons.Rounded.Download, "healthSafety.library.blank", width) { pdfs(ToolboxTalkDocument.blank(words), null) }
+                            }
+                            val own: @Composable (Modifier) -> Unit = { width -> UploadYourOwn(width) { onUpload(HsUploadKind.Talk) } }
+                            // Side by side as the iPhone's; one under the other when the phone's text is large.
+                            if (LocalDensity.current.fontScale > 1.3f) Column(Modifier.padding(horizontal = 16.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                blank(Modifier.fillMaxWidth())
+                                own(Modifier.fillMaxWidth())
+                            } else Row(Modifier.padding(horizontal = 16.dp, vertical = 5.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                blank(Modifier.weight(1f).fillMaxHeight())
+                                own(Modifier.weight(1f).fillMaxHeight())
                             }
                         },
                     ) { talk ->
@@ -736,7 +756,7 @@ internal fun HealthSafetyContent(
                     val issueById = ready.issues.associateBy { it.id }
                     val mine = talks.issueIds(week).mapNotNull { issueById[it] }
                     item { SectionTitle(talks.title, rounded = false) }
-                    if (mine.isEmpty()) item { Empty(talks.emptyTitle, talks.emptyMessage, "healthSafety.toolbox.empty") }
+                    if (mine.isEmpty()) item { Empty(talks.emptyTitle, talks.emptyMessage, "healthSafety.toolbox.empty", Icons.Rounded.Verified) }
                     else itemsIndexed(mine, key = { index, issue -> "mine-$index-${issue.id}" }) { _, issue ->
                         MyTalkCard(issue, onSign = { onSign(issue) }, onViewSigned = { onViewSigned(issue) })
                     }
@@ -770,7 +790,7 @@ internal fun HealthSafetyContent(
                         }
                     }
                     item { SectionTitle(stringResource(R.string.hs_issued_talks), rounded = false) }
-                    if (ready.issues.isEmpty()) item { Empty(stringResource(R.string.hs_nothing_sent), stringResource(R.string.hs_nothing_sent_message), "healthSafety.tracking.empty", stringResource(R.string.tbi_issue_a_talk), onIssueTalk) }
+                    if (ready.issues.isEmpty()) item { Empty(stringResource(R.string.hs_nothing_sent), stringResource(R.string.hs_nothing_sent_message), "healthSafety.tracking.empty", Icons.AutoMirrored.Rounded.Send, stringResource(R.string.tbi_issue_a_talk), onIssueTalk) }
                     else itemsIndexed(ready.issues, key = { index, issue -> "$index-${issue.id}" }) { _, issue -> IssueCard(issue, onOpen = { onTrack(issue) }) }
                 }
                 "rams" -> {
@@ -782,7 +802,7 @@ internal fun HealthSafetyContent(
                     if (!ready.operativeMode) item { UploadButton(R.string.hsu_quick_rams, "healthSafety.rams.upload", upload) }
                     if (ready.rams.isEmpty()) item {
                         Empty(
-                            stringResource(R.string.hs_no_rams), stringResource(R.string.hs_no_rams_message), "healthSafety.rams.empty",
+                            stringResource(R.string.hs_no_rams), stringResource(R.string.hs_no_rams_message), "healthSafety.rams.empty", Icons.Rounded.Description,
                             if (ready.operativeMode) null else stringResource(R.string.hsu_quick_rams), upload,
                         )
                     }
@@ -813,7 +833,7 @@ internal fun HealthSafetyContent(
                     if (!ready.operativeMode) item { UploadButton(R.string.hsu_add_trade_doc, "healthSafety.other.upload", upload) }
                     if (ready.others.isEmpty()) item {
                         Empty(
-                            stringResource(R.string.hs_no_documents), stringResource(R.string.hs_no_documents_message), "healthSafety.other.empty",
+                            stringResource(R.string.hs_no_documents), stringResource(R.string.hs_no_documents_message), "healthSafety.other.empty", Icons.Rounded.Folder,
                             if (ready.operativeMode) null else stringResource(R.string.hsu_add_document), upload,
                         )
                     }
@@ -842,6 +862,15 @@ internal fun HealthSafetyContent(
     }
 }
 
+/** iOS `HSManagerTab.icon` / `HSOperativeTab.icon`. Drawing only. */
+private fun tabIcon(key: String): ImageVector = when (key) {
+    "hub" -> Icons.Rounded.GridView
+    "library" -> Icons.AutoMirrored.Rounded.LibraryBooks
+    "tracking", "toolbox" -> Icons.Rounded.Verified
+    "rams" -> Icons.Rounded.Description
+    else -> Icons.Rounded.Folder
+}
+
 /** iOS `assignedTalkCard` lists: three talks until "See all". */
 internal const val ASSIGNED_PREVIEW = 3
 
@@ -858,12 +887,14 @@ internal fun categoryText(category: String): String =
 /** iOS `status.capitalized` ("live" → "Live"). Display only. */
 internal fun statusText(status: String): String = status.replaceFirstChar { it.titlecase(Locale.UK) }
 
+/** iOS `HSEmptyState` (HSComponents.swift:945): a grey 54 tile with [icon], the words under it, all in the middle. */
 @Composable
-internal fun Empty(title: String, message: String, tag: String, action: String? = null, onAction: () -> Unit = {}) {
+internal fun Empty(title: String, message: String, tag: String, icon: ImageVector, action: String? = null, onAction: () -> Unit = {}) {
     PPCard(radius = HS.CardRadius, tag = tag) {
-        Column(Modifier.padding(18.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
-            Text(message, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(top = 4.dp))
+        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.testTag("$tag.icon")) { IconTile(icon, PPInk.Slate, PPInk.SlateTint, size = 54.dp) }
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp))
+            Text(message, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
             // iOS `HSEmptyState`'s button ("Issue a talk").
             action?.let {
                 Text(

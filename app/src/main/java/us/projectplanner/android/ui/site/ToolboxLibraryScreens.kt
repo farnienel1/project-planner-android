@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.site
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,9 +12,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,6 +38,8 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.filereport.FileReportMenu
+import us.projectplanner.android.ui.filereport.rememberFileReportMenu
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 
 /*
@@ -79,7 +84,21 @@ internal fun LibraryTalkContent(
     onOpenFile: (FileViewerRequest) -> Unit,
     onReportFile: (FileReportTarget) -> Unit,
 ) {
-    PPPage(title = stringResource(R.string.tbs_talk_title), tag = "toolboxTalk", onBack = onClose, inlineTitle = true, plainBar = true) {
+    // iOS `reportTarget`: only an uploaded talk has a file somebody else may have shared.
+    val report = (state as? PageState.Ready)?.value?.let { page -> page.fileUrl?.let { FileReportTarget(HEALTH_SAFETY_REPORT_SURFACE, page.talk.id, it, "") } }
+    val more = rememberFileReportMenu(report)
+    PPPage(
+        title = stringResource(R.string.tbs_talk_title), tag = "toolboxTalk", onBack = onClose, inlineTitle = true, plainBar = true,
+        actions = {
+            // iOS's "…" with "Report a problem with this file", as on a document's page; none without the rulebook's words for it.
+            if (more.offered) Box {
+                IconButton(onClick = { more.open = true }, modifier = Modifier.testTag("toolboxTalk.more")) {
+                    Icon(Icons.Rounded.MoreHoriz, contentDescription = stringResource(R.string.hsd_more), tint = Color.White)
+                }
+                FileReportMenu(more, "toolboxTalk.more", onReportFile)
+            }
+        },
+    ) {
         stateItems(state, "toolboxTalk") { page ->
             item {
                 PPCard(radius = HS.CardRadius, tag = "toolboxTalk.header") {
@@ -134,10 +153,9 @@ internal fun LibraryTalkContent(
             }
             page.fileUrl?.let { url ->
                 item {
-                    // iOS `reportTarget`: only an uploaded talk has a file somebody else may have shared.
                     PreviewButton(
                         stringResource(R.string.hs_preview_original), FileViewerRequest(url, page.talk.title, stringResource(R.string.viewer_noun_toolbox_talk)),
-                        FileReportTarget(HEALTH_SAFETY_REPORT_SURFACE, page.talk.id, url, ""), "toolboxTalk.preview", onOpenFile, onReportFile,
+                        report, "toolboxTalk.preview", onOpenFile, onReportFile,
                     )
                 }
             }
