@@ -26,11 +26,13 @@ import us.projectplanner.android.data.UploadCheckResult
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SiteAuditFieldCounter
+import us.projectplanner.android.rulebook.SiteAuditPhotoSpec
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.dayKeyTextEach
 import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.siteAuditFieldCounters
 import us.projectplanner.android.rulebook.siteAuditFieldLabels
+import us.projectplanner.android.rulebook.siteAuditPhotoSpec
 import us.projectplanner.android.rulebook.siteAuditTypeChips
 import us.projectplanner.android.rulebook.siteAuditTypes
 import us.projectplanner.android.ui.feedback.Feedback
@@ -38,7 +40,6 @@ import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.files.asFilled
 import us.projectplanner.android.ui.files.keepForPage
 import us.projectplanner.android.ui.files.readFilled
-import us.projectplanner.android.ui.pay.claims.LocationStrip
 
 /** The create flow's pages, in order (iOS `SiteAuditCreateFlowView` steps 1 to 3, then its success sheet). */
 enum class SiteAuditStep { Details, Items, Preview, Submitted }
@@ -101,6 +102,9 @@ data class SiteAuditCreateUi(
     val canSubmit: Boolean get() = canPreview && !submitting && problem == null
 }
 
+/** The type of every photo kept with a new audit ([redrawSiteAuditPhoto]). */
+private const val JPEG = "image/jpeg"
+
 /**
  * A new site audit on a job (parity A53; iOS `SiteAuditCreateFlowView`, `SiteAuditAddItemView`): Details, Items, Audit
  * preview, Submit. The words, types, counters and refusals are the rulebook's; saving is [SiteAuditSending]'s.
@@ -116,10 +120,9 @@ internal class SiteAuditCreateController(
     private val session: Session,
     private val scope: CoroutineScope,
     private val persistIn: CoroutineScope,
-    /** [us.projectplanner.android.ui.pay.claims.stripPhotoLocation] off the main thread in the app; a fake in tests. */
-    private val stripLocation: suspend (file: File, contentType: String) -> LocationStrip,
-    /** Android's words for a photo whose location could not be removed (P126), and for one that could not be read. */
-    private val locationRefused: String,
+    /** [redrawSiteAuditPhoto] off the main thread in the app; a fake in tests. */
+    private val redraw: suspend (file: File, spec: SiteAuditPhotoSpec) -> Boolean,
+    /** Android's words for a photo that could not be read or drawn. */
     private val unreadable: String,
     /** Android's words for a photo the phone could not keep. */
     private val photoNotKept: String,
@@ -345,13 +348,12 @@ internal class SiteAuditCreateController(
             // After Android closed the app behind the camera, the photo is here before the form is open again.
             _ui.first { it.draft != null }
             val photo = keep(source) { photoRefused(itemId, it) } ?: return@launch
-            val (name, taken) = photo
             if (itemId == null || _ui.value.item?.id != itemId) {
-                _ui.value.draft?.let { store.removePhoto(owner, it.id, name) }
+                _ui.value.draft?.let { store.removePhoto(owner, it.id, photo.name) }
                 return@launch
             }
-            unsavedPhotos += name
-            _ui.update { ui -> ui.copy(item = ui.item?.copy(photo = name, fileName = source.fileName, declaredType = source.declaredType, takenAtMs = taken), photoError = null) }
+            unsavedPhotos += photo.name
+            _ui.update { ui -> ui.copy(item = ui.item?.copy(photo = photo.name, fileName = photo.fileName, declaredType = JPEG, takenAtMs = photo.takenAtMs), photoError = null) }
             refresh()
         }
     }
@@ -380,7 +382,7 @@ internal class SiteAuditCreateController(
                 val photo = source?.let { keep(it, ::addRefused) }
                 if (photo != null) _ui.update { ui ->
                     val draft = ui.draft ?: return@update ui
-                    val item = SiteAuditDraftItem(newId(), photo.first, source.fileName, source.declaredType, photo.second, draft.nextPlace, title = photoTitle, assignee = draft.authorName)
+                    val item = SiteAuditDraftItem(newId(), photo.name, photo.fileName, JPEG, photo.takenAtMs, draft.nextPlace, title = photoTitle, assignee = draft.authorName)
                     ui.copy(draft = draft.copy(items = draft.items + item, nextPlace = draft.nextPlace + 1))
                 }
                 _ui.update { it.copy(adding = it.adding - 1) }
@@ -392,18 +394,23 @@ internal class SiteAuditCreateController(
         store.adding(id, job)
     }
 
-    /** Checks a picked photo, takes its location out and keeps it with the draft: its name there and when it was added. */
-    private suspend fun keep(source: UploadSource, refused: (String) -> Unit): Pair<String, Long>? {
+    /** A photo kept with the draft, a JPEG: its [name] there, the [fileName] it goes up with, and when it was added. */
+    private class KeptPhoto(val name: String, val fileName: String, val takenAtMs: Long)
+
+    /**
+     * Checks a picked photo, draws it again as `SITE_AUDIT_PHOTO_SPEC` says and keeps that one with the draft, so the
+     * draft, the PDF and the upload all have the same photo.
+     */
+    private suspend fun keep(source: UploadSource, refused: (String) -> Unit): KeptPhoto? {
         val taken = nowMs()
         val id = _ui.value.draft?.id ?: return null
         val refusal = when (val checked = sender.checkPhoto(source)) {
-            is UploadCheckResult.Allowed -> locationRefused.takeIf { stripLocation(source.file, checked.contentType) == LocationStrip.Failed }
-            is UploadCheckResult.Refused -> checked.message
-            UploadCheckResult.RulesUnavailable -> {
-                source.file.delete()
-                _ui.update { it.copy(retry = ::clearRetry) }
-                return null
+            is UploadCheckResult.Allowed -> {
+                val spec = engine.siteAuditPhotoSpec() ?: return noRules(source)
+                unreadable.takeUnless { redraw(source.file, spec) }
             }
+            is UploadCheckResult.Refused -> checked.message
+            UploadCheckResult.RulesUnavailable -> return noRules(source)
         }
         if (refusal != null) {
             source.file.delete()
@@ -417,7 +424,14 @@ internal class SiteAuditCreateController(
             refused(photoNotKept)
             return null
         }
-        return name to taken
+        return KeptPhoto(name, source.fileName.substringBeforeLast('.').ifBlank { "photo" } + ".jpg", taken)
+    }
+
+    /** No rulebook answer: the photo is not taken, and the page says so. */
+    private fun noRules(source: UploadSource): KeptPhoto? {
+        source.file.delete()
+        _ui.update { it.copy(retry = ::clearRetry) }
+        return null
     }
 
     override fun photo(item: SiteAuditDraftItem): File? = _ui.value.draft?.takeIf { item.photo.isNotEmpty() }?.let { store.photo(owner, it.id, item.photo) }

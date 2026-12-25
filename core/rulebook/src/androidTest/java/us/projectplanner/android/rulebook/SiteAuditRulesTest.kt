@@ -60,6 +60,11 @@ class SiteAuditRulesTest {
         assertEquals(listOf("SA-J1042-1796000000"), engine.siteAuditReferenceCodes(listOf(obj("""{"projectJobNumber":"J 1042","createdAtMs":1796000000000}"""))))
     }
 
+    /** P131 (b): how a photo of a job's audit is stored. */
+    @Test fun aPhotosSizeAndQuality() = runTest {
+        assertEquals(SiteAuditPhotoSpec(maxLongEdge = 1280, quality = 0.72), engine.siteAuditPhotoSpec())
+    }
+
     /** A new audit is written whole; a change never writes who made it, or when, again. */
     @Test fun theFieldsWritten() = runTest {
         val next = obj("""{"id":"a1","organizationId":"org1","createdByUserId":"pat","createdAt":"moment","customTitle":"","items":[{"id":"i1","title":"Door"}]}""")

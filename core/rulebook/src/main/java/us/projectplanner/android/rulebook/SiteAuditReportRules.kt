@@ -2,6 +2,7 @@ package us.projectplanner.android.rulebook
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
@@ -62,6 +63,18 @@ suspend fun RulebookEngine.siteAuditReportPageLabels(total: Int): List<String>? 
 suspend fun RulebookEngine.siteAuditReportColors(): Map<String, String>? =
     (constant("SITE_AUDIT_REPORT_COLORS").valueOrNull() as? JsonObject)?.mapValues { (_, v) ->
         (v as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
+    }
+
+/**
+ * `siteAuditPhotosNotLoadedText({ photos, notLoaded })`: what is said before a PDF with grey boxes is shared; `.value` null
+ * when every photo is in it. [photos]: the audit's items with a photo. Null when the engine had no answer.
+ * iOS: `SiteAuditPDFBuilder.photosNotDrawnNotice` (Swift).
+ */
+suspend fun RulebookEngine.siteAuditPhotosNotLoadedText(photos: Int, notLoaded: Int): Answered<String>? =
+    when (val answer = call("siteAuditPhotosNotLoadedText", args(JsonObject(mapOf("photos" to JsonPrimitive(photos), "notLoaded" to JsonPrimitive(notLoaded))))).valueOrNull()) {
+        null -> null
+        JsonNull -> Answered(null)
+        else -> (answer as? JsonPrimitive)?.takeIf { it.isString }?.let { Answered(it.content) }
     }
 
 /**

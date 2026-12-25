@@ -75,6 +75,9 @@ class SiteAuditSenderTest {
 
     private var mayAdd: JsonElement = JsonPrimitive(true)
     private var builds = true
+
+    /** `uploadAllowed`'s cap on a photo, in bytes. */
+    private var cap = Long.MAX_VALUE
     private var mayDelete: (String) -> Boolean = { true }
     private val built = mutableListOf<JsonArray>()
 
@@ -88,7 +91,8 @@ class SiteAuditSenderTest {
         "detectUploadContentType" to { _ -> text("image/jpeg") },
         "uploadAllowed" to { a ->
             val kind = a[0].jsonObject["kind"]!!.jsonPrimitive.content
-            if (kind == "site_audit_photo") obj("allowed" to JsonPrimitive(true), "contentType" to text("image/jpeg"))
+            if (kind == "site_audit_photo" && a[0].jsonObject["sizeBytes"]!!.jsonPrimitive.long > cap) obj("allowed" to JsonPrimitive(false), "reason" to text("size"), "message" to text("This file is too large."))
+            else if (kind == "site_audit_photo") obj("allowed" to JsonPrimitive(true), "contentType" to text("image/jpeg"))
             else obj("allowed" to JsonPrimitive(false), "reason" to text("kind"), "message" to text("wrong kind $kind"))
         },
         "uploadFileExtension" to { _ -> text("jpg") },
@@ -185,6 +189,18 @@ class SiteAuditSenderTest {
         )
         assertEquals(emptyList<SiteAuditDraft>(), r.kept())
         assertEquals("nothing of it stays on the phone", 0, folder.walkTopDown().count { it.isFile })
+    }
+
+    /** P131 (b): a photo is drawn smaller before it is kept, so the cap is for the photo as it is sent, not as it was picked. */
+    @Test fun aPhotoOverTheCapMayBePickedButNotSent() = runTest {
+        cap = 3
+        val r = Rig(this)
+        val large = File.createTempFile("photo", ".jpg").apply { deleteOnExit(); writeBytes(byteArrayOf(-1, -40, -1, -32)) }
+        assertEquals(UploadCheckResult.Allowed("image/jpeg"), r.sender.checkPhoto(UploadSource(large, "camera.jpg", null, photo = true)))
+        assertNull(r.sender.checkPhotoBeforeCopy("camera.jpg", "image/jpeg", 4))
+        r.sender.submit(session, r.twoPhotos())
+        assertEquals(SiteAuditSendState.NotSent("This file is too large."), r.state())
+        assertEquals(emptyList<String>(), r.objects.puts)
     }
 
     @Test fun whatTheRulebookRefusesIsNeitherKeptAsSubmittedNorSent() = runTest {

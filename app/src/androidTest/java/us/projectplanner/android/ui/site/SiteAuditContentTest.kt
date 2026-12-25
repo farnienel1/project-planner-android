@@ -292,6 +292,33 @@ class SiteAuditContentTest {
         rule.onNodeWithTag("siteAuditDetail.share.failed").assertIsDisplayed()
     }
 
+    private val somePhotosMissing = "The PDF was made, but 4 of 6 photos could not be loaded and are shown as grey boxes. Check the connection and try again."
+
+    /** iOS "Some photos are missing" (P130 (f)): nothing is shared before "Share anyway". */
+    @Test fun aPdfWithPhotosMissingIsAskedAboutFirst() {
+        val asked = mutableListOf<String>()
+        var report by mutableStateOf(SiteAuditReportUi(missingPhotos = somePhotosMissing))
+        rule.setContent {
+            SiteAuditDetailContent(PageState.Ready(page), "a1", onBack = {}, onOpenPhoto = {}, report = report, onShareAnyway = { asked += "share" }, onCancelShare = { asked += "cancel" })
+        }
+        rule.onNodeWithText("Some photos are missing").assertIsDisplayed()
+        rule.onNodeWithText(somePhotosMissing).assertIsDisplayed()
+        rule.onNodeWithText("Cancel").performClick()
+        rule.onNodeWithText("Share anyway").performClick()
+        assertEquals(listOf("cancel", "share"), asked)
+        rule.runOnIdle { report = SiteAuditReportUi() }
+        rule.onNodeWithText("Some photos are missing").assertDoesNotExist()
+    }
+
+    @Test fun theMissingPhotosAreSaidWholeUnderEachCondition() {
+        rule.showUnderEachCondition(content = { MissingPhotosQuestion(somePhotosMissing, {}, {}) }) { condition ->
+            rule.onNodeWithTag("siteAuditMissingPhotos.message").assertIsDisplayed()
+            rule.assertTextsNotCut("siteAuditMissingPhotos.message")
+            if (condition.dark) rule.textOf("siteAuditMissingPhotos.message").assertStandsOutInDark()
+            for (button in listOf("share", "cancel")) rule.onNodeWithTag("siteAuditMissingPhotos.$button").assertUsable()
+        }
+    }
+
     private val personalPage = PersonalAuditsPage(
         "Personal", "Only you can see your personal site audits.",
         listOf(PersonalAuditView("pa1", "Site audit (General) · J-1 Shop · Fri 11 Dec", "General", "J-1", "Shop", "", "2026-12-11", "11 Dec 2026", "Bo",

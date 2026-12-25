@@ -144,7 +144,6 @@ import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
 import us.projectplanner.android.ui.files.rememberFilledForm
 import us.projectplanner.android.ui.files.rememberPhonePicker
-import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
@@ -204,8 +203,7 @@ class SiteAuditCreateViewModel @Inject constructor(
         val made = SiteAuditCreateController(
             engine = shared.engine, sender = sender, store = sender.store, session = session, scope = viewModelScope,
             persistIn = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-            stripLocation = { file, type -> withContext(Dispatchers.IO) { stripPhotoLocation(file, type) } },
-            locationRefused = context.getString(R.string.pay_claims_location_not_removed),
+            redraw = { file, spec -> withContext(Dispatchers.IO) { redrawSiteAuditPhoto(file, spec) } },
             unreadable = context.getString(R.string.pay_claims_file_unreadable),
             photoNotKept = context.getString(R.string.site_audit_photo_not_kept),
             photoTitle = context.getString(R.string.site_audit_photo_item),
@@ -285,7 +283,11 @@ internal interface SiteAuditCreateActions {
 internal class SiteAuditPickers(val take: () -> Unit = {}, val library: () -> Unit = {}, val many: () -> Unit = {})
 
 /** What a submitted audit's page offers. */
-internal class SiteAuditSendActions(val retry: () -> Unit = {}, val discard: () -> Unit = {}, val open: () -> Unit = {}, val sharePdf: () -> Unit = {})
+internal class SiteAuditSendActions(
+    val retry: () -> Unit = {}, val discard: () -> Unit = {}, val open: () -> Unit = {}, val sharePdf: () -> Unit = {},
+    /** "Some photos are missing": share the PDF as it is, or not. */
+    val shareAnyway: () -> Unit = {}, val cancelShare: () -> Unit = {},
+)
 
 /** The most photos one Multi-add takes (iOS `maxSelectionCount: 20`). A phone without Android's photo picker lets any number be picked. */
 internal const val MOST_PHOTOS_AT_ONCE = 20
@@ -326,7 +328,7 @@ fun SiteAuditCreateScreen(
             return@rememberLauncherForActivityResult
         }
         scope.launch {
-            // Out of the viewer's swept folder; then checked, its location removed, and kept with the draft.
+            // Out of the viewer's swept folder; then checked, drawn again, and kept with the draft.
             val file = withContext(Dispatchers.IO) {
                 if (shot.length() <= 0) null
                 else File(viewModel.folder(), shot.name).takeIf { shot.renameTo(it) || runCatching { shot.copyTo(it, overwrite = true); shot.delete() }.isSuccess }
@@ -409,6 +411,8 @@ fun SiteAuditCreateScreen(
             discard = { draft?.let { viewModel.discard(session, it.id, onClose) } },
             open = { draft?.job?.let { onOpenAudit(draft.id, it) } },
             sharePdf = { draft?.let { maker?.shareMade { viewModel.forReport(session, shared, it.id) } } },
+            shareAnyway = { maker?.shareAnyway() },
+            cancelShare = { maker?.cancelShare() },
         ),
         report = report,
     )
@@ -936,6 +940,7 @@ private fun SubmittedPage(draft: SiteAuditDraft, state: SiteAuditSendState?, sen
         asking = false
         send.discard()
     }
+    report.missingPhotos?.let { MissingPhotosQuestion(it, send.shareAnyway, send.cancelShare) }
 }
 
 /** The PDF made of a submitted audit: its name, how many items and its size (iOS `SiteAuditSubmitSuccessView`). */

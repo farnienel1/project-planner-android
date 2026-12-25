@@ -293,6 +293,20 @@ class SiteAuditCreateContentTest {
         assertEquals(1, shared)
     }
 
+    /** P130 (f): the submitted audit's PDF asks as the saved one's. */
+    @Test fun aSubmittedPdfWithPhotosMissingIsAskedAboutFirst() {
+        val asked = mutableListOf<String>()
+        show(
+            base.copy(step = SiteAuditStep.Submitted, draft = draft.copy(items = listOf(item))), SiteAuditSendState.Waiting,
+            SiteAuditSendActions(shareAnyway = { asked += "share" }, cancelShare = { asked += "cancel" }),
+            report = SiteAuditReportUi(missingPhotos = "1 of 6 photos could not be loaded."),
+        )
+        rule.onNodeWithText("1 of 6 photos could not be loaded.").assertIsDisplayed()
+        rule.onNodeWithTag("siteAuditMissingPhotos.cancel").performClick()
+        rule.onNodeWithTag("siteAuditMissingPhotos.share").performClick()
+        assertEquals(listOf("cancel", "share"), asked)
+    }
+
     @Test fun thePdfBeingMadeAndNotMade() {
         var report by mutableStateOf(SiteAuditReportUi(preparing = true))
         rule.setContent { SiteAuditCreateContent(base.copy(step = SiteAuditStep.Submitted), Recorder(base), onClose = {}, sending = SiteAuditSendState.Waiting, report = report) }
