@@ -103,6 +103,12 @@ sealed interface Live {
          * the Small works list and that small work's own pages still show it ([jobsOfKind]).
          */
         val twinSmallWorks: List<JsonObject> = emptyList(),
+        /**
+         * For [OrganizationData.jobs] only: a list that names an operative's jobs has said nothing yet, not even from this
+         * phone's copy, or names other jobs than the ones read here. More jobs may come, so a page must not say from these
+         * [items] that there is no such job. [fromCache] is true with it.
+         */
+        val moreToCome: Boolean = false,
     ) : Live {
         /**
          * [OrganizationData.jobs] only: the jobs of one collection, [kind] `projects` or `smallWorks`, as iOS
@@ -128,6 +134,12 @@ sealed interface Live {
         }
     }
 }
+
+/**
+ * [OrganizationData.jobs] once every list that names a job has said something ([Live.Rows.moreToCome]): for one look-up by id,
+ * which must not miss a job still to be named.
+ */
+fun Flow<Live?>.everyJobNamed(): Flow<Live> = filterNotNull().filter { it !is Live.Rows || !it.moreToCome }
 
 /** The signed-in person as every read plan takes them (`JobAccessViewer`), and their own booking ids. */
 data class ReadViewer(
@@ -671,18 +683,30 @@ class OrganizationData(
     }
 
     /** [reads], and what is still open about the lists that name the jobs: until each has answered, more jobs may come. */
-    private data class JobPlan(val reads: Planned, val fromCache: Boolean = false, val failedSources: Int = 0)
+    private data class JobPlan(val reads: Planned, val fromCache: Boolean = false, val failedSources: Int = 0, val moreToCome: Boolean = false)
 
     /** The jobs whose deadlines name the operative, as `settings/deadlineAssignments` keys them (their ids in capitals). */
     private val deadlineJobKeys: Flow<Live?> = operativeDeadlineJobIds(engine, listener, session, viewer, jobs = null)
+
+    /**
+     * What names an operative's jobs beside their bookings: the tasks and the deadlines, then the Operatives list and the
+     * managers, by which `operativeJobIds` knows a task as theirs. Each is null until it first answers, and keeps its last
+     * answer after that, so a page opened again does not go through a shorter list first.
+     */
+    private val namingLists: List<StateFlow<Live?>> =
+        listOf<Flow<Live?>>(tasks, deadlineJobKeys, operatives, managers).map { it.stateIn(scope, sharing, null) }
 
     /**
      * The reads of projects and small works, from `jobQueryPlan`. Staff list both collections, and the listeners restart only
      * when the plan itself changes, so not while bookings change. An operative reads the jobs they are on (RULEBOOK §21, P26;
      * known issue #11), as web `replanOperativeJobs`: every booking's `projectId`, and `operativeJobIds` over the tasks and the
      * deadlines that name them. The security rules let them read both: the whole `tasks` collection and that one settings
-     * document, then each job by its own id. Waits for the first answer of all three, so there is never a false "no jobs"; and
-     * while one of them is only this phone's copy, or failed, the jobs say so ([Live.Rows.fromCache], [Live.Rows.failedSources]).
+     * document, then each job by its own id.
+     *
+     * Waits for the bookings only: the jobs named so far are read at once, so Up next, My schedule and the person's own
+     * timesheet never wait for the tasks. The list is not called whole before the others ([namingLists]) have answered too:
+     * while one has said nothing the jobs say more may come ([Live.Rows.moreToCome], [Live.Rows.fromCache]), while one is
+     * only this phone's copy they are not up to date, and one that failed, or had no rulebook answer, is a failed source.
      */
     private val jobPlan: Flow<JobPlan> = combine(viewer, askRounds) { viewer, _ ->
         when (viewer) {
@@ -707,38 +731,38 @@ class OrganizationData(
         }
     }.distinctUntilChanged().shareIn(scope, sharing, 1)
 
-    private fun namedJobPlan(): Flow<JobPlan> = combine(
-        viewer,
-        combine(bookings, tasks, deadlineJobKeys) { bookings, tasks, deadlines -> Triple(bookings, tasks, deadlines) },
-        combine(operatives, managers) { operatives, managers -> operatives to managers },
-        askRounds,
-    ) { viewer, (bookings, tasks, deadlines), (operatives, managers), _ ->
-        val lists = listOf(bookings, tasks, deadlines, operatives, managers)
+    private fun namedJobPlan(): Flow<JobPlan> = combine(viewer, bookings, combine(namingLists) { it.toList() }, askRounds) { viewer, bookings, naming, _ ->
         when {
-            viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable } -> JobPlan(Planned.RulesUnavailable)
-            viewer !is ViewerState.Ready || lists.any { it == null } -> JobPlan(Planned.Loading)
-            else -> namedJobPlanOf(viewer.viewer, bookings as Live.Rows, tasks as Live.Rows, deadlines as Live.Rows, operatives as Live.Rows, managers as Live.Rows)
+            viewer is ViewerState.RulesUnavailable || bookings is Live.RulesUnavailable -> JobPlan(Planned.RulesUnavailable)
+            viewer !is ViewerState.Ready || bookings !is Live.Rows -> JobPlan(Planned.Loading)
+            else -> namedJobPlanOf(viewer.viewer, bookings, naming)
         }
     }
 
-    private suspend fun namedJobPlanOf(
-        viewer: ReadViewer, bookings: Live.Rows, tasks: Live.Rows, deadlines: Live.Rows, operatives: Live.Rows, managers: Live.Rows,
-    ): JobPlan {
+    /** [naming]: [namingLists], as far as each has answered. */
+    private suspend fun namedJobPlanOf(viewer: ReadViewer, bookings: Live.Rows, naming: List<Live?>): JobPlan {
+        val (tasks, deadlines, operatives, managers) = naming.map { (it as? Live.Rows)?.items.orEmpty() }
         // The bookings are the viewer's own already (`bookingQueryPlan`): every one's job is read, a cancelled one's too, for
         // the pages that show it. So the rule is asked about the tasks and the deadlines only, as web asks it.
         val booked = bookings.items.mapNotNull { it.text("projectId")?.trim()?.ifEmpty { null } }
         val named = engine.operativeJobIds(viewer.viewer, JsonObject(mapOf(
-            "operatives" to JsonArray(operatives.items),
-            "managers" to JsonArray(managers.items),
+            "operatives" to JsonArray(operatives),
+            "managers" to JsonArray(managers),
             "bookings" to JsonArray(emptyList()),
             "managerSiteBookings" to JsonArray(emptyList()),
-            "tasks" to JsonArray(tasks.items),
-            "deadlineJobIds" to JsonArray(deadlines.items.mapNotNull { it["id"] }),
+            "tasks" to JsonArray(tasks),
+            "deadlineJobIds" to JsonArray(deadlines.mapNotNull { it["id"] }),
         ))) ?: return JobPlan(Planned.RulesUnavailable)
         val queries = engine.jobQueryPlan(viewer.viewer, (booked + named).distinct().sorted(), viewer.enforcedReads)
             ?: return JobPlan(Planned.RulesUnavailable)
-        val sources = listOf(bookings, tasks, deadlines)
-        return JobPlan(Planned.Ready(queries, null), fromCache = sources.any { !it.serverAnswered }, failedSources = sources.sumOf { it.failedSources })
+        val answered = naming.filterIsInstance<Live.Rows>() + bookings
+        val silent = naming.any { it == null }
+        return JobPlan(
+            Planned.Ready(queries, null),
+            fromCache = silent || answered.any { !it.serverAnswered },
+            failedSources = answered.sumOf { it.failedSources } + naming.count { it is Live.RulesUnavailable },
+            moreToCome = silent,
+        )
     }
 
     private fun jobRows(reads: Planned, kind: String): Flow<Live?> =
@@ -769,11 +793,13 @@ class OrganizationData(
      * and its own pages. The rule runs once per change of either list. No answer: [Live.RulesUnavailable], asked again on
      * Retry. Each slice keeps its jobs when the reader makes nothing of a snapshot (iOS ProjectStore.swift:552, :685-691).
      * An operative's are the jobs of their bookings, tasks and deadlines ([jobPlan]): not all of them may be here while
-     * [Live.Rows.fromCache] or [Live.Rows.failedSources] says so.
+     * [Live.Rows.moreToCome], [Live.Rows.fromCache] or [Live.Rows.failedSources] says so.
      */
     val jobs: Flow<Live?> = jobPlan.map { it.reads }.distinctUntilChanged()
         .flatMapLatest { reads ->
-            // Null plan: the lists already name other jobs than the ones read here.
+            // Null plan: the lists already name other jobs than the ones read here, and their own reads are about to start.
+            // Those may start first: then a list that was whole stands as it is until they answer, which puts it right. The
+            // first load has no whole list to leave standing.
             combine(jobRows(reads, "projects"), jobRows(reads, "smallWorks"), jobPlan) { a, b, plan -> Triple(a, b, plan.takeIf { it.reads == reads }) }
         }
         .mapLatestAgain(listener.retryAsks, { it is Live.RulesUnavailable }) { (a, b, plan) ->
@@ -786,6 +812,7 @@ class OrganizationData(
                         failedSources = a.failedSources + b.failedSources + (plan?.failedSources ?: 0),
                         stored = a.stored + b.stored,
                         twinSmallWorks = once.twins,
+                        moreToCome = plan == null || plan.moreToCome,
                     )
                 } ?: Live.RulesUnavailable
                 else -> null

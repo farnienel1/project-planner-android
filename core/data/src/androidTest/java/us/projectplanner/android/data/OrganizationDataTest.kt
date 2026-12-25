@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -188,7 +189,8 @@ class OrganizationDataTest {
         val managerBookings = org.managerBookings.filterNotNull().first() as Live.Rows
         assertTrue("operatives never list manager bookings", managerBookings.items.isEmpty())
 
-        // The first answer is already right: jobs wait for the bookings, so there is no false "no jobs" first.
+        // The first answer is already right: jobs wait for the bookings, so there is no false "no jobs" first. (Their tasks
+        // and deadlines, which name none here, may still be to come.)
         val jobs = org.jobs.filterNotNull().first() as Live.Rows
         assertEquals(listOf("job-1"), jobs.items.map { it.text("id") })
         val jobQuery = listener.askedFor("projects").last().first.single() as PlannedQuery.Documents
@@ -210,10 +212,10 @@ class OrganizationDataTest {
             ),
         ))
         val org = data(sessionFor("op-uid", raw("op-uid")), listener)
-        // The first answer is already whole: it waits for the bookings, the tasks and the deadlines.
-        val jobs = org.jobs.filterNotNull().first() as Live.Rows
+        // The jobs named so far come first and say so; the first list called whole has the tasks' and the deadlines' too.
+        val jobs = org.jobs.first { it is Live.Rows && !it.fromCache && it.failedSources == 0 } as Live.Rows
         assertEquals(listOf("job-2", "sw-1"), jobs.items.map { it.text("id") })
-        assertEquals(false to 0, jobs.fromCache to jobs.failedSources)
+        assertFalse("nothing more to come", jobs.moreToCome)
         assertTrue("never the whole collection", listener.askedFor("projects").all { (queries, _) -> queries.all { it is PlannedQuery.Documents } })
     }
 

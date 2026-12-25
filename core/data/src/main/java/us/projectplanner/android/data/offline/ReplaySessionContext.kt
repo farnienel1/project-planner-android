@@ -11,6 +11,7 @@ import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.MyProfile
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.ViewerState
+import us.projectplanner.android.data.everyJobNamed
 
 /**
  * Who is asking, for a queued booking delete's `canDeleteBooking` at replay (known issue #50): the read plans'
@@ -120,7 +121,8 @@ class SessionListsReplayReads(
 
     override suspend fun bookingAccess(): ReplayBookingAccess? = waited {
         val ready = viewer.first { it !is ViewerState.Loading } as? ViewerState.Ready ?: return@waited null
-        val jobRows = jobs.first { it != null } as? Live.Rows ?: return@waited null
+        // Every job named, not only an operative's booked ones: a change is never judged without the job it is on.
+        val jobRows = jobs.everyJobNamed().first() as? Live.Rows ?: return@waited null
         val managerRows = managers.first() as? Live.Rows ?: return@waited null
         ReplayBookingAccess(ready.viewer.viewer, jobRows.items, managerRows.items, jobRows.twinSmallWorks)
     }

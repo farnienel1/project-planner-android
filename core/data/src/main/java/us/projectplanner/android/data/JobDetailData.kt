@@ -2,10 +2,13 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.json.JsonArray
@@ -96,12 +99,24 @@ class JobDetailData(
     private val collection: String,
     scope: CoroutineScope,
     nowMs: () -> Long = System::currentTimeMillis,
+    /** The phone's connection: online, a job that is not here yet is loading until the server has answered ([missing]). */
+    online: Flow<Boolean> = flowOf(false),
 ) {
+    /** False, then true once the server has had [WarningsData.WAIT_FOR_SERVER_MS] to answer, as My schedule waits. */
+    private val waited: Flow<Boolean> = flow {
+        emit(false)
+        delay(WarningsData.WAIT_FOR_SERVER_MS)
+        emit(true)
+    }
+
     private val midnight: Flow<Long> = organizationMidnights(engine, session.timeZone, nowMs)
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
     val state: Flow<JobDetailState> = combine(
-        listOf(org.viewer, org.jobs, org.users, org.operatives, org.managers, org.bookings, org.managerBookings, org.subcontractorBookings, tasks.board, midnight, org.formerPeople),
+        listOf(
+            org.viewer, org.jobs, org.users, org.operatives, org.managers, org.bookings, org.managerBookings, org.subcontractorBookings, tasks.board, midnight, org.formerPeople,
+            online.distinctUntilChanged(), waited,
+        ),
     ) { it.toList() }
         .mapLatest { build(it) }
         .startedAgain(org.asked) { it == JobDetailState.RulesUnavailable }
@@ -124,7 +139,8 @@ class JobDetailData(
         val managerBookings = rows[5]
         val subcontractorBookings = rows[6]
         val no = JobDetailState.RulesUnavailable
-        val job = jobs.jobsOfKind(collection).firstOrNull { it.text("id") == jobId } ?: return JobDetailState.NotFound
+        val job = jobs.jobsOfKind(collection).firstOrNull { it.text("id") == jobId }
+            ?: return missing(jobs, online = values[11] as Boolean, waited = values[12] as Boolean)
         val who = viewer.viewer.viewer
         val role = who["role"] as? JsonObject ?: return no
         val operative = operativeMode(who)
@@ -199,5 +215,15 @@ class JobDetailData(
             fromCache = rows.any { it.fromCache } || board.fromCache,
             failedSources = rows.sumOf { it.failedSources } + board.failedSources,
         )
+    }
+
+    internal companion object {
+        /**
+         * The job is not among [jobs]: "not found" only when it can't still be on its way. For [WarningsData.WAIT_FOR_SERVER_MS]
+         * at most ([waited] after that) the page is loading instead: while a list that names an operative's jobs has said
+         * nothing, and, [online], while the server has not answered for all of [jobs].
+         */
+        fun missing(jobs: Live.Rows, online: Boolean, waited: Boolean): JobDetailState =
+            if (!waited && (jobs.moreToCome || online && jobs.fromCache)) JobDetailState.Loading else JobDetailState.NotFound
     }
 }
