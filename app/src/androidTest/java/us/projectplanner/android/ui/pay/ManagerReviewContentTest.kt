@@ -475,13 +475,7 @@ class ManagerReviewContentTest {
     )
 
     @Test fun theTopOfThePageSaysWhoseTurnItIsWhatChangedAndTheEarlierVersions() {
-        show(sheet(drafted.copy(cards = cards)))
-        onSheet("pay.sheet.statusCard")
-        // iOS `TimesheetTopCard`: whose turn it is, its buttons and what changed on one card; the earlier versions under it.
-        for (tag in listOf("pay.sheet.statusCard", "pay.manager.revision", "pay.sheet.changes")) {
-            rule.onNode(hasTestTag(tag) and hasAnyAncestor(hasTestTag("pay.sheet.topCard"))).assertExists()
-        }
-        rule.onNode(hasTestTag("pay.sheet.earlier") and hasAnyAncestor(hasTestTag("pay.sheet.topCard"))).assertDoesNotExist()
+        show(sheet(managed.copy(cards = cards)))
         onSheet("pay.sheet.statusCard")
         rule.onNodeWithTag("pay.sheet.statusCard.text", useUnmergedTree = true).assertTextEquals("Your turn: check the changes")
         onSheet("pay.sheet.changes")
@@ -496,7 +490,6 @@ class ManagerReviewContentTest {
             onSheet("pay.manager.revision.send").assertUsable()
             onSheet("pay.manager.revision.cancel").assertUsable()
             rule.assertTextsNotCut("pay.manager.revision")
-            rule.assertTextsNotCut("pay.sheet.topCard")
             if (condition.dark) rule.onNode(hasText("Cancel revision"), useUnmergedTree = true).assertStandsOutInDark()
         }
     }

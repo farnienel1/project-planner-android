@@ -13,7 +13,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -78,16 +77,16 @@ class OwnSheetCardsContentTest {
     private fun to(tag: String) = rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag(tag)).let { rule.onNodeWithTag(tag, useUnmergedTree = true) }
     private fun none(tag: String) = assertEquals(tag, 0, rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().size)
 
-    /** The iPhone's corners: 14 round the card at the top, 12 round the earlier versions and the pay runs (`timesheetCardChrome`, `paymentSummary`). */
+    /** The iPhone's corners: 14 round the status card, 12 round the earlier versions and the pay runs (`timesheetCardChrome`, `paymentSummary`). */
     @Test fun theCardsHaveThePhonesCorners() {
         rule.setContent {
             Column(Modifier.fillMaxSize().background(PPInk.Page).padding(top = 20.dp)) {
-                TimesheetTopCard(cards.status!!, changes = null, notices = emptyList())
+                OwnStatusCard(cards.status!!)
                 EarlierVersionsCard(cards.earlierTitle, cards.earlier, "Europe/London")
                 SheetPayRunsCard(runs)
             }
         }
-        rule.assertCornerRadius("pay.sheet.topCard", 14.dp)
+        rule.assertCornerRadius("pay.sheet.statusCard", 14.dp)
         for (tag in listOf("pay.sheet.earlier", "pay.sheet.payRuns")) rule.assertCornerRadius(tag, 12.dp)
     }
 
@@ -96,14 +95,8 @@ class OwnSheetCardsContentTest {
         rule.onNodeWithTag("pay.sheet.statusCard.kicker", useUnmergedTree = true).assertTextEquals("YOUR TURN")
         rule.onNodeWithTag("pay.sheet.statusCard.text", useUnmergedTree = true).assertTextEquals("Your turn: sign again — 4 bookings changed")
         none("pay.sheet.statusCard.elsewhere")
-        // iOS `TimesheetTopCard`: one card, its parts from edge to edge with a line between them.
-        val card = rule.onNodeWithTag("pay.sheet.topCard").getUnclippedBoundsInRoot()
-        val parts = listOf("pay.sheet.statusCard", "pay.sheet.changes", "pay.sheet.notices").map { tag ->
-            rule.onNode(hasTestTag(tag) and hasAnyAncestor(hasTestTag("pay.sheet.topCard"))).getUnclippedBoundsInRoot()
-        }
-        for (part in parts) assertEquals("a part is as wide as the card", card.right.value - card.left.value, part.right.value - part.left.value, 0.75f)
-        for ((above, below) in parts.zipWithNext()) assertTrue("the changes, then the notices, each under a line", below.top > above.bottom)
-        rule.onNode(hasTestTag("pay.sheet.earlier") and hasAnyAncestor(hasTestTag("pay.sheet.topCard"))).assertDoesNotExist()
+        val status = rule.onNodeWithTag("pay.sheet.statusCard").getUnclippedBoundsInRoot()
+        assertTrue("the changes follow whose turn it is", rule.onNodeWithTag("pay.sheet.changes").getUnclippedBoundsInRoot().top >= status.bottom)
         none("pay.sheet.changes.row.3")
         to("pay.sheet.changes.showAll").performClick()
         to("pay.sheet.changes.row.3").assertIsDisplayed()
@@ -139,7 +132,6 @@ class OwnSheetCardsContentTest {
         var shown by mutableStateOf(sheet(null, SheetPayRuns("Run", null)))
         rule.setContent { SheetContent(PageState.Ready(shown), onBack = {}) }
         rule.onNodeWithTag("pay.sheet.notice.change").assertIsDisplayed()
-        none("pay.sheet.topCard")
         none("pay.sheet.statusCard")
         to("pay.sheet.labour.empty").assertExists()
         none("pay.sheet.payRuns.note")
@@ -197,7 +189,7 @@ class OwnSheetCardsContentTest {
     @Test fun theCardsStayReadableAtTheLargestTextInDarkModeAndOnASmallPhone() = rule.showUnderEachCondition(content = {
         SheetContent(PageState.Ready(sheet(correcting("reviewAndSignAgain").copy(leaveNotLoaded = true))), onBack = {})
     }) {
-        for (tag in listOf("pay.sheet.topCard", "pay.sheet.statusCard", "pay.sheet.correct", "pay.sheet.changes", "pay.sheet.notices", "pay.sheet.earlier", "pay.sheet.leave.h1", "pay.sheet.leave.notLoaded", "pay.sheet.payRuns")) {
+        for (tag in listOf("pay.sheet.statusCard", "pay.sheet.correct", "pay.sheet.earlier", "pay.sheet.leave.h1", "pay.sheet.leave.notLoaded", "pay.sheet.payRuns")) {
             to(tag).assertExists()
             rule.assertTextsNotCut(tag)
         }

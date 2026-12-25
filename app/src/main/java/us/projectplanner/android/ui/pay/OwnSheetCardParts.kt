@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -22,16 +21,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
 import us.projectplanner.android.data.EarlierVersion
 import us.projectplanner.android.data.OwnSheetStatus
-import us.projectplanner.android.data.SheetChanges
 import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.SheetLabour
 import us.projectplanner.android.data.SheetLeaveLine
-import us.projectplanner.android.data.SheetNotice
 import us.projectplanner.android.data.SheetPayRuns
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -45,10 +41,15 @@ import us.projectplanner.android.ui.theme.PPSystem
  */
 internal fun LazyListScope.ownSheetTopCards(sheet: SheetDetail, correct: SheetCorrectionActions = SheetCorrectionActions(), onAddLate: (kind: String) -> Unit = {}) {
     val cards = sheet.cards
-    val notices = (sheet.labour as? SheetLabour.Ready)?.notices.orEmpty()
-    timesheetTop(cards?.status, cards?.changes, notices) {
-        cards?.correction?.let { OwnCorrectionEntry(it, correct, onAddLate) }
+    cards?.status?.let { status ->
+        item {
+            OwnStatusCard(status) {
+                cards.correction?.let { OwnCorrectionEntry(it, correct, onAddLate) }
+            }
+        }
     }
+    cards?.changes?.let { changes -> item { SheetChangesCard(changes, "pay.sheet.changes") } }
+    (sheet.labour as? SheetLabour.Ready)?.notices?.takeIf { it.isNotEmpty() }?.let { notices -> item { SheetNoticesCard(notices) } }
     if (cards == null) return
     if (cards.rulesUnavailable) item {
         PPCard(radius = 14.dp, tag = "pay.sheet.cards.failed") { Text(stringResource(R.string.engine_failed), color = PPInk.RedText, modifier = Modifier.padding(14.dp)) }
@@ -57,52 +58,15 @@ internal fun LazyListScope.ownSheetTopCards(sheet: SheetDetail, correct: SheetCo
     cards.byManager?.let { changes -> item { SheetChangesCard(changes, "pay.sheet.changedByManager") } }
 }
 
-/**
- * The top of a timesheet, the person's own and the one under review. With a [status] it is one card of 14 (iOS
- * `TimesheetTopCard`): whose turn it is and its buttons ([below]), then, each under a line, what changed and the notices.
- * Without one the last two are cards of their own (14 and 12), as iOS draws them.
- */
-internal fun LazyListScope.timesheetTop(status: OwnSheetStatus?, changes: SheetChanges?, notices: List<SheetNotice>, below: @Composable () -> Unit) {
-    if (status != null) {
-        item { TimesheetTopCard(status, changes, notices, below) }
-        return
-    }
-    if (changes != null) item { SheetChangesCard(changes, "pay.sheet.changes") }
-    if (notices.isNotEmpty()) item { SheetNoticesCard(notices) }
-}
-
-/** iOS `TimesheetTopCard`: its parts draw no card of their own (`timesheetCardEmbedded`), only a line between them. */
-@Composable
-internal fun TimesheetTopCard(status: OwnSheetStatus, changes: SheetChanges?, notices: List<SheetNotice>, below: @Composable () -> Unit = {}) {
-    PPCard(radius = 14.dp, tag = "pay.sheet.topCard") {
-        OwnStatusPart(status, below)
-        if (changes != null) {
-            RowDivider(0.dp)
-            SheetChangesCard(changes, "pay.sheet.changes", embedded = true)
-        }
-        if (notices.isNotEmpty()) {
-            RowDivider(0.dp)
-            SheetNoticesCard(notices, embedded = true)
-        }
-    }
-}
-
-/** A part of a timesheet's top: a card of its own with corners of [radius], or, [embedded], only its place in [TimesheetTopCard]. */
-@Composable
-internal fun TimesheetPart(embedded: Boolean, radius: Dp, tag: String, content: @Composable ColumnScope.() -> Unit) {
-    if (embedded) Column(Modifier.fillMaxWidth().testTag(tag), content = content)
-    else PPCard(radius = radius, tag = tag, content = content)
-}
-
 /** iOS `TimesheetNextStepCard`: a coloured dot, "Your turn" / "Waiting" / "Done" (or the prompt to generate), the rulebook's one line, then [below]. */
 @Composable
-private fun OwnStatusPart(status: OwnSheetStatus, below: @Composable () -> Unit) {
+internal fun OwnStatusCard(status: OwnSheetStatus, below: @Composable () -> Unit = {}) {
     val (dot, kicker) = when (status.tone) {
         "action" -> PPSystem.Blue to R.string.own_status_action
         "done" -> PPSystem.Green to R.string.own_status_done
         else -> PPSystem.Orange to R.string.own_status_waiting
     }
-    Column(Modifier.fillMaxWidth().testTag("pay.sheet.statusCard")) {
+    PPCard(radius = 14.dp, tag = "pay.sheet.statusCard") {
         Row(Modifier.fillMaxWidth().padding(14.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(Modifier.padding(top = 5.dp).size(10.dp).clip(CircleShape).background(dot))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

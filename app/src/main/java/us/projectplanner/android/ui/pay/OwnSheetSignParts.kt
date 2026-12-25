@@ -416,11 +416,11 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawInk(points: Lis
     drawPath(path, ink, style = Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
 
-/** iOS `TimesheetChangesCard`: what the line manager changed, a few rows until "Show all (N)" is pressed. [embedded]: inside [TimesheetTopCard]. */
+/** iOS `TimesheetChangesCard`: what the line manager changed, a few rows until "Show all (N)" is pressed. */
 @Composable
-internal fun SheetChangesCard(changes: SheetChanges, tag: String, embedded: Boolean = false) {
+internal fun SheetChangesCard(changes: SheetChanges, tag: String) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    TimesheetPart(embedded, radius = 14.dp, tag = tag) {
+    PPCard(radius = 14.dp, tag = tag) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(changes.heading, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)

@@ -143,17 +143,11 @@ internal fun RebuildSignedCopyOnce(doc: String, needed: Boolean, idle: Boolean, 
 internal fun LazyListScope.managerReviewItems(
     sheet: SheetDetail, managed: ManagerSheet, review: SheetReviewActions, actions: ManagerReviewActions, refresh: PageRefresh? = null,
 ) {
-    // iOS `reviewStatusAccessory`: the buttons stand under whose turn it is, in its card; without one, in cards of their own.
-    val draft = managed.draft
-    val corrects = managed.correction != null || managed.cancelChanges != null
-    if (managed.cards == null) {
-        if (draft != null) item { DraftRevisionCard(managed, draft, review.ui, actions) }
-        if (corrects) item { CorrectionCard(managed, review.ui, actions) }
-    }
-    timesheetTop(managed.cards?.status, managed.cards?.changes, managed.notices) {
-        if (draft != null) DraftRevisionCard(managed, draft, review.ui, actions, embedded = true)
-        if (corrects) CorrectionCard(managed, review.ui, actions, embedded = true)
-    }
+    managed.cards?.let { cards -> item { OwnStatusCard(cards.status) } }
+    managed.draft?.let { draft -> item { DraftRevisionCard(managed, draft, review.ui, actions) } }
+    if (managed.correction != null || managed.cancelChanges != null) item { CorrectionCard(managed, review.ui, actions) }
+    managed.cards?.changes?.let { changes -> item { SheetChangesCard(changes, "pay.sheet.changes") } }
+    if (managed.notices.isNotEmpty()) item { SheetNoticesCard(managed.notices) }
     managed.cards?.takeIf { it.earlier.isNotEmpty() }?.let { cards -> item { EarlierVersionsCard(cards.earlierTitle, cards.earlier, sheet.timeZone) } }
     item { GroupTitle(stringResource(R.string.pay_manager_breakdown)) }
     item { BreakdownCard(sheet, managed, review.ui, actions, refresh) }
@@ -176,12 +170,12 @@ internal fun LazyListScope.managerReviewItems(
  * Under them "Cancel changes" once something was changed, which asks first.
  */
 @Composable
-private fun CorrectionCard(managed: ManagerSheet, ui: SheetReviewUi, actions: ManagerReviewActions, embedded: Boolean = false) {
+private fun CorrectionCard(managed: ManagerSheet, ui: SheetReviewUi, actions: ManagerReviewActions) {
     var asking by rememberSaveable { mutableStateOf(false) }
     val correction = managed.correction
     val cancel = managed.cancelChanges
-    TimesheetPart(embedded, radius = 14.dp, tag = "pay.manager.correct") {
-        Column(Modifier.fillMaxWidth().padding(start = 14.dp, top = if (embedded) 0.dp else 14.dp, end = 14.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    PPCard(radius = 14.dp, tag = "pay.manager.correct") {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (correction != null && managed.making) {
                 Text(correction.activeNote, style = MaterialTheme.typography.bodyMedium, color = PPInk.AmberText, modifier = Modifier.testTag("pay.manager.correct.active"))
                 CorrectionButton(correction.stopLabel, enabled = ui.busy == null, tag = "pay.manager.correct.stop") { actions.onMakeChanges(null) }
@@ -223,11 +217,11 @@ private fun AskFirst(label: String, question: String, keep: String, tag: String,
  * what to do.
  */
 @Composable
-private fun DraftRevisionCard(managed: ManagerSheet, revision: ManagerDraftRevision, ui: SheetReviewUi, actions: ManagerReviewActions, embedded: Boolean = false) {
+private fun DraftRevisionCard(managed: ManagerSheet, revision: ManagerDraftRevision, ui: SheetReviewUi, actions: ManagerReviewActions) {
     var asking by rememberSaveable { mutableStateOf(false) }
     val draft = revision.draft
-    TimesheetPart(embedded, radius = 14.dp, tag = "pay.manager.revision") {
-        Column(Modifier.fillMaxWidth().padding(start = 14.dp, top = if (embedded) 0.dp else 14.dp, end = 14.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    PPCard(radius = 14.dp, tag = "pay.manager.revision") {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = { actions.onSendRevision(managed.request) }, enabled = draft.canSend && ui.busy == null, shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = PPInk.BlueFill, contentColor = Color.White),
