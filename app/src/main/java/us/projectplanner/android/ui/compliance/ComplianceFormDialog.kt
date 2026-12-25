@@ -1,6 +1,8 @@
 package us.projectplanner.android.ui.compliance
 
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.clickable
@@ -28,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -123,8 +126,15 @@ internal fun ComplianceFormDialog(
             item {
                 Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedButton(onClick = onClose, enabled = !form.saving, modifier = Modifier.weight(1f).testTag("orgCompliance.form.cancel")) { Text(labels["cancel"].orEmpty()) }
-                    Button(onClick = onSave, enabled = !form.saving && saveOffline == null, modifier = Modifier.weight(1f).testTag("orgCompliance.form.save")) {
-                        Text(if (form.saving) "…" else labels["save"].orEmpty())
+                    // iOS: a spinner in Save's place while saving (`InsuranceAccreditationsView.swift:589`).
+                    if (form.saving) {
+                        Box(Modifier.weight(1f).heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.size(24.dp).testTag("orgCompliance.form.saving"), strokeWidth = 2.dp)
+                        }
+                    } else {
+                        Button(onClick = onSave, enabled = saveOffline == null, modifier = Modifier.weight(1f).testTag("orgCompliance.form.save")) {
+                            Text(labels["save"].orEmpty())
+                        }
                     }
                 }
             }
@@ -145,7 +155,8 @@ private fun Field(label: String, value: String, tag: String, placeholder: String
         label = { Text(label) },
         placeholder = placeholder?.let { { Text(it) } },
         singleLine = true,
-        keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
+        // iOS leaves the keyboard as it is, which starts a sentence with a capital.
+        keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag(tag),
     )
 }
@@ -191,8 +202,8 @@ private fun ExpiryField(label: String, form: ComplianceForm, onPicked: (String) 
         // `InsuranceAccreditationsView.swift` :557). No expiry stored yet: it opens on the organisation's current month.
         OrganizationDayPickerDialog(
             initialKey = form.expiresOn,
-            okText = stringResource(android.R.string.ok),
-            cancelText = stringResource(android.R.string.cancel),
+            okText = stringResource(R.string.ok),
+            cancelText = stringResource(R.string.cancel),
             onDismiss = { open = false },
             onPicked = { key ->
                 onPicked(key)

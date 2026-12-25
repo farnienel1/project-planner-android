@@ -1,0 +1,8 @@
+# Rows from branch tester-company
+
+What a first-time tester would meet on Sub contractors, Qualifications, My profile, Settings and Organisation settings, read against the iPhone's code. The clear faults are fixed in the branch; these two stay.
+
+## docs/ANDROID_KNOWN_ISSUES.md
+
+| 960 | My Qualifications: the bar is too full at the phone's largest text on a small phone (branch `tester-company`). [Likely, by arithmetic only; not seen on a phone] With an unsaved change the bar holds the back arrow, "Filter list", "+", Cancel and Save. `NavyBar` (`ui/components/PageParts.kt`) measures the buttons on the right first, and at text 2.0 on 320 dp they need about all of the width | At the largest text on a very small phone the back arrow may be too narrow to tap while something is not saved. Cancel, and the phone's own Back, still work. At normal text nothing changes | Look at it on a small phone at the largest text. If it is so: give Cancel and Save the size of the other bar words (`barButtonFontSize()`) with less space around them, and add "back" to the buttons `theFormFitsEveryPhone` (`QualificationsContentTest`) checks |
+| 961 | Two small differences in looks on the company pages (branch `tester-company`). [Certain, by reading] (1) A firm's Website and Address tiles have one colour; the iPhone gives them two. (2) On the Organisation settings pages a person can only read, a row with a title and no value (a schedule location, the warnings mode) shows "—" at its right (`ValueRow` in `ui/settings/SettingsParts.kt`) | Looks only | (1) The iPhone's two colour families on those tiles. (2) No "—" on rows that have no value by design |

@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.foundation.layout.Box
@@ -273,6 +274,8 @@ internal fun SecureRow(label: String, placeholder: String, value: String, enable
                     visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = PPInk.Ink),
+                    // The field's own cursor is black, so it could not be seen on a dark card.
+                    cursorBrush = SolidColor(PPInk.Blue),
                     modifier = Modifier.fillMaxWidth().testTag(tag),
                 )
             }

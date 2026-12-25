@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -438,6 +439,8 @@ private fun PlainRow(
                     autoCorrectEnabled = false,
                 ),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = PPInk.Ink),
+                // The field's own cursor is black, so it could not be seen on a dark card.
+                cursorBrush = SolidColor(PPInk.Blue),
                 modifier = Modifier.fillMaxWidth().testTag(tag),
             )
         }

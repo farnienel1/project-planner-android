@@ -68,6 +68,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
@@ -883,8 +884,9 @@ private fun ChoiceRow(
                 if (stacked) MenuValue(value, valueColor, enabled)
             }
             if (!stacked) {
-                Spacer(if (valueColor != null) Modifier.width(12.dp) else Modifier.width(12.dp).weight(1f))
-                if (valueColor == null) Text(value, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
+                Spacer(Modifier.width(12.dp))
+                // As `ValueRow`: a long value wraps after the gap instead of touching its title.
+                if (valueColor == null) Text(value, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
                 else MenuValue(value, valueColor, enabled)
             }
         }

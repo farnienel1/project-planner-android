@@ -198,8 +198,12 @@ fun ValueRow(title: String, value: String?, tag: String? = null, valueColor: Col
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
-        Spacer(Modifier.width(12.dp).weight(1f))
-        Text(value?.takeIf { it.isNotBlank() } ?: "—", style = MaterialTheme.typography.bodyMedium, color = valueColor, textAlign = TextAlign.End)
+        // The value takes what is left after the gap: a long email or company name wraps instead of touching its title.
+        Spacer(Modifier.width(12.dp))
+        Text(
+            value?.takeIf { it.isNotBlank() } ?: "—", style = MaterialTheme.typography.bodyMedium, color = valueColor,
+            textAlign = TextAlign.End, modifier = Modifier.weight(1f),
+        )
     }
 }
 
