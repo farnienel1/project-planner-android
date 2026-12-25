@@ -289,7 +289,7 @@ internal fun MyQualificationsContent(
     // Why a save was refused, or that it still waits, is said at the top of the list, and Save can be pressed from anywhere down it:
     // the page goes there, once for each, and not again when the phone is turned.
     val list = rememberLazyListState()
-    val said = form?.let { now -> listOfNotNull(now.problem, "waiting".takeIf { now.waiting }) }
+    val said = form?.let { now -> listOfNotNull(now.problem?.let { "${now.refusals} $it" }, "waiting".takeIf { now.waiting }) }
     var told by rememberSaveable { mutableStateOf<List<String>>(ArrayList()) }
     LaunchedEffect(said) {
         if (said == null) return@LaunchedEffect
