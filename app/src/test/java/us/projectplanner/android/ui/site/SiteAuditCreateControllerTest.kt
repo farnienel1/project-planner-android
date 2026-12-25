@@ -1072,6 +1072,34 @@ class SiteAuditCreateControllerTest {
         assertEquals(1, r.sending.changes.size)
     }
 
+    /** The change was gone without a word: a new audit is on the phone by then, a changed one is kept by its page only. */
+    @Test fun aChangeBeingSavedComesBackWhenAndroidClosedTheApp() = runTest {
+        val r = changing()
+        r.form.edit { it.copy(customTitle = "Roof") }
+        r.form.next()
+        r.form.multiAdd(listOf({ picked() }))
+        advanceUntilIdle()
+        r.sending.saving = CompletableDeferred()
+        r.form.submit()
+        advanceUntilIdle()
+        assertTrue(r.ui.submitting)
+        val filled = r.form.filled()
+        val again = Rig(this, kept = r.store)
+        again.form.openSaved("A1", "projects", filled)
+        advanceUntilIdle()
+        assertEquals(r.ui.draft, again.ui.draft)
+        assertEquals(saved to SiteAuditStep.Items, again.ui.opened to again.ui.step)
+        assertTrue("it can be saved again", again.ui.canSubmit)
+        // The server had it after all: its photo has gone from the phone, and the audit is read again as it now is.
+        assertTrue(again.form.photo(again.ui.draft!!.items.last())!!.delete())
+        val landed = Rig(this, kept = r.store)
+        landed.sending.saved = SiteAuditOpened.Ready(saved.copy(customTitle = "Roof"), JsonObject(emptyMap()))
+        landed.form.openSaved("A1", "projects", filled)
+        advanceUntilIdle()
+        assertEquals(listOf("Roof", 2), landed.ui.draft!!.let { listOf(it.customTitle, it.items.size) })
+        assertEquals(SiteAuditStep.Details, landed.ui.step)
+    }
+
     @Test fun aChangeThatIsNotSavedStaysInTheForm() = runTest {
         val answers = listOf(
             SiteAuditSubmit.Refused("Connect to the internet to change this") to SiteAuditNotice.Text("Connect to the internet to change this"),

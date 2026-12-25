@@ -229,18 +229,21 @@ internal class SiteAuditCreateController(
 
     /** The page as it stood: which audit, where the person was in it, and the item open in the editor. [draft] only when the phone has none. */
     @Serializable
-    private data class Filled(val id: String, val draft: SiteAuditDraft?, val step: SiteAuditStep, val jobLocked: Boolean, val item: SiteAuditDraftItem?, val itemIsNew: Boolean, val opened: SiteAuditDraft? = null)
+    private data class Filled(val id: String, val draft: SiteAuditDraft?, val step: SiteAuditStep, val jobLocked: Boolean, val item: SiteAuditDraftItem?, val itemIsNew: Boolean, val opened: SiteAuditDraft? = null, val saving: Boolean = false)
 
-    /** What the page keeps for when Android closes the app; null before the form is open and while it is being submitted. */
+    /**
+     * What the page keeps for when Android closes the app; null before the form is open, and while a new audit is being
+     * submitted: that one is on the phone. A saved audit's change is only here until the server has it.
+     */
     fun filled(): String? {
         val ui = _ui.value
-        val draft = ui.draft?.takeIf { !ui.submitting } ?: return null
+        val draft = ui.draft?.takeIf { !ui.submitting || ui.opened != null } ?: return null
         // A saved audit's new photos are kept by this page alone.
         (listOfNotNull(ui.item) + draft.items.filter { ui.opened != null }).firstOrNull { it.photo.isNotEmpty() && !onDisk }
             ?.let { store.photo(owner, draft.id, it.photo).parentFile?.keepForPage() }
         // An audit can be long and Android keeps little with a page. Once sent it goes from the phone: its page needs the job.
         val kept = if (submitted) draft.copy(items = emptyList()) else draft.takeIf { !onDisk }
-        return Filled(draft.id, kept, ui.step, ui.jobLocked, ui.item, ui.itemIsNew, ui.opened).asFilled()
+        return Filled(draft.id, kept, ui.step, ui.jobLocked, ui.item, ui.itemIsNew, ui.opened, saving = ui.submitting).asFilled()
     }
 
     /** Starts a new audit, on [job] when opened from one, opens the kept draft [draftId], or goes on from [filled]. Once. */
@@ -257,7 +260,10 @@ internal class SiteAuditCreateController(
 
     private fun loadSaved(id: String, kind: String, filled: Filled?) {
         _ui.update { it.copy(changing = true) }
-        if (filled != null) return load(null, null, filled)
+        // Closed while it was being saved: its new photos go from the phone only once the server has the change, so it is read again.
+        val landed = filled != null && filled.saving &&
+            filled.draft?.items.orEmpty().any { it.photo.isNotEmpty() && store.photo(owner, filled.id, it.photo).length() == 0L }
+        if (filled != null && !landed) return load(null, null, filled)
         scope.launch {
             val again = { clearRetry(); loadSaved(id, kind, null) }
             when (val read = sender.openSaved(session, id, kind)) {

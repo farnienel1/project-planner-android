@@ -167,6 +167,8 @@ class SiteAuditSenderTest {
         val objects = FakeStore()
         val online = MutableStateFlow(online)
         val drafts = SiteAuditDraftStore({ folder }, dispatcher)
+        /** Only opening an audit may be shown the phone's copy; deleting a photo waits for the server's word. */
+        var opens = false
         /** What the server says of the audit's document; null: the read fails. */
         var read: DocumentRead = DocumentRead.Missing
         /** Storage's link for a path; null: there is none (nothing stored, or no connection). */
@@ -174,7 +176,7 @@ class SiteAuditSenderTest {
         val sender = SiteAuditSender(
             engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000),
             object : DocumentReader {
-                override suspend fun serverThenCache(path: String): DocumentRead = read
+                override suspend fun serverThenCache(path: String): DocumentRead = if (opens) read else error("only the server's word counts")
                 override suspend fun serverOnly(path: String): DocumentRead = read
             },
             StorageUploader(engine, objects, dispatcher), { link(it) ?: throw IllegalStateException("no such object") }, OfflineGate(engine), this.online,
@@ -689,7 +691,7 @@ class SiteAuditSenderTest {
 
     /** What the form opens with is read by the real rulebook in `SiteAuditRulesEmulatorTest`. */
     @Test fun anAuditThatCannotBeChangedIsNotOpened() = runTest {
-        val r = Rig(this)
+        val r = Rig(this).apply { opens = true }
         r.read = DocumentRead.Missing
         assertEquals(SiteAuditOpened.Gone, r.sender.openSaved(session, "A1", "projects"))
         r.read = DocumentRead.Failed(IllegalStateException("offline"))
@@ -697,7 +699,7 @@ class SiteAuditSenderTest {
         r.read = DocumentRead.Found(mapOf("createdByUserId" to "u2"), fromCache = true)
         assertEquals(SiteAuditOpened.NotAllowed, r.sender.openSaved(session, "A1", "projects"))
         unanswered = setOf("canEditSiteAudit")
-        val none = Rig(this).apply { read = r.read }
+        val none = Rig(this).apply { read = r.read; opens = true }
         assertEquals(SiteAuditOpened.RulesUnavailable, none.sender.openSaved(session, "A1", "projects"))
     }
 }
