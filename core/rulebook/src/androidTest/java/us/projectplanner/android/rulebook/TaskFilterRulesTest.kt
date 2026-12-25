@@ -117,7 +117,7 @@ class TaskFilterRulesTest {
         assertEquals(listOf("t3"), ids(TaskFilterSet(due = "none")))
     }
 
-    /** Known issue #88 / proposal P154: a remembered id the rulebook no longer knows keeps nothing (no pruning). */
+    /** A remembered id the rulebook no longer knows keeps nothing, so `pruneTaskFilters` drops it (known issue #88, [OwnRemindersAndFiltersTest]). */
     @Test fun aStaleIdKeepsNothing() = runTest {
         assertEquals(emptyList<String?>(), ids(TaskFilterSet(projectId = "gone")))
         assertEquals(emptyList<String?>(), ids(TaskFilterSet(creatorKey = "p:nobody")))

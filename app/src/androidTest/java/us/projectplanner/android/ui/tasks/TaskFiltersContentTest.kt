@@ -1,6 +1,10 @@
 package us.projectplanner.android.ui.tasks
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -15,11 +19,22 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.TaskBoardState
+import us.projectplanner.android.data.TaskListFilters
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.TaskFilterChoice
 import us.projectplanner.android.rulebook.TaskFilterOptions
 import us.projectplanner.android.rulebook.TaskFilterSet
@@ -68,6 +83,55 @@ class TaskFiltersContentTest {
         rule.onNodeWithTag("tasks.sort").performClick()
         rule.onNodeWithTag("tasks.sort.due_latest").performClick()
         assertEquals(listOf(on.copy(due = ""), TaskFilterSet(), "due_latest"), picked)
+    }
+
+    /** What was remembered on this phone comes back as it was, and `pruneTaskFilters` drops the project once [loaded]. */
+    private class Remembering : RulebookEngine {
+        override val state = MutableStateFlow<EngineState>(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = when (function) {
+            "parseTaskFilters" -> RuleAnswer.Value(args[0])
+            "parseTaskSort" -> RuleAnswer.Value(JsonPrimitive("overdue_first"))
+            "pruneTaskFilters" -> RuleAnswer.Value(
+                if (args[1].jsonObject["loaded"] == JsonPrimitive(true)) JsonObject(args[0].jsonObject + ("projectId" to JsonPrimitive(""))) else args[0],
+            )
+            else -> RuleAnswer.NoAnswer("no stand-in for $function")
+        }
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args) }
+    }
+
+    /** RULEBOOK 1.179.0 §34 (P154): the deleted job's chip goes by itself once everything has loaded; the others stay. */
+    @Test fun aFilterThatIsNoLongerOfferedLeavesThePageAndThePhone() {
+        val engine = Remembering()
+        val kept = mutableMapOf("pp.tasks.filters.main.org1" to TaskFilterSet(projectId = "gone", due = "week").json().toString())
+        val store = object : TaskFilterStore {
+            override fun get(key: String): String? = kept[key]
+            override fun set(key: String, value: String) { kept[key] = value }
+        }
+        val board = TaskBoardState.Ready(
+            visible = emptyList(), mineIds = emptySet(), role = JsonObject(emptyMap()), access = emptyMap(), defaultScope = "everyone", scopes = emptyList(),
+            tabLabels = emptyList(), tabKeys = emptyMap(), words = emptyMap(), people = emptyMap(), jobs = emptyMap(), nowMs = 0L, fromCache = true, failedSources = 0,
+        )
+        val choices = TaskFilterChoices(TaskFilterPreference.MAIN)
+        val loaded = mutableStateOf(false)
+        rule.setContent {
+            val remembered by choices.state.collectAsState()
+            LaunchedEffect(Unit) { choices.load(TaskFilterPreference(engine, store), "org1") }
+            LaunchedEffect(remembered, loaded.value) { choices.keepOffered(board.copy(listsLoaded = loaded.value), remembered, TaskListFilters(engine, "Europe/London")) }
+            (remembered as? RememberedTaskFilters.Ready)?.filters?.let { on ->
+                TasksHubContent(
+                    TasksHubUi.Ready(emptyList(), "everyone", tabs, "active", emptyList(), offline = false, filter = filter(on, listOf(on.projectId, on.due).count { it.isNotEmpty() })),
+                    onBack = {}, onScope = {}, onTab = {}, onOpenTask = {},
+                )
+            }
+        }
+        rule.onNodeWithText("Filters (2)").assertIsDisplayed()
+        rule.onNodeWithText("Project: Selected").assertIsDisplayed()
+        rule.runOnIdle { loaded.value = true }
+        rule.onNodeWithText("Filters (1)").assertIsDisplayed()
+        rule.onNodeWithTag("tasks.chip.project").assertDoesNotExist()
+        rule.onNodeWithTag("tasks.chip.due").assertIsDisplayed()
+        assertEquals(TaskFilterSet(due = "week").json().toString(), kept["pp.tasks.filters.main.org1"])
     }
 
     @Test fun noFilterOnShowsNoChips() {

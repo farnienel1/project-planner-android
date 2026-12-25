@@ -22,7 +22,6 @@ import us.projectplanner.android.rulebook.Maybe
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
-import us.projectplanner.android.rulebook.assignedQualificationExpiries
 import us.projectplanner.android.rulebook.organizationWarningDetection
 import us.projectplanner.android.rulebook.qualificationExpiryRows
 import us.projectplanner.android.rulebook.withoutDismissedQualificationRows
@@ -852,16 +851,7 @@ class WarningsData(
         decisions: JsonObject,
         now: Long,
     ): List<NoticeRow>? {
-        val input = operatives.map { row ->
-            val expiries = engine.assignedQualificationExpiries(row) ?: return null
-            JsonObject(mapOf(
-                "id" to (row["id"] ?: JsonNull),
-                "isActive" to (row["isActive"] ?: JsonPrimitive(true)),
-                "email" to JsonPrimitive(row.text("email").orEmpty().lowercase()),
-                "name" to (row["name"] ?: JsonPrimitive("")),
-                "expiries" to JsonArray(expiries),
-            ))
-        }
+        val input = operatives.map { engine.qualificationExpiryOperative(it) ?: return null }
         val rows = engine.qualificationExpiryRows(JsonObject(mapOf(
             "referenceIso" to JsonPrimitive(DailyOverviewInput.iso(now)),
             "timeZone" to JsonPrimitive(zone),

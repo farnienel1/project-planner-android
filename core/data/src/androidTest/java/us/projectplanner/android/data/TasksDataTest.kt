@@ -176,6 +176,37 @@ class TasksDataTest {
         assertEquals(setOf("t-late", "t-elsewhere"), hub.board.visible.map { it.text("id") }.toSet())
     }
 
+    /** RULEBOOK 1.179.0 §34 (P791): every `operatives` row of their account, one under a former id too, and nobody else's. */
+    @Test fun anOperativesOwnQualificationsAreAboveTheirTasks() = runTest(timeout = 120.seconds) {
+        fun held(id: String, email: String, name: String, expires: String) = doc(id, "firstName" to "Al", "lastName" to "Op", "email" to email, "isActive" to true,
+            "qualifications" to listOf(mapOf("id" to "q-$id", "name" to name)), "qualificationExpiryDates" to mapOf("q-$id" to day(expires)))
+        val docs = stored + ("operatives" to listOf(
+            held("op-row", "op@example.test", "IPAF", "2026-12-20T12:00:00Z"),
+            held("invite-op", "old@example.test", "CSCS card", "2026-12-05T12:00:00Z"),
+            held("pat-row", "pat@example.test", "First aid", "2026-12-09T12:00:00Z"),
+        ))
+        suspend fun shown(uid: String, level: String) = world(uid, level, docs).let { w ->
+            OwnQualificationRemindersData.build(engine, zone, w.org.viewer.first { it is ViewerState.Ready }, w.org.operatives.first(), nowMs)
+        }
+        val own = shown("op-uid", "operative")
+        assertTrue("got $own", own is OwnQualificationReminders.Shown)
+        own as OwnQualificationReminders.Shown
+        assertEquals("Qualification reminders", own.heading)
+        assertEquals(listOf(
+            "Qualification expired: CSCS card" to "Expired 3 days ago. Tell your manager when you have renewed it.",
+            "Qualification expiry: IPAF" to "12 days remaining. Tell your manager when you have renewed it.",
+        ), own.rows.map { it.title to it.text })
+        assertEquals("an admin has none here", OwnQualificationReminders.None, shown("admin-uid", "admin"))
+    }
+
+    /** P154: a remembered filter may only be dropped once the server has answered for every list, the jobs a deadline names too. */
+    @Test fun theListsHaveLoadedOnceTheServerAnsweredForAll() = runTest(timeout = 120.seconds) {
+        suspend fun board(deadlinesSilent: Boolean) = tasks(world("op-uid", "operative", deadlinesSilent = deadlinesSilent)).board
+            .first { it is TaskBoardState.Ready && it.moreJobsToCome == deadlinesSilent } as TaskBoardState.Ready
+        assertTrue(board(deadlinesSilent = false).listsLoaded)
+        assertTrue("a job may still come", !board(deadlinesSilent = true).listsLoaded)
+    }
+
     @Test fun aJobsTasksAreItsOwn() = runTest(timeout = 120.seconds) {
         val job = tasks(world("admin-uid", "admin")).job("p-booked").first { it !is JobTasksState.Loading }
         job as JobTasksState.Ready

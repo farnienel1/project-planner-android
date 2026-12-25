@@ -11,6 +11,7 @@ import us.projectplanner.android.rulebook.TaskFilterOptions
 import us.projectplanner.android.rulebook.TaskFilterSet
 import us.projectplanner.android.rulebook.filterTasks
 import us.projectplanner.android.rulebook.parseTaskSort
+import us.projectplanner.android.rulebook.pruneTaskFilters
 import us.projectplanner.android.rulebook.sortTasks
 import us.projectplanner.android.rulebook.taskActiveFilterCount
 import us.projectplanner.android.rulebook.taskCopy
@@ -73,6 +74,20 @@ data class FilteredTasks(val slice: TaskSlice, val panel: TaskFilterPanel, val s
  * ([timeZone], the session's), never the phone's. Kotlin only maps rows and keeps the rulebook's order.
  */
 class TaskListFilters(private val engine: RulebookEngine, private val timeZone: String) {
+    /**
+     * [stored] without what is no longer offered (`pruneTaskFilters`, RULEBOOK 1.179.0 §34, P154): judged against every job and
+     * whoever assigned any task this person can see, on both screens. "Assigned to" stays, as on the website (the iPhone drops
+     * that too; with the owner), so no person keys are given. Null: no answer.
+     */
+    suspend fun offered(board: TaskBoardState.Ready, stored: TaskFilterSet): TaskFilterSet? {
+        if (stored == TaskFilterSet()) return stored
+        val jobs = locations(board.everyJob)
+        // Who assigned a task is only looked up when it is to be judged.
+        val creators = if (!board.listsLoaded || stored.creatorKey.isEmpty()) emptyList()
+        else (engine.taskFilterOptions(board.visible, jobs, board.personKeys, board.roster) ?: return null).creators
+        return engine.pruneTaskFilters(stored, board.listsLoaded, jobs, creators)
+    }
+
     /**
      * [tasks] (the scope's or the job's visible tasks, before any filter) with [stored] and [sort] on. [location]: a job's
      * own tab, where a remembered project / small works value never applies (RULEBOOK §34 "A location tab ignores the
