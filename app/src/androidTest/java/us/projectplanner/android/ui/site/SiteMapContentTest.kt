@@ -192,7 +192,9 @@ class SiteMapContentTest {
             scrollTo("siteMap.job.j$id")
             rule.onNodeWithTag("siteMap.map").assertDoesNotExist()
             rule.onNodeWithTag("siteMap.job.j$id").performClick()
-            rule.onNodeWithTag("siteMap.map").assertIsDisplayed()
+            // The map itself, from its top: not a row before it or after it.
+            val (top, map) = listOf("siteMap.page", "siteMap.map").map { rule.onNodeWithTag(it).assertIsDisplayed().getUnclippedBoundsInRoot().top.value }
+            assertEquals("offline $offline", top, map, 1f)
             rule.onNodeWithTag("siteMap.card.name").assertIsDisplayed().assertTextEquals("Job $id")
         }
     }
