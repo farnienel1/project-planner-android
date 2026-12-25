@@ -100,11 +100,10 @@ class TeamLeaveTest {
 
     private suspend fun balances(
         engine: RulebookEngine,
-        pay: List<LeavePayRecord> = subjects.map { LeavePayRecord.Off },
         adjustments: List<LeaveAdjustments> = subjects.map { noRows },
         holidays: List<HolidayStatus?> = subjects.map { HolidayStatus.Loaded },
         bases: List<Map<String, JsonElement>?> = subjects.map { base },
-    ) = TeamLeave.balances(engine, subjects, pay, adjustments, bases, holidays, emptyMap(), emptyList())
+    ) = TeamLeave.balances(engine, subjects, adjustments, bases, holidays, emptyMap(), emptyList())
 
     /** The row's figure is what is left, or what was taken without an allowance; the total is the rulebook's, adjustments in it (P676). */
     @Test fun theFiguresAreTheRulebooks() = runTest {
@@ -127,18 +126,26 @@ class TeamLeaveTest {
         assertNull(balances(balancesEngine(listOf(without, balance(null, 3.0), balance(1.0, 1.0)))))
     }
 
-    /** Never a figure without the pay record, the bank holidays or the adjustments; one person's gap is theirs alone. */
+    /** Never a figure while the pay record is on its way, nor without the bank holidays or the adjustments; one person's gap is theirs alone. */
     @Test fun aMissingRecordGivesNoFigure() = runTest {
         val two = listOf(balance(1.0, 1.0), balance(2.0, 2.0))
-        val refused = balances(balancesEngine(two), pay = listOf(LeavePayRecord.Off, LeavePayRecord.Unavailable, LeavePayRecord.Off), bases = listOf(base, null, base))!!
-        assertEquals(setOf("ollie", "amy"), refused.byPerson.keys)
-        assertEquals(listOf(true, true), listOf(refused.settled, refused.missing))
+        val waiting = balances(balancesEngine(two), bases = listOf(base, null, base))!!
+        assertEquals(setOf("ollie", "amy"), waiting.byPerson.keys)
+        assertEquals(listOf(false, false), listOf(waiting.settled, waiting.missing))
         val loading = balances(balancesEngine(two), adjustments = listOf(noRows, LeaveAdjustments.Loading, noRows))!!
         assertEquals(listOf(false, false), listOf(loading.settled, loading.missing))
         val holidays = balances(balancesEngine(two), holidays = listOf(HolidayStatus.Loaded, HolidayStatus.Missing, HolidayStatus.Loaded))!!
         assertEquals(true, holidays.missing)
         // Held rows after a failure are out of date: no figure either.
         assertEquals(true, balances(balancesEngine(two), adjustments = listOf(noRows, LeaveAdjustments.Rows(emptyList(), failed = true), noRows))!!.missing)
+    }
+
+    /** A pay record that could not be read is the rulebook's to answer: its null is a balance with no `employment` (#30). */
+    @Test fun anUnreadPayRecordStillHasItsFigures() = runTest {
+        val engine = Canned(mapOf("annualLeaveEmploymentInput" to { a -> if (a.input()["payProfileRead"] == JsonPrimitive(false)) JsonNull else obj("employmentType" to "paye") }))
+        val pay = listOf(LeavePayRecord.Unread, LeavePayRecord.On(null), LeavePayRecord.Loading)
+        val bases = TeamLeave.bases(engine, listOf(ollie, bob, ollie), pay, obj(), "2026-12-08", "Europe/London")!!
+        assertEquals(listOf(false, true, null), bases.map { it?.containsKey("employment") })
     }
 
     @Test fun noAnswerIsNoBalances() = runTest {
@@ -183,13 +190,13 @@ class TeamLeaveTest {
         val first = records.payRecords(people).first { it[0] != LeavePayRecord.Loading }
         assertEquals(LeavePayRecord.On(null), first[0])
         assertEquals("bob-invite", (first[1] as LeavePayRecord.On).profile!!.text("userId"))
-        assertEquals(LeavePayRecord.Unavailable, first[2])
+        assertEquals(LeavePayRecord.Unread, first[2])
         assertEquals(LeavePayRecord.Loading, first[3])
         assertEquals("an old login's refusal: none there", LeavePayRecord.On(null), first[4])
-        assertEquals("the current one was not read", LeavePayRecord.Unavailable, first[5])
-        assertEquals("the old one failed for another reason", LeavePayRecord.Unavailable, first[6])
-        // Still nothing after the wait: could not be had.
-        assertEquals(LeavePayRecord.Unavailable, records.payRecords(people).first { it[3] != LeavePayRecord.Loading }[3])
+        assertEquals("the current one was not read", LeavePayRecord.Unread, first[5])
+        assertEquals("the old one failed for another reason", LeavePayRecord.Unread, first[6])
+        // Still nothing after the wait: not read.
+        assertEquals(LeavePayRecord.Unread, records.payRecords(people).first { it[3] != LeavePayRecord.Loading }[3])
         assertEquals(1, listener.asked.first().size)
     }
 

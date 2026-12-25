@@ -53,4 +53,4 @@ Tests: `AddUserRulesTest` (emulator, web's cases: used, two open, none), `Accoun
 - One sync PR each for 1.178.0 and 1.179.0. Then section 1 on its own branch; sections 2 to 4 together (all touch `UserDeleter.kt`); section 5 on its own.
 - A58 can be ✅ after section 1, once the tests ran on a phone, the review is done and #910 (the iPhone's swipe Delete on Operatives) is answered or accepted.
 - A55 after sections 1 to 5: only P796 / #878 (a person whose own company is another one).
-- A56 after sections 2 to 5: P776 (another person's email), P778 ("1,250"), P796, P779 and P730, the reset email's look (#783) and #911.
+- A56 after sections 2 to 5: P776 (another person's email), P778 ("1,250"), P796, P779 and P730, and #911.

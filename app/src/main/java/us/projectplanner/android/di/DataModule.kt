@@ -14,6 +14,7 @@ import us.projectplanner.android.data.AccountDeleter
 import us.projectplanner.android.data.AccountDeletionRunner
 import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.PasswordResetSender
+import us.projectplanner.android.data.StaffPasswordResetSender
 import us.projectplanner.android.data.WebPasswordResetRoute
 import us.projectplanner.android.data.push.OpenAppPush
 import us.projectplanner.android.data.push.PushRegistrationStatus
@@ -217,6 +218,10 @@ object DataModule {
     @Provides @Singleton
     fun providePasswordResetSender(auth: AuthRepository): PasswordResetSender =
         PasswordResetSender(WebPasswordResetRoute(), auth::sendPasswordReset)
+
+    /** "Send password reset" on Edit user and on a row of Manage users: the website's route for somebody else's password. */
+    @Provides @Singleton
+    fun provideStaffPasswordResetSender(): StaffPasswordResetSender = StaffPasswordResetSender.of(Firebase.auth)
 
     /** What this phone knows of its push set-up (iOS `PushRegistrationStatus.shared`), for the Notifications check. */
     @Provides @Singleton

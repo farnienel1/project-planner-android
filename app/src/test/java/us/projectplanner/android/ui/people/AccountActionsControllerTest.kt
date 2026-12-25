@@ -160,7 +160,7 @@ class AccountActionsControllerTest {
         val run = start(ready())
         run.controller.sendPasswordReset()
         runCurrent()
-        assertEquals(listOf("o1@x.test"), run.resets)
+        assertEquals("the website is asked for the person, and reads their address itself", listOf("o1"), run.resets)
         assertEquals("sent to o1@x.test", run.ui.note)
         val failed = start(ready(), reset = AuthResult.Failed("too many tries"))
         failed.controller.sendPasswordReset()

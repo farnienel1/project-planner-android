@@ -33,7 +33,7 @@ class ManageUsersResetControllerTest {
         val controller = start { AuthResult.Done }
         controller.send("o1", " o1@x.test ")
         runCurrent()
-        assertEquals(listOf("o1@x.test"), asked)
+        assertEquals(listOf("o1"), asked)
         assertEquals(RowResetUi(setOf("o1", "o2"), said = "sent to o1@x.test"), controller.ui.value)
         controller.saidShown()
         runCurrent()
@@ -63,7 +63,7 @@ class ManageUsersResetControllerTest {
         assertEquals("o1", controller.ui.value.sending)
         first.complete(AuthResult.Done)
         runCurrent()
-        assertEquals(listOf("o1@x.test"), asked)
+        assertEquals(listOf("o1"), asked)
         assertNull(controller.ui.value.sending)
     }
 
