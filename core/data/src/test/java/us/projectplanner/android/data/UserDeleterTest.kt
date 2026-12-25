@@ -152,11 +152,11 @@ class UserDeleterTest {
         Reads(this.documents + documents, this.rows + rows, this.failing + failing)
 
     /** [setup] with the plan's input kept, for the rows it was given. */
-    private suspend fun planned(s: Setup): JsonObject {
+    private suspend fun planned(s: Setup, page: EditUserState.Ready = loaded()): JsonObject {
         val inputs = mutableListOf<JsonObject>()
         val engine = CannedEngine(s.engine.answers + ("userDeleteWrites" to { args: JsonArray -> inputs += args[0].jsonObject; canned["userDeleteWrites"]!! }))
         val deleter = UserDeleter(engine, FirestoreWriter(engine, FakeSink(), PendingWrites(), waitMillis = 1_000), s.reads, jobsRecorder(mutableListOf()), MutableStateFlow(true))
-        assertTrue(deleter.delete(session, loaded()) is UserDeleteResult.Deleted)
+        assertTrue(deleter.delete(session, page) is UserDeleteResult.Deleted)
         return inputs.single()
     }
 
@@ -357,6 +357,16 @@ class UserDeleterTest {
         assertEquals("olly@x.test", email(shown = " Olly@X.test ", stored = "old@x.test"))
         assertEquals("old@x.test", email(shown = "", stored = "Old@X.test"))
         assertEquals("a blank one is passed as it is: the rule matches nobody by it", "", email(shown = "", stored = ""))
+    }
+
+    /** The plan matches rows and the email claim by the same email, so a row found on the stored one is not left behind. */
+    @Test
+    fun thePlanIsGivenTheEmailThatDecides() = runTest {
+        val s = setup(reads = defaultReads().with(documents = mapOf("users/o1" to json("""{"email":"Old@X.test"}"""))))
+        suspend fun email(shown: String) =
+            planned(s, loaded().copy(person = JsonObject(operative + ("email" to JsonPrimitive(shown)))))["user"]!!.jsonObject["email"]!!.jsonPrimitive.content
+        assertEquals("the one on screen", "olly@x.test", email(shown = " Olly@X.test "))
+        assertEquals("none on screen: the stored one", "old@x.test", email(shown = ""))
     }
 
     @Test
