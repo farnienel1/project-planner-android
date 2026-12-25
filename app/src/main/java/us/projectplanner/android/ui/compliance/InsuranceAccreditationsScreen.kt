@@ -558,8 +558,7 @@ private fun LinksBlock(ui: ComplianceUi, actions: ComplianceActionsUi) {
         if (ui.links.isNotEmpty()) {
             PPCard(tag = "orgCompliance.links.card") {
                 ui.links.forEachIndexed { index, link ->
-                    val documents = pluralStringResource(R.plurals.compliance_link_documents, link.documentCount, link.documentCount)
-                    val turnOff = spokenFor(stringResource(R.string.compliance_turn_off), documents)
+                    val turnOff = spokenFor(stringResource(R.string.compliance_turn_off), link.line.title)
                     Box(
                         Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp).testTag("orgCompliance.link.${link.id}"),
                         contentAlignment = Alignment.CenterStart,
