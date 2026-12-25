@@ -63,6 +63,8 @@ data class SiteAuditDraft(
     val updatedAtMs: Long = 0,
     val createdAtMs: Long? = null,
     val submittedAtMs: Long? = null,
+    /** "Visible to operatives", as chosen. */
+    val visibleToOperatives: Boolean = true,
 ) {
     val submitted: Boolean get() = submittedAtMs != null
 }

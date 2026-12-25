@@ -393,6 +393,7 @@ class SiteDataTest {
         val w = world(audits)
         val page = ready(SiteAuditData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
         assertEquals(listOf("a-new", "a-old", "a-hidden", "a-own"), page.audits.map { it.id })
+        assertTrue(page.audits.all { it.mayChange })
         assertEquals(listOf("Pre-Start" to 0, "General" to 2, "Variations" to 0, "Snags" to 2), page.stats!!.chips)
         assertEquals("a type that is not one of the four counts as General", "General", page.audits.last().chip)
         val audit = page.audits.first()
@@ -424,6 +425,7 @@ class SiteDataTest {
         val w = world(audits, uid = "op-uid")
         val page = ready(SiteAuditData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
         assertEquals(listOf("a-new", "a-old", "a-own"), page.audits.map { it.id })
+        assertEquals("an operative changes only their own", listOf("a-own"), page.audits.filter { it.mayChange }.map { it.id })
         assertEquals(3, page.stats!!.auditCount)
     }
 

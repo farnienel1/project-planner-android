@@ -83,6 +83,15 @@
     <string name="site_audit_discard_question">Discard this audit?</string>
     <string name="site_audit_discard_body">It was not saved to your company. Its items and photos are removed from this phone.</string>
     <string name="site_audit_create_title">New audit</string>
+    <!-- iOS SiteAuditCreateFlowView and SiteAuditDetailView, changing a saved audit. -->
+    <string name="site_audit_change">Edit Site Audit</string>
+    <string name="site_audit_change_label">Edit audit details</string>
+    <string name="site_audit_change_title">Edit audit</string>
+    <string name="site_audit_not_saved_yet">%1$s · Not saved until you submit</string>
+    <string name="site_audit_changed">Audit updated</string>
+    <string name="site_audit_changes_saved">Changes saved</string>
+    <!-- Android only: the iPhone opens the form from what its page holds. -->
+    <string name="site_audit_not_read">This audit could not be read. Check the connection, then open it again.</string>
     <string name="site_audit_preview_title">Audit preview</string>
     <string name="site_audit_next">Next</string>
     <string name="site_audit_preview">Preview</string>

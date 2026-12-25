@@ -16,6 +16,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -118,10 +119,46 @@ class SiteAuditSenderTest {
         },
         "organizationDayStartMs" to { a -> if (a[0].jsonPrimitive.content == "2026-12-24") JsonPrimitive(1_798_070_400_000) else JsonNull },
         "parseSiteAuditDocument" to { a -> a[1] },
-        "siteAuditWriteFields" to { a -> built += a; if (builds) obj("set" to a[1], "remove" to JsonArray(emptyList())) else JsonNull },
+        "siteAuditWriteFields" to { a ->
+            built += a
+            val before = a[0] as? JsonObject
+            if (builds) obj("set" to JsonObject(a[1].jsonObject.filter { (key, value) -> before == null || before[key] != value }), "remove" to JsonArray(emptyList())) else JsonNull
+        },
         "taskViewerRole" to { _ -> obj("isAdmin" to JsonPrimitive(false)) },
         "fileDeletePermission" to { a -> obj("allowed" to JsonPrimitive(mayDelete(a.toString()))) },
-    )
+        // What a manager may do; from anybody else a new audit is visible.
+        "siteAuditVisibilityToSave" to { a ->
+            val i = a[0].jsonObject
+            if (i["user"]!!.jsonObject["role"] == text("manager")) i["chosen"]!! else i["stored"]!!.takeIf { it != JsonNull } ?: JsonPrimitive(true)
+        },
+        "canEditSiteAudit" to { a -> JsonPrimitive(mayEdit && a[0].jsonObject["createdByUserId"] == text("u1")) },
+        "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> text("Connect to the internet to change this") },
+        "EDIT_OF_MISSING_DOCUMENT_MESSAGE" to { _ -> text("This was deleted on another device.") },
+        "siteAuditEditError" to { a -> if (a[0].jsonObject["next"]!!.jsonObject["items"]!!.jsonArray.any { it.jsonObject["title"] == text("") }) text("Each photo needs a title before the audit can be saved.") else JsonNull },
+        "normalizeDocumentId" to { a -> text(a[0].jsonPrimitive.content.trim().lowercase()) },
+        "derivedRowId" to { a -> text("row-${a[2]}") },
+        "mergeStoredRows" to { a -> a[1] },
+        // The title and each photo's title; as the rule, no items without a changed one.
+        "siteAuditEditFields" to { a ->
+            val i = a[0].jsonObject
+            fun rows(key: String) = i[key]!!.jsonObject["items"]!!.jsonArray.associate { it.jsonObject["id"]!! to it.jsonObject["title"]!! }
+            val (before, now) = rows("opened") to rows("next")
+            val changed = now.filter { (id, title) -> id in before && before[id] != title }
+            val title = i["next"]!!.jsonObject["customTitle"]!!
+            val day = i["next"]!!.jsonObject["dateKey"]!!
+            val fields = buildMap<String, JsonElement> {
+                if (title != i["opened"]!!.jsonObject["customTitle"]) put("customTitle", title)
+                if (changed.isNotEmpty()) put("items", JsonArray(i["stored"]!!.jsonObject["items"]!!.jsonArray.map { it.jsonObject }
+                    .filter { it["id"] !in before || it["id"] in now }.map { row -> changed[row["id"]]?.let { JsonObject(row + ("title" to it)) } ?: row }))
+            }
+            obj("fields" to JsonObject(fields), "dateKey" to if (day == i["opened"]!!.jsonObject["dateKey"]) JsonNull else day)
+        },
+    ) - unanswered
+
+    private var mayEdit = true
+
+    /** The functions the rulebook gives no answer for. */
+    private var unanswered = emptySet<String>()
 
     private inner class Rig(test: TestScope, online: Boolean = true, var signedIn: String? = "u1", photoLimitMs: Long = SiteAuditSender.PHOTO_LIMIT_MS, retry: suspend (Int) -> Long? = { null }) {
         private val dispatcher = UnconfinedTestDispatcher(test.testScheduler)
@@ -137,7 +174,7 @@ class SiteAuditSenderTest {
         val sender = SiteAuditSender(
             engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000),
             object : DocumentReader {
-                override suspend fun serverThenCache(path: String): DocumentRead = error("only the server's word counts")
+                override suspend fun serverThenCache(path: String): DocumentRead = read
                 override suspend fun serverOnly(path: String): DocumentRead = read
             },
             StorageUploader(engine, objects, dispatcher), { link(it) ?: throw IllegalStateException("no such object") }, OfflineGate(engine), this.online,
@@ -487,5 +524,180 @@ class SiteAuditSenderTest {
         assertEquals(2, made)
         assertEquals(0, copies.listFiles()!!.size)
         copies.deleteRecursively()
+    }
+
+    // MARK: Hidden from operatives (P701)
+
+    private val managerUser = obj("id" to text("u1"), "role" to text("manager"))
+    private val manager = session.copy(user = managerUser, userDocument = managerUser)
+    private fun Rig.visible() = sink.committed.single().single().second!!["visibleToOperatives"]
+
+    @Test fun aManagersChoiceIsStoredAndAnybodyElsesAuditIsVisible() = runTest {
+        for ((person, expected) in listOf(manager to false, session to true)) {
+            val r = Rig(this)
+            assertEquals(SiteAuditSubmit.Kept, r.sender.submit(person, r.twoPhotos().copy(visibleToOperatives = false)))
+            assertEquals(expected, r.visible())
+        }
+        unanswered = setOf("siteAuditVisibilityToSave")
+        val r = Rig(this)
+        assertEquals(SiteAuditSubmit.RulesUnavailable, r.sender.submit(manager, r.twoPhotos()))
+        assertEquals(emptyList<SiteAuditDraft>(), r.kept())
+    }
+
+    /** A waiting audit is asked about again with their own company open; with another one open it goes as it was chosen. */
+    @Test fun aWaitingAuditIsAskedAboutAgainOnlyWithItsOwnCompanyOpen() = runTest {
+        for ((open, expected) in listOf(session to true, session.copy(organizationId = "org2") to false)) {
+            val r = Rig(this, online = false)
+            r.sender.submit(manager, r.twoPhotos().copy(visibleToOperatives = false))
+            assertEquals(false, r.kept().single().visibleToOperatives)
+            r.sender.sendWaiting(open)
+            r.online.value = true
+            r.sender.retry(manager, "A1")
+            assertEquals(expected, r.visible())
+        }
+    }
+
+    // MARK: Changing a saved audit (P702)
+
+    private fun json(text: String) = Json.parseToJsonElement(text).jsonObject
+    private val savedRow = json("""{"id":"I1","title":"Door","imageURL":"https://files.test/old1","imageCapturedAt":{"seconds":5,"nanoseconds":7000000},"legacy":7}""")
+    private val savedRow2 = json("""{"id":"I2","title":"Window","imageURL":"https://files.test/old2"}""")
+    private fun saved(vararg rows: JsonObject) = JsonObject(json("""{"organizationId":"org1","projectId":"p1","type":"Snags","customTitle":"Plant room","authorName":"Pat Paye","createdByUserId":"u1","date":{"seconds":1797724800,"nanoseconds":0}}""") + ("items" to JsonArray(rows.toList())))
+    private fun savedItem(id: String, title: String, place: Int, link: String) = SiteAuditDraftItem(id, "", "", takenAtMs = 0, place = place, title = title, imageUrl = link)
+    private val openedAudit = SiteAuditDraft(
+        "A1", "Snags", "2026-12-20", "Pat Paye", SiteAuditDraftJob("p1", "projects", "J-1", "High Street"), "Plant room",
+        listOf(savedItem("I1", "Door", 0, "https://files.test/old1"), savedItem("I2", "Window", 1, "https://files.test/old2")), nextPlace = 2,
+    )
+    private val form = openedAudit.copy(id = "FORM")
+
+    private suspend fun Rig.photographed(id: String, title: String, place: Int): SiteAuditDraftItem {
+        val file = File.createTempFile("photo", ".jpg").apply { deleteOnExit(); writeBytes(byteArrayOf(-1, -40, -1, -32)) }
+        return SiteAuditDraftItem(id, drafts.addPhoto(owner, "FORM", "$id-new", file)!!, "camera.jpg", takenAtMs = 9_000, place = place, title = title)
+    }
+
+    private fun changing(test: TestScope, vararg rows: JsonObject = arrayOf(savedRow, savedRow2), online: Boolean = true) =
+        Rig(test, online).apply { saved(*rows).let { sink.docs[document] = it; read = DocumentRead.Found(mapOf("items" to rows.map { row -> mapOf("imageURL" to row["imageURL"]!!.jsonPrimitive.content) }), fromCache = false) } }
+
+    private val newLink = { place: Int -> "https://files.test/organizations/org1/siteAudits/project/A1/u1_${5_000 + place}.jpg" }
+    private fun Rig.writtenItems() = (sink.committedUpdates.single().second["items"] as List<*>).map { it as Map<*, *> }
+
+    @Test fun nothingChangedWritesNothing() = runTest {
+        val r = changing(this)
+        assertEquals(SiteAuditSubmit.Saved, r.sender.change(session, openedAudit, form))
+        assertTrue(r.sink.committedUpdates.isEmpty() && r.sink.committed.flatten().isEmpty())
+        assertTrue(r.objects.puts.isEmpty())
+    }
+
+    /** Only what changed is written, over the stored rows: what this app does not know, and each time to the nanosecond, stay. */
+    @Test fun aChangeWritesOnlyWhatIsDifferent() = runTest {
+        val r = changing(this)
+        val next = form.copy(customTitle = "Roof", date = "2026-12-24", items = listOf(form.items[0].copy(title = "Fire door"), r.photographed("I2", "Window", 1), r.photographed("I3", "Stairs", 2)), nextPlace = 3)
+        // What the server has once it is saved: every photo sent is in it.
+        r.read = DocumentRead.Found(mapOf("items" to listOf(mapOf("imageURL" to newLink(1)), mapOf("imageURL" to newLink(2)))), fromCache = false)
+        assertEquals(SiteAuditSubmit.Saved, r.sender.change(session, openedAudit, next))
+        val (path, fields) = r.sink.committedUpdates.single()
+        assertEquals(document, path)
+        assertEquals(mapOf("customTitle" to "Roof", "date" to "TIMESTAMP(1798070400000)", "updatedBy" to "u1", "updatedFrom" to "android", "updatedAt" to "SERVER_TIME"), fields - "items")
+        val (first, second, third) = r.writtenItems()
+        assertEquals(mapOf("id" to "I1", "title" to "Fire door", "imageURL" to "https://files.test/old1", "imageCapturedAt" to "TIMESTAMP(5007)", "legacy" to 7L), first)
+        assertEquals(mapOf("id" to "I2", "title" to "Window", "imageURL" to newLink(1), "imageCapturedAt" to "TIMESTAMP(9000)"), second)
+        assertEquals(listOf("I3", "Stairs", newLink(2)), listOf("id", "title", "imageURL").map { third[it] })
+        assertTrue(r.objects.deletes.isEmpty())
+        assertEquals("nothing of the form stays on the phone", 0, folder.walkTopDown().count { it.isFile })
+    }
+
+    /** Somebody else's added photo and words stay, what they deleted does not come back, and what this person deletes goes. */
+    @Test fun aColleaguesChangeStays() = runTest {
+        val colleagues = json("""{"id":"IX","title":"Theirs","imageURL":"https://files.test/theirs"}""")
+        val renamed = JsonObject(savedRow2 + ("title" to text("Their words")))
+        val r = changing(this, renamed, colleagues)
+        assertEquals(SiteAuditSubmit.Saved, r.sender.change(session, openedAudit, form.copy(items = listOf(form.items[0], form.items[1]))))
+        assertTrue("I1 was deleted by them and is not written again", r.sink.committedUpdates.isEmpty())
+        assertEquals(SiteAuditSubmit.Saved, r.sender.change(session, openedAudit, form.copy(items = listOf(form.items[0]))))
+        assertEquals(listOf("IX"), r.writtenItems().map { it["id"] })
+    }
+
+    /** A new photo for an item somebody else deleted meanwhile is not left behind in Storage. */
+    @Test fun aPhotoTheAuditDoesNotShowIsDeleted() = runTest {
+        val r = changing(this, savedRow)
+        assertEquals(SiteAuditSubmit.Saved, r.sender.change(session, openedAudit, form.copy(items = listOf(form.items[0], r.photographed("I2", "Window", 1)))))
+        assertTrue(r.sink.committedUpdates.isEmpty())
+        assertEquals(r.objects.puts, r.objects.deletes)
+        assertEquals(1, r.objects.deletes.size)
+    }
+
+    @Test fun aRowStoredWithoutAnIdKeepsItsPlace() = runTest {
+        val bare = json("""{"title":"Old","imageURL":"https://files.test/old1"}""")
+        val opened = openedAudit.copy(items = listOf(savedItem("row-0", "Old", 0, "https://files.test/old1"), openedAudit.items[1]))
+        val r = changing(this, bare, savedRow2)
+        assertEquals(SiteAuditSubmit.Saved, r.sender.change(session, opened, opened.copy(id = "FORM", items = opened.items.take(1))))
+        assertEquals(listOf(mapOf("title" to "Old", "imageURL" to "https://files.test/old1")), r.writtenItems())
+    }
+
+    @Test fun whatIsRefusedIsNotWrittenAndItsPhotosGo() = runTest {
+        val untitled = changing(this)
+        assertEquals(SiteAuditSubmit.Refused("Each photo needs a title before the audit can be saved."), untitled.sender.change(session, openedAudit, form.copy(items = listOf(untitled.photographed("I3", "", 2)))))
+        assertTrue(untitled.objects.puts.isEmpty())
+
+        val gone = changing(this).apply { sink.docs.clear(); read = DocumentRead.Missing }
+        assertEquals(SiteAuditSubmit.Refused("This was deleted on another device."), gone.sender.change(session, openedAudit, form.copy(items = form.items + gone.photographed("I3", "Stairs", 2))))
+        mayEdit = false
+        val notTheirs = changing(this)
+        assertEquals(SiteAuditSubmit.NotAllowed, notTheirs.sender.change(session, openedAudit, form.copy(items = form.items + notTheirs.photographed("I3", "Stairs", 2))))
+        mayEdit = true
+        val refused = changing(this).apply { sink.transactionErrors += Refusal("permission-denied") }
+        val result = refused.sender.change(session, openedAudit, form.copy(items = form.items + refused.photographed("I3", "Stairs", 2)))
+        assertTrue("got $result", result is SiteAuditSubmit.NotSaved)
+        for (r in listOf(gone, notTheirs, refused)) {
+            assertTrue(r.sink.committedUpdates.isEmpty() && r.sink.committed.flatten().isEmpty())
+            assertEquals(listOf("u1_5002.jpg"), r.objects.deletes.map { it.substringAfterLast('/') })
+        }
+        // The server did not say what is saved: nothing is deleted.
+        val unsure = changing(this).apply { sink.transactionErrors += Refusal("unavailable"); read = DocumentRead.Failed(IllegalStateException("offline")) }
+        unsure.sender.change(session, openedAudit, form.copy(items = form.items + unsure.photographed("I3", "Stairs", 2)))
+        assertTrue(unsure.objects.deletes.isEmpty())
+    }
+
+    /** `offlineAvailability`: "onlineOnly". It is not kept to go later. */
+    @Test fun withoutASignalNothingIsChanged() = runTest {
+        val r = changing(this, online = false)
+        assertEquals(SiteAuditSubmit.Refused("Connect to the internet to change this"), r.sender.change(session, openedAudit, form.copy(customTitle = "Roof")))
+        assertTrue(r.sink.committedUpdates.isEmpty())
+        assertEquals(emptyList<SiteAuditDraft>(), r.kept())
+    }
+
+    @Test fun withoutAnAnswerNothingIsWritten() = runTest {
+        for (function in listOf("offlineAvailability", "siteAuditEditError", "canEditSiteAudit", "normalizeDocumentId", "siteAuditEditFields", "siteAuditWriteFields", "organizationDayStartMs", "writeMetadataFields")) {
+            unanswered = setOf(function)
+            val r = changing(this)
+            assertEquals(function, SiteAuditSubmit.RulesUnavailable, r.sender.change(session, openedAudit, form.copy(customTitle = "Roof", date = "2026-12-24", items = form.items.take(1))))
+            assertTrue(function, r.sink.committedUpdates.isEmpty())
+        }
+    }
+
+    /** The first answer was lost and the change is there already: nothing is added twice. */
+    @Test fun aLostReplyAddsAPhotoOnce() = runTest {
+        val r = changing(this)
+        r.sink.lostReplies += null
+        r.sink.beforeTransaction = { run -> if (run == 2) r.sink.docs[document] = saved(savedRow, savedRow2, json("""{"id":"I3","title":"Stairs","imageURL":"${newLink(2)}","imageCapturedAt":{"seconds":9,"nanoseconds":0}}""")) }
+        r.read = DocumentRead.Found(mapOf("items" to listOf(mapOf("imageURL" to newLink(2)))), fromCache = false)
+        assertEquals(SiteAuditSubmit.Saved, r.sender.change(session, openedAudit, form.copy(items = form.items + r.photographed("I3", "Stairs", 2))))
+        assertEquals(2, r.sink.transactionRuns)
+        assertEquals(listOf("I1", "I2", "I3"), r.writtenItems().map { it["id"] })
+        assertTrue(r.objects.deletes.isEmpty())
+    }
+
+    /** What the form opens with is read by the real rulebook in `SiteAuditRulesEmulatorTest`. */
+    @Test fun anAuditThatCannotBeChangedIsNotOpened() = runTest {
+        val r = Rig(this)
+        r.read = DocumentRead.Missing
+        assertEquals(SiteAuditOpened.Gone, r.sender.openSaved(session, "A1", "projects"))
+        r.read = DocumentRead.Failed(IllegalStateException("offline"))
+        assertEquals(SiteAuditOpened.NotRead, r.sender.openSaved(session, "A1", "projects"))
+        r.read = DocumentRead.Found(mapOf("createdByUserId" to "u2"), fromCache = true)
+        assertEquals(SiteAuditOpened.NotAllowed, r.sender.openSaved(session, "A1", "projects"))
+        unanswered = setOf("canEditSiteAudit")
+        val none = Rig(this).apply { read = r.read }
+        assertEquals(SiteAuditOpened.RulesUnavailable, none.sender.openSaved(session, "A1", "projects"))
     }
 }

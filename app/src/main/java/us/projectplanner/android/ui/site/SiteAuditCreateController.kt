@@ -27,6 +27,7 @@ import us.projectplanner.android.data.SiteAuditDraftItem
 import us.projectplanner.android.data.SiteAuditDraftJob
 import us.projectplanner.android.data.SiteAuditDraftOwner
 import us.projectplanner.android.data.SiteAuditDraftStore
+import us.projectplanner.android.data.SiteAuditOpened
 import us.projectplanner.android.data.SiteAuditSendState
 import us.projectplanner.android.data.SiteAuditSender
 import us.projectplanner.android.data.SiteAuditSending
@@ -36,6 +37,7 @@ import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SiteAuditFieldCounter
 import us.projectplanner.android.rulebook.SiteAuditPhotoSpec
+import us.projectplanner.android.rulebook.canSetSiteAuditVisibility
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.dayKeyTextEach
 import us.projectplanner.android.rulebook.personSignatureName
@@ -64,6 +66,12 @@ sealed interface SiteAuditNotice {
 
     /** The phone could not keep it (no space): nothing was sent. */
     data object NotKept : SiteAuditNotice
+
+    /** The change did not reach the server: "This audit could not be saved. Check the connection and try again.", then the server's own words, if any. */
+    data class NotSaved(val message: String?) : SiteAuditNotice
+
+    /** The saved audit could not be read, or is no longer there. */
+    data class NotOpened(val gone: Boolean) : SiteAuditNotice
 }
 
 /** A photo of Multi-add on its way to the list, where it is shown at once (iOS's placeholder). [before]: what was added after it. */
@@ -109,7 +117,21 @@ data class SiteAuditCreateUi(
     val submitting: Boolean = false,
     /** Submitted before Android closed the app, and not on this phone any more: it is saved ([SiteAuditSender] keeps it until then). */
     val sent: Boolean = false,
+    /** The saved audit this form changes, as it was opened, under its own id; [draft]'s id is only its folder on this phone. Null: a new audit. */
+    val opened: SiteAuditDraft? = null,
+    /** The page is for changing a saved audit, also before that is read ([opened]). */
+    val changing: Boolean = opened != null,
+    /** This person is offered "Visible to operatives" (`canSetSiteAuditVisibility`). */
+    val mayHide: Boolean = false,
+    /** A saved audit's photos on this phone, by link; null: that one could not be read. */
+    val savedPhotos: Map<String, File?> = emptyMap(),
 ) {
+    /** The stored photo of [item] is still on its way here. */
+    fun photoOnItsWay(item: SiteAuditDraftItem): Boolean = item.photo.isEmpty() && item.imageUrl != null && item.imageUrl !in savedPhotos
+
+    /** The stored photo of [item] could not be read. It stays with the audit unless another is taken. */
+    fun photoUnread(item: SiteAuditDraftItem): Boolean = item.photo.isEmpty() && item.imageUrl in savedPhotos && savedPhotos[item.imageUrl] == null
+
     /** Where the submitted audit is, from the sender's [states] (those since the app started). */
     fun sending(states: Map<String, SiteAuditSendState>): SiteAuditSendState? = draft?.let { states[it.id] } ?: SiteAuditSendState.Saved.takeIf { sent }
 
@@ -122,14 +144,14 @@ data class SiteAuditCreateUi(
     }
 
     /** iOS `canGoNext`. */
-    val canGoToItems: Boolean get() = draft?.job != null && draft.authorName.isNotBlank()
+    val canGoToItems: Boolean get() = draft?.job != null && (opened != null || draft.authorName.isNotBlank())
     val canPreview: Boolean get() = draft?.items.orEmpty().isNotEmpty() && adding == 0
 
     /** The open item has a photo on its way. */
     val photoComing: Boolean get() = item != null && item.id in photosComing
 
     /** iOS `canSave` of the item editor: a photo, and nothing the rulebook refuses. A photo on its way is waited for, or the one it replaces would be saved. */
-    val canSaveItem: Boolean get() = item != null && item.photo.isNotEmpty() && itemReady && !photoComing
+    val canSaveItem: Boolean get() = item != null && (item.photo.isNotEmpty() || item.imageUrl != null) && itemReady && !photoComing
     val canSubmit: Boolean get() = canPreview && !submitting && problem == null
 }
 
@@ -152,6 +174,9 @@ private const val JPEG = "image/jpeg"
  * Kept on the phone as the person works ([SiteAuditDraftStore]) from its first item on, as iOS, so it survives the app
  * closing; [persistIn] outlives the page, so the last words typed are kept too. Nothing is uploaded before Submit.
  * The page itself keeps which audit it was, and the item open in the editor ([filled]).
+ *
+ * The same form changes a saved audit (iOS `existingAudit`): Details, Items, then Save, for what [SiteAuditSending.openSaved]
+ * read. It is never a draft: closing the page leaves the audit as it was, and only its new photos are on the phone meanwhile.
  */
 internal class SiteAuditCreateController(
     private val engine: RulebookEngine,
@@ -170,6 +195,8 @@ internal class SiteAuditCreateController(
     private val photoTitle: String,
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = SiteAuditSender::newId,
+    /** A saved audit's photo, by its link; null when it could not be read. */
+    private val savedPhoto: suspend (link: String) -> File? = { null },
 ) : SiteAuditCreateActions {
     private val owner = SiteAuditDraftOwner(session)
     private val _ui = MutableStateFlow(SiteAuditCreateUi())
@@ -202,23 +229,45 @@ internal class SiteAuditCreateController(
 
     /** The page as it stood: which audit, where the person was in it, and the item open in the editor. [draft] only when the phone has none. */
     @Serializable
-    private data class Filled(val id: String, val draft: SiteAuditDraft?, val step: SiteAuditStep, val jobLocked: Boolean, val item: SiteAuditDraftItem?, val itemIsNew: Boolean)
+    private data class Filled(val id: String, val draft: SiteAuditDraft?, val step: SiteAuditStep, val jobLocked: Boolean, val item: SiteAuditDraftItem?, val itemIsNew: Boolean, val opened: SiteAuditDraft? = null)
 
     /** What the page keeps for when Android closes the app; null before the form is open and while it is being submitted. */
     fun filled(): String? {
         val ui = _ui.value
         val draft = ui.draft?.takeIf { !ui.submitting } ?: return null
-        ui.item?.photo?.takeIf { it.isNotEmpty() && !onDisk }?.let { store.photo(owner, draft.id, it).parentFile?.keepForPage() }
+        // A saved audit's new photos are kept by this page alone.
+        (listOfNotNull(ui.item) + draft.items.filter { ui.opened != null }).firstOrNull { it.photo.isNotEmpty() && !onDisk }
+            ?.let { store.photo(owner, draft.id, it.photo).parentFile?.keepForPage() }
         // An audit can be long and Android keeps little with a page. Once sent it goes from the phone: its page needs the job.
         val kept = if (submitted) draft.copy(items = emptyList()) else draft.takeIf { !onDisk }
-        return Filled(draft.id, kept, ui.step, ui.jobLocked, ui.item, ui.itemIsNew).asFilled()
+        return Filled(draft.id, kept, ui.step, ui.jobLocked, ui.item, ui.itemIsNew, ui.opened).asFilled()
     }
 
     /** Starts a new audit, on [job] when opened from one, opens the kept draft [draftId], or goes on from [filled]. Once. */
-    fun open(job: SiteAuditDraftJob? = null, draftId: String? = null, filled: String? = null) {
+    fun open(job: SiteAuditDraftJob? = null, draftId: String? = null, filled: String? = null) = once { load(job, draftId, readFilled(filled)) }
+
+    /** Opens the saved audit [id] of a job of [kind] to be changed, or goes on from [filled]. Once. */
+    fun openSaved(id: String, kind: String, filled: String? = null) = once { loadSaved(id, kind, readFilled<Filled>(filled)?.takeIf { it.opened != null }) }
+
+    private fun once(load: () -> Unit) {
         if (opened) return
         opened = true
-        load(job, draftId, readFilled(filled))
+        load()
+    }
+
+    private fun loadSaved(id: String, kind: String, filled: Filled?) {
+        _ui.update { it.copy(changing = true) }
+        if (filled != null) return load(null, null, filled)
+        scope.launch {
+            val again = { clearRetry(); loadSaved(id, kind, null) }
+            when (val read = sender.openSaved(session, id, kind)) {
+                is SiteAuditOpened.Ready -> load(null, null, Filled(newId(), null, SiteAuditStep.Details, jobLocked = true, null, false, read.draft))
+                SiteAuditOpened.RulesUnavailable -> _ui.update { it.copy(retry = again) }
+                SiteAuditOpened.NotAllowed -> _ui.update { it.copy(notice = SiteAuditNotice.NotAllowed) }
+                SiteAuditOpened.Gone -> _ui.update { it.copy(notice = SiteAuditNotice.NotOpened(gone = true)) }
+                SiteAuditOpened.NotRead -> _ui.update { it.copy(notice = SiteAuditNotice.NotOpened(gone = false)) }
+            }
+        }
     }
 
     private fun load(job: SiteAuditDraftJob?, draftId: String?, filled: Filled?) {
@@ -229,7 +278,8 @@ internal class SiteAuditCreateController(
             val labels = engine.siteAuditFieldLabels()
             val today = engine.dayKeyInOrganizationZone(Instant.ofEpochMilli(nowMs()).toString(), session.timeZone)
             val author = engine.personSignatureName(session.user)
-            if (types == null || general == null || labels == null || today.isNullOrBlank() || author == null) {
+            val mayHide = engine.canSetSiteAuditVisibility(session.userDocument)
+            if (types == null || general == null || labels == null || today.isNullOrBlank() || author == null || mayHide == null) {
                 _ui.update { it.copy(retry = { clearRetry(); load(job, draftId, filled) }) }
                 return@launch
             }
@@ -243,7 +293,9 @@ internal class SiteAuditCreateController(
             val sent = kept == null && filled?.step == SiteAuditStep.Submitted
             submitted = sent || kept?.submitted == true
             // Opened from the hub's list and deleted meanwhile, or a new one: an empty audit.
-            val draft = kept ?: filled?.draft
+            val changes = filled?.opened
+            val folder = filled?.id
+            val draft = kept ?: filled?.draft ?: changes?.copy(id = folder ?: newId())
                 ?: SiteAuditDraft(id = newId(), type = general, date = today, authorName = author, job = job)
             // The item that was open in the editor, with its photo unless that is gone from the phone: the editor then says so.
             val before = filled?.takeIf { !submitted && it.id == draft.id }?.item
@@ -252,7 +304,9 @@ internal class SiteAuditCreateController(
             item?.photo?.takeIf { it.isNotEmpty() && draft.items.none { saved -> saved.photo == it } }?.let(unsavedPhotos::add)
             _ui.update {
                 it.copy(
-                    draft = draft, types = types, labels = labels, retry = null, sent = sent,
+                    draft = draft, labels = labels, retry = null, sent = sent, opened = changes, mayHide = mayHide,
+                    // A type an old app stored stays one of the choices, as on the website.
+                    types = listOfNotNull(changes?.type?.takeIf { type -> type.isNotEmpty() && type !in types }) + types,
                     // Never without a job: they could not pick one.
                     jobLocked = draft.job != null && (filled?.jobLocked ?: (kept == null)), item = item, itemIsNew = item != null && filled?.itemIsNew == true,
                     photoError = if (photoGone) unreadable else it.photoError,
@@ -265,6 +319,10 @@ internal class SiteAuditCreateController(
                 )
             }
             refresh()
+            for (link in changes?.items.orEmpty().mapNotNull { it.imageUrl }.distinct()) {
+                val photo = savedPhoto(link)
+                _ui.update { it.copy(savedPhotos = it.savedPhotos + (link to photo)) }
+            }
         }
     }
 
@@ -298,7 +356,7 @@ internal class SiteAuditCreateController(
             return true
         }
         val step = when (ui.step) {
-            SiteAuditStep.Items -> SiteAuditStep.Details
+            SiteAuditStep.Items -> if (ui.submitting) return true else SiteAuditStep.Details
             SiteAuditStep.Preview -> if (ui.submitting) return true else SiteAuditStep.Items
             else -> return false
         }
@@ -317,7 +375,7 @@ internal class SiteAuditCreateController(
 
     /** The draft's job is not one of theirs any more: they pick another first. Too late once it is submitted. */
     fun jobGone() {
-        if (_ui.value.submitting || submitted) return
+        if (_ui.value.submitting || submitted || _ui.value.opened != null) return
         _ui.update { it.copy(step = SiteAuditStep.Details, item = null, jobLocked = false) }
         edit { it.copy(job = null) }
     }
@@ -330,6 +388,7 @@ internal class SiteAuditCreateController(
     override fun openItem(id: String) = openItem(isNew = false) { draft -> draft.items.firstOrNull { it.id == id } }
 
     private fun openItem(isNew: Boolean, find: (SiteAuditDraft) -> SiteAuditDraftItem?) {
+        if (_ui.value.submitting) return
         val item = _ui.value.draft?.let(find) ?: return
         _ui.update { it.copy(item = item, itemIsNew = isNew, itemReady = false, photoError = null) }
         refresh()
@@ -372,6 +431,7 @@ internal class SiteAuditCreateController(
 
     /** The bin. A photo still on its way is let go (iOS: "deleting a stuck placeholder lets the person carry on"). */
     override fun removeItem(id: String) {
+        if (_ui.value.submitting) return
         if (comes(id)) {
             noLongerComes(id)
             bringing.remove(id)?.cancel()
@@ -426,7 +486,7 @@ internal class SiteAuditCreateController(
                 val photo = keepWhole(source, nowMs()) { if (wait in waits) photoRefused(itemId, it) } ?: return@launch
                 if (itemId == null || wait !in waits || _ui.value.item?.id != itemId) return@launch dropPhoto(photo)
                 unsavedPhotos += photo.name
-                _ui.update { ui -> ui.copy(item = ui.item?.copy(photo = photo.name, fileName = photo.fileName, declaredType = JPEG, takenAtMs = photo.takenAtMs), photoError = null) }
+                _ui.update { ui -> ui.copy(item = ui.item?.copy(photo = photo.name, fileName = photo.fileName, declaredType = JPEG, takenAtMs = photo.takenAtMs, imageUrl = null), photoError = null) }
                 refresh()
             } finally {
                 noLongerWaits(wait)
@@ -496,7 +556,7 @@ internal class SiteAuditCreateController(
      */
     fun multiAdd(picked: List<suspend () -> UploadSource?>, notAdded: (Int) -> String = { unreadable }) {
         val picks = picked.take(MOST_PHOTOS_AT_ONCE).map { newId() to it }
-        if (picks.isEmpty()) return
+        if (picks.isEmpty() || _ui.value.submitting) return
         val id = _ui.value.draft?.id
         if (id == null) {
             // As [itemPhoto]: the form is on its way.
@@ -600,29 +660,33 @@ internal class SiteAuditCreateController(
         return null
     }
 
-    override fun photo(item: SiteAuditDraftItem): File? = _ui.value.draft?.takeIf { item.photo.isNotEmpty() }?.let { store.photo(owner, it.id, item.photo) }
+    override fun photo(item: SiteAuditDraftItem): File? =
+        if (item.photo.isEmpty()) _ui.value.savedPhotos[item.imageUrl] else _ui.value.draft?.let { store.photo(owner, it.id, item.photo) }
 
     // MARK: Submit
 
-    /** "Submit & generate PDF": kept on the phone as submitted, then sent; the page may close at once. */
+    /** "Submit & generate PDF": kept on the phone as submitted, then sent; the page may close at once. A saved audit's Save waits for the server. */
     override fun submit() {
         // [submitted]: it is on the phone to send; keeping it again after it went would send it twice.
         if (submitted || !_ui.value.canSubmit) return
         _ui.update { it.copy(submitting = true, notice = null) }
         scope.launch {
             val result = writing.withLock {
-                val draft = _ui.value.draft ?: return@launch
-                sender.submit(session, draft).also {
-                    if (it == SiteAuditSubmit.Kept) {
-                        submitted = true
-                        onDisk = true
-                    }
+                val ui = _ui.value
+                val draft = ui.draft ?: return@launch
+                val came = if (ui.opened == null) sender.submit(session, draft) else sender.change(session, ui.opened, draft)
+                if (came == SiteAuditSubmit.Kept || came == SiteAuditSubmit.Saved) {
+                    submitted = true
+                    onDisk = true
                 }
+                came
             }
             Feedback.saved(FeedbackOutcomes.siteAudit(result))
             _ui.update {
                 when (result) {
                     SiteAuditSubmit.Kept -> it.copy(submitting = false, step = SiteAuditStep.Submitted)
+                    SiteAuditSubmit.Saved -> it.copy(submitting = false, step = SiteAuditStep.Submitted, sent = true)
+                    is SiteAuditSubmit.NotSaved -> it.copy(submitting = false, notice = SiteAuditNotice.NotSaved(result.message))
                     is SiteAuditSubmit.Refused -> it.copy(submitting = false, notice = SiteAuditNotice.Text(result.message))
                     SiteAuditSubmit.NotAllowed -> it.copy(submitting = false, notice = SiteAuditNotice.NotAllowed)
                     SiteAuditSubmit.NotKept -> it.copy(submitting = false, notice = SiteAuditNotice.NotKept)
@@ -642,12 +706,15 @@ internal class SiteAuditCreateController(
         persistIn.launch {
             writing.withLock {
                 val draft = _ui.value.draft
-                if (draft == null || submitted || (!onDisk && draft.items.isEmpty())) return@withLock
+                val used = { _ui.value.draft?.items.orEmpty().map { it.photo } }
+                if (draft == null || submitted) return@withLock
+                // A saved audit's form is never a draft on the phone.
+                if (_ui.value.opened != null) return@withLock thenRemove.filter { it.isNotEmpty() && it !in used() }.forEach { store.removePhoto(owner, draft.id, it) }
+                if (!onDisk && draft.items.isEmpty()) return@withLock
                 if (store.save(owner, draft.copy(updatedAtMs = nowMs()))) {
                     onDisk = true
                     _ui.update { if (it.notice == SiteAuditNotice.NotKept) it.copy(notice = null) else it }
-                    val used = _ui.value.draft?.items.orEmpty().map { it.photo }
-                    thenRemove.filter { it !in used }.forEach { store.removePhoto(owner, draft.id, it) }
+                    thenRemove.filter { it.isNotEmpty() && it !in used() }.forEach { store.removePhoto(owner, draft.id, it) }
                 } else {
                     _ui.update { it.copy(notice = SiteAuditNotice.NotKept) }
                 }
@@ -664,10 +731,16 @@ internal class SiteAuditCreateController(
             val fields = listOf("customTitle" to draft.customTitle) + item?.let {
                 listOf("title" to it.title, "comments" to it.comments, "assignee" to it.assignee, "location" to it.location, "annotations" to it.annotations)
             }.orEmpty()
-            val counters = engine.siteAuditFieldCounters(fields)
+            val changes = asked.opened
+            val was = changes?.items?.firstOrNull { it.id == item?.id }
+            // A text the saved audit already has is never too long while it is left as it is.
+            val stored = listOfNotNull(changes?.let { "customTitle" to it.customTitle }) + was?.let {
+                listOf("title" to it.title, "comments" to it.comments, "assignee" to it.assignee, "location" to it.location, "annotations" to it.annotations)
+            }.orEmpty()
+            val counters = engine.siteAuditFieldCounters(fields, stored.toMap())
             val dateText = engine.dayKeyTextEach(listOf(draft.date))?.single()
-            val problem = sender.problem(draft)
-            val itemProblem = item?.let { sender.problem(draft.copy(customTitle = "", items = listOf(it))) }
+            val problem = sender.problem(draft, changes)
+            val itemProblem = item?.let { sender.problem(draft.copy(customTitle = changes?.customTitle.orEmpty(), items = listOf(it)), changes) }
             _ui.update {
                 if (counters == null || dateText == null || problem == null || (item != null && itemProblem == null)) it.copy(retry = { clearRetry(); refresh() })
                 else it.copy(
