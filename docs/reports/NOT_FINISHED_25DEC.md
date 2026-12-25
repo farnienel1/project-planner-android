@@ -237,8 +237,10 @@ by the website chat, so not here:** which days "Line manager adjustments" lists;
 photos are made; what Book yourself in says when a search finds none of your jobs; which remembered filters go by themselves on Tasks; and after
 launch, how somebody who works for two companies shows on Manage users. **Answered
 already:** questions 1 and 2 and the first half of question 6, with the others in the table above; leave booked back to back stays one row for each
-booking (you, 23 December). Question 18 is gone: the rulebook lets somebody be deleted from the Operatives list, so Android has it there now, with a
-long press and a question first.
+booking (you, 23 December); a manager booked twice for exactly the same time and place stays booked twice until a person deletes one (you, 24 December).
+The iPhone used to delete the older one by itself; since 25 December its code shows both and deletes neither, as the website and Android do, and
+people get that with the next iPhone version [Likely]. Question 18 is gone: the rulebook lets somebody be deleted from the Operatives list, so
+Android has it there now, with a long press and a question first.
 Question 26 is gone: when bank holidays can't be loaded, My Schedule and a person's leave pages say nothing of it: done as the website and the iPhone.
 
 ### Each of these holds up a screen
