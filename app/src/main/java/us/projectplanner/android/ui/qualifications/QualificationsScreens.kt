@@ -79,6 +79,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.ReasonOrRetry
+import us.projectplanner.android.ui.components.keepsMoreThanTheBar
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.materials.SearchField
 import us.projectplanner.android.ui.nav.StartsAgain
@@ -317,6 +318,9 @@ internal fun QualificationLibraryContent(
         title = stringResource(R.string.qualifications_title),
         tag = "qualifications",
         onBack = onBack,
+        // As the other tab: "Add" in the bar, the count and the two tabs under it stay over the list.
+        barStays = true,
+        headerStays = keepsMoreThanTheBar(),
         actions = {
             if (keeper.allowed) {
                 TextButton(onClick = onAdd, enabled = keeper.enabled && ready != null, modifier = Modifier.testTag("qualifications.add")) {

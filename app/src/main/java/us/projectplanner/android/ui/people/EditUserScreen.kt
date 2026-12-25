@@ -128,6 +128,7 @@ import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.RulesUnavailableRow
+import us.projectplanner.android.ui.components.keepsMoreThanTheBar
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.components.rememberTypedText
 import us.projectplanner.android.ui.files.KeepFilledForm
@@ -299,6 +300,8 @@ private fun EditUserPage(
         title = stringResource(if (ready?.operative == true) R.string.edit_operative_title else R.string.edit_user_title),
         tag = tag,
         onBack = null,
+        // iOS: Cancel and Save are in the bar and Save at the foot as well. Where both leave too little to type in, the foot's stays.
+        barStays = keepsMoreThanTheBar(),
         actions = {
             TextButton(onClick = onCancel, modifier = Modifier.testTag("$tag.cancel")) {
                 Text(stringResource(R.string.edit_user_cancel), color = Color.White)
@@ -980,7 +983,7 @@ internal fun LineManagersSheet(
     Dialog(onDismissRequest = { if (valid) onDone(ids, noManager) else alert = true }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(Modifier.fillMaxSize().background(PPInk.Page)) {
             PPPage(
-                plainBar = true, inlineTitle = true, title = stringResource(R.string.line_managers_title), tag = tag, onBack = null,
+                plainBar = true, inlineTitle = true, title = stringResource(R.string.line_managers_title), tag = tag, onBack = null, barStays = true,
                 actions = {
                     TextButton(onClick = { if (valid) onDone(ids, noManager) else alert = true }, modifier = Modifier.testTag("$tag.done")) {
                         Text(stringResource(R.string.line_managers_done), color = Color.White, fontWeight = FontWeight.SemiBold)

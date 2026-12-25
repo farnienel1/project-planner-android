@@ -105,6 +105,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.TwoSides
 import us.projectplanner.android.ui.components.namedAlertTitle
+import us.projectplanner.android.ui.components.keepsMoreThanTheBar
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.materials.OfflineNote
 import us.projectplanner.android.ui.materials.RulesRetry
@@ -525,6 +526,7 @@ internal fun JobTypesContent(
         onBack = onBack,
         // iOS: `jobTypesNavyHeader` is over the list, not in it (JobTypesManagementView.swift:12).
         barStays = true,
+        headerStays = keepsMoreThanTheBar(),
         actions = { if (list != null) BarAction(stringResource(R.string.job_types_add), "$tag.add", editing.canChange, onAdd) },
         header = {
             if (list != null) OverviewTitle(

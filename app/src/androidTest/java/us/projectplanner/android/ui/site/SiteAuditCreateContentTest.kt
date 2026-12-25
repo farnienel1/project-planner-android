@@ -293,7 +293,6 @@ class SiteAuditCreateContentTest {
         rule.onNodeWithText("1 · Door", useUnmergedTree = true).assertExists()
         // iOS's picture is 70 square here, 56 on the items list.
         rule.onNodeWithTag("siteAuditItems.row.i1.picture", useUnmergedTree = true).assertWidthIsEqualTo(70.dp).assertHeightIsEqualTo(70.dp)
-        scroll("siteAuditPreview", "siteAuditPreview.submit")
         rule.onNodeWithText("Submit & generate PDF").assertIsDisplayed()
         rule.onNodeWithTag("siteAuditPreview.submit.icon", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("siteAuditPreview.submit").performClick()
@@ -301,12 +300,24 @@ class SiteAuditCreateContentTest {
         assertEquals(listOf("submit", "back"), r.asked)
     }
 
+    /** iOS `SiteAuditPreviewStepView`: Edit and Submit are at the foot of the screen, over a long audit's photos too. */
+    @Test fun editAndSubmitStayAtTheFootOfThePreview() {
+        val r = show(base.copy(step = SiteAuditStep.Preview, draft = draft.copy(items = (1..12).map { item.copy(id = "i$it") })))
+        rule.onNodeWithTag("siteAuditPreview.submit").assertIsDisplayed()
+        rule.onNodeWithTag("siteAuditPreview.edit").assertIsDisplayed()
+        scroll("siteAuditPreview", "siteAuditItems.row.i12")
+        rule.onNodeWithTag("siteAuditItems.row.i12").assertIsDisplayed()
+        rule.onNodeWithTag("siteAuditPreview.submit").assertIsDisplayed().performClick()
+        rule.onNodeWithTag("siteAuditPreview.edit").assertIsDisplayed().performClick()
+        assertEquals(listOf("submit", "back"), r.asked)
+    }
+
     @Test fun whatStopsItIsSaid() {
         val r = show(base.copy(step = SiteAuditStep.Preview, draft = draft.copy(items = listOf(item.copy(title = ""))), problem = "Each photo needs a title before the audit can be saved.", notice = SiteAuditNotice.NotKept))
-        scroll("siteAuditPreview", "siteAuditPreview.submit")
-        rule.onNodeWithTag("siteAuditPreview.submit").assertIsNotEnabled()
-        scroll("siteAuditPreview", "siteAuditCreate.notice")
-        rule.onNodeWithTag("siteAuditCreate.notice").assertTextEquals("Could not keep this audit on the phone. Nothing was sent; your work is still here.")
+        // Over Submit at the foot, so both are in sight wherever the page is.
+        rule.onNodeWithTag("siteAuditPreview.submit").assertIsDisplayed().assertIsNotEnabled()
+        rule.onNodeWithTag("siteAuditPreview.problem").assertIsDisplayed()
+        rule.onNodeWithTag("siteAuditCreate.notice").assertIsDisplayed().assertTextEquals("Could not keep this audit on the phone. Nothing was sent; your work is still here.")
         assertEquals(emptyList<String>(), r.asked)
     }
 
@@ -447,12 +458,12 @@ class SiteAuditCreateContentTest {
             Triple(base, "siteAuditCreate", "siteAuditCreate.visibility"),
             Triple(base.copy(step = SiteAuditStep.Items, draft = draft.copy(items = listOf(item))), "siteAuditItems", "siteAuditItems.row.i1"),
             Triple(base.copy(step = SiteAuditStep.Items, item = item, itemReady = true), "siteAuditItem", "siteAuditItem.field.annotations"),
-            Triple(base.copy(step = SiteAuditStep.Preview, draft = draft.copy(items = listOf(item))), "siteAuditPreview", "siteAuditPreview.submit"),
+            Triple(base.copy(step = SiteAuditStep.Preview, draft = draft.copy(items = listOf(item))), "siteAuditPreview", "siteAuditItems.row.i1"),
             Triple(base.copy(step = SiteAuditStep.Submitted), "siteAuditSubmitted", "siteAuditSubmitted.done"),
         )
         var page by mutableStateOf(pages.first())
         val bar = mapOf("siteAuditCreate" to listOf("siteAuditCreate.next"), "siteAuditItems" to listOf("siteAuditItems.preview"), "siteAuditItem" to listOf("siteAuditItem.cancel", "siteAuditItem.save"))
-        rule.showUnderEachCondition(content = { SiteAuditCreateContent(page.first, Recorder(page.first), onClose = {}, sending = SiteAuditSendState.NotSent("No connection")) }) {
+        rule.showUnderEachCondition(content = { SiteAuditCreateContent(page.first, Recorder(page.first), onClose = {}, sending = SiteAuditSendState.NotSent("No connection")) }) { condition ->
             pages.forEach { shown ->
                 rule.runOnIdle { page = shown }
                 rule.waitForIdle()
@@ -461,6 +472,11 @@ class SiteAuditCreateContentTest {
                 rule.onNodeWithTag(last).assertIsDisplayed()
                 // The bar stays over the page: there at its end too.
                 bar[name]?.forEach { rule.onNodeWithTag(it).assertIsDisplayed(); rule.assertTextsNotCut(it) }
+                if (name == "siteAuditPreview") for (button in listOf("siteAuditPreview.submit", "siteAuditPreview.edit")) {
+                    // At the foot of the screen, or with very large text at the end of the page.
+                    if (condition.fontScale > 1.3f) scroll(name, button)
+                    rule.onNodeWithTag(button).assertIsDisplayed()
+                }
             }
         }
     }

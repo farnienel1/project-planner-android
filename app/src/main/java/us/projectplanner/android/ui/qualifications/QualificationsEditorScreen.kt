@@ -82,6 +82,7 @@ import us.projectplanner.android.ui.components.PPSegmentedControl
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.UnavailableNotice
+import us.projectplanner.android.ui.components.keepsMoreThanTheBar
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.filereport.FileReportMenu
@@ -295,6 +296,7 @@ internal fun MyQualificationsContent(
         onBack = if (mine) back else null,
         // The iPhone's Save is in its bar, and the title and the two tabs under it stay as well (QualificationsManagementView.swift:45).
         barStays = true,
+        headerStays = !mine || keepsMoreThanTheBar(),
         actions = {
             // iOS `line.3.horizontal.decrease.circle`: "Filter list".
             if (form != null) IconButton(onClick = { filtering = true }, modifier = Modifier.testTag("$tag.filter")) {

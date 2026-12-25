@@ -1,9 +1,12 @@
 package us.projectplanner.android.ui.subcontractors
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -19,6 +22,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -153,6 +157,29 @@ class SubcontractorFirmEditContentTest {
         rule.onNodeWithTag("firmEditor.save").assertIsNotEnabled()
         rule.onNodeWithTag("firmEditor.page").performScrollToNode(hasTestTag("firmEditor.offline"))
         rule.onNodeWithTag("firmEditor.offline").assertTextEquals("Connect to the internet to change this")
+    }
+
+    /** The iPhone's bar stays on both sheets: at the end of the form Save is still there. */
+    @Test fun saveStaysInSightDownBothSheets() {
+        val saved = mutableListOf<String>()
+        var firmSheet by mutableStateOf(true)
+        rule.setContent {
+            Box(Modifier.height(300.dp)) {
+                if (firmSheet) FirmEditorContent(editor, FirmSaveState(), {}, { saved += "firm" }, {}, {}, {}, {})
+                else OperativeEditorContent(operative.copy(ready = true), FirmSaveState(), {}, { saved += "operative" }, {}, {}, {})
+            }
+        }
+        rule.onNodeWithTag("firmEditor.page").performScrollToNode(hasTestTag("firmEditor.addOperative"))
+        rule.onNodeWithTag("firmEditor.addOperative").assertIsDisplayed()
+        rule.onNodeWithTag("firmEditor.cancel").assertIsDisplayed()
+        rule.onNodeWithTag("firmEditor.save").assertIsDisplayed().performClick()
+        firmSheet = false
+        rule.waitForIdle()
+        rule.onNodeWithTag("operativeEditor.page").performScrollToNode(hasTestTag("operativeEditor.trades"))
+        rule.onNodeWithTag("operativeEditor.trades").assertIsDisplayed()
+        rule.onNodeWithTag("operativeEditor.cancel").assertIsDisplayed()
+        rule.onNodeWithTag("operativeEditor.save").assertIsDisplayed().performClick()
+        assertEquals(listOf("firm", "operative"), saved)
     }
 
     /** iOS's Cancel is never greyed out: a slow save does not hold the person in either sheet. */

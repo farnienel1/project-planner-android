@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -365,6 +366,11 @@ fun PPPage(
      * list to pick from whose only Save is in it. Navy bar only (not [systemBar]).
      */
     barStays: Boolean = false,
+    /**
+     * With [barStays]: false lets what stands under the bar (the large title, the [header]) scroll with the page, the bar alone
+     * stays. For a tall header, where [keepsMoreThanTheBar] says there is no room for it.
+     */
+    headerStays: Boolean = true,
     /** Where the page is scrolled to, for a page that moves itself (the site map, to the card just opened). */
     listState: LazyListState = rememberLazyListState(),
     body: LazyListScope.() -> Unit,
@@ -374,7 +380,7 @@ fun PPPage(
     val onBack = if (leading != null) null else onBack
     if (refresh != null) {
         PPRefreshBox(refresh, tag, Modifier.fillMaxSize()) {
-            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, inlineOver, startTitle, glassBack, contentSheet, refresh = null, plainBar = plainBar, systemBar = systemBar, systemBarTitle = systemBarTitle, titleEnd = titleEnd, titleCard = titleCard, systemBarPage = systemBarPage, roundedTitle = roundedTitle, leading = leading, barStays = barStays, listState = listState, body = body)
+            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, inlineOver, startTitle, glassBack, contentSheet, refresh = null, plainBar = plainBar, systemBar = systemBar, systemBarTitle = systemBarTitle, titleEnd = titleEnd, titleCard = titleCard, systemBarPage = systemBarPage, roundedTitle = roundedTitle, leading = leading, barStays = barStays, headerStays = headerStays, listState = listState, body = body)
         }
         return
     }
@@ -390,13 +396,15 @@ fun PPPage(
         }
         return
     }
-    val top: @Composable () -> Unit = {
+    // [bar]: the buttons with the small title; [under]: what stands under them.
+    val top: @Composable (bar: Boolean, under: Boolean) -> Unit = { bar, under ->
         // One column: an item's root children would otherwise be laid over each other.
         // iOS `ppNavyHeader()`: the navy backdrop behind the header, reaching under the content sheet's rounded corners
         // (flat navy where the iOS twin has only the navy bar).
-        val overhang = if (contentSheet) CONTENT_SHEET_CORNER_OVERHANG else 0.dp
-        Column(Modifier.fillMaxWidth().then(if (plainBar) Modifier.ppNavyPlainBar(overhang) else Modifier.ppNavyHeader(overhang))) {
-            Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 20.dp)) {
+        val overhang = if (contentSheet && under) CONTENT_SHEET_CORNER_OVERHANG else 0.dp
+        // In two parts the navy is flat: the grid would start anew at the second.
+        Column(Modifier.fillMaxWidth().then(if (plainBar || !bar || !under) Modifier.ppNavyPlainBar(overhang) else Modifier.ppNavyHeader(overhang))) {
+            Column(Modifier.fillMaxWidth().then(if (bar) Modifier.statusBarsPadding().padding(top = 6.dp) else Modifier).padding(horizontal = 16.dp).padding(bottom = if (under) 20.dp else 6.dp)) {
                 val start: @Composable RowScope.() -> Unit = {
                     if (onBack != null && glassBack) {
                         OnNavyCircleButton(36.dp, "$tag.back", onBack)
@@ -407,20 +415,21 @@ fun PPPage(
                 }
                 // At least iOS's 44 pt bar; taller when a text action grows with the phone's text size (iOS Dynamic Type).
                 if (startTitle != null) {
-                    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (bar) Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
                         start()
                         StartTitle(startTitle, title, subtitle, tag, Modifier.weight(1f).padding(horizontal = 12.dp))
                         actions()
                     }
-                    header()
+                    if (under) header()
                     return@Column
                 }
-                NavyBar(start, if (inlineTitle) ({ InlineTitle(title, tag, inlineOver) }) else null, actions, Modifier.fillMaxWidth().heightIn(min = 44.dp))
+                if (bar) NavyBar(start, if (inlineTitle) ({ InlineTitle(title, tag, inlineOver) }) else null, actions, Modifier.fillMaxWidth().heightIn(min = 44.dp))
+                if (!under) return@Column
                 if (!inlineTitle) Text(title, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, fontFamily = if (roundedTitle) PPFont.Rounded else null, color = Color.White, modifier = Modifier.testTag("$tag.title"))
                 subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary) }
                 header()
             }
-            if (contentSheet) PPContentSheetTop(tag)
+            if (contentSheet && under) PPContentSheetTop(tag)
         }
     }
     val rows: LazyListScope.() -> Unit = {
@@ -429,16 +438,33 @@ fun PPPage(
     }
     if (barStays) {
         Column(Modifier.fillMaxSize().background(PPInk.Page).clearOfTheSides()) {
-            top()
-            LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("$tag.page"), state = listState, content = rows)
+            top(true, headerStays)
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("$tag.page"), state = listState) {
+                if (!headerStays) item { top(false, true) }
+                rows()
+            }
         }
         return
     }
     LazyColumn(Modifier.fillMaxSize().background(PPInk.Page).clearOfTheSides().testTag("$tag.page"), state = listState) {
-        item { top() }
+        item { top(true, true) }
         rows()
     }
 }
+
+/** The least height, in dp, and the largest text of a phone that [keepsMoreThanTheBar]. */
+private const val ROOMY_PHONE_HEIGHT = 600
+private const val ROOMY_PHONE_MAX_SCALE = 1.3f
+
+/**
+ * Whether this phone keeps more than one bar in sight while a page scrolls (a tall header under the bar, buttons at the foot), as
+ * every iPhone does. Not with very large text, on its side or on a very small phone: with the keyboard open next to nothing of
+ * the page would be left. It asks the phone, never what the keyboard leaves of it: a page put together anew as the keyboard
+ * opens would lose the box being typed in.
+ */
+@Composable
+internal fun keepsMoreThanTheBar(): Boolean =
+    LocalDensity.current.fontScale <= ROOMY_PHONE_MAX_SCALE && LocalConfiguration.current.screenHeightDp >= ROOMY_PHONE_HEIGHT
 
 /**
  * True while drawing on the navy header (the default), false under [PPSystemBar], where iOS has no navy: the header
