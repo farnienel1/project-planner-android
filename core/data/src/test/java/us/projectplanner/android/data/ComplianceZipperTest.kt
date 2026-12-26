@@ -1,6 +1,7 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -157,5 +158,35 @@ class ComplianceZipperTest {
             { work }, { share }, io = Dispatchers.Unconfined,
         )
         assertEquals(ComplianceZipOutcome.NotDownloaded("a.pdf"), failing.zip(listOf(item("a.pdf")), "2026-12-11"))
+    }
+
+    private fun zipperOver(downloader: Downloader): ComplianceZipper {
+        val engine = CannedEngine(answers("onlineOnly"))
+        return ComplianceZipper(engine, { "https://files.test/x" }, downloader, OfflineGate(engine), MutableStateFlow(true), { work }, { share }, io = Dispatchers.Unconfined)
+    }
+
+    /** Known issue #1547: a file that takes longer than a minute is waited for while more of it arrives. */
+    @Test
+    fun aBigFileOnAWeakSignalIsWaitedFor() = runTest {
+        val weak = zipperOver { _, into ->
+            repeat(10) {
+                delay(20_000)
+                into.appendBytes(byteArrayOf(1))
+            }
+            DownloadAnswer(200, null)
+        }
+        assertTrue(weak.zip(listOf(item("a.pdf")), "2026-12-11") is ComplianceZipOutcome.Ready)
+    }
+
+    @Test
+    fun aDownloadThatStandsStillIsNotDownloaded() = runTest {
+        val stalls = zipperOver { _, into ->
+            into.writeBytes(byteArrayOf(1))
+            delay(60 * 60_000L)
+            DownloadAnswer(200, null)
+        }
+        assertEquals(ComplianceZipOutcome.NotDownloaded("a.pdf"), stalls.zip(listOf(item("a.pdf")), "2026-12-11"))
+        assertTrue(work.listFiles().isNullOrEmpty())
+        assertTrue("it did not wait the hour", testScheduler.currentTime < 5 * 60_000L)
     }
 }

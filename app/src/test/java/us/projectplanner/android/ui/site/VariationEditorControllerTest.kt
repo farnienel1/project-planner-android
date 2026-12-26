@@ -1374,6 +1374,68 @@ class VariationEditorControllerTest {
         assertEquals(VariationAlert(VariationAlert.About.STATUS, VariationEditorError.Words("No permission.")), c.alert.value)
     }
 
+    /** Known issue #1582: the job's log had no room left. The save went through, and the page says the copy did not update. */
+    @Test fun aSaveWithoutItsLogSaysSo() = test {
+        val note = "The copy did not update."
+        val said = VariationAlert(VariationAlert.About.SAVED, VariationEditorError.Words(note))
+        val c = controller()
+        c.openNew()
+        c.setHeading("Extra lighting")
+        saving.answer = VariationSave.Saved("NEW-1", note)
+        c.save()
+        assertNull("saved, so the form closes", c.editor.value)
+        assertEquals(said, c.alert.value)
+        c.dismissAlert()
+        c.setStatus("v1", "submitted")
+        assertEquals(said, c.alert.value)
+        c.dismissAlert()
+        // The variation's own save had room; its file's did not.
+        saving.answer = VariationSave.Saved("NEW-1")
+        files.link = { VariationEvidenceLink(linked = it.toSet(), copyNote = note) }
+        c.openNew()
+        c.setHeading("Extra lighting")
+        c.pickEvidence(photo("wall.jpg"))
+        c.save()
+        assertNull(c.editor.value)
+        assertEquals(said, c.alert.value)
+        c.dismissAlert()
+        saving.opens = VariationOpened.Ready(json("""{"id":"v1","heading":"Wall","evidence":[{"id":"e1","fileName":"a.jpg","storagePath":"s/a"}]}"""))
+        c.openEdit("v1")
+        files.removal = VariationSave.Saved("v1", note)
+        c.removeEvidence("e1")
+        assertTrue(c.ui.evidence.isEmpty())
+        assertEquals(said, c.alert.value)
+    }
+
+    /** Its photo did not arrive either: both are said, one after the other when both are over the page. */
+    @Test fun aSaveWithoutItsLogNorItsFilesSaysBoth() = test {
+        val said = VariationAlert(VariationAlert.About.SAVED, VariationEditorError.Words("The copy did not update."))
+        val notSent = VariationEditorError.SavedWithoutFiles(1, VariationEditorError.Words("No permission."))
+        saving.answer = VariationSave.Saved("NEW-1", "The copy did not update.")
+        files.goesUp = { AttachmentOutcome.Refused("No permission.") }
+        val c = controller()
+        fun fill() { c.openNew(); c.setHeading("Extra lighting"); c.pickEvidence(photo("wall.jpg")) }
+        fill()
+        c.save()
+        assertEquals("on the form, which stays", notSent, c.ui.error)
+        assertEquals(said, c.alert.value)
+        c.dismissAlert()
+        assertNull(c.alert.value)
+        c.cancel()
+
+        // The form was closed while it saved.
+        fill()
+        saving.hold = CompletableDeferred()
+        c.save()
+        c.cancel()
+        saving.hold!!.complete(Unit)
+        assertEquals(VariationAlert(VariationAlert.About.SAVE, notSent), c.alert.value)
+        c.dismissAlert()
+        assertEquals(said, c.alert.value)
+        c.dismissAlert()
+        assertNull(c.alert.value)
+    }
+
     @Test fun numbersAsTyped() {
         assertEquals(listOf("8", "2.5", "0.125", "10", "0"), listOf(8.0, 2.5, 0.125, 10.0, 0.0).map(::numberInput))
         // As Swift's "%.3f": a half goes to the even digit ("0.062" on the iPhone, not "0.063").

@@ -29,7 +29,11 @@ import us.projectplanner.android.data.offline.OutboxFile
 import us.projectplanner.android.data.offline.ReplaySessionContext
 import us.projectplanner.android.data.offline.SessionListsReplayReads
 import us.projectplanner.android.data.write.BatchWrite
+import us.projectplanner.android.data.write.CreateGuard
+import us.projectplanner.android.data.write.FirestoreWriteSink
+import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.NewRecordSaver
+import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.EditUserSections
@@ -186,11 +190,11 @@ class PeopleOvertimeRulesEmulatorTest {
     private val emails = mutableListOf<Triple<String, String, String>>()
 
     /** The app's writer with ids the test can look up: [ids] in the order the writer asks for them. */
-    private fun App.adder(vararg ids: String): UserAdder {
+    private fun App.adder(vararg ids: String, saver: NewRecordSaver = records()): UserAdder {
         val next = ids.iterator()
         return UserAdder(
-            engine, writer, listener, MutableStateFlow(true), { org, email, invitation -> emails += Triple(org, email, invitation); null },
-            FirestoreUserDeleteReads(engine, who.db), newId = { next.next() }, notices = { rows, actor -> notices.companyActivity(rows, actor).also { told += it } },
+            engine, writer, listener, MutableStateFlow(true), { invite -> emails += Triple(invite.organizationId, invite.email, invite.invitationId); null },
+            FirestoreUserDeleteReads(engine, who.db), saver, newId = { next.next() }, notices = { rows, actor -> notices.companyActivity(rows, actor).also { told += it } },
         )
     }
 
@@ -287,7 +291,7 @@ class PeopleOvertimeRulesEmulatorTest {
 
     private suspend fun App.newGhost(key: String): String {
         val ghost = id(key)
-        val draft = NewGhost("Gus", ghost, "day", 150.0, listOf(max.uid), leave)
+        val draft = NewGhost(ghost, "Gus", ghost, "day", 150.0, listOf(max.uid), leave)
         assertEquals(AddUserResult.Created(null, null, null), adder(ghost).createGhost(session, addContext(), draft, nameConfirmed = true))
         assertTrue("$told", told.last().let { it.written > 0 && it.notWritten == 0 })
         assertNotNull(stored(engine.payProfilePath(session.organizationId, ghost)!!))
@@ -303,7 +307,7 @@ class PeopleOvertimeRulesEmulatorTest {
             val invitation = id("invitation")
             val email = "$ghost@example.test"
             val given = adder(invitation).giveAppAccess(session, ghostDocument(ghost), " ${email.uppercase()} ")
-            assertEquals(AppAccessResult.Given(email, null, UnsentInvite(session.organizationId, email, invitation)), given)
+            assertEquals(AppAccessResult.Given(email, null, UnsentInvite(session.organizationId, email, invitation, session.uid)), given)
             assertEquals(email, stored("users/$ghost")!!.text("email"))
             assertEquals(who.uid, stored("users/$ghost")!!.text("updatedBy"))
             assertEquals(ghost, stored("organizations/${session.organizationId}/userEmails/$email")!!.text("userId"))
@@ -334,6 +338,24 @@ class PeopleOvertimeRulesEmulatorTest {
             )
             assertEquals("permission-denied", (forced as WriteResult.Failed).code)
             assertEquals("", stored("users/$ghost")!!.text("email").orEmpty())
+        }
+    }
+
+    /**
+     * A manager's ghost on a slow signal: the answer is lost and Firestore sends it again, which the rules refuse a manager. It is
+     * looked for in the company's people and is there, once, with its pay profile and the word to the admins.
+     */
+    @Test fun aManagersGhostWhoseAnswerWasLostIsAddedOnce() = runBlocking<Unit> {
+        rig()
+        signedIn(mia) {
+            val ghost = id("lostgus")
+            val lost = FirestoreWriter(engine, SentTwice(FirestoreWriteSink(who.db)), PendingWrites(), createGuard = CreateGuard.App)
+            val draft = NewGhost(ghost, "Gus", ghost, "day", 150.0, listOf(max.uid), leave)
+            val result = adder(saver = NewRecordSaver(engine, lost, scope)).createGhost(session, addContext(), draft, nameConfirmed = true)
+            assertEquals(AddUserResult.Created(null, null, null), result)
+            assertTrue("$told", told.single().let { it.written > 0 && it.notWritten == 0 })
+            assertNotNull(stored(engine.payProfilePath(session.organizationId, ghost)!!))
+            assertEquals(1, roster().count { it.text("surname") == ghost })
         }
     }
 

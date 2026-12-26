@@ -109,7 +109,7 @@ class AttachmentRulesEmulatorTest {
     }
 
     private inner class Variations(val who: WriterRulesRig.Person, val session: Session) {
-        val editor = VariationEditor(engine, rig().writer(who.db), FirestoreDocumentReader(who.db), OfflineGate(engine), MutableStateFlow(true), { _, _, _ -> })
+        val editor = VariationEditor(engine, rig().writer(who.db), FirestoreDocumentReader(who.db), FirestoreUserDeleteReads(engine, who.db), OfflineGate(engine), MutableStateFlow(true), { _, _, _ -> })
         val uploader = AttachmentUploader(engine, StorageUploader(engine, Store(who)), { storage(who).reference.child(it).downloadUrl.await().toString() }, CoroutineScope(Dispatchers.Default + SupervisorJob()), { who.uid })
 
         suspend fun upload(id: String) = uploader.upload(session, AttachmentPlace.Variation("JOB-1"), source(jpeg, "$id.jpg", "image/jpeg"))

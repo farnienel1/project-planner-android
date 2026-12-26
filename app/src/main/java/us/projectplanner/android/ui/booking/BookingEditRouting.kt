@@ -16,7 +16,7 @@ import us.projectplanner.android.rulebook.EditSlotSave
  * as `next`, and which message a result shows. Every value placed in `next` is one the screen already holds (a slot word
  * the rulebook gave, the times on the wheels, the break switch). What a slot stores (its word, its times, its break) and
  * whether the person changed the hours are `editSlotSave`'s answer (rulebook 1.144.0, P74, and 1.160.0); [next] only
- * leaves out of it what is stored already (RULEBOOK §1 "Never re-save what you didn't change").
+ * leaves it out when it is what is stored already (RULEBOOK §1 "Never re-save what you didn't change").
  *
  * iOS: `DailyOverviewView.saveOperativeBookingEdit` / `saveManagerBookingEdit` and `ScheduleBookingEditSave` build the
  * whole changed booking and the store writes only the fields that differ (`BookingWritePatch`).
@@ -32,30 +32,32 @@ object BookingEditRouting {
     data class Opened(val slot: String, val start: String, val end: String, val breakRemoved: Boolean)
 
     /**
-     * `next` for a save: the four fields of [saved] (`editSlotSave`, or `editHoursOnlySave` for a firm's booking) that
-     * differ from [stored]; a null time is a field to remove. Nothing at all when the rulebook says nobody changed the
-     * hours (`hoursChanged` false, 1.160.0 §4.3; RULEBOOK §1).
+     * `next` for a save: the four hours fields of [saved] (`editSlotSave`, or `editHoursOnlySave` for a firm's booking)
+     * together, as the form shows them, when one of them differs from [stored]; a null time is a field to remove. RULEBOOK
+     * §1 writes "the slot with its clock times and break" together (`BOOKING_SLOT_WRITE_GROUP`), so a colleague's save in
+     * between never leaves hours that neither screen showed. Nothing at all when none differs, or when the rulebook says
+     * nobody changed the hours (`hoursChanged` false, 1.160.0 §4.3).
      */
     fun next(stored: EditSlotFields, saved: EditSlotSave): JsonObject {
-        val out = LinkedHashMap<String, JsonElement>()
         val now = saved.fields
-        if (saved.hoursChanged) {
-            if (now.timeSlot != stored.timeSlot) out["timeSlot"] = text(now.timeSlot)
-            if (now.workStartTime != stored.workStartTime) out["workStartTime"] = text(now.workStartTime)
-            if (now.workEndTime != stored.workEndTime) out["workEndTime"] = text(now.workEndTime)
-            if (now.isBreakRemoved != stored.isBreakRemoved) out["isBreakRemoved"] = JsonPrimitive(now.isBreakRemoved)
-        }
-        return JsonObject(out)
+        if (!saved.hoursChanged || now == stored) return JsonObject(emptyMap())
+        return JsonObject(mapOf(
+            "timeSlot" to text(now.timeSlot),
+            "workStartTime" to text(now.workStartTime),
+            "workEndTime" to text(now.workEndTime),
+            "isBreakRemoved" to JsonPrimitive(now.isBreakRemoved),
+        ))
     }
 
     private fun text(value: String?): JsonElement = value?.let(::JsonPrimitive) ?: JsonNull
 
     /**
      * The slot or times change with this save (iOS: `updated.timeSlot != booking.timeSlot || updated.workStartTime !=
-     * booking.workStartTime || updated.workEndTime != booking.workEndTime`). [next] holds only what changed ([next]), so
-     * a slot field in it is a change.
+     * booking.workStartTime || updated.workEndTime != booking.workEndTime`). Not the break alone, though [next] sends the
+     * slot and the times with it.
      */
-    fun timesChanged(next: JsonObject): Boolean = SLOT_FIELDS.any { it in next }
+    fun timesChanged(stored: EditSlotFields, saved: EditSlotSave): Boolean =
+        saved.hoursChanged && saved.fields.copy(isBreakRemoved = stored.isBreakRemoved) != stored
 
     /**
      * Whether Save asks the leave clash gate first (known issue #56): a labour or manager schedule booking whose slot or
@@ -65,9 +67,7 @@ object BookingEditRouting {
      */
     fun leaveGateRuns(collection: String, request: BookingEditRequest.Save): Boolean =
         (collection == BookingCollection.LABOUR || collection == BookingCollection.MANAGER_SCHEDULE) &&
-            (timesChanged(request.next) || request.asksLeave || request.movedTo != null)
-
-    private val SLOT_FIELDS = listOf("timeSlot", "workStartTime", "workEndTime")
+            (request.timesChanged || request.asksLeave || request.movedTo != null)
 
     /**
      * The rate to pass from `overtimeMultiplierMoveFields`' answer (iOS `savedOtMultiplierOverride`): `{}` keeps the

@@ -15,6 +15,7 @@ import us.projectplanner.android.data.MyProfile
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.ViewerState
 import us.projectplanner.android.data.everyJobNamed
+import us.projectplanner.android.rulebook.text
 
 /**
  * Who is asking, for a queued booking delete's `canDeleteBooking` at replay (known issue #50): the read plans'
@@ -27,6 +28,8 @@ data class ReplayBookingAccess(
     val managers: List<JsonObject>,
     /** The small works whose id one of the [jobs] has too (`Live.Rows.twinSmallWorks`), for a notice about one of them. */
     val twinSmallWorks: List<JsonObject> = emptyList(),
+    /** A read behind the [jobs] failed (`Live.Rows.failedSources`): one that is not among them may still be stored. */
+    val jobsFailed: Boolean = false,
 ) {
     /**
      * [jobs] to look one job up in by its id, when the booking, variation or material names the job's [collection]
@@ -34,6 +37,9 @@ data class ReplayBookingAccess(
      * before that project. Null or `projects`: the project.
      */
     fun jobsFor(collection: String?): List<JsonObject> = if (collection == "smallWorks") twinSmallWorks + jobs else jobs
+
+    /** The ids of the loaded jobs of one [collection], `projects` or `smallWorks`; an id stored in both is in both lists. */
+    fun jobIds(collection: String): List<String> = (jobs + twinSmallWorks).filter { it.text("collection") == collection }.mapNotNull { it.text("id") }
 }
 
 /**
@@ -137,7 +143,7 @@ class SessionListsReplayReads(
         // Every job named, not only an operative's booked ones: a change is never judged without the job it is on.
         val jobRows = jobs.everyJobNamed().first() as? Live.Rows ?: return@waited null
         val managerRows = managers.first() as? Live.Rows ?: return@waited null
-        ReplayBookingAccess(ready.viewer.viewer, jobRows.items, managerRows.items, jobRows.twinSmallWorks)
+        ReplayBookingAccess(ready.viewer.viewer, jobRows.items, managerRows.items, jobRows.twinSmallWorks, jobsFailed = jobRows.failedSources > 0)
     }
 
     override suspend fun linkedRowInputs(): LinkedRowInputs? = waited {

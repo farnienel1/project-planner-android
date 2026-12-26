@@ -210,6 +210,10 @@ class VariationTrackerRulesTest {
         assertEquals("Change number", engine.textConstant(VariationTrackerText.CHANGE_NUMBER_BUTTON_LABEL))
         assertEquals("Use it again", engine.textConstant(VariationTrackerText.USE_AGAIN_BUTTON_LABEL))
         assertEquals("Order saved. No numbers changed.", engine.variationRenumberSavedMessage(emptyList(), copiesFailed = false))
+        // A job's log with no room left: everything else is saved, and this is said of it.
+        val copiesFailed = "The copy older iPhone builds read did not all update — save again."
+        assertEquals(copiesFailed, engine.textConstant(VariationTrackerText.COPIES_FAILED_TEXT))
+        assertEquals("Order saved. No numbers changed. $copiesFailed", engine.variationRenumberSavedMessage(emptyList(), copiesFailed = true))
         assertEquals("Nothing was renumbered: No signal", engine.variationRenumberFailedMessage("No signal"))
         assertEquals("VO-003 is open again. Drag it to its new place.", engine.variationReopenedMessage("VO-003"))
         // Not in the offline matrix (iOS `UnlistedOfflineAction.renumberVariations`): online only.

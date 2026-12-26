@@ -1,11 +1,16 @@
 package us.projectplanner.android.ui.gates
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -15,8 +20,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.SmallPhoneLargeFont
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextMatchesIosLimit
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.scrollIntoReach
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
 
 /**
  * The account gates GateScreensTest doesn't open: the account that can't be read and the organisation that isn't there
@@ -59,6 +71,57 @@ class AccountGatesContentTest {
         rule.onNodeWithTag("organizationNotFound.tryAgain").scrollIntoReach().assertIsDisplayed().performClick()
         assertEquals(1, retries)
         rule.onNodeWithTag("organizationNotFound.signOut").scrollIntoReach().assertIsDisplayed()
+    }
+
+    /** `SessionGate.TrialBlocked` with another company: the rulebook's sentence, Switch organisation and Sign Out, and nothing else. */
+    @Test fun aClosedCompanyOffersTheOtherOnesUnderEachCondition() {
+        val words = "Email info@projectplanner.us to unlock this organisation."
+        var switches = 0
+        rule.showUnderEachCondition(content = { CompanyClosedGate(words, onSwitch = { switches++ }, onSignOut = { signOuts++ }) }) { condition ->
+            // The address is wider than a small phone at the largest text; SwiftUI's title has no line limit and breaks it too.
+            rule.textOf("companyClosed.headline").assertUsable().assertTextEquals(words).assertTextMatchesIosLimit(Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
+            if (condition.dark) rule.textOf("companyClosed.headline").assertStandsOutInDark()
+            rule.onNodeWithTag("companyClosed.switchOrganisation").assertUsable().performClick()
+            rule.textOf("companyClosed.switchOrganisation").assertTextEquals("Switch organisation").assertTextNotCut()
+            rule.onNodeWithTag("companyClosed.signOut").assertUsable()
+            rule.onNodeWithTag("companyClosed.deleteMyAccount").assertDoesNotExist()
+            rule.onNodeWithText("Try again").assertDoesNotExist()
+        }
+        assertEquals(PhoneCondition.entries.size, switches)
+    }
+
+    @Test fun signingOutOfAClosedCompanyIsAskedFirst() {
+        rule.setContent { CompanyClosedGate("Locked", onSwitch = {}, onSignOut = { signOuts++ }) }
+        rule.onNodeWithTag("companyClosed.signOut").performClick()
+        assertEquals(0, signOuts)
+        rule.onNodeWithTag("companyClosed.signOutConfirm").performClick()
+        assertEquals(1, signOuts)
+    }
+
+    /** With another company they can go there from one that is not there or refuses them; without one it is not offered. */
+    @Test fun aMissingOrganisationOffersTheOtherOnesUnderEachCondition() = offersTheOtherOnes("organizationNotFound") {
+        OrganizationNotFoundScreen(onRetry = { retries++ }, onSignOut = {}, onSwitch = it)
+    }
+
+    @Test fun anUnreadableOrganisationOffersTheOtherOnesUnderEachCondition() = offersTheOtherOnes("accountUnreadable") {
+        AccountUnreadableScreen(onRetry = { retries++ }, onSignOut = {}, onSwitch = it)
+    }
+
+    private fun offersTheOtherOnes(tag: String, page: @Composable (onSwitch: (() -> Unit)?) -> Unit) {
+        var switches = 0
+        var another by mutableStateOf(true)
+        val onSwitch: () -> Unit = { switches++ }
+        rule.showUnderEachCondition(content = { page(onSwitch.takeIf { another }) }) { condition ->
+            rule.onNodeWithText("Try again").assertUsable().performClick()
+            rule.onNodeWithTag("$tag.switchOrganisation").assertUsable().performClick()
+            rule.textOf("$tag.switchOrganisation").assertTextEquals("Switch organisation").assertTextNotCut()
+            if (condition.dark) rule.textOf("$tag.switchOrganisation").assertStandsOutInDark()
+            rule.onNodeWithTag("$tag.signOut").assertUsable()
+        }
+        assertEquals(PhoneCondition.entries.size to PhoneCondition.entries.size, switches to retries)
+        another = false
+        rule.onNodeWithTag("$tag.switchOrganisation").assertDoesNotExist()
+        rule.onNodeWithTag("$tag.signOut").assertExists()
     }
 
     @Test fun aRefusedCompanyShowsTheRulebooksWordsWithTryAgain() {

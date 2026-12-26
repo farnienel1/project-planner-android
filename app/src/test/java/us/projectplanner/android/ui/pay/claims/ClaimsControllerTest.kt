@@ -892,19 +892,20 @@ class ClaimsControllerTest {
         advanceUntilIdle()
         val picked = form.ui.value!!.pending.single()
         assertTrue("ready to save", form.ui.value!!.canSave)
+        // `runCurrent` while the upload is held: a minute of nothing going up ends it (known issue #1549).
         form.save()
-        advanceUntilIdle()
+        runCurrent()
         assertTrue("held mid-upload", form.ui.value!!.saving != null)
 
         assertTrue("Add evidence works while saving, as iOS", form.ui.value!!.canAddEvidence)
         val late = pick(".pdf")
         form.addEvidence { pdfPick(late) }
-        advanceUntilIdle()
+        runCurrent()
         assertEquals("the pick joins the form", 2, form.ui.value!!.pending.size)
         form.edit { it.copy(title = "Tiling, day 2") }
         form.removeKept(keptReceipt)
         form.removePending(picked)
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(emptyList<JsonObject>(), form.ui.value!!.kept)
         assertEquals(listOf(late), form.ui.value!!.pending.map { it.source.file })
         assertTrue("the upload under way still has its file", picked.source.file.exists())
@@ -1034,7 +1035,7 @@ class ClaimsControllerTest {
 
         // While it is being saved nothing is kept: a form brought back then could save the same thing twice.
         again.save()
-        advanceUntilIdle()
+        runCurrent()
         assertTrue("held mid-upload", again.ui.value!!.saving != null)
         assertNull(again.filled())
         // The save's fields have no canned answer: it was not saved, so the form is kept again.

@@ -7,11 +7,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -207,6 +210,14 @@ class WorkCatalogueData(
         .startedAgain(org.asked) { it == CatalogueState.RulesUnavailable }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
+
+    /**
+     * The jobs as the server has them now, for the job type names still on them (`jobTypeDeleteRefusal`); null when it has
+     * not answered within [waitMs].
+     */
+    suspend fun jobsNow(): Live? = withTimeoutOrNull(waitMs) {
+        org.jobs.filterNotNull().first { it !is Live.Rows || it.serverAnswered || it.failedSources > 0 }
+    }
 
     /** The firms, in the reader's order, and whether this person manages them. */
     val subcontractors: Flow<CatalogueState<SubcontractorsPage>> = org.subcontractors

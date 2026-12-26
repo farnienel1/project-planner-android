@@ -110,7 +110,8 @@ sealed interface AccountTypeChange {
  * `accountTypeChangeWrites({ person, kind, organizationId, roster, permissions, members, creatorUserId })`: every write of a
  * user type change in this organisation, as one batch. [person] is the stored users document with its `id` and, as
  * `organizationId`, the company their account names (blank when it names none, never the open one in its place); [roster] the
- * organisation's users documents (`id`, `email`, `organizationId`); [screen] the sheet's toggles; [members] and
+ * organisation's users documents, each once (`id`, `email`, `organizationId`, and `accountNamesNoCompany` where that is known: a
+ * second account that names no company is not written, only its entry among [members]; 1.197.0); [screen] the sheet's toggles; [members] and
  * [creatorUserId] are the organisation document's. Somebody whose account names no company and who is among [members] gets
  * the level on that list and their membership, never on their account (1.191.0).
  * iOS: `CanonicalBusinessEngine.accountTypeChangeWrites` (`UserStore.changeAccountType`).
@@ -191,8 +192,10 @@ suspend fun RulebookEngine.canChangeSuperAdmin(viewer: JsonObject, target: JsonO
 
 /**
  * `superAdminSuccessors(roster, currentUserId, { organizationId })` (1.170.0, P695): who may take over, in the order shown.
- * [roster] is the folded roster (`rosterPeople`), as `parseUserDocument` reads it; [organizationId] the open company, so that
- * nobody whose own company is another one is among them (1.179.0, P796). Since 1.188.0 (point 129) by name, somebody
+ * [roster] is the people list (`rosterPeople`) and after it every other account of the company, each as `parseUserDocument` reads
+ * it: of several accounts on one email the first of this company decides (1.197.0). [organizationId] is the open company, so that
+ * nobody whose own company is another one is among them (1.179.0, P796), nor anybody whose row says `accountNamesNoCompany`
+ * (1.197.0, P950). Since 1.188.0 (point 129) by name, somebody
  * without one by their email, so the rows keep their `firstName` and `surname`; since 1.196.0 never a ghost, so they keep
  * their `ghost` too. iOS: `EditUserView.superAdminTransferCandidates` in Swift.
  */
@@ -246,9 +249,10 @@ suspend fun RulebookEngine.superAdminChangeQuestions(people: List<JsonObject>, m
  * from one person to another, as one batch: the organisation's creator and `members` entry, the new Super Admin's flags,
  * and those of whoever is no longer it. [roster] is every users document of the organisation as stored, with its `id` and,
  * as `homeOrganizationId`, the company the account names: the account of somebody whose own company is another one is not
- * written, only this company and their membership of it (1.191.0). Its `ghost` stays on the row (1.196.0).
- * `Answered(null)`: the rule refused it, so nothing is changed ([toUserId] is [fromUserId], missing or a ghost). Null: no
- * answer. iOS: `CanonicalBusinessEngine.superAdminTransferWrites` (`UserStore.transferSuperAdmin`), where both are null.
+ * written, only this company and their membership of it (1.191.0). Its `ghost` stays on the row (1.196.0), and
+ * `accountNamesNoCompany` where that is known: such an account is left alone too, but for [fromUserId]'s own (1.197.0).
+ * `Answered(null)`: the rule refused it, so nothing is changed ([toUserId] is [fromUserId], missing, a ghost, or somebody whose
+ * account names no company). Null: no answer. iOS: `CanonicalBusinessEngine.superAdminTransferWrites` (`UserStore.transferSuperAdmin`), where both are null.
  */
 suspend fun RulebookEngine.superAdminTransferWrites(
     organizationId: String,

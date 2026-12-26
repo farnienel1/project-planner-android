@@ -65,6 +65,7 @@ import androidx.compose.material.icons.rounded.ToggleOn
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.ui.focus.onFocusChanged
 import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -130,13 +131,13 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.keepsMoreThanTheBar
+import us.projectplanner.android.ui.components.rememberFollowingText
 import us.projectplanner.android.ui.components.spokenAsChosen
 import us.projectplanner.android.ui.components.spokenAsHeading
 import us.projectplanner.android.ui.components.spokenAsTicked
 import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.stateItems
-import us.projectplanner.android.ui.components.rememberTypedText
 import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.leave.LeavePalette
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
@@ -576,7 +577,7 @@ private fun DetailsCard(ui: EditUserUi, actions: EditUserActions, tag: String, r
     val person = loaded.summary.person
     Card {
         val name = ui.name
-        if (name != null) NameRows(name, ui.draft, loaded.organizationName, enabled = ui.takesChanges, actions, tag)
+        if (name != null) NameRows(name, loaded.organizationName, enabled = ui.takesChanges, actions, tag)
         else StaticRow(Icons.Rounded.Person, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.edit_user_name), nameOf(person), "$tag.detail.name")
         if (!loaded.canWriteName && loaded.canEdit) {
             // RULEBOOK §11 `canWriteMemberName`: the name is locked for writers the rules refuse.
@@ -585,7 +586,7 @@ private fun DetailsCard(ui: EditUserUi, actions: EditUserActions, tag: String, r
         if (!loaded.ghost) {
             RowDivider(start = 58.dp)
             val email = ui.email
-            if (email != null) EmailRow(email, ui.draft, enabled = ui.takesChanges, actions, tag)
+            if (email != null) EmailRow(email, enabled = ui.takesChanges, actions, tag)
             else StaticRow(Icons.Rounded.Email, PPInk.Blue, PPInk.BlueTint, stringResource(R.string.edit_user_email), person.textOrDash("email"), "$tag.detail.email")
             loaded.emailElsewhereMessage?.let {
                 // Whose email it is to change (`homeCompanyEditRefusal`, 1.187.0), as web's field says under it.
@@ -594,7 +595,7 @@ private fun DetailsCard(ui: EditUserUi, actions: EditUserActions, tag: String, r
             RowDivider(start = 58.dp)
             val mobile = ui.mobile
             val none = loaded.details?.noneText?.takeIf { person.text("mobileNumber").isNullOrBlank() }
-            if (mobile != null) MobileRow(mobile, ui.draft, enabled = ui.takesChanges && loaded.details?.read != false, actions, tag, none)
+            if (mobile != null) MobileRow(mobile, enabled = ui.takesChanges && loaded.details?.read != false, actions, tag, none)
             else StaticRow(Icons.Rounded.Phone, PPInk.Green, PPInk.GreenTint, stringResource(R.string.edit_user_mobile), none ?: person.textOrDash("mobileNumber"), "$tag.detail.mobile")
         } else {
             RowDivider(start = 58.dp)
@@ -667,12 +668,18 @@ private fun SetupCard(ui: EditUserUi, actions: EditUserActions, tag: String, onQ
         )
     }
     if (picking) {
+        // As the list opened: Done with the same people picks nobody, though a colleague chose others while it was open.
+        val openedIds = rememberSaveable { ArrayList(ui.selectedLineManagers) }
+        val openedNone = rememberSaveable { ui.noLineManager }
         LineManagersSheet(
             candidates = loaded.candidates,
             selected = ui.selectedLineManagers,
             none = ui.noLineManager,
             options = loaded.lineManagerOptions,
-            onDone = { ids, none -> picking = false; actions.setLineManagers(ids, none) },
+            onDone = { ids, none ->
+                picking = false
+                if (none != openedNone || ids.toSet() != openedIds.toSet()) actions.setLineManagers(ids, none)
+            },
         )
     }
 }
@@ -697,7 +704,7 @@ private fun TradePicker(ui: EditUserUi, actions: EditUserActions, tag: String) {
         }
     }
     if (ui.tradeCustomShown) {
-        val typed = rememberTypedText(ui.trade.custom)
+        val typed = rememberFollowingText(ui.trade.custom, ui.takesChanges)
         Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 60.dp, end = 14.dp, bottom = 10.dp), contentAlignment = Alignment.CenterStart) {
             if (typed.text.isEmpty()) Text(stringResource(R.string.edit_user_trade_custom_hint), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
             BasicTextField(
@@ -711,7 +718,7 @@ private fun TradePicker(ui: EditUserUi, actions: EditUserActions, tag: String) {
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = PPInk.Ink, fontWeight = FontWeight.Medium),
                 cursorBrush = SolidColor(PPInk.Blue),
-                modifier = Modifier.fillMaxWidth().spokenField(stringResource(R.string.edit_user_trade_custom_hint), typed.text).testTag("$tag.tradeCustom"),
+                modifier = Modifier.fillMaxWidth().onFocusChanged { typed.focused(it.isFocused) }.spokenField(stringResource(R.string.edit_user_trade_custom_hint), typed.text).testTag("$tag.tradeCustom"),
             )
         }
     }

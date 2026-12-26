@@ -1,6 +1,8 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -30,9 +32,12 @@ import org.junit.Test
 import us.projectplanner.android.data.write.ArrayUnionMarker
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.LookBy
+import us.projectplanner.android.data.write.NewRecordSaver
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.data.write.SinkOp
+import us.projectplanner.android.data.write.cannedWriteRules
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.FormerPersonOffer
 import us.projectplanner.android.rulebook.PlannedQuery
@@ -64,6 +69,8 @@ class UserAdderTest {
             val hit = calls.firstOrNull {
                 it["function"]!!.jsonPrimitive.content == function && (constant || it["args"] == args)
             }
+            // What the server's copy says of a save whose answer was lost (1.186.0); the real one is `LostAnswerRulesTest`'s.
+            if (hit == null && function == "newRecordSaveOutcome") return RuleAnswer.Value(cannedWriteRules.getValue(function)(args))
             // The rulebook's sentence (1.194.2); the packed one is read on the emulator (`AddUserRulesTest`).
             if (hit == null && constant && function == "EMAIL_ALREADY_USED_MESSAGE") return RuleAnswer.Value(JsonPrimitive(EMAIL_ALREADY_USED))
             // Stand-ins for the two claim rules (1.172.0, P61) with this class's company and emails; the real ones are
@@ -151,8 +158,9 @@ class UserAdderTest {
         var problem: String? = null
         /** A slow connection: when set, a send waits for it. */
         var hold: CompletableDeferred<Unit>? = null
-        override suspend fun send(organizationId: String, email: String, invitationId: String): String? {
-            sent += Triple(organizationId, email, invitationId)
+        override suspend fun send(invite: UnsentInvite): String? {
+            assertEquals("under the sign-in of whoever asked", "a1", invite.senderUid)
+            sent += Triple(invite.organizationId, invite.email, invite.invitationId)
             hold?.await()
             return problem
         }
@@ -246,8 +254,9 @@ class UserAdderTest {
         val server = Server(users, docs, unreadable, refused)
         val company = Company(roster)
         company.documents["organizations/org1"] = ServerRead.Found(json("""{"creatorUserId":"a1","members":{"a1":"admin","m1":"manager","o1":"operative"}}"""))
+        val writer = FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000)
         val adder = UserAdder(
-            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), server, online, emails, company,
+            engine, writer, server, online, emails, company, NewRecordSaver(engine, writer, CoroutineScope(Dispatchers.Unconfined)),
             { ids.removeFirst() }, readWaitMillis = 1_000, invitesOn = invitesOn, notices = notices,
         )
         return Setup(engine, sink, emails, adder, online, notices, server, company)
@@ -317,7 +326,7 @@ class UserAdderTest {
     fun aFailedSetUpEmailStillCreatesTheInvitationAndSaysWhy() = runTest {
         val s = setup()
         s.emails.problem = "the email service answered 500"
-        val unsent = UnsentInvite("org1", "nia@x.test", "id2")
+        val unsent = UnsentInvite("org1", "nia@x.test", "id2", "a1")
         assertEquals(AddUserResult.Created("the email service answered 500", unsent = unsent), s.adder.invite(session(), context(), invite(), nameConfirmed = false))
         assertEquals(1, s.sink.batches.size)
 
@@ -668,7 +677,7 @@ class UserAdderTest {
     fun appAccessWritesTheEmailInvitationAndClaimInOneBatchThenSendsTheEmail() = runTest {
         val s = setup(first = upgradeAnswers())
         val result = s.adder.giveAppAccess(session(), storedGhost, "Nia@X.test ")
-        assertEquals(s.engine.missed.toString(), AppAccessResult.Given("nia@x.test", null, UnsentInvite("org1", "nia@x.test", "id1")), result)
+        assertEquals(s.engine.missed.toString(), AppAccessResult.Given("nia@x.test", null, UnsentInvite("org1", "nia@x.test", "id1", "a1")), result)
         val ops = s.sink.batches.single()
         assertEquals(listOf("users/g1", "invitations/id1", "organizations/org1/userEmails/nia@x.test"), ops.map { it.path })
         assertEquals(
@@ -692,7 +701,7 @@ class UserAdderTest {
         runCurrent()
         assertEquals("both still wait for the one email", listOf(false, false), listOf(first.isCompleted, second.isCompleted))
         s.emails.hold!!.complete(Unit)
-        val given = AppAccessResult.Given("nia@x.test", null, UnsentInvite("org1", "nia@x.test", "id1"))
+        val given = AppAccessResult.Given("nia@x.test", null, UnsentInvite("org1", "nia@x.test", "id1", "a1"))
         assertEquals(s.engine.missed.toString(), listOf(given, given), listOf(first.await(), second.await()))
         assertEquals("the last to ask tells it", listOf("first"), passedOn)
         assertEquals(1, s.sink.batches.size)
@@ -713,7 +722,7 @@ class UserAdderTest {
         assertEquals(listOf(false, false, false), asked.map { it.isCompleted })
         s.server.hold!!.complete(Unit)
         val refused = AppAccessResult.Refused(EMAIL_ALREADY_USED)
-        val given = AppAccessResult.Given("nia@x.test", null, UnsentInvite("org1", "nia@x.test", "id1"))
+        val given = AppAccessResult.Given("nia@x.test", null, UnsentInvite("org1", "nia@x.test", "id1", "a1"))
         assertEquals(s.engine.missed.toString(), listOf(refused, given, refused), asked.awaitAll())
         assertEquals("the first one's refusal is the third one's to tell; the second has its own answer", listOf(0), passedOn)
         assertEquals(1, s.sink.batches.size)
@@ -729,7 +738,7 @@ class UserAdderTest {
             s.server.hold = CompletableDeferred()
             val asked = listOf("Nia@X.test ", "other@x.test").map { email -> async { s.adder.giveAppAccess(session(), storedGhost, email) }.also { runCurrent() } }
             s.server.hold!!.complete(Unit)
-            val first = if (confirmed) AppAccessResult.Given("nia@x.test", null, UnsentInvite("org1", "nia@x.test", "id1")) else AppAccessResult.Refused(UserAdder.NOT_CONFIRMED_MESSAGE)
+            val first = if (confirmed) AppAccessResult.Given("nia@x.test", null, UnsentInvite("org1", "nia@x.test", "id1", "a1")) else AppAccessResult.Refused(UserAdder.NOT_CONFIRMED_MESSAGE)
             assertEquals("confirmed $confirmed: ${s.engine.missed}", listOf(first, first), asked.awaitAll())
             assertEquals(1, s.sink.batches.size)
         }
@@ -767,7 +776,7 @@ class UserAdderTest {
         assertTrue(s.sink.written.isEmpty())
     }
 
-    private val ghost = NewGhost(firstName = "Gus", surname = "Ghost", payBasis = "day", rate = 180.0, lineManagerIds = listOf("m1"), leave = leave)
+    private val ghost = NewGhost(id = "id1", firstName = "Gus", surname = "Ghost", payBasis = "day", rate = 180.0, lineManagerIds = listOf("m1"), leave = leave)
 
     @Test
     fun aGhostIsTheRulebooksUsersDocument() = runTest {
@@ -811,10 +820,11 @@ class UserAdderTest {
         assertTrue(s.emails.sent.isEmpty())
     }
 
+    private val other = json("""{"id":"a2","email":"a2@x.test","firstName":"Abe","surname":"Admin","organizationId":"org1","role":"admin","adminAccess":true,"isActive":true,"passwordSet":true}""")
+
     @Test
     fun anAddedGhostTellsTheOtherAdmins() = runTest {
         val s = setup()
-        val other = json("""{"id":"a2","email":"a2@x.test","firstName":"Abe","surname":"Admin","organizationId":"org1","role":"admin","adminAccess":true,"isActive":true,"passwordSet":true}""")
         val result = s.adder.createGhost(session(), context(people = roster + other), ghost, nameConfirmed = false)
         assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), result)
         val row = s.notices.rows.single()
@@ -822,6 +832,145 @@ class UserAdderTest {
         assertEquals(JsonPrimitive("operative_created"), row["type"])
         assertEquals(JsonPrimitive("Gus Ghost was added as an operative."), row["message"])
         assertEquals(JsonPrimitive("id1"), row["relatedId"])
+    }
+
+    private suspend fun Setup.addGhost(ghost: NewGhost = this@UserAdderTest.ghost, people: List<JsonObject> = roster + other, privatePay: Boolean = false) =
+        adder.createGhost(session(), context(people = people, privatePay = privatePay), ghost, nameConfirmed = false)
+
+    private fun Setup.paths() = sink.sets.map { it.first }
+
+    private val pay = "organizations/org1/payProfiles/id1"
+
+    /** The rulebook's canned plans of the ghost: with its pay on a pay profile, or on its own document. */
+    private fun ghostPlan(privatePay: Boolean): JsonObject = canned.map { it.jsonObject }.first {
+        it["function"]!!.jsonPrimitive.content == "ghostCreateWrites" && it["args"]!!.jsonArray[0].jsonObject["privatePay"] == JsonPrimitive(privatePay)
+    }
+
+    /** With private pay, and [other] among the people. */
+    private fun privateSetup(): Setup {
+        val plan = ghostPlan(privatePay = true)
+        val input = JsonObject(plan["args"]!!.jsonArray[0].jsonObject + ("roster" to JsonArray(roster + other)))
+        return setup(first = listOf(JsonObject(plan + ("args" to JsonArray(listOf(input))))))
+    }
+
+    /** A slow signal: no answer in time, and the button is pressed again. It is one ghost, told of once. */
+    @Test
+    fun aGhostWhoseAnswerWasLostIsNeverMadeTwice() = runTest {
+        val s = setup()
+        s.sink.answerAtOnce = null
+        assertEquals(UserAdder.GHOST_UNCONFIRMED_MESSAGE, (s.addGhost() as AddUserResult.Unconfirmed).message)
+        s.sink.answerAtOnce = Result.success(Unit)
+        // The list shows the first try already, from this phone: nobody else has this name.
+        val shown = json("""{"id":"id1","email":"","firstName":"Gus","surname":"Ghost","organizationId":"org1","role":"operative","ghost":true,"isActive":true}""")
+        assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), s.addGhost(people = roster + other + shown))
+        assertEquals(listOf("users/id1", "users/id1"), s.paths())
+        assertEquals(1, s.notices.rows.size)
+    }
+
+    /** The answer comes after the wait: the pay and the word to the admins follow by themselves, and the form hears of it. */
+    @Test
+    fun aGhostsLateAnswerBringsItsPayAndTheNotice() = runTest {
+        val s = privateSetup()
+        s.sink.answerAtOnce = null
+        val waiting = s.addGhost(privatePay = true) as AddUserResult.Unconfirmed
+        assertEquals(listOf("users/id1"), s.paths())
+        s.sink.answerAtOnce = Result.success(Unit)
+        s.sink.finish!!(null)
+        assertEquals("with nobody waiting", listOf("users/id1", pay), s.paths())
+        assertEquals(1, s.notices.rows.size)
+        assertEquals(AddUserResult.Created(null), waiting.later())
+        // Pressed again without having seen it: that answer, and nothing is written.
+        assertEquals(AddUserResult.Created(null), s.addGhost(privatePay = true))
+        assertEquals(listOf("users/id1", pay), s.paths())
+        assertEquals(1, s.notices.rows.size)
+    }
+
+    /** A second send the rules refuse, of a ghost the server has: added. With other details there, that is said. */
+    @Test
+    fun aRefusedGhostIsLookedForInTheCompanysPeople() = runTest {
+        val s = setup()
+        val stored = ghostPlan(privatePay = false)["answer"]!!.jsonObject.getValue("user").jsonObject.getValue("fields").jsonObject
+        s.sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        s.sink.onServer["users/id1"] = stored
+        assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), s.addGhost())
+        assertEquals(listOf("users/id1" to LookBy("organizationId", "org1")), s.sink.looked)
+        s.sink.onServer["users/id1"] = JsonObject(stored + ("surname" to JsonPrimitive("Goose")))
+        assertEquals(AddUserResult.Created(null, UserAdder.GHOST_EARLIER_SAVED_MESSAGE), s.addGhost())
+    }
+
+    /** The rulebook's answers for the ghost, and for it with [draft] over its draft and [fields] over its document. */
+    private fun changedGhostSetup(draft: JsonObject, fields: JsonObject): Setup {
+        val plan = ghostPlan(privatePay = false)
+        val input = plan["args"]!!.jsonArray[0].jsonObject
+        val asked = JsonObject(input.getValue("draft").jsonObject + draft)
+        val user = plan["answer"]!!.jsonObject.getValue("user").jsonObject
+        val document = JsonObject(user + ("fields" to JsonObject(user.getValue("fields").jsonObject + fields)))
+        val allowed = canned.map { it.jsonObject }.first { it["function"]!!.jsonPrimitive.content == "ghostCreateError" && it["args"]!!.jsonArray[0] == input["draft"] && it["answer"] is JsonNull }
+        return setup(first = listOf(
+            JsonObject(allowed + ("args" to JsonArray(listOf(asked, allowed["args"]!!.jsonArray[1])))),
+            JsonObject(plan + ("args" to JsonArray(listOf(JsonObject(input + ("draft" to asked))))) + ("answer" to JsonObject(plan["answer"]!!.jsonObject + ("user" to document)))),
+        ))
+    }
+
+    private suspend fun Setup.addAlone(ghost: NewGhost) = adder.createGhost(session(), context(), ghost, nameConfirmed = false)
+
+    /** The ghost's own document as the rulebook's canned plan has it. */
+    private val ghostFields: JsonObject get() = ghostPlan(privatePay = false)["answer"]!!.jsonObject.getValue("user").jsonObject.getValue("fields").jsonObject
+
+    /** Presses with [first], whose answer is lost, then with [second]. The first is stored: its yes comes late, or ([refused]: a manager's second write of one ghost) the server has it as [refused]. */
+    private suspend fun Setup.changedAfterALostAnswer(first: NewGhost, second: NewGhost, refused: JsonObject?): AddUserResult {
+        sink.answerAtOnce = null
+        assertTrue(engine.missed.toString(), addAlone(first) is AddUserResult.Unconfirmed)
+        if (refused == null) sink.finish!!(null)
+        else {
+            sink.onServer["users/id1"] = refused
+            sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        }
+        return addAlone(second).also { assertEquals(emptyList<String>(), engine.missed) }
+    }
+
+    private val earlier = AddUserResult.Created(null, UserAdder.GHOST_EARLIER_SAVED_MESSAGE)
+
+    /** The first try was saved after all, and the second asked for one more line manager: that one is not saved, and it is said. */
+    @Test
+    fun aLineManagerAddedAfterALostAnswerIsNotLostWithoutAWord() = runTest {
+        val two = ghost.copy(lineManagerIds = listOf("m1", "m2"))
+        fun setup() = changedGhostSetup(json("""{"lineManagerIds":["m1","m2"]}"""), json("""{"assignedManagerUserIds":["m1","m2"]}"""))
+        assertEquals("answered late", earlier, setup().changedAfterALostAnswer(ghost, two, refused = null))
+        assertEquals("refused", earlier, setup().changedAfterALostAnswer(ghost, two, refused = ghostFields))
+    }
+
+    /** A trade cleared before the second press is still on the ghost that was stored. */
+    @Test
+    fun aTradeClearedAfterALostAnswerIsNotKeptWithoutAWord() = runTest {
+        val trade = json("""{"tradeTypePreset":"Electrician"}""")
+        val withTrade = ghost.copy(tradeTypePreset = "Electrician")
+        fun setup() = changedGhostSetup(trade, trade)
+        assertEquals("answered late", earlier, setup().changedAfterALostAnswer(withTrade, ghost, refused = null))
+        assertEquals("refused", earlier, setup().changedAfterALostAnswer(withTrade, ghost, refused = JsonObject(ghostFields + trade)))
+        assertEquals("the same again: nothing to say", AddUserResult.Created(null), setup().changedAfterALostAnswer(withTrade, withTrade, refused = null))
+    }
+
+    @Test
+    fun aGhostTheServerDoesNotHaveIsNotAddedAndTheNextTryIsTheSameOne() = runTest {
+        val s = privateSetup()
+        s.sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        assertEquals(AddUserResult.Failed(UserAdder.GHOST_NOT_ADDED_MESSAGE, partly = false), s.addGhost(privatePay = true))
+        assertTrue(s.notices.rows.isEmpty())
+        s.sink.answerAtOnce = Result.success(Unit)
+        assertEquals(AddUserResult.Created(null), s.addGhost(privatePay = true))
+        assertEquals(listOf("users/id1", "users/id1", pay), s.paths())
+        assertEquals(1, s.notices.rows.size)
+    }
+
+    @Test
+    fun aGhostsRefusedPayIsToldWithTheSuccessAndTriedOnce() = runTest {
+        val s = privateSetup()
+        s.sink.onUpdate = { path -> if (path == pay) s.sink.answerAtOnce = Result.failure(Refusal("permission-denied")) }
+        val result = s.addGhost(privatePay = true) as AddUserResult.Created
+        assertTrue(result.notSaved != null)
+        assertEquals(listOf("users/id1", pay), s.paths())
+        assertEquals(1, s.notices.rows.size)
     }
 
     @Test

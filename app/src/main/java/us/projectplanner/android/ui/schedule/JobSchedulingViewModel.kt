@@ -64,7 +64,6 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.bookingSaveOutcome
 import us.projectplanner.android.rulebook.canScheduleOperatives
-import us.projectplanner.android.rulebook.canWriteBooking
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.organizationWeek
@@ -179,8 +178,9 @@ sealed interface JobSchedulingUi {
         val pendingLabel: String? = null,
         /**
          * "Book people" opens Schedule booking (iOS `schedulingDualActions`): `canWriteBooking` for a labour booking on
-         * this job (iOS `ScheduleGridTapGate.scheduleDay`). No answer, or no viewer yet: false, for everyone, admins
-         * included (RULEBOOK §37, 1.125.0 P198; iOS's admin fallback without an answer is Swift-only and differs).
+         * this job (iOS `ScheduleGridTapGate.scheduleDay`), when the job may be booked ([NewBookings]). No answer, or no
+         * viewer yet: false, for everyone, admins included (RULEBOOK §37, 1.125.0 P198; iOS's admin fallback without an
+         * answer is Swift-only and differs).
          */
         val mayBookPeople: Boolean = false,
         /**
@@ -191,6 +191,8 @@ sealed interface JobSchedulingUi {
         val mayBookSub: Boolean = false,
         /** `canWriteBooking` had no answer for one of the two ([GridEditRouting.bookingUnanswered]): the page says so there. */
         val bookingUnanswered: Boolean = false,
+        /** The job may not be booked though this person may write bookings on it ([NewBookings.notBookable]): said where "Book people" would be. */
+        val notBookable: Boolean = false,
         /** The client and the place ("Acme · Leeds LS1 4AB", iOS `schedulingClientSubtitle`). */
         val clientLine: String = "",
         /** `jobTypeDisplay`'s label ("CAT A"); empty shows no pill. */
@@ -208,7 +210,7 @@ sealed interface JobSchedulingUi {
  * [JobScheduleData]'s; this picks the week, and opens Edit booking from a tile (wave 3 slice 3 part C2): a tile whose
  * booking `canWriteBooking` lets this person edit ([BookingEditor.mayEdit], iOS `ScheduleGridTapGate`) opens the editor,
  * a tile with several bookings the chooser. An empty tile on a person's row opens Quick Add (slice S6) when
- * `scheduleQuickAddTarget` books the person in a collection `canWriteBooking` allows on this job.
+ * `scheduleQuickAddTarget` books the person in a collection a new booking is allowed in on this job ([NewBookings]).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -363,8 +365,8 @@ class JobSchedulingViewModel @Inject constructor(
         JobScheduleState.NotFound -> JobSchedulingUi.NotFound
         is JobScheduleState.Ready -> {
             val editable = editableKeys(state)
-            val subAnswer = bookingAnswer(state, BookingCollection.SUBCONTRACTOR)
-            val mayBookSub = GridEditRouting.mayBookPeople(subAnswer)
+            val new = NewBookings.of(engine, state, jobId, smallWorks)
+            val mayBookSub = GridEditRouting.mayBookPeople(new.sub)
             val organizationId = session?.organizationId
             // iOS `PendingSyncIndicator(booking:)` / `(managerBooking:)` on the day list's rows: the queue or a write
             // Firestore still holds. No organisation yet: no mark.
@@ -372,12 +374,10 @@ class JobSchedulingViewModel @Inject constructor(
                 organizationId != null && marks.isPending(organizationId, collection, id)
             }
             val anyPending = days.any { d -> d.rows.any { it.pending } }
-            val labourAnswer = bookingAnswer(state, BookingCollection.LABOUR)
-            val mayBookLabour = GridEditRouting.mayBookPeople(labourAnswer)
-            // The rows whose empty tiles open Quick Add: `scheduleQuickAddTarget`'s collection, written only where
-            // `canWriteBooking` allows it on this job; no answer, or Quick Add's data still loading: none.
-            val mayWrite = QuickAddTiles.COLLECTIONS.associateWith { if (it == BookingCollection.LABOUR) mayBookLabour else GridEditRouting.mayBookPeople(bookingAnswer(state, it)) }
-            val quickAddPeople = quick?.let { QuickAddTiles.people(data.value?.quick ?: return@let null, it, state.people, mayWrite) }.orEmpty()
+            val mayBookLabour = GridEditRouting.mayBookPeople(new.people)
+            // The rows whose empty tiles open Quick Add: `scheduleQuickAddTarget`'s collection, written only where a new
+            // booking of it is allowed on this job; no answer, or Quick Add's data still loading: none.
+            val quickAddPeople = quick?.let { QuickAddTiles.people(data.value?.quick ?: return@let null, it, state.people, new.quickAdd) }.orEmpty()
             shown = Shown(state, editable, quickAddPeople, mayBookSub, quick, mayBookPeople = mayBookLabour)
             val labels = QuickAddTiles.labels(engine, state.people, quickAddPeople)
             JobSchedulingUi.Ready(
@@ -398,7 +398,8 @@ class JobSchedulingViewModel @Inject constructor(
                 pendingLabel = if (anyPending) engine.offlinePendingSyncLabel() else null,
                 mayBookPeople = mayBookLabour,
                 mayBookSub = mayBookSub,
-                bookingUnanswered = GridEditRouting.bookingUnanswered(state.viewer == null && !state.viewerUnanswered, labourAnswer, subAnswer),
+                bookingUnanswered = GridEditRouting.bookingUnanswered(state.viewer == null && !state.viewerUnanswered, new.people, new.sub),
+                notBookable = new.notBookable,
                 clientLine = clientLine(state.job),
                 typeLabel = engine.jobTypeDisplay(state.job)?.text("label").orEmpty(),
                 weekendDays = state.weekendDayKeys,
@@ -411,23 +412,6 @@ class JobSchedulingViewModel @Inject constructor(
         val place = listOf(job.text("townCity"), postcode).filterNot { it.isNullOrBlank() }.joinToString(" ")
         return listOf((job["client"] as? JsonObject)?.text("name"), place).filterNot { it.isNullOrBlank() }.joinToString(" · ")
     }
-
-    /**
-     * `canWriteBooking` for a new booking of [collection] on this job (iOS `ScheduleGridTapGate.scheduleDay`). Null
-     * without an answer or a viewer, which allows nobody, admins included ([GridEditRouting.mayBookPeople], RULEBOOK §37,
-     * 1.125.0 P198).
-     */
-    private suspend fun bookingAnswer(state: JobScheduleState.Ready, collection: String): Boolean? =
-        state.viewer?.let { viewer ->
-            // A manager booking names its job by `locationType` and `locationId` (`bookingJobId`).
-            val place = if (collection == BookingCollection.MANAGER_SCHEDULE) {
-                mapOf("locationType" to JsonPrimitive(if (smallWorks) "small_work" else "project"), "locationId" to JsonPrimitive(jobId))
-            } else {
-                mapOf("projectId" to JsonPrimitive(jobId))
-            }
-            val booking = JsonObject(mapOf("collection" to JsonPrimitive(collection)) + place)
-            engine.canWriteBooking(viewer, booking, state.job, state.managers)
-        }
 
     // MARK: - Edit booking (wave 3 slice 3 part C2; iOS ProjectDetailView handleSchedulingCellTap / bookingEditTarget)
 
@@ -443,7 +427,7 @@ class JobSchedulingViewModel @Inject constructor(
         val mayBookSub: Boolean = false,
         /** Quick Add's snapshot the tiles were worked out on (null while it loads). */
         val quick: ScheduleBookingSnapshot? = null,
-        /** `canWriteBooking` for a new labour booking on this job ("Book people"; a leave day's tile opens Schedule booking). */
+        /** A new labour booking is allowed on this job ([NewBookings.people]: "Book people"; a leave day's tile opens Schedule booking). */
         val mayBookPeople: Boolean = false,
     )
 
@@ -549,8 +533,8 @@ class JobSchedulingViewModel @Inject constructor(
             _bookSub.update { it + 1 }
             return
         }
-        // A person's leave day with no booking and no figures (iOS `.annualLeave`) opens Schedule booking when `canWriteBooking` allows a new labour booking
-        // on this job (iOS `openSchedulingBooking`, `ProjectDetailView.swift:1692–1696`: the tile is `.annualLeave`, not
+        // A person's leave day with no booking and no figures (iOS `.annualLeave`) opens Schedule booking when a new labour booking is allowed
+        // on this job ([NewBookings.people]; iOS `openSchedulingBooking`, `ProjectDetailView.swift:1692–1696`: the tile is `.annualLeave`, not
         // `.empty`, so it skips Quick Add and asks `scheduleDay(subcontractor: false)`).
         if (GridEditRouting.opensScheduleBooking(cell.bookings.isEmpty() && cell.cell == null, cell.leave != null, s.mayBookPeople) && s.state.people.any { it.key == row.key }) {
             _bookPeople.update { it + 1 }

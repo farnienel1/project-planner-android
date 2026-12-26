@@ -140,6 +140,7 @@
     <string name="privacy_web_privacy">Privacy on web</string>
     <string name="privacy_web_terms">Terms on web</string>
     <string name="privacy_web_processors">Processors on web</string>
+    <!-- The only place the app keeps these three addresses: the sign-in page and Privacy & terms both open them. -->
     <string name="privacy_url_privacy" translatable="false">https://www.projectplanner.us/privacy</string>
     <string name="privacy_url_terms" translatable="false">https://www.projectplanner.us/terms</string>
     <string name="privacy_url_processors" translatable="false">https://www.projectplanner.us/processors</string>

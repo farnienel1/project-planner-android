@@ -44,13 +44,13 @@ class UserEditorHomeCompanyTest {
         val STAMP = setOf("updatedAt", "updatedBy", "updatedFrom")
     }
 
-    /** [company]: the open company's document as the server has it now; null: it cannot be read. */
-    private class Listener(private val company: JsonObject? = null) : PlannedListener {
+    /** [company]: the open company's document as the server has it now; null: it cannot be read. [accounts]: users documents, by id. */
+    private class Listener(private val company: JsonObject? = null, private val accounts: Map<String, PlannedRows> = emptyMap()) : PlannedListener {
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = emptyFlow()
         override fun listenUsers(organizationId: String): Flow<PlannedRows> = emptyFlow()
         override fun listenOrganization(organizationId: String): Flow<PlannedRows> = emptyFlow()
         override fun listenDocument(path: String): Flow<PlannedRows> = when {
-            path != "organizations/org1" -> emptyFlow()
+            path != "organizations/org1" -> accounts[path.removePrefix("users/")]?.let { flowOf(it) } ?: emptyFlow()
             company == null -> flowOf(PlannedRows(emptyList(), fromCache = true, failedSources = 1))
             else -> flowOf(PlannedRows(listOf(StoredDocument("org1", company)), fromCache = false, failedSources = 0))
         }
@@ -168,9 +168,9 @@ class UserEditorHomeCompanyTest {
     )
 
     private val sink = FakeSink()
-    private fun editor(rules: Map<String, (JsonArray) -> JsonElement> = answers, reads: UserDeleteReads = AddressReads(), company: JsonObject? = null): UserEditor {
+    private fun editor(rules: Map<String, (JsonArray) -> JsonElement> = answers, reads: UserDeleteReads = AddressReads(), company: JsonObject? = null, accounts: Map<String, PlannedRows> = emptyMap()): UserEditor {
         val engine = CannedEngine(rules)
-        return UserEditor(engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), Listener(company), MutableStateFlow(true), readWaitMillis = 1_000, reads = reads)
+        return UserEditor(engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), Listener(company, accounts), MutableStateFlow(true), readWaitMillis = 1_000, reads = reads)
     }
     private suspend fun save(edit: UserEdit, rules: Map<String, (JsonArray) -> JsonElement> = answers): UserEditSave = editor(rules).save(session, edit)
 
@@ -357,6 +357,34 @@ class UserEditorHomeCompanyTest {
         val (list, membership) = sink.written.also { assertEquals(2, it.size) }
         assertEquals("organizations/org1" to "manager", list.first to list.second["members.U1"])
         assertEquals("users/U1/orgMemberships/org1" to "manager", membership.first to membership.second["role"])
+    }
+
+    /**
+     * The rule keeps the toggles as they are stored, so it is given the ones their membership here holds: never those of the page,
+     * where an admin's are all on, which were then written as their own for the switches the page does not show.
+     */
+    @Test fun aChangeOfTypeKeepsWhatTheirMembershipHolds() = runTest {
+        val given = mutableListOf<JsonObject>()
+        val plan = "accountTypeChangeWrites" to { a: JsonArray ->
+            given += a[0].jsonObject
+            json("""{"ok":true,"role":"manager","note":null,"writes":[{"path":"organizations/org1","kind":"organizationMember","fields":{"members.U1":"manager"}}]}""")
+        }
+        val read = """"weeklyReports":true,"operatives":true,"timesheetSelfSign":false"""
+        val admin = JsonObject(away + json("""{"role":"admin","isSuperAdmin":false,$read,"permissions":{$read}}"""))
+        val held = json("""{"weeklyReports":false,"timesheetSelfSign":true}""")
+        for ((page, toggles) in listOf(loaded(admin).copy(togglesHeld = held) to held, loaded(admin).copy(togglesHeld = json("{}")) to json("{}"))) {
+            assertEquals(UserEditSave.Saved(), editor(answers + plan).changeType(session, page, "manager", mapOf("projects" to true)))
+            val asked = given.last()
+            val person = asked.getValue("person").jsonObject
+            assertEquals(toggles, JsonObject(person.filterKeys { it in setOf("weeklyReports", "operatives", "timesheetSelfSign") }))
+            assertEquals(toggles, person["permissions"])
+            assertEquals("the level and the company as before", listOf("U1", "org2", "admin", "false"), listOf("id", "organizationId", "role", "isSuperAdmin").map { person.getValue(it).jsonPrimitive.content })
+            assertEquals("only what was tapped", json("""{"projects":true}"""), asked["permissions"])
+        }
+        // Somebody of this company: as stored on their account.
+        val own = JsonObject(admin + ("organizationId" to JsonPrimitive("org1")))
+        assertEquals(UserEditSave.Saved(), editor(answers + plan).changeType(session, loaded(own), "manager", emptyMap()))
+        assertEquals(own, given.last()["person"])
     }
 
     /** VAT and UTR are one document, their own company's: refused with no rule to ask, before anything of the save is sent. */
@@ -576,6 +604,37 @@ class UserEditorHomeCompanyTest {
         val out = save(edit, answers + plan)
         assertTrue("$out", out is UserEditSave.Failed && !out.partly)
         assertEquals(1, sink.batches.size)
+    }
+
+    /**
+     * 1.197.0 (P950): every account once, and `accountNamesNoCompany` on the row of a second one only when it was read and names
+     * none: the page's row says it for those on the roster, the account itself for the others on the same email.
+     */
+    @Test fun theRuleIsToldOfASecondAccountThatNamesNoCompany() = runTest {
+        val given = mutableListOf<JsonObject>()
+        val plan = "accountTypeChangeWrites" to { a: JsonArray ->
+            given += a[0].jsonObject
+            json("""{"ok":true,"role":"manager","note":null,"writes":[{"path":"organizations/org1","kind":"organizationMember","fields":{"members.U1":"manager"}}]}""")
+        }
+        val marked = json("""{"id":"U2","email":"sam@x.test","accountNamesNoCompany":true}""")
+        val notKnown = json("""{"id":"U3","email":"sam@x.test"}""")
+        val sam = JsonObject(home + mapOf("email" to JsonPrimitive("sam@x.test"), "sameEmailUserIds" to JsonArray(listOf("U2", "U3", "U4", "U5", "U6", "U7").map(::JsonPrimitive))))
+        fun read(id: String, company: String?) = PlannedRows(
+            listOf(StoredDocument(id, JsonObject(json("""{"email":"sam@x.test"}""") + listOfNotNull(company?.let { "organizationId" to JsonPrimitive(it) })))), fromCache = false, failedSources = 0,
+        )
+        val refused = read("U6", null).copy(fromCache = true, failedSources = 1, refused = true)
+        val accounts = mapOf("U4" to read("U4", null), "U5" to read("U5", "org1"), "U6" to refused, "U7" to PlannedRows(emptyList(), fromCache = false, failedSources = 0))
+        val page = loaded(sam).copy(storedRoster = listOf(sam, marked, notKnown))
+        val rules = answers + plan + ("isSuperAdminAccount" to { _: JsonArray -> JsonPrimitive(false) })
+        assertEquals(UserEditSave.Saved(), editor(rules, accounts = accounts).changeType(session, page, "manager", emptyMap()))
+        val roster = given.single().getValue("roster").jsonArray.map { it.jsonObject }
+        assertEquals("each once; one refused or gone is not guessed at", listOf("U1", "U2", "U3", "U4", "U5"), roster.map { it.text("id") })
+        assertEquals(mapOf<String?, JsonElement?>("U2" to JsonPrimitive(true), "U4" to JsonPrimitive(true)), roster.filter { "accountNamesNoCompany" in it }.associate { it.text("id") to it["accountNamesNoCompany"] })
+        assertEquals(listOf("org1", null, null, null, "org1"), roster.map { it.text("organizationId") })
+        // Without an answer nothing is changed.
+        sink.written.clear()
+        assertEquals(UserEditSave.RulesUnavailable, editor(rules - "documentOrganizationId", accounts = accounts).changeType(session, page, "manager", emptyMap()))
+        assertEquals(emptyList<Any>(), sink.written)
     }
 
     /** Whatever is saved of them here, the status on the account of another company's person is not sent (1.191.0, point 4). */

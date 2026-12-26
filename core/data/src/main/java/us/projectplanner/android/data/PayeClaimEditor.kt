@@ -204,6 +204,8 @@ class PayeClaimEditor(
         // are kept until the server answers.
         var sent = false
         var keep = false
+        // A file stood still: with no signal the deletes are left to the app, not waited for.
+        var stalled = false
         // The writer answered (in time, or "waiting for the server"); a sent write without an answer was cancelled.
         var answered = false
         val late = LateServerAnswer()
@@ -214,7 +216,10 @@ class PayeClaimEditor(
                 onUpload(i, pending.size)
                 when (val step = files.upload(session, piece, stored)) {
                     is ClaimEvidenceFiles.Step.Done -> uploaded += step.entry
-                    is ClaimEvidenceFiles.Step.Stop -> return step.outcome
+                    is ClaimEvidenceFiles.Step.Stop -> {
+                        stalled = step.stalled
+                        return step.outcome
+                    }
                 }
             }
             val (latestDraft, latestKept) = afterUploads?.invoke() ?: (draft to kept)
@@ -247,9 +252,8 @@ class PayeClaimEditor(
             // A refused, failed or cancelled save deletes what it uploaded (best effort, `payeClaimEvidenceToDelete`),
             // also when the person pressed Cancel mid-upload.
             if (!keep && !sent && stored.isNotEmpty()) {
-                withContext(NonCancellable) {
-                    files.discardUploads(session, stored)
-                }
+                val left = stored.toList()
+                if (stalled) afterwards.launch { files.discardUploads(session, left) } else withContext(NonCancellable) { files.discardUploads(session, left) }
             }
             // Cancelled (form closed) after the claim was sent: Firestore still holds it, so its late answer is followed
             // app-wide (known issue #128).

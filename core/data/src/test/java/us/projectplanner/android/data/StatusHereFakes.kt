@@ -73,6 +73,11 @@ private fun turned(ask: JsonObject): JsonObject {
     return plan(lists.mapNotNull { list -> own.firstOrNull { it.text("collection") == list } }.filter { it in off }, on = true, remove = note != null)
 }
 
+/** `documentOrganizationId` of what the tests store: an id, or a path to the company; null for nothing readable. */
+internal val cannedDocumentOrganizationId: Pair<String, (JsonArray) -> JsonElement> = "documentOrganizationId" to { a ->
+    company(a[0])?.trim()?.substringAfterLast('/')?.let(::JsonPrimitive) ?: JsonNull
+}
+
 /**
  * What the rules on the level and the status in a second company answer (RULEBOOK §11, 1.191.0), for what the tests have.
  * [StatusHereFakesTest] holds them against every sample of the contract; the real ones answer on the emulator
@@ -98,4 +103,5 @@ internal val cannedStatusHere: Map<String, (JsonArray) -> JsonElement> = mapOf<S
     "parseUserEmailClaim" to { a -> (a.single() as? JsonObject)?.get("userId") ?: JsonNull },
     "ownStaffRows" to { a -> JsonArray(ownRows(a[0].jsonObject)) },
     "staffRowsActiveWrites" to { a -> turned(a[0].jsonObject) },
+    cannedDocumentOrganizationId,
 ) + cannedMemberDetails

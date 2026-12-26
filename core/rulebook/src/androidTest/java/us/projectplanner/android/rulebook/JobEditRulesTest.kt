@@ -70,6 +70,17 @@ class JobEditRulesTest {
         assertEquals("", rows[2].name)
     }
 
+    /** Somebody in two companies whose account names the other one manages this company's jobs, and is named on them. */
+    @Test fun aManagerWhoseOwnCompanyIsAnotherIsNamed() = runTest {
+        val vera = JsonObject(users()[0] + mapOf("id" to JsonPrimitive("v1"), "firstName" to JsonPrimitive("Vera"), "surname" to JsonPrimitive("Vale"), "email" to JsonPrimitive("v@x.test"), "organizationId" to JsonPrimitive("org2")))
+        val roster = jobManagerRoster(emptyList(), users() + vera, "org1")
+        val job = objOf("""{"id":"j1","managerIds":["v1","u1"],"managerId":"v1"}""")
+        val rows = answered(engine.jobManagerAssignmentsOnRoster(job, roster))
+        assertEquals(listOf("current" to "Vera Vale", "current" to "Ann Lee"), rows.map { it.state to it.candidate?.name })
+        assertEquals(listOf("Vera Vale", "Ann Lee"), engine.jobManagerDisplayNames(job, roster))
+        assertEquals("Vera Vale, Ann Lee", engine.jobManagerDisplayName(job, roster))
+    }
+
     @Test fun aNewJobNeedsAManager() = runTest {
         assertEquals(Answered("Please assign at least one manager"), engine.jobManagerRequiredError(emptyList()))
         assertEquals(Answered<String>(null), engine.jobManagerRequiredError(listOf("u1")))

@@ -14,6 +14,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.JobTypeSave
 import us.projectplanner.android.data.JobTypesEditing
 import us.projectplanner.android.data.LateReason
+import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
@@ -27,6 +28,9 @@ sealed interface JobTypeProblem {
     data object AlreadyThere : JobTypeProblem
     data object RulesUnavailable : JobTypeProblem
     data class Message(val text: String) : JobTypeProblem
+
+    /** Not deleted, a standard job type or one a job still has: the rulebook's own [title] and [text] (`jobTypeDeleteRefusal`). */
+    data class Stays(val title: String, val text: String) : JobTypeProblem
 }
 
 /** The job type [name] was not added, told once its form had closed. */
@@ -56,13 +60,15 @@ data class JobTypesEditUi(
 
 /**
  * Adding and removing job types (iOS `AddJobTypeView`, `JobTypesManagementView.deleteJobType`) through [JobTypesEditing].
- * [shown]: the names the page shows at that moment (iOS `projectStore.jobTypes`); null while it has no list.
+ * [shown]: the names the page shows at that moment (iOS `projectStore.jobTypes`); null while it has no list. [jobs]: the
+ * company's jobs as they are now ([us.projectplanner.android.data.WorkCatalogueData.jobsNow]), asked when a name is deleted.
  */
 class JobTypesController(
     private val editing: JobTypesEditing,
     private val scope: CoroutineScope,
     private val session: Session,
     private val shown: () -> List<String>?,
+    private val jobs: suspend () -> Live?,
 ) {
     private val _ui = MutableStateFlow(JobTypesEditUi())
     val ui: StateFlow<JobTypesEditUi> = _ui
@@ -76,6 +82,7 @@ class JobTypesController(
         JobTypeProblem.AlreadyThere -> LateReason.Own(R.string.job_type_exists, name)
         JobTypeProblem.RulesUnavailable -> LateReason.NoRules(name)
         is JobTypeProblem.Message -> LateReason.Words(problem.text, name)
+        is JobTypeProblem.Stays -> LateReason.Words("${problem.title}. ${problem.text}")
     }
 
     /** [failed] is said over the app instead. */
@@ -128,14 +135,14 @@ class JobTypesController(
 
     fun cancelRemove() = _ui.update { it.copy(removing = null) }
 
-    /** "Delete" in the question. */
+    /** "Delete" in the question. A name that would only come back is not deleted, and the page says why (point 132). */
     fun remove(name: String) {
         if (!_ui.value.canChange) return
         _ui.update { it.copy(busy = true, removing = null, removeProblem = null) }
         scope.launch {
-            val result = editing.remove(session, name)
+            val result = editing.remove(session, name, jobs())
             Feedback.saved(FeedbackOutcomes.jobType(result, adding = false))
-            // Nothing to write: it is not a stored name (a default, or one on a job: known issue #633), or was taken off meanwhile.
+            // Nothing to write: somebody else took it off meanwhile.
             _ui.update { it.copy(busy = false, removeProblem = problem(result, null)) }
         }
     }
@@ -150,5 +157,6 @@ class JobTypesController(
         JobTypeSave.RulesUnavailable -> JobTypeProblem.RulesUnavailable
         is JobTypeSave.OnlineOnly -> JobTypeProblem.Message(result.message)
         is JobTypeSave.Failed -> JobTypeProblem.Message(result.message)
+        is JobTypeSave.Stays -> JobTypeProblem.Stays(result.title, result.message)
     }
 }

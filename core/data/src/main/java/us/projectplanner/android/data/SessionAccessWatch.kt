@@ -105,7 +105,8 @@ class SessionAccessWatch(
                     paths.zip(copies) { path, copy -> copy.read?.let { put(path, it) } }
                     if (organizationId != null) {
                         val (_, company, membership) = copies
-                        if (company.refused && membership.read == DocumentRead.Missing) company.last?.let { put(paths[1], notListing(user.uid, it)) }
+                        // A page that says they are not in it stays until they tap Try again: an older copy tells nothing more.
+                        if (company.refused && membership.read == DocumentRead.Missing && shown !is SessionGate.OrganizationRefused) company.last?.let { put(paths[1], notListing(user.uid, it)) }
                     }
                 }
                 if (held.size == paths.size && held[account] is DocumentRead.Found) judge(user, shown, organizationId, HeldDocuments(held, reader)) else null
@@ -147,7 +148,7 @@ class SessionAccessWatch(
         var retries = 0
         while (true) {
             val now = reopen(user, organizationId, documents)
-            val answered = now != SessionGate.RulesUnavailable && now != SessionGate.Unreadable
+            val answered = now != SessionGate.RulesUnavailable && now !is SessionGate.Unreadable
             when (if (answered) sameAccess(shown, now) else null) {
                 true -> return null.also { takeOwnDetails(shown.openSession(), now.openSession()) }
                 false -> return now

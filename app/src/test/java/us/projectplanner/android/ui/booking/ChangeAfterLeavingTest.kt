@@ -174,6 +174,7 @@ class ChangeAfterLeavingTest {
     private val save = BookingEditRequest.Save(
         JsonObject(mapOf("isBreakRemoved" to JsonPrimitive(true))), null,
         SyncSummaryBooking(dayKey = "2026-12-09", place = "", startTime = null, endTime = null, timeSlot = "FULL DAY"),
+        timesChanged = false,
     )
 
     private inner class Rig(test: TestScope, may: Boolean = false, onLine: Boolean = true, silent: Set<String> = emptySet()) {

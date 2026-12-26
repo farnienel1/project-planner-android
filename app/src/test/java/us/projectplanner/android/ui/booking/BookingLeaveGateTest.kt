@@ -107,7 +107,7 @@ class BookingLeaveGateTest {
     private val labour = target(BookingCollection.LABOUR, "b-1", "labourDoc", "Ollie Op")
     private val manager = target(BookingCollection.MANAGER_SCHEDULE, "m-1", "managerDoc", "Mia Manager")
 
-    /** A save of custom hours [start]–[end] (what the editor hands over: only the changed fields, and the summary after). */
+    /** A save of custom hours [start]–[end] (what the editor hands over: the hours together, and the summary after). */
     private fun save(start: String, end: String) = BookingEditRequest.Save(
         next = JsonObject(mapOf(
             "timeSlot" to JsonPrimitive("CUSTOM_HOURS"),
@@ -116,6 +116,7 @@ class BookingLeaveGateTest {
         )),
         rate = null,
         summary = SyncSummaryBooking(dayKey = DAY, place = "J100 High St", startTime = start, endTime = end, timeSlot = "CUSTOM_HOURS"),
+        timesChanged = true,
     )
 
     /** A save to the named slot [slot]: the editor clears the times (`null`), the summary has none. */
@@ -123,6 +124,7 @@ class BookingLeaveGateTest {
         next = JsonObject(mapOf("timeSlot" to JsonPrimitive(slot), "workStartTime" to JsonNull, "workEndTime" to JsonNull)),
         rate = null,
         summary = SyncSummaryBooking(dayKey = DAY, place = "J100 High St", startTime = null, endTime = null, timeSlot = slot),
+        timesChanged = true,
     )
 
     private class Outcome {
@@ -145,9 +147,10 @@ class BookingLeaveGateTest {
         val engine = Canned()
         val gate = BookingLeaveGate()
         val breakOnly = BookingEditRequest.Save(
-            JsonObject(mapOf("isBreakRemoved" to JsonPrimitive(true))),
+            JsonObject(mapOf("timeSlot" to JsonPrimitive("FULL DAY"), "workStartTime" to JsonNull, "workEndTime" to JsonNull, "isBreakRemoved" to JsonPrimitive(true))),
             null,
             SyncSummaryBooking(dayKey = DAY, place = "", startTime = null, endTime = null, timeSlot = "FULL DAY"),
+            timesChanged = false,
         )
         val out = runGate(gate, engine, labour, breakOnly)
         assertEquals(1, out.saved)
@@ -165,18 +168,20 @@ class BookingLeaveGateTest {
     }
 
     @Test fun routingSaysWhenTheGateRuns() {
-        val times = JsonObject(mapOf("workStartTime" to JsonPrimitive("08:00")))
-        val slot = JsonObject(mapOf("timeSlot" to JsonPrimitive("FULL DAY")))
-        val breakOnly = JsonObject(mapOf("isBreakRemoved" to JsonPrimitive(false)))
+        val times = true
+        val breakOnly = false
         assertTrue(BookingEditRouting.leaveGateRuns(BookingCollection.LABOUR, changed(times)))
-        assertTrue(BookingEditRouting.leaveGateRuns(BookingCollection.MANAGER_SCHEDULE, changed(slot)))
+        assertTrue(BookingEditRouting.leaveGateRuns(BookingCollection.MANAGER_SCHEDULE, changed(times)))
         assertFalse(BookingEditRouting.leaveGateRuns(BookingCollection.LABOUR, changed(breakOnly)))
         assertTrue(BookingEditRouting.leaveGateRuns(BookingCollection.LABOUR, changed(breakOnly).copy(asksLeave = true)))
         assertFalse(BookingEditRouting.leaveGateRuns(BookingCollection.SUBCONTRACTOR, changed(times).copy(asksLeave = true)))
     }
 
-    private fun changed(next: JsonObject) =
-        BookingEditRequest.Save(next, null, SyncSummaryBooking(dayKey = DAY, place = "", startTime = null, endTime = null, timeSlot = "FULL DAY"))
+    /** The four hours fields go together, so the gate asks whether the slot or the times did change ([timesChanged]). */
+    private fun changed(timesChanged: Boolean) = BookingEditRequest.Save(
+        JsonObject(mapOf("timeSlot" to JsonPrimitive("FULL DAY"), "workStartTime" to JsonNull, "workEndTime" to JsonNull, "isBreakRemoved" to JsonPrimitive(false))),
+        null, SyncSummaryBooking(dayKey = DAY, place = "", startTime = null, endTime = null, timeSlot = "FULL DAY"), timesChanged,
+    )
 
     // MARK: - A booking moved to another job
 
@@ -226,7 +231,7 @@ class BookingLeaveGateTest {
 
     /** A move is checked with the times unchanged, and with no answer, or nothing to check it against, saves nothing. */
     @Test fun aMoveIsNeverSavedUnchecked() = runTest {
-        assertTrue(BookingEditRouting.leaveGateRuns(BookingCollection.LABOUR, moved(changed(JsonObject(emptyMap())))))
+        assertTrue(BookingEditRouting.leaveGateRuns(BookingCollection.LABOUR, moved(changed(timesChanged = false))))
         for (silent in listOf("bookingRequestClashIds", "bookingClashRowText", "bookingIdsForPerson", "normalizeDocumentId")) {
             val out = runGate(BookingLeaveGate(), Canned(setOf(silent), more = moveRules), labour, moved(save("12:00", "15:00")), bookedAlready(itself, another))
             assertEquals(silent, 0 to 1, out.saved to out.rulesUnavailable)

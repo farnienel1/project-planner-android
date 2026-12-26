@@ -143,6 +143,15 @@ class OperativeJobReadsTest {
 
         /** Null: has not answered yet. */
         val bookings = MutableStateFlow(bookings)
+
+        /** What is given to a read of every booking ever, instead of [bookings]; null: it has not answered. */
+        val wholeHistory = MutableStateFlow<PlannedRows?>(null)
+
+        /** The bookings are read from a day on, until the whole history is asked for. */
+        val bounded get() = bookingsFrom.any { it != null }
+
+        /** The start of each read of the bookings. */
+        val bookingsFrom = mutableListOf<Long?>()
         val tasks = MutableStateFlow(tasks)
         val deadlines = MutableStateFlow(deadlines)
         val operatives = MutableStateFlow(PlannedRows(emptyList(), fromCache = false, failedSources = 0))
@@ -159,7 +168,11 @@ class OperativeJobReadsTest {
             val query = queries.singleOrNull() ?: return none
             started += query.collection
             return when (query.collection) {
-                "bookings" -> bookings.filterNotNull()
+                "bookings" -> {
+                    bookingsFrom += dateFromMs
+                    // A read with no first day has the older bookings too, once a test says there are some.
+                    if (dateFromMs == null && bounded) wholeHistory.filterNotNull() else bookings.filterNotNull()
+                }
                 "tasks" -> tasks.filterNotNull()
                 "managerSiteBookings" -> managerDays.filterNotNull()
                 "operatives" -> operatives
@@ -373,6 +386,70 @@ class OperativeJobReadsTest {
     }
 
     private fun WorksListState.jobIds() = (this as WorksListState.Ready).visible.map { it.text("id") }.toSet()
+
+    /**
+     * As the phone starts: the bookings are downloaded from a day this week. `bookingLoadStart` as the packed rule: the whole
+     * history (`fullHistory`) has no first day.
+     */
+    private fun boundedRules(from: Map<String, (JsonArray) -> JsonElement>, asked: MutableList<JsonElement?>, silent: () -> Boolean = { false }) =
+        from + mapOf<String, (JsonArray) -> JsonElement>(
+            "bookingLoadStart" to { a ->
+                val whole = a.last() == JsonPrimitive(true) || (a.last() as? JsonObject)?.get("fullHistory") == JsonPrimitive(true)
+                asked += a.last()
+                if (whole && silent()) JsonNull
+                else JsonObject(mapOf("startDayKey" to if (whole) JsonNull else JsonPrimitive("2026-12-09"), "reload" to JsonPrimitive(!whole)))
+            },
+        )
+
+    /** Sam's only booking on job-booked is from before this week; job-task is his by a task. */
+    private fun TestScope.lastWorkedLongAgo(rules: Map<String, (JsonArray) -> JsonElement>, tasks: PlannedRows = server()) =
+        Rig(this, bookings = server(), tasks = tasks, rules = rules).also { it.listener.wholeHistory.value = booked }
+
+    /**
+     * Fails without the fix: the list read this week's bookings only, so a job last worked on before it was not on Projects.
+     * Never "no projects" (or a shorter list) first: it is loading until the whole history is in.
+     */
+    @Test fun aJobLastWorkedOnBeforeThisWeekIsStillTheirs() = runTest {
+        val rig = lastWorkedLongAgo(boundedRules(pageRules, mutableListOf()), tasks = tasked)
+        assertEquals("the other pages need this week only", setOf("job-task"), jobs(rig.last()))
+        val whole = rig.listener.wholeHistory.value
+        rig.listener.wholeHistory.value = null
+        val shown = projectsList(rig)
+        assertEquals("the history is on its way", listOf<WorksListState>(WorksListState.Loading), shown)
+        rig.listener.wholeHistory.value = whole
+        runCurrent()
+        assertEquals(listOf(setOf<String?>("job-booked", "job-task")), shown.filterIsInstance<WorksListState.Ready>().map { it.jobIds() }.distinct())
+        assertTrue("nothing after it", shown.last() is WorksListState.Ready)
+    }
+
+    /** The same on Site audits: the jobs whose audits they may look at. */
+    @Test fun aJobLastWorkedOnBeforeThisWeekIsInSiteAuditsToo() = runTest {
+        val shown = siteAuditJobs(lastWorkedLongAgo(boundedRules(auditRules, mutableListOf())))
+        val lists = shown.filterIsInstance<SiteState.Ready<SiteAuditBrowse>>().map { ready -> ready.value.jobs.map { it.id }.toSet() }.distinct()
+        assertEquals(listOf(setOf("job-booked")), lists)
+    }
+
+    /** Staff list every job already: their bookings are everybody's, and no more of them are read than before. */
+    @Test fun staffNeverReadTheWholeHistoryForTheList() = runTest {
+        val asked = mutableListOf<JsonElement?>()
+        val rig = Rig(this, bookings = booked, rules = boundedRules(pageRules + staffRules.filterKeys { it in setOf("taskViewerRole", "jobQueryPlan") }, asked))
+        assertEquals(setOf<String?>("job-booked", "job-task", "job-dated", "job-other"), projectsList(rig).last().jobIds())
+        assertEquals("the start of the download is asked for once", 1, asked.size)
+        assertEquals(listOf<Long?>(1_796_774_400_000), rig.listener.bookingsFrom)
+    }
+
+    /** No rulebook answer for the whole history: said, never a list of this week's jobs; "Try again" asks again. */
+    @Test fun withoutAnAnswerForTheHistoryTheListSaysSo() = runTest {
+        var silent = true
+        val rig = lastWorkedLongAgo(boundedRules(pageRules, mutableListOf()) { silent }, tasks = tasked)
+        val shown = projectsList(rig)
+        assertEquals(WorksListState.RulesUnavailable, shown.last())
+        assertTrue(shown.none { it is WorksListState.Ready })
+        silent = false
+        rig.retries.askAndWait()
+        runCurrent()
+        assertEquals(setOf<String?>("job-booked", "job-task"), shown.last().jobIds())
+    }
 
     /** The app left for a minute: the list still stands when it is back, never the spinner, and is read again (known issue #1171). */
     @Test fun theListStillStandsWhenTheAppIsBack() = runTest {

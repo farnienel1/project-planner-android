@@ -41,10 +41,11 @@ fun FeedbackOutcomes.personDelete(result: UserDeleteResult): SaveFeedback = when
 /**
  * Add user: added (also when only the set-up email failed) → `USER_INVITED`, as iOS `AddUserView` (guide §4, owner
  * decision 10). "Someone has this name" and "a former person had this email" are questions, not outcomes: nothing.
+ * Nor for a ghost that may or may not have been added.
  */
 fun FeedbackOutcomes.addUser(result: AddUserResult): SaveFeedback? = when (result) {
     is AddUserResult.Created -> SaveFeedback.Event(FeedbackEvent.USER_INVITED)
-    is AddUserResult.SameName, is AddUserResult.FormerPerson -> null
+    is AddUserResult.SameName, is AddUserResult.FormerPerson, is AddUserResult.Unconfirmed -> null
     else -> refused
 }
 

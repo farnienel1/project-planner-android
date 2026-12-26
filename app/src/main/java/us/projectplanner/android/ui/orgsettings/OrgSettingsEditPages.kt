@@ -198,6 +198,8 @@ internal fun OrgSettingsEditContent(
     onOpenSection: (OrgSection) -> Unit = {},
     /** Warnings opened from the Warnings page: a save goes back to it (iOS `onSaved`). */
     closesWhenSaved: Boolean = false,
+    /** [OrgSettingsEditController.unsaved], asked while a notice's page covers this one. */
+    stillUnsaved: () -> Boolean = { true },
 ) {
     val page = section.save
     val base = settings.edit ?: return
@@ -211,7 +213,17 @@ internal fun OrgSettingsEditContent(
     }
     var askApply by rememberSaveable { mutableStateOf(false) }
     var askSchedule by rememberSaveable { mutableStateOf(false) }
+    // Whether the day being asked for is for changed hours, or for the ones in use ("Schedule change" with nothing changed).
+    var scheduleChanged by rememberSaveable { mutableStateOf(false) }
     var askCancel by rememberSaveable { mutableStateOf(false) }
+    // Android ended the app over a question about changed hours: they are gone, so it goes too. "Apply from today" would close it and
+    // save nothing, and Schedule would schedule the hours in use (known issue #1546).
+    val nothingToApply = !dirty && (askApply || askSchedule && scheduleChanged)
+    LaunchedEffect(nothingToApply) {
+        if (!nothingToApply) return@LaunchedEffect
+        askApply = false
+        askSchedule = false
+    }
     // Warnings' full exclusion list (iOS pushes `WarningExcludedUsersPickerView`): drawn over the page, the draft kept.
     var picking by rememberSaveable { mutableStateOf(false) }
     var askItem by rememberSaveable { mutableStateOf(false) }
@@ -228,7 +240,7 @@ internal fun OrgSettingsEditContent(
     // iOS: Working hours saved or scheduled goes back to the page before. What was saved before this page opened doesn't count.
     val hoursSavedBefore = remember { edit.hoursSaves }
     LaunchedEffect(edit.hoursSaves) { if (section == OrgSection.Hours && edit.hoursSaves != hoursSavedBefore) onBack() }
-    UnsavedLeaveGuard(dirty = dirty, onLeave = { actions.discard(); onBack() }, onDiscard = { actions.discard() }) { back ->
+    UnsavedLeaveGuard(dirty = dirty, onLeave = { actions.discard(); onBack() }, onDiscard = { actions.discard() }, stillUnsaved = stillUnsaved) { back ->
         val choosing = section == OrgSection.Warnings && picking
         if (choosing) {
             BackHandler { picking = false }
@@ -287,7 +299,7 @@ internal fun OrgSettingsEditContent(
                     when (section) {
                         OrgSection.Company -> companyPage(edit, base, actions, tag, settings)
                         OrgSection.Currency -> currencyPage(edit, base, actions, tag)
-                        OrgSection.Hours -> hoursPage(settings, edit, base, actions, tag, edit.gates[OrgSettingsSave.Hours], dirty = dirty, onSchedule = { actions.openSchedule(); askSchedule = true }, onCancel = { askCancel = true })
+                        OrgSection.Hours -> hoursPage(settings, edit, base, actions, tag, edit.gates[OrgSettingsSave.Hours], dirty = dirty, onSchedule = { actions.openSchedule(); scheduleChanged = dirty; askSchedule = true }, onCancel = { askCancel = true })
                         OrgSection.Schedule -> schedulePage(edit, base, actions, tag)
                         OrgSection.CutOff -> cutOffPage(settings, edit, base, actions, tag)
                         OrgSection.PayRuns -> payRunsPage(settings, edit, base, actions, tag)
@@ -302,7 +314,7 @@ internal fun OrgSettingsEditContent(
             }
         }
     }
-    if (askApply) {
+    if (askApply && !nothingToApply) {
         AlertDialog(
             onDismissRequest = { askApply = false },
             title = { Text(stringResource(R.string.org_edit_apply_title)) },
@@ -312,7 +324,7 @@ internal fun OrgSettingsEditContent(
                     TextButton(onClick = { askApply = false; actions.save(OrgSettingsSave.Hours) }, modifier = Modifier.testTag("$tag.applyFromToday")) {
                         Text(stringResource(R.string.org_edit_apply_today))
                     }
-                    TextButton(onClick = { askApply = false; actions.openSchedule(); askSchedule = true }, modifier = Modifier.testTag("$tag.scheduleForLaterDate")) {
+                    TextButton(onClick = { askApply = false; actions.openSchedule(); scheduleChanged = true; askSchedule = true }, modifier = Modifier.testTag("$tag.scheduleForLaterDate")) {
                         Text(stringResource(R.string.org_edit_apply_later))
                     }
                     TextButton(onClick = { askApply = false }, modifier = Modifier.testTag("$tag.cancelApply")) {
@@ -341,7 +353,7 @@ internal fun OrgSettingsEditContent(
             dismissButton = { TextButton(onClick = close, modifier = Modifier.testTag("$tag.addItemCancel")) { Text(stringResource(R.string.org_edit_cancel)) } },
         )
     }
-    if (askSchedule) ScheduleHoursDialog(edit, actions, tag, onDismiss = { askSchedule = false })
+    if (askSchedule && !nothingToApply) ScheduleHoursDialog(edit, actions, tag, onDismiss = { askSchedule = false })
     if (askCancel) {
         AlertDialog(
             onDismissRequest = { askCancel = false },

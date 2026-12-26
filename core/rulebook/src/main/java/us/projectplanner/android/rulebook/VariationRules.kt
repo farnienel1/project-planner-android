@@ -510,4 +510,7 @@ object VariationTrackerText {
     const val CHANGE_NUMBER_BUTTON_LABEL = "VARIATION_NUMBER_CHANGE_BUTTON_LABEL"
     const val USE_AGAIN_BUTTON_LABEL = "VARIATION_NUMBER_REUSE_CONFIRM_BUTTON_LABEL"
     const val NUMBER_NOT_FOUND_MESSAGE = "VARIATION_NUMBER_CHANGE_NOT_FOUND_MESSAGE"
+
+    /** A save went through, but not into every settings copy ([variationRenumberSavedMessage] adds it to its own words). */
+    const val COPIES_FAILED_TEXT = "VARIATION_RENUMBER_COPIES_FAILED_TEXT"
 }

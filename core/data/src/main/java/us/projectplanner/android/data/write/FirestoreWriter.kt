@@ -644,6 +644,7 @@ class FirestoreWriter(
             done.complete(e)
         }
         val error = done.await()
+        lastRun.get()?.failure?.let { return it }
         when (lastRun.get()?.stopped) {
             TransactionWriter.Stop.NO_ANSWER -> return TransactionResult.RulesUnavailable
             TransactionWriter.Stop.NOT_ALLOWED -> return TransactionResult.NotAllowed
@@ -672,7 +673,8 @@ class FirestoreWriter(
      * It waits for the server as [update] does: when [wait] runs out, every document of the batch shows Pending sync
      * ([PendingWrites]) until Firestore sends it, and [onSettledAfterTimeout] hears the late outcome. A refusal is read by
      * the rulebook (`editOfMissingDocumentIsRefused`): a batch with an update reads "deleted on another device" as
-     * [update] does; a batch of sets and deletes only is read as a create.
+     * [update] does; a batch of sets and deletes only is read as a create. A batch of new documents only
+     * ([BatchWrite.CreateDocument]) that is refused is looked for on the server first, as [createDocument]'s one is.
      *
      * A delete of a booking ([DELETED_WITH_TOMBSTONE]) is refused ([WriteResult.NotAllowed], nothing written): those go
      * through the booking editor with their tombstone.
@@ -742,7 +744,11 @@ class FirestoreWriter(
         }
         val isCreate = kept.none { it is BatchWrite.UpdateDocument }
         return send(paths = sinkOps.map { it.path }.distinct(), isCreate = isCreate, wait = wait, onSettledAfterTimeout = onSettledAfterTimeout) { done ->
-            sink.commitBatch(sinkOps, done)
+            // New records only: a refusal is looked into, as for one ([savedOrRefused]). They are saved together, so the
+            // first answers for all of them.
+            val first = sinkOps.first()
+            val newRecords = kept.all { it is BatchWrite.CreateDocument } && first is SinkOp.SetDoc
+            sink.commitBatch(sinkOps, if (newRecords) savedOrRefused(first.path, first.fields, done) else done)
         }
     }
 
@@ -1088,6 +1094,10 @@ class TransactionWriter internal constructor(
     @Volatile internal var stopped: Stop? = null
         private set
 
+    /** What a run ended itself with ([fail]). */
+    @Volatile internal var failure: TransactionResult.Failed? = null
+        private set
+
     /** The document at [path] as rulebook JSON, or null when it is missing. */
     fun read(path: String): JsonObject? = scope.read(path)
 
@@ -1235,6 +1245,16 @@ class TransactionWriter internal constructor(
 
     /** A write the body may not make (a create the [CreateGuard] holds back): the transaction ends, nothing written. */
     fun notAllowed(): Nothing = stop(Stop.NOT_ALLOWED)
+
+    /**
+     * Something the body needs could not be read outside the transaction (a list): it ends as [TransactionResult.Failed], with
+     * nothing written. Ending it matters: a body that only returns is still committed, and Firestore can then run it again,
+     * waiting for the same read each time. It never runs one again that ended this way.
+     */
+    fun fail(message: String, code: String?): Nothing {
+        failure = TransactionResult.Failed(message, code)
+        throw StoppedTransaction(message)
+    }
 
     private fun stop(reason: Stop): Nothing {
         stopped = reason

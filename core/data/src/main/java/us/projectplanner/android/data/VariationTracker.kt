@@ -243,7 +243,7 @@ class VariationTrackerActions(
         blocked()?.let { return it }
         val done = engine.variationReopenedMessage(row.number) ?: return TrackerChange.RulesUnavailable
         return when (val result = variations.setStatus(session, row.id, "open", jobId)) {
-            is VariationSave.Saved -> TrackerChange.Saved(done)
+            is VariationSave.Saved -> TrackerChange.Saved(listOfNotNull(done, result.copyNote).joinToString(" "), copiesFailed = result.copyNote != null)
             VariationSave.Unchanged -> TrackerChange.Unchanged
             is VariationSave.Offline -> TrackerChange.NotSaved(result.message)
             is VariationSave.Refused -> TrackerChange.NotSaved(result.message)

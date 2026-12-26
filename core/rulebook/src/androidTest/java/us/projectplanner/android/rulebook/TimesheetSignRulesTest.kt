@@ -92,6 +92,26 @@ class TimesheetSignRulesTest {
         }
     }
 
+    /** An earlier line manager's signature is not on a sheet its person has signed themselves; nobody else's sheet changes. */
+    @Test fun aSelfSignedSheetHasNoLineManagersSignature() = runTest {
+        for (e in contract("timesheetSelfApproved", 2)) {
+            val (sheet, who) = e.getValue("args").jsonArray.map { it.jsonObject }
+            same(e, engine.timesheetSelfApproved(sheet, who.flagOf("selfSigned")))
+        }
+        // As the phone reads a stored sheet: its instants as `{ _seconds, _nanoseconds }`. Expected: the rule's own source, run in Node.
+        val signed = json(
+            """{"operativeSignedAt":{"_seconds":1797530400,"_nanoseconds":0},"managerSignedAt":{"_seconds":1797444000,"_nanoseconds":0},
+                "managerSignedByName":"Pat Lee","managerSignedByUserId":"M-1","managerSignatureImageBase64":"c2ln","managerNote":"Two sites"}""",
+        )
+        suspend fun managerSigned(sheet: JsonObject) = engine.isTimesheetManagerSigned(engine.parseTimesheetStatusFields(sheet)!!)
+        assertEquals(true, managerSigned(signed))
+        val own = engine.timesheetSelfApproved(signed, selfSigned = true)!!
+        assertEquals(false, managerSigned(own))
+        assertEquals("the rest stays", signed["operativeSignedAt"] to signed["managerNote"], own["operativeSignedAt"] to own["managerNote"])
+        val notYet = JsonObject(signed - "operativeSignedAt")
+        assertEquals("not signed by them yet: as it is", notYet, engine.timesheetSelfApproved(notYet, selfSigned = true))
+    }
+
     @Test fun everyContractSnapshotStepReadsThroughTheWrapper() = runTest {
         for (e in contract("timesheetSnapshotStep", 6)) {
             val i = e.rule

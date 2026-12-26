@@ -259,7 +259,7 @@ class VariationTrackerTest {
             // Orders, numbers and Reopen are VariationRenumberingTest's.
             VariationTrackerActions(
                 e, writer, OfflineGate(e), online, session, VariationRenumbering(e, writer, NoReads, { _, _, _ -> }, session),
-                VariationEditor(e, writer, NoDocuments, OfflineGate(e), online, { _, _, _ -> }),
+                VariationEditor(e, writer, NoDocuments, NoReads, OfflineGate(e), online, { _, _, _ -> }),
             )
         }
 

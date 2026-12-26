@@ -120,6 +120,8 @@ data class ScheduleBookingSnapshot(
     val twinSmallWorks: List<JsonObject> = emptyList(),
     /** [people] has nobody in it and the people list was not read ([NotRead]). */
     val peopleUnread: NotRead? = null,
+    /** A new booking may be made on [job] ([jobIsBookable]); null while the [viewer] loads. */
+    val bookable: Boolean? = null,
 )
 
 sealed interface ScheduleBookingState {
@@ -309,6 +311,7 @@ class ScheduleBookingData(
         val key = listOf<Any>(stored, storedRows.failedSources > 0, operatives.stored, labour.items, schedule.stored, jobId)
         val people = peopleCache?.takeIf { it.first == key }?.second
             ?: (schedulablePeopleOf(engine, storedRows, operatives.stored, labour.items, schedule.stored, jobId) ?: return unavailable).also { peopleCache = key to it }
+        val bookable = viewer?.let { engine.jobIsBookable(job, it, managers.items, operatives.items) ?: return unavailable }
         return ScheduleBookingState.Ready(ScheduleBookingSnapshot(
             job = job,
             jobCollection = jobCollection,
@@ -333,6 +336,7 @@ class ScheduleBookingData(
             downloadUnanswered = downloadUnanswered,
             twinSmallWorks = jobs.twinSmallWorks,
             peopleUnread = storedRows.notRead().takeIf { people.isEmpty() },
+            bookable = bookable,
         ))
     }
 

@@ -38,10 +38,13 @@ class AccountDeletionHandoverTest {
 
     private inner class Server(var creator: String? = "a1") : UserDeleteReads {
         var company: ServerRead<JsonObject?>? = null
+        /** The signed-in person's own account, read by itself when the list does not have them. */
+        var account: JsonObject? = null
         var users: ServerRead<List<StoredDocument>> = ServerRead.Found(listOf(ada, bea).map { StoredDocument(it.text("id")!!, JsonObject(it - "id")) })
         val asked = mutableListOf<String>()
         override suspend fun document(path: String): ServerRead<JsonObject?> {
             asked += path
+            if (path.startsWith("users/")) return ServerRead.Found(account)
             return company ?: ServerRead.Found(json("""{"creatorUserId":"$creator"}"""))
         }
         override suspend fun query(collectionPath: String, equals: List<Pair<String, String>>, inField: String?, inValues: List<String>, limit: Long?): ServerRead<List<StoredDocument>> {
@@ -104,6 +107,44 @@ class AccountDeletionHandoverTest {
         // Somebody at home in another company is not in the server's list; they still count as somebody left behind.
         assertEquals(listOf("a1", "b1", "v1"), roster.jsonArray.map { it.jsonObject.text("id") })
         assertEquals(json("""{"id":"org1","creatorUserId":"b1"}"""), company)
+    }
+
+    /** The maker of a second company: the server's list of its people does not have them, their own account says who they are. */
+    @Test fun aSecondCompanyIsHandedOverAndTheAccountMayGo() = runTest {
+        val here = JsonObject(ada + mapOf("homeOrganizationId" to JsonPrimitive("org2")))
+        val session = Session("a1", "a@x.test", "org1", "Org", "Europe/London", "admin", here, here)
+        val server = Server().apply {
+            users = ServerRead.Found(listOf(StoredDocument("b1", JsonObject(bea - "id"))))
+            account = json("""{"email":"a@x.test","organizationId":"org2","isSuperAdmin":true}""")
+        }
+        val before = handover(Transfers(SuperAdminTransferResult.Changed), server).check(session, listOf(here, bea)) as DeletionStart.Handover
+        assertEquals(listOf("b1"), before.change?.successors?.map { it.id })
+        val transfers = Transfers(SuperAdminTransferResult.Changed) { server.creator = "b1" }
+        assertEquals(
+            HandoverAnswer(SuperAdminTransferResult.Changed, DeletionStart.Delete),
+            handover(transfers, server).handOver(session, listOf(here, bea), "b1"),
+        )
+        // Their account names their own company, so what it says of Super Admin is that company's.
+        assertEquals("org2", pathAsked.last()[0].jsonObject.text("organizationId"))
+        server.account = null
+        assertEquals("an account that is not there says nothing", null, handover(transfers, server).check(session, listOf(here, bea)))
+    }
+
+    /** 1.197.0 (P950): neither list has somebody whose account names no company, and both rules are given the people list first. */
+    @Test fun somebodyWhoseAccountNamesNoCompanyIsInNeitherList() = runTest {
+        val nia = json("""{"id":"n1","email":"n@x.test","displayName":"Nia None","accountNamesNoCompany":true}""")
+        val second = json("""{"id":"b0","email":"b@x.test","organizationId":"org1","displayName":"Bea Before"}""")
+        val given = mutableListOf<List<Pair<String?, JsonElement?>>>()
+        fun JsonArray.saying() = this[0].jsonArray.map { it.jsonObject.text("id") to it.jsonObject["accountNamesNoCompany"] }
+        val asking = rules + mapOf(
+            "rosterPeople" to { a: JsonArray -> JsonObject(mapOf("people" to JsonArray(a[0].jsonArray.groupBy { it.jsonObject["email"] }.values.map { it.last() }))) },
+            "superAdminSuccessors" to { a: JsonArray -> given += a.saying(); rules.getValue("superAdminSuccessors")(a) },
+            "superAdminPromotable" to { a: JsonArray -> given += a.saying(); JsonArray(emptyList()) },
+        )
+        val server = Server().apply { users = ServerRead.Found(listOf(second, ada, bea).map { StoredDocument(it.text("id")!!, JsonObject(it - "id")) }) }
+        handover(Transfers(SuperAdminTransferResult.Changed), server, asking).check(session, listOf(ada, bea, second, nia)) as DeletionStart.Handover
+        val expected = listOf("b1" to null, "a1" to null, "n1" to JsonPrimitive(true), "b0" to null)
+        assertEquals(listOf(expected, expected), given)
     }
 
     /** It was refused, or somebody may no longer take over: the choices as they are now, and no Delete. */

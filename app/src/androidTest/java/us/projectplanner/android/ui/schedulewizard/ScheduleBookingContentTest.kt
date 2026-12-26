@@ -244,6 +244,17 @@ class ScheduleBookingContentTest {
         rule.onNodeWithText("06:00\u2060–\u206015:30").assertExists()
     }
 
+    /** Web's words, on Confirm: the job was made inactive. Nothing else is asked for, and it is whole at the largest text. */
+    @Test fun aJobThatMayNotBeBookedSaysSo() {
+        rule.showUnderEachCondition(content = {
+            ScheduleBookingContent(ready(days = listOf("2026-12-14"), people = listOf(maxRow), blocked = ConfirmBlocked.NOT_BOOKABLE), ScheduleBookingActions())
+        }) { _ ->
+            rule.onNodeWithTag("scheduleOperative.checkmark").assertIsNotEnabled().assertTextEquals("This job can't be booked: it is inactive, or you don't manage it.")
+            rule.onNodeWithTag("scheduleOperative.missing").assertDoesNotExist()
+            rule.assertTextsNotCut("scheduleOperative.checkmark")
+        }
+    }
+
     @Test fun customNotSetYetSaysSo() {
         rule.setContent {
             ScheduleBookingContent(

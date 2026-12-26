@@ -139,7 +139,7 @@ class SignUpEmailResender(
             is NewInvitation.Send -> made.id
             is NewInvitation.Stopped -> return made.result
         }
-        return when (val problem = send(UnsentInvite(session.organizationId, address.lowercase(), invitationId))) {
+        return when (val problem = send(UnsentInvite(session.organizationId, address.lowercase(), invitationId, session.uid))) {
             null -> SignUpEmailResult.Sent
             INVITE_EMAIL_UNCONFIRMED -> SignUpEmailResult.Unconfirmed
             else -> notSent(problem)

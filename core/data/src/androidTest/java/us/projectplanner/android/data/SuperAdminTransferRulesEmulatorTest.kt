@@ -3,12 +3,15 @@ package us.projectplanner.android.data
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.superAdminTransferWrites
 import us.projectplanner.android.rulebook.text
 
 /**
@@ -55,6 +58,45 @@ class SuperAdminTransferRulesEmulatorTest {
         // The session still holds Ada as the Super Admin she was: only the server's documents count.
         assertEquals(HandoverAnswer(SuperAdminTransferResult.Changed, DeletionStart.Delete), handover.handOver(session, everyone(rig), bea.uid))
         assertEquals(bea.uid, creator(rig, bea))
+    }
+
+    /**
+     * 1.197.0 (P950), the rules alone: from the documents as stored to who is offered and what is written, whichever order the
+     * database gives. The expected answers are node's of the same people. Nobody whose account was read and names no company is
+     * offered; one who could not be read (Ray) still is.
+     */
+    @Test fun somebodyWhoseAccountNamesNoCompanyIsNeverOffered() = runBlocking {
+        val engine = TestEngine.engine
+        fun account(id: String, email: String, company: String?, role: String = "admin") = StoredDocument(id, JsonObject(
+            rigObj("email" to email, "firstName" to id, "isActive" to true, "passwordSet" to true, "role" to role, "permissions" to rigObj(if (role == "admin") "adminAccess" to true else "operativeMode" to true)) +
+                listOfNotNull(company?.let { "organizationId" to JsonPrimitive(it) }),
+        ))
+        val ada = account("a1", "a@x.test", "org1")
+        val everybody = listOf(
+            // Bea's second account, which names no company, stands before her own.
+            account("b0", "B@x.test", null), account("r1", "r@x.test", null), account("v1", "v@x.test", "org2"), account("n2", "n2@x.test", "  "), account("n1", "n@x.test", null),
+            account("t1", "t@x.test", null, "operative"), account("m1", "m@x.test", "org1", "operative"), account("b1", "b@x.test", "org1"), ada,
+        )
+        val none = engine.accountsNamingNoCompany(everybody.filter { it.id != "r1" })!!
+        assertEquals(setOf("b0", "n2", "n1", "t1"), none)
+        val marked = everybody.map { StoredDocument(it.id, namingNoCompany(it.data, none = it.id in none)) }
+        val me = JsonObject(ada.data + ("id" to JsonPrimitive("a1")))
+        for (people in listOf(marked, marked.reversed())) {
+            val rows = engine.parseAccounts(people, "Europe/London")!!
+            assertEquals("the reader leaves the field out", none, rows.filter(::namesNoCompany).map { it.text("id") }.toSet())
+            val list = engine.peopleListFirst(rows)!!
+            assertEquals("each once", everybody.map { it.id }.sorted(), list.map { it.text("id")!! }.sorted())
+            assertEquals("of Bea's two the people list has the second one, so her own comes last", "b1", list.last().text("id"))
+            val change = superAdminOffer(engine, me, me, "a1", rows, "org1", withMembers = true)!!.change!!
+            assertEquals(listOf("b1", "r1") to listOf("m1"), change.successors.map { it.id } to change.promotable.map { it.id })
+        }
+        val stored = marked.filter { it.id in setOf("a1", "b1", "n1", "b0") }
+            .map { JsonObject(it.data + mapOf("id" to JsonPrimitive(it.id), "homeOrganizationId" to (it.data["organizationId"] ?: JsonNull))) }
+        suspend fun paths(to: String, roster: List<JsonObject>) = engine.superAdminTransferWrites("org1", "a1", to, "a1", roster)!!.value?.map { it.path }
+        assertEquals("refused, so nothing is written", null, paths("n1", stored))
+        fun moved(to: String) = listOf("organizations/org1", "users/$to", "users/$to/orgMemberships/org1", "users/a1", "users/a1/orgMemberships/org1")
+        assertEquals(moved("b1"), paths("b1", stored))
+        assertEquals("as before while it is not known", moved("n1"), paths("n1", stored.map { namingNoCompany(it, none = false) }))
     }
 
     private object NoBackend : AccountDeletionBackend {

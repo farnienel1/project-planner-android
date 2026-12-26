@@ -5,6 +5,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -77,6 +79,19 @@ class OrganizationMidnightsPhoneZoneTest {
                 TimeZone.setDefault(before)
             }
         }
+    }
+
+    /** Known issue #1548: `delay` stands still while the phone sleeps; used again after midnight, today moves on within a minute. */
+    @Test fun aPhoneThatSleptThroughMidnightMovesOnWithinAMinute() = runTest {
+        var slept = 0L
+        val ticks = mutableListOf<Long>()
+        backgroundScope.launch { organizationMidnights(LondonDays(), "Europe/London") { lateOn11th + testScheduler.currentTime + slept }.take(2).collect(ticks::add) }
+        advanceTimeBy(5 * 60_000L)
+        assertEquals(listOf(lateOn11th), ticks)
+        // Seven hours in a pocket, then a minute in the hand.
+        slept = 7 * 60 * 60_000L
+        advanceTimeBy(61_000L)
+        assertEquals(2, ticks.size)
     }
 
     @Test fun theMomentSentToTheRulebookIsUtcWhateverThePhonesZone() {

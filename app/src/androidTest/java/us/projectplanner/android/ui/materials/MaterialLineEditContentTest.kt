@@ -29,9 +29,13 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.MaterialLineInput
 import us.projectplanner.android.data.MaterialSuggestion
 import us.projectplanner.android.data.NotRead
+import us.projectplanner.android.ui.AppEnded
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.dates.OrgCalendarForTests
+import us.projectplanner.android.ui.dates.WithOrgCalendar
+import us.projectplanner.android.ui.dates.waitForDayGrid
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 
@@ -72,6 +76,34 @@ class MaterialLineEditContentTest {
             )
         }
         rule.onNodeWithTag("materialLine.suggestions.count").assertTextEquals("Not loaded yet")
+    }
+
+    /** Known issue #1543: Android ended the app over one line's calendar; the next line opens without it and with its own day. */
+    @Test fun anotherLinesCalendarIsItsOwnAfterAndroidEndedTheApp() {
+        val days = mutableListOf<String>()
+        val app = AppEnded<MaterialLineEditorUi>(rule) { ui ->
+            WithOrgCalendar(OrgCalendarForTests.calendar()) {
+                ui?.let {
+                    MaterialLineEditorContent(
+                        it, onCancel = {}, onSave = {}, onSearch = noop, onPick = {}, onUseCustom = {}, onClearMatch = {},
+                        onToggleDetails = {}, onChange = {}, onUnit = noop, onMeasure = noop, onDay = { day -> days += day }, onRetryUnits = {},
+                    )
+                }
+            }
+        }
+        fun line(id: String, day: String) = newSheet(MaterialLineForm(dayKey = day)).copy(opened = MaterialLineOpened(id, MaterialLineInput("Cable", day), null, null))
+        app.open(line("m1", "2026-12-21"))
+        rule.onNodeWithTag("materialLine.page").performScrollToNode(hasTestTag("materialLine.date"))
+        rule.onNodeWithTag("materialLine.date").performClick()
+        rule.onNodeWithTag("materialLine.date.ok").assertExists()
+        app.end()
+        app.open(line("m2", "2026-12-28"))
+        rule.onNodeWithTag("materialLine.date.ok").assertDoesNotExist()
+        rule.onNodeWithTag("materialLine.page").performScrollToNode(hasTestTag("materialLine.date"))
+        rule.onNodeWithTag("materialLine.date").performClick()
+        rule.waitForDayGrid("December 2026")
+        rule.onNodeWithTag("materialLine.date.ok").performClick()
+        assertEquals(listOf("2026-12-28"), days)
     }
 
     @Test fun aNewLineWithoutANameCannotBeSaved() {

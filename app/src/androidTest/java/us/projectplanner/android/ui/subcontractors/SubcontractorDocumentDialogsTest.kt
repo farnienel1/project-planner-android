@@ -1,6 +1,10 @@
 package us.projectplanner.android.ui.subcontractors
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -26,6 +30,7 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.rulebook.SubcontractorDocument
 import java.io.File
+import us.projectplanner.android.ui.AppEnded
 import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.dates.OrgCalendarForTests
 import us.projectplanner.android.ui.dates.WithOrgCalendar
@@ -58,13 +63,15 @@ class SubcontractorDocumentDialogsTest {
     private fun file(name: String) = PendingFile(UploadSource(File("/nonexistent/$name"), name, "application/pdf", photo = false), name)
 
     private fun upload(files: List<String> = listOf("Cover.pdf"), uploading: Boolean = false, today: String? = "2026-12-12") = rule.setContent {
+        var pending by remember { mutableStateOf(PendingUpload("insurance", "Insurance", files.map(::file))) }
         WithOrgCalendar(calendar) {
             UploadDocumentsDialog(
-                PendingUpload("insurance", "Insurance", files.map(::file)),
+                pending,
                 uploading = uploading,
                 expiryLabel = "Expiry date (optional)",
                 viewModel = Days(today),
                 onCancel = { calls += "cancel" },
+                onDay = { pending = pending.copy(expiresOn = it) },
                 onUpload = { calls += "upload:$it" },
             )
         }
@@ -86,6 +93,66 @@ class SubcontractorDocumentDialogsTest {
     }
 
     private val isSwitch = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
+
+    // MARK: - Android ended the app (known issue #1542)
+
+    @Test fun anotherDocumentHasItsOwnExpiryAfterAndroidEndedTheApp() {
+        val app = AppEnded<ExpiryEdit>(rule) { edit ->
+            WithOrgCalendar(calendar) {
+                edit?.let { open -> EditExpiryDialog(open, "Expiry date (optional)", Days("2026-12-12"), onCancel = {}, onSave = { calls += "save:$it" }) }
+            }
+        }
+        app.open(ExpiryEdit("insurance", cover))
+        rule.onNodeWithTag("subdocs.editExpiry.expiry.toggle").performClick()
+        rule.onNodeWithTag("subdocs.editExpiry.expiry.toggle").assertIsOff()
+        app.end()
+        app.open(ExpiryEdit("insurance", cover.copy(id = "d2", name = "Liability.pdf", expiresOn = "2026-12-20")))
+        rule.onNodeWithTag("subdocs.editExpiry.expiry.toggle").assertIsOn()
+        rule.onNodeWithTag("subdocs.editExpiry.save").performClick()
+        assertEquals(listOf("save:2026-12-20"), calls)
+    }
+
+    /** Ended while files were uploading, or their copies went: what is picked next has no expiry until one is set. */
+    @Test fun otherFilesHaveNoExpiryAfterAndroidEndedTheApp() {
+        lateinit var app: AppEnded<PendingUpload>
+        app = AppEnded(rule) { pending ->
+            WithOrgCalendar(calendar) {
+                pending?.let { open ->
+                    UploadDocumentsDialog(
+                        open, uploading = false, "Expiry date (optional)", Days("2026-12-12"), onCancel = {},
+                        onDay = { day -> app.hold(open.copy(expiresOn = day)) }, onUpload = { calls += "upload:$it" },
+                    )
+                }
+            }
+        }
+        val insurance = PendingUpload("insurance", "Insurance", listOf(file("Cover.pdf")))
+        app.open(insurance)
+        rule.onNodeWithTag("subdocs.upload.expiry.toggle").performClick()
+        rule.onNodeWithTag("subdocs.upload.expiry.toggle").assertIsOn()
+        app.end()
+        app.open(PendingUpload("rams", "RAMS", listOf(file("Method.pdf"))))
+        rule.onNodeWithTag("subdocs.upload.expiry.toggle").assertIsOff()
+        rule.onNodeWithTag("subdocs.upload.confirm").performClick()
+        assertEquals(listOf("upload:null"), calls)
+        // The same files back with the day chosen for them: `SubcontractorDocumentsControllerTest`.
+    }
+
+    /** Somebody else changed the date meanwhile: the sheet opens on it as it is now, never on what was half changed before. */
+    @Test fun theSameDocumentsExpiryIsTheOneItHasNowAfterAndroidEndedTheApp() {
+        val app = AppEnded<ExpiryEdit>(rule) { edit ->
+            WithOrgCalendar(calendar) {
+                edit?.let { open -> EditExpiryDialog(open, "Expiry date (optional)", Days("2026-12-12"), onCancel = {}, onSave = { calls += "save:$it" }) }
+            }
+        }
+        app.open(ExpiryEdit("insurance", cover))
+        rule.onNodeWithTag("subdocs.editExpiry.expiry.toggle").performClick()
+        rule.onNodeWithTag("subdocs.editExpiry.expiry.toggle").assertIsOff()
+        app.end()
+        app.open(ExpiryEdit("insurance", cover.copy(expiresOn = "2028-01-01")))
+        rule.onNodeWithTag("subdocs.editExpiry.expiry.toggle").assertIsOn()
+        rule.onNodeWithTag("subdocs.editExpiry.save").performClick()
+        assertEquals(listOf("save:2028-01-01"), calls)
+    }
 
     // MARK: - Upload
 

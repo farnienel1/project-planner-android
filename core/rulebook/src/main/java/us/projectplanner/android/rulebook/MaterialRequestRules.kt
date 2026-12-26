@@ -80,6 +80,13 @@ suspend fun RulebookEngine.materialOrderRecipientCheck(
     )
 }
 
+/**
+ * `materialRecipientEmailKey(email)` (1.147.0, P403) of each of [emails]: two addresses are one recipient when their keys
+ * are equal. Null when any has no answer. iOS has no wrapper; web: `MaterialsSendListSheet.tsx`.
+ */
+suspend fun RulebookEngine.materialRecipientEmailKeys(emails: List<String>): List<String>? =
+    emails.map { call("materialRecipientEmailKey", args(JsonPrimitive(it))).valueOrNull().asText() ?: return null }
+
 /** `MATERIAL_ORDER_TYPED_RECIPIENTS_MAX` (3): one-off addresses per send. iOS: `materialOrderTypedRecipientsMax`. */
 suspend fun RulebookEngine.materialOrderTypedRecipientsMax(): Int? =
     (constant("MATERIAL_ORDER_TYPED_RECIPIENTS_MAX").valueOrNull() as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull

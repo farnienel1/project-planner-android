@@ -30,14 +30,18 @@ interface DocumentReader {
      */
     suspend fun serverThenCache(path: String): DocumentRead
 
-    /** The server copy only. iOS `sessionProbeDocument`: 2.5 seconds, and a timeout is a failed read. */
+    /** The server copy only. iOS `sessionProbeDocument`: [PROBE_LIMIT], and a timeout is a failed read. */
     suspend fun serverOnly(path: String): DocumentRead
+
+    companion object {
+        val PROBE_LIMIT = 2.5.seconds
+    }
 }
 
 class FirestoreDocumentReader(
     private val db: FirebaseFirestore,
     private val serverLimit: Duration = 8.seconds,
-    private val probeLimit: Duration = 2.5.seconds,
+    private val probeLimit: Duration = DocumentReader.PROBE_LIMIT,
     /** The cache is on this phone; it answers in milliseconds or not at all. */
     private val cacheLimit: Duration = 2.seconds,
 ) : DocumentReader {

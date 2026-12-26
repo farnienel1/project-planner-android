@@ -100,11 +100,11 @@ Two lines change, both in `app/build.gradle.kts`:
 
 | Line | Now | For the public release |
 |---|---|---|
-| 67 | `versionCode = 1` | `versionCode = 2` |
-| 69 | `versionName = "0.1.0"` | `versionName = "1.0"` |
+| 71 | `versionCode = 1` | `versionCode = 2` |
+| 73 | `versionName = "0.1.0"` | `versionName = "1.0"` |
 
-- The 2 is right if one test build has gone up. After two it is 3, and so on. If none has, line 67 stays 1.
-- The same pull request puts right the two lines under "Version numbers" in RELEASE_GUIDE.md that name today's values, and the note on line 68 of `app/build.gradle.kts`.
+- The 2 is right if one test build has gone up. After two it is 3, and so on. If none has, line 71 stays 1.
+- The same pull request puts right the two lines under "Version numbers" in RELEASE_GUIDE.md that name today's values, and the note above line 71 of `app/build.gradle.kts`.
 - People see it at the foot of the sign-in page, **Settings** and **More**: "v1.0". No test has the old number written in it.
 
 ## Google's pages used here (all read 25 Dec 2026)

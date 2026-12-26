@@ -3,6 +3,7 @@ package us.projectplanner.android.rulebook
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
@@ -55,6 +56,13 @@ class OrganizationRosterRulesTest {
     @Test fun aCompanyWithNoMembersMapHasOnlyItsCreator() = runTest {
         assertEquals(RosterAnchors(listOf("SA"), listOf("SA")), engine.rosterAnchors("ORG", users.take(1), null, "SA", "A", emptyList()))
         assertEquals(RosterAnchors(emptyList(), emptyList()), engine.rosterAnchors("ORG", emptyList(), null, null, "A", emptyList()))
+    }
+
+    /** Which company an account names, of the `organizationId` as stored; expected answers: node's of `documentOrganizationId`. */
+    @Test fun whichCompanyAnAccountNames() = runTest {
+        val stored = listOf(null, JsonNull, JsonPrimitive(""), JsonPrimitive("  "), JsonPrimitive("org1"), JsonPrimitive(" org1 "), JsonPrimitive("organizations/org2"), JsonPrimitive(5), obj("id" to "org3"), obj("path" to "organizations/org4"))
+        assertEquals(listOf(null, null, null, null, "org1", "org1", "org2", null, "org3", "org4"), engine.documentOrganizationIds(stored))
+        assertEquals(emptyList<String?>(), engine.documentOrganizationIds(emptyList()))
     }
 
     /** Another company's admin has the level this company's `members` gives them; the creator is its Super Admin. */
@@ -135,6 +143,19 @@ class OrganizationRosterRulesTest {
         assertEquals("admin" to true, engine.organizationLevelFor("ORG", "SA", elsewhere, "manager", "SA", obj("role" to "operative"))!!.let { it.level to it.isSuperAdmin })
         // A role that names no level: the caller then goes by the company's list, as before.
         for (none in listOf(obj("role" to "member"), obj("role" to ""), obj("accountActive" to true))) assertEquals("$none", false, engine.membershipRoleSaysLevel("ORG", "X", none))
+    }
+
+    /** A membership that says no level, by its role or a toggle, gets the level of the company's list; the lowest where that has none. */
+    @Test fun aMembershipThatSaysNoLevelGetsTheListsLevel() = runTest {
+        for (none in listOf(obj("role" to "member"), obj("role" to ""), obj("accountActive" to true), obj("role" to "member", "permissions" to obj("manager" to false, "materials" to true)))) {
+            for ((listed, level) in listOf("admin" to "admin", "manager" to "manager", "operative" to "operative", "member" to "operative", null to "operative")) {
+                assertEquals("$none $listed", JsonObject(none + ("role" to JsonPrimitive(level))), engine.membershipWithLevel("ORG", "X", none, listed))
+            }
+        }
+        for (says in listOf(
+            obj("role" to "operative"), obj("role" to "admin"), obj("role" to "member", "isSuperAdmin" to true),
+            obj("role" to "member", "manager" to true), obj("permissions" to obj("operativeMode" to true)), obj("role" to "member", "permissions" to obj("adminAccess" to true)),
+        )) assertEquals("$says", says, engine.membershipWithLevel("ORG", "X", says, "manager"))
     }
 
     /** The toggles a membership holds, in its `permissions` or beside it; one it does not hold goes by the level. */

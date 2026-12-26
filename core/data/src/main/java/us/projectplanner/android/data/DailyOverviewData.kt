@@ -107,8 +107,8 @@ sealed interface DailyOverviewState {
  * The caller puts the day shown, with the day before and after, into [OrganizationData]'s `neededDayKeys`, so its
  * bookings are downloaded (`bookingLoadStart`); otherwise a day before the download start would look unbooked.
  *
- * Known issue #10: web folds same-email `users` documents (`dedupeUsersByEmail`, the roster's `admin` / `listed` marks)
- * before `rosterPeople`; the readers do not give those marks, so Android passes every document (proposal P18).
+ * The day is asked for one person per email, `rosterPeople`'s, as web (`dedupeUsersByEmail`): somebody with two profiles on one
+ * email has their hours under the kept one, so the other would be counted as missing hours.
  *
  * @param bankHolidays the organisation region's bank holidays (`bankHolidaysForRegion`, RULEBOOK 1.121.0), passed as
  *   `settings.bankHolidayDayKeys` (known issue #9). When they cannot be loaded the day is built without them and
@@ -188,7 +188,9 @@ class DailyOverviewData(
             "timeZone" to JsonPrimitive(session.timeZone),
             "now" to JsonPrimitive(DailyOverviewInput.iso(now)),
         ))) ?: return DailyOverviewState.RulesUnavailable
-        val aliases = engine.rosterPeople(users.items)?.userIdAliases ?: return DailyOverviewState.RulesUnavailable
+        val roster = engine.rosterPeople(users.items) ?: return DailyOverviewState.RulesUnavailable
+        val people = roster.people ?: return DailyOverviewState.RulesUnavailable
+        val aliases = roster.userIdAliases ?: return DailyOverviewState.RulesUnavailable
         val year = dayKey.take(4).toIntOrNull() ?: return DailyOverviewState.RulesUnavailable
 
         val input = DailyOverviewInput.build(
@@ -199,7 +201,7 @@ class DailyOverviewData(
             bookings = bookings.items,
             managerSiteBookings = managerBookings.items,
             holidays = leave.items,
-            users = users.items,
+            users = people,
             userIdAliases = aliases,
             operatives = operatives.items,
             subcontractorBookings = subcontractorBookings.items,

@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -453,6 +454,19 @@ class OwnTimesheetEntriesSaverTest {
         refused.sink.transactionErrors.addLast(Refusal("permission-denied"))
         assertTrue(refused.add(pending = listOf(photo())) is OwnEntryOutcome.Failed)
         assertEquals(refused.store.puts, refused.store.deletes)
+    }
+
+    /** Known issue #1549: a photo that stands still is given up after a minute, and the sheet can be changed again. */
+    @Test fun aPhotoThatStandsStillIsGivenUp() = runTest {
+        val r = rig()
+        r.store.hold = CompletableDeferred()
+        assertTrue(withTimeoutOrNull(10 * 60_000L) { r.add(pending = listOf(photo())) } is OwnEntryOutcome.Failed)
+        assertEquals("a minute after it stood still", 60_000L, testScheduler.currentTime)
+        r.nothingWritten()
+        assertEquals(1, r.store.puts.size)
+        assertEquals(r.store.puts, r.store.deletes)
+        r.store.hold = null
+        assertEquals(OwnEntryOutcome.Saved(), r.add())
     }
 
     @Test fun oneChangeAtATimeAndACancelledUploadLeavesNothing() = runTest {

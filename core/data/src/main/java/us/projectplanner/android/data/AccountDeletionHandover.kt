@@ -5,7 +5,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.rulebook.parseUsers
 import us.projectplanner.android.rulebook.text
 
 /** Whether the person picked was made an administrator on the way to Super Admin ([AccountHandingOver.handOver]'s `makeAdmin`). */
@@ -84,12 +83,15 @@ class AccountDeletionHandover(
         val org = session.organizationId
         val company = (reads.document("organizations/$org") as? ServerRead.Found)?.value ?: return null
         val listed = (reads.query("users", equals = listOf("organizationId" to org)) as? ServerRead.Found)?.value ?: return null
-        val own = listed.firstOrNull { it.id == session.uid } ?: return null
-        val roster = engine.parseUsers(companyPeople(listed, storedRoster, org, session.uid), null, session.timeZone) ?: return null
+        // The server's list has nobody whose own company is another one: their account is read by itself, and still names that company.
+        val own = listed.firstOrNull { it.id == session.uid }?.data
+            ?: (reads.document("users/${session.uid}") as? ServerRead.Found)?.value ?: return null
+        val roster = engine.parseAccounts(companyPeople(listed, storedRoster, org, session.uid), session.timeZone) ?: return null
         return deleter.start(
             uid = session.uid,
             viewer = roster.firstOrNull { it.text("id") == session.uid } ?: return null,
-            viewerDocument = JsonObject(own.data + ("id" to JsonPrimitive(own.id))),
+            // An account that names no company says so: the open one is not put in its place.
+            viewerDocument = JsonObject(mapOf("organizationId" to JsonPrimitive("")) + own + ("id" to JsonPrimitive(session.uid))),
             roster = roster,
             organizationId = org,
             organizationName = session.organizationName,

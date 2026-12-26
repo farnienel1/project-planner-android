@@ -77,6 +77,11 @@ data class BookingEditorUi(
     val onSite: OnSite? = null,
     /** The job the booking will be on, with the jobs it may be moved to; null: no job row (every editor but Daily Overview's). */
     val job: EditorJob? = null,
+    /**
+     * The note the booking was made with (the website's Quick add "Notes"), as its document reader gives it; null: none, and
+     * nothing shows. Read only, on this page alone: never in a calendar file, notice, email or PDF (owner, 26 Dec 2026).
+     */
+    val bookingNote: String? = null,
 )
 
 /** The job row: "J100 High St", whether it was picked here ([moved]), and the picker's lists. */

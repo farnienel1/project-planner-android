@@ -1,7 +1,10 @@
 package us.projectplanner.android.ui.settings
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flow
 import us.projectplanner.android.data.OrganizationData
+import us.projectplanner.android.data.PlannedRows
 import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.spokenField
@@ -57,7 +60,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.R
 import us.projectplanner.android.data.AccountDeleter
 import us.projectplanner.android.data.AccountDeletionRunner
@@ -87,6 +89,19 @@ import us.projectplanner.android.ui.people.peopleData
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.util.UUID
 import javax.inject.Inject
+
+/**
+ * The company's people and its document once both are known. Whoever is at home in another company is read after the first
+ * list: "the company goes with the account" must not be said while somebody is still to be named, so they are waited for, for
+ * [waitMs] at most.
+ */
+internal suspend fun Flow<Pair<Live, PlannedRows>>.whoIsHere(waitMs: Long): Pair<Live, PlannedRows> {
+    val known = filter { (people, company) ->
+        val peopleKnown = people is Live.RulesUnavailable || (people is Live.Rows && (!people.fromCache || people.failedSources > 0))
+        peopleKnown && (company.documents.isNotEmpty() || !company.fromCache || company.failedSources > 0)
+    }
+    return withTimeoutOrNull(waitMs) { known.first { (people, _) -> people !is Live.Rows || !people.moreToCome } } ?: known.first()
+}
 
 /**
  * Delete my account (A22, iOS `DeleteMyAccountView`), from Settings and from the gates (iOS `GateAccountActions`).
@@ -170,8 +185,7 @@ class DeleteMyAccountViewModel @Inject constructor(
     }
 
     private suspend fun OrganizationData.storedPeople(): List<JsonObject> =
-        (withTimeoutOrNull(WHOLE_ROSTER_WAIT_MILLIS) { storedRoster.first { it.whole } } ?: storedRoster.first())
-            .rows.documents.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
+        (withTimeoutOrNull(WHOLE_ROSTER_WAIT_MILLIS) { storedRoster.first { it.whole } } ?: storedRoster.first()).people()
 
     private suspend fun makeAdministrator(session: Session, shared: SessionDataViewModel, org: OrganizationData, id: String): UserEditSave {
         val data = EditUserData(shared.engine, shared.listener, session, peopleData(session, shared, config, this), org)
@@ -179,12 +193,7 @@ class DeleteMyAccountViewModel @Inject constructor(
     }
 
     private suspend fun startOf(session: Session, shared: SessionDataViewModel, org: OrganizationData): DeletionStart {
-        val (users, orgRows) = combine(org.users, shared.listener.listenOrganization(session.organizationId)) { u, o -> u to o }
-            .first { (u, o) ->
-                val usersKnown = u is Live.RulesUnavailable || (u is Live.Rows && (!u.fromCache || u.failedSources > 0))
-                val orgKnown = o.documents.isNotEmpty() || !o.fromCache || o.failedSources > 0
-                usersKnown && orgKnown
-            }
+        val (users, orgRows) = combine(org.users, shared.listener.listenOrganization(session.organizationId)) { u, o -> u to o }.whoIsHere(WHOLE_ROSTER_WAIT_MILLIS)
         return if (users !is Live.Rows) {
             DeletionStart.RulesUnavailable
         } else {

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.key
 import androidx.compose.ui.layout.layout
 import us.projectplanner.android.ui.booklabour.TilesOrStack
 import us.projectplanner.android.ui.components.DarkStatusBarIconsWhile
@@ -165,12 +166,16 @@ fun BookingHoursEditor(controller: BookingEditorController) {
             onGoBack = controller::goBack,
             onJob = controller::pickJob,
         ),
+        booking = controller.target.booking.run { "$collection/$id" },
     )
 }
 
-/** The editor for one state, with no live data (tests and previews). */
+/**
+ * The editor for one state, with no live data (tests and previews). [booking]: which one it is. That its list of jobs was open is
+ * kept under it: the next booking opens on its hours after Android ended the app (known issue #1544).
+ */
 @Composable
-fun BookingHoursEditorContent(ui: BookingEditorUi, actions: BookingEditorActions) {
+fun BookingHoursEditorContent(ui: BookingEditorUi, actions: BookingEditorActions, booking: String = ""): Unit = key(booking) {
     var picking by rememberSaveable { mutableStateOf(false) }
     val job = ui.job.takeIf { picking }
     PageUnderSheet(covered = job != null) { EditorPage(ui, actions) { picking = true } }
@@ -516,6 +521,7 @@ private fun SheetContent(ui: BookingEditorUi, actions: BookingEditorActions, onC
                 ui.rateCard?.let { RateCardView(it, actions) }
                 ui.breakdown?.let { BreakdownCard(it) }
                 ui.moreBreakdowns.forEach { BreakdownCard(it) }
+                ui.bookingNote?.let { NoteCard(it) }
                 ui.review?.let { review ->
                     TotalsRow(Modifier.fillMaxWidth().testTag("bookingEditor.review.amount"), label = {
                         Text(stringResource(R.string.booking_review_amount), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
@@ -841,6 +847,17 @@ private fun RateCardView(card: RateCard, actions: BookingEditorActions) {
             }
         }
         Text(stringResource(R.string.booking_edit_rate_footnote), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
+    }
+}
+
+/** The booking's note, to read only: under the hours, where the website's Edit booking has its Notes, with its label. */
+@Composable
+private fun NoteCard(note: String) {
+    EditorCard(Modifier.semantics(mergeDescendants = true) {}.testTag("bookingEditor.note")) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(R.string.quick_add_notes), fontWeight = FontWeight.SemiBold)
+            Text(note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

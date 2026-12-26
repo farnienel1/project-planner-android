@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Work
+import androidx.compose.ui.focus.onFocusChanged
 import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -25,7 +26,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +48,7 @@ import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.rememberFollowingText
 import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
@@ -58,13 +59,13 @@ import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 
 /** "First name" and "Surname", with the note that the name is this company's own (RULEBOOK §11). */
 @Composable
-internal fun NameRows(name: NameEdit, draft: EditUserDraft, organizationName: String, enabled: Boolean, actions: EditUserActions, tag: String) {
+internal fun NameRows(name: NameEdit, organizationName: String, enabled: Boolean, actions: EditUserActions, tag: String) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp).testTag("$tag.detail.name"), verticalAlignment = Alignment.CenterVertically) {
         IconChip(Icons.Rounded.Person, PPInk.Violet, PPInk.VioletTint)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            TypedField(stringResource(R.string.edit_user_first_name), name.firstName, draft.firstName != null, enabled, WORDS, "$tag.firstName", onType = actions::setFirstName)
-            TypedField(stringResource(R.string.edit_user_surname), name.surname, draft.surname != null, enabled, WORDS, "$tag.surname", onType = actions::setSurname)
+            TypedField(stringResource(R.string.edit_user_first_name), name.firstName, enabled, WORDS, "$tag.firstName", onType = actions::setFirstName)
+            TypedField(stringResource(R.string.edit_user_surname), name.surname, enabled, WORDS, "$tag.surname", onType = actions::setSurname)
         }
     }
     val company = organizationName.ifBlank { stringResource(R.string.edit_user_this_company) }
@@ -76,12 +77,12 @@ internal fun NameRows(name: NameEdit, draft: EditUserDraft, organizationName: St
 
 /** "Mobile number", typed (iOS `ManageUserDetailTextFieldRow`, placeholder "Optional"). */
 @Composable
-internal fun MobileRow(mobile: String, draft: EditUserDraft, enabled: Boolean, actions: EditUserActions, tag: String, none: String? = null) {
+internal fun MobileRow(mobile: String, enabled: Boolean, actions: EditUserActions, tag: String, none: String? = null) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp).testTag("$tag.detail.mobile"), verticalAlignment = Alignment.CenterVertically) {
         IconChip(Icons.Rounded.Phone, PPInk.Green, PPInk.GreenTint)
         Spacer(Modifier.width(12.dp))
         TypedField(
-            stringResource(R.string.edit_user_mobile), mobile, draft.mobile != null, enabled, KeyboardOptions(keyboardType = KeyboardType.Phone), "$tag.mobile",
+            stringResource(R.string.edit_user_mobile), mobile, enabled, KeyboardOptions(keyboardType = KeyboardType.Phone), "$tag.mobile",
             // [none]: of somebody whose own company is another one, "Not set", "…" or "Not loaded" (`memberDetailText`).
             hint = none ?: stringResource(R.string.edit_user_optional), onType = actions::setMobile,
         )
@@ -90,12 +91,12 @@ internal fun MobileRow(mobile: String, draft: EditUserDraft, enabled: Boolean, a
 
 /** "Email", typed (iOS `ManageUserDetailTextFieldRow`, placeholder "name@company.com"). */
 @Composable
-internal fun EmailRow(email: String, draft: EditUserDraft, enabled: Boolean, actions: EditUserActions, tag: String) {
+internal fun EmailRow(email: String, enabled: Boolean, actions: EditUserActions, tag: String) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp).testTag("$tag.detail.email"), verticalAlignment = Alignment.CenterVertically) {
         IconChip(Icons.Rounded.Email, PPInk.Blue, PPInk.BlueTint)
         Spacer(Modifier.width(12.dp))
         TypedField(
-            stringResource(R.string.edit_user_email), email, draft.email != null, enabled, EMAIL, "$tag.email",
+            stringResource(R.string.edit_user_email), email, enabled, EMAIL, "$tag.email",
             hint = stringResource(R.string.account_actions_email_hint), onType = actions::setEmail,
         )
     }
@@ -177,7 +178,7 @@ internal fun RateField(pay: EditPayUi, enabled: Boolean, actions: EditUserAction
         IconChip(Icons.Rounded.Payments, PPInk.RedText, PPInk.RedTint)
         Spacer(Modifier.width(12.dp))
         TypedField(
-            stringResource(if (pay.hourly) R.string.person_hourly_rate else R.string.person_day_rate), pay.rateText, pay.rateEdited, enabled,
+            stringResource(if (pay.hourly) R.string.person_hourly_rate else R.string.person_day_rate), pay.rateText, enabled,
             KeyboardOptions(keyboardType = KeyboardType.Decimal), "$tag.dayRate.field",
             hint = stringResource(R.string.edit_user_rate_hint), sign = pay.currencySymbol, onType = actions::setRate,
         )
@@ -208,15 +209,14 @@ private val EMAIL = KeyboardOptions(capitalization = KeyboardCapitalization.None
 
 /**
  * A small label over a one-line field. What is typed is held here as it is typed, never overwritten by the draft coming
- * back a key late; while nothing typed is waiting to be saved ([edited] false) it follows the stored [value].
+ * back a key late; it shows [value] again once it is left ([rememberFollowingText]).
  */
 @Composable
 private fun TypedField(
-    label: String, value: String, edited: Boolean, enabled: Boolean, keyboard: KeyboardOptions, tag: String,
+    label: String, value: String, enabled: Boolean, keyboard: KeyboardOptions, tag: String,
     hint: String = "", sign: String = "", onType: (String) -> Unit,
 ) {
-    var typed by remember { mutableStateOf(value) }
-    LaunchedEffect(value, edited) { if (!edited) typed = value }
+    val typed = rememberFollowingText(value, enabled)
     Column(Modifier.fillMaxWidth()) {
         Text(label, fontSize = 11.sp, color = PPInk.Ink2)
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -227,16 +227,16 @@ private fun TypedField(
                 Spacer(Modifier.width(4.dp))
             }
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                if (typed.isEmpty() && hint.isNotEmpty()) Text(hint, style = style, color = PPInk.Ink2)
+                if (typed.text.isEmpty() && hint.isNotEmpty()) Text(hint, style = style, color = PPInk.Ink2)
                 BasicTextField(
-                    value = typed,
-                    onValueChange = { typed = it; onType(it) },
+                    value = typed.text,
+                    onValueChange = { typed.type(it); onType(it) },
                     enabled = enabled,
                     singleLine = true,
                     keyboardOptions = keyboard,
                     textStyle = style.copy(color = PPInk.Ink, fontWeight = FontWeight.Medium),
                     cursorBrush = SolidColor(PPInk.Blue),
-                    modifier = Modifier.fillMaxWidth().spokenField(label, typed).testTag(tag),
+                    modifier = Modifier.fillMaxWidth().onFocusChanged { typed.focused(it.isFocused) }.spokenField(label, typed.text).testTag(tag),
                 )
             }
         }

@@ -160,7 +160,11 @@ internal class WebAccountDeletionRoute(
         connection.setRequestProperty("Content-Type", "application/json")
         connection.setRequestProperty("Authorization", "Bearer $token")
         if (appCheck != null) connection.setRequestProperty(appCheck.name, appCheck.token)
-        connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        // Not kept for a second try: the phone's own client would post it again by itself when a connection breaks, and the
+        // answer to that one is for an account that is gone already.
+        val bytes = body.toByteArray(Charsets.UTF_8)
+        connection.setFixedLengthStreamingMode(bytes.size)
+        connection.outputStream.use { it.write(bytes) }
         val status = connection.responseCode
         val stream = if (status in 200..299) connection.inputStream else connection.errorStream
         val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()

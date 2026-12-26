@@ -26,6 +26,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -198,6 +199,18 @@ class MyProfileLeftTest {
         sink.written.last().third(null)
     }
 
+    /** Known issue #1554: what a page under a notice's page is asked; it is the draft that counts, not what was drawn last. */
+    @Test fun aSavedNumberIsNoDraftAnyMore() = runTest(UnconfinedTestDispatcher()) {
+        val model = opened()
+        assertFalse(model.hasDraft)
+        model.mobileChanged("07700 900123")
+        assertTrue(model.hasDraft)
+        model.save()
+        assertTrue("not until the server has it", model.hasDraft)
+        sink.written.single().third(null)
+        assertFalse(model.hasDraft)
+    }
+
     /**
      * Known issue #1450 (1): the VAT number saved in one company is still on its way when a UTR number is saved in the next. The
      * second waits for the first, and keeps the VAT number the first has stored, not the one it opened with.
@@ -221,6 +234,29 @@ class MyProfileLeftTest {
         assertEquals(3, sink.written.size)
         assertEquals("GB123" to "1234567890", sink.written.last().second.let { it["vatNumber"] to it["utrNumber"] })
         sink.written.last().third(null)
+    }
+
+    /** Known issue #1562: a number put back to what it opened with is no change, whatever was saved elsewhere meanwhile. */
+    @Test fun aNumberPutBackFollowsWhatIsStored() = runTest(UnconfinedTestDispatcher()) {
+        fun stored(mobile: String) = AccountLoad.Ready(me.copy(mobileSaved = mobile))
+        for (before in listOf(true, false)) for (typed in listOf("0700", "0700 ")) {
+            val profile = MutableStateFlow<AccountLoad<MyProfile>>(stored("0700"))
+            val model = opened(profile = profile)
+            fun shown() = (profile.value as AccountLoad.Ready).value.let { model.edit.value.mobileShown(it) to model.edit.value.dirty(it) }
+            model.mobileChanged("0711")
+            assertEquals("0711" to true, shown())
+            if (before) profile.value = stored("0799")
+            model.mobileChanged(typed)
+            profile.value = stored("0799")
+            assertEquals("before: $before", (if (typed == "0700") "0799" else typed) to false, shown())
+            model.save()
+            assertTrue(sink.written.isEmpty())
+            // Typed in place of the one that is stored now, the old number is a change.
+            if (typed != "0700") continue
+            model.mobileChanged("")
+            model.mobileChanged("0700")
+            assertEquals("0700" to true, shown())
+        }
     }
 
     @Test fun aPhotoOnItsWayGoesOnWhenAnotherCompanyOpensMeanwhile() = runTest(UnconfinedTestDispatcher()) {

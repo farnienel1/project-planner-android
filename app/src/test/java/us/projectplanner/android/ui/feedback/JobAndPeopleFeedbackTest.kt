@@ -44,6 +44,7 @@ class JobAndPeopleFeedbackTest {
         assertEquals(invited, FeedbackOutcomes.addUser(AddUserResult.Created("the address was refused")))
         assertNull(FeedbackOutcomes.addUser(AddUserResult.SameName(emptyList())))
         assertNull(FeedbackOutcomes.addUser(AddUserResult.FormerPerson(FormerPersonOffer(emptyList(), "", "", "", ""))))
+        assertNull(FeedbackOutcomes.addUser(AddUserResult.Unconfirmed("x") { null }))
         listOf(AddUserResult.Offline, AddUserResult.RulesUnavailable, AddUserResult.Refused("x"), AddUserResult.Failed("x", partly = true))
             .forEach { assertEquals("$it", refused, FeedbackOutcomes.addUser(it)) }
     }

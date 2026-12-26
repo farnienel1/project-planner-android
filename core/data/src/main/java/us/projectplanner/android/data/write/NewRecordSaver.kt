@@ -24,6 +24,7 @@ import us.projectplanner.android.rulebook.text
  * @property folder `organizations/{orgId}/{collection}`.
  * @property fields the rulebook's fields: written, and compared with what the server has.
  * @property lookBy how it is looked for on the server; null: by its id.
+ * @property id the document's id, where the form made it itself; null: it is made here.
  */
 data class NewRecord(
     val form: String,
@@ -33,6 +34,7 @@ data class NewRecord(
     val withMetadata: Boolean,
     val serverTimeFields: List<String>,
     val lookBy: LookBy? = null,
+    val id: String? = null,
 )
 
 /** What one press came to. */
@@ -73,7 +75,7 @@ sealed interface NewRecordSave {
  * is lost, Firestore sends the write again and the rules refuse the second one, so a refusal alone never means "not
  * saved": the server's copy is read ([FirestoreWriter.serverCopy]) and `newRecordSaveOutcome` says what it means.
  *
- * The id is made here once for [NewRecord.form] and kept until its answer was seen ([NewRecordSave.Answer.seen]), so
+ * The id is made here once for [NewRecord.form] (or by the form: [NewRecord.id]) and kept until its answer was seen ([NewRecordSave.Answer.seen]), so
  * pressing again writes the same document and never a second one. An answer nobody saw (it came after the wait, or the
  * page had closed) is kept with the id: the next press gets it and writes nothing. A document the server says is not
  * there keeps nothing. There is no time limit, but it is kept in memory, as on the website: an app closed by the phone
@@ -108,7 +110,7 @@ class NewRecordSaver(
      */
     suspend fun save(record: NewRecord, onSaved: suspend (NewRecordSave.Answer) -> Unit = {}): NewRecordSave {
         val key = "${record.uid}|${record.folder}|${record.form}"
-        val mine = synchronized(open) { open.getOrPut(key) { OpenForm(newId()) } }
+        val mine = synchronized(open) { open.getOrPut(key) { OpenForm(record.id ?: newId()) } }
         keptAnswer(key, mine, record)?.let { return it }
         val running = scope.async {
             attempt(record, mine.id).also { settled ->

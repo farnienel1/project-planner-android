@@ -114,8 +114,16 @@ internal val rosterAnswers: Array<Pair<String, (JsonArray) -> JsonElement>> = ar
     },
     "organizationLevelFor" to { args ->
         val input = args[0].jsonObject
+        val membership = input["membership"] as? JsonObject
         if (input.getValue("user").jsonObject["organizationId"] == input["organizationId"]) figuresObj("level" to "admin", "isSuperAdmin" to false, "source" to "users")
+        // As the rule: a role that names none is a manager's on a membership.
+        else if (membership != null) figuresObj("level" to ((membership["role"] as? JsonPrimitive)?.content?.takeIf { it in setOf("admin", "manager", "operative") } ?: "manager"), "isSuperAdmin" to false, "source" to "membership")
         else figuresObj("level" to input.getValue("membersRole"), "isSuperAdmin" to false, "source" to "members")
+    },
+    // As the rule: no toggle that says a level (asked only of a membership whose role names none).
+    "userMissingLevel" to { args ->
+        val toggles = args[0].jsonObject["permissions"] as? JsonObject
+        JsonPrimitive(listOf("adminAccess", "manager", "operativeMode").none { toggles?.get(it) == JsonPrimitive(true) })
     },
     // "users" at home here, and for a document that stores no company.
     "organizationLineManagerFields" to { args ->
@@ -125,8 +133,21 @@ internal val rosterAnswers: Array<Pair<String, (JsonArray) -> JsonElement>> = ar
     },
     "effectivePermissions" to { args ->
         val role = (args[0].jsonObject.getValue("role") as JsonPrimitive).content
-        figuresObj("adminAccess" to (role == "admin"), "manager" to (role == "manager"), "operativeMode" to (role == "operative"), "timesheetSelfSign" to false)
+        // An admin's as it is stored, nobody else's.
+        val selfSign = role == "admin" && (args[0].jsonObject["permissions"] as? JsonObject)?.get("timesheetSelfSign") == JsonPrimitive(true)
+        figuresObj("adminAccess" to (role == "admin"), "manager" to (role == "manager"), "operativeMode" to (role == "operative"), "timesheetSelfSign" to selfSign)
     },
+    // As the rule: each as it is stored, the top one first, and Materials on when it is not; the level's flags are the new level's.
+    "accountTypePermissions" to { args ->
+        val previous = args[1].jsonObject
+        fun kept(key: String) = previous[key] ?: (previous["permissions"] as? JsonObject)?.get(key)
+        val kind = (args[0] as JsonPrimitive).content
+        JsonObject(mapOf(
+            "materials" to (kept("materials") ?: JsonPrimitive(true)), "timesheetSelfSign" to (kept("timesheetSelfSign") ?: JsonPrimitive(false)),
+            "adminAccess" to JsonPrimitive(kind == "admin"), "manager" to JsonPrimitive(kind != "operative"), "operativeMode" to JsonPrimitive(kind == "operative"),
+        ))
+    },
+    "ORG_MEMBERSHIP_PERMISSION_KEYS" to { JsonArray(listOf("adminAccess", "manager", "operativeMode", "materials", "timesheetSelfSign").map(::JsonPrimitive)) },
     cannedOrganizationPayPerson,
 )
 

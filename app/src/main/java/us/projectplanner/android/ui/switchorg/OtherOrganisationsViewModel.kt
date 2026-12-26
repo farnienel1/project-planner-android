@@ -32,8 +32,7 @@ class OtherOrganisationsViewModel @Inject constructor(
         loading = viewModelScope.launch {
             val known = memberships.known(uid, gateOrganizationId, null)
             if (known is MembershipList.Ready && memberships.hasAnotherToOpen(known, gateOrganizationId)) state.value = true
-            val full = memberships.load(uid, gateOrganizationId, null)
-            state.value = full is MembershipList.Ready && memberships.hasAnotherToOpen(full, gateOrganizationId)
+            state.value = memberships.belongsElsewhere(uid, gateOrganizationId)
         }
     }
 }

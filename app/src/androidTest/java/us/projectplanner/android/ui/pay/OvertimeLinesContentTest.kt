@@ -54,6 +54,7 @@ import us.projectplanner.android.rulebook.OvertimeEarlyWarning
 import us.projectplanner.android.rulebook.OvertimeOfflineAction
 import us.projectplanner.android.rulebook.OvertimeReportCheck
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.AppEnded
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.SmallPhoneLargeFont
 import us.projectplanner.android.ui.assertStandsOutInDark
@@ -575,6 +576,34 @@ class OvertimeLinesContentTest {
         rule.onNodeWithTag("overtime.cog.save").assertIsEnabled().performClick()
         assertTrue(calls.calls.toString(), "preview:19:15-19:00" in calls.calls)
         assertEquals("saveCog:19:15-19:00-null", calls.calls.last())
+    }
+
+    /** Known issue #1540: Android ended the app over one booking's changed times; the next booking's sheet has its own. */
+    @Test fun anotherBookingsCogHasItsOwnTimesAfterAndroidEndedTheApp() {
+        val calls = Recorder(json("beforeText" to "2h at ×1.5", "afterText" to "2h 15m at ×1.5", "changed" to true))
+        val app = AppEnded<OvertimeCogTarget>(rule) { cog -> OvertimeWorkContent(mine().copy(cog = cog), calls, onBack = {}) }
+        app.open(cogTarget)
+        rule.onNodeWithTag("overtime.cog.start").performClick()
+        rule.onNodeWithText("19:15").performScrollTo().performClick()
+        rule.onNodeWithTag("overtime.cog.start").assertTextEquals("Start", "19:15")
+        app.end()
+        app.open(cogTarget.copy(bookingId = "b2", start = OvertimeCogStart("07:30", "16:00", 2.0, "Organisation rate", listOf(1.5, 2.0), mapOf(1.5 to "1.5", 2.0 to "2")), day = "9 Dec"))
+        rule.onNodeWithTag("overtime.cog.start").assertTextEquals("Start", "07:30")
+        rule.onNodeWithTag("overtime.cog.finish").assertTextEquals("Finish", "16:00")
+        assertEquals("preview:07:30-16:00", calls.calls.last { it.startsWith("preview:") })
+    }
+
+    /** Somebody else changed the booking meanwhile: its sheet opens on it as it is now, never on what was half changed before. */
+    @Test fun theSameBookingsCogHasItsTimesAsTheyAreNowAfterAndroidEndedTheApp() {
+        val calls = Recorder(json("beforeText" to "2h at ×1.5", "afterText" to "2h 15m at ×1.5", "changed" to true))
+        val app = AppEnded<OvertimeCogTarget>(rule) { cog -> OvertimeWorkContent(mine().copy(cog = cog), calls, onBack = {}) }
+        app.open(cogTarget)
+        rule.onNodeWithTag("overtime.cog.start").performClick()
+        rule.onNodeWithText("19:15").performScrollTo().performClick()
+        rule.onNodeWithTag("overtime.cog.start").assertTextEquals("Start", "19:15")
+        app.end()
+        app.open(cogTarget.copy(start = cogTarget.start.copy(start = "18:00")))
+        rule.onNodeWithTag("overtime.cog.start").assertTextEquals("Start", "18:00")
     }
 
     @Test fun theCogSheetsErrorTurnsSaveOffAndCancelCloses() {

@@ -4,6 +4,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.SaverScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -123,6 +124,60 @@ class NavigatorDraftsTest {
         assertEquals(draftKey, key(nav.depth, nav.top!!))
         assertEquals(listOf(draftKey), nav.drafts.keys())
         assertEquals(0, discarded)
+    }
+
+    /**
+     * Known issue #1554: the draft's save ends while the notice's page covers it. That page is not drawn, so nothing reports it
+     * clean: it is asked. Nothing is left to ask about, and there is nothing to discard.
+     */
+    @Test fun aDraftSavedWhileANoticeCoversItIsNotAskedAbout() {
+        var unsaved = true
+        var discarded = 0
+        nav.open(Routes.HOME_PROFILE)
+        DraftSlot(nav.drafts, key(nav.depth, nav.top!!)).report(dirty = true, stillUnsaved = { unsaved }) { discarded++ }
+        nav.openPush(Page(Routes.WARNINGS))
+        assertTrue(nav.drafts.any)
+        unsaved = false
+        assertFalse(nav.drafts.any)
+        nav.showTab("Projects")
+        assertNull("no question", nav.pendingTab)
+        assertEquals(listOf("Projects"), tabs)
+        assertTrue(stack.isEmpty())
+        assertEquals(0, discarded)
+    }
+
+    /** Known issue #1554, the next notice: a page with nothing unsaved any more is closed by it, as any other page. */
+    @Test fun aNoticeClosesAPageWhoseDraftHasBeenSaved() {
+        var unsaved = true
+        nav.open(Routes.HOME_PROFILE)
+        DraftSlot(nav.drafts, key(nav.depth, nav.top!!)).report(dirty = true, stillUnsaved = { unsaved }) {}
+        nav.openPush(Page(Routes.WARNINGS))
+        unsaved = false
+        nav.openPush(Page(Routes.TIMESHEETS))
+        assertEquals(listOf(Page(Routes.TIMESHEETS)), stack)
+    }
+
+    /**
+     * Known issue #1552: a notice about tasks over a half-typed New task on the Tasks page. A page's view model is found by its
+     * [Page.encode], so the second one is a page of its own: it would show the first one's form, and Cancel throw it away.
+     */
+    @Test fun aNoticesPageOverItsOwnDraftDoesNotShareIt() {
+        nav.open(Routes.TASKS)
+        val draft = nav.top!!
+        val draftKey = key(nav.depth, draft)
+        DraftSlot(nav.drafts, draftKey).report(dirty = true) {}
+        nav.openPush(Page(Routes.TASKS))
+        assertEquals(listOf(Routes.TASKS, Routes.TASKS), stack.map { it.route })
+        assertNotEquals(draft.encode(), nav.top!!.encode())
+        // The next notice replaces that page; Back finds the draft as it was.
+        nav.openPush(Page(Routes.TASKS))
+        assertEquals(2, stack.size)
+        nav.back()
+        assertEquals(draftKey, key(nav.depth, nav.top!!))
+        // With nothing unsaved it is the one list, as ever.
+        DraftSlot(nav.drafts, draftKey).report(dirty = false) {}
+        nav.open(Routes.TASKS)
+        assertEquals(draft.encode(), nav.top!!.encode())
     }
 
     /** Pages above the top draft page close first (as every page closes without a draft); the draft's page stays. */

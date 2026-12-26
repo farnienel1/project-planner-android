@@ -80,7 +80,7 @@ class BookingEditorControllerTest {
         private fun answer(function: String, args: JsonArray): RuleAnswer {
             if (function in noAnswer) return RuleAnswer.NoAnswer("no answer: $function")
             val value: JsonElement = when (function) {
-                "parseBookingDocument" -> byKey("parse", text(args[0])!!.removePrefix("b-"))
+                "parseBookingDocument" -> byKey("parse", text(args[0])!!.removePrefix("b-")).withNote()
                 "isWeekendDayKey" -> byKey("weekendDay", day(args, 0))
                 "unpaidBreakAppliesOnDay" -> byKey("breakApplies", day(args, 1))
                 "bookingBreakText" -> byKey("breakText", day(args, 1))
@@ -115,6 +115,14 @@ class BookingEditorControllerTest {
             }
             return RuleAnswer.Value(value)
         }
+    }
+
+    /** What `parseBookingDocument` gives as the booking's `notes`; null: as canned (none stored: ""). */
+    private var note: String? = null
+
+    private fun JsonElement.withNote(): JsonElement {
+        val row = this as? JsonObject ?: return this
+        return JsonObject(row + ("booking" to JsonObject(row["booking"]!!.jsonObject + ("notes" to JsonPrimitive(note ?: return this)))))
     }
 
     private val requests = mutableListOf<BookingEditRequest?>()
@@ -160,6 +168,33 @@ class BookingEditorControllerTest {
         val save = requests.single() as BookingEditRequest.Save
         assertEquals(JsonObject(emptyMap()), save.next)
         assertEquals(null, save.rate)
+    }
+
+    // MARK: - The booking's note (the website's Quick add)
+
+    /** Shown as its reader gives it, and never part of a save. */
+    @Test fun theBookingsNoteIsShownAndNeverSaved() = runTest {
+        note = "Bring keys"
+        val c = editor("custom")
+        advanceUntilIdle()
+        assertEquals("Bring keys", c.ui.value.bookingNote)
+        c.setBreak(false)
+        c.save()
+        advanceUntilIdle()
+        val save = requests.single() as BookingEditRequest.Save
+        // The hours are written together, also for a change of the break alone (RULEBOOK §1); the note is not one of them.
+        assertEquals(setOf("timeSlot", "workStartTime", "workEndTime", "isBreakRemoved"), save.next.keys)
+    }
+
+    /** The reader gives "" for a booking with no note, and one of spaces is no note either. */
+    @Test fun aBookingWithNoNoteShowsNone() = runTest {
+        for (none in listOf(null, "", "  ")) {
+            note = none
+            val c = editor("am")
+            advanceUntilIdle()
+            assertEquals(false, c.ui.value.rulesUnavailable)
+            assertNull(c.ui.value.bookingNote)
+        }
     }
 
     // MARK: - Another job (web's Daily Overview booking sheet)
@@ -335,9 +370,9 @@ class BookingEditorControllerTest {
 
     // MARK: - Untouched times are never re-saved
 
-    @Test fun onlyTheBreakIsSentWhenOnlyTheBreakMoved() = runTest {
+    @Test fun aMovedBreakGoesWithTheStoredTimes() = runTest {
         // Stored 09:10–17:20: the wheels open on the nearest quarter hours, 09:15–17:15 (`bookingWheelTimes`, 1.127.0
-        // P212; iOS before 1.127.0 opened on 08:00–16:30). Untouched, they keep the stored times: only the break is sent.
+        // P212; iOS before 1.127.0 opened on 08:00–16:30). Untouched, they keep the stored times, which go with the break.
         val c = editor("custom")
         advanceUntilIdle()
         assertEquals("09:15" to "17:15", c.ui.value.startText to c.ui.value.endText)
@@ -345,7 +380,7 @@ class BookingEditorControllerTest {
         c.save()
         advanceUntilIdle()
         val save = requests.single() as BookingEditRequest.Save
-        assertEquals(JsonObject(mapOf("isBreakRemoved" to JsonPrimitive(true))), save.next)
+        assertEquals(hours("CUSTOM_HOURS", "09:10", "17:20", breakRemoved = true), save.next)
         // The rate was not touched: `overtimeMultiplierMoveFields` answered keep.
         assertEquals(null, save.rate)
     }
@@ -358,7 +393,7 @@ class BookingEditorControllerTest {
         c.keepBreak()
         advanceUntilIdle()
         val save = requests.single() as BookingEditRequest.Save
-        assertEquals(JsonObject(mapOf("workStartTime" to JsonPrimitive("07:30"))), save.next)
+        assertEquals(hours("CUSTOM_HOURS", "07:30", "17:20", breakRemoved = false), save.next)
         assertEquals("17:20", save.summary.endTime)
     }
 

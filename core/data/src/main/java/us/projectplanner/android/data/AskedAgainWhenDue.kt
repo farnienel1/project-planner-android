@@ -28,4 +28,12 @@ internal fun <T> askedAgainWhenDue(nowMs: () -> Long, dueMs: List<Long>, ask: su
     }
 }
 
+/**
+ * Returns once the clock says [dueMs] (a second from now at the soonest), looking at it at least once a minute: `delay` stands
+ * still while the phone sleeps, so a wait for tomorrow made in one go ends hours into it (known issue #1548).
+ */
+suspend fun untilTheClockSays(dueMs: Long, nowMs: () -> Long) {
+    do delay((dueMs - nowMs()).coerceIn(1_000, LOOK_AGAIN_MS)) while (nowMs() < dueMs)
+}
+
 private const val LOOK_AGAIN_MS = 60_000L

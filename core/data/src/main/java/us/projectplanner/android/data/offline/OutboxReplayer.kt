@@ -389,13 +389,15 @@ class OutboxReplayer(
                 may.ids
             }
         }
-        // The documents of entries left unsent in this pass (held for an app update, retried, or at the try limit): a later entry
-        // of the same one waits too, so an edit never overtakes its own create or Replace (iOS sends the queue in order).
-        val held = mutableSetOf<String>()
+        // The entries left unsent in this pass (held for an app update, retried, or at the try limit), by the documents they
+        // write: a later entry of the same one waits too, so an edit never overtakes its own create or Replace (iOS sends the
+        // queue in order).
+        val held = mutableMapOf<String, MutableList<OutboxEntry>>()
+        fun hold(entry: OutboxEntry) = documentKeys(entry).forEach { held.getOrPut(it) { mutableListOf() } += entry }
         for (queued in store.everyEntry.value) {
             // Not this person's, or for a company that is not open: it waits, and nothing of the same document overtakes it.
             if (sendable != null && queued.id !in sendable) {
-                if (queued.userId.trim() == uid) held += documentKeys(queued)
+                if (queued.userId.trim() == uid) hold(queued)
                 waiting++
                 continue
             }
@@ -403,12 +405,12 @@ class OutboxReplayer(
             try {
                 // latestUid, not uid: someone who signs out mid-pass has nothing more sent.
                 if (entry.userId.trim() != uid || uid != latestUid || entry.attemptCount >= MAX_ATTEMPTS) {
-                    if (entry.userId.trim() == uid) held += documentKeys(entry)
+                    if (entry.userId.trim() == uid) hold(entry)
                     waiting++
                     continue
                 }
-                val keys = documentKeys(entry)
-                if (keys.any { it in held }) {
+                // Asking may take a look at the server: somebody can have signed out meanwhile.
+                if (waitsBehind(entry, documentKeys(entry).flatMap { held[it].orEmpty() }) || uid != latestUid) {
                     waiting++
                     continue
                 }
@@ -441,7 +443,7 @@ class OutboxReplayer(
                     ReplayOutcome.Dropped -> { store.removeAndRestore(entry.id); synced++ }
                     is ReplayOutcome.Retry -> {
                         store.markFailed(entry.id, outcome.message, outcome.countsAsAttempt && countsAsAttempt)
-                        held += keys
+                        hold(entry)
                         failed++
                     }
                     ReplayOutcome.NoRules -> return ReplayReport(synced, failed, refused, waiting)
@@ -530,6 +532,27 @@ class OutboxReplayer(
         val home = account.fields?.let(::homeOrganizationOf)
         val kept = engine.detailsKeptHere(entry.organizationId, home) ?: return OwnPlace.Stopped(ReplayOutcome.NoRules)
         return if (kept) OwnPlace.Record(home) else OwnPlace.Account
+    }
+
+    /**
+     * Whether [entry] waits for [earlier], the unsent ones queued for a document of its own. Not where only one of the two ends
+     * up there: their own number goes on the record of a company that keeps its own of them ([ownRecord]), so one waiting for
+     * its company to be open again holds back no other company's.
+     */
+    private suspend fun waitsBehind(entry: OutboxEntry, earlier: List<OutboxEntry>): Boolean {
+        if (earlier.isEmpty()) return false
+        val record = ownRecord(entry)
+        return earlier.any { ownRecord(it) == record }
+    }
+
+    /**
+     * The company on whose own record of the person [entry] ends up: it is their number, and nothing else, typed in a company
+     * that keeps its own ([ownPlace]). Null for every other one, and while that is not known.
+     */
+    private suspend fun ownRecord(entry: OutboxEntry): String? {
+        val payload = (if (entry.operation == OutboxOperation.PARTIAL_UPDATE) decodedOrNull<PartialUpdatePayload>(entry) else null) ?: return null
+        if (ownMobileNumber(entry, payload) == null || (payload.set.keys + payload.remove).any { it != MOBILE_NUMBER }) return null
+        return entry.organizationId.trim().takeIf { ownPlace(entry) is OwnPlace.Record }
     }
 
     /**

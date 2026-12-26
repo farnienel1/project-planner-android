@@ -46,9 +46,9 @@ data class Page(val route: String, val args: Map<String, String> = emptyMap()) {
     fun arg(name: String): String? = args[name]
 
     /** This page as it goes on the stack: a new visit. */
-    internal fun opened(): Page {
+    internal fun opened(ownState: Boolean = route in PAGES_NEW_EACH_VISIT): Page {
         val id = UUID.randomUUID().toString()
-        return (if (route in PAGES_NEW_EACH_VISIT) copy(args = args + (VISIT to id)) else copy()).also { it.visit = id }
+        return (if (ownState) copy(args = args + (VISIT to id)) else copy()).also { it.visit = id }
     }
 
     /** The page and its visit, for the saved stack: the visit's line, then [encode]'s. */
@@ -91,7 +91,7 @@ internal val PAGES_NEW_EACH_VISIT: Set<String> = setOf(
     Routes.PERSONAL_SITE_AUDIT_CREATE,
 )
 
-/** The argument that names one visit of a page in [PAGES_NEW_EACH_VISIT]. */
+/** The argument that names one visit of a page in [PAGES_NEW_EACH_VISIT], and of a page opened over its own unsaved draft. */
 internal const val VISIT = "visit"
 
 /** Opens and closes pages. Screens get it from [LocalNavigator]. */
@@ -101,7 +101,7 @@ class Navigator internal constructor(
     private val selectTab: (String) -> Unit,
     /** Forgets a closed page's saved state, so opening it again starts fresh. */
     private val forget: (String) -> Unit,
-    /** The open pages' unsaved Settings drafts (iOS `SettingsUnsavedDrafts`). */
+    /** The open pages' unsaved drafts (iOS `SettingsUnsavedDrafts`). */
     val drafts: UnsavedDrafts = UnsavedDrafts(),
     /** Where the "Discard unsaved changes?" question waits ([showTab]); [PageHost] shows it. */
     private val asking: MutableState<TabRequest?> = mutableStateOf(null),
@@ -127,8 +127,14 @@ class Navigator internal constructor(
     /** The tab waiting on "Discard unsaved changes?", or null when nothing is asked. */
     val pendingTab: TabRequest? get() = asking.value
 
+    /**
+     * Two visits to one list share its view model, but not while the one below holds an unsaved draft (a tapped notice about
+     * tasks over a half-typed New task): the second would show that form, and its Cancel throw the draft away (known issue #1552).
+     */
     fun open(page: Page) {
-        stack.add(page.opened())
+        val held = drafts.keys().toSet()
+        val overItsDraft = stack.indices.any { stack[it] == page && key(it + 1, stack[it]) in held }
+        stack.add(if (overItsDraft) page.opened(ownState = true) else page.opened())
     }
 
     fun open(route: String, vararg args: Pair<String, String?>) =
@@ -149,7 +155,7 @@ class Navigator internal constructor(
 
     /**
      * Shows a main tab by its [us.projectplanner.android.ui.tabs.MainTab] name, closing any pages, then opens [then] (a
-     * push tap's page). When an open page holds an unsaved Settings draft it asks first, as iOS `ContentView.selectTab`
+     * push tap's page). When an open page holds an unsaved draft it asks first, as iOS `ContentView.selectTab`
      * does before it rebuilds the open tab (`SettingsUnsavedDrafts.any`): "Discard" throws the drafts away and goes on,
      * "Keep editing" stays where the person is and drops the tab (known issue #48).
      */
@@ -167,7 +173,7 @@ class Navigator internal constructor(
      * A push tap that opens [page] (iOS `ContentView.routeNotificationTap`). With no unsaved draft open: Home, then the
      * page, as before (with no page: Home alone). With one (Q134, known issue #48): the page opens ON TOP of the draft,
      * with no question, as iOS presents a push destination over Home (`HomeView`'s `mainMenuOpenSurface` sheets) and
-     * never touches the tab that holds the Settings draft. Pages above the top draft page close first (as every page
+     * never touches the tab that holds the draft. Pages above the top draft page close first (as every page
      * closes without a draft), so Back returns straight to the draft. A waiting "Discard unsaved changes?" is dropped:
      * the push's page replaces that tab request, and Discard must never close the page just opened. A tap with no page
      * changes nothing while a draft is open: the person stays on whatever page is on top. Navigation only: no rule, no

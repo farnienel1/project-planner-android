@@ -200,6 +200,8 @@ class PersonalSiteAuditEditor(
         // Every object this save may have put in Storage, recorded just before its upload starts (an upload that
         // finishes as Cancel lands can lose its success answer).
         val stored = mutableListOf<String>()
+        // A photo stood still: with no signal the deletes are left to the app, not waited for.
+        var stalled = false
         var sent = false
         // The writer answered (in time, or "waiting for the server"); a sent write without an answer was cancelled.
         var answered = false
@@ -208,11 +210,15 @@ class PersonalSiteAuditEditor(
             val items = mutableListOf<JsonObject>()
             for ((index, photo) in draft.photos.withIndex()) {
                 onProgress(PersonalAuditProgress.Uploading(index + 1, draft.photos.size))
-                val outcome = uploader.upload(PERSONAL_SITE_AUDIT_KIND, photo.source, onStarting = { stored += it }) { extension ->
+                val outcome = uploader.uploadUnlessStalled(PERSONAL_SITE_AUDIT_KIND, photo.source, onStarting = { stored += it }) { extension ->
                     engine.siteAuditPhotoObjectPath(PERSONAL_PHOTO_PATH_KIND, org, uid, auditId, createdAtMs, index, extension)?.value
                 }
                 val path = when (outcome) {
                     is UploadOutcome.Uploaded -> outcome.path
+                    null -> {
+                        stalled = true
+                        return PersonalAuditOutcome.Failed(engine.uploadStalledWords(photo.title.ifBlank { photo.source.fileName }))
+                    }
                     is UploadOutcome.Refused -> return PersonalAuditOutcome.Refused(outcome.message)
                     UploadOutcome.RulesUnavailable -> return PersonalAuditOutcome.RulesUnavailable
                     is UploadOutcome.Failed -> return PersonalAuditOutcome.Failed(outcome.message)
@@ -243,7 +249,10 @@ class PersonalSiteAuditEditor(
             if (settled !is PersonalAuditOutcome.Saved) sent = false
             return settled
         } finally {
-            if (!sent && stored.isNotEmpty()) withContext(NonCancellable) { discard(session, stored) }
+            if (!sent && stored.isNotEmpty()) {
+                val left = stored.toList()
+                if (stalled) afterwards.launch { discard(session, left) } else withContext(NonCancellable) { discard(session, left) }
+            }
             // Cancelled (form closed) after the audit was sent: Firestore still holds it, so its late answer is followed
             // app-wide and a late refusal deletes the photos.
             if (sent && !answered && stored.isNotEmpty()) {

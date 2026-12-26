@@ -29,7 +29,6 @@ import us.projectplanner.android.rulebook.variationLogSave
 import us.projectplanner.android.rulebook.variationNumberChangeChoice
 import us.projectplanner.android.rulebook.variationNumberChangeTrackerWriteFields
 import us.projectplanner.android.rulebook.variationNumberChangeWriteFields
-import us.projectplanner.android.rulebook.variationParentIdForms
 import us.projectplanner.android.rulebook.variationRenumberConflict
 import us.projectplanner.android.rulebook.variationRenumberCopyWrites
 import us.projectplanner.android.rulebook.variationRenumberFailedMessage
@@ -56,8 +55,8 @@ data class VariationTrackerBase(
 
 /** What a change on the tracker came to: a new order, a new number, or Reopen. */
 sealed interface TrackerChange {
-    /** Saved; the rulebook's words for it. */
-    data class Saved(val message: String) : TrackerChange
+    /** Saved; the rulebook's words for it. [copiesFailed]: all but the job's log, which has no room left ([savingWithLog]). */
+    data class Saved(val message: String, val copiesFailed: Boolean = false) : TrackerChange
 
     /** Change number only: this must be answered yes first (`needsConfirm`). Nothing written. */
     data class Ask(val question: String) : TrackerChange
@@ -83,8 +82,8 @@ sealed interface TrackerChange {
  * Both read the job's variations from the server, clear a stale number lock on its own first (`variationStaleNumberLocks`:
  * the security rules read the stored lock), then make the change in one Firestore transaction that reads everything again
  * and asks the rulebook on what is stored now. Unlike web and iOS, that transaction also writes the two settings copies
- * and the job's log (`variationRenumberCopyWrites`), as [VariationEditor] does: all of it or none, so a copy never fails
- * alone. Online only: the caller asks the gate first.
+ * and the job's log (`variationRenumberCopyWrites`), as [VariationEditor] does: all of it or none, so a copy fails alone
+ * only when the log has no room left ([savingWithLog]). Online only: the caller asks the gate first.
  */
 class VariationRenumbering(
     private val engine: RulebookEngine,
@@ -97,7 +96,9 @@ class VariationRenumbering(
     private val org = session.organizationId
 
     /** [order]: the open variations' ids as they should now stand; pinned ones keep their places. */
-    suspend fun saveOrder(base: VariationTrackerBase, order: List<String>): TrackerChange {
+    suspend fun saveOrder(base: VariationTrackerBase, order: List<String>): TrackerChange = withOrWithoutLog { full -> saveOrder(base, order, full) }
+
+    private suspend fun saveOrder(base: VariationTrackerBase, order: List<String>, full: Boolean): TrackerChange? {
         val stale = engine.textConstant(VariationTrackerText.STALE_MESSAGE) ?: return TrackerChange.RulesUnavailable
         val pinned = engine.textConstant(VariationTrackerText.PINNED_MESSAGE) ?: return TrackerChange.RulesUnavailable
         val current = when (val read = storedVariations(base)) {
@@ -120,8 +121,7 @@ class VariationRenumbering(
             // Only variations the query found are read: the security rules refuse a read of one that is not there.
             val stored = base.rows.mapNotNull { row -> documentIds[row.key()]?.let { id -> read(variation(id))?.let { StoredDocument(id, it) } } }
             sent?.takeIf { it.isStored(stored) }?.let { return@transaction it.saved }
-            // One added since the query: its save wrote the job's log.
-            if (logged(base).any { it.key() !in shown }) return@transaction TrackerChange.NotSaved(stale)
+            if (savedSince(base, shown).isNotEmpty()) return@transaction TrackerChange.NotSaved(stale)
             val now = (engine.parseVariationDocuments(stored) ?: noAnswer()).associateBy { it.key() }
             val live = base.rows.map { now[it.key()] ?: it }
             if (engine.variationRenumberConflict(base.rows, live) ?: noAnswer()) return@transaction TrackerChange.NotSaved(stale)
@@ -139,17 +139,20 @@ class VariationRenumbering(
                 write.value?.let { Change(document, it) }
             }
             val done = plan.rows.filter { it.changed }.map { it.from to it.to }
-            val saved = TrackerChange.Saved(engine.variationRenumberSavedMessage(done, copiesFailed = false) ?: noAnswer())
+            val saved = TrackerChange.Saved(engine.variationRenumberSavedMessage(done, copiesFailed = full) ?: noAnswer(), copiesFailed = full)
             val stamp = tracker?.let { (engine.variationTrackerRenumberedFields(it) ?: noAnswer()).value }?.let { RulebookWrite.fromAnswer(it) ?: noAnswer() }
-            write(base, changes, at, numberChange = null) { stamp?.let { save(trackerPath(base), it) } }
+            write(base, changes, at, full, numberChange = null) { stamp?.let { save(trackerPath(base), it) } }
             sent = Sent(changes, saved, renumbered = done.isNotEmpty())
             saved
         }
-        return outcome(result, base, sent)
+        return if (full || !logFull(result)) outcome(result, base, sent) else null
     }
 
     /** [typed] becomes the number of the open variation [variationId]. [confirmed]: the reuse question was answered yes. */
-    suspend fun changeNumber(base: VariationTrackerBase, variationId: String, typed: String, confirmed: Boolean): TrackerChange {
+    suspend fun changeNumber(base: VariationTrackerBase, variationId: String, typed: String, confirmed: Boolean): TrackerChange =
+        withOrWithoutLog { full -> changeNumber(base, variationId, typed, confirmed, full) }
+
+    private suspend fun changeNumber(base: VariationTrackerBase, variationId: String, typed: String, confirmed: Boolean, full: Boolean): TrackerChange? {
         val gone = TrackerChange.NotSaved(engine.textConstant(VariationTrackerText.NUMBER_NOT_FOUND_MESSAGE) ?: return TrackerChange.RulesUnavailable)
         val current = when (val read = storedVariations(base)) {
             null -> return TrackerChange.RulesUnavailable
@@ -182,9 +185,9 @@ class VariationRenumbering(
             val stored = current.mapNotNull { row -> read(variation(row.id))?.let { StoredDocument(row.id, it) } }
             sent?.takeIf { it.isStored(stored) }?.let { return@transaction it.saved }
             val document = stored.firstOrNull { it.id == target.id } ?: return@transaction gone
-            // One added since the query: its save wrote the job's log, and its number is taken.
-            val known = inCollection + copiesOnly.map { it.key() }
-            val now = context(stored, copiesOnly + logged(base).filterNot { it.key() in known }, base, trackerNow) ?: noAnswer()
+            // One added since the query: its number is taken.
+            val since = savedSince(base, inCollection + copiesOnly.map { it.key() })
+            val now = context(stored, copiesOnly + since, base, trackerNow) ?: noAnswer()
             val to = when (val answer = asked.answer(now)) {
                 null -> noAnswer()
                 is Answer.Stop -> return@transaction answer.outcome
@@ -195,14 +198,20 @@ class VariationRenumbering(
             val stamp = engine.variationNumberChangeTrackerWriteFields(trackerNow, base.job.id, base.job.parentType, session.uid, instant(at)) ?: noAnswer()
             val fields = RulebookWrite.fromAnswer(stamp) ?: noAnswer()
             val create = stamp.flag("create") ?: noAnswer()
-            val saved = TrackerChange.Saved(engine.variationRenumberSavedMessage(listOf(document.data.text("voNumber").orEmpty() to to), copiesFailed = false) ?: noAnswer())
+            val saved = TrackerChange.Saved(engine.variationRenumberSavedMessage(listOf(document.data.text("voNumber").orEmpty() to to), copiesFailed = full) ?: noAnswer(), copiesFailed = full)
             val changes = listOf(Change(document, set))
-            write(base, changes, at, now.context) { if (create) make(trackerPath(base), fields.set) else save(trackerPath(base), fields) }
+            write(base, changes, at, full, now.context) { if (create) make(trackerPath(base), fields.set) else save(trackerPath(base), fields) }
             sent = Sent(changes, saved, renumbered = true)
             saved
         }
-        return outcome(result, base, sent)
+        return if (full || !logFull(result)) outcome(result, base, sent) else null
     }
+
+    /** [save] as a whole, then once more without the job's log when that has no room for the entries (null; [savingWithLog]). */
+    private suspend fun withOrWithoutLog(save: suspend (full: Boolean) -> TrackerChange?): TrackerChange =
+        save(false) ?: save(true) ?: TrackerChange.RulesUnavailable
+
+    private fun logFull(result: TransactionResult<*>) = (result as? TransactionResult.Failed)?.code == LOG_FULL
 
     // MARK: - The question of a new number
 
@@ -256,6 +265,22 @@ class VariationRenumbering(
         return engine.parseVariationLogDocument(base.job.id, log) ?: noAnswer()
     }
 
+    /**
+     * The variations of the job that are not among those the save knows. Web `rowsSavedSince`, in every run of the transaction and in this order: the job's log, then its variations from the
+     * server, as one can be missing from the log (no room left, an older app whose copy did not save). Every save writes the log,
+     * so one that lands after they are read changes the log read before them, and the transaction runs again.
+     */
+    private suspend fun TransactionWriter.savedSince(base: VariationTrackerBase, known: Set<String>): List<JsonObject> {
+        val logged = logged(base)
+        val listed = when (val read = storedVariations(base)) {
+            null -> noAnswer()
+            is ServerRead.Failed -> fail(read.message, read.code)
+            is ServerRead.Found -> engine.parseVariationDocuments(read.value) ?: noAnswer()
+        }
+        val found = listed.map { it.key() }.toSet()
+        return (listed + logged.filterNot { it.key() in found }).filterNot { it.key() in known }
+    }
+
     /** One variation as stored, and what its renumber sets on it. */
     private class Change(val document: StoredDocument, val set: JsonObject)
 
@@ -275,11 +300,13 @@ class VariationRenumbering(
     /**
      * Writes [changes] on the variations, their item copies and the job's log, with [tracker]'s write. Every read is made
      * first, as Firestore requires. The dates are the save's own instant and the stored ones, all written as Timestamps.
+     * [full]: the log has no room for the entries ([touchLog]).
      */
     private suspend fun TransactionWriter.write(
         base: VariationTrackerBase,
         changes: List<Change>,
         at: Long,
+        full: Boolean,
         numberChange: VariationNumberChangeContext?,
         tracker: TransactionWriter.() -> Unit,
     ) {
@@ -291,12 +318,16 @@ class VariationRenumbering(
         val copies = changes.mapIndexed { i, change ->
             engine.variationRenumberCopyWrites(change.document.id, change.document.data, change.set, items[i], session.uid, at, numberChange) ?: noAnswer()
         }
-        val logFields = logFields(base, log, copies)
+        val logFields = if (full) null else logFields(base, log, copies)
         changes.forEachIndexed { i, change ->
             save(variation(change.document.id), RulebookWrite(JsonObject(change.set + by)))
             copies[i].item?.let { save(settings(ids[i].item), RulebookWrite(it.dated() ?: noAnswer())) }
         }
-        if (logPath != null) if (log == null) make(logPath, logFields) else save(logPath, RulebookWrite(logFields))
+        if (logPath != null) when {
+            logFields == null -> touchLog(logPath, log)
+            log == null -> make(logPath, logFields)
+            else -> save(logPath, RulebookWrite(logFields))
+        }
         tracker()
     }
 
@@ -363,9 +394,9 @@ class VariationRenumbering(
 
     private suspend fun TransactionWriter.failedWords(reason: String): String = engine.variationRenumberFailedMessage(reason) ?: noAnswer()
 
-    /** Every variation of the job, one stored under its old id form too (`variationParentIdForms`): its number counts. */
+    /** Every variation of the job, as the server has it now. */
     private suspend fun storedVariations(base: VariationTrackerBase): ServerRead<List<StoredDocument>>? =
-        engine.variationParentIdForms(base.job.id)?.let { reads.query("organizations/$org/variations", inField = "parentId", inValues = it) }
+        reads.jobVariations(engine, org, base.job.id)
 
     private fun variation(id: String) = siteDocumentPath(org, "variations", id)
 

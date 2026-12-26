@@ -137,6 +137,8 @@ data class WizardPersonUi(
 
 /** Why Confirm is greyed out (iOS `confirmDisabledReason`), in iOS's order. The screen words each one. */
 enum class ConfirmBlocked {
+    /** The job may not be booked at all ([ScheduleBookingSnapshot.bookable]). iOS has no such reason; web blocks its Confirm with it. */
+    NOT_BOOKABLE,
     NO_DATES,
 
     /**
@@ -495,6 +497,7 @@ class ScheduleBookingModel(
         val blocks = plan?.blocks?.map { b -> WizardBlock(b.personKey, b.name, b.dayKeys.map { engine.timesheetChangeDayLabel(it) ?: return unavailable }, b.message) }
         val unacknowledged = plan != null && plan.unresolvedRequestIds.isNotEmpty()
         val blocked = when {
+            snap.bookable == false -> ConfirmBlocked.NOT_BOOKABLE
             d.days.isEmpty() -> ConfirmBlocked.NO_DATES
             shared == null || slotOff -> ConfirmBlocked.NO_HOURS
             picked.isEmpty() -> ConfirmBlocked.NO_PEOPLE

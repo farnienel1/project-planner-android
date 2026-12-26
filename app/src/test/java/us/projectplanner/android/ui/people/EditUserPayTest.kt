@@ -93,7 +93,7 @@ class EditUserPayTest {
             return when (typed) {
                 "" -> TypedAmount.Nothing
                 "2" -> TypedAmount.Amount(2.0)
-                "200", "200.0", "200.", "£200" -> TypedAmount.Amount(200.0)
+                "200", "200.0", "200.", "200.00", "£200" -> TypedAmount.Amount(200.0)
                 "210" -> TypedAmount.Amount(210.0)
                 "220" -> TypedAmount.Amount(220.0)
                 "251.75" -> TypedAmount.Amount(251.75)
@@ -150,6 +150,29 @@ class EditUserPayTest {
         assertEquals(listOf(PreviousRate("11 May 2026", "£200.00")), pay.previousRates)
         assertEquals(NameEdit("Olly", "Op"), run.ui.name)
         assertFalse(run.ui.canSave)
+    }
+
+    /** Known issue #1561: the rate and the employment type put back are no change, whatever a colleague has set since. */
+    @Test fun payPutBackToWhatItOpenedWithIsNoChange() = runTest {
+        val theirs = ready(pay(type = "paye", amount = 220.0))
+        for (text in listOf("200.00", "200")) for (before in listOf(true, false)) {
+            val run = start()
+            act(run) { setEmploymentType("paye"); setRate("210") }
+            assertTrue(run.ui.canSave)
+            if (before) run.states.value = theirs
+            act(run) { setEmploymentType("self_employed"); setRate(text) }
+            run.states.value = theirs
+            runCurrent()
+            assertEquals("$text, before: $before", "paye", run.ui.pay!!.employmentType)
+            assertFalse("$text, before: $before", run.ui.canSave)
+        }
+        // Nothing of the pay goes with another change either.
+        val run = start()
+        act(run) { setRate("210"); setRate("200"); setFirstName("Oliver") }
+        run.states.value = theirs
+        runCurrent()
+        act(run) { save() }
+        assertNull(run.editing.saves.single().pay)
     }
 
     @Test fun whatTheViewerMayNotSeeOrChangeIsNotOffered() = runTest {
@@ -656,7 +679,7 @@ class EditUserPayTest {
         act(run) { save() }
         act(run) { startPayChange("2026-12-31") }
         assertEquals("ROW LEFT", run.ui.rowNotice)
-        assertFalse("the field follows the stored rate again", run.ui.pay!!.rateEdited)
+        assertFalse("the field follows the stored rate again", run.ui.draft.rateText != null)
         editing.answer = UserEditSave.Saved()
         act(run) { save() }
         assertEquals(2, editing.saves.size)
@@ -680,7 +703,7 @@ class EditUserPayTest {
         act(again) { reopen(kept) }
         val asked = PayQuestion.NotKept(vat = true, utr = false, employmentType = true, rate = true)
         assertEquals(asked, again.ui.question)
-        val back = first.ui.draft.copy(vat = SensitiveDraft(), rateText = null, employmentType = null, payeRateTold = false)
+        val back = first.ui.draft.copy(vat = SensitiveDraft(), rateText = null, employmentType = null, payeRateTold = false, opened = null)
         assertEquals("everything else is as it was", back, again.ui.draft)
         assertEquals("the pay as stored", "200.00" to "self_employed", again.ui.pay!!.run { rateText to employmentType })
         // Closed again before the message was read: it is said again.

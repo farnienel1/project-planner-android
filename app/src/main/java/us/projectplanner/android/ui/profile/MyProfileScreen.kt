@@ -1,6 +1,8 @@
 package us.projectplanner.android.ui.profile
 
+import androidx.compose.ui.focus.onFocusChanged
 import us.projectplanner.android.ui.components.barButtonFontSize
+import us.projectplanner.android.ui.components.rememberFollowingText
 import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
@@ -162,6 +164,9 @@ class MyProfileViewModel internal constructor(
     private val editState = MutableStateFlow(ProfileEdit())
     val edit: StateFlow<ProfileEdit> = editState.asStateFlow()
 
+    /** The number or a billing field typed and not saved, as it is now, the page drawn or not. */
+    val hasDraft: Boolean get() = (profile.value as? AccountLoad.Ready)?.value?.let(editState.value::dirty) == true
+
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
         open(session, shared.engine, account(session, shared, viewModelScope).profile)
@@ -242,7 +247,7 @@ class MyProfileViewModel internal constructor(
         editState.update { it.discarded() }
     }
 
-    fun mobileChanged(text: String) = editState.update { it.copy(mobile = text, mobileNote = null) }
+    fun mobileChanged(text: String) = editState.update { it.withMobile(text, (profile.value as? AccountLoad.Ready)?.value) }
 
     /** What is typed and not saved, for `KeepFilledForm`; never the VAT and UTR numbers ([FilledProfile]). */
     fun filled(): String? = editState.value.takeIf { !it.saving }?.filled()?.asFilled()
@@ -346,7 +351,7 @@ class MyProfileViewModel internal constructor(
                     // The person left with Continue while this was saving: keep only what was queued.
                     editState.update { it.copy(saving = false, queued = q) }
                 } else {
-                    editState.update { it.copy(saving = false, mobile = m, vat = v, utr = u, queued = q, mobileNote = mn, billingNote = bn) }
+                    editState.update { it.copy(saving = false, mobile = m, mobileOpened = it.mobileOpened.takeIf { m != null }, vat = v, utr = u, queued = q, mobileNote = mn, billingNote = bn) }
                 }
                 unsaved.value = listOfNotNull(mn?.lateReason(mobile = true), bn?.lateReason(mobile = false))
             }
@@ -455,6 +460,7 @@ fun MyProfileScreen(
         ),
         figures,
         photo,
+        stillUnsaved = { viewModel.hasDraft },
     )
     ProfilePhotoCropping(photo, viewModel.photoChange)
 }
@@ -474,10 +480,11 @@ internal fun MyProfileContent(
     actions: ProfileActions = ProfileActions(),
     figures: MyProfileFiguresState = MyProfileFiguresState.Loading,
     photo: ProfilePhotoUi = ProfilePhotoUi(),
+    stillUnsaved: () -> Boolean = { true },
 ) {
     val ready = (profile as? AccountLoad.Ready)?.value
     // iOS `ProfileLeaveGuard`: Back asks first while the mobile number or a billing field is unsaved.
-    UnsavedLeaveGuard(dirty = ready != null && edit.dirty(ready), onLeave = onBack) { back ->
+    UnsavedLeaveGuard(dirty = ready != null && edit.dirty(ready), onLeave = onBack, stillUnsaved = stillUnsaved) { back ->
         WithSaveBar(
             bar = {
                 if (ready != null) StickySaveBar(dirty = edit.dirty(ready), saving = edit.saving, onSave = actions.onSave, tag = "settingsProfileDetail.save")
@@ -665,21 +672,22 @@ private fun PayNotRead(message: String, onRetry: () -> Unit) {
 @Composable
 private fun MobileRow(value: String, enabled: Boolean, none: String?, onChange: (String) -> Unit) {
     val label = @Composable { Text(stringResource(R.string.profile_mobile), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink) }
+    val typed = rememberFollowingText(value, enabled)
     val number = @Composable { modifier: Modifier ->
         Box(modifier, contentAlignment = Alignment.CenterEnd) {
-            if (value.isEmpty()) {
+            if (typed.text.isEmpty()) {
                 Text(none ?: stringResource(R.string.profile_mobile_hint), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.End)
             }
             BasicTextField(
-                value = value,
-                onValueChange = onChange,
+                value = typed.text,
+                onValueChange = { typed.type(it); onChange(it) },
                 enabled = enabled,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = PPInk.Ink2, textAlign = TextAlign.End),
                 // The field's own cursor is black, so it could not be seen on a dark card.
                 cursorBrush = SolidColor(PPInk.Blue),
-                modifier = Modifier.fillMaxWidth().spokenField(stringResource(R.string.profile_mobile), value).testTag("settingsProfileDetail.mobileNumber"),
+                modifier = Modifier.fillMaxWidth().onFocusChanged { typed.focused(it.isFocused) }.spokenField(stringResource(R.string.profile_mobile), typed.text).testTag("settingsProfileDetail.mobileNumber"),
             )
         }
     }

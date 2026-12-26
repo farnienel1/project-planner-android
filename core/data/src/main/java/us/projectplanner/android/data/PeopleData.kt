@@ -260,11 +260,12 @@ class PeopleData(
 
     /**
      * The organisation's claimed emails (`organizations/{org}/userEmails` document ids), as iOS
-     * `UserStore.organizationUserEmailClaims`. Null when the read failed: `listedRosterUsers` then keeps a pending
-     * invite with an email, as the rulebook says.
+     * `UserStore.organizationUserEmailClaims`. Null when the read failed, and until the server has answered ([claimedEmails]):
+     * `listedRosterUsers` then keeps a pending invite with an email, as the rulebook says. This phone's own copy does not have
+     * somebody just invited.
      */
     private val claimedEmails: Flow<Claims> = listener.listen(session.organizationId, listOf(PlannedQuery.All(CLAIMS_COLLECTION)))
-        .map { rows -> Claims(if (rows.failedSources > 0) null else rows.documents.map { it.id }.sorted(), rows.fromCache) }
+        .map { rows -> Claims(rows.claimedEmails(), rows.fromCache) }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
 

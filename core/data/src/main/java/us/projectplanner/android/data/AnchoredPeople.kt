@@ -13,17 +13,22 @@ import us.projectplanner.android.rulebook.RosterAnchors
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.WeeklyReportWords
+import us.projectplanner.android.rulebook.accountTypePermissions
+import us.projectplanner.android.rulebook.documentOrganizationIds
 import us.projectplanner.android.rulebook.effectivePermissions
 import us.projectplanner.android.rulebook.isActiveHere
 import us.projectplanner.android.rulebook.memberDetailsPath
 import us.projectplanner.android.rulebook.memberNamesCollection
-import us.projectplanner.android.rulebook.membershipRoleSaysLevel
+import us.projectplanner.android.rulebook.isSuperAdminHere
+import us.projectplanner.android.rulebook.membershipWithLevel
 import us.projectplanner.android.rulebook.membershipTogglesHeld
 import us.projectplanner.android.rulebook.organizationLevelFor
 import us.projectplanner.android.rulebook.organizationPayPeople
 import us.projectplanner.android.rulebook.ownDocumentCountsIn
 import us.projectplanner.android.rulebook.ownStaffRows
+import us.projectplanner.android.rulebook.parseUsers
 import us.projectplanner.android.rulebook.rosterAnchors
+import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.weeklyReportWords
 import us.projectplanner.android.rulebook.withMemberNames
@@ -56,8 +61,8 @@ class AnchoredPeopleFound(val documents: List<StoredDocument>, val unread: List<
  * The Weekly report asks [readEach] instead and names both (§7, `weeklyReportUnreadNames`, `weeklyReportUnreadNotice`).
  *
  * Their document is given on as stored, with their level replaced by this company's and their other company's pay taken off
- * ([personHere]), and with whether they are active here in place of the status on their account (`isActiveHere`, 1.191.0;
- * [withStatus]). Each page lays this company's own pay profile over it, as over
+ * ([personHere]: with the toggles of their membership here, where it could be read), and with whether they are active here in
+ * place of the status on their account (`isActiveHere`, 1.191.0; [withStatus]). Each page lays this company's own pay profile over it, as over
  * everybody's. For the Weekly report and the Payrun Snapshot, which must be whole; the other pages have these people live
  * from [OrganizationData.users].
  *
@@ -67,7 +72,10 @@ class AnchoredPeople(
     private val engine: RulebookEngine,
     private val reads: UserDeleteReads,
     private val organizationId: String,
-    /** False: who is active is not asked for by this page, so nothing is read for it and `isActive` is the account's own. */
+    /**
+     * False: this page asks neither who is active nor for their toggles, so their membership here is not read: `isActive` is the
+     * account's own, and their level and toggles are the ones this company's list gives.
+     */
     private val readsStatus: Boolean = true,
     /** True: this page shows or sends something of `memberDetails`, so each visitor's record is read too. False: none of it is on their documents. */
     private val readsDetails: Boolean = true,
@@ -121,11 +129,14 @@ class AnchoredPeople(
         val found = wanted.mapNotNull { id -> answered[id]?.let { StoredDocument(id, it) } }
         val missing = wanted.filter { it in answered && answered[it] == null }
         val left = anchors(listed + found.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }, missing) ?: return null
-        val levelled = found.map { engine.personHere(organizationId, it, members?.text(it.id), creator) ?: return null }
-        if (readsDetails) readDetails(levelled.filter { it.visiting }.map { it.document.id }) ?: return null
+        val visiting = found.filterNot { engine.ownDocumentCountsIn(organizationId, it.data["organizationId"]) ?: return null }.map { it.id }
+        if (readsDetails) readDetails(visiting) ?: return null
+        val membershipUnread = if (readsStatus) readMemberships(visiting) else emptySet()
+        val levelled = found.map { engine.personHere(organizationId, it, members?.text(it.id), creator, memberships[it.id]) ?: return null }
         // Without a read the details are not known, which is said by none of them being there: never the account's.
         val here = engine.withMemberDetails(organizationId, levelled) { details[it] ?: MemberDetailsHere.Loading } ?: return null
-        val status = if (!readsStatus) AnchoredPeopleFound(here.map { it.document }, emptyList()) else withStatus(here, listed.mapNotNull { row -> row.text("id")?.let { StoredDocument(it, row) } }) ?: return null
+        val status = if (!readsStatus) AnchoredPeopleFound(here.map { it.document }, emptyList())
+        else withStatus(here, membershipUnread, listed.mapNotNull { row -> row.text("id")?.let { StoredDocument(it, row) } }) ?: return null
         return AnchoredPeopleFound(
             documents = status.documents,
             unread = left.unreadIds.filterNot { '/' in it }.map { UnreadPerson(it, refused = it in refused) } + status.unread,
@@ -143,22 +154,31 @@ class AnchoredPeople(
     }
 
     /**
-     * [people] with whether each whose own company is another one is active here (`isActiveHere`): from their membership of this
-     * company, or without one, or when it is refused, from this company's own entries for them (`ownStaffRows`; [listed]: the
-     * company's own people). Anything else that could not be read leaves them among [AnchoredPeopleFound.unread]: nobody is
-     * paid, or left out, on a guess. Null: no answer.
+     * Reads each of [ids]'s membership of this company; one that was read or refused is not asked for again. Answers with the ids of
+     * those that failed otherwise, which are.
      */
-    private suspend fun withStatus(people: List<PersonHere>, listed: List<StoredDocument>): AnchoredPeopleFound? {
-        val away = people.filter { it.visiting }.map { it.document }
+    private suspend fun readMemberships(ids: List<String>): Set<String> {
         val unread = mutableSetOf<String>()
         coroutineScope {
-            away.map { it.id }.filterNot(memberships::containsKey).map { id -> async { id to reads.document("users/$id/orgMemberships/$organizationId") } }.awaitAll()
+            ids.filterNot(memberships::containsKey).map { id -> async { id to reads.document("users/$id/orgMemberships/$organizationId") } }.awaitAll()
         }.forEach { (id, answer) ->
             when (answer) {
                 is ServerRead.Found -> memberships[id] = answer.value
                 is ServerRead.Failed -> if (answer.refused) memberships[id] = null else unread += id
             }
         }
+        return unread
+    }
+
+    /**
+     * [people] with whether each whose own company is another one is active here (`isActiveHere`): from their membership of this
+     * company, or without one, or when it is refused, from this company's own entries for them (`ownStaffRows`; [listed]: the
+     * company's own people). Anything else that could not be read, [membershipUnread] among it, leaves them among
+     * [AnchoredPeopleFound.unread]: nobody is paid, or left out, on a guess. Null: no answer.
+     */
+    private suspend fun withStatus(people: List<PersonHere>, membershipUnread: Set<String>, listed: List<StoredDocument>): AnchoredPeopleFound? {
+        val away = people.filter { it.visiting }.map { it.document }
+        val unread = membershipUnread.toMutableSet()
         val without = away.filter { it.id !in unread && memberships[it.id] == null }
         var company: CompanyStaff? = null
         if (without.isNotEmpty()) {
@@ -184,8 +204,30 @@ class AnchoredPeople(
 /**
  * A person on the company's roster whom its own list does not give, as this company has them; [visiting]: their home is another
  * company. [details]: how far the read of what this company keeps of them is ([withMemberDetails]); null: they are on the account.
+ * [togglesHeld]: the toggles stored for them, not as their level reads them: those their membership here holds
+ * (`membershipTogglesHeld`), or, where their account names no company, the account's ([togglesOnAccount]); null: this company is
+ * the one their account names, or no membership was read.
  */
-internal data class PersonHere(val document: StoredDocument, val visiting: Boolean, val details: MemberDetailsRead? = null)
+internal data class PersonHere(val document: StoredDocument, val visiting: Boolean, val details: MemberDetailsRead? = null, val togglesHeld: JsonObject? = null)
+
+/**
+ * The toggles stored on [account], which names no company, of somebody at [level] here (`accountTypePermissions`: each as it is
+ * stored, else the rule's own default; the level's flags are [level]'s). [here]: them as this company has them, whose level is the
+ * one on its own list and not the account's. Null: no answer.
+ */
+internal suspend fun RulebookEngine.togglesOnAccount(account: JsonObject, here: JsonObject, level: String): JsonObject? =
+    accountTypePermissions(level, JsonObject(account + here.filterKeys { it == "role" || it == "isSuperAdmin" }))
+
+/**
+ * [stored], somebody whose account does not name this company as this company has them ([personHere]), with no toggles but [held],
+ * those stored for them: what Change user type starts from (`accountTypePermissions`, `accountTypeChangeWrites`), which keeps the
+ * toggles as they are stored. Theirs read as their level has them, an admin's all on, and the ones this level does not
+ * use off; neither is to be stored as their own. Web `storedPermissionSubject`.
+ */
+internal fun holdingOnly(stored: JsonObject, held: JsonObject): JsonObject {
+    val level = stored.filterKeys { it == "role" || it == "isSuperAdmin" }
+    return JsonObject(stored - (stored["permissions"] as? JsonObject).orEmpty().keys + level + held + ("permissions" to held))
+}
 
 /**
  * [person] at `organizationLevelFor`'s level in [organizationId], as web's `withOrganizationLevel`: the role, the Super Admin
@@ -202,7 +244,9 @@ internal data class PersonHere(val document: StoredDocument, val visiting: Boole
  *
  * With [membership], their `orgMemberships/{organizationId}` as read, the level and the toggles are the ones it holds, as they
  * have them when they sign in here (RULEBOOK §11 "Level and toggles", 1.195.0); a toggle it does not hold goes by the level. A
- * role on it that says no level leaves both to this company's own list, as without one.
+ * membership whose role names no level, with no toggle that says one, leaves the level to this company's own list, as without one
+ * (`membershipWithLevel`, as when they sign in). A mark on it makes nobody Super Admin: that is only whoever made this company
+ * (RULEBOOK §14, `isSuperAdminHere`, told of no mark).
  *
  * @param membersRole the company's `members[id]` as stored.
  */
@@ -215,17 +259,22 @@ internal suspend fun RulebookEngine.personHere(
 ): PersonHere? {
     val home = person.data["organizationId"]
     val own = ownDocumentCountsIn(organizationId, home) ?: return null
-    val held = membership?.takeIf { !own && (membershipRoleSaysLevel(organizationId, person.id, it) ?: return null) }
+    val there = membership?.takeUnless { own }
+    val togglesHeld = there?.let { membershipTogglesHeld(it) ?: return null }
+    val held = there?.let { membershipWithLevel(organizationId, person.id, it, membersRole) ?: return null }
     val level = organizationLevelFor(organizationId, person.id, JsonObject(mapOf("organizationId" to (home ?: JsonNull))), membersRole, creatorUserId, held) ?: return null
     val here = if (own) person.data else organizationPayPeople(organizationId, listOf(person.data to null))?.single() ?: return null
-    if (level.source == "users") return PersonHere(StoredDocument(person.id, here), visiting = !own)
-    val role = JsonObject(mapOf("role" to JsonPrimitive(level.level), "isSuperAdmin" to JsonPrimitive(level.isSuperAdmin)))
-    val toggles = if (held == null) effectivePermissions(role) ?: return null
-    else effectivePermissions(JsonObject(role + ("permissions" to (membershipTogglesHeld(held) ?: return null))), level.level) ?: return null
+    if (level.source == "users") return PersonHere(StoredDocument(person.id, here), visiting = !own, togglesHeld = togglesHeld)
+    val unmarked = JsonObject(mapOf("id" to JsonPrimitive(person.id), "organizationId" to (home ?: JsonNull)))
+    val superAdmin = level.isSuperAdmin && (isSuperAdminHere(organizationId, creatorUserId, unmarked) ?: return null)
+    val role = JsonObject(mapOf("role" to JsonPrimitive(level.level), "isSuperAdmin" to JsonPrimitive(superAdmin)))
+    val toggles = if (togglesHeld == null) effectivePermissions(role) ?: return null
+    else effectivePermissions(JsonObject(role + ("permissions" to togglesHeld)), level.level) ?: return null
     val stored = here["permissions"] as? JsonObject ?: JsonObject(emptyMap())
     return PersonHere(
         StoredDocument(person.id, JsonObject(here + role + toggles + ("permissions" to JsonObject(stored + toggles)))),
         visiting = !own,
+        togglesHeld = if (own) togglesOnAccount(person.data, role, level.level) ?: return null else togglesHeld,
     )
 }
 
@@ -237,6 +286,58 @@ internal suspend fun RulebookEngine.personHere(
 internal suspend fun RulebookEngine.namedHere(reads: UserDeleteReads, organizationId: String, people: List<JsonObject>): List<JsonObject>? {
     val entries = reads.collection(organizationId, memberNamesCollection() ?: return null)
     return if (entries.isNullOrEmpty()) people else withMemberNames(people, entries)
+}
+
+/**
+ * On a person's row: their account was read and names no company (RULEBOOK §11, 1.197.0, P950). Never there with another value,
+ * nor on the row of somebody whose account was not read, was refused or is gone: that alone says nothing of the company.
+ */
+private const val NAMES_NO_COMPANY = "accountNamesNoCompany"
+
+/** [row] with [NAMES_NO_COMPANY] when [none], and without it otherwise, whatever is stored under that name. */
+internal fun namingNoCompany(row: JsonObject, none: Boolean): JsonObject = when {
+    none -> JsonObject(row + (NAMES_NO_COMPANY to JsonPrimitive(true)))
+    NAMES_NO_COMPANY in row -> JsonObject(row - NAMES_NO_COMPANY)
+    else -> row
+}
+
+/** Whether [row] says that ([NAMES_NO_COMPANY]). */
+internal fun namesNoCompany(row: JsonObject): Boolean = row[NAMES_NO_COMPANY] == JsonPrimitive(true)
+
+/**
+ * The ids of those of [read] whose account names no company, by `documentOrganizationId` of the `organizationId` as stored. [read]:
+ * users documents just read, before the open company is filled in for anybody. Null: no answer.
+ */
+internal suspend fun RulebookEngine.accountsNamingNoCompany(read: List<StoredDocument>): Set<String>? {
+    val named = documentOrganizationIds(read.map { it.data["organizationId"] }) ?: return null
+    return read.filterIndexed { i, _ -> named[i] == null }.mapTo(LinkedHashSet()) { it.id }
+}
+
+/** [parseUsers] of [people], each saying of their account what their document here says ([NAMES_NO_COMPANY]): the reader leaves it out. */
+internal suspend fun RulebookEngine.parseAccounts(people: List<StoredDocument>, timeZone: String): List<JsonObject>? {
+    val none = people.filter { namesNoCompany(it.data) }.mapTo(HashSet()) { it.id }
+    return parseUsers(people, null, timeZone)?.map { namingNoCompany(it, it.text("id") in none) }
+}
+
+/**
+ * [roster] (`parseUserDocument` rows, every account of the company) as `superAdminSuccessors` and `superAdminPromotable` take it
+ * (RULEBOOK §11, 1.197.0): the people list (`rosterPeople`) first, then every other account, each once. Of several accounts on one
+ * email the first of this company decides, so those left over never stand in the database's order: `rosterPeople` ranks them
+ * among themselves too. Null: no answer.
+ */
+internal suspend fun RulebookEngine.peopleListFirst(roster: List<JsonObject>): List<JsonObject>? {
+    fun id(row: JsonObject) = row.text("id")?.lowercase()
+    val ordered = mutableListOf<JsonObject>()
+    var left = roster
+    while (true) {
+        val kept = rosterPeople(left)?.people ?: return null
+        val ids = kept.mapTo(HashSet(), ::id)
+        val rest = left.filterNot { id(it) in ids }
+        if (rest.size == left.size) return ordered
+        ordered += kept
+        left = rest
+        if (left.isEmpty()) return ordered
+    }
 }
 
 /** The people on a company's roster whom its own list does not give: [roles] is their `members` entry by id. */

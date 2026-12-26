@@ -144,13 +144,8 @@ class BookingEditorSlotsTest {
         return (requests.single() as BookingEditRequest.Save).next
     }
 
-    private fun fields(vararg pairs: Pair<String, Any?>) = JsonObject(pairs.associate { (k, v) ->
-        k to when (v) {
-            null -> JsonNull
-            is Boolean -> JsonPrimitive(v)
-            else -> JsonPrimitive(v as String)
-        }
-    })
+    /** Nothing to write. */
+    private fun fields() = JsonObject(emptyMap())
 
     private val BookingEditorUi.times get() = startText to endText
     private val BookingEditorUi.chipWords get() = slotChips.map { it.label }
@@ -205,7 +200,7 @@ class BookingEditorSlotsTest {
         c.selectSlot("FULL DAY")
         advanceUntilIdle()
         assertEquals("FULL DAY" to ("07:30" to "16:00"), c.ui.value.selectedSlot to c.ui.value.times)
-        assertEquals(fields("timeSlot" to "FULL DAY", "workStartTime" to null, "workEndTime" to null), saved(c))
+        assertEquals(hours("FULL DAY", null, null), saved(c))
         // "Not synced" would say the booking as it will be.
         val summary = (requests.single() as BookingEditRequest.Save).summary
         assertEquals(Triple("FULL DAY", null, null), Triple(summary.timeSlot, summary.startTime, summary.endTime))
@@ -217,7 +212,7 @@ class BookingEditorSlotsTest {
         c.selectSlot("FULL DAY")
         c.setBreak(false)
         assertEquals(
-            fields("timeSlot" to "FULL DAY", "workStartTime" to null, "workEndTime" to null, "isBreakRemoved" to true),
+            hours("FULL DAY", null, null, breakRemoved = true),
             saved(c),
         )
     }
@@ -225,7 +220,7 @@ class BookingEditorSlotsTest {
     @Test fun aManagerScheduleFullDayIsStoredInItsOwnWord() = runTest {
         val c = editor("mgr", options = BookingEditOptions.GRID_MANAGER)
         c.selectSlot("FULL DAY")
-        assertEquals(fields("timeSlot" to "FULL_DAY", "workStartTime" to null, "workEndTime" to null), saved(c))
+        assertEquals(hours("FULL_DAY", null, null), saved(c))
     }
 
     @Test fun theStoredChipPickedAgainWritesNothing() = runTest {
@@ -260,7 +255,7 @@ class BookingEditorSlotsTest {
         c.selectSlot("CUSTOM")
         advanceUntilIdle()
         assertEquals("CUSTOM" to ("18:00" to "23:00"), c.ui.value.selectedSlot to c.ui.value.times)
-        assertEquals(fields("timeSlot" to "CUSTOM_HOURS", "workEndTime" to "23:00"), saved(c))
+        assertEquals(hours("CUSTOM_HOURS", "18:00", "23:00"), saved(c))
     }
 
     /** Custom picked on a booking with no custom times yet starts from the slot's times on the wheels, as on the iPhone. */
@@ -269,13 +264,13 @@ class BookingEditorSlotsTest {
         c.selectSlot("CUSTOM")
         advanceUntilIdle()
         assertEquals("CUSTOM" to ("07:30" to "16:00"), c.ui.value.selectedSlot to c.ui.value.times)
-        assertEquals(fields("timeSlot" to "CUSTOM_HOURS", "workStartTime" to "07:30", "workEndTime" to "16:00"), saved(c))
+        assertEquals(hours("CUSTOM_HOURS", "07:30", "16:00"), saved(c))
     }
 
-    @Test fun aMorningChangedToFullDayWritesTheSlotOnly() = runTest {
+    @Test fun aMorningChangedToFullDayWritesNoClockTimes() = runTest {
         val c = editor("am")
         c.selectSlot("FULL DAY")
-        assertEquals(fields("timeSlot" to "FULL DAY"), saved(c))
+        assertEquals(hours("FULL DAY", null, null), saved(c))
     }
 
     @Test fun aSlotNotOfferedCannotBePicked() = runTest {
@@ -293,7 +288,7 @@ class BookingEditorSlotsTest {
         c.setEnd(13 * 60)
         advanceUntilIdle()
         assertEquals("CUSTOM", c.ui.value.selectedSlot)
-        assertEquals(fields("timeSlot" to "CUSTOM_HOURS", "workStartTime" to "07:30", "workEndTime" to "13:00"), saved(c))
+        assertEquals(hours("CUSTOM_HOURS", "07:30", "13:00"), saved(c))
     }
 
     /** RULEBOOK §4.3: a named half never takes the unpaid break, whatever the switch says. */
@@ -303,13 +298,17 @@ class BookingEditorSlotsTest {
         assertEquals(fields(), saved(c))
     }
 
-    /** No lunch question for a named slot; the slot and times nobody touched are not written (RULEBOOK §1). */
-    @Test fun onlyTheBreakIsWrittenWhenOnlyTheBreakMoved() = runTest {
-        for (doc in listOf("fullDay", "fullDayTimes", "overtime")) {
+    /** No lunch question for a named slot; the slot and times nobody touched go with the break as they are stored (RULEBOOK §1). */
+    @Test fun aMovedBreakGoesWithTheStoredSlotAndTimes() = runTest {
+        for ((doc, written) in listOf(
+            "fullDay" to hours("FULL DAY", null, null, breakRemoved = true),
+            "fullDayTimes" to hours("FULL DAY", "07:00", "15:00", breakRemoved = true),
+            "overtime" to hours("Overtime", null, null, breakRemoved = true),
+        )) {
             requests.clear()
             val c = editor(doc)
             c.setBreak(false)
-            assertEquals(doc, fields("isBreakRemoved" to true), saved(c))
+            assertEquals(doc, written, saved(c))
         }
     }
 
@@ -317,7 +316,7 @@ class BookingEditorSlotsTest {
     @Test fun anEveningWhoseBreakMovedStaysAnEvening() = runTest {
         val c = editor("evening")
         c.setBreak(false)
-        assertEquals(fields("isBreakRemoved" to true), saved(c))
+        assertEquals(hours("Evening", "18:00", "22:00", breakRemoved = true), saved(c))
         assertEquals(listOf<String?>("CUSTOM_HOURS"), warnedAbout)
     }
 
@@ -343,7 +342,7 @@ class BookingEditorSlotsTest {
     @Test fun anEveningWithANewFinishBecomesCustomHours() = runTest {
         val c = editor("evening")
         c.setEnd(23 * 60)
-        assertEquals(fields("timeSlot" to "CUSTOM_HOURS", "workEndTime" to "23:00"), saved(c))
+        assertEquals(hours("CUSTOM_HOURS", "18:00", "23:00"), saved(c))
     }
 
     /**
@@ -373,7 +372,7 @@ class BookingEditorSlotsTest {
         assertEquals(24 * 60 to true, ui.endMinutes to ui.midnightFinish)
         assertEquals("8h on site", ui.glance?.onSiteHours)
         c.setStart(15 * 60)
-        assertEquals(fields("workStartTime" to "15:00"), saved(c))
+        assertEquals(hours("CUSTOM_HOURS", "15:00", "24:00"), saved(c))
         assertEquals("24:00", (requests.single() as BookingEditRequest.Save).summary.endTime)
     }
 
@@ -383,7 +382,7 @@ class BookingEditorSlotsTest {
         c.setEnd(22 * 60)
         advanceUntilIdle()
         assertEquals("22:00" to true, c.ui.value.endText to c.ui.value.midnightFinish)
-        assertEquals(fields("workEndTime" to "22:00"), saved(c))
+        assertEquals(hours("CUSTOM_HOURS", "16:00", "22:00"), saved(c))
         requests.clear()
         val again = editor("midnight")
         again.setEnd(22 * 60)
@@ -407,7 +406,7 @@ class BookingEditorSlotsTest {
         c.selectSlot("FULL DAY")
         advanceUntilIdle()
         assertEquals("FULL DAY" to ("07:30" to "16:00"), c.ui.value.selectedSlot to c.ui.value.times)
-        assertEquals(fields("workStartTime" to null, "workEndTime" to null), saved(c))
+        assertEquals(hours("FULL DAY", null, null), saved(c))
     }
 
     /** The same for a wheel moved on the stored chip itself, and through another chip: a stored morning 07:00–11:00. */
@@ -423,7 +422,7 @@ class BookingEditorSlotsTest {
         advanceUntilIdle()
         assertEquals("07:00" to "13:00", c.ui.value.times)
         c.selectSlot("AM")
-        assertEquals(fields("workStartTime" to null, "workEndTime" to null), saved(c))
+        assertEquals(hours("AM", null, null), saved(c))
     }
 
     /**
@@ -437,7 +436,7 @@ class BookingEditorSlotsTest {
         c.setEnd(17 * 60)
         advanceUntilIdle()
         assertEquals("CUSTOM" to ("07:30" to "17:00"), c.ui.value.selectedSlot to c.ui.value.times)
-        assertEquals(fields("timeSlot" to "CUSTOM_HOURS", "workStartTime" to "07:30", "workEndTime" to "17:00"), saved(c))
+        assertEquals(hours("CUSTOM_HOURS", "07:30", "17:00"), saved(c))
     }
 
     /** Typed and put back: nobody changed the hours, so the stored times are back with the chip. */
@@ -480,7 +479,7 @@ class BookingEditorSlotsTest {
         assertEquals(emptyList<EditSlotChip>(), c.ui.value.slotChips)
         assertEquals("07:30" to "16:00", c.ui.value.times)
         c.setEnd(17 * 60)
-        assertEquals(fields("timeSlot" to "CUSTOM_HOURS", "workStartTime" to "07:30", "workEndTime" to "17:00"), saved(c))
+        assertEquals(hours("CUSTOM_HOURS", "07:30", "17:00"), saved(c))
     }
 
     /** No chip says "Custom" there, so a wheel moved and put back is hours nobody changed: the morning stays 4 hours, not 4.5. */
@@ -501,7 +500,7 @@ class BookingEditorSlotsTest {
      * stays (iOS `ScheduleBookingEditSave.asksAboutLeave`, `slotsOnWheels`). With the chips, or with nothing changed, it does not.
      */
     @Test fun withoutTheChipRowABreakMovedOnANamedSlotAsksAboutLeave() = runTest {
-        fun asks() = (requests.single() as BookingEditRequest.Save).asksLeave
+        fun asks() = (requests.single() as BookingEditRequest.Save).also { assertFalse("the slot and the times stay", it.timesChanged) }.asksLeave
         for (doc in listOf("fullDay", "fullDayTimes")) for (chips in listOf(false, true)) for (moved in listOf(true, false)) {
             requests.clear()
             val c = editor(doc, options = BookingEditOptions(showsSlotChips = chips, showsRate = false))
@@ -515,7 +514,7 @@ class BookingEditorSlotsTest {
     @Test fun customHoursOffTheQuarterHourAskAboutLeaveWhenTheBreakMoves() = runTest {
         val c = editor("custom")
         c.setBreak(false)
-        assertEquals(fields("isBreakRemoved" to true), saved(c))
+        assertEquals(hours("CUSTOM_HOURS", "09:10", "17:20", breakRemoved = true), saved(c))
         assertEquals(true, (requests.single() as BookingEditRequest.Save).asksLeave)
     }
 
@@ -527,7 +526,7 @@ class BookingEditorSlotsTest {
         requests.clear()
         val c = editor("overnight")
         c.setBreak(false)
-        assertEquals(fields("isBreakRemoved" to true), saved(c))
+        assertEquals(hours("CUSTOM_HOURS", "22:00", "06:00", breakRemoved = true), saved(c))
     }
 
     // MARK: - No rulebook answer

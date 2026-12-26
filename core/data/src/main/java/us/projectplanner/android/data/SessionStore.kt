@@ -1,6 +1,8 @@
 package us.projectplanner.android.data
 
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -11,10 +13,12 @@ private val Context.sessionPreferences by preferencesDataStore(name = "session")
 /**
  * What this phone remembers between launches: the organisation last opened and whose it was. The keys have the iOS
  * UserDefaults names (`cached_organizationId`, `cached_organizationOwnerUserId`). When to keep or clear them is the
- * rulebook's decision (`shouldClearRememberedOrganization`, `rememberedOrganizationSurvivesSignOut`).
+ * rulebook's decision (`shouldClearRememberedOrganization`, `rememberedOrganizationSurvivesSignOut`, and `organizationOpenDecision`
+ * for a company the server says the person is not in).
  */
-class SessionStore(context: Context) {
-    private val store = context.applicationContext.sessionPreferences
+class SessionStore internal constructor(private val store: DataStore<Preferences>) {
+    constructor(context: Context) : this(context.applicationContext.sessionPreferences)
+
     // The rulebook's IOS_SESSION_ORGANIZATION_STORAGE_KEY. A DataStore key must be fixed before the engine starts,
     // so it is written out here; `SessionRepositoryTest.theStoredKeyIsTheRulebooksIosKey` (emulator) checks it still equals the rulebook's value.
     private val organizationKey = stringPreferencesKey(ORGANIZATION_KEY)

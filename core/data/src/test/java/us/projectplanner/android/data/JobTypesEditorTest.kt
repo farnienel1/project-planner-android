@@ -20,6 +20,7 @@ import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.data.write.cannedWriteRules
+import us.projectplanner.android.rulebook.StoredDocument
 
 /**
  * Adding and removing a job type ([JobTypesEditor], parity A45) against canned rulebook answers: the list as stored at the
@@ -28,6 +29,10 @@ import us.projectplanner.android.data.write.cannedWriteRules
  */
 class JobTypesEditorTest {
     private val asked = mutableListOf<JsonArray>()
+    private val askedToDelete = mutableListOf<JsonArray>()
+
+    /** The server has answered, and the company has no jobs. */
+    private val noJobs = Live.Rows(emptyList(), fromCache = false, failedSources = 0)
     private val path = "organizations/org1/settings/jobTypes"
 
     private fun json(text: String) = Json.parseToJsonElement(text)
@@ -58,6 +63,11 @@ class JobTypesEditorTest {
         "parseJobTypesDocument" to { a -> JsonObject(mapOf("jobTypes" to ((a[0] as? JsonObject)?.get("jobTypes") ?: JsonArray(emptyList())))) },
         "jobTypesChangeWriteFields" to { a -> asked += a; changes[a] ?: JsonNull },
         "jobTypeNameRefusal" to { a -> refusals.getValue(a) },
+        "jobTypesRecoveredFromJobs" to { a -> JsonArray((a[0] as JsonArray).mapNotNull { it.jsonObject.getValue("data").jsonObject["worksType"] }) },
+        "jobTypeDeleteRefusal" to { a ->
+            askedToDelete += a
+            if (a[0] in (a[1] as JsonArray)) obj("""{"reason":"onAJob","title":"Not deleted","message":"On a job"}""") else JsonNull
+        },
     )
 
     private val session = Session(
@@ -83,7 +93,7 @@ class JobTypesEditorTest {
 
     @Test fun aNameIsRemoved() = runTest {
         val sink = stored("CAT A")
-        assertEquals(JobTypeSave.Saved, editor(sink).remove(session, "CAT A"))
+        assertEquals(JobTypeSave.Saved, editor(sink).remove(session, "CAT A", noJobs))
         assertEquals(emptyList<Any>(), sink.committedUpdates.single().second["jobTypes"])
     }
 
@@ -96,6 +106,33 @@ class JobTypesEditorTest {
         assertEquals("org1", fields!!["organizationId"])
         assertEquals(listOf("Roofing"), fields["jobTypes"])
         assertEquals("u1", fields["updatedBy"])
+    }
+
+    /** Point 132: one that would only come back is not deleted, and the rulebook says why. Asked with the names still on the jobs. */
+    @Test fun aNameThatWouldComeBackIsNotDeleted() = runTest {
+        val sink = stored("CAT A", "Heritage")
+        val jobs = Live.Rows(emptyList(), fromCache = false, failedSources = 0, stored = listOf(StoredDocument("p1", obj("""{"worksType":"Heritage"}"""))))
+        assertEquals(JobTypeSave.Stays("Not deleted", "On a job"), editor(sink).remove(session, "Heritage", jobs))
+        assertEquals(json("""["Heritage",["Heritage"]]"""), askedToDelete.single())
+        assertEquals("nothing is read or written", 0, sink.transactionRuns)
+    }
+
+    /** Without the jobs nobody can say whether one still has it: nothing is deleted. */
+    @Test fun withoutTheJobsNothingIsDeleted() = runTest {
+        val sink = stored("CAT A")
+        val job = listOf(StoredDocument("p1", obj("{}")))
+        val unread = listOf(
+            "no answer yet" to null,
+            "some of the lists failed" to Live.Rows(listOf(obj("{}")), fromCache = false, failedSources = 1, stored = job),
+            "none kept, the server silent" to Live.Rows(emptyList(), fromCache = true, failedSources = 0),
+            "the ones kept from before, the server silent" to Live.Rows(listOf(obj("{}")), fromCache = true, failedSources = 0, stored = job),
+        )
+        for ((why, jobs) in unread) assertEquals(why, JobTypeSave.OnlineOnly(OFFLINE), editor(sink).remove(session, "CAT A", jobs))
+        assertEquals(JobTypeSave.RulesUnavailable, editor(sink).remove(session, "CAT A", Live.RulesUnavailable))
+        for (rule in listOf("jobTypesRecoveredFromJobs", "jobTypeDeleteRefusal")) {
+            assertEquals(rule, JobTypeSave.RulesUnavailable, editor(sink, rules - rule).remove(session, "CAT A", noJobs))
+        }
+        assertEquals(0, sink.transactionRuns)
     }
 
     @Test fun aNameSomebodyElseSavedMeanwhileStays() = runTest {
@@ -120,7 +157,7 @@ class JobTypesEditorTest {
     @Test fun nothingToChangeWritesNothing() = runTest {
         val sink = stored("CAT A")
         assertEquals(JobTypeSave.NothingToSave, editor(sink).add(session, "cat a", listOf("CAT A")))
-        assertEquals(JobTypeSave.NothingToSave, editor(sink).remove(session, "Roofing"))
+        assertEquals(JobTypeSave.NothingToSave, editor(sink).remove(session, "Roofing", noJobs))
         assertTrue(sink.committedUpdates.isEmpty())
     }
 
@@ -139,7 +176,7 @@ class JobTypesEditorTest {
         val editor = editor(sink, online = false)
         assertEquals(JobTypeSave.OnlineOnly(OFFLINE), editor.blocked())
         assertEquals(JobTypeSave.OnlineOnly(OFFLINE), editor.add(session, "Roofing", listOf("CAT A")))
-        assertEquals(JobTypeSave.OnlineOnly(OFFLINE), editor.remove(session, "CAT A"))
+        assertEquals(JobTypeSave.OnlineOnly(OFFLINE), editor.remove(session, "CAT A", noJobs))
         assertEquals(0, sink.transactionRuns)
     }
 

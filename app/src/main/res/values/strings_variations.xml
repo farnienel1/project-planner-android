@@ -101,6 +101,7 @@
     <string name="variation_status_of">Status of %1$s</string>
     <string name="variation_status_who">An admin, or a manager assigned to this job, can mark it submitted or closed.</string>
     <string name="variation_status_failed">Could not update status</string>
+    <string name="variation_saved_title">Saved</string>
     <string name="variation_submit_title">Submit to client?</string>
     <string name="variation_submit_message">This variation has gone to the client and its number will be locked.</string>
     <string name="variation_submit_confirm">Mark submitted</string>

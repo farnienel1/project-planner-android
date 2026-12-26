@@ -509,6 +509,7 @@ fun OrgSettingsPageScreen(
             people = people,
             onOpenSection = onOpenSection,
             closesWhenSaved = closesWhenSaved,
+            stillUnsaved = { e.unsaved(section.save) },
         )
     } else {
         OrgSettingsPageContent(section, settings, onBack, edit.mayEdit)

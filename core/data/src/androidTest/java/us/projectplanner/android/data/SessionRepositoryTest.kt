@@ -106,8 +106,19 @@ class SessionRepositoryTest {
     @Test fun aLockedCompanySignsThePersonOutWithItsOwnWordsBeforeAnyOtherGate() = runTest(timeout = 60.seconds) {
         docs["users/alice-uid"] = found("organizationId" to "orgA", "isActive" to false)
         org("orgA", "Acme Build", "trialAccessBlocked" to true, "trialAccessBlockedMessage" to "Call the office.", "billing" to mapOf("status" to "canceled"))
-        assertEquals(SessionGate.TrialBlocked("Call the office."), repo.open(alice))
+        assertEquals(SessionGate.TrialBlocked("Call the office.", "orgA"), repo.open(alice))
         assertEquals(SessionRepository.SwitchCheck.Refused("Call the office."), repo.switchCheck("alice-uid", "orgA"))
+        // Whether she stays signed in is whether she has another company.
+        listed = QueryRead.Found(listOf("orgA" to (docs.getValue("organizations/orgA") as DocumentRead.Found).data))
+        assertEquals(false, memberships.belongsElsewhere("alice-uid", "orgA"))
+        store.setOwner("alice-uid")
+        store.rememberOrganization("orgA")
+        docs["users/alice-uid"] = found("organizationId" to "orgB", *accepted)
+        org("orgB", "Bright Co")
+        listed = QueryRead.Found(listOf("orgA", "orgB").map { it to (docs.getValue("organizations/$it") as DocumentRead.Found).data })
+        assertEquals(SessionGate.TrialBlocked("Call the office.", "orgA"), repo.open(alice))
+        assertEquals(true, memberships.belongsElsewhere("alice-uid", "orgA"))
+        assertEquals(SessionRepository.SwitchCheck.Allowed("orgB"), repo.switchCheck("alice-uid", "orgB"))
     }
 
     @Test fun onlyThePersonsFirstTrialOpens() = runTest(timeout = 60.seconds) {
@@ -116,7 +127,7 @@ class SessionRepositoryTest {
         org("orgB", "Second Trial", "isTrial" to true, "createdAt" to Timestamp(1_750_000_000L, 0))
         listed = QueryRead.Found(listOf("orgA", "orgB").map { it to (docs.getValue("organizations/$it") as DocumentRead.Found).data })
         val blocked = "Email info@projectplanner.us to unlock this organisation."
-        assertEquals(SessionGate.TrialBlocked(blocked), repo.open(alice))
+        assertEquals(SessionGate.TrialBlocked(blocked, "orgB"), repo.open(alice))
         assertEquals(SessionRepository.SwitchCheck.Refused(blocked), repo.switchCheck("alice-uid", "orgB"))
         assertEquals(SessionRepository.SwitchCheck.Allowed("orgA"), repo.switchCheck("alice-uid", "orgA"))
     }
@@ -156,7 +167,7 @@ class SessionRepositoryTest {
         docs["organizations/orgB"] = DocumentRead.Failed(IllegalStateException("offline"))
         // The probe failed (unknown), so orgB is kept. orgB is not her home company: her rights there need its
         // document (`organizationOpenDecision`, `organizationSessionUser`), which couldn't be read, so nothing is guessed.
-        assertEquals(SessionGate.Unreadable, repo.open(alice))
+        assertEquals(SessionGate.Unreadable("orgB"), repo.open(alice))
         assertEquals("orgB", store.rememberedOrganizationId())
     }
 
@@ -168,6 +179,23 @@ class SessionRepositoryTest {
         docs["organizations/orgB"] = found("name" to "Other Co", "members" to mapOf("someone-else" to "admin"))
         val gate = repo.open(alice) as SessionGate.Open
         assertEquals("orgA", gate.session.organizationId)
+    }
+
+    /** The rules refuse its document to somebody no longer in it: the membership says so, and Try again opens her own. */
+    @Test fun aRememberedOrganisationSheIsNoLongerInIsForgotten() = runTest(timeout = 60.seconds) {
+        store.setOwner("alice-uid")
+        store.rememberOrganization("orgB")
+        docs["users/alice-uid"] = found("organizationId" to "orgA", "role" to "admin", *accepted)
+        org("orgA", "Acme Build")
+        docs["organizations/orgB"] = DocumentRead.Failed(IllegalStateException("not allowed"), refused = true)
+        docs["users/alice-uid/orgMemberships/orgB"] = DocumentRead.Failed(IllegalStateException("offline"))
+        assertEquals("no proof yet", SessionGate.Unreadable("orgB"), repo.open(alice))
+        assertEquals("orgB", store.rememberedOrganizationId())
+        docs.remove("users/alice-uid/orgMemberships/orgB")
+        val words = (engine.constant("ORGANIZATION_NOT_MEMBER_MESSAGE") as RuleAnswer.Value).json as JsonPrimitive
+        assertEquals(SessionGate.OrganizationRefused(words.content, "orgB"), repo.open(alice))
+        assertNull(store.rememberedOrganizationId())
+        assertEquals("orgA", (repo.open(alice) as SessionGate.Open).session.organizationId)
     }
 
     @Test fun anotherPersonsRememberedOrganisationIsForgotten() = runTest(timeout = 60.seconds) {
@@ -187,12 +215,12 @@ class SessionRepositoryTest {
         docs["users/alice-uid"] = found("organizationId" to "orgA")
         org("orgA", "Acme Build")
         // orgGone's probe is "unknown" (missing document), so the rulebook keeps it, as iOS does: "Organization not found".
-        assertEquals(SessionGate.OrganizationNotFound, repo.open(alice))
+        assertEquals(SessionGate.OrganizationNotFound("orgGone"), repo.open(alice))
     }
 
     @Test fun aMissingHomeOrganisationDocumentIsNotFound() = runTest(timeout = 60.seconds) {
         docs["users/alice-uid"] = found("organizationId" to "orgGone")
-        assertEquals(SessionGate.OrganizationNotFound, repo.open(alice))
+        assertEquals(SessionGate.OrganizationNotFound("orgGone"), repo.open(alice))
     }
 
     @Test fun deactivatedWinsEvenWhenTheOrganisationCantBeRead() = runTest(timeout = 60.seconds) {
@@ -218,7 +246,7 @@ class SessionRepositoryTest {
 
     @Test fun anUnreadableAccountIsNotGuessed() = runTest(timeout = 60.seconds) {
         docs["users/alice-uid"] = DocumentRead.Failed(IllegalStateException("offline, nothing cached"))
-        assertEquals(SessionGate.Unreadable, repo.open(alice))
+        assertEquals(SessionGate.Unreadable(), repo.open(alice))
     }
 
     // Switch organisation (parity A8).
@@ -290,6 +318,33 @@ class SessionRepositoryTest {
         // rulebook opens at that entry's level (`organizationOpenDecision`, source "members").
         docs["users/alice-uid/orgMemberships/orgB"] = DocumentRead.Failed(IllegalStateException("offline"))
         assertEquals("manager", (repo.open(alice, explicitOrganizationId = "orgB") as SessionGate.Open).session.permissionLevel)
+    }
+
+    /** RULEBOOK §14: neither the mark on her account nor one on her membership counts here, also while it is not known who made it. */
+    @Test fun aSuperAdminAtHomeIsAPlainAdminInAnotherCompany() = runTest(timeout = 60.seconds) {
+        docs["users/alice-uid"] = found("organizationId" to "orgA", "role" to "admin", "isSuperAdmin" to true, *accepted)
+        org("orgA", "Acme Build", "creatorUserId" to "alice-uid")
+        docs["users/alice-uid/orgMemberships/orgB"] = found("role" to "admin", "isSuperAdmin" to true)
+        for (creator in listOf(null, "bob-uid")) {
+            docs["organizations/orgB"] = found("name" to "Bob's Co", "countryCode" to "NZ", "members" to mapOf("alice-uid" to "admin"), "creatorUserId" to creator)
+            val session = (repo.open(alice, explicitOrganizationId = "orgB") as SessionGate.Open).session
+            assertEquals("admin", session.permissionLevel)
+            for (key in listOf("isSuperAdmin", "organizationSuperAdmin")) assertEquals("$creator $key", JsonPrimitive(false), session.userDocument[key])
+        }
+    }
+
+    /** RULEBOOK §11 "Level and toggles": the company's own list has the level; hers in her own company is never used. */
+    @Test fun aMembershipThatSaysNoLevelGoesByTheCompanysList() = runTest(timeout = 60.seconds) {
+        docs["users/alice-uid"] = found("organizationId" to "orgA", "role" to "admin", *accepted)
+        org("orgA", "Acme Build")
+        suspend fun level(listed: String?, vararg membership: Pair<String, Any?>): String {
+            docs["organizations/orgB"] = found("name" to "Bob's Co", "countryCode" to "NZ", "members" to mapOf("alice-uid" to listed))
+            docs["users/alice-uid/orgMemberships/orgB"] = found("role" to "member", *membership)
+            return (repo.open(alice, explicitOrganizationId = "orgB") as SessionGate.Open).session.permissionLevel
+        }
+        for (listed in listOf("operative", "manager", "admin")) assertEquals(listed, level(listed))
+        assertEquals("the lowest", listOf("operative", "operative"), listOf(level("member"), level(null)))
+        assertEquals("a toggle says it", "manager", level("operative", "permissions" to mapOf("manager" to true)))
     }
 
     @Test fun anotherCompanysCreatorIsItsSuperAdmin() = runTest(timeout = 60.seconds) {

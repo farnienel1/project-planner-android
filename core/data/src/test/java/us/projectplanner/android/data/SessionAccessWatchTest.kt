@@ -123,8 +123,8 @@ class SessionAccessWatchTest {
         val id = organizationId ?: (person["organizationId"] as? JsonPrimitive)?.contentOrNull ?: return SessionGate.NoOrganization
         val organisation = when (val read = documents.serverThenCache("organizations/$id")) {
             is DocumentRead.Found -> read.data
-            DocumentRead.Missing -> return SessionGate.OrganizationNotFound
-            is DocumentRead.Failed -> return SessionGate.Unreadable
+            DocumentRead.Missing -> return SessionGate.OrganizationNotFound(id)
+            is DocumentRead.Failed -> return SessionGate.Unreadable(id)
         }
         val member = (documents.serverOnly("users/u1/orgMemberships/$id") as? DocumentRead.Found)?.data
         val home = (person["organizationId"] as? JsonPrimitive)?.contentOrNull
@@ -322,6 +322,22 @@ class SessionAccessWatchTest {
         assertEquals(SessionGate.NoOrganization, seen.last())
     }
 
+    /** Their own company opens at Try again, not by itself over the page that has just said why; added again, this one opens. */
+    @Test fun aPageThatSaysTheyAreNotInItStays() = runTest {
+        serverDocuments["organizations/home"] = DocumentRead.Found(mapOf("name" to "Home"), fromCache = false)
+        val told = SessionGate.OrganizationRefused("Not a member", "orgA")
+        val seen = follow(told)
+        answer(account, visitor)
+        answer(membership, null)
+        answer(company, open, fromCache = true, failed = 1, refused = true)
+        runCurrent()
+        assertEquals(listOf<SessionGate>(told), seen)
+        answer(membership, json("role" to "manager"))
+        answer(company, open)
+        runCurrent()
+        assertEquals("orgA", (seen.last() as SessionGate.Open).session.organizationId)
+    }
+
     @Test fun aFailedReadIsNotARefusal() = runTest {
         val seen = follow(SessionGate.Open(session(visitor)))
         serverHas(person = visitor)
@@ -490,7 +506,7 @@ class SessionAccessWatchTest {
 
     /** The gates that wait for Try again are not followed (iOS keeps a company that does not exist). */
     @Test fun gatesWithTryAgainAreNotFollowed() = runTest {
-        for (gate in listOf(SessionGate.RulesUnavailable, SessionGate.Unreadable, SessionGate.OrganizationNotFound)) {
+        for (gate in listOf(SessionGate.RulesUnavailable, SessionGate.Unreadable("o1"), SessionGate.OrganizationNotFound("o1"))) {
             assertEquals(listOf<SessionGate>(gate), follow(gate))
         }
         assertTrue(listener.attached.isEmpty())

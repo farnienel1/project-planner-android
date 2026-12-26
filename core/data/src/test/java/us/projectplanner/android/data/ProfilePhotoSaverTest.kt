@@ -1,8 +1,10 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -22,6 +24,7 @@ import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.SinkOp
 import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.cannedUploadStalled
 import us.projectplanner.android.data.write.cannedWriteRules
 import java.io.File
 
@@ -37,8 +40,11 @@ class ProfilePhotoSaverTest {
         val puts = mutableListOf<Pair<String, String>>()
         val deletes = mutableListOf<String>()
         var fail: Exception? = null
+        /** True: a put never finishes (until cancelled). */
+        var hang = false
         override suspend fun put(path: String, file: File, contentType: String) {
             fail?.let { throw it }
+            if (hang) awaitCancellation()
             puts += path to contentType
         }
         override suspend fun delete(path: String) { deletes += path }
@@ -48,7 +54,7 @@ class ProfilePhotoSaverTest {
     private val url = "https://firebasestorage.googleapis.com/v0/b/x/o/p?alt=media&token=t"
     private val tooLarge = "Profile photo is too large. It must be 2 MB or smaller."
 
-    private fun answers(availability: String = "onlineOnly"): Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf<String, (JsonArray) -> JsonElement>(
+    private fun answers(availability: String = "onlineOnly"): Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + cannedUploadStalled + mapOf<String, (JsonArray) -> JsonElement>(
         "offlineAvailability" to { _ -> JsonPrimitive(availability) },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("You're offline. This needs the internet.") },
         "UPLOAD_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
@@ -110,6 +116,15 @@ class ProfilePhotoSaverTest {
     private fun jpeg(size: Int = 10): File = File.createTempFile("profile", ".jpg").apply {
         deleteOnExit()
         writeBytes(ByteArray(size) { if (it == 0) 0xFF.toByte() else 1 })
+    }
+
+    /** Known issue #1549: given up after a minute with nothing sent. The photo there now has the same name, so nothing is deleted. */
+    @Test fun aPhotoThatStandsStillIsGivenUpAndTheOldOneStays() = runTest {
+        store.hang = true
+        val outcome = withTimeoutOrNull(10 * 60_000L) { saver().save(session, jpeg()) }
+        assertEquals(ProfilePhotoOutcome.Failed("profile.jpg stopped uploading. Check your connection and retry."), outcome)
+        assertEquals("a minute after it stood still", 60_000L, testScheduler.currentTime)
+        assertTrue(store.deletes.isEmpty() && linksAsked.isEmpty() && sink.written.isEmpty())
     }
 
     @Test fun thePhotoIsUploadedThenItsLinkIsWrittenAsTheRulebookSays() = runTest {

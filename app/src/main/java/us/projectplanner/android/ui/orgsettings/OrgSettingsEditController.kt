@@ -878,6 +878,9 @@ class OrgSettingsEditController(
     /** What [page] showed before anything still unsaved was changed on it: only what differs from it is saved (`settingsWithMyChanges`). */
     private inline fun <reified T> opened(page: OrgSettingsSave): T? = followers.firstOrNull { it.page == page }?.from as? T
 
+    /** A draft on [page] that is not saved, as it is now, the page drawn or not (`UnsavedLeaveGuard`). */
+    fun unsaved(page: OrgSettingsSave): Boolean = mutable.value.dirty(page, base)
+
     /** Save on [page] (for Working hours: apply from today). */
     fun save(page: OrgSettingsSave) {
         val s = session ?: return

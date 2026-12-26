@@ -178,6 +178,9 @@ class MyNotificationsViewModel @Inject constructor(
     private val editState = MutableStateFlow(NotificationsEdit())
     val edit: StateFlow<NotificationsEdit> = editState.asStateFlow()
 
+    /** A switch flipped and not saved, as it is now, the page drawn or not. */
+    val unsaved: Boolean get() = (toggles.value as? AccountLoad.Ready)?.value?.let(editState.value::dirty) == true
+
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
         this.session = session
@@ -306,6 +309,7 @@ fun MyNotificationsScreen(
             onSendTest = viewModel::sendPushTest,
         ),
         feedback = feedbackUi to feedback.actions,
+        stillUnsaved = { viewModel.unsaved },
     )
 }
 
@@ -323,10 +327,11 @@ internal fun MyNotificationsContent(
     check: NotificationsCheckUi? = null,
     /** The Sounds & haptics card (A78, iOS `FeedbackSettingsCard`); null leaves it out. */
     feedback: Pair<FeedbackSettingsUi, FeedbackSettingsActions>? = null,
+    stillUnsaved: () -> Boolean = { true },
 ) {
     val rows = (toggles as? AccountLoad.Ready)?.value
     // iOS `.settingsUnsavedLeave(isDirty:)`: Back asks first while a switch is flipped and not saved.
-    UnsavedLeaveGuard(dirty = !rows.isNullOrEmpty() && edit.dirty(rows), onLeave = onBack) { back ->
+    UnsavedLeaveGuard(dirty = !rows.isNullOrEmpty() && edit.dirty(rows), onLeave = onBack, stillUnsaved = stillUnsaved) { back ->
         WithSaveBar(
             bar = {
                 if (!rows.isNullOrEmpty()) {

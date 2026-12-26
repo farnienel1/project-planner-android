@@ -266,6 +266,16 @@ class QualificationsEditorViewModelTest {
         assertTrue(model.form { it.hasChanges && it.preparing.isEmpty() }.canSave)
     }
 
+    /** Known issue #1552: presses not saved are what a tapped notice leaves the page open for; thrown away, there are none. */
+    @Test fun pressesNotSavedAreUnsavedUntilCancel() = runTest {
+        val model = model()
+        assertFalse(model.unsaved)
+        model.remove("Q1")
+        assertTrue(model.unsaved)
+        model.cancel()
+        assertFalse(model.unsaved)
+    }
+
     /** Its row gone, and Save grey with nothing on the page to say why. */
     @Test fun aQualificationTakenOffIsWaitedForNoLonger() = runTest {
         val model = model()

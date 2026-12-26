@@ -22,7 +22,9 @@ internal class ClaimEvidenceFiles(
 ) {
     sealed interface Step {
         data class Done(val entry: JsonObject) : Step
-        data class Stop(val outcome: ClaimOutcome) : Step
+
+        /** [stalled]: the upload stood still, so there is no signal and the clean-up is not to be waited for. */
+        data class Stop(val outcome: ClaimOutcome, val stalled: Boolean = false) : Step
     }
 
     /** The pick-time check of one evidence file, before its photo is redrawn (`uploadAllowed`, `photoPrepareRefusal`). */
@@ -44,11 +46,12 @@ internal class ClaimEvidenceFiles(
      */
     suspend fun upload(session: Session, piece: PendingClaimEvidence, stored: MutableList<String>): Step {
         val unavailable = Step.Stop(ClaimOutcome.RulesUnavailable)
-        val outcome = uploader.upload(PAYE_CLAIM_EVIDENCE_KIND, piece.source, onStarting = { stored += it }) { extension ->
+        val outcome = uploader.uploadUnlessStalled(PAYE_CLAIM_EVIDENCE_KIND, piece.source, onStarting = { stored += it }) { extension ->
             engine.payeClaimEvidencePath(session.organizationId, session.uid, nowMs(), extension)?.value
         }
         val (path, type) = when (outcome) {
             is UploadOutcome.Uploaded -> outcome.path to outcome.contentType
+            null -> return Step.Stop(ClaimOutcome.Failed(engine.uploadStalledWords(piece.label)), stalled = true)
             is UploadOutcome.Refused -> return Step.Stop(ClaimOutcome.Refused(outcome.message))
             UploadOutcome.RulesUnavailable -> return unavailable
             is UploadOutcome.Failed -> return Step.Stop(ClaimOutcome.Failed(outcome.message))

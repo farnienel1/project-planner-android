@@ -160,6 +160,7 @@ import us.projectplanner.android.rulebook.timesheetLoadedSheet
 import us.projectplanner.android.rulebook.timesheetRevisionDocId
 import us.projectplanner.android.rulebook.timesheetRevisionLabel
 import us.projectplanner.android.rulebook.timesheetRevisionsDue
+import us.projectplanner.android.rulebook.timesheetSelfApproved
 import us.projectplanner.android.rulebook.timesheetSelfSignedAll
 import us.projectplanner.android.rulebook.timesheetSheetsHaveActivity
 import us.projectplanner.android.rulebook.timesheetSnapshotReady
@@ -2021,7 +2022,10 @@ class PayData(
             rows.copy(documents = emptyList(), failedSources = rows.failedSources + 1), b, documentId, personName, start, end, revisionLabel, payVisible, who, offline, revision = revision,
         )
         // A never-saved sheet offline: `settled` waits, then builds the empty sheet here, shown offline.
-        val data = rows.documents.firstOrNull()?.data ?: JsonObject(emptyMap())
+        val saved = rows.documents.firstOrNull()?.data ?: JsonObject(emptyMap())
+        // Their own sheet: once somebody whose own signature completes it has signed, an earlier line manager's is not on it, so no
+        // figure, word or card below is asked with it (web `TimesheetPeriodPage`). A save is compared with what is stored, [saved].
+        val data = if (labourRead != null && who.subjectSelfSigned) engine.timesheetSelfApproved(saved, selfSigned = true) ?: return unavailable else saved
         val stored = sheets(rows.documents.map { StoredDocument(documentId, it.data) }, b)?.firstOrNull()
         val fields = engine.parseTimesheetStatusFields(data) ?: return unavailable
         val entries = engine.parseTimesheetEntries(documentId, data, zone, orgId) ?: return unavailable
@@ -2137,8 +2141,9 @@ class PayData(
                 inputs = labourRead.inputs,
             )
             val loaded = engine.timesheetLoadedSheet(data, documentId, zone, signerIds, Instant.parse(b.nowIso).toEpochMilli()) ?: return unavailable
+            val savedSheet = if (data == saved) loaded else engine.timesheetLoadedSheet(saved, documentId, zone, signerIds, Instant.parse(b.nowIso).toEpochMilli()) ?: return unavailable
             // What a save is compared with (`timesheetSavePlan`): null says nothing was stored when this page read it.
-            val shown = loaded.takeIf { rows.documents.isNotEmpty() }
+            val shown = savedSheet.takeIf { rows.documents.isNotEmpty() }
             // iOS `requiresLineManagerCounterSign`: a note to the person who counter-signs.
             if (sheetStart != null && sheetEnd != null && !who.subjectSelfSigned) {
                 val frozen = engine.timesheetSignaturesFrozen(loaded) ?: return unavailable
@@ -2159,7 +2164,7 @@ class PayData(
                     ),
                 ) { engine.formatMoney(it, b.currency) } ?: return unavailable
             }
-            OwnSheetSigning(engine, zone).build(request, loaded, labour, operativeSigned, who.subjectSelfSigned, b.users) ?: return unavailable
+            OwnSheetSigning(engine, zone).build(request, savedSheet, labour, operativeSigned, who.subjectSelfSigned, b.users) ?: return unavailable
         } else null
         val managerCurrency = b.currency
         val readAtMs = Instant.parse(b.nowIso).toEpochMilli()

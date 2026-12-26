@@ -1,7 +1,6 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -35,6 +34,7 @@ import us.projectplanner.android.rulebook.parseHealthSafetyDocument
 import us.projectplanner.android.rulebook.ramsDocumentStatuses
 import us.projectplanner.android.rulebook.staffTradeLabels
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.toolboxScheduledTalks
 import us.projectplanner.android.rulebook.toolboxIssueTitles
 import us.projectplanner.android.rulebook.toolboxIssuesOverdue
@@ -278,7 +278,7 @@ class HealthSafetyData(
             while (true) {
                 val built = build(it.viewer, it.jobs, it.users, it.docs)
                 emit(built.state)
-                delay((built.nextPublishAtMs ?: break).minus(nowMs()).coerceAtLeast(1_000))
+                untilTheClockSays(built.nextPublishAtMs ?: break, nowMs)
             }
         }
         .startedAgain(org.asked) { it == SiteState.RulesUnavailable }
@@ -524,13 +524,15 @@ class HealthSafetyData(
         val tradeOf = known.indices.associate { known[it] to trades[it] }
         val names = HashMap<JsonObject, String>()
         for (person in known) names[person] = engine.rosterPersonName(person) ?: return null
+        // Somebody no longer on the list has no name here: the rulebook's word for them, never their id.
+        val someone = if (people.any { it == null }) engine.textConstant("NOTICE_PERSON_UNKNOWN_NAME") ?: return null else ""
         val signedTexts = engine.dayAndTimeTextEach(signatures.map { it.siteNumber("signedAtMs") }, session.timeZone) ?: return null
         return signatures.mapIndexed { index, row ->
             val person = people[index]
             val signed = row.text("status") == HsSignatureCounts.SIGNED
             HsSignerView(
                 userId = userIds[index],
-                name = person?.let { names[it]?.trim()?.ifEmpty { null } ?: it.text("email")?.trim()?.ifEmpty { null } } ?: userIds[index],
+                name = person?.let { names[it]?.trim()?.ifEmpty { null } ?: it.text("email")?.trim()?.ifEmpty { null } ?: userIds[index] } ?: someone,
                 trade = person?.let { tradeOf[it] }.orEmpty(),
                 signed = signed,
                 signedText = if (signed) signedTexts[index].ifEmpty { null } else null,

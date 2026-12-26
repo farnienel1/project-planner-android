@@ -63,6 +63,12 @@ suspend fun RulebookEngine.materialCatalogueItemWriteFields(before: JsonObject?,
 
 // MARK: - The header's figures (§28)
 
+/**
+ * `MATERIAL_CATALOGUE_QUANTITY_WRITE_GROUP`: the fields a catalogue item's quantity is stored in (the order unit, what is in
+ * one, and the old unit and length beside them), always written together. iOS has no wrapper.
+ */
+suspend fun RulebookEngine.materialCatalogueQuantityFields(): Set<String>? = constant("MATERIAL_CATALOGUE_QUANTITY_WRITE_GROUP").valueOrNull().asTexts()?.toSet()
+
 /** `materialCatalogueCounts(...)`: how many brands (each once whatever its capitals, 1.187.0) and categories the whole catalogue has, and what was added today. */
 data class MaterialCatalogueCounts(val brands: Int, val categories: Int, val addedToday: Int)
 

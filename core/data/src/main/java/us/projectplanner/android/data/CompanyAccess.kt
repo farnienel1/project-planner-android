@@ -28,10 +28,10 @@ class CompanyAccessReader(
             // The rulebook chose another company: they are not a member of this one any more.
             is SessionGate.Open -> if (gate.session.uid == user.uid && gate.session.organizationId == organizationId) CompanyAccess.Opens(gate.session) else CompanyAccess.Closed
             // Its rules refuse somebody taken off a company its document, which leaves the gate with nothing to read.
-            SessionGate.Unreadable -> if (server.companyRefused) CompanyAccess.Closed else CompanyAccess.NotKnown
-            is SessionGate.LegalTerms, is SessionGate.OrganizationRefused, SessionGate.RulesUnavailable -> CompanyAccess.NotKnown
+            is SessionGate.Unreadable, is SessionGate.OrganizationRefused -> if (server.companyRefused) CompanyAccess.Closed else CompanyAccess.NotKnown
+            is SessionGate.LegalTerms, SessionGate.RulesUnavailable -> CompanyAccess.NotKnown
             is SessionGate.Deactivated, is SessionGate.OrganizationDeleted, is SessionGate.SubscriptionLapsed, is SessionGate.TrialBlocked,
-            SessionGate.NoOrganization, SessionGate.OrganizationNotFound,
+            SessionGate.NoOrganization, is SessionGate.OrganizationNotFound,
             -> CompanyAccess.Closed
         }
     }

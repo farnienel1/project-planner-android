@@ -554,11 +554,17 @@ class TaskEditController(
         }
     }
 
+    /** Something the page is not closed over without a question: what Cancel asks about, and a form still being brought back ([waiting]). */
+    val unsaved: Boolean get() = waiting != null || changed
+
+    /** Something typed, ticked or attached; not once the task itself is being sent. */
+    private val changed: Boolean get() = _form.value.let { it != null && !current.sent && (it.changed || files?.changed == true) }
+
     /** Cancel: "Discard changes?" when something changed, else closes; closes at once while the task is being saved ([leaveSaving]). */
     fun cancelForm() {
         val ui = _form.value ?: return
         if (leaveSaving()) return
-        if (ui.changed || files?.changed == true) _form.value = ui.copy(confirmDiscard = true)
+        if (changed) _form.value = ui.copy(confirmDiscard = true)
         else {
             saving?.cancel()
             closeForm(saved = false)

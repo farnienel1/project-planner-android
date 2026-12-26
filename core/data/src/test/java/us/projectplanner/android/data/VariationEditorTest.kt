@@ -33,6 +33,7 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.text
 
@@ -67,6 +68,10 @@ class VariationEditorTest {
                 fun word(key: String) = (user[key] as? JsonPrimitive)?.content.orEmpty()
                 JsonPrimitive("${word("firstName")} ${word("surname")}".trim().ifEmpty { word("email") })
             },
+            // `variationParentIdForms`: the job's id as it is, in capitals and in small letters.
+            "variationParentIdForms" to { a -> JsonArray(listOf(a[0], JsonPrimitive(a[0].jsonPrimitive.content.uppercase()))) },
+            "parseVariationDocument" to { a -> JsonObject(a[1].jsonObject + ("id" to a[0])) },
+            "VARIATION_RENUMBER_COPIES_FAILED_TEXT" to { _ -> JsonPrimitive(copyFailed) },
         )
         private val calls = (canned["calls"]!!.jsonArray + cannedCopies["calls"]!!.jsonArray).map { it.jsonObject }
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
@@ -75,7 +80,8 @@ class VariationEditorTest {
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { answer(it.function, it.args) }
         private fun answer(function: String, args: JsonArray): RuleAnswer {
             if (function in silent) return RuleAnswer.NoAnswer("silent: $function")
-            val given = normal(args)
+            // The canned job's log was never saved before; when it was changes no answer here ([logFull]).
+            val given = normal(JsonArray(args.map { if (it is JsonObject && "items" in it) JsonObject(it - "updatedAt") else it }))
             calls.firstOrNull { it["function"]!!.jsonPrimitive.content == function && normal(it["args"]!!) == given }
                 ?.let { return RuleAnswer.Value(it["answer"]!!) }
             (also[function] ?: pageLog[function] ?: cannedWriteRules[function])?.let { return RuleAnswer.Value(it(args)) }
@@ -108,12 +114,30 @@ class VariationEditorTest {
     private val base = "organizations/org1"
     private val told = mutableListOf<Pair<VariationJob, JsonObject>>()
 
-    private fun editor(engine: Canned, sink: FakeSink, reader: DocumentReader = Reader(mapOf("$base/variations/v1" to found(ref("stored")))), online: Boolean = true): VariationEditor {
+    private val copyFailed = "The copy older iPhone builds read did not all update — save again."
+
+    /** The variations of `j1` the server has: [sink]'s. */
+    private inner class Reads(private val sink: FakeSink, private val failing: String? = null) : UserDeleteReads {
+        var asked = 0
+        override suspend fun document(path: String): ServerRead<JsonObject?> = error("not read")
+        override suspend fun query(collectionPath: String, equals: List<Pair<String, String>>, inField: String?, inValues: List<String>, limit: Long?): ServerRead<List<StoredDocument>> {
+            asked++
+            assertEquals(Triple("$base/variations", "parentId", listOf("j1", "J1")), Triple(collectionPath, inField, inValues))
+            assertEquals("never the page's own query, which Firestore answers from the listener's copy", 10_000L, limit)
+            failing?.let { return ServerRead.Failed(it, "The connection was lost.") }
+            return ServerRead.Found(sink.docs.filter { (path, data) -> path.startsWith("$collectionPath/") && data.text("parentId") in inValues }.map { (path, data) -> StoredDocument(path.substringAfterLast('/'), data) })
+        }
+    }
+
+    private fun editor(
+        engine: Canned, sink: FakeSink, reader: DocumentReader = Reader(mapOf("$base/variations/v1" to found(ref("stored")))),
+        online: Boolean = true, reads: UserDeleteReads = Reads(sink),
+    ): VariationEditor {
         val connected = MutableStateFlow(online)
         // Web's rules: `variations/{id}` reads its own `parentId`, so a read of one that is not there is refused.
         sink.refusesMissingRead = { it.startsWith("$base/variations/") }
         return VariationEditor(
-            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), reader, OfflineGate(engine), connected,
+            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), reader, reads, OfflineGate(engine), connected,
             { _, j, row -> told += j to row }, nowMs = { now },
         )
     }
@@ -258,6 +282,130 @@ class VariationEditorTest {
         assertEquals("both people's numbers are asked about", listOf("v1", "v9"), asked.single()["existing"]!!.jsonArray.map { it.jsonObject.text("id") })
         assertEquals(emptyList<Any>(), sink.committed.flatten() + sink.committedUpdates)
         assertTrue(told.isEmpty())
+    }
+
+    /** Known issue #1581: a colleague's VO-002 is in neither the page nor the job's log, only among the job's variations. */
+    @Test fun aNumberThePageAndTheLogBothMissIsNotGivenAgain() = runTest {
+        // Saved by an older iPhone, so under the job's id in capitals; and another job's, which never counts.
+        fun theirs(parentId: String) = Json.parseToJsonElement("""{"voNumber":"VO-002","sequence":2,"numberHistory":[],"parentId":"$parentId"}""").jsonObject
+        val sink = FakeSink().apply {
+            docs["$base/variations/v9"] = theirs("J1")
+            docs["$base/variations/vx"] = theirs("j2")
+        }
+        val engine = twoPeople()
+        assertEquals(VariationSave.Refused(taken), editor(engine, sink).addTo())
+        assertEquals(emptyList<String>(), engine.missed)
+        assertEquals(listOf("v1", "v9"), asked.single()["existing"]!!.jsonArray.map { it.jsonObject.text("id") })
+        assertEquals(emptyList<Any>(), sink.committed.flatten() + sink.committedUpdates)
+        assertTrue(told.isEmpty())
+    }
+
+    @Test fun withoutTheJobsVariationsNothingIsAdded() = runTest {
+        val sink = FakeSink()
+        val reads = Reads(sink, failing = "aborted")
+        assertEquals(VariationSave.Failed("The connection was lost."), editor(Canned(), sink, reads = reads).addTo())
+        assertEquals("asked once", 1 to 1, reads.asked to sink.transactionRuns)
+        val offline = editor(Canned(), sink, reads = Reads(sink, failing = "unavailable")).addTo()
+        assertTrue("$offline", offline is VariationSave.Offline)
+        assertEquals(VariationSave.RulesUnavailable, editor(Canned(silent = setOf("variationParentIdForms")), sink).addTo())
+        // A transaction that ends by itself is still committed, and can be run again with another wait for the list.
+        assertEquals("each ended where the list failed", emptyList<Any>(), sink.committed)
+        assertTrue(told.isEmpty())
+    }
+
+    // MARK: - A job's log with no room left (known issue #1582)
+
+    /** Firestore refuses a document over 1 MiB, and everything saved with it. */
+    private fun FakeSink.logFull() = apply {
+        docs["$base/settings/variations_j1"] = JsonObject(ref("log").jsonObject + ("updatedAt" to JsonPrimitive(5)))
+        transactionErrors += Refusal("invalid-argument")
+    }
+
+    private fun assertOnlyTheTimeOf(log: Map<String, Any?>?) = assertEquals("no entry, only when it was last saved", mapOf("updatedAt" to "SERVER_TIME"), log)
+
+    @Test fun aFullLogStopsNoAdd() = runTest {
+        val engine = Canned()
+        val sink = FakeSink().logFull()
+        assertEquals(VariationSave.Saved("NEW-1", copyFailed), editor(engine, sink).addTo())
+        assertEquals(emptyList<String>(), engine.missed)
+        val created = sink.committed.flatten().toMap()
+        assertEquals(setOf("$base/variations/NEW-1", "$base/settings/variationItem_NEW-1"), created.keys)
+        assertEquals(newDocument + stamped, created["$base/variations/NEW-1"])
+        assertOnlyTheTimeOf(sink.committedUpdates.toMap()["$base/settings/variations_j1"])
+        assertEquals("told once, as of any other", listOf(job to ref("added")), told)
+    }
+
+    /** The log could not take the first of the two entries either, so the colleague's number is in none: the second run reads the job's variations again. */
+    @Test fun aNumberTakenBetweenTheTwoRunsIsRefused() = runTest {
+        val sink = FakeSink().logFull()
+        val engine = Canned(also = mapOf("newVariationRow" to { a ->
+            val taken = a[0].jsonObject["existing"]!!.jsonArray.any { it.jsonObject.text("id") == "v9" }
+            if (taken) JsonObject(mapOf("row" to JsonNull, "error" to JsonPrimitive(this@VariationEditorTest.taken))) else JsonObject(mapOf("row" to ref("added"), "error" to JsonNull))
+        }))
+        val colleague = Json.parseToJsonElement("""{"voNumber":"VO-002","sequence":2,"numberHistory":[],"parentId":"j1"}""").jsonObject
+        sink.beforeTransaction = { run -> if (run == 2) sink.docs["$base/variations/v9"] = colleague }
+        assertEquals(VariationSave.Refused(taken), editor(engine, sink).addTo(f = form.copy(heading = "Extra lighting, hall")))
+        assertEquals(emptyList<Any>(), sink.committed.flatten() + sink.committedUpdates)
+    }
+
+    /**
+     * Two people add to a job whose log is full. The other's save lands after this one was read and sent, so Firestore runs this
+     * one again; the log cannot show their number, so the job's variations must be asked for again too.
+     */
+    @Test fun aNumberTakenWhileASaveWithoutItsLogRunsAgainIsRefused() = runTest {
+        val colleague = Json.parseToJsonElement("""{"voNumber":"VO-002","sequence":2,"numberHistory":[],"parentId":"j1"}""").jsonObject
+        val sink = FakeSink().logFull()
+        // Their save arrives once this one has read what it asked for: before the repeated run only.
+        sink.clashes = 1
+        sink.beforeTransaction = { run -> if (run == 3) sink.docs["$base/variations/v9"] = colleague }
+        val engine = Canned(also = mapOf("newVariationRow" to { a ->
+            if (a[0].jsonObject["existing"]!!.jsonArray.any { it.jsonObject.text("id") == "v9" }) JsonObject(mapOf("row" to JsonNull, "error" to JsonPrimitive(taken)))
+            else JsonObject(mapOf("row" to ref("added"), "error" to JsonNull))
+        }))
+        assertEquals(VariationSave.Refused(taken), editor(engine, sink).addTo())
+        assertEquals("the full log's own second run, and the one after the clash", 3, sink.transactionRuns)
+        assertEquals(emptyList<Any>(), sink.committed.flatten() + sink.committedUpdates)
+        assertTrue(told.isEmpty())
+    }
+
+    /** Saved without its log, the reply lost: Save again finds the variation, and still says the copy did not update. */
+    @Test fun saveAgainAfterALostReplyStillSaysTheLogIsWithoutIt() = runTest {
+        val engine = Canned()
+        val sink = FakeSink().logFull().apply { lostReplies += Refusal("deadline-exceeded") }
+        val editor = editor(engine, sink)
+        assertTrue(editor.addTo() is VariationSave.Failed)
+        sink.docs.putAll(savedAlready().docs - "$base/settings/variations_j1")
+        assertEquals(VariationSave.Saved("NEW-1", copyFailed), editor.addTo())
+        assertEquals("saved once", 1, sink.committed.flatten().count { it.first == "$base/variations/NEW-1" })
+        assertEquals(1, told.size)
+    }
+
+    @Test fun aFullLogStopsNoEditNorStatus() = runTest {
+        val engine = Canned()
+        for (change in listOf("edit", "status")) {
+            val sink = storedSink().logFull()
+            val editor = editor(engine, sink)
+            val saved = if (change == "edit") editor.opened().let { editor.edit(session, it, it.form().copy(heading = "  Extra double socket ")) } else editor.setStatus(session, "v1", "submitted")
+            assertEquals(change, VariationSave.Saved("v1", copyFailed), saved)
+            assertEquals(change, emptyList<String>(), engine.missed)
+            val updates = sink.committedUpdates.toMap()
+            assertEquals(change, setOf("$base/variations/v1", "$base/settings/variationItem_v1", "$base/settings/variations_j1"), updates.keys)
+            assertEquals(change, updates["$base/variations/v1"], updates["$base/settings/variationItem_v1"])
+            assertOnlyTheTimeOf(updates["$base/settings/variations_j1"])
+        }
+    }
+
+    /** Another refusal, and a second one of the save without the log, are said as before. Without the rulebook's words nothing is saved. */
+    @Test fun onlyAFullLogIsLeftOut() = runTest {
+        val refused = storedSink().apply { transactionErrors += Refusal("permission-denied") }
+        assertTrue(editor(Canned(), refused).setStatus(session, "v1", "submitted") is VariationSave.Failed)
+        assertEquals(1, refused.transactionRuns)
+        val twice = storedSink().logFull().apply { transactionErrors += Refusal("invalid-argument") }
+        assertTrue(editor(Canned(), twice).setStatus(session, "v1", "submitted") is VariationSave.Failed)
+        assertEquals(2, twice.transactionRuns)
+        val silent = storedSink().logFull()
+        assertEquals(VariationSave.RulesUnavailable, editor(Canned(silent = setOf("VARIATION_RENUMBER_COPIES_FAILED_TEXT")), silent).setStatus(session, "v1", "submitted"))
+        assertEquals(emptyList<Any>(), refused.committedUpdates + twice.committedUpdates + silent.committedUpdates)
     }
 
     @Test fun aSecondSaveAfterAFailedOneAsksAgain() = runTest {
@@ -677,6 +825,14 @@ class VariationEditorTest {
         assertEquals(mapOf("evidence" to listOf(wall) + new, "evidenceCount" to 3L, "updatedByUid" to "u1") + stamped, updates["$base/variations/v1"])
         assertEquals(listOf(wall + ("id" to "OLD")) + new, updates["$base/settings/variationItem_v1"]!!["evidence"])
         assertEquals(listOf(mapOf("id" to "v1", "evidenceCount" to 3L)), updates["$base/settings/variations_j1"]!!["items"])
+    }
+
+    /** Known issue #1582. */
+    @Test fun aFullLogStopsNoFile() = runTest {
+        val sink = storedSink().logFull()
+        val link = editor(Canned(also = EvidenceRules().answers), sink).linkEvidence(session, "v1", listOf(file("N1", now)))
+        assertEquals(VariationEvidenceLink(linked = setOf("path/N1"), copyNote = copyFailed), link)
+        assertOnlyTheTimeOf(sink.committedUpdates.toMap()["$base/settings/variations_j1"])
     }
 
     @Test fun aFileOverTheLimitMayBeDeletedAgain() = runTest {

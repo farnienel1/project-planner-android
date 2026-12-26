@@ -718,7 +718,7 @@ private fun Caption(text: String) =
 internal class RowActions(val onEdit: (ScheduleBookingUi) -> Unit, val onDelete: (ScheduleBookingUi) -> Unit)
 
 /**
- * iOS `MyScheduleBookingStripeRow`: icon by location, place, times and hours, clash marker, then the OT chip at the end
+ * iOS `MyScheduleBookingStripeRow`: icon by location, place, times and hours, the booking's note, clash marker, then the OT chip at the end
  * (under them when it would split a word of the place, [TextThenControls]). With [actions] (the manager view), a row the
  * rulebook lets this person edit opens Edit booking from its title or the "Edit" link, and one it lets them delete shows
  * the trash. Operative-mode rows pass none and stay read only. A row whose booking still has a
@@ -736,11 +736,14 @@ internal fun BookingRow(b: ScheduleBookingUi, onMarker: (ClashMarkerUi) -> Unit,
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(
                 Modifier.weight(1f)
-                    .then(if (canEdit && actions != null) Modifier.clickable(role = Role.Button) { actions.onEdit(b) }.testTag("schedule.booking.${b.id}.open") else Modifier),
+                    .then(if (canEdit && actions != null) Modifier.clickable(role = Role.Button) { actions.onEdit(b) }.testTag("schedule.booking.${b.id}.open")
+                    // Nothing to press: TalkBack still reads the place, the times and the note as one, as on a row that opens.
+                    else Modifier.semantics(mergeDescendants = true) {}),
             ) {
                 // The whole place, over as many lines as it needs (iOS `.fixedSize(vertical: true)`); it was cut to one.
                 Text(b.title, style = titleStyle, color = PPInk.Ink, modifier = Modifier.testTag("schedule.booking.${b.id}.title"))
                 Text(subtitle, style = subtitleStyle, color = PPInk.Ink2, modifier = Modifier.testTag("schedule.booking.${b.id}.subtitle"))
+                b.note?.let { Text(it, style = subtitleStyle, color = PPInk.Ink2, modifier = Modifier.testTag("schedule.booking.${b.id}.note")) }
                 if (b.pendingSync && pendingLabel != null) PendingSyncMark(pendingLabel, b.pendingChange, tag = "schedule.booking.${b.id}.pendingSync")
             }
             b.marker?.let { m ->
@@ -764,7 +767,7 @@ internal fun BookingRow(b: ScheduleBookingUi, onMarker: (ClashMarkerUi) -> Unit,
                 val marker = if (b.marker != null) with(LocalDensity.current) { MarkerSide.roundToPx() } else 0
                 TextThenControls(
                     Modifier.weight(1f),
-                    widestWord = maxOf(widestWord(b.title, titleStyle), widestWord(subtitle, subtitleStyle)) + marker,
+                    widestWord = maxOf(widestWord(b.title, titleStyle), widestWord(listOfNotNull(subtitle, b.note).joinToString(" "), subtitleStyle)) + marker,
                     // The rulebook's longest words take more lines: the place keeps half the row at any text size.
                     controlsShare = 0.5f,
                     text = place,

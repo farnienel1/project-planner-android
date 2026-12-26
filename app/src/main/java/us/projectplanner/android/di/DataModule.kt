@@ -524,7 +524,8 @@ object DataModule {
         gate: OfflineGate,
         connectivity: Connectivity,
         notices: VariationNotices,
-    ): VariationEditor = VariationEditor(engine, writer, reader, gate, connectivity.isOnline, notices)
+        reads: UserDeleteReads,
+    ): VariationEditor = VariationEditor(engine, writer, reader, reads, gate, connectivity.isOnline, notices)
 
     /**
      * Changing a job's deadlines (parity A43, RULEBOOK §23; iOS `ProjectDeadlinesView.persistDeadlines`): one transaction
@@ -808,8 +809,10 @@ object DataModule {
         connectivity: Connectivity,
         cancelled: BookingCancelledNotifier,
         reopened: OvertimeReopenNotifier,
+        context: ReplaySessionContext,
     ): BookingEditor = BookingEditor(
         engine, writer, store, connectivity.isOnline, cancelled = cancelled, reopened = reopened, signedInUid = { Firebase.auth.currentUser?.uid },
+        loadedJobs = { session -> context.current(session.organizationId, session.uid)?.bookingAccess() },
     )
 
     /**
@@ -1039,6 +1042,7 @@ object DataModule {
         connectivity: Connectivity,
         notices: BookingLeaveNotices,
         reads: UserDeleteReads,
+        records: NewRecordSaver,
     ): UserAdder = UserAdder(
         engine, writer, listener, connectivity.isOnline,
         FirebaseInviteEmailSender(
@@ -1048,6 +1052,7 @@ object DataModule {
             appCheck = phoneAppCheck(engine) { Firebase.appCheck.getAppCheckToken(false).continueWith { it.result.token } }::header,
         ),
         reads = reads,
+        records = records,
         newId = { java.util.UUID.randomUUID().toString() },
         notices = notices,
     )
@@ -1064,6 +1069,7 @@ object DataModule {
         gate: OfflineGate,
         connectivity: Connectivity,
         notices: BookingLeaveNotices,
+        lateRefusals: LateRefusals,
     ): JobEditor = JobEditor(
         engine = engine,
         writer = writer,
@@ -1071,6 +1077,8 @@ object DataModule {
         online = connectivity.isOnline,
         notices = notices,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        // The form has closed by then: "Change not saved" over the app.
+        lateRefused = lateRefusals::refusedFor,
     )
 
     /**

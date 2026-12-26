@@ -250,6 +250,21 @@ class MyScheduleBookingsCoverTest {
         runCurrent()
     }
 
+    /** Known issue #1602: a manager reads everybody's bookings, and My Schedule still holds their own alone, note and all. */
+    @Test fun somebodyElsesNoteIsNeverOnAManagersOwnSchedule() = runTest {
+        val rig = Rig(this)
+        rig.engine.extra["taskViewerRole"] = { obj("isManager" to true) }
+        rig.engine.extra["parseBookingDocument"] = { a ->
+            val data = a[1].jsonObject
+            obj("ok" to true, "booking" to obj("id" to a[0], "operativeId" to data["operativeId"], "projectId" to data["projectId"], "dateMs" to startMs(data.text("date")!!),
+                "timeSlot" to "FULL DAY", "status" to "Confirmed", "notes" to data["notes"]))
+        }
+        fun note(id: String, person: String, words: String) = StoredDocument(id, obj("operativeId" to person, "date" to "2026-12-25", "projectId" to "job-1", "notes" to words))
+        rig.listener.labour.value = mapOf("2026-12-24" to server(note("mine", "u1", "Bring keys"), note("theirs", "u2", "Ring Pat")))
+        rig.show("2026-12-24")
+        assertEquals(listOf("mine" to "Bring keys"), rig.ready.days.flatMap { it.onSite }.map { it.booking.text("id") to it.booking.text("notes") })
+    }
+
     @Test fun aDownloadThatStartsMidweekMakesNoFileUntilTheWholeWeekHasArrived() = runTest {
         val rig = Rig(this)
         rig.show("2026-12-24")

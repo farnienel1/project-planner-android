@@ -74,7 +74,7 @@ class AnchoredPeopleTest {
             (here.getValue(key) as JsonPrimitive).let { it.booleanOrNull ?: it.intOrNull ?: it.content }
         })
         assertEquals(JsonPrimitive(true), here.getValue("permissions").jsonObject["operativeMode"])
-        assertEquals(PersonHere(StoredDocument("wes", here), visiting = false), engine.personHere("org-1", StoredDocument("wes", wes), "operative", "ada"))
+        assertEquals(PersonHere(StoredDocument("wes", here), visiting = false), engine.personHere("org-1", StoredDocument("wes", wes), "operative", "ada")!!.copy(togglesHeld = null))
         val visitor = engine.personHere("org-1", StoredDocument("vi", JsonObject(stored("vi") + ("employmentType" to JsonPrimitive("paye")))), "operative", "ada")!!
         assertEquals("the type on their account is nobody's here, for their leave neither (1.195.0)", listOf(true, null, null), listOf(visitor.visiting, visitor.document.data["employmentType"], visitor.details))
     }
@@ -131,6 +131,83 @@ class AnchoredPeopleTest {
         assertEquals(mapOf("vi" to JsonPrimitive(false)) to emptyList<String>(), activeOf("vi" to "manager", on = AnchoredPeople(engine, reads, "org-1")))
         reads.collections["organizations/org-1/managers"] = listOf(StoredDocument("mg1", figuresObj("userId" to "vi", "isActive" to true)))
         assertEquals(mapOf("vi" to JsonPrimitive(true)) to emptyList<String>(), activeOf("vi" to "manager", on = AnchoredPeople(engine, reads, "org-1")))
+    }
+
+    /**
+     * Their level and toggles are the ones their membership here holds, as on the live roster: the Weekly report, the Payrun
+     * Snapshot and the notices took a visiting admin who signs their own timesheet for one who does not. Without a membership, or
+     * refused it, they are the ones of the level on this company's list. One whose role names no level keeps its toggles, at the
+     * level on that list.
+     */
+    @Test fun theTogglesAreTheirMembershipsHere() = runTest {
+        val membership = "users/vi/orgMemberships/org-1"
+        suspend fun signs(readsDetails: Boolean): Any? {
+            val on = AnchoredPeople(engine, reads, "org-1", readsDetails = readsDetails)
+            val vi = (on.read(listOf(ada), organization("vi" to "admin"), "ada") as AnchoredPeopleRead.Read).documents.single().data
+            on.read(listOf(ada), organization("vi" to "admin"), "ada")
+            assertEquals("read once", 1, reads.asked.count { it == membership })
+            reads.asked.clear()
+            assertEquals(vi["timesheetSelfSign"], vi.getValue("permissions").jsonObject["timesheetSelfSign"])
+            return listOf(vi["role"], vi["timesheetSelfSign"])
+        }
+        for (readsDetails in listOf(true, false)) {
+            for (on in listOf(true, false)) for (role in listOf("admin", "member", " ", null)) {
+                reads.documents[membership] = JsonObject(figuresObj("accountActive" to true, "permissions" to figuresObj("timesheetSelfSign" to on)) + listOfNotNull(role?.let { "role" to JsonPrimitive(it) }))
+                assertEquals("$role", listOf(JsonPrimitive("admin"), JsonPrimitive(on)), signs(readsDetails))
+            }
+            reads.documentFailures[membership] = "permission-denied"
+            assertEquals("refused", listOf(JsonPrimitive("admin"), JsonPrimitive(false)), signs(readsDetails))
+            reads.documentFailures.clear()
+            reads.documents -= membership
+            assertEquals("none", listOf(JsonPrimitive("admin"), JsonPrimitive(false)), signs(readsDetails))
+        }
+    }
+
+    /**
+     * RULEBOOK §11 "Level and toggles": where the role names no level, a toggle that says one does, as when they sign in here; the
+     * company's list only without either. Failed before: the list's level, so the people list had a manager as an operative.
+     */
+    @Test fun aToggleThatSaysALevelCountsWhereTheRoleNamesNone() = runTest {
+        for (role in listOf("member", " ", null)) for ((toggles, level) in listOf(figuresObj("manager" to true) to "manager", figuresObj("materials" to true) to "operative")) {
+            val membership = JsonObject(figuresObj("permissions" to toggles) + listOfNotNull(role?.let { "role" to JsonPrimitive(it) }))
+            val vi = engine.personHere("org-1", StoredDocument("vi", stored("vi")), "operative", "ada", membership)!!
+            assertEquals("$role $toggles", JsonPrimitive(level), vi.document.data["role"])
+            assertEquals("$role: what it holds is kept", toggles, vi.togglesHeld)
+        }
+    }
+
+    /** What Change user type starts from: nothing of the account's own company, nor what their level reads as on. */
+    @Test fun whatTheirMembershipHoldsIsKeptApart() = runTest {
+        val vi = StoredDocument("vi", JsonObject(stored("vi") + ("timesheetSelfSign" to JsonPrimitive(true))))
+        val membership = figuresObj("role" to "manager", "materials" to false, "permissions" to figuresObj("timesheetSelfSign" to true))
+        val here = engine.personHere("org-1", vi, "manager", "ada", membership)!!
+        val held = figuresObj("materials" to false, "timesheetSelfSign" to true)
+        assertEquals(held, here.togglesHeld)
+        assertEquals("a manager's own switch is not on", JsonPrimitive(false), here.document.data["timesheetSelfSign"])
+        val before = holdingOnly(here.document.data, here.togglesHeld!!)
+        assertEquals(held + mapOf("role" to JsonPrimitive("manager"), "isSuperAdmin" to JsonPrimitive(false), "permissions" to held), before - setOf("email", "organizationId", "isActive"))
+        assertEquals("the rest as it is", listOf("email", "organizationId", "isActive").map { here.document.data[it] }, listOf("email", "organizationId", "isActive").map { before[it] })
+        assertEquals("without one", null, engine.personHere("org-1", vi, "manager", "ada")!!.togglesHeld)
+        assertEquals("at home here", null, engine.personHere("org-2", vi, "manager", "ada", membership)!!.togglesHeld)
+    }
+
+    /**
+     * An account that names no company holds its own toggles, and Change user type keeps those (known issue #1618): not the ones an
+     * admin reads as on, nor what their membership here holds. The level is the one on this company's list.
+     */
+    @Test fun whatAnAccountWithNoCompanyHoldsIsKeptApartToo() = runTest {
+        val noa = StoredDocument("noa", figuresObj("email" to "noa@x.test", "role" to "operative", "timesheetSelfSign" to true, "permissions" to figuresObj("timesheetSelfSign" to false, "materials" to false)))
+        val membership = figuresObj("role" to "admin", "permissions" to figuresObj("materials" to true))
+        for (there in listOf(null, membership)) {
+            val here = engine.personHere("org-1", noa, "admin", "ada", there)!!
+            assertEquals("the page has them as their level reads them, as before", JsonPrimitive(false), here.document.data["timesheetSelfSign"])
+            val held = figuresObj("materials" to false, "timesheetSelfSign" to true, "adminAccess" to true, "manager" to true, "operativeMode" to false)
+            assertEquals(held, here.togglesHeld)
+            assertEquals(held + mapOf("email" to JsonPrimitive("noa@x.test"), "role" to JsonPrimitive("admin"), "isSuperAdmin" to JsonPrimitive(false), "permissions" to held), holdingOnly(here.document.data, here.togglesHeld!!).toMap())
+        }
+        val asked = engine.called("accountTypePermissions").last()
+        assertEquals(listOf("admin", "admin", "false"), listOf(asked[0], asked[1].jsonObject["role"], asked[1].jsonObject["isSuperAdmin"]).map { (it as JsonPrimitive).content })
+        assertEquals("never a guess", null, ReportEngine(*rosterAnswers).apply { answers -= "accountTypePermissions" }.personHere("org-1", noa, "admin", "ada"))
     }
 
     /** Not read: they are among those who could not be read, never on or off by a guess; and asked for again next time. */

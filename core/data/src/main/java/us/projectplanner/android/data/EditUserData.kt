@@ -28,7 +28,6 @@ import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.PermissionToggleRow
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SentInvitation
-import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.StaffTradeType
 import us.projectplanner.android.rulebook.accountTypeOutOfSyncMessage
 import us.projectplanner.android.rulebook.accountTypeSyncState
@@ -127,7 +126,7 @@ sealed interface EditUserState {
         val person: JsonObject,
         /** Every parsed users document of the organisation. */
         val roster: List<JsonObject>,
-        /** Every stored users document of the organisation, each with its `id` (`accountTypeChangeWrites`, `userActiveWrites`). */
+        /** Every stored users document of the organisation, each once, as [StoredRoster.people] gives them (`accountTypeChangeWrites`, `userActiveWrites`). */
         val storedRoster: List<JsonObject>,
         /** The organisation's `members` map, null when its document has none or was not read. */
         val members: JsonObject?,
@@ -243,7 +242,15 @@ sealed interface EditUserState {
         val payNotRead: String? = null,
         /** What the page shows filled in from the person's invitation, and does not have saved ([InvitationDetails.filledIn], 1.195.0). */
         val fromInvitation: InvitationFill? = null,
-    ) : EditUserState
+        /**
+         * Of somebody whose account does not name this company: the toggles stored for them ([PersonHere.togglesHeld]), empty where
+         * their own company is another one and they have no membership here. Null: [stored] has them as they are stored.
+         */
+        val togglesHeld: JsonObject? = null,
+    ) : EditUserState {
+        /** [stored] as Change user type takes them: with the toggles as they are stored, never as their level reads them ([holdingOnly]). */
+        val beforeTypeChange: JsonObject get() = togglesHeld?.let { holdingOnly(stored, it) } ?: stored
+    }
 }
 
 /**
@@ -387,10 +394,10 @@ class EditUserData(
     /** [payHistory]: read the person's pay-rate history too; off where only who may be edited or deleted is asked. */
     fun state(id: String, payHistory: Boolean = true): Flow<EditUserState> {
         val stored: Flow<StoredPeople?> = org.storedRoster.mapLatest<StoredRoster, StoredPeople?> { roster ->
-            val people = roster.rows.documents.map(::withId)
+            val people = roster.people()
             val person = people.firstOrNull { it.text("id") == id }
             StoredPeople(
-                person, people, statusUnread = roster.statusUnread[id],
+                person, people, statusUnread = roster.statusUnread[id], togglesHeld = roster.togglesHeld[id],
                 elsewhere = person?.let { engine.ownCompanyIsAnother(session.organizationId, homeOrganizationOf(it)) },
             )
         }
@@ -425,9 +432,9 @@ class EditUserData(
 
     /**
      * [person]: the one edited, null when they are not on the roster; [roster] everyone on it, as stored; [statusUnread]: as
-     * [StoredRoster] has it of them; [elsewhere]: `ownCompanyIsAnother` for them (null: nobody, or no answer).
+     * [StoredRoster] has it of them, and [togglesHeld]; [elsewhere]: `ownCompanyIsAnother` for them (null: nobody, or no answer).
      */
-    private data class StoredPeople(val person: JsonObject?, val roster: List<JsonObject>, val statusUnread: StatusUnread?, val elsewhere: Boolean?)
+    private data class StoredPeople(val person: JsonObject?, val roster: List<JsonObject>, val statusUnread: StatusUnread?, val togglesHeld: JsonObject?, val elsewhere: Boolean?)
 
     /** The signed-in person as `editUserAccess` takes them. */
     private val viewerRow = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
@@ -438,8 +445,6 @@ class EditUserData(
      */
     private fun readsMembership(access: EditUserAccess): Boolean =
         session.permissionLevel == ADMIN_LEVEL || access.sections.adminMembershipWrite
-
-    private fun withId(document: StoredDocument) = JsonObject(document.data + ("id" to JsonPrimitive(document.id)))
 
     private data class Inputs(
         val summary: PersonState,
@@ -609,6 +614,7 @@ class EditUserData(
             emailElsewhereMessage = emailElsewhere,
             canChangeOwnEmail = access.canEdit && isSelf && person.flag("ghost") != true,
             payNotRead = if (summary.payUnread == OtherCompanyPayUnread.Failed) engine.payNotReadMessage() ?: return unavailable else null,
+            togglesHeld = people.togglesHeld ?: if (elsewhere) JsonObject(emptyMap()) else null,
         )
     }
 

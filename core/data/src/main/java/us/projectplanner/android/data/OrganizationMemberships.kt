@@ -108,17 +108,17 @@ class OrganizationMemberships(
     }
 
     /**
-     * iOS `fetchOrganizationsForCurrentUser`: the full read. The three server reads run together, each with its own
-     * limit. The rows, their order (the open company first, then by name) and their words are `organizationSwitcherRows`.
+     * iOS `fetchOrganizationsForCurrentUser`: the full read. The account and the three queries are read together, each with
+     * its own limit. The rows, their order (the open company first, then by name) and their words are `organizationSwitcherRows`.
      */
     suspend fun load(uid: String, openOrganizationId: String?, openOrganizationName: String?): MembershipList = try {
         val previous = previous(uid)
-        val user = userDocument(uid)
-        val (listedRead, createdRead, membershipsRead) = coroutineScope {
+        val (user, listedRead, createdRead, membershipsRead) = coroutineScope {
+            val account = async { userDocument(uid) }
             val listedIn = async { queries.listedIn(uid) }
             val createdBy = async { queries.createdBy(uid) }
             val memberships = async { queries.memberships(uid) }
-            Triple(listedIn.await(), createdBy.await(), memberships.await())
+            Reads(account.await(), listedIn.await(), createdBy.await(), memberships.await())
         }
         // id → (organisation document, membership document). A membership alone gives no organisation document.
         val documents = linkedMapOf<String, Map<String, Any?>>()
@@ -179,8 +179,20 @@ class OrganizationMemberships(
     suspend fun hasAnotherToOpen(list: MembershipList.Ready, organizationId: String?): Boolean =
         list.rows.any { !sameOrganization(it.id, organizationId) }
 
+    /**
+     * Whether they belong to a company other than [organizationId], as the Switch organisation list has them ([load],
+     * [hasAnotherToOpen]); false without a rulebook answer.
+     */
+    suspend fun belongsElsewhere(uid: String, organizationId: String): Boolean {
+        val list = load(uid, organizationId, null)
+        return list is MembershipList.Ready && hasAnotherToOpen(list, organizationId)
+    }
+
     /** `organizationIdsMatch(a, b)`; false without an answer. */
     suspend fun sameOrganization(a: String?, b: String?): Boolean = engine.organizationIdsMatch(a, b) == true
+
+    /** What [load] reads: the account (null when it could not be read) and the three queries. */
+    private data class Reads(val user: JsonObject?, val listed: QueryRead, val created: QueryRead, val memberships: QueryRead)
 
     private fun previous(uid: String): List<SwitcherOrganization> = listed?.takeIf { it.first == uid }?.second.orEmpty()
 

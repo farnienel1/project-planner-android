@@ -1,10 +1,12 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -24,6 +26,7 @@ import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.data.write.TransactionScope
 import us.projectplanner.android.data.write.WriteSink
+import us.projectplanner.android.data.write.cannedUploadStalled
 import us.projectplanner.android.data.write.cannedWriteRules
 import us.projectplanner.android.rulebook.SubcontractorDocument
 import java.io.File
@@ -102,7 +105,7 @@ class SubcontractorDocumentEditorTest {
         }
     }
 
-    private fun answers(online: String = "onlineOnly"): Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf<String, (JsonArray) -> JsonElement>(
+    private fun answers(online: String = "onlineOnly"): Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + cannedUploadStalled + mapOf<String, (JsonArray) -> JsonElement>(
         "offlineAvailability" to { _ -> JsonPrimitive(online) },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
         "SUBCONTRACTOR_DOCUMENTS_FULL_MESSAGE" to { _ -> JsonPrimitive("A subcontractor can hold up to 20 documents of each kind. Remove an old one first.") },
@@ -152,7 +155,7 @@ class SubcontractorDocumentEditorTest {
         val reader = FakeReader(DocumentRead.Found(mapOf("name" to "Acme"), fromCache = false))
         val writeSink: WriteSink = contention?.let { change -> ContentionSink(sink) { change(sink) } } ?: sink
         val editor = SubcontractorDocumentEditor(
-            engine, FirestoreWriter(engine, writeSink, PendingWrites(), waitMillis = 1_000), reader, StorageUploader(engine, store),
+            engine, FirestoreWriter(engine, writeSink, PendingWrites(), waitMillis = 1_000), reader, StorageUploader(engine, store, Dispatchers.Unconfined),
             OfflineGate(engine), MutableStateFlow(online), nowMs = { 1_000L },
         )
         return Rig(editor, sink, store, reader)
@@ -287,6 +290,18 @@ class SubcontractorDocumentEditorTest {
         while (r.store.puts.isEmpty()) yield()
         job.cancelAndJoin()
         assertTrue(job.isCancelled)
+        assertEquals(listOf(newFile), r.store.deletes)
+        assertEquals(0, r.sink.transactionRuns)
+    }
+
+    /** Known issue #1549: on a dead signal it ends after a minute with nothing sent, and leaves no file behind. */
+    @Test
+    fun aDocumentThatStandsStillIsGivenUp() = runTest {
+        val r = rig()
+        r.store.hang = true
+        val outcome = withTimeoutOrNull(10 * 60_000L) { r.editor.upload(session, "s1", "insurance", pdf(), "Cover.pdf", null) }
+        assertEquals(DocumentOutcome.Failed("Cover.pdf stopped uploading. Check your connection and retry.", named = true), outcome)
+        assertEquals("a minute after it stood still", 60_000L, testScheduler.currentTime)
         assertEquals(listOf(newFile), r.store.deletes)
         assertEquals(0, r.sink.transactionRuns)
     }
