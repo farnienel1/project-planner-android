@@ -45,6 +45,9 @@ import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.dates.OrgCalendarForTests
+import us.projectplanner.android.ui.dates.WithOrgCalendar
+import us.projectplanner.android.ui.dates.waitForDayGrid
 import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.tapOnceStillAfter
@@ -373,6 +376,15 @@ class DeadlineChangeScreensTest {
         ui = ui.copy(hold = null)
         rule.onNodeWithTag("deadlineMove.confirm").performClick()
         assertEquals(listOf("Access", "confirm"), events)
+    }
+
+    /** Known issue #930 (2): iOS has the calendar open on the page; a tap on a day is the day it moves to. */
+    @Test fun rescheduleHasItsCalendarOnThePage() {
+        rule.setContent { WithOrgCalendar(OrgCalendarForTests.calendar()) { DeadlineRescheduleContent(DeadlineSample.move(), {}, { events += "day $it" }, {}, {}, {}, {}) } }
+        rule.onNodeWithTag("deadlineMove.page").performScrollToNode(hasTestTag("deadlineMove.calendar"))
+        rule.waitForDayGrid("December 2026")
+        rule.onNodeWithTag("deadlineMove.calendar.day.2026-12-17").performScrollTo().performClick()
+        assertEquals(listOf("day 2026-12-17"), events)
     }
 
     /** iOS `impactWarning`: only while the day picked is later than the day it has. */

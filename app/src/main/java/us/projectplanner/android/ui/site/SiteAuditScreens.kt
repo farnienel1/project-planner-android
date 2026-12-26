@@ -683,6 +683,10 @@ fun SiteAuditDetailScreen(viewModel: JobSiteAuditsViewModel, session: Session, s
     val controller by viewModel.report.collectAsStateWithLifecycle()
     val report by viewModel.reportUi.collectAsStateWithLifecycle()
     val pictures by viewModel.photos.collectAsStateWithLifecycle()
+    // iOS `buildPDFPreviewOnce` as the audit opens, and again once it has changed: "Share" has its PDF ready.
+    val page = (state as? SiteState.Ready)?.value
+    val audit = page?.audits?.firstOrNull { it.id == auditId }?.audit
+    LaunchedEffect(controller, audit, page?.reportJob) { if (audit != null) controller?.prepare(audit, page.reportJob) }
     CompositionLocalProvider(LocalFileReports provides reports) {
         SiteAuditDetailContent(
             state.asPage(),
