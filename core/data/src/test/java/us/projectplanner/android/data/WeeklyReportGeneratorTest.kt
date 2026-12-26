@@ -1,11 +1,14 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -15,6 +18,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.rulebook.StoredDocument
@@ -504,7 +508,11 @@ class WeeklyReportGeneratorTest {
     @Test fun settingsOperativesAndFirmNamesThatDidNotLoadAreNamedByTheRulebook() = runTest {
         val cached = Live.Rows(listOf(figuresObj("id" to "x1")), fromCache = true, failedSources = 0)
         val refused = Live.Rows(emptyList(), fromCache = false, failedSources = 1)
+        // Refused after a good read: the last rows stay in the list ([PlannedSourceStates.failed]).
+        fun MutableStateFlow<Live>.refusedSince() { value = (value as Live.Rows).copy(fromCache = true, failedSources = 1, serverAnswered = true) }
         val breaks: List<Pair<String, ReportWorld.() -> Unit>> = listOf(
+            "settingsFailed" to { organization.refusedSince() },
+            "operativesFailed" to { operatives.refusedSince() },
             "settingsFailed" to { organization.value = cached },
             "settingsFailed" to { organization.value = refused },
             "settingsFailed" to { organization.value = Live.Rows(emptyList(), fromCache = false, failedSources = 0) },
@@ -521,6 +529,15 @@ class WeeklyReportGeneratorTest {
             assertEquals(name, setOf(name), check.filterValues { it == JsonPrimitive(true) }.keys)
             assertTrue(name, broken.engine.called("weeklyReportFigures").isEmpty())
         }
+        // A slow answer that comes is an answer: the report is made.
+        val slow = ReportWorld()
+        val answer = slow.organization.value as Live.Rows
+        slow.organization.value = answer.copy(fromCache = true, serverAnswered = false)
+        val made = async { slow.generate() }
+        advanceTimeBy(1_000)
+        assertFalse("waits for the server", made.isCompleted)
+        slow.organization.value = answer
+        assertTrue("${made.await()}", made.await() is WeeklyReportResult.Ready)
         // Several at once are one message.
         val both = ReportWorld().apply { operatives.value = refused; subcontractors.value = refused; jobs.value = cached }
         both.generate()

@@ -282,6 +282,19 @@ class PersonLeaveAdjustTest {
         assertEquals(listOf("N1", "N2"), sink.sets.map { it.first })
     }
 
+    /** The page was left while it saved, it was not saved, and Save is pressed on the form again: somebody sees that answer. */
+    @Test fun aSaveAfterThePageWasLeftIsSeenAgain() = runTest(UnconfinedTestDispatcher()) {
+        val model = page(adjuster())
+        press(model)
+        model.startAgain()
+        serverAnswers(refusal)
+        assertEquals("kept, to try again", "notSaved" to "Long service", model.form().error to model.reason)
+        press(model, wait = true)
+        assertEquals("unknown", model.form().told)
+        serverAnswers(null)
+        assertEquals("the open form shows it", AdjustDone.Adjusted(null, "Annual leave adjusted for Ollie Op."), model.done.value)
+    }
+
     private companion object {
         const val WAIT = 1_000L
     }

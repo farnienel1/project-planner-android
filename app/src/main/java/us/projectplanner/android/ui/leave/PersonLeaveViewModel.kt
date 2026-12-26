@@ -529,6 +529,8 @@ class PersonLeaveViewModel @Inject constructor(
         val basis = ready.adjust ?: return
         val now = draft.value
         if (now.saving) return
+        // Somebody is on the page again: they see what this Save comes to.
+        left = false
         val sent = now.signedDays to reason
         val name = AnnualLeaveViewModel.nameOf(ready.person).orEmpty()
         draft.update { it.copy(saving = true, error = null, told = null) }

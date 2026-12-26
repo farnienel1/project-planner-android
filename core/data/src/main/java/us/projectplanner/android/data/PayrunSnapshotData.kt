@@ -129,7 +129,8 @@ class PayrunSnapshotData(
      * ([AnchoredPeople]), read as the rest of the roster is. Null: no answer.
      */
     private suspend fun withRoster(b: PayData.Base, anchored: AnchoredPeople): Roster? {
-        // Never the defaults of a settings document that was not read, or that is not there.
+        // Never the defaults of a settings document that was not read, or that is not there. One this phone remembers fills the
+        // period buttons while the server is waited for ([withBase]).
         if (b.organization.isEmpty()) return engine.reportReadsCheck(settingsFailed = true)?.message?.let(Roster::Stopped)
         val documents = when (val answer = anchored.read(b.users, b.organization, session.uid)) {
             is AnchoredPeopleRead.Read -> answer.documents
@@ -155,8 +156,10 @@ class PayrunSnapshotData(
             readPayrunRecords(engine, reads, orgId, owners).also { if (it is PayrunRecords.Read) kept.value = Kept(owners, it.stored) }
         }
         val failed = payrunBookingsFailed(online, listOf(org.bookings, org.managerBookings, org.jobs), waitMs)
-        val operativesFailed = payrunBookingsFailed(online, listOf(org.operatives), waitMs)
-        return combine(listOf(records, profiles(b), org.bookings, org.managerBookings, org.jobs, org.downloadStartUnanswered, failed, operativesFailed)) { it.toList() }
+        // What [b] itself was made of: remembered payment runs or operatives make no figures.
+        val operativesFailed = payrunReadsFailed(online, flowOf(listOf(b.operativesFailed)), waitMs)
+        val settingsFailed = payrunReadsFailed(online, flowOf(listOf(b.settingsFailed)), waitMs)
+        return combine(listOf(records, profiles(b), org.bookings, org.managerBookings, org.jobs, org.downloadStartUnanswered, failed, operativesFailed, settingsFailed)) { it.toList() }
             .mapLatest { values -> build(b, values, texts, periods, organization, subjects) }
     }
 
@@ -168,7 +171,9 @@ class PayrunSnapshotData(
         // Null: the server may still give them.
         val bookingsFailed = values[6] as Boolean?
         val operativesFailed = values[7] as Boolean?
-        if (records !is PayrunRecords.Read || bookingsFailed == true || operativesFailed == true) return engine.payrunStopped(records, bookingsFailed, operativesFailed)
+        val settingsFailed = values[8] as Boolean?
+        val failed = listOf(bookingsFailed, operativesFailed, settingsFailed)
+        if (records !is PayrunRecords.Read || true in failed) return engine.payrunStopped(records, bookingsFailed, operativesFailed, settingsFailed)
         val stored = records.stored
         val profiles = values[1] as RosterPayProfiles
         val lists = values.subList(2, 5).map { it as Live? }
@@ -201,7 +206,7 @@ class PayrunSnapshotData(
         return PayrunSnapshotLoad.Ready(
             PayrunSnapshot(texts, periods, b.today, input, changes.unreadPersonIds, downloaded.value,
                 downloadUnanswered = values[5] as Boolean,
-                bookingsAnswered = bookingsFailed == false && operativesFailed == false, sheets = stored.sheets,
+                bookingsAnswered = failed.all { it == false }, sheets = stored.sheets,
             ),
             offline = b.offline,
         )
@@ -243,33 +248,46 @@ internal sealed interface PayrunRecords {
 }
 
 /**
- * Why there is no Snapshot, from [records] and whether the bookings or jobs, or the operatives, failed
- * ([payrunBookingsFailed]): one message of `reportReadsCheck` that names all of it. While the server may still give them it
+ * Why there is no Snapshot, from [records] and whether the bookings or jobs, the operatives, or the company's settings failed
+ * ([payrunReadsFailed]): one message of `reportReadsCheck` that names all of it. While the server may still give them it
  * waits, so the message is whole.
  */
-internal suspend fun RulebookEngine.payrunStopped(records: PayrunRecords, bookingsFailed: Boolean?, operativesFailed: Boolean? = false): PayrunSnapshotLoad {
+internal suspend fun RulebookEngine.payrunStopped(
+    records: PayrunRecords, bookingsFailed: Boolean?, operativesFailed: Boolean? = false, settingsFailed: Boolean? = false,
+): PayrunSnapshotLoad {
     val lacking = records as? PayrunRecords.Stopped
     if (records is PayrunRecords.RulesUnavailable) return PayrunSnapshotLoad.RulesUnavailable
-    if (bookingsFailed == null || operativesFailed == null) return PayrunSnapshotLoad.Loading
-    if (!bookingsFailed && !operativesFailed) return lacking?.let { PayrunSnapshotLoad.Stopped(it.message) } ?: PayrunSnapshotLoad.RulesUnavailable
+    if (bookingsFailed == null || operativesFailed == null || settingsFailed == null) return PayrunSnapshotLoad.Loading
+    if (!bookingsFailed && !operativesFailed && !settingsFailed) return lacking?.let { PayrunSnapshotLoad.Stopped(it.message) } ?: PayrunSnapshotLoad.RulesUnavailable
     val check = reportReadsCheck(
         timesheetsFailedNames = lacking?.names.orEmpty(), payrunRecordsFailed = lacking?.recordsFailed == true,
-        bookingsFailed = bookingsFailed, operativesFailed = operativesFailed,
+        bookingsFailed = bookingsFailed, operativesFailed = operativesFailed, settingsFailed = settingsFailed,
     )
     return check?.message?.let(PayrunSnapshotLoad::Stopped) ?: PayrunSnapshotLoad.RulesUnavailable
 }
 
 /**
- * Whether the bookings, the jobs or the operatives ([lists]) are only this phone's own copy: true when a read of them failed, when there is
- * no connection ([online]) to answer a list still waiting, or when the server has not answered one within [waitMs]. Null
- * while it still may; false once it has answered them all.
+ * Whether these rows are only what this phone remembers (RULEBOOK §7, "Loaded"): false once the server has answered them in
+ * this session and not refused them since. After a failed or refused read (true) the last rows stay in the list
+ * ([PlannedSourceStates.failed]). Null: the server has not said yet, and these are the phone's copy.
+ */
+internal val Live.Rows.readFailed: Boolean? get() = if (failedSources > 0) true else if (serverAnswered) false else null
+
+/** Whether the bookings or the jobs ([lists]) are only this phone's own copy ([payrunReadsFailed]). */
+internal fun payrunBookingsFailed(online: Flow<Boolean>, lists: List<Flow<Live?>>, waitMs: Long): Flow<Boolean?> =
+    payrunReadsFailed(online, combine(lists) { all -> all.filterIsInstance<Live.Rows>().map { it.readFailed } }, waitMs)
+
+/**
+ * Whether one of [reads] ([Live.Rows.readFailed]) failed: true when a read did, when there is no connection ([online]) to
+ * answer one still waiting, or when the server has not answered one within [waitMs]. Null while it still may; false once
+ * it has answered them all.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-internal fun payrunBookingsFailed(online: Flow<Boolean>, lists: List<Flow<Live?>>, waitMs: Long): Flow<Boolean?> =
-    combine(online, combine(lists) { all -> all.filterIsInstance<Live.Rows>() }) { on, rows ->
+internal fun payrunReadsFailed(online: Flow<Boolean>, reads: Flow<List<Boolean?>>, waitMs: Long): Flow<Boolean?> =
+    combine(online, reads) { on, failed ->
         when {
-            rows.any { it.failedSources > 0 } -> true
-            rows.any { !it.serverAnswered } -> if (on) null else true
+            true in failed -> true
+            null in failed -> if (on) null else true
             else -> false
         }
     }.distinctUntilChanged().transformLatest { failed ->

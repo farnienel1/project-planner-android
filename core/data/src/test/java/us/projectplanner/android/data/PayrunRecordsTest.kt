@@ -4,6 +4,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
@@ -13,6 +14,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.rulebook.StoredDocument
@@ -188,6 +190,55 @@ class PayrunRecordsTest {
         watching.cancel()
     }
 
+    /**
+     * The company's settings, one document (§7 "Loaded": the server answered it in this session and has not refused it since).
+     * After a refusal the last rows are still in the list, and an asked again listener first gives the phone's copy.
+     */
+    @Test fun settingsThisPhoneRemembersAreNotRead() {
+        val source = PlannedSourceStates(1)
+        fun read() = source.rows().let { rows -> Live.Rows(rows.documents.map { it.data }, rows.fromCache, rows.failedSources, serverAnswered = rows.serverAnswered) }
+        val document = listOf(StoredDocument("orgA", figuresObj("name" to "Acme Build")))
+        source.attached(0)
+        source.snapshot(0, document, fromCache = true, pendingWrites = false, liveMerge = false)
+        assertNull("only the phone's copy", read().readFailed)
+        source.snapshot(0, document, fromCache = false, pendingWrites = false, liveMerge = false)
+        assertEquals("the server's", false, read().readFailed)
+        source.snapshot(0, document, fromCache = true, pendingWrites = true, liveMerge = false)
+        assertEquals("with a change of this phone's own", false, read().readFailed)
+        source.failed(0, denied = true)
+        assertEquals("refused after a good read", true, read().readFailed)
+        assertEquals("though it is still held", 1, read().items.size)
+        source.attached(0)
+        source.snapshot(0, document, fromCache = true, pendingWrites = false, liveMerge = false)
+        assertNull("asked again, not answered yet", read().readFailed)
+    }
+
+    /** Waited for as the bookings are: a slow answer that comes is an answer, and none in time, or no connection, is a failure. */
+    @Test fun settingsAreWaitedForAsTheBookingsAre() = runTest {
+        val online = MutableStateFlow(true)
+        val settings = MutableStateFlow<Boolean?>(null)
+        val seen = mutableListOf<Boolean?>()
+        val watching = launch { payrunReadsFailed(online, settings.map { listOf(it) }, waitMs = 4_000).collect { seen += it } }
+        runCurrent()
+        advanceTimeBy(3_900)
+        settings.value = false
+        advanceTimeBy(10_000)
+        assertEquals("a slow answer that comes", listOf(null, false), seen)
+        settings.value = true
+        runCurrent()
+        assertEquals("refused after a good read", listOf(null, false, true), seen)
+        settings.value = null
+        advanceTimeBy(4_100)
+        assertEquals("only the phone's copy", listOf(null, false, true, null, true), seen)
+        settings.value = false
+        runCurrent()
+        online.value = false
+        settings.value = null
+        runCurrent()
+        assertEquals("no connection to answer it", listOf(false, true), seen.takeLast(2))
+        watching.cancel()
+    }
+
     /** One message names all that failed; while the bookings may still come it is not said without them. */
     @Test fun whyThereIsNoSnapshotIsOneMessageOfTheRulebooks() = runTest {
         val whole = read()
@@ -212,6 +263,13 @@ class PayrunRecordsTest {
         assertEquals(setOf("operativesFailed"), engine.input("reportReadsCheck").filterValues { it == JsonPrimitive(true) }.keys)
         assertTrue(engine.payrunStopped(lacking, bookingsFailed = true, operativesFailed = true) is PayrunSnapshotLoad.Stopped)
         assertEquals(setOf("bookingsFailed", "operativesFailed"), engine.input("reportReadsCheck").filterValues { it == JsonPrimitive(true) }.keys)
+
+        // The company's settings, the same way.
+        assertEquals(PayrunSnapshotLoad.Loading, engine.payrunStopped(lacking, bookingsFailed = false, settingsFailed = null))
+        assertTrue(engine.payrunStopped(whole, bookingsFailed = false, settingsFailed = true) is PayrunSnapshotLoad.Stopped)
+        assertEquals(setOf("settingsFailed"), engine.input("reportReadsCheck").filterValues { it == JsonPrimitive(true) }.keys)
+        assertTrue(engine.payrunStopped(lacking, bookingsFailed = true, operativesFailed = true, settingsFailed = true) is PayrunSnapshotLoad.Stopped)
+        assertEquals(setOf("bookingsFailed", "operativesFailed", "settingsFailed"), engine.input("reportReadsCheck").filterValues { it == JsonPrimitive(true) }.keys)
 
         // No words, or no answer: the rules could not be loaded, never a Snapshot.
         engine.answers["reportReadsCheck"] = { figuresObj("ready" to true, "failedNames" to JsonArray(emptyList()), "message" to null) }
