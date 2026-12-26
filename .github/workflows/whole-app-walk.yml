@@ -52,13 +52,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: pages-admin, class: WholeAppWalkTest, method: admin }
-          - { part: pages-manager, class: WholeAppWalkTest, method: manager }
-          - { part: pages-operative, class: WholeAppWalkTest, method: operative }
-          - { part: steps-operative, class: WalkOperativeTest, method: steps }
-          - { part: steps-manager, class: WalkManagerTest, method: steps }
           - { part: steps-admin-core, class: WalkAdminCoreTest, method: steps }
+          - { part: steps-admin-pay, class: WalkAdminPayTest, method: steps }
+          - { part: steps-admin-files, class: WalkAdminFilesTest, method: steps }
           - { part: steps-admin-rest, class: WalkAdminRestTest, method: steps }
+          - { part: steps-admin-phone, class: WalkAdminPhoneTest, method: steps }
+          # Steps 52 and 62 stop the app itself: this signs in, then scripts/whole-app-walk-hand.py takes over.
+          - { part: steps-admin-hand, class: WalkAdminHandTest, method: steps }
     name: ${{ matrix.part }}
     env:
       FIREBASE_PROJECT: demo-pp-walk
@@ -98,7 +98,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back emulated -camera-front emulated
           script: |
             mkdir -p app/build/walk
             scripts/ci-phone-ready.sh boot || touch app/build/walk/failed

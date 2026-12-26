@@ -119,6 +119,7 @@ android {
     if (wholeAppWalk) sourceSets.getByName("debug") {
         manifest.srcFile("src/walk/AndroidManifest.xml")
         res.directories.add("src/walk/res")
+        kotlin.directories.add("src/walk/java")
     }
 
     compileOptions {

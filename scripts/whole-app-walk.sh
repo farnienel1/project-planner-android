@@ -31,6 +31,10 @@ timeout 60 adb wait-for-device
 timeout 180 adb install -r -t app/build/outputs/apk/debug/app-debug.apk || exit 1
 timeout 180 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk || exit 1
 call shell pm grant "$app" android.permission.POST_NOTIFICATIONS || true
+# The camera app's own permissions, as somebody who has used it before: its first-start questions are not the walk's.
+for permission in CAMERA RECORD_AUDIO ACCESS_COARSE_LOCATION ACCESS_FINE_LOCATION; do
+  call shell pm grant com.android.camera2 "android.permission.$permission" >/dev/null 2>&1 || true
+done
 class_seed=us.projectplanner.android.walk.WholeAppWalkTest
 timeout 300 adb shell am instrument -w -e class "$class_seed#seed" "$runner" 2>&1 | tr -d '\r' | tee "$out/seed.txt"
 grep -q '^OK (1 test)' "$out/seed.txt" || { echo "::error::The invented company could not be put into the Firebase emulators"; exit 1; }
@@ -42,5 +46,7 @@ for start in 1 2 3 4 5 6 7 8 9 10; do
   timeout 180 adb pull "/sdcard/Android/data/$app/files/walk/." "$out/" >/dev/null 2>&1 || timeout 180 adb pull "/data/media/0/Android/data/$app/files/walk/." "$out/" || true
   ls "$out"/*/finished >/dev/null 2>&1 && break
 done
+# The steps that stop the app itself, from here instead of from a test inside it.
+if [ "$1" = WalkAdminHandTest ]; then timeout 1500 python3 scripts/whole-app-walk-hand.py "$out" || true; fi
 call shell logcat -b crash -d -v time > "$out/crashes.txt" 2>/dev/null || true
 python3 scripts/whole-app-walk-table.py "$out"
