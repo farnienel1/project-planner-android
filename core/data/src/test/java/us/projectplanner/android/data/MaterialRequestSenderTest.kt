@@ -593,6 +593,21 @@ class MaterialRequestSenderTest {
         }
     }
 
+    /**
+     * The first try may have gone: the function answers 409 "already being sent" to the second as long as it remembers the first.
+     * Failed before: "It will be checked again shortly", which nothing did, or "Email not sent".
+     */
+    @Test fun whateverTheSecondTrySaysTheFirstMayHaveGone() = runTest {
+        for (second in listOf(MaterialEmailAnswer.StillSending, MaterialEmailAnswer.Refused(503, "busy"), MaterialEmailAnswer.NotConfigured, MaterialEmailAnswer.NotSignedIn)) {
+            val transport = FakeTransport(MaterialEmailAnswer.Unconfirmed, second)
+            val sink = FakeSink()
+            val result = sender(engine(more = listOf(unconfirmedWords)), sink, transport).send(session, input())
+            assertTrue("$second: $result", result is MaterialSendResult.Unconfirmed)
+            assertEquals("$second", 2, transport.sent.size)
+            assertTrue("$second", sink.written.isEmpty())
+        }
+    }
+
     /** `materialSendLineQuantityFields`: "50 m" goes in the email and the record, for m and mm only. */
     @Test fun whatIsInOneIsSentAsItsLengthToo() = runTest {
         val engine = engine()
