@@ -107,6 +107,11 @@ class ManagerSheetTest {
             "TIMESHEET_LATE_EXTRAS_REVIEWER_MESSAGE" to { _ -> JsonPrimitive("Added after you signed it off.") },
             "overlappingBookingNote" to { _ -> JsonPrimitive("Two bookings overlap. Both are paid.") },
             "dayKeyInOrganizationZone" to { a -> JsonPrimitive(a[0].jsonPrimitive.content.take(10)) },
+            // As the rule: from the line manager's signature until the export, unless the person must sign again first.
+            "timesheetLateExtrasDecidable" to { a ->
+                val o = a[1].jsonObject
+                flag(o["viewerIsReviewer"] == JsonPrimitive(true) && a.marked("manager") && !a.marked("exported") && o["waitingFor"] != JsonPrimitive("person"))
+            },
             "timesheetLateExtraReviewable" to { a -> flag(a[0].jsonObject["state"] != JsonPrimitive("ignored") && a[1].jsonObject["exported"] != JsonPrimitive(true)) },
             "timesheetLateExtraLabel" to { _ -> JsonPrimitive("Waiting for the line manager") },
             "claimEvidenceCountText" to { _ -> JsonPrimitive("1 piece of evidence") },

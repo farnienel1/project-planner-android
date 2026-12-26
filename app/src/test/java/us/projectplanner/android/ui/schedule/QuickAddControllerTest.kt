@@ -55,7 +55,6 @@ import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.ScheduleQuickAddTarget
 import us.projectplanner.android.rulebook.StoredDocument
-import us.projectplanner.android.R
 
 /**
  * Quick Add without Android (slice S6; iOS `ScheduleQuickAddSheet` and `ProjectDetailView.commitQuickAdd`): the chips
@@ -312,7 +311,7 @@ class QuickAddControllerTest {
         assertNull(request.workStartTime)
         assertEquals("Bring ladder", request.notes)
         // Confirmed: the sheet closes with nothing to show (iOS buzzes only).
-        assertEquals(listOf(QuickAddClosed(null, null)), h.closed)
+        assertEquals(listOf(QuickAddClosed(null)), h.closed)
     }
 
     @Test
@@ -328,7 +327,7 @@ class QuickAddControllerTest {
         assertTrue(h.closed.isEmpty())
         gate.complete(Unit)
         assertEquals(1, saver.saved.size)
-        assertEquals(listOf(QuickAddClosed(null, null)), h.closed)
+        assertEquals(listOf(QuickAddClosed(null)), h.closed)
     }
 
     /** On a slow phone Save can be tapped before the sheet is worked out again for the slot just tapped: it saved the slot before it. */
@@ -350,7 +349,7 @@ class QuickAddControllerTest {
         h.controller.save()
         runCurrent()
         assertEquals("AM", saver.saved.single().requests.single().timeSlot)
-        assertEquals(listOf(QuickAddClosed(null, null)), h.closed)
+        assertEquals(listOf(QuickAddClosed(null)), h.closed)
     }
 
     /** A booking page left while it was saving may still be writing: this booking is planned on what that save wrote. */
@@ -374,7 +373,7 @@ class QuickAddControllerTest {
         runCurrent()
         assertEquals(1, saver.saved.size)
         assertEquals("the save's own read, the last", 1L, source.inputSnapshots.last().now)
-        assertEquals(listOf(QuickAddClosed(null, null)), h.closed)
+        assertEquals(listOf(QuickAddClosed(null)), h.closed)
     }
 
     /**
@@ -407,14 +406,14 @@ class QuickAddControllerTest {
         }
     }
 
-    /** A Replace that worked on a day of a signed timesheet, with no sheet to say its warning on: it is said over the app. */
+    /** "Cancel" on the question before a Replace on a signed timesheet, with no sheet to say that nothing was saved on: it is said over the app. */
     @Test
-    fun aReplacesSignedTimesheetWarningWithNoSheetToSayItOnIsSaidOverTheApp() = runTest(UnconfinedTestDispatcher()) {
+    fun aReplaceStoppedAtItsQuestionWithNoSheetToSayItOnIsSaidOverTheApp() = runTest(UnconfinedTestDispatcher()) {
         for (left in listOf("cancelled", "page closed", "opened again", "stays")) {
             val told = mutableListOf<LateReason>()
             var open = true
             val gate = CompletableDeferred<Unit>()
-            val saver = Saver(plan = { plan() }, report = { BookingSaveReport(outcome(BookingSaveOutcomeText.CONFIRMED, closes = true), replaceWarning = "Signed timesheet") }, gate = gate)
+            val saver = Saver(plan = { plan() }, report = { BookingSaveReport(outcome(BookingSaveOutcomeText.NOT_SAVED, closes = false)) }, gate = gate)
             val visit = CoroutineScope(backgroundScope.coroutineContext + Job(backgroundScope.coroutineContext[Job]))
             val h = visit.harness(saver = saver, pageOpen = { open }, refusedAfterLeaving = { told += it })
             h.controller.ready()
@@ -427,8 +426,9 @@ class QuickAddControllerTest {
             gate.complete(Unit)
             runCurrent()
             val stays = left == "stays"
-            assertEquals(left, if (stays) emptyList() else listOf<LateReason>(LateReason.Warning(R.string.booking_deleted, "Signed timesheet")), told)
-            assertEquals(left, stays, QuickAddClosed(null, "Signed timesheet") in h.closed)
+            assertEquals(left, if (stays) emptyList() else listOf<LateReason>(LateReason.Words("Message notSaved")), told)
+            if (stays) assertEquals(QuickAddMessage.Text("Message notSaved"), h.controller.ready().message)
+            assertEquals(left, stays, h.closed.isEmpty())
         }
     }
 
@@ -542,11 +542,11 @@ class QuickAddControllerTest {
     @Test
     fun aQueuedSaveClosesAndTellsTheGrid() = runTest(UnconfinedTestDispatcher()) {
         val queued = outcome(BookingSaveOutcomeText.PENDING_SYNC, closes = true)
-        val saver = Saver(plan = { plan() }, report = { BookingSaveReport(queued, replaceWarning = "Signed timesheet") })
+        val saver = Saver(plan = { plan() }, report = { BookingSaveReport(queued) })
         val h = backgroundScope.harness(saver = saver)
         h.controller.ready()
         h.controller.save()
-        assertEquals(listOf<QuickAddClosed?>(QuickAddClosed(queued.text, "Signed timesheet")), h.closed)
+        assertEquals(listOf<QuickAddClosed?>(QuickAddClosed(queued.text)), h.closed)
     }
 
     @Test

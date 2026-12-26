@@ -17,6 +17,7 @@ import us.projectplanner.android.rulebook.isJobManager
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.variationDateTextEach
+import us.projectplanner.android.rulebook.variationHoursText
 import us.projectplanner.android.rulebook.variationPinnedMoveTextEach
 import us.projectplanner.android.rulebook.variationRenumberPlan
 import us.projectplanner.android.rulebook.variationReopenedMessage
@@ -56,7 +57,8 @@ data class VariationTracker(
     val rows: List<VariationTrackerRow>,
     /** `variationListTotals`: count, hours, material lines and evidence files of the variations not removed. */
     val count: Int,
-    val hours: Double,
+    /** The hours as the rulebook writes them (`variationHoursText`). */
+    val hours: String,
     val materials: Int,
     val evidence: Int,
     /** `VARIATION_ORDER_LOCKED_MESSAGE`. */
@@ -145,7 +147,7 @@ class VariationTrackerBuilder(private val engine: RulebookEngine, private val ti
             lockedOn = lockedOn,
             rows = rows,
             count = (listTotals.siteNumber("count") ?: 0.0).toInt(),
-            hours = listTotals.siteNumber("labourHours") ?: 0.0,
+            hours = engine.variationHoursText(listTotals.siteNumber("labourHours") ?: 0.0) ?: return null,
             materials = (listTotals.siteNumber("materialsCount") ?: 0.0).toInt(),
             evidence = (listTotals.siteNumber("evidenceCount") ?: 0.0).toInt(),
             lockedMessage = engine.textConstant(VariationTrackerText.ORDER_LOCKED_MESSAGE) ?: return null,

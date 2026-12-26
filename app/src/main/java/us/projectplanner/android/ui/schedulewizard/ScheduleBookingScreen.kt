@@ -220,7 +220,6 @@ internal fun ScheduleAlertHost(alert: ScheduleAlert?, onDone: (Boolean) -> Unit)
                 is ScheduleAlert.DateSelection -> stringResource(R.string.schedule_booking_date_alert) to alert.message
                 ScheduleAlert.SelectDatesFirst -> stringResource(R.string.schedule_booking_dates_first_title) to stringResource(R.string.schedule_booking_dates_first_message)
                 ScheduleAlert.HoursCausedClashes -> stringResource(R.string.schedule_booking_hours_clash_title) to stringResource(R.string.schedule_booking_hours_clash_message)
-                is ScheduleAlert.ReplaceWarning -> stringResource(R.string.booking_deleted) to alert.message
                 ScheduleAlert.RulesUnavailable -> stringResource(R.string.engine_failed) to null
                 is ScheduleAlert.Outcome -> return
             }

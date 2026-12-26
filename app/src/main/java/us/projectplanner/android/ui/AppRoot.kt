@@ -35,6 +35,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.booking.ReplaceQuestionHost
 import us.projectplanner.android.ui.offline.LateRefusalAlertHost
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SessionGate
@@ -150,6 +151,7 @@ fun AppRoot(startup: StartupViewModel = hiltViewModel()) {
                         ForcedUpdateOverlay()
                         // A booking write refused after its wait ran out (iOS's app-wide "Change not saved").
                         LateRefusalAlertHost()
+                        ReplaceQuestionHost()
                     }
                 }
             }

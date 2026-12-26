@@ -311,7 +311,6 @@ internal fun BookLabourAlertHost(alert: BookLabourAlert?, onDone: (Boolean) -> U
         is BookLabourAlert.Blocked -> couldNot to stringResource(R.string.book_labour_blocked, alert.names.joinToString(", "), alert.message)
         BookLabourAlert.BlocksUnavailable -> couldNot to stringResource(R.string.book_labour_blocks_unavailable)
         BookLabourAlert.StillLoading -> couldNot to stringResource(R.string.book_labour_still_loading)
-        is BookLabourAlert.ReplaceWarning -> stringResource(R.string.booking_deleted) to alert.message
         BookLabourAlert.RulesUnavailable -> couldNot to stringResource(R.string.engine_failed)
         // iOS's "Choose days" alert (`weekendMixMessage`), with the rulebook's words.
         is BookLabourAlert.DaysRefused -> stringResource(R.string.schedule_choose_days) to alert.message

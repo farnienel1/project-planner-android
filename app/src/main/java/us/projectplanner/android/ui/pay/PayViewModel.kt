@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -39,6 +40,7 @@ import us.projectplanner.android.data.OwnNote
 import us.projectplanner.android.data.OwnTimesheetNotes
 import us.projectplanner.android.data.OwnTimesheetRevisions
 import us.projectplanner.android.data.OwnTimesheetSaver
+import us.projectplanner.android.data.NotSavedNotice
 import us.projectplanner.android.data.NoticePages
 import us.projectplanner.android.data.PayData
 import us.projectplanner.android.data.PayLoad
@@ -96,6 +98,7 @@ import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 import us.projectplanner.android.data.RevisionOutcome
+import us.projectplanner.android.data.TimesheetNotSaved
 import us.projectplanner.android.data.TimesheetRevisions
 import us.projectplanner.android.data.startedAgain
 
@@ -116,6 +119,7 @@ class PayViewModel @Inject constructor(
     private val entriesSaver: OwnTimesheetEntriesSaver,
     private val ownRevisions: OwnTimesheetRevisions,
     private val ownNotes: OwnTimesheetNotes,
+    private val notSaved: TimesheetNotSaved,
     private val fetcher: StoredFileFetcher,
     @ApplicationContext private val context: Context,
 ) : ViewModel(), StartsAgain {
@@ -721,6 +725,13 @@ class PayViewModel @Inject constructor(
     /** The timesheet page: the sheet [documentId] of [personId] ([PayData.sheet]). */
     fun sheet(documentId: String, personId: String, start: String?, end: String?): StateFlow<PageState<SheetDetail>> =
         state("sheet|$documentId|$personId|$start|$end") { it.sheet(documentId, personId, start, end) }.also { reviewSaves.page(documentId, it) }
+
+    /** What saves of the sheet [documentId] could not keep, until it is closed ([closeNotSaved]) or saved (rulebook 1.190.0, point 41). */
+    fun notSaved(documentId: String): Flow<NotSavedNotice?> = session?.let { notSaved.notice(it, documentId) } ?: flowOf(null)
+
+    fun closeNotSaved(documentId: String) {
+        session?.let { notSaved.close(it, documentId) }
+    }
 
     /** The live state of one page, made once per [key] (a page and its arguments). */
     @Suppress("UNCHECKED_CAST")

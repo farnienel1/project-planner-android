@@ -9,6 +9,7 @@ import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.documentInstantsMs
 import us.projectplanner.android.rulebook.formatMoneyEach
 import us.projectplanner.android.rulebook.paymentRunPeriodTexts
+import us.projectplanner.android.rulebook.payRunListStartDayKey
 import us.projectplanner.android.rulebook.selectableTimesheetPaymentRunPeriods
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
@@ -112,10 +113,26 @@ internal class ExportedTimesheets(private val engine: RulebookEngine) {
         return rows.map { it.copy(periodText = texts.getValue(it.startDayKey to it.endDayKey)) }
     }
 
-    /** The payment runs the list may be narrowed to: the organisation's runs, and those of the sheets listed. */
-    suspend fun runs(invoicing: JsonObject, listed: List<SheetRow>, today: String, timeZone: String): List<RunChoice>? =
-        engine.selectableTimesheetPaymentRunPeriods(invoicing, listed.map { it.startDayKey to it.endDayKey }.distinct(), today, timeZone)
-            ?.map { RunChoice(it.text("startDayKey") ?: return null, it.text("endDayKey") ?: return null) }
+    /** The payment runs the list may be narrowed to: the organisation's runs since it was made ([since]), and those of the sheets listed. */
+    suspend fun runs(invoicing: JsonObject, organization: JsonObject?, listed: List<SheetRow>, today: String, timeZone: String): List<RunChoice>? {
+        val stored = listed.map { it.startDayKey to it.endDayKey }.distinct()
+        val runs = engine.selectableTimesheetPaymentRunPeriods(invoicing, stored, today, timeZone)
+            ?.map { (it.text("startDayKey") ?: return null) to (it.text("endDayKey") ?: return null) } ?: return null
+        return since(engine, runs, organization, stored, stored.map { it.first }, timeZone)?.map { (start, end) -> RunChoice(start, end) }
+    }
+
+    companion object {
+        /**
+         * [runs] without those that ended before the list's first day, `payRunListStartDayKey` (1.190.0, point 24: the day the
+         * organisation was made, else the earliest of [storedDayKeys]); a run of a [stored] sheet always stays. Null: no answer.
+         */
+        suspend fun since(
+            engine: RulebookEngine, runs: List<Pair<String, String>>, organization: JsonObject?, stored: Collection<Pair<String, String>>, storedDayKeys: List<String>, timeZone: String,
+        ): List<Pair<String, String>>? {
+            val from = (engine.payRunListStartDayKey(organization?.get("createdAt"), storedDayKeys, timeZone) ?: return null).value ?: return runs
+            return runs.filter { it in stored || it.second >= from }
+        }
+    }
 }
 
 /** How the Exported list is ordered (iOS / web: the four "Sort" choices, newest export first to begin with). */

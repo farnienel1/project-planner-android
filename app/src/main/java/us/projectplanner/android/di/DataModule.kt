@@ -165,10 +165,12 @@ import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.FirebaseObjectStore
 import us.projectplanner.android.data.PayeClaimEditor
 import us.projectplanner.android.data.TimesheetEntryReviewer
+import us.projectplanner.android.data.TimesheetNotSaved
 import us.projectplanner.android.data.OwnTimesheetEntriesSaver
 import us.projectplanner.android.data.OwnTimesheetNotes
 import us.projectplanner.android.data.OwnTimesheetRevisions
 import us.projectplanner.android.data.OwnTimesheetSaver
+import us.projectplanner.android.data.DeclinedEntryNotifier
 import us.projectplanner.android.data.TimesheetEntryAmountEditor
 import us.projectplanner.android.data.TimesheetSubmittedNotifier
 import us.projectplanner.android.data.PersonalSiteAuditEditor
@@ -186,6 +188,7 @@ import us.projectplanner.android.data.BookingSaver
 import us.projectplanner.android.data.replaceFollowUps
 import us.projectplanner.android.data.SubcontractorBookingSaver
 import us.projectplanner.android.data.LateRefusals
+import us.projectplanner.android.data.ReplaceQuestions
 import us.projectplanner.android.data.offline.OutboxSync
 import us.projectplanner.android.data.offline.ReplaySessionContext
 import kotlinx.coroutines.flow.map
@@ -590,6 +593,10 @@ object DataModule {
         queued = replayer,
     )
 
+    /** The question before a Replace of a booking on a signed timesheet: one for the whole app, over whichever page is open. */
+    @Provides @Singleton
+    fun provideReplaceQuestions(): ReplaceQuestions = ReplaceQuestions()
+
     /** Late refusals of booking writes, for the app-wide "Change not saved" alert (iOS `SDKPendingWrites.lateRefusal`). */
     @Provides @Singleton
     fun provideLateRefusals(replayContext: ReplaySessionContext): LateRefusals =
@@ -597,8 +604,8 @@ object DataModule {
 
     /**
      * A booking save (S4, wired by the Schedule booking wizard, S5; iOS `ScheduleOperativeView.proceedWithBooking`):
-     * the "You've Been Booked" notices ([BookingLeaveNotices]), the Replace's signed-timesheet warning
-     * ([SignedTimesheetSheets]), the company-switch check (the open session's organisation), the account check and a
+     * the "You've Been Booked" notices ([BookingLeaveNotices]), the question before a Replace on a signed
+     * timesheet ([SignedTimesheetSheets], [ReplaceQuestions]), the company-switch check (the open session's organisation), the account check and a
      * late refusal's alert. One for the whole app: its saves run one after the other.
      * What a Replace deletes is told as "Booking cancelled" and the overtime reopen notice. Notices run in the app's scope.
      */
@@ -614,6 +621,7 @@ object DataModule {
         lateRefusals: LateRefusals,
         cancelled: BookingCancelledNotifier,
         reopened: OvertimeReopenNotifier,
+        replaceQuestions: ReplaceQuestions,
     ): BookingSaver = BookingSaver(
         engine = engine,
         writer = writer,
@@ -622,6 +630,7 @@ object DataModule {
         online = connectivity.isOnline,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         signedSheets = sheets,
+        askReplace = replaceQuestions::ask,
         // For each booking a Replace deletes: "Booking cancelled" (RULEBOOK §13) and the overtime reopen notice (§25).
         replaceFollowUps = cancelled.replaceFollowUps().and(reopened.replaceFollowUps()),
         openOrganizationId = replayContext::openOrganizationId,
@@ -1359,16 +1368,16 @@ object DataModule {
      * `timesheetEntryReviewWriteFields` in one transaction, online only (`approvals.timesheet_signing`).
      */
     @Provides @Singleton
-    fun provideTimesheetEntryReviewer(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): TimesheetEntryReviewer =
-        TimesheetEntryReviewer(engine, writer, gate, connectivity.isOnline)
+    fun provideTimesheetEntryReviewer(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity, notSaved: TimesheetNotSaved): TimesheetEntryReviewer =
+        TimesheetEntryReviewer(engine, writer, gate, connectivity.isOnline, notSaved = notSaved)
 
     /**
      * A reviewer's ⚙ (a new amount) on a timesheet's price work and expenses (parity A67): `timesheetReviewAmountEdit`
      * then `timesheetSavePlan` in one transaction, online only (`approvals.timesheet_signing`).
      */
     @Provides @Singleton
-    fun provideTimesheetEntryAmountEditor(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): TimesheetEntryAmountEditor =
-        TimesheetEntryAmountEditor(engine, writer, gate, connectivity.isOnline)
+    fun provideTimesheetEntryAmountEditor(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity, notSaved: TimesheetNotSaved): TimesheetEntryAmountEditor =
+        TimesheetEntryAmountEditor(engine, writer, gate, connectivity.isOnline, notSaved = notSaved)
 
     /**
      * Signing your own timesheet (parity A65; iOS `MyTimesheetView.markTimesheetSigned`): the rulebook's signing steps and
@@ -1404,11 +1413,18 @@ object DataModule {
         gate: OfflineGate,
         connectivity: Connectivity,
         auth: AuthRepository,
-    ): OwnTimesheetEntriesSaver = OwnTimesheetEntriesSaver(
-        engine, writer, uploader, gate, connectivity.isOnline,
-        scope = afterwardsScope { logAfterwards("A clean-up after a timesheet entry save failed", it) },
-        signedInUid = { auth.currentUid },
-    )
+        reader: DocumentReader,
+        replayContext: ReplaySessionContext,
+        notices: BookingLeaveNotices,
+        notSaved: TimesheetNotSaved,
+    ): OwnTimesheetEntriesSaver {
+        val scope = afterwardsScope { logAfterwards("A clean-up after a timesheet entry save failed", it) }
+        val rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore))
+        return OwnTimesheetEntriesSaver(
+            engine, writer, uploader, gate, connectivity.isOnline, scope = scope, signedInUid = { auth.currentUid }, notSaved = notSaved,
+            declined = DeclinedEntryNotifier(engine, rosters, notices, scope),
+        )
+    }
 
     /** The "Note to manager" while it is typed (parity A65): kept on this phone until it is saved, gone with the account ([ProjectPlannerApp]). */
     @Provides @Singleton

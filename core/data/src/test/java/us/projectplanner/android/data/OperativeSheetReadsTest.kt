@@ -132,6 +132,8 @@ class OperativeSheetReadsTest {
         "timesheetVersionsForPeriod" to { empty },
         // The organisation's own runs are left to the tests of the list: here only the stored sheets'.
         "selectableTimesheetPaymentRunPeriods" to { a -> a[0].jsonObject.getValue("observedPeriods") },
+        // No first day for the lists of pay runs, unless a test gives one.
+        "payRunListStartDayKey" to { JsonNull },
         "canViewPersonPay" to { JsonPrimitive(true) },
         "timesheetRevisionLabel" to { JsonPrimitive("") },
         "lineManagerIds" to { list(listOf("mia")) },
@@ -1310,12 +1312,20 @@ class OperativeSheetReadsTest {
         "timesheetLatestVersion" to { a -> a[0].jsonArray.last() },
         "timesheetStoredStartDayKey" to { JsonPrimitive("") },
         "resolveTimesheetPeriod" to { a -> a[0].jsonObject.let { o -> obj("startDayKey" to o.getValue("storedStartDayKey"), "endDayKey" to (o["storedEndDayKey"]?.takeIf { it != JsonNull } ?: o.getValue("storedStartDayKey"))) } },
-        // As the packed rule: the newest first, and of one pay run the one under the login they have now, else the last one read.
+        // As the packed rule: the newest first, and of one pay run the one under the login they have now, else the last one read; an
+        // `empty` one gives way to a signed one.
         "ownTimesheetPerPeriod" to { a ->
             listedFrom = a[0].jsonArray.map { it.jsonObject }
             val sorted = listedFrom.sortedWith(compareByDescending<JsonObject> { it.getValue("weekStart").jsonPrimitive.long }.thenBy { it.text("userId").equals(a[1].jsonPrimitive.content, ignoreCase = true) })
-            JsonArray(sorted.associateBy { it.text("startDayKey") to it.text("endDayKey") }.values.toList())
+            val kept = LinkedHashMap<Any, JsonObject>()
+            for (row in sorted) {
+                val run = row.text("startDayKey") to row.text("endDayKey")
+                val signed = kept[run]?.getValue("sheet")?.jsonObject?.get("state")?.let { it != JsonPrimitive("unsigned") } == true
+                if (!signed || "empty" !in row.getValue("sheet").jsonObject) kept[run] = row
+            }
+            JsonArray(kept.values.toList())
         },
+        "timesheetIsEmpty" to { a -> JsonPrimitive("empty" in a[0].jsonObject) },
         "timesheetSheetHasActivity" to { a -> JsonPrimitive(a[0].jsonObject["state"] != JsonPrimitive("unsigned")) },
         // As the packed rule for rows without a last day: the first day must be the same, and one with something on it goes first.
         "pickTimesheetRowForPeriod" to { a ->
@@ -1889,6 +1899,33 @@ class OperativeSheetReadsTest {
             )
             assertEquals(listOf("timesheet_mia_2026-12-07", "timesheet_mia_2026-11-30"), mine.pending.map { it.documentId })
         }
+    }
+
+    /**
+     * Rulebook 1.190.0 (point 22, web `loadOwnTimesheetDraft`): the signed sheet of the login from before is the one listed, and the one
+     * that opens, while the one under the new login is empty. Fails without the fix: the empty one was, asking to be signed again.
+     */
+    @Test fun aSignedSheetOfTheirOlderLoginGoesBeforeAnEmptyNewOne() = runTest(UnconfinedTestDispatcher()) {
+        val sheets = listOf("2026-12-07" to "2026-12-13", "2026-11-30" to "2026-12-06").flatMap { (start, end) ->
+            listOf(sheet("mia-old", start, end, "awaiting"), sheet("mia", start, end, "unsigned", """"empty":true"""))
+        }
+        for (order in listOf(sheets, sheets.reversed())) {
+            val reads = Rules("mia", true, data = stored + ("settings" to order))
+            val mine = mine(pages("mia", reads, true, listed, level = "manager")).value
+            assertEquals("the card", "timesheet_mia-old_2026-12-07" to "awaiting", mine.currentDocumentId to mine.current?.bucket)
+            assertEquals(listOf("2026-11-30–2026-12-06 timesheet_mia-old_2026-11-30 awaiting"), mine.past.map { it.line() })
+            val none = pages("mia", reads, true, listed - "timesheetIsEmpty", level = "manager")
+            assertEquals(PayLoad.RulesUnavailable, none.pay.myTimesheets.first { it == PayLoad.RulesUnavailable || (it as? PayLoad.Ready)?.value?.ownPay == null && it is PayLoad.Ready })
+        }
+    }
+
+    /** Rulebook 1.190.0 (point 24): a pay run that ended before the organisation was made is not offered; one with a sheet always is. */
+    @Test fun aPayRunFromBeforeTheOrganisationWasMadeIsNotListed() = switchOffAndOn { on ->
+        val given = runs("2026-12-07" to "2026-12-13", "2026-11-30" to "2026-12-06", "2026-11-23" to "2026-11-29", "2026-11-16" to "2026-11-22")
+        val answers = listed + mapOf<String, (JsonArray) -> JsonElement>("selectableTimesheetPaymentRunPeriods" to given, "payRunListStartDayKey" to { JsonPrimitive("2026-12-02") })
+        val sheets = listOf(sheet("sam", "2026-11-16", "2026-11-22", "exported"))
+        val sam = pages("sam", Rules("sam", on, data = stored + ("settings" to sheets)), on, answers)
+        assertEquals(listOf("2026-11-30", "2026-11-16"), mine(sam).value.past.map { it.startDayKey })
     }
 
     /** Never both sheets again, and never the phone's own choice. */

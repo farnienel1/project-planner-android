@@ -34,7 +34,7 @@ class TimesheetAmountEditRulesTest {
 
     @Test fun everyContractEntryAmountEditReadsThroughTheWrapper() = runTest {
         val entries = contract("timesheetEntryAmountEdit")
-        assertTrue("timesheetEntryAmountEdit entries: ${entries.size}", entries.size >= 7)
+        assertTrue("timesheetEntryAmountEdit entries: ${entries.size}", entries.size >= 13)
         for (e in entries) {
             val input = e.getValue("input").jsonObject
             val prior = (input["priorDecision"] as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -58,6 +58,16 @@ class TimesheetAmountEditRulesTest {
         assertEquals("approved", back.getValue("managerDecision").jsonPrimitive.content)
         assertEquals(JsonNull, back["managerRevisedAmount"])
         assertEquals(40.0, engine.timesheetEntryEffectiveAmount("approved", null, 40.0)!!, 0.0)
+    }
+
+    /** Rulebook 1.190.0 (point 6): the amounts are compared to the penny, so a penny more is a change, and the same amount is not. */
+    @Test fun aPennyMoreIsAChange() = runTest {
+        val penny = engine.timesheetEntryAmountEdit(null, 40.0, 40.01)!!
+        assertEquals("edited", penny.getValue("managerDecision").jsonPrimitive.content)
+        assertEquals(40.01, penny.number("managerRevisedAmount"), 0.0)
+        val same = engine.timesheetEntryAmountEdit(null, 40.0, 40.001)!!
+        assertEquals("approved", same.getValue("managerDecision").jsonPrimitive.content)
+        assertEquals(JsonNull, same["managerRevisedAmount"])
     }
 
     /** Known issue #810: also said when the entry left the sheet while its form was closed. */
@@ -95,16 +105,16 @@ class TimesheetAmountEditRulesTest {
         }
     }
 
-    /** Rulebook 1.181.0 (P778): the ⚙ box is read by `typedMoney` first, so "£1,250" is 1,250; an empty box is this rule's to answer. */
+    /** Rulebook 1.181.0 (P778): the ⚙ box is read first (`timesheetReviewAmountTyped`, 1.190.0), so "£1,250" is 1,250; an empty box says why. */
     @Test fun aTypedAmountIsReadFirstAndAnEmptyBoxIsRefusedInTheRulesWords() = runTest {
         val sheet = contract("timesheetReviewAmountEdit").first().getValue("input").jsonObject.getValue("sheet").jsonObject
         suspend fun edit(amount: JsonPrimitive) =
             engine.timesheetReviewAmountEdit(sheet, TimesheetAmountEditLists.PRICE_WORK, "PW-1", amount, "UID-LM", true, 1796119200000)!!
-        val typed = engine.typedMoney("£1,250") as TypedAmount.Amount
-        val got = edit(JsonPrimitive(typed.value))
+        val typed = engine.timesheetReviewAmountTyped("£1,250")!!
+        val got = edit(JsonPrimitive(typed.amount))
         assertEquals(JsonNull, got["refusal"])
         assertEquals("""{"managerDecision":"edited","managerRevisedAmount":1250}""", CanonicalJson.write(got["entry"]))
-        assertEquals(TypedAmount.Nothing, engine.typedMoney(""))
+        assertEquals(TimesheetTypedAmount(null, "Enter an amount of 0 or more."), engine.timesheetReviewAmountTyped(""))
         val empty = edit(JsonPrimitive(""))
         assertEquals("badAmount", empty.getValue("refusal").jsonPrimitive.content)
         assertEquals("Enter an amount of 0 or more.", empty.getValue("message").jsonPrimitive.content)

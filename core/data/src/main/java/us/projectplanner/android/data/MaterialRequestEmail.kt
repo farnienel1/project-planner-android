@@ -64,7 +64,7 @@ sealed interface MaterialEmailAnswer {
     data object NotConfigured : MaterialEmailAnswer
 
     /** The function refused it; [reason] is its `error` text (or iOS's words for a bare status). */
-    data class Refused(val status: Int, val reason: String) : MaterialEmailAnswer
+    data class Refused(val status: Int, val reason: String, /** The answer's Retry-After header, as it came. */ val retryAfter: String? = null) : MaterialEmailAnswer
 }
 
 /** Sends one `material_request` call. A fake in tests. */
@@ -134,7 +134,7 @@ object MaterialRequestEmailPayload {
      * 409 `inProgress` is still sending; `unconfirmed` may have gone; anything else is refused with the function's
      * `error` text.
      */
-    fun answer(status: Int, text: String): MaterialEmailAnswer {
+    fun answer(status: Int, text: String, retryAfter: String? = null): MaterialEmailAnswer {
         val json = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: JsonObject(emptyMap())
         fun flag(key: String) = (json[key] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull == true
         if (status == 409 && flag("inProgress")) return MaterialEmailAnswer.StillSending
@@ -142,7 +142,7 @@ object MaterialRequestEmailPayload {
         if (status != 200) {
             val raw = ((json["error"] as? JsonPrimitive)?.takeIf { it.isString }?.content
                 ?: (json["message"] as? JsonPrimitive)?.takeIf { it.isString }?.content).orEmpty().trim()
-            return MaterialEmailAnswer.Refused(status, raw.ifEmpty { "the email service answered $status" })
+            return MaterialEmailAnswer.Refused(status, raw.ifEmpty { "the email service answered $status" }, retryAfter)
         }
         val results = json["results"] as? JsonArray
         val sent = (json["sentCount"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull ?: results?.size ?: 0

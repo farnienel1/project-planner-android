@@ -10,13 +10,12 @@ import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
-import us.projectplanner.android.rulebook.TypedAmount
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.timesheetLoadedSheet
 import us.projectplanner.android.rulebook.timesheetReviewAmountEdit
-import us.projectplanner.android.rulebook.typedMoney
+import us.projectplanner.android.rulebook.timesheetReviewAmountTyped
 
 /** What a reviewer's new amount came to. The screen words each one. */
 sealed interface AmountEditOutcome {
@@ -35,7 +34,7 @@ sealed interface AmountEditOutcome {
     data class Gone(val message: String) : AmountEditOutcome
 
     /**
-     * The rule refused it: [message] is the rule's own words (`typedMoney`'s for a text it cannot read, else
+     * The rule refused it: [message] is the rule's own words (`timesheetReviewAmountTyped`'s for a text that is no amount, else
      * `TIMESHEET_AMOUNT_EDIT_REFUSAL_MESSAGES` through `timesheetReviewAmountEdit`). Nothing written.
      */
     data class Refused(val message: String) : AmountEditOutcome
@@ -57,20 +56,15 @@ sealed interface AmountEditOutcome {
 }
 
 /**
- * What `timesheetReviewAmountEdit` is asked with (`newAmount`) once `typedMoney` read the ⚙ box: the amount, or "" for an empty
- * box, which that rule answers itself ("Enter an amount of 0 or more."). A refused text never gets here: its caller stops first.
- */
-internal fun TypedAmount.asNewAmount(): JsonPrimitive = if (this is TypedAmount.Amount) JsonPrimitive(value) else JsonPrimitive("")
-
-/**
  * The line manager's ⚙ on one price work or expense entry of someone's timesheet (parity A67, RULEBOOK §8 1.139.0 /
  * 1.140.0; web `draftAfterAmountEdit` then `saveTimesheetDraft`). One Firestore transaction on `settings/{documentId}`:
  *
- * 0. the typed text is read by `typedMoney` (1.181.0, P778) before the transaction; a text it cannot read is refused in its words;
+ * 0. the typed text is read by `timesheetReviewAmountTyped` (1.190.0, point 6) before the transaction; an empty box or a text that
+ *    is no amount is refused in its words;
  * 1. the sheet is read fresh and [timesheetEntriesDecidable] asked again: ⚙ is offered only where ✓ / ✕ are (before the
  *    line manager signs);
- * 2. the sheet as the page showed it ([EntryReviewRequest.shown]) goes to `timesheetReviewAmountEdit` with the amount read
- *    ([asNewAmount]); a refusal is shown in the rule's words;
+ * 2. the sheet as the page showed it ([EntryReviewRequest.shown]) goes to `timesheetReviewAmountEdit` with the amount
+ *    read; a refusal is shown in the rule's words;
  * 3. its `sheet` goes to `timesheetSavePlan` as `next`, with the stored sheet and the page's as `loaded`, and what the plan
  *    says is written ([writeEntryReview]): an entry another device added or changed since stays (1.171.0).
  *
@@ -84,6 +78,8 @@ class TimesheetEntryAmountEditor(
     private val gate: OfflineGate,
     private val online: StateFlow<Boolean>,
     private val nowMs: () -> Long = System::currentTimeMillis,
+    /** What a save could not keep, for the page to show until it is closed. */
+    private val notSaved: TimesheetNotSaved = TimesheetNotSaved(engine),
 ) {
     private sealed interface Step {
         data class Done(val write: EntryReviewWrite) : Step
@@ -102,9 +98,8 @@ class TimesheetEntryAmountEditor(
         val gone = engine.textConstant("EDIT_OF_MISSING_DOCUMENT_MESSAGE") ?: return AmountEditOutcome.RulesUnavailable
         val path = "organizations/${session.organizationId}/settings/${request.documentId}"
         val list = TimesheetEntryKinds.field(kind)
-        val typed = engine.typedMoney(amountText) ?: return AmountEditOutcome.RulesUnavailable
-        if (typed is TypedAmount.Refused) return AmountEditOutcome.Refused(typed.message)
-        val amount = typed.asNewAmount()
+        val typed = engine.timesheetReviewAmountTyped(amountText) ?: return AmountEditOutcome.RulesUnavailable
+        val amount = JsonPrimitive(typed.amount ?: return AmountEditOutcome.Refused(typed.error ?: return AmountEditOutcome.RulesUnavailable))
         val at = nowMs()
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
             val stored = read(path) ?: return@transaction Step.Gone
@@ -118,13 +113,13 @@ class TimesheetEntryAmountEditor(
             val follows = edit["follows"] as? JsonObject ?: noAnswer()
             val reapply = (follows["reapplySignedCopy"] as? JsonPrimitive)?.booleanOrNull ?: noAnswer()
             if (reapply) return@transaction Step.SignedCopy
-            Step.Done(writeEntryReview(engine, session, request, path, stored, next, at))
+            Step.Done(writeEntryReview(engine, session, request, path, stored, next, at, notSaved.shown(session, request.documentId)))
         }
         return when (result) {
             is TransactionResult.Committed -> when (val step = result.value) {
-                is Step.Done -> when (val write = step.write) {
-                    EntryReviewWrite.Written -> AmountEditOutcome.Saved
-                    EntryReviewWrite.Unchanged -> AmountEditOutcome.AlreadySaved
+                is Step.Done -> when (val write = step.write.also { notSaved.saved(session, request.documentId, it.plan) }) {
+                    is EntryReviewWrite.Written -> AmountEditOutcome.Saved
+                    is EntryReviewWrite.Unchanged -> AmountEditOutcome.AlreadySaved
                     is EntryReviewWrite.Changed -> AmountEditOutcome.Changed(write.message)
                 }
                 Step.Gone -> AmountEditOutcome.Gone(gone)

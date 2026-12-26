@@ -30,8 +30,12 @@ data class TimesheetExportUi(
     val busy: Boolean get() = exporting || downloading != null
 
     companion object {
-        /** Download PDF has made its file: [kept] goes to the share sheet, or [notKept] says that the phone could not keep it (null). */
-        fun downloaded(kept: File?, notKept: String) = if (kept == null) TimesheetExportUi(message = notKept, failed = true) else TimesheetExportUi(share = kept)
+        /**
+         * Download PDF has made its file: [kept] goes to the share sheet, or [notKept] says that the phone could not keep it
+         * (null). [note]: what the PDF is without, said on the page ([ExportDownload.Ready.note]).
+         */
+        fun downloaded(kept: File?, notKept: String, note: String? = null) =
+            if (kept == null) TimesheetExportUi(message = notKept, failed = true) else TimesheetExportUi(message = note, failed = note != null, share = kept)
     }
 }
 

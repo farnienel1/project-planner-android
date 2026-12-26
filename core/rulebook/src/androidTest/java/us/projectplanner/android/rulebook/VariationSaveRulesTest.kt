@@ -86,7 +86,7 @@ class VariationSaveRulesTest {
     }
 
     @Test fun twoLinesMergedAreOnePersonsHours() = runTest {
-        for (case in contract("variationLabourMergedLine", 3)) {
+        for (case in contract("variationLabourMergedLine", 4)) {
             val added = case.args[1].jsonObject
             val merged = engine.variationLabourMergedLine(case.args[0].jsonObject, added.getValue("operatives").jsonPrimitive.content.toInt(), added.getValue("hoursEach").jsonPrimitive.content.toDouble())
             assertSame(case.name, case.expected, merged)
@@ -94,8 +94,11 @@ class VariationSaveRulesTest {
     }
 
     @Test fun aBlankQuantityIsOne() = runTest {
-        for (case in contract("variationMaterialQuantityTyped", 8)) {
-            assertEquals(case.name, case.expected.jsonPrimitive.content, engine.variationMaterialQuantityTyped((case.plain as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()))
+        for (case in contract("variationMaterialQuantityTyped", 12)) {
+            // 1.190.0: with the text of the line being edited, which is no number.
+            val typed = if (case.args.isEmpty()) case.plain else case.args[0]
+            val stored = case.args.getOrNull(1)?.jsonPrimitive?.content
+            assertEquals(case.name, case.expected.jsonPrimitive.content, engine.variationMaterialQuantityTyped((typed as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty(), stored))
         }
     }
 
