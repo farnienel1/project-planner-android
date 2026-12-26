@@ -96,9 +96,8 @@ class LayoutOpPdf(
             textSize = op.size.toFloat()
             typeface = if (op.bold) BOLD else REGULAR
         }
-        val text = asWritten(op.text)
-        val measured = paint.measureText(text)
-        if (width > 0 && measured > 0f) paint.textScaleX = (width / measured).toFloat().coerceAtMost(MAX_STRETCH)
+        val (text, scale) = lineToDraw(op.text, width, paint::measureText)
+        paint.textScaleX = scale
         c.drawText(text, op.x.toFloat(), op.baseline.toFloat(), paint)
     }
 
@@ -123,10 +122,17 @@ class LayoutOpPdf(
     private companion object {
         val REGULAR: Typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         val BOLD: Typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-
-        /** The phone's sans-serif is within a tenth of Helvetica's width; more than this only comes of a letter measured wide. */
-        const val MAX_STRETCH = 1.2f
     }
+}
+
+/** The phone's sans-serif is within a tenth of Helvetica's width; more than this only comes of a letter measured wide. */
+internal const val MAX_STRETCH = 1.2f
+
+/** [text] as it is drawn ([asWritten]), and how far it is stretched or narrowed to be [width] wide (never past [MAX_STRETCH]; 0: as it is). */
+internal fun lineToDraw(text: String, width: Double, measure: (String) -> Float): Pair<String, Float> {
+    val shown = asWritten(text)
+    val measured = measure(shown)
+    return shown to if (width > 0 && measured > 0f) (width / measured).toFloat().coerceAtMost(MAX_STRETCH) else 1f
 }
 
 /** An Arabic or Hebrew letter (Syriac, Thaana and N'Ko too), or a mark of theirs a figure may follow. */

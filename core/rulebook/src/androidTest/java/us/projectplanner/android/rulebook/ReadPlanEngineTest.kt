@@ -82,7 +82,7 @@ class ReadPlanEngineTest {
      * read every booking also reads the manager site bookings under those ids, and a refusal of that read is "none"; so is that
      * of a login from before, which the plan marks itself (1.194.0). Of no other.
      */
-    @Test fun theBookingPlanIsTheContractsAndOnlyTheManagerDaysMayBeRefused() = runTest {
+    @Test fun theBookingPlanIsTheContractsAndSaysWhatMayBeRefused() = runTest {
         val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray
             .map { it.jsonObject }.filter { it.text("function") == "bookingQueryPlan" }
         assertEquals("samples in the contract", 24, samples.size)

@@ -127,4 +127,17 @@ class LayoutOpRendererTest {
         assertEquals("${mark}Checked by $cohen$mark (12) today", asWritten("Checked by $cohen (12) today"))
         assertEquals("a word comes first, so nothing is needed", "$mark$cohen signed 12", asWritten("$cohen signed 12"))
     }
+
+    /** What [LayoutOpPdf] draws of a line: to the rulebook's width, but never spread out for a letter the rulebook measures wide. */
+    @Test fun aLineIsDrawnToItsWidthAndNeverSpreadOut() {
+        val asked = mutableListOf<String>()
+        val measure = { text: String -> asked += text; 100f }
+        assertEquals("Page 1" to 1.1f, lineToDraw("Page 1", 110.0, measure))
+        assertEquals("narrowed as far as it needs", "Page 1" to 0.5f, lineToDraw("Page 1", 50.0, measure))
+        assertEquals("not past a fifth wider", "Page 1" to 1.2f, lineToDraw("Page 1", 170.0, measure))
+        assertEquals("no width: as it is", "Page 1" to 1f, lineToDraw("Page 1", 0.0, measure))
+        val name = "\u0645\u062d\u0645\u062f"
+        assertEquals("\u200E$name\u200E 5", lineToDraw("$name 5", 100.0, measure).first)
+        assertEquals("measured as it is drawn", "\u200E$name\u200E 5", asked.last())
+    }
 }

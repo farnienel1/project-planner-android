@@ -11,6 +11,7 @@ import android.text.TextPaint
 import us.projectplanner.android.data.WeeklyReport
 import us.projectplanner.android.rulebook.WeeklyReportSection
 import us.projectplanner.android.rulebook.WeeklyReportWords
+import us.projectplanner.android.ui.pdf.asWritten
 import java.io.ByteArrayOutputStream
 
 /** One text the drawer put on a page (for tests): its words, page (from 1), left edge, baseline, size, width and weight. */
@@ -105,7 +106,7 @@ object WeeklyReportPdf {
 
         private fun text(text: String, x: Float, baseline: Float, paint: TextPaint) {
             if (text.isEmpty()) return
-            canvas.drawText(text, x, baseline, paint)
+            canvas.drawText(asWritten(text), x, baseline, paint)
             texts += WeeklyReportPdfText(number, text, x, baseline, paint.textSize, paint.measureText(text), paint.typeface.isBold)
         }
 
