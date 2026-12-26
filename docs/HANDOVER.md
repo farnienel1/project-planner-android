@@ -15,9 +15,9 @@ Its version of 26 Dec (`970d14b8`, 116 files) was read the same way: five small 
 checklist is his: the walkthrough on a phone, Firebase and Google Play. The launch checklist stands at 104 of 134 lines (78%). Launch stays 1 January. What a user would miss is
 `docs/reports/NOT_FINISHED_25DEC.md`; the owner's shortest page is `docs/release/OWNER_FIRST_30_MINUTES.md`.
 
-**The web/iPhone chat's list of 189 smaller faults** (private to the owner) was checked number by number against Android on 26 Dec: 100 were right already, 19 were fixed
-(batch 32), 31 wait for a rulebook function, 18 for the owner's yes, and the rest need nothing here. Each new rulebook version from 1.186.0 on brings the functions; the
-two cures taken out again because they copied the website's own code are on the branches `l189-pay-later` (13) and `l189-safety` (164).
+**The web/iPhone chat's list of 189 smaller faults** (private to the owner) was checked number by number against Android on 26 Dec: 100 were right already, 17 were fixed
+(batch 32), 31 wait for a rulebook function, 20 for the owner's yes, and the rest need nothing here. Each new rulebook version from 1.186.0 on brings the functions; the
+cures taken out again because the rulebook has no answer yet are on the branches `l189-pay-later` (13), `l189-safety` (164), `l189-people` (63) and `l189-bookings` (46).
 
 **What to do next, in this order:** (1) faults the owner or the whole-app walk (`whole-app-walk.yml`) finds; (2) a new rulebook version once it is on web's main, with what waits for it; (3) after launch, what
 the known issues list says "after the launch".
@@ -50,7 +50,7 @@ the time the allowance comes back. On 25 Dec seven hours were lost that way.
 | #439 (batch 30) | Rulebook 1.184.0 and the owner's five answers: "Send for signatures", the lines of share links, the company map, the staff entry of an old login, no other company's pay; the photos of a saved site audit |
 | #440 (batch 31, with batch 30 in it) | A quote or order that fails after its page was left is said over the app; a delete whose answer was lost is no longer told as failed; every row file applied to the two tables; the final not-finished list |
 | #441 | The same for a new record: extra leave days saved with the answer lost can no longer be added twice |
-| batch 32 | Rulebook 1.185.0 (#444) and its five functions; the 189 list's plain faults: changes waiting on the phone survive a sign-out the app does itself, a delete cut off by the signal is finished, a new invitation when none is open, quarter hours in Quick Add, Daily Overview shows what has come; a failed save of a page that was left is said over the app |
+| batch 32 | Rulebook 1.185.0 (#444) and its five functions; the 189 list's plain faults: a delete cut off by the signal is finished, hourly rates on an invitation, quarter hours in Quick Add, Daily Overview shows what has come; a failed save of a page that was left is said over the app |
 
 ### Open with the website, none needed for launch
 

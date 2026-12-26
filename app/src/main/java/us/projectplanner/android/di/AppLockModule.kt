@@ -32,9 +32,8 @@ object AppLockModule {
 
     /**
      * The one sign-out (iOS `AppSignOut.perform`, and `signOutRemovingPushToken` for one the app makes by itself), whoever asked
-     * for it: the phone's queue goes first (kept for that person when they did not choose it), so nothing replays as the next
-     * account, then Firebase signs out, and the lock lets go at once. It lives as long as the app, so the lock's page, the page
-     * under it and a turned phone all know that it is on
+     * for it: the phone's queue goes first, so nothing replays as the next account, then Firebase signs out, and the lock lets
+     * go at once. It lives as long as the app, so the lock's page, the page under it and a turned phone all know that it is on
      * its way.
      */
     @Provides @Singleton

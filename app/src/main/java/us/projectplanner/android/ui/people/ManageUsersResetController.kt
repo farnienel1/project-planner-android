@@ -78,7 +78,6 @@ class ManageUsersResetController(
             SignUpEmailResult.Offline -> Answer(false, words.offline(), passedOn)
             SignUpEmailResult.RulesUnavailable -> Answer(false, words.rules, passedOn)
             is SignUpEmailResult.NoInvitation -> Answer(false, result.message, passedOn)
-            is SignUpEmailResult.NotInvited -> Answer(false, result.message, passedOn)
             is SignUpEmailResult.NotSent -> Answer(false, words.signUpNotSent(result.why), passedOn)
             SignUpEmailResult.Unconfirmed -> Answer(false, words.signUpUnconfirmed, passedOn)
         }

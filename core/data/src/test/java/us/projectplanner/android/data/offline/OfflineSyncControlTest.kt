@@ -93,8 +93,8 @@ class OfflineSyncControlTest {
         assertTrue(control.refused.value.isEmpty())
     }
 
-    /** RULEBOOK §29: a chosen sign-out removes the person's site audit drafts, a forced one keeps them; so does the queue. */
-    @Test fun onlyAChosenSignOutClearsTheDraftsAndTheQueue() = runTest {
+    /** RULEBOOK §29: a chosen sign-out removes the person's site audit drafts, a forced one keeps them. The queue goes either way. */
+    @Test fun onlyAChosenSignOutClearsTheDrafts() = runTest {
         for (chosen in listOf(false, true)) {
             val replayer = OutboxReplayer(store, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), engine, backgroundScope)
             var draftsCleared = false
@@ -102,9 +102,7 @@ class OfflineSyncControlTest {
             store.enqueue(partialEntry(id = "a"))
             control.clearOnSignOut(chosen)
             assertEquals(chosen, draftsCleared)
-            assertTrue("nothing for the next account", control.entries.value.isEmpty())
-            store.signedIn("u1")
-            assertEquals(if (chosen) emptyList() else listOf("a"), control.entries.value.map { it.id })
+            assertTrue(control.entries.value.isEmpty())
         }
     }
 
@@ -160,32 +158,6 @@ class OfflineSyncControlTest {
         testScheduler.runCurrent()
         assertTrue(control.entries.value.isEmpty())
         assertTrue(control.refused.value.isEmpty())
-    }
-
-    /** A sign-out somebody chose takes their own changes, never what waits here for somebody else, and counts only theirs. */
-    @Test fun aChosenSignOutLeavesSomebodyElsesChanges() = runTest {
-        val (replayer, control) = parts()
-        online.value = false
-        store.enqueue(partialEntry(id = "a"))
-        control.clearOnSignOut(chosen = false)
-        replayer.takeUpAccount("u2")
-        store.enqueue(partialEntry(id = "b", path = "users/u2", userId = "u2"))
-        assertEquals(1, control.waitingCount.first())
-        assertEquals(1, control.syncBeforeSignOut("u2"))
-        control.clearOnSignOut()
-        replayer.takeUpAccount("u1")
-        assertEquals(listOf("a"), control.entries.value.map { it.id })
-    }
-
-    /** Signed out by the app while a change is on its way: it is not kept as well once the server has it. */
-    @Test fun aChangeSentDuringAForcedSignOutIsNotKept() = runTest {
-        val (replayer, control) = parts()
-        store.enqueue(partialEntry(id = "a"))
-        sink.onUpdate = { backgroundScope.launch { control.clearOnSignOut(chosen = false) }; testScheduler.runCurrent() }
-        replayer.replay("u1")
-        replayer.takeUpAccount("u1")
-        assertEquals(1, sink.written.size)
-        assertTrue(control.entries.value.isEmpty())
     }
 
     /** Home's ↻ Refresh and pull to refresh, online: what is waiting is sent before the call returns. */

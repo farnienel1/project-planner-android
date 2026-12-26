@@ -116,13 +116,7 @@ class OutboxStore(
     private val sent = ArrayDeque<String>()
     private var loaded = false
 
-    /**
-     * Changes in the same file that somebody who is not signed in now queued: kept for when they are back ([signedIn]), and
-     * in nothing this class shows or sends.
-     */
-    private var others: List<OutboxEntry> = emptyList()
-
-    /** Every queued entry of the account signed in, oldest first (before [signedIn] was told of one: every entry). */
+    /** Every queued entry, oldest first. */
     val entries: StateFlow<List<OutboxEntry>> = state.asStateFlow()
 
     /** Goes up when there is something new to send (a change queued, a Retry), so [OutboxSync] starts a pass. */
@@ -173,7 +167,6 @@ class OutboxStore(
     /** Takes [id] out of the queue because it was sent (the replayer's `Sent`). */
     suspend fun remove(id: String) = lock.withLock {
         loadLocked()
-        others = others.filterNot { it.id == id }
         save(state.value.filterNot { it.id == id })
         sent.addLast(id)
         while (sent.size > SENT_KEPT) sent.removeFirst()
@@ -189,12 +182,8 @@ class OutboxStore(
      */
     suspend fun removeAndRestore(id: String) = lock.withLock {
         loadLocked()
-        val entry = state.value.firstOrNull { it.id == id }
-        if (entry != null) return@withLock save(restoreTaken(state.value.filterNot { it.id == id }, entry))
-        // Answered after its account was signed out ([setAside]).
-        val away = others.firstOrNull { it.id == id } ?: return@withLock
-        others = restoreTaken(others.filterNot { it.id == id }, away)
-        save(state.value)
+        val entry = state.value.firstOrNull { it.id == id } ?: return@withLock
+        save(restoreTaken(state.value.filterNot { it.id == id }, entry))
     }
 
     /**
@@ -535,31 +524,8 @@ class OutboxStore(
             entityId.trim().equals(documentId.trim(), ignoreCase = true)
 
     /**
-     * [userId] is signed in: [entries] are theirs only, the ones kept from their last time here included; anybody else's
-     * wait in the file for them.
-     */
-    suspend fun signedIn(userId: String) = lock.withLock {
-        loadLocked()
-        val back = others.any { it.userId.trim() == userId.trim() }
-        val (theirs, away) = (others + state.value).partition { it.userId.trim() == userId.trim() }
-        others = away
-        state.value = theirs
-        if (back) changeCount.value++
-    }
-
-    /**
-     * The account was signed out without choosing to (an expired session, a locked company): what it queued stays in the
-     * file for when that person is back, and leaves [entries] so nothing shows or replays as the next account.
-     */
-    suspend fun setAside() = lock.withLock {
-        loadLocked()
-        others = others + state.value
-        state.value = emptyList()
-    }
-
-    /**
-     * A sign-out the person chose: everything they queued goes (iOS `clearDeviceQueuesOnSignOut`). They were told first how
-     * many changes this discards. What is kept for somebody else stays.
+     * Sign-out: everything queued on this phone goes, so nothing replays as the next account (iOS
+     * `clearDeviceQueuesOnSignOut`). The person was told first how many changes this discards.
      */
     suspend fun clearAll() = lock.withLock {
         loadLocked()
@@ -697,7 +663,7 @@ class OutboxStore(
 
     /** Saved to the file first: if that fails, the queue on screen still matches the queue on disk. */
     private suspend fun save(list: List<OutboxEntry>) {
-        val text = json.encodeToString(ListSerializer(OutboxEntry.serializer()), list + others)
+        val text = json.encodeToString(ListSerializer(OutboxEntry.serializer()), list)
         withContext(io) { file.write(text) }
         state.value = list
     }
