@@ -23,6 +23,7 @@ import org.junit.Test
 import us.projectplanner.android.data.offline.MemoryOutboxFile
 import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.data.offline.OutboxStore
+import us.projectplanner.android.data.offline.ReplayBookingAccess
 import us.projectplanner.android.data.offline.cannedBookingRules
 import us.projectplanner.android.data.offline.deletePayload
 import us.projectplanner.android.data.offline.saveEntry
@@ -135,6 +136,14 @@ internal val cannedEditRules: Map<String, (JsonArray) -> JsonElement> = cannedBo
             else -> JsonObject(mapOf("set" to JsonObject(mapOf("otMultiplierOverride" to JsonPrimitive(next))), "remove" to empty))
         }
     },
+    // bookings.ts: the one list that has the id; in neither, or in both, it is not known.
+    "jobCollectionForJobId" to { a ->
+        fun inList(kind: String) = a[1].jsonObject.getValue(kind).jsonArray.any { it.txt() == a[0].txt() }
+        when {
+            inList("projects") == inList("smallWorks") -> JsonNull
+            else -> JsonPrimitive(if (inList("projects")) "projects" else "smallWorks")
+        }
+    },
     // bookings.ts: the job's collection as given, a manager booking's from its place when none is; `{}` when unknown or no job.
     "bookingJobCollectionFields" to { a ->
         val b = a[0].jsonObject
@@ -198,7 +207,16 @@ class BookingEditorTest {
         inFlightWaitMillis = 3_000, now = { 7L }, newId = { "q${ids++}" },
         cancelled = { cancelled += it },
         reopened = { reopened += it.copy(changeId = "") },
+        loadedJobs = { loaded },
     )
+
+    /** The jobs the open session has loaded; null: none yet. */
+    private var loaded: ReplayBookingAccess? = null
+
+    private fun loadedJobs(projects: List<String> = emptyList(), smallWorks: List<String> = emptyList(), twins: List<String> = emptyList()): ReplayBookingAccess {
+        fun of(kind: String, ids: List<String>) = ids.map { obj("id" to it, "collection" to kind) }
+        return ReplayBookingAccess(manager, of("projects", projects) + of("smallWorks", smallWorks), emptyList(), of("smallWorks", twins))
+    }
 
     private fun obj(vararg pairs: Pair<String, Any?>) = JsonObject(pairs.associate { (k, v) -> k to json(v) })
     private fun json(v: Any?): JsonElement = when (v) {
@@ -323,8 +341,10 @@ class BookingEditorTest {
         assertEquals(BookingEditResult.RulesUnavailable, noReader.saveEdit(session, mine, labour(), times))
         assertEquals(BookingEditResult.RulesUnavailable, noReader.delete(session, mine, labour()))
         assertNull(noReader.removeAction(mine, labour(), "Europe/London"))
-        for (rule in listOf("BOOKING_SLOT_WRITE_GROUP", "bookingJobCollectionFields")) {
-            assertEquals(rule, BookingEditResult.RulesUnavailable, editor(CannedEngine(cannedEditRules - rule)).saveEdit(session, mine, labour(), times))
+        val fullDay = JsonObject(times + mapOf("timeSlot" to JsonPrimitive("FULL DAY"), "workStartTime" to JsonNull, "workEndTime" to JsonNull))
+        loaded = loadedJobs(projects = listOf("job1"))
+        for (rule in listOf("BOOKING_SLOT_WRITE_GROUP", "bookingJobCollectionFields", "jobCollectionForJobId")) {
+            assertEquals(rule, BookingEditResult.RulesUnavailable, editor(CannedEngine(cannedEditRules - rule)).saveEdit(session, mine, labour(), fullDay))
         }
         val noTombstone = editor(CannedEngine(cannedEditRules - "bookingTombstoneWriteFields"))
         assertEquals(BookingEditResult.RulesUnavailable, noTombstone.delete(session, mine, labour()))
@@ -382,20 +402,38 @@ class BookingEditorTest {
     // MARK: - The job's collection (RULEBOOK §17: "written on create and edit by both apps")
 
     @Test fun anEditGivesABookingFromBeforeItsJobsCollection() = runTest {
-        val smallWork = mine.copy(job = JsonObject(myJob + ("collection" to JsonPrimitive("smallWorks"))))
-        assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, smallWork, labour(), times))
+        loaded = loadedJobs(projects = listOf("job2"), smallWorks = listOf("job1"))
+        assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, mine, labour(), times))
         assertEquals("smallWorks" to "07:00", sink.written.single().second.let { it["jobCollection"] to it["workStartTime"] })
         // Waiting to be sent, the same.
         online.value = false
-        assertEquals(BookingEditResult.Queued, editor().saveEdit(session, smallWork, labour(), times))
+        assertEquals(BookingEditResult.Queued, editor().saveEdit(session, mine, labour(), times))
         assertEquals(JsonPrimitive("smallWorks"), store.entries.value.single().savePayload().set["jobCollection"])
     }
 
+    /**
+     * One id stored as a project and as a small work (older iPhone builds made such pairs): which of the two an old booking is on
+     * is not known, so none is guessed, also for an admin whose page has the project. With "projects" on it the small work's
+     * manager could no longer change it. A manager's own booking says it by its place. The same before the jobs are loaded.
+     */
+    @Test fun aJobStoredInBothCollectionsIsNeverGuessed() = runTest {
+        val admin = obj("role" to obj("isSuperAdmin" to false, "isAdmin" to true, "isManager" to false, "isOperativeMode" to false), "uid" to "m1", "ids" to listOf("m1"))
+        val project = BookingAccess(admin, obj("id" to "job1", "collection" to "projects", "managerIds" to listOf("m2")), emptyList())
+        for (jobs in listOf(loadedJobs(projects = listOf("job1"), twins = listOf("job1")), null)) {
+            loaded = jobs
+            assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, project, labour(), times))
+            assertFalse("jobCollection" in sink.written.last().second)
+            assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, project, own("small_work"), times))
+            assertEquals("smallWorks", sink.written.last().second["jobCollection"])
+        }
+    }
+
+    private fun own(place: String) = EditableBooking("managerSiteBookings", "s1", obj(
+        "userId" to "m1", "locationType" to place, "locationId" to "job1", "date" to obj("seconds" to 1795478400L, "nanoseconds" to 0),
+        "timeSlot" to "CUSTOM_HOURS", "workStartTime" to "07:30", "workEndTime" to "16:00", "isBreakRemoved" to false,
+    ))
+
     @Test fun aManagersOwnBookingGetsItFromItsPlaceAndAnOfficeDayNone() = runTest {
-        fun own(place: String) = EditableBooking("managerSiteBookings", "s1", obj(
-            "userId" to "m1", "locationType" to place, "locationId" to "job1", "date" to obj("seconds" to 1795478400L, "nanoseconds" to 0),
-            "timeSlot" to "CUSTOM_HOURS", "workStartTime" to "07:30", "workEndTime" to "16:00", "isBreakRemoved" to false,
-        ))
         assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, mine, own("small_work"), times))
         assertEquals("smallWorks", sink.written.last().second["jobCollection"])
         assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, mine, own("office"), times))
@@ -403,11 +441,11 @@ class BookingEditorTest {
     }
 
     @Test fun aCollectionAlreadyThereOrAnUnchangedEditWritesNone() = runTest {
-        val project = mine.copy(job = JsonObject(myJob + ("collection" to JsonPrimitive("projects"))))
+        loaded = loadedJobs(projects = listOf("job1"))
         val stored = labour().let { it.copy(stored = JsonObject(it.stored + ("jobCollection" to JsonPrimitive("projects")))) }
-        assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, project, stored, times))
+        assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, mine, stored, times))
         assertFalse("jobCollection" in sink.written.single().second)
-        assertEquals(BookingEditResult.NothingToSave, editor().saveEdit(session, project, labour(), obj("workStartTime" to "07:30")))
+        assertEquals(BookingEditResult.NothingToSave, editor().saveEdit(session, mine, labour(), obj("workStartTime" to "07:30")))
         assertEquals(1, sink.written.size)
     }
 

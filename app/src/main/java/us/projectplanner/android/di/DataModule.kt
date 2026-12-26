@@ -808,8 +808,10 @@ object DataModule {
         connectivity: Connectivity,
         cancelled: BookingCancelledNotifier,
         reopened: OvertimeReopenNotifier,
+        context: ReplaySessionContext,
     ): BookingEditor = BookingEditor(
         engine, writer, store, connectivity.isOnline, cancelled = cancelled, reopened = reopened, signedInUid = { Firebase.auth.currentUser?.uid },
+        loadedJobs = { session -> context.current(session.organizationId, session.uid)?.bookingAccess() },
     )
 
     /**
