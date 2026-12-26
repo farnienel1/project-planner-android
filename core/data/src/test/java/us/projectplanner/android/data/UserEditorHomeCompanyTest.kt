@@ -15,6 +15,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
@@ -328,7 +329,8 @@ class UserEditorHomeCompanyTest {
 
     @Test fun deactivateTurnsOffTheirEntriesAndNotesWhichInOneBatch() = runTest {
         assertEquals(UserEditSave.Saved(), editor(reads = entries()).save(session, UserEdit(loaded(away), active = false)))
-        assertEquals("the status here, then their entries", listOf(1, 3), sink.batches.map { it.size })
+        assertEquals("the status here first", here to false, sink.written.first().let { it.first to it.second["accountActive"] })
+        assertEquals("then their entries and the note, in one batch", listOf(3), sink.batches.map { it.size })
         assertEquals(
             listOf(
                 "organizations/org1/operatives/op1" to mapOf("isActive" to false),
@@ -353,8 +355,11 @@ class UserEditorHomeCompanyTest {
 
     /** A save that leaves the status alone reads and turns nothing; nor does one of this company's own people, or of an account that names none. */
     @Test fun nobodyElsesEntriesAreTurned() = runTest {
+        val named = entries()
+        assertEquals(UserEditSave.Saved(), editor(reads = named).save(session, UserEdit(loaded(away), name = NameEdit("Samira", "Lee"))))
+        assertEquals("the name looks the lists through; whose entries they are is not asked", listOf("organizations/org1/operatives", "organizations/org1/managers"), named.asked.map { it.first })
+        assertFalse(here in named.opened)
         val reads = entries()
-        assertEquals(UserEditSave.Saved(), editor(reads = reads).save(session, UserEdit(loaded(away), name = NameEdit("Samira", "Lee"))))
         for (person in listOf(home, noCompany)) assertEquals(UserEditSave.Saved(), editor(reads = reads).save(session, UserEdit(loaded(person), active = false)))
         assertEquals(emptyList<Any>(), reads.asked)
         assertTrue(sink.written.none { "/operatives/" in it.first || "/managers/" in it.first })
@@ -369,12 +374,12 @@ class UserEditorHomeCompanyTest {
     /** Something could not be read: the status here stands, no entry is touched, the page says so, and Try again finishes it. */
     @Test fun entriesThatCannotBeReadAreFinishedByTryAgain() = runTest {
         for (gone in listOf("operatives", "managers", "userEmails", here)) {
-            sink.batches.clear()
+            sink.written.clear()
             val out = editor(reads = entries(failing = setOf(gone))).save(session, UserEdit(loaded(away), active = false))
             assertTrue("$gone: $out", out is UserEditSave.SavedRowNotUpdated)
-            assertEquals("$gone: the status alone", listOf(listOf(here)), sink.batches.map { ops -> ops.map { it.path } })
+            assertEquals("$gone: the status alone", listOf(here), sink.written.map { it.first })
         }
-        sink.batches.clear()
+        assertEquals("no entry was touched", emptyList<Any>(), sink.batches)
         assertEquals(UserEditSave.Saved(), editor(reads = entries()).save(session, UserEdit(loaded(away).copy(active = false), retryRow = true, retryActive = true)))
         assertEquals("the entries, not the status again", listOf(3), sink.batches.map { it.size })
     }
