@@ -16,6 +16,10 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import us.projectplanner.android.rulebook.parseAnnualLeaveDefaults
+import us.projectplanner.android.rulebook.memberDetailsNotLoadedMessage
+import us.projectplanner.android.rulebook.memberDetailText
+import us.projectplanner.android.rulebook.MemberDetailsRead
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.EditUserAccess
 import us.projectplanner.android.rulebook.EditUserSections
@@ -99,6 +103,13 @@ internal suspend fun shownSensitiveFields(engine: RulebookEngine, read: TaxIdsRe
 
 /** `ANNUAL_LEAVE_ALLOWANCE_COPY`'s toggle words and the stored switch (`hasAnnualLeaveAllowance`). */
 data class AllowanceToggle(val title: String, val description: String, val note: String, val on: Boolean)
+
+/**
+ * What Edit user says of somebody whose own company is another one, whose details here are on this company's own record
+ * (RULEBOOK §11, 1.195.0). [noneText]: where nothing is set (`memberDetailText`), "Not set", "…" while the record is read or
+ * "Not loaded". [read]: false until it is read, and then none of it is changed. [failed]: `MEMBER_DETAILS_NOT_LOADED_MESSAGE`.
+ */
+data class MemberDetailsShown(val noneText: String, val read: Boolean, val failed: String?)
 
 /** One person's Edit user page (parity A56). */
 sealed interface EditUserState {
@@ -195,6 +206,8 @@ sealed interface EditUserState {
         val linkedRow: LinkedRowInputs? = null,
         /** The person's own leave figures (parity A64), where [EditUserSections.allowance] lets the viewer change them; else null. */
         val entitlement: LeaveEntitlement? = null,
+        /** Of somebody whose own company is another one: how far the read of their details here is. Null: those are on their account. */
+        val details: MemberDetailsShown? = null,
         /** The company's stored `annualLeaveDefaults` map, for the days a blank box stands for (`addUserLeaveDaysCheck`). */
         val leaveDefaults: JsonObject? = null,
         /** The person's pay, employment type and previous rates, where the viewer may see them (`canViewPersonPay`); else null. */
@@ -449,6 +462,13 @@ class EditUserData(
         if (here is ActiveHere.Waiting) return here.state
         val person = if (here is ActiveHere.Known) JsonObject(summary.person + ("isActive" to JsonPrimitive(here.active))) else summary.person
 
+        val details = person.detailsHere?.let { read ->
+            MemberDetailsShown(
+                noneText = engine.memberDetailText(null, read) ?: return unavailable,
+                read = read == MemberDetailsRead.Loaded,
+                failed = if (read == MemberDetailsRead.Failed) engine.memberDetailsNotLoadedMessage() ?: return unavailable else null,
+            )
+        }
         val rows = engine.permissionToggleRows(level, stored, "edit", isSelf) ?: return unavailable
         val candidates = engine.lineManagerCandidates(person, roster) ?: return unavailable
         val selected = engine.lineManagerSelectedIds(person, roster) ?: return unavailable
@@ -565,7 +585,8 @@ class EditUserData(
             tradeCustom = person.text("tradeTypeCustom").orEmpty(),
             tradeTypes = tradeTypes,
             linkedRow = linkedRow,
-            entitlement = if (access.sections.allowance) LeaveEntitlement.of(person) ?: return unavailable else null,
+            entitlement = if (access.sections.allowance && details?.read != false) entitlement(person, creatorDoc) ?: return unavailable else null,
+            details = details,
             leaveDefaults = organizationAnnualLeaveDefaultsMap(creatorDoc),
             pay = pay,
             organizationName = session.organizationName,
@@ -576,6 +597,13 @@ class EditUserData(
             canChangeOwnEmail = access.canEdit && isSelf && person.flag("ghost") != true,
             payNotRead = if (summary.payUnread == OtherCompanyPayUnread.Failed) engine.payNotReadMessage() ?: return unavailable else null,
         )
+    }
+
+    /** Their figures; the carry-over of somebody whose own company is another one is this company's default while it set none. */
+    private suspend fun entitlement(person: JsonObject, orgDoc: JsonObject): LeaveEntitlement? {
+        if (person.detailsHere == null) return LeaveEntitlement.of(person)
+        val defaults = engine.parseAnnualLeaveDefaults(organizationAnnualLeaveDefaultsMap(orgDoc)) ?: return null
+        return (LeaveBalanceInputs.withCarryOver(engine, person, defaults) ?: return null).value?.let(LeaveEntitlement::of)
     }
 
     private fun JsonObject.flag(name: String): Boolean? = (this[name] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull

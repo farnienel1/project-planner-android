@@ -59,6 +59,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasText
+import us.projectplanner.android.data.MemberDetailsShown
 import us.projectplanner.android.data.TradePick
 import us.projectplanner.android.rulebook.StaffTradeType
 import androidx.compose.ui.test.assertTextContains
@@ -221,6 +224,50 @@ class EditUserContentTest {
         rule.onNodeWithText("Profile photo updated.").assertIsDisplayed()
         rule.onNodeWithTag("editUserDialogModifier.ok").performClick()
         assertEquals("ok", taps.last())
+    }
+
+    /**
+     * 1.195.0: what this company has of somebody whose own company is another one. Until it is read, and when it could not be, the
+     * number, the trade and the leave settings say so and take nothing, and no leave figure is shown; "Not set" is typed over.
+     */
+    @Test fun whatIsNotKnownOfSomebodyOfAnotherCompanyIsSaidAndNotChanged() {
+        val message = "This person's details here could not be loaded. Check your connection and try again."
+        val nothing = JsonObject(person - "mobileNumber")
+        fun visitor(text: String, read: Boolean, failed: String?) = loaded().let {
+            it.copy(person = nothing, summary = it.summary.copy(person = nothing), stored = nothing, canChangeMobile = true, details = MemberDetailsShown(text, read, failed), tradePreset = "", canEdit = true)
+        }
+        val states = listOf(visitor("…", read = false, failed = null), visitor("Not loaded", read = false, failed = message), visitor("Not set", read = true, failed = null))
+        var state by mutableStateOf(states.first())
+        val content = @androidx.compose.runtime.Composable {
+            EditUserContent(PageState.Ready(ui(state, tradeLabel = state.details!!.noneText).copy(mobile = "")), Recorder(), onCancel = {})
+        }
+        rule.showUnderEachCondition(content = { content() }) { condition ->
+            for (shown in states) {
+                rule.runOnIdle { state = shown }
+                val words = shown.details!!
+                fun to(tag: String) = rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag(tag))
+                to("editUser.mobile")
+                rule.onNodeWithTag("editUser.mobile").apply { if (words.read) assertIsEnabled() else assertIsNotEnabled() }
+                rule.onNodeWithTag("editUser.detail.mobile").assert(hasAnyDescendant(hasText(words.noneText)))
+                to("editUser.trade")
+                rule.onNodeWithTag("editUser.trade").apply { if (words.read) assertIsEnabled() else assertIsNotEnabled() }
+                if (words.read) {
+                    to("editUser.annualLeaveAllowance")
+                    rule.onNodeWithTag("editUser.leaveNotRead").assertDoesNotExist()
+                } else {
+                    to("editUser.leaveNotRead")
+                    rule.onNodeWithTag("editUser.leaveNotRead").assertTextEquals(words.noneText)
+                    rule.onNodeWithTag("editUser.annualLeaveAllowance").assertDoesNotExist()
+                }
+                if (words.failed == null) rule.onNodeWithTag("editUser.detailsNotRead").assertDoesNotExist()
+                else {
+                    to("editUser.detailsNotRead")
+                    rule.onNodeWithTag("editUser.detailsNotRead").assertTextEquals(message)
+                    rule.textOf("editUser.detailsNotRead").assertTextNotCut()
+                    if (condition.dark) rule.textOf("editUser.detailsNotRead").assertStandsOutInDark()
+                }
+            }
+        }
     }
 
     @Test fun theCameraIsNotShownToWhoeverMayNotChangeThePhoto() {

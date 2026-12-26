@@ -120,6 +120,7 @@ import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.data.SensitiveFields
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.PermissionToggleRow
+import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -366,6 +367,16 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
             Text(outOfSync, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.AmberText)
         }
     }
+    // This company's own details of somebody whose own company is another one could not be read (web's banner, 1.195.0).
+    item {
+        loaded.details?.failed?.let { message ->
+            Text(
+                message, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.RedText,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(PPInk.RedTint).padding(12.dp)
+                    .spokenWhenItAppears().testTag("$tag.detailsNotRead"),
+            )
+        }
+    }
     // iOS `editUser.payLoading` and `editUserFormSections.disabled(payRecordLoading)`: until the person's pay is read, everything
     // under this line is grey and takes nothing ([EditUserUi.takesChanges]).
     item {
@@ -392,7 +403,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
     // `editUserAccess(...).sections.allowance` (1.128.0, P226).
     if (loaded.sections.allowance) {
         item { SectionTitle(loaded.allowance.title) }
-        item {
+        if (loaded.details?.read == false) item {
+            // Whether they have an allowance here, and which, is not known: nothing to change and no figure.
+            Card { Text(loaded.details?.noneText.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(14.dp).testTag("$tag.leaveNotRead")) }
+        } else item {
             Card {
                 ToggleRow(Icons.Rounded.EventAvailable, PPInk.Blue, PPInk.BlueTint, loaded.allowance.title, loaded.allowance.description, ui.allowanceOn, enabled = !ui.payLoading, tag = "$tag.annualLeaveAllowance", onChange = actions::setAllowance)
                 Text(loaded.allowance.note, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp))
@@ -569,8 +583,9 @@ private fun DetailsCard(ui: EditUserUi, actions: EditUserActions, tag: String, r
             }
             RowDivider(start = 58.dp)
             val mobile = ui.mobile
-            if (mobile != null) MobileRow(mobile, ui.draft, enabled = ui.takesChanges, actions, tag)
-            else StaticRow(Icons.Rounded.Phone, PPInk.Green, PPInk.GreenTint, stringResource(R.string.edit_user_mobile), person.textOrDash("mobileNumber"), "$tag.detail.mobile")
+            val none = loaded.details?.noneText?.takeIf { person.text("mobileNumber").isNullOrBlank() }
+            if (mobile != null) MobileRow(mobile, ui.draft, enabled = ui.takesChanges && loaded.details?.read != false, actions, tag, none)
+            else StaticRow(Icons.Rounded.Phone, PPInk.Green, PPInk.GreenTint, stringResource(R.string.edit_user_mobile), none ?: person.textOrDash("mobileNumber"), "$tag.detail.mobile")
         } else {
             RowDivider(start = 58.dp)
             StaticRow(Icons.Rounded.Person, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.edit_user_app_access), loaded.summary.ghostBadge, "$tag.detail.appAccess")
@@ -659,7 +674,7 @@ private fun TradePicker(ui: EditUserUi, actions: EditUserActions, tag: String) {
     Box {
         ChevronRow(
             Icons.Rounded.Bolt, PPInk.RedText, PPInk.RedTint, stringResource(R.string.edit_user_trade), ui.tradeLabel,
-            enabled = ui.takesChanges, tag = "$tag.trade",
+            enabled = ui.takesChanges && ui.loaded.details?.read != false, tag = "$tag.trade",
         ) { open = true }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             ui.loaded.tradeTypes.forEach { trade ->

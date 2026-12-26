@@ -560,7 +560,8 @@ private fun ProfilePage(
                         ValueRow(stringResource(R.string.profile_email), it, "settingsProfileDetail.email")
                     }
                     CardDivider()
-                    MobileRow(edit.mobileShown(p), enabled = !edit.saving, onChange = actions.onMobile)
+                    // In a company that is not their own, its number of them (1.195.0): nothing is typed over one not read.
+                    MobileRow(edit.mobileShown(p), enabled = !edit.saving && p.detailsRead, none = p.mobileNoneText, onChange = actions.onMobile)
                     edit.mobileNote?.let { NoteLine(it, mobile = true, tag = "settingsProfileDetail.mobileNumberMessage") }
                     CardDivider()
                     if (p.organizationName != null) {
@@ -659,13 +660,13 @@ private fun PayNotRead(message: String, onRetry: () -> Unit) {
 
 /** iOS `mobileRow`: "Mobile number" with the number editable at the end of the row. */
 @Composable
-private fun MobileRow(value: String, enabled: Boolean, onChange: (String) -> Unit) {
+private fun MobileRow(value: String, enabled: Boolean, none: String?, onChange: (String) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.profile_mobile), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
         Spacer(Modifier.width(12.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
             if (value.isEmpty()) {
-                Text(stringResource(R.string.profile_mobile_hint), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.End)
+                Text(none ?: stringResource(R.string.profile_mobile_hint), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.End)
             }
             BasicTextField(
                 value = value,

@@ -559,7 +559,9 @@ class EditUserController(
         val required = rules.lineManagerRequired(person, loaded.roster) ?: return null
         val rows = loaded.permissionRows.map { row -> d.toggles[row.field]?.takeIf { row.editable }?.let { row.copy(value = it) } ?: row }
         val trade = d.trade ?: TradePick(loaded.tradePreset, loaded.tradeCustom)
-        val tradeLabel = rules.tradeLabel(trade.preset, trade.custom) ?: return null
+        // Of somebody whose own company is another one a trade this company has not set reads "Not set" (or why it is not known).
+        val tradeLabel = loaded.details?.noneText?.takeIf { trade.preset.isBlank() && trade.custom.isBlank() }
+            ?: rules.tradeLabel(trade.preset, trade.custom) ?: return null
         val entitlement = leaveShown(loaded, d)?.let { entitlementUi(it, d.leave, loaded.viewerIsAdmin) ?: return null }
         val tradeCustomShown = loaded.sections.trade && (rules.tradeNeedsWords(trade.preset) ?: return null)
         return EditUserUi(

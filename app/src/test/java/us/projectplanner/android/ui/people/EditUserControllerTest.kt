@@ -23,6 +23,7 @@ import org.junit.Test
 import us.projectplanner.android.data.AllowanceToggle
 import us.projectplanner.android.data.EditUserState
 import us.projectplanner.android.data.LineManagerPick
+import us.projectplanner.android.data.MemberDetailsShown
 import us.projectplanner.android.data.PersonState
 import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.data.ReadRetries
@@ -460,6 +461,17 @@ class EditUserControllerTest {
     }
 
     // MARK: The trade (1.146.0, P303)
+
+    /** 1.195.0: of somebody of another company a trade this company has not set reads "Not set", until one is picked. */
+    @Test
+    fun aTradeThisCompanyHasNotSetReadsSo() = runTest {
+        val run = start(ready(tradePreset = "").copy(details = MemberDetailsShown("Not set", read = true, failed = null)))
+        assertEquals("Not set", run.ui.tradeLabel)
+        run.controller.setTradePreset("Other")
+        runCurrent()
+        assertEquals("Other", run.ui.tradeLabel)
+        assertEquals("one it has set", "Electrician", start(ready().copy(details = MemberDetailsShown("Not set", read = true, failed = null))).ui.tradeLabel)
+    }
 
     @Test
     fun aPickedTradeIsShownAndSentAsPicked() = runTest {
