@@ -898,39 +898,57 @@ class UserAdderTest {
         assertEquals(AddUserResult.Created(null, UserAdder.GHOST_EARLIER_SAVED_MESSAGE), s.addGhost())
     }
 
-    /** The ghost with another line manager as well, which the rulebook's comparison leaves out: it is a list. */
-    private val withTwoManagers = ghost.copy(lineManagerIds = listOf("m1", "m2"))
-
-    private fun twoManagersSetup(): Setup {
+    /** The rulebook's answers for the ghost, and for it with [draft] over its draft and [fields] over its document. */
+    private fun changedGhostSetup(draft: JsonObject, fields: JsonObject): Setup {
         val plan = ghostPlan(privatePay = false)
         val input = plan["args"]!!.jsonArray[0].jsonObject
-        val two = json("""{"ids":["m1","m2"]}""").getValue("ids")
+        val asked = JsonObject(input.getValue("draft").jsonObject + draft)
         val user = plan["answer"]!!.jsonObject.getValue("user").jsonObject
-        val fields = JsonObject(user.getValue("fields").jsonObject + ("assignedManagerUserIds" to two))
-        val asked = JsonObject(input + ("draft" to JsonObject(input.getValue("draft").jsonObject + ("lineManagerIds" to two))))
-        return setup(first = listOf(JsonObject(plan + ("args" to JsonArray(listOf(asked))) + ("answer" to JsonObject(plan["answer"]!!.jsonObject + ("user" to JsonObject(user + ("fields" to fields))))))))
+        val document = JsonObject(user + ("fields" to JsonObject(user.getValue("fields").jsonObject + fields)))
+        val allowed = canned.map { it.jsonObject }.first { it["function"]!!.jsonPrimitive.content == "ghostCreateError" && it["args"]!!.jsonArray[0] == input["draft"] && it["answer"] is JsonNull }
+        return setup(first = listOf(
+            JsonObject(allowed + ("args" to JsonArray(listOf(asked, allowed["args"]!!.jsonArray[1])))),
+            JsonObject(plan + ("args" to JsonArray(listOf(JsonObject(input + ("draft" to asked))))) + ("answer" to JsonObject(plan["answer"]!!.jsonObject + ("user" to document)))),
+        ))
     }
+
+    private suspend fun Setup.addAlone(ghost: NewGhost) = adder.createGhost(session(), context(), ghost, nameConfirmed = false)
+
+    /** The ghost's own document as the rulebook's canned plan has it. */
+    private val ghostFields: JsonObject get() = ghostPlan(privatePay = false)["answer"]!!.jsonObject.getValue("user").jsonObject.getValue("fields").jsonObject
+
+    /** Presses with [first], whose answer is lost, then with [second]. The first is stored: its yes comes late, or ([refused]: a manager's second write of one ghost) the server has it as [refused]. */
+    private suspend fun Setup.changedAfterALostAnswer(first: NewGhost, second: NewGhost, refused: JsonObject?): AddUserResult {
+        sink.answerAtOnce = null
+        assertTrue(engine.missed.toString(), addAlone(first) is AddUserResult.Unconfirmed)
+        if (refused == null) sink.finish!!(null)
+        else {
+            sink.onServer["users/id1"] = refused
+            sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        }
+        return addAlone(second).also { assertEquals(emptyList<String>(), engine.missed) }
+    }
+
+    private val earlier = AddUserResult.Created(null, UserAdder.GHOST_EARLIER_SAVED_MESSAGE)
 
     /** The first try was saved after all, and the second asked for one more line manager: that one is not saved, and it is said. */
     @Test
     fun aLineManagerAddedAfterALostAnswerIsNotLostWithoutAWord() = runTest {
-        val s = twoManagersSetup()
-        s.sink.answerAtOnce = null
-        s.adder.createGhost(session(), context(), ghost, nameConfirmed = false) as AddUserResult.Unconfirmed
-        s.sink.finish!!(null)
-        val again = s.adder.createGhost(session(), context(), withTwoManagers, nameConfirmed = false)
-        assertEquals(s.engine.missed.toString(), AddUserResult.Created(null, UserAdder.GHOST_EARLIER_SAVED_MESSAGE), again)
-        assertEquals(listOf("users/id1"), s.paths())
+        val two = ghost.copy(lineManagerIds = listOf("m1", "m2"))
+        fun setup() = changedGhostSetup(json("""{"lineManagerIds":["m1","m2"]}"""), json("""{"assignedManagerUserIds":["m1","m2"]}"""))
+        assertEquals("answered late", earlier, setup().changedAfterALostAnswer(ghost, two, refused = null))
+        assertEquals("refused", earlier, setup().changedAfterALostAnswer(ghost, two, refused = ghostFields))
     }
 
-    /** The same for a manager, whose second write of one ghost the security rules refuse. */
+    /** A trade cleared before the second press is still on the ghost that was stored. */
     @Test
-    fun aLineManagerAddedOnARefusedSecondTryIsNotLostWithoutAWord() = runTest {
-        val s = twoManagersSetup()
-        s.sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
-        s.sink.onServer["users/id1"] = ghostPlan(privatePay = false)["answer"]!!.jsonObject.getValue("user").jsonObject.getValue("fields").jsonObject
-        val again = s.adder.createGhost(session(), context(), withTwoManagers, nameConfirmed = false)
-        assertEquals(s.engine.missed.toString(), AddUserResult.Created(null, UserAdder.GHOST_EARLIER_SAVED_MESSAGE), again)
+    fun aTradeClearedAfterALostAnswerIsNotKeptWithoutAWord() = runTest {
+        val trade = json("""{"tradeTypePreset":"Electrician"}""")
+        val withTrade = ghost.copy(tradeTypePreset = "Electrician")
+        fun setup() = changedGhostSetup(trade, trade)
+        assertEquals("answered late", earlier, setup().changedAfterALostAnswer(withTrade, ghost, refused = null))
+        assertEquals("refused", earlier, setup().changedAfterALostAnswer(withTrade, ghost, refused = JsonObject(ghostFields + trade)))
+        assertEquals("the same again: nothing to say", AddUserResult.Created(null), setup().changedAfterALostAnswer(withTrade, withTrade, refused = null))
     }
 
     @Test

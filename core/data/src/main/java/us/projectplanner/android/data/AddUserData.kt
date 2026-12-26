@@ -790,6 +790,7 @@ class UserAdder(
         val plan = engine.ghostCreateWrites(session.organizationId, ghost.id, draft, session.uid, context.privatePay, others.roster) ?: return rules
         val rest = ghosts.getOrPut(ghost.id) { GhostRest(session, others) }
         rest.pay = plan.payProfile
+        rest.asked += plan.user.fields.keys
         val record = NewRecord(
             form = ghost.id, folder = plan.user.path.substringBeforeLast('/'), fields = plan.user.fields, uid = session.uid, withMetadata = false,
             serverTimeFields = plan.user.serverTimeFields,
@@ -810,13 +811,15 @@ class UserAdder(
 
     /**
      * What a press that [asked] for these fields says of [answer], which is known. `newRecordSaveOutcome` compares every text,
-     * number and yes/no, but no list: other line managers than the ones stored are an earlier try's as well.
+     * number and yes/no it is asked about. An earlier try's as well: a list that is not the one stored (the line managers), and
+     * what an earlier press asked for and this one left out (a trade cleared), still stored.
      */
     private suspend fun ghostResult(answer: NewRecordSave.Answer, rest: GhostRest, asked: JsonObject): AddUserResult {
         if (!answer.saved) return AddUserResult.Failed(GHOST_NOT_ADDED_MESSAGE, partly = false)
         val notSaved = withContext(NonCancellable) { rest.finish(answer) }
         val otherLists = asked.any { (field, value) -> value !is JsonPrimitive && answer.stored?.get(field) != value }
-        val earlier = GHOST_EARLIER_SAVED_MESSAGE.takeIf { answer.outcome == NewRecordOutcome.OTHER_SAVED || otherLists }
+        val leftOut = (rest.asked - asked.keys).any { field -> answer.stored?.get(field).let { it != null && it !is JsonNull } }
+        val earlier = GHOST_EARLIER_SAVED_MESSAGE.takeIf { answer.outcome == NewRecordOutcome.OTHER_SAVED || otherLists || leftOut }
         return AddUserResult.Created(null, listOfNotNull(earlier, notSaved).joinToString(" ").ifEmpty { null })
     }
 
@@ -830,6 +833,9 @@ class UserAdder(
     private inner class GhostRest(private val session: Session, private val context: AddUserContext) {
         /** The last press's pay profile; null when the pay is on the ghost's own document. */
         @Volatile var pay: PlannedDocument? = null
+
+        /** The fields any press of this form asked for on the ghost's own document. */
+        val asked: MutableSet<String> = ConcurrentHashMap.newKeySet()
         private val turn = Mutex()
         private var tried: PlannedDocument? = null
         private var problem: String? = null

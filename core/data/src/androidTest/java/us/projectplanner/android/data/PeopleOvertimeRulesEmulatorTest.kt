@@ -193,7 +193,7 @@ class PeopleOvertimeRulesEmulatorTest {
     private fun App.adder(vararg ids: String, saver: NewRecordSaver = records()): UserAdder {
         val next = ids.iterator()
         return UserAdder(
-            engine, writer, listener, MutableStateFlow(true), { org, email, invitation -> emails += Triple(org, email, invitation); null },
+            engine, writer, listener, MutableStateFlow(true), { invite -> emails += Triple(invite.organizationId, invite.email, invite.invitationId); null },
             FirestoreUserDeleteReads(engine, who.db), saver, newId = { next.next() }, notices = { rows, actor -> notices.companyActivity(rows, actor).also { told += it } },
         )
     }
