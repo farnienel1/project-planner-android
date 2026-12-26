@@ -19,6 +19,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.OfflineGate
@@ -300,6 +301,9 @@ class JobFormData(
  *
  * Online only: `OFFLINE_ACTIONS` lists `works.create` / `works.edit` as `onlineOnly` (1.128.0, P225, as the iPhone), so
  * offline the form says `OFFLINE_ONLINE_ONLY_MESSAGE`.
+ *
+ * A save the server has not answered after the writer's 15 seconds closes its form ([JobSaveOutcome.PendingSync]). When it is
+ * refused after that, [lateRefused] says so over the app, as for a booking.
  */
 class JobEditor(
     private val engine: RulebookEngine,
@@ -307,8 +311,10 @@ class JobEditor(
     private val gate: OfflineGate,
     val online: StateFlow<Boolean>,
     private val notices: JobCreatedNotices,
-    /** Where a notice held past the save's wait is sent once the server confirms the job; it outlives any screen. */
+    /** Where a notice held past the save's wait is sent once the server confirms the job, and a late refusal is read; it outlives any screen. */
     private val scope: CoroutineScope,
+    /** A job save of this session refused after its form had closed ([LateRefusals.refusedFor], "Change not saved"). */
+    private val lateRefused: (Session, LateReason) -> Unit = { _, _ -> },
     private val newId: () -> String = { UUID.randomUUID().toString().uppercase() },
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
@@ -365,7 +371,7 @@ class JobEditor(
         val result = writer.createDocument(
             path, document, session.uid, SyncWriteTrigger.USER_ACTION,
             // A job the server confirms after the wait still tells the admins (iOS notifies once `addProject` returns).
-            onSettledAfterTimeout = { error -> if (error == null) scope.launch { tell(notice) } },
+            onSettledAfterTimeout = { error -> if (error == null) scope.launch { tell(notice) } else refusedLate(session, notice.siteName, error, isCreate = true) },
         )
         if (result == WriteResult.Saved) tell(notice)
         return outcome(result)
@@ -383,7 +389,7 @@ class JobEditor(
         ))
         val write = engine.jobSaveFields(storedAsOpened(opened), formInput(context, input, id), saveContext)
             ?: return JobSaveOutcome.RulesUnavailable
-        return writeEdit(session, context.collection, id, write)
+        return writeEdit(session, context.collection, opened, id, write)
     }
 
     /**
@@ -420,7 +426,7 @@ class JobEditor(
         val input = JsonObject(mapOf("hiddenOperativeUserIds" to JsonArray(list.map(::JsonPrimitive))))
         val write = engine.jobSaveFields(storedAsOpened(job), input, saveContext) ?: return JobSaveOutcome.RulesUnavailable
         // As other sends: leaving the page while it is sent does not cancel the write half way.
-        return withContext(NonCancellable) { writeEdit(session, collection, id, write) }
+        return withContext(NonCancellable) { writeEdit(session, collection, job, id, write) }
     }
 
     /**
@@ -452,19 +458,34 @@ class JobEditor(
         ))
         val input = JsonObject(pin.json() + ("useMapPin" to JsonPrimitive(true)))
         val write = engine.jobSaveFields(storedAsOpened(job), input, saveContext) ?: return JobSaveOutcome.RulesUnavailable
-        return withContext(NonCancellable) { writeEdit(session, collection, id, write) }
+        return withContext(NonCancellable) { writeEdit(session, collection, job, id, write) }
     }
 
-    /** An edit's partial update ([JobSaveWrite]) to `{collection}/{id}`, with the write metadata and its Timestamps. */
-    private suspend fun writeEdit(session: Session, collection: String, id: String, write: JobSaveWrite): JobSaveOutcome {
+    /** An edit's partial update ([JobSaveWrite]) to [job]'s `{collection}/{id}`, with the write metadata and its Timestamps. */
+    private suspend fun writeEdit(session: Session, collection: String, job: JsonObject, id: String, write: JobSaveWrite): JobSaveOutcome {
         if (!write.changed) return JobSaveOutcome.NothingChanged
         val (set, tokens) = withTimestamps(write.set, write.timestampFields) ?: return JobSaveOutcome.RulesUnavailable
         val path = "organizations/${session.organizationId}/$collection/$id"
         val result = writer.update(
             path, RulebookWrite(set, write.remove), session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true,
             tokens = tokens, serverTimeFields = write.serverTimeFields,
+            onSettledAfterTimeout = { error ->
+                if (error != null) refusedLate(session, (write.set["siteName"] ?: job["siteName"]).let { (it as? JsonPrimitive)?.contentOrNull.orEmpty() }, error, isCreate = false)
+            },
         )
         return if (result == WriteResult.NothingToWrite) JobSaveOutcome.NothingChanged else outcome(result)
+    }
+
+    /** The server refused a save after its form had closed: said over the app in the words the form would have shown, under the job's name ([about]). */
+    private fun refusedLate(session: Session, about: String, error: Throwable, isCreate: Boolean) {
+        scope.launch {
+            val why = when (val result = writer.outcomeOf(error, isCreate)) {
+                is WriteResult.Refused -> LateReason.Words(result.message, about)
+                is WriteResult.Failed -> LateReason.Words(result.message, about)
+                else -> LateReason.NoRules(about)
+            }
+            lateRefused(session, why)
+        }
     }
 
     /** Notices are best effort: one that fails never undoes the save (iOS awaits `notifyProjectCreated`, no throw). */

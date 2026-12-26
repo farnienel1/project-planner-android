@@ -1064,6 +1064,7 @@ object DataModule {
         gate: OfflineGate,
         connectivity: Connectivity,
         notices: BookingLeaveNotices,
+        lateRefusals: LateRefusals,
     ): JobEditor = JobEditor(
         engine = engine,
         writer = writer,
@@ -1071,6 +1072,8 @@ object DataModule {
         online = connectivity.isOnline,
         notices = notices,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        // The form has closed by then: "Change not saved" over the app.
+        lateRefused = lateRefusals::refusedFor,
     )
 
     /**
