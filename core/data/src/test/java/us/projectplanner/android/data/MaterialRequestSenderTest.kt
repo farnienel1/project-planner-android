@@ -338,6 +338,15 @@ class MaterialRequestSenderTest {
         assertNotEquals(transport.sent[2].requestId, transport.sent[3].requestId)
     }
 
+    /** Somebody else signed in before the second try, which is then not made: the first may have gone, so it is not "not sent". */
+    @Test fun anUnconfirmedEmailStaysSoWhenAnotherPersonSignsIn() = runTest {
+        val transport = FakeTransport(MaterialEmailAnswer.Unconfirmed, MaterialEmailAnswer.NotSignedIn)
+        val s = sender(engine(more = listOf(unconfirmedWords)), FakeSink(), transport)
+        assertEquals(MaterialSendResult.Unconfirmed("It may already have been sent."), s.send(session, input()))
+        assertEquals(2, transport.sent.size)
+        assertEquals("nothing went before it", MaterialSendResult.NotSignedIn, sender(engine(), FakeSink(), FakeTransport(MaterialEmailAnswer.NotSignedIn)).send(session, input()))
+    }
+
     /** Holds every send until [presses] of them are on their way; then each one is sent. */
     private inner class HeldTransport(private val presses: Int) : MaterialEmailTransport {
         private val all = CompletableDeferred<Unit>()
