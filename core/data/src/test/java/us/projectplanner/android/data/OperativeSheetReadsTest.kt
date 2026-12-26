@@ -923,7 +923,9 @@ class OperativeSheetReadsTest {
             var asked: JsonObject? = null
             val own = rules + privatePayRules + visiting + ("timesheetPayrollLines" to { a: JsonArray -> asked = a[0].jsonObject; json("""{"lines":[],"calculationFailed":false}""") })
             val membership = OrganizationSessionInputs(membership = null, membersRole = "operative", creatorUserId = null, lineManagerRecord = null)
-            onceRead(pages("sam", SamVisits(Rules("sam", true, data = data)), true, own, privatePay = private, otherCompany = membership).pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13"))
+            // As `organizationSessionUser` leaves his document: the open company, and his own beside it.
+            val signedIn = json("""{"organizationId":"orgA","homeOrganizationId":"orgB"}""")
+            onceRead(pages("sam", SamVisits(Rules("sam", true, data = data)), true, own, privatePay = private, person = signedIn, otherCompany = membership).pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13"))
             assertEquals("pay here: $here, private pay $private", List(3) { here?.get("dayRate") to JsonPrimitive(true) }, listOf(reviewed, exported, rateIn(asked!!) to asked!!["otherCompanyPerson"]))
         }
         // Pia is of this company: with the switch off her pay is on her row, and the rule is told nothing.

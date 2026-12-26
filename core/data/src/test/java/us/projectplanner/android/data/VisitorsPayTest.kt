@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -50,7 +51,9 @@ class VisitorsPayTest {
         "bookingPersonIsPayeOnDay" to { a ->
             val asked = a[0].jsonObject
             val id = asked.getValue("booking").jsonObject["operativeId"]
-            JsonPrimitive(asked.getValue("users").jsonArray.single { it.jsonObject["id"] == id }.jsonObject["employmentType"] == JsonPrimitive("paye"))
+            // With no type on the row the rule does not know, which is not "self-employed".
+            val type = (asked.getValue("users").jsonArray.single { it.jsonObject["id"] == id }.jsonObject["employmentType"] as? JsonPrimitive)?.contentOrNull
+            if (type.isNullOrBlank()) JsonNull else JsonPrimitive(type == "paye")
         },
     )
     private val engine = CannedEngine(rules)
