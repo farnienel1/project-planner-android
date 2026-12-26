@@ -11,7 +11,7 @@ import java.io.IOException
 import kotlin.math.roundToInt
 
 /**
- * Draws the photo in [file] again as a job's site audit keeps it (iOS `SiteAuditMediaProcessor.preparedForUpload`, web
+ * Draws the photo in [file] again as a site audit keeps it, a job's or (1.187.0) a personal one (iOS `SiteAuditMediaProcessor.preparedForUpload`, web
  * `prepareAuditPhoto`): a JPEG of [spec], turned upright, never enlarged, on white, with no location or other EXIF
  * ([ProfilePhotoJpeg.redraw]), and [stamp] (`siteAuditPhotoStampText`) in the bar along its foot that a claim's photo has
  * too, as the website's. [file] then holds the new photo. False when the phone cannot draw it: [file] is of no use

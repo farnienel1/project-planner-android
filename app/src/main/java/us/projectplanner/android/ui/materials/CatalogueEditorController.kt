@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.materials
 
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.ReadState
 import us.projectplanner.android.data.fromServer
 import us.projectplanner.android.rulebook.materialCategoryChips
@@ -10,8 +11,11 @@ import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -121,6 +125,27 @@ class CatalogueEditorController(
     private val _alert = MutableStateFlow<CatalogueAlert?>(null)
     val alert: StateFlow<CatalogueAlert?> = _alert
 
+    /** The item last saved or removed: what an alert that does not name it is about. */
+    private var changing: String? = null
+
+    /** What was not saved or removed, for the app to say once the page has closed ([us.projectplanner.android.ui.nav.SaysWhatFailed]). */
+    val failed: Flow<LateReason?> = combine(_alert, _editor) { alert, sheet -> alert?.late() ?: sheet?.contentError?.let { LateReason.Words(it, changing) } }
+
+    /** The alert, until its OK. Not "Duplicate material", which was asked and not answered. */
+    val unread: Flow<LateReason?> = _alert.map { alert -> alert.takeIf { it !is CatalogueAlert.Duplicate }?.late() }
+
+    /** [failed] is said over the app instead. */
+    fun failedTold() {
+        if (_alert.value != null) _alert.value = null else _editor.update { it?.copy(contentError = null) }
+    }
+
+    private fun CatalogueAlert.late(): LateReason = when (this) {
+        is CatalogueAlert.SaveFailed -> LateReason.Words(message, item ?: changing)
+        is CatalogueAlert.DeleteFailed -> LateReason.Words(message, changing)
+        is CatalogueAlert.Duplicate -> LateReason.Words(message, changing)
+        is CatalogueAlert.RulesUnavailable -> LateReason.NoRules(item ?: changing)
+    }
+
     private val _confirmRemove = MutableStateFlow(false)
     /** iOS "Remove from catalogue?" (Remove / Cancel) is showing. */
     val confirmRemove: StateFlow<Boolean> = _confirmRemove
@@ -212,9 +237,11 @@ class CatalogueEditorController(
 
     /**
      * Cancel and back: closes the sheet, also while a save is on its way, which carries on (iOS's Cancel is never greyed
-     * out; owner decision 17 Nov: a save never sticks on "Saving…"). A late refusal still says so.
+     * out; owner decision 17 Nov: a save never sticks on "Saving…"). A late refusal still says so. "Duplicate material" goes
+     * with its sheet: "Add anyway" would have nothing to add.
      */
     fun cancel() {
+        if (_alert.value is CatalogueAlert.Duplicate) _alert.value = null
         sheet++
         _editor.value = null
     }
@@ -248,6 +275,7 @@ class CatalogueEditorController(
 
     /** [mine] is the sheet that saved [item]: a late answer changes only that sheet, never one opened since. */
     private suspend fun showSave(result: CatalogueSave, mine: Int, item: String) {
+        changing = item
         // iOS `EditMaterialView` / `MaterialsCatalogueFlow`: `Feedback.saved(true)` / `saved(false)`.
         Feedback.saved(FeedbackOutcomes.catalogue(result))
         when (result) {
@@ -311,7 +339,9 @@ class CatalogueEditorController(
         if (_removing.value) return
         _removing.value = true
         scope.launch {
-            val result = editing.delete(session, id)
+            // Once started, the remove finishes even if the page goes meanwhile.
+            val result = withContext(NonCancellable) { editing.delete(session, id) }
+            changing = (catalogue as? ReadState.Ready)?.value?.firstOrNull { it.text("id") == id }?.text("name")
             _removing.value = false
             Feedback.saved(FeedbackOutcomes.catalogue(result))
             when (result) {

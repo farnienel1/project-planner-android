@@ -12,7 +12,9 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import us.projectplanner.android.data.phoneAppCheck
 import us.projectplanner.android.data.AccountDeleter
+import us.projectplanner.android.data.AccountDeletionHandover
 import us.projectplanner.android.data.AccountDeletionRunner
+import us.projectplanner.android.data.AccountHandingOver
 import us.projectplanner.android.data.AddressSearch
 import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.PasswordResetSender
@@ -59,6 +61,7 @@ import us.projectplanner.android.data.SessionNoticeRosters
 import us.projectplanner.android.data.ClashApprovals
 import us.projectplanner.android.data.WarningDismissals
 import us.projectplanner.android.ui.home.HomeMetricsStore
+import us.projectplanner.android.ui.people.UserDeleteNotices
 import us.projectplanner.android.ui.home.SharedPreferencesHomeMetricsStore
 import us.projectplanner.android.ui.home.HomeQuickActionStore
 import us.projectplanner.android.ui.home.SharedPreferencesHomeQuickActionStore
@@ -153,6 +156,7 @@ import us.projectplanner.android.data.DeadlineReminderWriting
 import us.projectplanner.android.ui.reminders.AndroidReminderAlarm
 import us.projectplanner.android.ui.reminders.AndroidReminderPoster
 import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.NewRecordSaver
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.offline.AndroidConnectivity
 import us.projectplanner.android.data.offline.Connectivity
@@ -537,19 +541,27 @@ object DataModule {
     ): LeaveRequester = LeaveRequester(engine, writer, store, connectivity.isOnline, notices, CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
     /**
+     * New documents the security rules let the app add but never change (RULEBOOK §1 "A save whose answer was lost"): one
+     * for the whole app, so a form opened again still has its document's id and the answer nobody saw.
+     */
+    @Provides @Singleton
+    fun provideNewRecordSaver(engine: RulebookEngine, writer: FirestoreWriter): NewRecordSaver =
+        NewRecordSaver(engine, writer, afterwardsScope { logAfterwards("A new record's answer was not dealt with", it) })
+
+    /**
      * The manager's annual leave adjustment (parity A63; iOS `addAnnualLeaveAdjustment` + `notifyAnnualLeaveAdjusted`):
      * online through the writer when the rulebook allows it, the admins told through [BookingLeaveNotices].
      */
     @Provides @Singleton
     fun provideAnnualLeaveAdjuster(
         engine: RulebookEngine,
-        writer: FirestoreWriter,
+        records: NewRecordSaver,
         connectivity: Connectivity,
         notices: BookingLeaveNotices,
         lateRefusals: LateRefusals,
     ): AnnualLeaveAdjuster = AnnualLeaveAdjuster(
         engine = engine,
-        writer = writer,
+        records = records,
         online = connectivity.isOnline,
         notices = notices,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
@@ -612,6 +624,7 @@ object DataModule {
         openOrganizationId = replayContext::openOrganizationId,
         lateRefusal = lateRefusals::refused,
         signedInUid = { Firebase.auth.currentUser?.uid },
+        accessNow = { session -> replayContext.current(session.organizationId, session.uid)?.bookingAccess() },
     )
 
     /**
@@ -924,6 +937,7 @@ object DataModule {
         replayContext: ReplaySessionContext,
         auth: AuthRepository,
         notices: BookingLeaveNotices,
+        deleteNotices: UserDeleteNotices,
     ): UserDeleter = UserDeleter(
         engine, writer, reads, editor, connectivity.isOnline,
         deletedNotices = OperativeDeletedNotifier(
@@ -932,6 +946,9 @@ object DataModule {
             notices = notices,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         ),
+        afterwards = afterwardsScope { logAfterwards("The late answer to a delete was not told", it) },
+        lateWords = deleteNotices::late,
+        signedIn = { auth.currentUid == it.uid },
     )
 
     /** "Resend sign-up email" (parity A55, A56): `pickOpenInvitation`, then Add user's set-up email for that invitation. Online only. */
@@ -944,7 +961,7 @@ object DataModule {
     fun provideSuperAdminTransfer(engine: RulebookEngine, writer: FirestoreWriter, reads: UserDeleteReads, connectivity: Connectivity): SuperAdminTransfer =
         SuperAdminTransfer(engine, writer, reads, connectivity.isOnline)
 
-    /** One-off reads from the server, never the phone's copy: a person's delete, the Weekly report and the Payrun Snapshot. */
+    /** One-off reads from the server, never the phone's copy: a person's delete, a link of old records, the Weekly report and the Payrun Snapshot. */
     @Provides @Singleton
     fun provideServerReads(engine: RulebookEngine): UserDeleteReads = FirestoreUserDeleteReads(engine, Firebase.firestore)
 
@@ -962,6 +979,7 @@ object DataModule {
         listener: PlannedListener,
         connectivity: Connectivity,
         notices: BookingLeaveNotices,
+        reads: UserDeleteReads,
     ): UserAdder = UserAdder(
         engine, writer, listener, connectivity.isOnline,
         FirebaseInviteEmailSender(
@@ -970,6 +988,7 @@ object DataModule {
             // iOS `AppEmailClient`: the App Check token when one comes, else no header.
             appCheck = phoneAppCheck(engine) { Firebase.appCheck.getAppCheckToken(false).continueWith { it.result.token } }::header,
         ),
+        reads = reads,
         newId = { java.util.UUID.randomUUID().toString() },
         notices = notices,
     )
@@ -1204,6 +1223,11 @@ object DataModule {
             ),
         )
 
+    /** A Super Admin chooses the next one on Delete my account (parity A22), then what the server has now is looked up. */
+    @Provides @Singleton
+    fun provideAccountHandingOver(engine: RulebookEngine, deleter: AccountDeleter, transfers: SuperAdminTransfer, reads: UserDeleteReads): AccountHandingOver =
+        AccountDeletionHandover(engine, deleter, transfers, reads)
+
     /**
      * Sends Delete my account one press at a time, in a scope that lives as long as the app, so leaving the page cannot
      * cancel the request or the clean-up after the server deleted the login: the app's one sign-out ([OneSignOut]), waited for
@@ -1278,8 +1302,8 @@ object DataModule {
      * and collection; one create with the server's `createdAt` and no write metadata (web `firestore.rules` `fileReports`).
      */
     @Provides @Singleton
-    fun provideFileReporter(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): FileReporter =
-        FileReporter(engine, writer, gate, connectivity.isOnline)
+    fun provideFileReporter(engine: RulebookEngine, records: NewRecordSaver, gate: OfflineGate, connectivity: Connectivity): FileReporter =
+        FileReporter(engine, records, gate, connectivity.isOnline)
 
     /**
      * The shared Storage upload helper (wave 5 claim evidence; wave 6 reuses it): `uploadAllowed`, `detectUploadContentType`,
@@ -1301,13 +1325,14 @@ object DataModule {
     fun providePayeClaimEditor(
         engine: RulebookEngine,
         writer: FirestoreWriter,
+        records: NewRecordSaver,
         reader: DocumentReader,
         uploader: StorageUploader,
         gate: OfflineGate,
         connectivity: Connectivity,
         auth: AuthRepository,
     ): PayeClaimEditor = PayeClaimEditor(
-        engine, writer, reader, uploader, gate, connectivity.isOnline,
+        engine, writer, records, reader, uploader, gate, connectivity.isOnline,
         // App-wide, so a held claim's late refusal still deletes its uploads after the form is closed (known issue #128),
         // but only while the person who saved is still signed in. A clean-up that throws is logged, never a crash.
         afterwards = afterwardsScope { logAfterwards("A clean-up after a held save failed", it) },

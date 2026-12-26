@@ -19,7 +19,10 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.DrawingLayout
 import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.rulebook.siteAuditPhotosNotLoadedText
+import us.projectplanner.android.rulebook.SiteAuditPhotoAnswer
+import us.projectplanner.android.rulebook.siteAuditPdfPhotoSpec
+import us.projectplanner.android.rulebook.siteAuditPdfPhotosNotice
+import us.projectplanner.android.rulebook.siteAuditPhotoAnswers
 import us.projectplanner.android.rulebook.siteAuditReportColors
 import us.projectplanner.android.rulebook.siteAuditReportInput
 import us.projectplanner.android.rulebook.siteAuditReportLayout
@@ -36,8 +39,11 @@ sealed interface PictureLoad {
     /** The picture, or a file the phone cannot decode with the size its header gives ([ReportPicture.drawable] false). */
     data class Loaded(val picture: ReportPicture) : PictureLoad
 
-    /** Not loaded (no link the rulebook accepts, no connection, a refusal, not a picture): the rulebook's grey box. */
-    data object Missing : PictureLoad
+    /**
+     * Not loaded (no link the rulebook accepts, no connection, a refusal, not a picture): the rulebook's grey box. [status]: the
+     * HTTP answer to its download (200 for a file that came and is no picture); null when none came.
+     */
+    data class Missing(val status: Int? = null) : PictureLoad
 
     /** The rulebook had no answer while reading it: "Couldn't load the rules — try again". */
     data object RulesUnavailable : PictureLoad
@@ -50,10 +56,10 @@ fun interface ReportPictureLoader {
 
 /**
  * Writes the drawn PDF ([LayoutOpPdf] in the app). [missingPictureFill] is the `#RRGGBB` of the box of a picture that
- * could not be drawn. Null when it could not be written.
+ * could not be drawn; a picture longer than [maxLongEdge] pixels is drawn again at that size. Null when it could not be written.
  */
 fun interface ReportPdfWriter {
-    suspend fun write(layout: DrawingLayout, textWidths: List<Double>, pictures: Map<String, File>, missingPictureFill: String): File?
+    suspend fun write(layout: DrawingLayout, textWidths: List<Double>, pictures: Map<String, File>, missingPictureFill: String, maxLongEdge: Int): File?
 }
 
 /** What the report button shows. */
@@ -73,6 +79,8 @@ data class SiteAuditReportUi(
     val notice: SiteAuditReportNotice? = null,
     /** The PDF [SiteAuditReportController.make] made, for its card and its "Share PDF". */
     val made: File? = null,
+    /** How many items the audit [made] was made of has: the page's own may have changed since. */
+    val madeItems: Int? = null,
     /** "Some photos are missing": the rulebook's words on the PDF just made, which waits for "Share anyway" or "Cancel". */
     val missingPhotos: String? = null,
 )
@@ -102,7 +110,8 @@ sealed interface SiteAuditReportAsk {
  * (`clientName`, address lines). A photo that did not load is passed as nothing; the rulebook then gives it
  * `SITE_AUDIT_REPORT_MISSING_PHOTO` and the renderer draws the grey box. Dates are the rulebook's, in [timeZone] (the
  * organisation's `organizationTimeZone`). A PDF with grey boxes is shared only after "Share anyway"
- * (`siteAuditPhotosNotLoadedText`, iOS `shareAuditPDF`).
+ * (`siteAuditPdfPhotosNotice`, iOS `shareAuditPDF`), whose words tell photos that are gone (`siteAuditPhotoAnswer`) from
+ * photos that may load next time. No photo in it is longer than `SITE_AUDIT_PDF_PHOTO_SPEC` says.
  */
 class SiteAuditReportController(
     private val engine: RulebookEngine,
@@ -150,7 +159,7 @@ class SiteAuditReportController(
             _ui.update {
                 when (outcome) {
                     is Built.Ready -> it.copy(
-                        preparing = false, made = outcome.file, share = outcome.file.takeIf { sharing && outcome.missingPhotos == null },
+                        preparing = false, made = outcome.file, madeItems = outcome.items, share = outcome.file.takeIf { sharing && outcome.missingPhotos == null },
                         missingPhotos = outcome.missingPhotos.takeIf { sharing },
                     )
                     Built.RulesUnavailable -> it.copy(preparing = false, notice = SiteAuditReportNotice.RulesUnavailable { start(sharing, orMade, ask) })
@@ -171,7 +180,7 @@ class SiteAuditReportController(
 
     private sealed interface Built {
         /** [missingPhotos]: what to say of its grey boxes; null when every photo is in it. */
-        data class Ready(val file: File, val missingPhotos: String?) : Built
+        data class Ready(val file: File, val items: Int, val missingPhotos: String?) : Built
         data object RulesUnavailable : Built
         data object Failed : Built
     }
@@ -184,7 +193,7 @@ class SiteAuditReportController(
         coroutineScope {
             val logoLoad = async {
                 val url = logoUrl() ?: return@async PictureLoad.RulesUnavailable
-                url.value?.takeIf(String::isNotBlank)?.let { load(it, LOGO_TIMEOUT_MS) } ?: PictureLoad.Missing
+                url.value?.takeIf(String::isNotBlank)?.let { load(it, LOGO_TIMEOUT_MS) } ?: PictureLoad.Missing()
             }
             val turns = Semaphore(MAX_PARALLEL_PHOTOS)
             val photoLoads = items.mapNotNull { item ->
@@ -226,17 +235,23 @@ class SiteAuditReportController(
             }
             // Every photo that is a grey box in the PDF, as iOS and web count them.
             val withPhoto = items.filter { !it.text("imageURL").isNullOrBlank() }
-            val missing = engine.siteAuditPhotosNotLoadedText(withPhoto.size, withPhoto.count { photos[it.text("id").orEmpty()]?.drawable != true })
+            val grey = withPhoto.map { it.text("id").orEmpty() }.filter { photos[it]?.drawable != true }
+            val statuses = loaded.mapNotNull { (id, load) -> (load as? PictureLoad.Missing)?.let { id to it.status } }.toMap()
+            // What each one's download came to: a file that came and cannot be shown answers 200 and is no picture.
+            val answers = engine.siteAuditPhotoAnswers(grey.map { id -> if (photos[id] != null || statuses[id] == OK) OK to false else statuses[id] to null })
                 ?: return Built.RulesUnavailable
-            val file = writer.write(layout, widths, drawable, missingFill) ?: return Built.Failed
-            return Built.Ready(file, missing.value)
+            val missing = engine.siteAuditPdfPhotosNotice(withPhoto.size, grey.size, answers.count { it == SiteAuditPhotoAnswer.NEVER })
+                ?: return Built.RulesUnavailable
+            val spec = engine.siteAuditPdfPhotoSpec() ?: return Built.RulesUnavailable
+            val file = writer.write(layout, widths, drawable, missingFill, spec.maxLongEdge) ?: return Built.Failed
+            return Built.Ready(file, items.size, missing.value)
         } finally {
             all.forEach { (it as? PictureLoad.Loaded)?.picture?.file?.delete() }
         }
     }
 
     private suspend fun load(url: String, timeoutMs: Long): PictureLoad =
-        withTimeoutOrNull(timeoutMs) { pictures.load(url) } ?: PictureLoad.Missing
+        withTimeoutOrNull(timeoutMs) { pictures.load(url) } ?: PictureLoad.Missing()
 
     private fun size(picture: ReportPicture): JsonElement =
         JsonObject(mapOf("width" to JsonPrimitive(picture.width), "height" to JsonPrimitive(picture.height)))
@@ -245,6 +260,9 @@ class SiteAuditReportController(
         /** iOS `CompanyLogoLoader` (15 s) and `SiteAuditPDFBuilder.loadStoredPhoto` (20 s). */
         const val LOGO_TIMEOUT_MS = 15_000L
         const val PHOTO_TIMEOUT_MS = 20_000L
+
+        /** The HTTP status of a file that came. */
+        const val OK = 200
 
         /** How many photos download at once (Android's own choice; iOS starts every one together). */
         const val MAX_PARALLEL_PHOTOS = 6

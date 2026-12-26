@@ -61,7 +61,10 @@ class ManageUsersDeleteControllerTest {
 
     private class FakeDeleting(var answer: UserDeleteResult = UserDeleteResult.Deleted()) : UserDeleting {
         val deleted = mutableListOf<String>()
-        override suspend fun delete(session: Session, loaded: EditUserState.Ready): UserDeleteResult {
+        /** Whether the list still showed them, as each delete was told. */
+        val shown = mutableListOf<Boolean>()
+        override suspend fun delete(session: Session, loaded: EditUserState.Ready, stillShown: suspend () -> Boolean): UserDeleteResult {
+            shown += stillShown()
             deleted += loaded.stored["id"].toString().trim('"')
             return answer
         }
@@ -230,6 +233,39 @@ class ManageUsersDeleteControllerTest {
             run.controller.errorShown()
             assertNull(run.controller.ui.value.error)
         }
+    }
+
+    /** Rulebook 1.186.0: a delete nobody knows the end of is told as no failure, over whatever page is open; a row still there can be pressed again. */
+    @Test
+    fun aDeleteNobodyKnowsTheEndOfIsNotCalledFailed() = runTest {
+        val deleting = FakeDeleting(UserDeleteResult.Unknown("NOT KNOWN YET"))
+        var there: EditUserState = ready()
+        val run = start(state = { flowOf(there) }, deleting = deleting)
+        fun press() {
+            run.controller.longPress("o1")
+            runCurrent()
+            run.controller.chooseDelete()
+            runCurrent()
+            run.controller.confirm()
+            runCurrent()
+        }
+        press()
+        assertEquals(RowDeleteUi(), run.controller.ui.value)
+        val told = run.notices.first(session).first()!!
+        assertEquals("NOT KNOWN YET" to UserDeleteNotices.End.UNKNOWN, told.text to told.end)
+        deleting.answer = UserDeleteResult.Deleted()
+        press()
+        assertEquals(listOf("o1", "o1"), deleting.deleted)
+        assertEquals(RowDeleteUi(), run.controller.ui.value)
+        // Firestore leaves them out of the list: there is no row to press again.
+        run.controller.longPress("o1")
+        runCurrent()
+        run.controller.chooseDelete()
+        runCurrent()
+        there = EditUserState.NotFound(offline = false)
+        run.controller.confirm()
+        runCurrent()
+        assertEquals(listOf(true, true, false), deleting.shown)
     }
 
     @Test

@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.TextAutoSize
 import us.projectplanner.android.ui.components.IosLineLimitShrink
 import androidx.compose.ui.platform.LocalView
 import us.projectplanner.android.ui.components.RulesUnavailableRow
+import us.projectplanner.android.ui.components.BelowStatusBarNavy
 import us.projectplanner.android.ui.components.spokenByItsRow
 import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.feedback.AndroidHaptics
@@ -280,7 +281,7 @@ internal fun WorksListContent(
     val bare = ui == WorksUi.Loading && !operativeMode
     // One spinner: the page's own while it shows its loading state.
     PPRefreshBox(if (ui == WorksUi.Loading) refresh?.copy(refreshing = false) else refresh, kind.tag, Modifier.fillMaxSize()) {
-        LazyColumn(
+        BelowStatusBarNavy(Modifier.fillMaxSize()) { LazyColumn(
             Modifier
                 .fillMaxSize()
                 .background(PPInk.Page)
@@ -364,7 +365,7 @@ internal fun WorksListContent(
                     item { Spacer(Modifier.height(20.dp)) }
                 }
             }
-        }
+        } }
     }
 }
 
@@ -733,13 +734,13 @@ private fun ProgressRing(percent: Int, colour: Color, modifier: Modifier) {
     }
 }
 
-/** iOS `metaRow`: a 15-point icon in ink3, then the text (ink semibold when emphasised, else ink2). */
+/** iOS `metaRow`: a 15-point icon in ink3, then the text (ink semibold when emphasised, else ink2). Not in the card's spoken line, as iOS (`accessibilitySummary`). */
 @Composable
 private fun Meta(icon: ImageVector, text: String, emphasise: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, contentDescription = null, tint = WorksPalette.Ink3, modifier = Modifier.size(15.dp))
         Spacer(Modifier.width(8.dp))
-        Text(text, style = MaterialTheme.typography.bodyMedium, fontWeight = if (emphasise) FontWeight.SemiBold else FontWeight.Normal, color = if (emphasise) WorksPalette.Ink else WorksPalette.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, style = MaterialTheme.typography.bodyMedium, fontWeight = if (emphasise) FontWeight.SemiBold else FontWeight.Normal, color = if (emphasise) WorksPalette.Ink else WorksPalette.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.spokenByItsRow())
     }
 }
 

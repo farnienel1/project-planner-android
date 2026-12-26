@@ -85,25 +85,27 @@ class TaskFiltersContentTest {
         assertEquals(listOf(on.copy(due = ""), TaskFilterSet(), "due_latest"), picked)
     }
 
-    /** What was remembered on this phone comes back as it was, and `pruneTaskFilters` drops the project once [loaded]. */
+    /** What was remembered on this phone comes back as it was, and `pruneTaskFilters` drops the project, and "Assigned to" when it is given the people, once loaded. */
     private class Remembering : RulebookEngine {
         override val state = MutableStateFlow<EngineState>(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = when (function) {
             "parseTaskFilters" -> RuleAnswer.Value(args[0])
             "parseTaskSort" -> RuleAnswer.Value(JsonPrimitive("overdue_first"))
-            "pruneTaskFilters" -> RuleAnswer.Value(
-                if (args[1].jsonObject["loaded"] == JsonPrimitive(true)) JsonObject(args[0].jsonObject + ("projectId" to JsonPrimitive(""))) else args[0],
-            )
+            "pruneTaskFilters" -> {
+                val offered = args[1].jsonObject
+                val dropped = listOf("projectId") + if ("personKeys" in offered) listOf("assigneeKey") else emptyList()
+                RuleAnswer.Value(if (offered["loaded"] == JsonPrimitive(true)) JsonObject(args[0].jsonObject + dropped.associateWith { JsonPrimitive("") }) else args[0])
+            }
             else -> RuleAnswer.NoAnswer("no stand-in for $function")
         }
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args) }
     }
 
-    /** RULEBOOK 1.179.0 §34 (P154): the deleted job's chip goes by itself once everything has loaded; the others stay. */
+    /** RULEBOOK 1.179.0 §34 (P154): the chips of the deleted job and of the person who has left go by themselves once everything has loaded; the others stay. */
     @Test fun aFilterThatIsNoLongerOfferedLeavesThePageAndThePhone() {
         val engine = Remembering()
-        val kept = mutableMapOf("pp.tasks.filters.main.org1" to TaskFilterSet(projectId = "gone", due = "week").json().toString())
+        val kept = mutableMapOf("pp.tasks.filters.main.org1" to TaskFilterSet(projectId = "gone", assigneeKey = "p:left", due = "week").json().toString())
         val store = object : TaskFilterStore {
             override fun get(key: String): String? = kept[key]
             override fun set(key: String, value: String) { kept[key] = value }
@@ -120,16 +122,18 @@ class TaskFiltersContentTest {
             LaunchedEffect(remembered, loaded.value) { choices.keepOffered(board.copy(listsLoaded = loaded.value), remembered, TaskListFilters(engine, "Europe/London")) }
             (remembered as? RememberedTaskFilters.Ready)?.filters?.let { on ->
                 TasksHubContent(
-                    TasksHubUi.Ready(emptyList(), "everyone", tabs, "active", emptyList(), offline = false, filter = filter(on, listOf(on.projectId, on.due).count { it.isNotEmpty() })),
+                    TasksHubUi.Ready(emptyList(), "everyone", tabs, "active", emptyList(), offline = false, filter = filter(on, listOf(on.projectId, on.assigneeKey, on.due).count { it.isNotEmpty() })),
                     onBack = {}, onScope = {}, onTab = {}, onOpenTask = {},
                 )
             }
         }
-        rule.onNodeWithText("Filters (2)").assertIsDisplayed()
+        rule.onNodeWithText("Filters (3)").assertIsDisplayed()
         rule.onNodeWithText("Project: Selected").assertIsDisplayed()
+        rule.onNodeWithTag("tasks.chip.assignee").assertExists()
         rule.runOnIdle { loaded.value = true }
         rule.onNodeWithText("Filters (1)").assertIsDisplayed()
         rule.onNodeWithTag("tasks.chip.project").assertDoesNotExist()
+        rule.onNodeWithTag("tasks.chip.assignee").assertDoesNotExist()
         rule.onNodeWithTag("tasks.chip.due").assertIsDisplayed()
         assertEquals(TaskFilterSet(due = "week").json().toString(), kept["pp.tasks.filters.main.org1"])
     }

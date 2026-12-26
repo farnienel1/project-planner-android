@@ -16,6 +16,7 @@ import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.canChangeSuperAdmin
 import us.projectplanner.android.rulebook.parseUsers
 import us.projectplanner.android.rulebook.rosterPeople
+import us.projectplanner.android.rulebook.superAdminChangeSubtitle
 import us.projectplanner.android.rulebook.superAdminSuccessorEmptyMessage
 import us.projectplanner.android.rulebook.superAdminSuccessors
 import us.projectplanner.android.rulebook.superAdminTransferWrites
@@ -28,8 +29,8 @@ data class SuperAdminSuccessor(val id: String, val name: String, val email: Stri
     val shownName: String get() = name.ifEmpty { email }
 }
 
-/** "Change Super Admin" on the Super Admin's own page: who may take over, in the rulebook's order, or [emptyMessage]. */
-data class SuperAdminChange(val successors: List<SuperAdminSuccessor>, val emptyMessage: String)
+/** "Change Super Admin" on the Super Admin's own page: who may take over, in the rulebook's order, or [emptyMessage]; [subtitle] is the line under the button. */
+data class SuperAdminChange(val successors: List<SuperAdminSuccessor>, val emptyMessage: String, val subtitle: String)
 
 /** What came of [SuperAdminTransferring.transfer]. */
 sealed interface SuperAdminTransferResult {
@@ -55,7 +56,15 @@ sealed interface SuperAdminTransferResult {
 
 /** Passing Super Admin on, so its controller is tested with a fake. */
 interface SuperAdminTransferring {
-    suspend fun transfer(session: Session, loaded: EditUserState.Ready, successorId: String): SuperAdminTransferResult
+    /** [storedRoster]: everyone on the company's roster as the page that asks holds it ([EditUserState.Ready.storedRoster]). */
+    suspend fun transfer(session: Session, storedRoster: List<JsonObject>, successorId: String): SuperAdminTransferResult
+}
+
+/** [listed], the server's list of [organizationId]'s people, and those of [storedRoster] at home in another company, who are not in it. */
+internal fun companyPeople(listed: List<StoredDocument>, storedRoster: List<JsonObject>, organizationId: String): List<StoredDocument> {
+    val here = listed.map { it.id }.toSet()
+    return listed + storedRoster.filter { row -> row.text("id") !in here && row.text("organizationId") != organizationId }
+        .mapNotNull { row -> row.text("id")?.let { StoredDocument(it, row) } }
 }
 
 /** The rule's people as the page lists them; null when one has no id. */
@@ -77,7 +86,7 @@ internal suspend fun superAdminOffer(
     if (!(engine.canChangeSuperAdmin(viewer, target, creatorUserId) ?: return null)) return SuperAdminOffer(null)
     val people = engine.rosterPeople(roster)?.people ?: return null
     val rows = engine.superAdminSuccessors(people, viewer.text("id").orEmpty(), organizationId) ?: return null
-    return SuperAdminOffer(SuperAdminChange(successorsOf(rows) ?: return null, engine.superAdminSuccessorEmptyMessage() ?: return null))
+    return SuperAdminOffer(SuperAdminChange(successorsOf(rows) ?: return null, engine.superAdminSuccessorEmptyMessage() ?: return null, engine.superAdminChangeSubtitle() ?: return null))
 }
 
 /**
@@ -86,7 +95,8 @@ internal suspend fun superAdminOffer(
  * phone, and the company would have two. Inside it the organisation (its creator), the person passing it on, the person
  * chosen and everybody else the rule writes are read again, and `canChangeSuperAdmin`, `superAdminSuccessors` and
  * `superAdminTransferWrites` are asked about what was read. The rest of the roster is the server's list from just before;
- * a person at home in another company is not in that list, so theirs is the page's own copy ([EditUserState.Ready.storedRoster]).
+ * a person at home in another company is not in that list, so theirs is the page's own copy ([companyPeople]). Asked from
+ * Edit user and from Delete my account ([AccountDeletionHandover]).
  */
 class SuperAdminTransfer(
     private val engine: RulebookEngine,
@@ -94,19 +104,17 @@ class SuperAdminTransfer(
     private val reads: UserDeleteReads,
     private val connection: StateFlow<Boolean>,
 ) : SuperAdminTransferring {
-    override suspend fun transfer(session: Session, loaded: EditUserState.Ready, successorId: String): SuperAdminTransferResult =
-        withContext(NonCancellable) { perform(session, loaded, successorId) }
+    override suspend fun transfer(session: Session, storedRoster: List<JsonObject>, successorId: String): SuperAdminTransferResult =
+        withContext(NonCancellable) { perform(session, storedRoster, successorId) }
 
-    private suspend fun perform(session: Session, loaded: EditUserState.Ready, successorId: String): SuperAdminTransferResult {
+    private suspend fun perform(session: Session, storedRoster: List<JsonObject>, successorId: String): SuperAdminTransferResult {
         if (!connection.value) return SuperAdminTransferResult.Offline
         val org = session.organizationId
         val listed = when (val read = reads.query(USERS, equals = listOf(ORGANIZATION_ID to org))) {
             is ServerRead.Found -> read.value
             is ServerRead.Failed -> return SuperAdminTransferResult.Failed(read.message)
         }
-        val here = listed.map { it.id }.toSet()
-        val people = listed + loaded.storedRoster.filter { row -> row.text("id") !in here && row.text(ORGANIZATION_ID) != org }
-            .mapNotNull { row -> row.text("id")?.let { StoredDocument(it, row) } }
+        val people = companyPeople(listed, storedRoster, org)
         // True once a run got as far as its writes: a lost answer may then be a transfer that landed.
         val sent = AtomicBoolean(false)
         // True while the record of the person chosen is being read, and after that read was refused.

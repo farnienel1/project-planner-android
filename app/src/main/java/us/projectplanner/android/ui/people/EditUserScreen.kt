@@ -232,7 +232,7 @@ internal fun EditUserContent(
     ready?.let { EditUserDialogs(it, actions, tag) }
     if (ready != null) {
         AppAccessDialog(account, accountActions, tag)
-        SuperAdminDialogs(account, accountActions, tag)
+        SuperAdminDialogs(account.superAdmin, account.pickingSuperAdmin, account.nextSuperAdmin, enabled = account.online && !account.busy, accountActions, tag)
     }
     ProfilePhotoDialogs(photo.state, photo.onTakePhoto, photo.onPhotoLibrary, photo.onCloseChoice, photo.onDismissAlert, "editUserDialogModifier")
 }
@@ -398,7 +398,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
         item { SectionTitle(stringResource(R.string.edit_user_leave_section)) }
         item(key = "leaveEntitlement") { Card { LeaveEntitlementFields(entitlement, remaining, enabled = !ui.saving, actions, tag) } }
     }
-    // RULEBOOK §8, §11: a ghost has no timesheets and no tax ids; another company's person has no such section here (P796).
+    // RULEBOOK §8, §11: a ghost has no timesheets and no tax ids; another company's person has no such section here (`sensitiveProfileBoxesShown`).
     if (!loaded.ghost && loaded.sensitive != SensitiveFields.OtherCompanys && (loaded.canEdit || loaded.sensitive !is SensitiveFields.HeldByAdmin)) {
         item { SectionTitle(stringResource(R.string.edit_user_employment_timesheets)) }
         item(key = "taxIds") { TaxIdsCard(ui, actions, tag) }
@@ -557,6 +557,10 @@ private fun DetailsCard(ui: EditUserUi, actions: EditUserActions, tag: String, r
             val email = ui.email
             if (email != null) EmailRow(email, ui.draft, enabled = !ui.saving, actions, tag)
             else StaticRow(Icons.Rounded.Email, PPInk.Blue, PPInk.BlueTint, stringResource(R.string.edit_user_email), person.textOrDash("email"), "$tag.detail.email")
+            loaded.emailElsewhereMessage?.let {
+                // Whose email it is to change (`homeCompanyEditRefusal`, 1.187.0), as web's field says under it.
+                Text(it, fontSize = 11.sp, color = PPInk.Ink2, modifier = Modifier.padding(start = 58.dp, end = 14.dp, bottom = 8.dp).testTag("$tag.emailElsewhere"))
+            }
             RowDivider(start = 58.dp)
             val mobile = ui.mobile
             if (mobile != null) MobileRow(mobile, ui.draft, enabled = !ui.saving, actions, tag)

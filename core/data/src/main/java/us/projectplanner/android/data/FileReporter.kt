@@ -3,25 +3,25 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.flow.StateFlow
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.OfflineGate
-import us.projectplanner.android.data.write.FirestoreWriter
-import us.projectplanner.android.data.write.LateServerAnswer
-import us.projectplanner.android.data.write.ServerConfirmation
-import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.data.write.NewRecord
+import us.projectplanner.android.data.write.NewRecordSave
+import us.projectplanner.android.data.write.NewRecordSaver
 import us.projectplanner.android.rulebook.FileReportInput
 import us.projectplanner.android.rulebook.FileReportWrite
+import us.projectplanner.android.rulebook.NewRecordOutcome
 import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.fileReportAllowed
 import us.projectplanner.android.rulebook.fileReportCollectionPath
 import us.projectplanner.android.rulebook.fileReportDetailsMax
 import us.projectplanner.android.rulebook.fileReportLinkLabel
+import us.projectplanner.android.rulebook.fileReportNotSentMessage
 import us.projectplanner.android.rulebook.fileReportReasonCopy
 import us.projectplanner.android.rulebook.fileReportReasons
 import us.projectplanner.android.rulebook.fileReportSentCopy
-import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.fileReportStoragePath
+import us.projectplanner.android.rulebook.offlinePendingSyncLabel
+import us.projectplanner.android.rulebook.fileReportUnknownMessage
 import us.projectplanner.android.rulebook.fileReportWriteFields
-import java.util.UUID
 
 /**
  * Where a reported file is shown and what it belongs to. iOS: `FileReportTarget` (Core/FirebaseBackend+FileReports.swift).
@@ -54,16 +54,16 @@ sealed interface FileReportOutcome {
 
     /**
      * Not sent: the reference names no Storage object, the rulebook refused the input ([code], e.g. `bad_path`), or the
-     * server refused it or it could not be sent ([code] the Firestore code, e.g. `permission-denied`). iOS shows "The
-     * report could not be sent. Try again." for every one of these.
+     * server says the report is not there (null). `FILE_REPORT_NOT_SENT_MESSAGE` for every one of these.
      */
     data class NotSent(val code: String?) : FileReportOutcome
 
     /**
-     * The server did not answer within `FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS` (known issue #128): saved on this
-     * phone, waiting for the server. [confirmation] gives [Sent] or [NotSent] when it answers.
+     * It is not known whether it was sent (`newRecordSaveOutcome` `unknown`, `FILE_REPORT_UNKNOWN_MESSAGE`): no answer
+     * within the wait, or a refusal to somebody who is not an admin, as only admins may read these reports. Sending the
+     * same report again never makes a second one.
      */
-    data class WaitingForServer(val confirmation: ServerConfirmation<FileReportOutcome>) : FileReportOutcome
+    data object Unknown : FileReportOutcome
 }
 
 /** One reason the sheet offers: its code (`FILE_REPORT_REASONS`) and its words (`fileReportReasonCopy`). */
@@ -71,9 +71,17 @@ data class FileReportReason(val code: String, val copy: String)
 
 /**
  * What the report sheet shows, all from the rulebook: the reasons in its order, the details limit
- * (`FILE_REPORT_DETAILS_MAX`), the sent message (`FILE_REPORT_SENT_COPY`) and "Pending sync" (`OFFLINE_PENDING_SYNC_LABEL`).
+ * (`FILE_REPORT_DETAILS_MAX`), the sent message (`FILE_REPORT_SENT_COPY`), "Pending sync" (`OFFLINE_PENDING_SYNC_LABEL`), and
+ * what it says when the report was not sent (`FILE_REPORT_NOT_SENT_MESSAGE`) or nobody can tell (`FILE_REPORT_UNKNOWN_MESSAGE`).
  */
-data class FileReportForm(val reasons: List<FileReportReason>, val detailsMax: Int, val sentCopy: String, val pendingLabel: String)
+data class FileReportForm(
+    val reasons: List<FileReportReason>,
+    val detailsMax: Int,
+    val sentCopy: String,
+    val pendingLabel: String,
+    val notSentMessage: String,
+    val unknownMessage: String,
+)
 
 /** The report sheet's way to the rulebook and the writer ([FileReporter]; a fake in tests). */
 interface FileReports {
@@ -96,7 +104,8 @@ interface FileReports {
  * `FirebaseBackend.submitFileReport` (Core/FirebaseBackend+FileReports.swift). Every answer is the rulebook's
  * (web `lib/canonical/fileReports.ts`): whether a file may be reported ([linkLabel]: `FILE_REPORT_LINK_LABEL`,
  * `fileReportAllowed`, `fileReportStoragePath`), the document (`fileReportWriteFields`) and where it goes
- * (`fileReportCollectionPath`). This class only routes the answer to [FirestoreWriter].
+ * (`fileReportCollectionPath`). This class only routes the answer to [NewRecordSaver], which keeps one document for one
+ * report until its answer was seen.
  *
  * The write: one create of `organizations/{orgId}/fileReports/{new id}` with exactly the builder's fields plus
  * `createdAt` as the server's time (`FieldValue.serverTimestamp()`), and **no write metadata**. This is the one exception
@@ -112,14 +121,13 @@ interface FileReports {
  */
 class FileReporter(
     private val engine: RulebookEngine,
-    private val writer: FirestoreWriter,
+    private val records: NewRecordSaver,
     private val gate: OfflineGate,
     override val online: StateFlow<Boolean>,
-    private val newId: () -> String = { UUID.randomUUID().toString() },
 ) : FileReports {
     /**
      * The link's words for [target], or null when no link shows: the rulebook has no label, this person may not report
-     * this file (`fileReportAllowed`: not their own evidence or certificate, not a place it does not list), or the
+     * this file (`fileReportAllowed`: not their own evidence, not a place it does not list; their own certificate they may), or the
      * reference names no Storage object (iOS `FileReportMenuButton`: hidden "when the rulebook has no label or the file
      * reference is not a Storage file"). With no rulebook answer there is no link either, as on iOS.
      */
@@ -134,7 +142,7 @@ class FileReporter(
     override suspend fun sendGate(online: Boolean): ActionGate = gate.gate(ACTION_ID, online)
 
     /**
-     * The sheet's reasons with their words, the details limit, the sent message and "Pending sync", as iOS
+     * The sheet's reasons with their words, the details limit and what it says after Send report, as iOS
      * `FileReportSheet` reads `fileReportReasons`, `fileReportReasonCopy`, `fileReportDetailsMax`, `fileReportSentCopy`.
      * Null when any of them has no answer (iOS shows an empty list or no limit; Android says "Couldn't load the rules").
      */
@@ -144,12 +152,15 @@ class FileReporter(
         val max = engine.fileReportDetailsMax()?.takeIf { it > 0 } ?: return null
         val sent = engine.fileReportSentCopy() ?: return null
         val pending = engine.offlinePendingSyncLabel() ?: return null
-        return FileReportForm(reasons, max, sent, pending)
+        val notSent = engine.fileReportNotSentMessage() ?: return null
+        val unknown = engine.fileReportUnknownMessage() ?: return null
+        return FileReportForm(reasons, max, sent, pending, notSent, unknown)
     }
 
     /**
      * Sends one report of [target] with the chosen [reason] code and [details] (as typed; the rulebook trims and caps
-     * them). [organizationId] and [uid] are the session's.
+     * them). [organizationId] and [uid] are the session's. The sheet waits for the answer, so what it gets was seen; one
+     * that comes after the wait is kept for the next Send of the same report ([NewRecordSaver]).
      */
     override suspend fun send(organizationId: String, uid: String, target: FileReportTarget, reason: String, details: String): FileReportOutcome {
         when (val allowed = gate.gate(ACTION_ID, online.value)) {
@@ -177,36 +188,25 @@ class FileReporter(
         val collection = engine.fileReportCollectionPath(organizationId) ?: return FileReportOutcome.RulesUnavailable
         // No write metadata and the server's createdAt: web firestore.rules `fileReports` (line 2324) lists the only keys
         // and requires `createdAt == request.time` (see the class comment). Owner decision Q13; proposal P62.
-        val late = LateServerAnswer()
-        val result = writer.create(
-            path = "$collection/${newId()}",
-            fields = fields,
-            uid = uid,
-            trigger = SyncWriteTrigger.USER_ACTION,
-            withMetadata = false,
-            serverTimeFields = listOf(CREATED_AT),
-            // Wait for the server, as iOS awaits `setData`: a refusal after any bounded wait would otherwise show as sent.
-            // Send is online only, so the wait is normally short; while it lasts the sheet shows "Sending…" (as iOS).
-            // At most 15 s (known issue #128): then the sheet says it is waiting and shows the server's late answer.
-            wait = null,
-            onSettledAfterTimeout = late.onSettled,
+        val answer = records.save(
+            NewRecord(
+                // The same file, reason and words are the same report.
+                form = fields.toString(),
+                folder = collection,
+                fields = fields,
+                uid = uid,
+                withMetadata = false,
+                serverTimeFields = listOf(CREATED_AT),
+            ),
         )
-        if (result == WriteResult.PendingSync) {
-            return FileReportOutcome.WaitingForServer(
-                ServerConfirmation { late.await()?.let { outcome(writer.outcomeOf(it, isCreate = true)) } ?: FileReportOutcome.Sent },
-            )
-        }
-        return outcome(result)
-    }
-
-    private fun outcome(result: WriteResult): FileReportOutcome {
-        return when (result) {
-            WriteResult.Saved -> FileReportOutcome.Sent
-            WriteResult.PendingSync -> FileReportOutcome.PendingSync
-            WriteResult.RulesUnavailable -> FileReportOutcome.RulesUnavailable
-            is WriteResult.Failed -> FileReportOutcome.NotSent(result.code)
-            is WriteResult.Refused -> FileReportOutcome.NotSent(null)
-            WriteResult.NotAllowed, WriteResult.NothingToWrite -> FileReportOutcome.NotSent(null)
+        return when (answer) {
+            NewRecordSave.RulesUnavailable -> FileReportOutcome.RulesUnavailable
+            NewRecordSave.NotAllowed -> FileReportOutcome.NotSent(null)
+            is NewRecordSave.Answer -> when (answer.outcome) {
+                NewRecordOutcome.SAVED, NewRecordOutcome.OTHER_SAVED -> FileReportOutcome.Sent.also { answer.seen() }
+                NewRecordOutcome.NOT_SAVED -> FileReportOutcome.NotSent(null)
+                NewRecordOutcome.UNKNOWN -> FileReportOutcome.Unknown
+            }
         }
     }
 

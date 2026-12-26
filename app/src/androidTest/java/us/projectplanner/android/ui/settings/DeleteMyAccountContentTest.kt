@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -26,11 +27,14 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.CompanyToDelete
 import us.projectplanner.android.data.DeletionOutcome
 import us.projectplanner.android.data.DeletionStart
+import us.projectplanner.android.data.SuperAdminChange
+import us.projectplanner.android.data.SuperAdminSuccessor
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.keepKeyboardDown
+import us.projectplanner.android.ui.people.SuperAdminChoosing
 import us.projectplanner.android.ui.showUnderEachCondition
 
 /** Delete my account (A22) for fixed states: iOS `DeleteMyAccountView`'s fields, messages and button. */
@@ -92,6 +96,95 @@ class DeleteMyAccountContentTest {
         scrollTo("deleteMyAccount.handoverRequired")
         rule.onNodeWithTag("deleteMyAccount.handoverRequired").assertIsDisplayed()
         rule.onNodeWithTag("deleteMyAccount.submit").assertDoesNotExist()
+    }
+
+    private val bea = SuperAdminSuccessor("b1", "Bea Boss", "bea@x.test")
+    private val choosing = DeleteAccountForm().withStart(DeletionStart.Handover(handover, SuperAdminChange(listOf(bea, SuperAdminSuccessor("c1", "", "cal@x.test")), "You need another administrator first.", "The rulebook's line.")))
+
+    /** A Super Admin chooses the next one here: the same list and question as Edit user, then the button comes. */
+    @Test fun theNextSuperAdminIsChosenHere() {
+        var form by mutableStateOf(choosing)
+        val calls = mutableListOf<String>()
+        val actions = object : SuperAdminChoosing {
+            override fun openSuperAdminPicker() { form = form.copy(passing = PassingOn(picking = true)) }
+            override fun pickSuperAdmin(successor: SuperAdminSuccessor) { form = form.copy(passing = PassingOn(next = successor)) }
+            override fun changeSuperAdmin() { calls += form.passing.next!!.id }
+        }
+        rule.setContent { DeleteMyAccountContent(form, blocked = null, onBack = {}, actions = DeleteAccountActions(superAdmin = actions)) }
+        scrollTo("deleteMyAccount.changeSuperAdminRow")
+        rule.onNodeWithTag("deleteMyAccount.changeSuperAdminRow").assertTextEquals("Change Super Admin", "The rulebook's line.").performClick()
+        rule.onNodeWithTag("deleteMyAccount.superAdminPicker.person.c1").assertTextEquals("cal@x.test")
+        rule.onNodeWithTag("deleteMyAccount.superAdminPicker.person.b1").assertTextEquals("Bea Boss", "bea@x.test").performClick()
+        rule.onNodeWithTag("deleteMyAccount.changeSuperAdmin.message").assertTextEquals("Bea Boss will become the Super Admin. You will stay an administrator. Other permission toggles stay as they are.")
+        rule.onNodeWithTag("deleteMyAccount.changeSuperAdmin").performClick()
+        assertEquals(listOf("b1"), calls)
+
+        rule.runOnIdle { form = choosing.copy(passing = PassingOn(busy = true)) }
+        scrollTo("deleteMyAccount.changeSuperAdminRow")
+        rule.onNodeWithTag("deleteMyAccount.changeSuperAdminRow").assertIsNotEnabled()
+        rule.onNodeWithTag("deleteMyAccount.submit").assertDoesNotExist()
+
+        rule.runOnIdle { form = choosing.withStart(DeletionStart.Delete).copy(passing = PassingOn(note = PassingOn.Note.PassedOn("Bea Boss", checked = true))) }
+        scrollTo("deleteMyAccount.handoverNote")
+        rule.onNodeWithTag("deleteMyAccount.handoverNote").assertTextEquals("Bea Boss is now the Super Admin. You can delete your account now.")
+        rule.onNodeWithTag("deleteMyAccount.handoverRequired").assertDoesNotExist()
+        rule.onNodeWithTag("deleteMyAccount.changeSuperAdminRow").assertDoesNotExist()
+        scrollTo("deleteMyAccount.submit")
+        rule.onNodeWithTag("deleteMyAccount.submit").assertIsEnabled()
+    }
+
+    /** Another of their companies has to be handed over first: it is named, and nothing is chosen for it here. */
+    @Test fun anotherCompanyToHandOverIsNamed() {
+        var form by mutableStateOf(DeleteAccountForm("o1").withStart(DeletionStart.Delete).after(DeletionOutcome.Handover(handover, "o2", "Second Co")))
+        rule.showUnderEachCondition(content = { DeleteMyAccountContent(form, blocked = null, onBack = {}) }) {
+            scrollTo("deleteMyAccount.handoverElsewhere")
+            rule.onNodeWithTag("deleteMyAccount.handoverElsewhere").assertIsDisplayed()
+                .assertTextEquals("Open Second Co, then hand over super admin in Manage Users (Change Super Admin) before you delete your account.")
+            rule.onNodeWithTag("deleteMyAccount.handoverNote").assertDoesNotExist()
+            rule.onNodeWithTag("deleteMyAccount.changeSuperAdminRow").assertDoesNotExist()
+            rule.onNodeWithTag("deleteMyAccount.submit").assertDoesNotExist()
+        }
+        rule.runOnIdle { form = DeleteAccountForm("o1").withStart(DeletionStart.Delete).after(DeletionOutcome.Handover(handover, "o2")) }
+        scrollTo("deleteMyAccount.handoverElsewhere")
+        rule.onNodeWithTag("deleteMyAccount.handoverElsewhere").assertTextEquals("Open that organisation, then hand over super admin in Manage Users (Change Super Admin) before you delete your account.")
+    }
+
+    @Test fun nobodyToTakeOverSaysSoAndOfflineItCannotBeOpened() {
+        var form by mutableStateOf(DeleteAccountForm().withStart(DeletionStart.Handover(handover, SuperAdminChange(emptyList(), "You need another administrator first.", "The rulebook's line."))).copy(passing = PassingOn(picking = true)))
+        var blocked by mutableStateOf<String?>(null)
+        rule.setContent { DeleteMyAccountContent(form, blocked = blocked, onBack = {}) }
+        rule.onNodeWithTag("deleteMyAccount.superAdminPicker.empty").assertTextEquals("You need another administrator first.")
+        rule.runOnIdle { form = choosing; blocked = "Connect to the internet to change this" }
+        scrollTo("deleteMyAccount.changeSuperAdminRow")
+        rule.onNodeWithTag("deleteMyAccount.changeSuperAdminRow").assertIsNotEnabled()
+    }
+
+    /** The answer was lost and could not be looked up: no Delete, no second choice, only the look. */
+    @Test fun aLostAnswerIsLookedUpBeforeAnythingElse() {
+        var checks = 0
+        rule.showUnderEachCondition(content = {
+            DeleteMyAccountContent(
+                choosing.copy(passing = PassingOn(unsure = true, note = PassingOn.Note.Unconfirmed)), blocked = null, onBack = {},
+                actions = DeleteAccountActions(onCheckHandover = { checks++ }),
+            )
+        }) {
+            scrollTo("deleteMyAccount.handoverNote")
+            rule.onNodeWithTag("deleteMyAccount.handoverNote").assertTextEquals("The connection dropped while this was being sent, so the Super Admin may already be changed. Check again before you delete your account.")
+            scrollTo("deleteMyAccount.checkHandover")
+            rule.onNodeWithTag("deleteMyAccount.checkHandover").assertUsable().performClick()
+            rule.onNodeWithTag("deleteMyAccount.changeSuperAdminRow").assertDoesNotExist()
+            rule.onNodeWithTag("deleteMyAccount.submit").assertDoesNotExist()
+        }
+        assertEquals(PhoneCondition.entries.size, checks)
+    }
+
+    @Test fun choosingStaysUsableUnderEachCondition() {
+        rule.showUnderEachCondition(content = { DeleteMyAccountContent(choosing.copy(passing = PassingOn(note = PassingOn.Note.NotPassedOn("Refused."))), blocked = null, onBack = {}) }) {
+            scrollTo("deleteMyAccount.handoverNote")
+            rule.onNodeWithTag("deleteMyAccount.handoverNote").assertTextEquals("Failed to transfer ownership: Refused.")
+            scrollTo("deleteMyAccount.changeSuperAdminRow")
+            rule.onNodeWithTag("deleteMyAccount.changeSuperAdminRow").assertUsable()
+        }
     }
 
     @Test fun theOnlyMemberTypesTheCompanyName() {

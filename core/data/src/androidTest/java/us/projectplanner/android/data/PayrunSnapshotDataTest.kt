@@ -87,6 +87,8 @@ class PayrunSnapshotDataTest {
         private val cached: Set<String> = emptySet(),
         /** True while there is no signal: every list a query gives becomes the phone's copy. */
         private val phone: Flow<Boolean> = flowOf(false),
+        /** The company's document as the server answers it, slowly or not for long; null: at once, from [stored]. */
+        private val organization: Flow<PlannedRows>? = null,
     ) : PlannedListener {
         val asked = mutableListOf<PlannedQuery>()
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
@@ -103,7 +105,7 @@ class PayrunSnapshotDataTest {
             return phone.map { lost -> PlannedRows(rows, saved || lost, 0, serverAnswered = !saved, signalLost = lost && !saved) }
         }
         override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), fromCache, 0))
-        override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), fromCache, 0))
+        override fun listenOrganization(organizationId: String) = organization ?: flowOf(PlannedRows(stored["organization"].orEmpty(), fromCache, 0))
         override fun listenDocument(path: String) =
             flowOf(PlannedRows(stored["settings"].orEmpty().filter { path.endsWith("/settings/${it.id}") }, fromCache, 0))
     }
@@ -425,12 +427,46 @@ class PayrunSnapshotDataTest {
      * and when it does not answer the page stops in the rulebook's words, never a row worked out from them.
      */
     @Test fun bookingsOrJobsOnlyFromThePhonesCopyStopThePage() = runTest(timeout = 120.seconds) {
-        for (collections in listOf(setOf("projects"), setOf("bookings"))) {
+        for ((collections, what) in listOf(setOf("projects") to "bookings and jobs", setOf("bookings") to "bookings and jobs", setOf("operatives") to "the operatives list")) {
             val data = snapshot("ada", Listener(stored, cached = collections), waitMs = slowServerMs)
             assertEquals("$collections", false, ready(data).snapshot.bookingsAnswered)
             val stopped = first(data) { it is PayrunSnapshotLoad.Stopped } as PayrunSnapshotLoad.Stopped
-            assertEquals("$collections", "Could not load bookings and jobs, so this report cannot be built yet. Try again.", stopped.message)
+            assertEquals("$collections", "Could not load $what, so this report cannot be built yet. Try again.", stopped.message)
         }
+    }
+
+    /** The company's settings (1.186.0): the payruns come from them, so without them the page names them and stops. */
+    @Test fun withoutTheCompanysSettingsThePageStops() = runTest(timeout = 120.seconds) {
+        val load = first(snapshot("ada", Listener(stored - "organization"))) { it !is PayrunSnapshotLoad.Loading }
+        assertEquals(PayrunSnapshotLoad.Stopped("Could not load company settings, so this report cannot be built yet. Try again."), load)
+    }
+
+    /**
+     * Settings this phone remembers are not the company's (RULEBOOK §7): they fill the period buttons, and no row is worked out
+     * from them. The server's answer, however slow, shows the rows; none in time, or a refusal after a good read, which keeps
+     * the last document in the list, stops the page.
+     */
+    @Test fun rememberedSettingsMakeNoFigures() = runTest(timeout = 120.seconds) {
+        val rows = stored.getValue("organization")
+        val copy = PlannedRows(rows, fromCache = true, failedSources = 0)
+        val settings = MutableStateFlow(copy)
+        val said = PayrunSnapshotLoad.Stopped("Could not load company settings, so this report cannot be built yet. Try again.")
+
+        val data = snapshot("ada", Listener(stored, organization = settings), waitMs = slowServerMs)
+        val waiting = ready(data).snapshot
+        assertEquals("the phone's copy", false, waiting.bookingsAnswered)
+        assertEquals("its payment runs fill the buttons", "2026-12-07", waiting.periods.paymentRun?.start)
+        assertEquals("no answer", said, first(data) { it is PayrunSnapshotLoad.Stopped })
+
+        settings.value = copy
+        val slow = snapshot("ada", Listener(stored, organization = settings), waitMs = slowServerMs)
+        assertEquals(false, ready(slow).snapshot.bookingsAnswered)
+        settings.value = PlannedRows(rows, fromCache = false, failedSources = 0)
+        val answered = first(slow) { it is PayrunSnapshotLoad.Stopped || it is PayrunSnapshotLoad.Ready && it.snapshot.bookingsAnswered }
+        assertTrue("a slow answer that comes: $answered", answered is PayrunSnapshotLoad.Ready)
+
+        settings.value = PlannedRows(rows, fromCache = true, failedSources = 1, serverAnswered = true, refused = true)
+        assertEquals("refused after a good read", said, first(slow) { it is PayrunSnapshotLoad.Stopped })
     }
 
     /**

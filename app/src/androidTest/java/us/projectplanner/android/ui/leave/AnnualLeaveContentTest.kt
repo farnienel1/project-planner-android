@@ -266,7 +266,7 @@ class AnnualLeaveContentTest {
     @Test fun theTeamHeroAndCalendarShowWhoIsOff() {
         show(ready(page = LeavePage.Team))
         rule.onNodeWithTag("leave.awayToday").assertTextEquals("2")
-        rule.onNodeWithTag("leave.teamHero.soon").assertTextEquals("3 soon")
+        rule.onNodeWithTag("leave.teamHero.soon", useUnmergedTree = true).assertTextEquals("3 soon")
         rule.onNodeWithText("TEAM · Jan 2026 – Dec 2026").assertIsDisplayed()
         scrollTo("leave.teamCalendar")
         rule.onNodeWithTag("leave.teamDay.2026-12-11").performClick()
@@ -570,10 +570,10 @@ class AnnualLeaveContentTest {
     @Test fun daysBookedShowsOnceEverybodysBalanceIsIn() {
         var ui by mutableStateOf(ready(page = LeavePage.Team))
         rule.setContent { AnnualLeaveContent(ui, onPage = {}, onMonth = {}) }
-        rule.onNodeWithTag("leave.teamHero.daysBooked").assertTextEquals("18.5")
-        rule.onNodeWithTag("leave.teamHero.people").assertTextEquals("4")
+        rule.onNodeWithTag("leave.teamHero.daysBooked", useUnmergedTree = true).assertTextEquals("18.5")
+        rule.onNodeWithTag("leave.teamHero.people", useUnmergedTree = true).assertTextEquals("4")
         ui = ui.copy(teamHero = teamHeroUi.copy(tiles = teamHeroUi.tiles.map { if (it.key == "daysBooked") it.copy(value = null) else it }))
-        rule.onNodeWithTag("leave.teamHero.daysBooked").assertTextEquals("–").assertContentDescriptionEquals("Not known yet")
+        rule.onNodeWithTag("leave.teamHero.daysBooked", useUnmergedTree = true).assertTextEquals("–").assertContentDescriptionEquals("Not known yet")
     }
 
     /** iOS `teamPersonRow`: the trade under the name, then days left out of the allowance, or the days taken without one. */

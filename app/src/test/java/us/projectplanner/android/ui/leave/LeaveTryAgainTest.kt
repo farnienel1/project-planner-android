@@ -50,6 +50,7 @@ import us.projectplanner.android.data.TeamListing
 import us.projectplanner.android.data.offline.OutboxFile
 import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.NewRecordSaver
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.SinkOp
 import us.projectplanner.android.data.write.TransactionScope
@@ -260,7 +261,7 @@ class LeaveTryAgainTest {
     private fun TestScope.personLeave(reads: PersonLeaveReads): PersonLeaveViewModel {
         val online = MutableStateFlow(true)
         val model = PersonLeaveViewModel(
-            AnnualLeaveAdjuster(engine, writer, online, AnnualLeaveAdjustedNotices { NoticeReport() }, backgroundScope),
+            AnnualLeaveAdjuster(engine, NewRecordSaver(engine, writer, backgroundScope), online, AnnualLeaveAdjustedNotices { NoticeReport() }, backgroundScope),
             PersonLeaveBooker(engine, writer, online, scope = backgroundScope),
         )
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.ui.collect {} }

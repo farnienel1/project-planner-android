@@ -433,7 +433,7 @@ class QuickAddController(
                     source.input(heard ?: snapshot ?: p.snapshot, session, p.person, dayKey, p.choice, d.notes, d.decisions, saver)
                 }
             }
-            Feedback.play(FeedbackDecision.bookingSave(report.outcome))
+            Feedback.play(FeedbackDecision.bookingSave(report))
             if (!left && !closed && isActive && pageOpen()) return@launch finished(report)
             // The sheet was cancelled or its page left: what was not saved is said over the app, with the reason, and so is a
             // Replace's signed-timesheet warning.

@@ -21,6 +21,7 @@ import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.NewRecordSaver
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 
@@ -31,6 +32,7 @@ import us.projectplanner.android.ui.session.SessionDataViewModel
 @HiltViewModel
 class OvertimeViewModel @Inject constructor(
     private val writer: FirestoreWriter,
+    private val records: NewRecordSaver,
     private val offlineGate: OfflineGate,
     private val connectivity: Connectivity,
     private val cancelled: BookingCancelledNotifier,
@@ -59,7 +61,7 @@ class OvertimeViewModel @Inject constructor(
         )
         val pay = PayData(engine, org, shared.listener, session, scope, platformConfig = shared.platformConfigSnapshots)
         val work = OvertimeWork(engine, pay, org, shared.listener, session)
-        val actions = OvertimeActions(engine, session, writer, offlineGate, connectivity.isOnline, cancelled = cancelled)
+        val actions = OvertimeActions(engine, session, writer, records, offlineGate, connectivity.isOnline, cancelled = cancelled)
         return OvertimeController(engine, OvertimeChoices(engine), actions, scope, work.page(person, start, end), connectivity.isOnline)
             .also {
                 opened = key

@@ -7,6 +7,7 @@ import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -298,6 +299,8 @@ class ClaimsController(
      */
     fun startAgain() {
         visits++
+        // Nothing is saved by it: the PDF is drawn anew when it is asked for again.
+        sharing?.takeIf { it.isActive }?.let { drawing -> drawing.cancel(); _ui.update { it.copy(busy = false, sharing = null) } }
         _ui.update { if (it.busy) it.copy(confirmDelete = null, share = null) else ClaimsUi(blocked = it.blocked) }
     }
 
@@ -329,16 +332,21 @@ class ClaimsController(
         _ui.update { it.copy(busy = true, notice = null) }
         val visit = visits
         scope.launch {
-            val saved = editor.saveReport(session, kind, claims.subject, currency, start, end, claims.items)
-                .let { if (it is ClaimReportOutcome.WaitingForServer) awaitServer(it.confirmation) else it }
+            val saved = editor.saveReport(session, kind, claims.subject, currency, start, end, claims.items, onScreen = { visit == visits })
             // Guide §4 `timesheetSaved`: the report is saved (iOS plays it once the copy is stored).
-            Feedback.play(if (saved is ClaimReportOutcome.NotSaved) FeedbackEvent.ACTION_REFUSED else FeedbackEvent.TIMESHEET_SAVED)
+            Feedback.play(
+                when (saved) {
+                    is ClaimReportOutcome.NotSaved -> FeedbackEvent.ACTION_REFUSED
+                    is ClaimReportOutcome.Unknown -> null
+                    else -> FeedbackEvent.TIMESHEET_SAVED
+                },
+            )
             when (saved) {
                 is ClaimReportOutcome.Saved -> draw(saved.report, nameOf(claims, saved.report), words, visit)
                 ClaimReportOutcome.SavedNotReadBack -> made(null, visit)
                 is ClaimReportOutcome.NotSaved -> _ui.update { it.copy(busy = false, notice = notice(saved.outcome) { generate(claims, kind, start, end, words) }) }
-                // [awaitServer] never gives another WaitingForServer; listed so every answer has one.
-                is ClaimReportOutcome.WaitingForServer -> _ui.update { it.copy(busy = false) }
+                // Not a failure: Generate may be pressed again, for the same report.
+                is ClaimReportOutcome.Unknown -> _ui.update { it.copy(busy = false, notice = ClaimNotice.Text(saved.message)) }
             }
         }
     }
@@ -348,8 +356,11 @@ class ClaimsController(
         if (_ui.value.busy) return
         _ui.update { it.copy(busy = true, sharing = row.id, notice = null) }
         val visit = visits
-        scope.launch { draw(row.report, row.generatedByName, words, visit) }
+        sharing = scope.launch { draw(row.report, row.generatedByName, words, visit) }
     }
+
+    /** The saved report being drawn ([share]). */
+    private var sharing: Job? = null
 
     private suspend fun draw(report: JsonObject, generatedByName: String?, words: ClaimWords, visit: Int) = made(pdf.make(report, generatedByName, words), visit)
 

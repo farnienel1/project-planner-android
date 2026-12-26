@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.PayrollPolicyHistoryRow
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.activePaymentRunSummary
@@ -154,8 +155,18 @@ data class PayRunsView(
     val payePending: PaydayPending? = null,
 )
 
-/** The day of the month the PAYE payday moves to, and the day it does so in the rulebook's words ("26 Nov", `formatPayePayrunDay`). */
-data class PaydayPending(val day: Int, val from: String)
+/**
+ * The day of the month the PAYE payday moves to ("25th", `monthDayOrdinal`) and the day it does so ("26 Nov",
+ * `formatPayePayrunDay`), both in the rulebook's words.
+ */
+data class PaydayPending(val day: String, val from: String)
+
+/** The PAYE payday of [organization] that has not started on [today] (`payePaydayPendingChange`), worded. Answered(null): none waits. Null: no answer. */
+internal suspend fun RulebookEngine.paydayPending(organization: JsonObject, today: String): Answered<PaydayPending>? {
+    val change = (payePaydayPendingChange(organization, today) ?: return null).value ?: return Answered(null)
+    val day = monthDayOrdinal(JsonPrimitive(change.day))?.ifBlank { null } ?: return null
+    return Answered(PaydayPending(day, formatPayePayrunDay(change.fromDayKey) ?: return null))
+}
 
 /** One run of `parseInvoicing`'s `paymentRunDateRanges`: its days, "1st – 15th", and whether the rulebook has words for both. */
 internal data class PaymentRunRange(val days: Pair<Int, Int>, val words: String, val hasDays: Boolean)
@@ -359,7 +370,7 @@ class OrganisationSettingsData(
         val runs = engine.paymentRunRanges(invoicing) ?: return unavailable
         val payDates = (invoicing["paymentDates"] as? JsonArray)?.map { engine.monthDayOrdinal(it) ?: return unavailable } ?: return unavailable
         val payePeriod = engine.payePayrunPeriod(org, today) ?: return unavailable
-        val payePending = engine.payePaydayPendingChange(org, today) ?: return unavailable
+        val payePending = engine.paydayPending(org, today) ?: return unavailable
         val payRuns = PayRunsView(
             current = runLabel,
             runMode = invoicing.text("paymentRunMode") ?: return unavailable,
@@ -376,7 +387,7 @@ class OrganisationSettingsData(
             payeHelp = engine.payePaydayHelp() ?: return unavailable,
             payeBanner = (engine.payePaydayBanner(org, loaded = true, viewerIsAdmin = true) ?: return unavailable).value,
             listedDays = runs.filter { it.hasDays }.map { it.days },
-            payePending = payePending.value?.let { PaydayPending(it.day, engine.formatPayePayrunDay(it.fromDayKey) ?: return unavailable) },
+            payePending = payePending.value,
         )
 
         // The editors' starting values. One with no rulebook answer holds back only its editor (null), never the

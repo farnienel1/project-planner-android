@@ -46,6 +46,10 @@ class AddUserViewModel @Inject constructor(
         val platformConfig: Flow<JsonObject?> = flow { emit(shared.engine.platformConfigAppPath()) }
             .flatMapLatest { path -> if (path.isNullOrBlank()) flowOf(null) else config.configSnapshots(path).map { it.config } }
         val data = AddUserData(shared.engine, shared.listener, session, shared.organization(session), platformConfig)
-        controller.value = AddUserController(viewModelScope, session, shared.engine, adder, data.context(), operativeOnly, startAsGhost, sharing = whileOpen(pageOpen))
+        val stillOpen = pageOpen.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+        controller.value = AddUserController(
+            viewModelScope, session, shared.engine, adder, data.context(), operativeOnly, startAsGhost, sharing = whileOpen(pageOpen),
+            pageOpen = { stillOpen.value }, late = { why -> shared.lateRefusals.refusedFor(session, why) },
+        )
     }
 }

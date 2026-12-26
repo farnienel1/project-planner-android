@@ -52,7 +52,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,12 +65,15 @@ import us.projectplanner.android.ui.booking.BookingHoursEditor
 import us.projectplanner.android.ui.booking.BookingLeaveGateHost
 import us.projectplanner.android.ui.clients.ClosesWhenLocked
 import us.projectplanner.android.ui.components.CONTENT_SHEET_CORNER_OVERHANG
+import us.projectplanner.android.ui.components.DarkStatusBarIconsWhile
 import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.NavyStat
 import us.projectplanner.android.ui.components.NavyStats
 import us.projectplanner.android.ui.components.PPContentSheetTop
 import us.projectplanner.android.ui.components.PageFoot
 import us.projectplanner.android.ui.components.RulesUnavailableRow
+import us.projectplanner.android.ui.components.BelowStatusBarNavy
+import us.projectplanner.android.ui.components.UnderAnotherPage
 import us.projectplanner.android.ui.components.ppNavyBackdrop
 import us.projectplanner.android.ui.components.ppNavyHeader
 import us.projectplanner.android.ui.dates.DateOverviewCalendar
@@ -134,7 +136,7 @@ private fun OpenDailyOverview(viewModel: DailyOverviewViewModel, onClose: () -> 
     Box(Modifier.fillMaxSize()) {
         // While Edit booking or Date Overview is open the day underneath is hidden from TalkBack (they take every touch).
         val covered = editor != null || dateOverview != null
-        Box(if (covered) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
+        UnderAnotherPage(covered) {
             DailyOverviewContent(
                 ui,
                 onClose = onClose,
@@ -153,7 +155,7 @@ private fun OpenDailyOverview(viewModel: DailyOverviewViewModel, onClose: () -> 
         }
         // Date Overview over the day (iOS presents `HistoricDailyOverviewView` as a sheet); Back or Done closes it.
         dateOverview?.let { bounds ->
-            Box(if (editor != null) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
+            UnderAnotherPage(covered = editor != null) {
                 DateOverviewContent(
                     bounds = bounds,
                     ui = historic,
@@ -196,7 +198,7 @@ internal fun DailyOverviewContent(
     dayKey: String? = null,
 ) {
     Box(Modifier.fillMaxSize()) {
-    Column(
+    BelowStatusBarNavy(Modifier.fillMaxSize()) { Column(
         Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
@@ -258,7 +260,7 @@ internal fun DailyOverviewContent(
             }
             PageFoot(28.dp)
         }
-    }
+    } }
     // The same outcome host as My Schedule (iOS shows the same words and alerts on both).
     BookingEditNotice(notice, onNoticeShown, tag = "dailyOverview.notice", modifier = Modifier.align(Alignment.BottomCenter))
     }
@@ -493,6 +495,7 @@ internal fun DateOverviewContent(
             .background(MaterialTheme.colorScheme.background)
             .testTag("dateOverview"),
     ) {
+        DarkStatusBarIconsWhile(true)
         Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).statusBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp),

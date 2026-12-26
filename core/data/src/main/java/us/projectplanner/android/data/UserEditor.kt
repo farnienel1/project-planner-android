@@ -17,11 +17,13 @@ import us.projectplanner.android.data.write.BatchWrite
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.rulebook.JobManagerRemoval
 import us.projectplanner.android.rulebook.AccountTypeChange
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SensitiveProfileWrite
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.AccountsOnEmail
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.accountTypeChangeWrites
 import us.projectplanner.android.rulebook.changeRemovesJobManager
@@ -208,14 +210,17 @@ class UserEditor(
     private val newId: () -> String = { UUID.randomUUID().toString() },
     /** Tells the admins when a person came off their jobs, from [lateScope] (web does not wait for it either). */
     private val removed: ManagerRemovedTelling? = null,
-    /** The server's accounts and rows on an address ([identitySave]); null: a changed name, email or mobile is not saved. */
+    /** The server's accounts and rows ([identitySave]); null: a changed name, email or mobile is not saved. */
     private val reads: UserDeleteReads? = null,
 ) : UserEditing, ManagedJobsRemoval {
     private val taxIds = TaxIdsSave(engine, writer, lateScope)
 
     /** A deleted person's jobs ([UserDeleter] step 4): `jobManagerRemovalWrites`, as after a deactivation. */
-    override suspend fun remove(session: Session, loaded: EditUserState.Ready, change: JsonObject): UserEditSave =
-        removeFromJobs(session, loaded, change)
+    override suspend fun remove(session: Session, loaded: EditUserState.Ready, change: JsonObject, onEmail: AccountsOnEmail, only: Set<String>?): UserEditSave =
+        removeFromJobs(session, loaded, change, onEmail, only)
+
+    override suspend fun naming(session: Session, loaded: EditUserState.Ready, change: JsonObject, onEmail: AccountsOnEmail): Set<String>? =
+        (jobRemovals(session, loaded, change, onEmail) as? JobRemovals.Writes)?.writes?.mapTo(HashSet()) { it.path }
 
     override suspend fun save(session: Session, edit: UserEdit): UserEditSave {
         if (!edit.hasChanges) return UserEditSave.NothingToSave
@@ -574,23 +579,16 @@ class UserEditor(
     /**
      * `jobManagerRemovalWrites` over every job of the organisation, read from the server (web `removeFromManagedJobs`,
      * iOS `UserStore.removeFromManagedJobs`), as one batch. [UserEditSave.NothingToSave] when the person manages none.
-     * Once the server has it, the admins get the `job_manager_removed` notice ([ManagerRemovedNotices]).
+     * Once the server has it, the admins get the `job_manager_removed` notice ([ManagerRemovedNotices]). [onEmail], after a
+     * delete: somebody else on the same email keeps their jobs. [only]: no other job than these paths.
      */
-    private suspend fun removeFromJobs(session: Session, loaded: EditUserState.Ready, change: JsonObject): UserEditSave {
-        val removes = engine.changeRemovesJobManager(loaded.stored, change) ?: return failedRules(true)
-        if (!removes) return UserEditSave.NothingToSave
-        val org = session.organizationId
-        suspend fun read(collection: String): List<StoredDocument>? =
-            withTimeoutOrNull(readWaitMillis) {
-                listener.listen(org, listOf(PlannedQuery.All(collection))).first { !it.fromCache || it.failedSources > 0 }
-            }?.takeIf { it.failedSources == 0 }?.documents
-        val projects = read(PROJECTS) ?: return UserEditSave.Failed(JOBS_UNREAD, partly = true)
-        val smallWorks = read(SMALL_WORKS) ?: return UserEditSave.Failed(JOBS_UNREAD, partly = true)
-        val managers = read(MANAGERS).orEmpty()
-        val jobs = projects.map { job(it, PROJECTS) } + smallWorks.map { job(it, SMALL_WORKS) }
-        val roster = loaded.storedRoster
-        val rows = managers.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "email" to (it.data["email"] ?: JsonNull))) }
-        val writes = engine.jobManagerRemovalWrites(org, loaded.stored, change, jobs, roster, rows) ?: return failedRules(true)
+    private suspend fun removeFromJobs(
+        session: Session, loaded: EditUserState.Ready, change: JsonObject, onEmail: AccountsOnEmail? = null, only: Set<String>? = null,
+    ): UserEditSave {
+        val writes = when (val found = jobRemovals(session, loaded, change, onEmail)) {
+            is JobRemovals.Stopped -> return found.save
+            is JobRemovals.Writes -> found.writes.filter { only == null || it.path in only }
+        }
         if (writes.isEmpty()) return UserEditSave.NothingToSave
         val ops = writes.map { BatchWrite.UpdateDocument(it.path, RulebookWrite(it.set, it.remove), withMetadata = true) }
         val out = outcome(writer.batchInChunks(ops, session.uid, SyncWriteTrigger.USER_ACTION).let { run ->
@@ -598,6 +596,31 @@ class UserEditor(
         }, partly = true)
         if (out is UserEditSave.Saved) removed?.let { lateScope.launch { it.tell(session, loaded.stored, writes.size) } }
         return out
+    }
+
+    private sealed interface JobRemovals {
+        class Writes(val writes: List<JobManagerRemoval>) : JobRemovals
+        class Stopped(val save: UserEditSave) : JobRemovals
+    }
+
+    private suspend fun jobRemovals(session: Session, loaded: EditUserState.Ready, change: JsonObject, onEmail: AccountsOnEmail?): JobRemovals {
+        val noRules = JobRemovals.Stopped(failedRules(true))
+        val unread = JobRemovals.Stopped(UserEditSave.Failed(JOBS_UNREAD, partly = true))
+        val removes = engine.changeRemovesJobManager(loaded.stored, change) ?: return noRules
+        if (!removes) return JobRemovals.Writes(emptyList())
+        val org = session.organizationId
+        suspend fun read(collection: String): List<StoredDocument>? =
+            withTimeoutOrNull(readWaitMillis) {
+                listener.listen(org, listOf(PlannedQuery.All(collection))).first { !it.fromCache || it.failedSources > 0 }
+            }?.takeIf { it.failedSources == 0 }?.documents
+        val projects = read(PROJECTS) ?: return unread
+        val smallWorks = read(SMALL_WORKS) ?: return unread
+        val managers = read(MANAGERS).orEmpty()
+        val jobs = projects.map { job(it, PROJECTS) } + smallWorks.map { job(it, SMALL_WORKS) }
+        val roster = loaded.storedRoster
+        val rows = managers.map { deleteRow(engine, it) ?: return noRules }
+        val writes = engine.jobManagerRemovalWrites(org, loaded.stored, change, jobs, roster, rows, onEmail) ?: return noRules
+        return JobRemovals.Writes(writes)
     }
 
     private fun job(doc: StoredDocument, collection: String) = JsonObject(buildMap {

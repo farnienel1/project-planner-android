@@ -63,6 +63,7 @@ import us.projectplanner.android.ui.gates.OpeningScreen
 import us.projectplanner.android.ui.gates.OrganizationNotFoundScreen
 import us.projectplanner.android.ui.gates.SigningOutCover
 import us.projectplanner.android.ui.gates.SigningOutScreen
+import us.projectplanner.android.ui.home.HomeCardsViewModel
 import us.projectplanner.android.ui.home.HomeScreen
 import us.projectplanner.android.ui.legal.LegalTermsScreen
 import us.projectplanner.android.ui.session.ForcedUpdateViewModel
@@ -457,9 +458,10 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
                             onDetailsRetry = { menuRefresher.refresh(menuModel::retryDetails) },
                             insidePage = insidePage,
                         ) { shown ->
+                            val late = { why: LateReason -> sessionData.lateRefusals.refusedFor(session, why) }
                             // A role tab's back arrow goes Home, as iOS's tab pages post `goBackToPreviousTab`.
                             when (shown) {
-                                MainTab.Home -> HomeScreen(session, hiltViewModel())
+                                MainTab.Home -> HomeScreen(session, hiltViewModel(), extras = hiltViewModel<HomeCardsViewModel>().saysWhatFailedOnTab(shown.name, sessionData.openPages, late))
                                 MainTab.Projects ->
                                     WorksListScreen(WorksKind.Projects, session, hiltViewModel(), hiltViewModel(key = "works.projects"), onBack = home, visit = visit, menuPicks = menuPicks)
                                 MainTab.SmallWorks ->
@@ -473,22 +475,23 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
                                         onAdd = if (shown == MainTab.Operatives) ({ nav.open(Routes.ADD_USER, "mode" to "operative") }) else null,
                                     )
                                 }
-                                MainTab.AnnualLeave -> {
-                                    val late = { why: LateReason -> sessionData.lateRefusals.refusedFor(session, why) }
-                                    AnnualLeaveScreen(
-                                        session, hiltViewModel(),
-                                        hiltViewModel<AnnualLeaveViewModel>(key = "leave").startsAgainOnTab(sessionData.openPages, rebuilt).saysWhatFailedOnTab(shown.name, sessionData.openPages, late),
-                                        decisionsViewModel = hiltViewModel<LeaveDecisionsViewModel>(key = "leave.decisions").startsAgainOnTab(sessionData.openPages, rebuilt)
-                                            .saysWhatFailedOnTab(shown.name, sessionData.openPages, late),
-                                        onBack = home,
-                                    )
-                                }
+                                MainTab.AnnualLeave -> AnnualLeaveScreen(
+                                    session, hiltViewModel(),
+                                    hiltViewModel<AnnualLeaveViewModel>(key = "leave").startsAgainOnTab(sessionData.openPages, rebuilt).saysWhatFailedOnTab(shown.name, sessionData.openPages, late),
+                                    decisionsViewModel = hiltViewModel<LeaveDecisionsViewModel>(key = "leave.decisions").startsAgainOnTab(sessionData.openPages, rebuilt)
+                                        .saysWhatFailedOnTab(shown.name, sessionData.openPages, late),
+                                    onBack = home,
+                                )
                                 MainTab.Wholesalers -> WholesalersScreen(
-                                    session, hiltViewModel(), hiltViewModel<WholesalersViewModel>(key = "tab.wholesalers").startsAgainOnTab(sessionData.openPages, rebuilt), onBack = home,
+                                    session, hiltViewModel(),
+                                    hiltViewModel<WholesalersViewModel>(key = "tab.wholesalers").startsAgainOnTab(sessionData.openPages, rebuilt).saysWhatFailedOnTab(shown.name, sessionData.openPages, late),
+                                    onBack = home,
                                     onWholesaler = { nav.open(Routes.WHOLESALER, "id" to it) },
                                 )
                                 MainTab.SubContractors -> SubcontractorsScreen(
-                                    session, hiltViewModel(), hiltViewModel<SubcontractorsViewModel>(key = "tab.subcontractors").startsAgainOnTab(sessionData.openPages, rebuilt), onBack = home,
+                                    session, hiltViewModel(),
+                                    hiltViewModel<SubcontractorsViewModel>(key = "tab.subcontractors").startsAgainOnTab(sessionData.openPages, rebuilt).saysWhatFailedOnTab(shown.name, sessionData.openPages, late),
+                                    onBack = home,
                                     onFirm = { nav.open(Routes.SUBCONTRACTOR, "id" to it) },
                                 )
                                 MainTab.Settings -> SettingsScreen(session, onSignOut = onSignOut)

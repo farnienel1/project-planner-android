@@ -4,6 +4,8 @@ import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -453,6 +455,9 @@ class PayContentTest {
         }) {
             rule.onNodeWithTag("pay.claims.page").performScrollToNode(hasTestTag("pay.claims.row.pw1"))
             rule.assertTextsNotCut("pay.claims.row.pw1")
+            // The colour alone says which is chosen, so TalkBack says it (known issue #1332).
+            rule.onNodeWithTag("pay.claims.row.pw1.reject").assertIsSelected()
+            rule.onNodeWithTag("pay.claims.row.pw1.approve").assertIsNotSelected()
             // Squeezed, a button keeps its height and loses its width.
             listOf("reject", "approve").forEach { mark ->
                 val button = rule.onNodeWithTag("pay.claims.row.pw1.$mark").assertUsable()

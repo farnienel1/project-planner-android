@@ -11,7 +11,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parseHolidays
+import us.projectplanner.android.rulebook.parseJobs
+import us.projectplanner.android.rulebook.parseManagerSiteBookings
 import us.projectplanner.android.rulebook.parseOperatives
 import us.projectplanner.android.rulebook.parseUsers
 
@@ -80,6 +83,40 @@ class BookingLeaveCheckTest {
             ),
             check(labour, "Ollie Op", "08:00", "11:00"),
         )
+    }
+
+    /** 11:45 is the end of the AM leave; every booking below is Wednesday's unless it says otherwise. */
+    private suspend fun booked() = BookedAlready(
+        labour = engine.parseBookings(listOf(
+            StoredDocument("b-1", labour.stored),
+            StoredDocument("b-2", obj("operativeId" to "op-9", "projectId" to "p2", "date" to day, "timeSlot" to "FULL DAY", "status" to "confirmed")),
+            StoredDocument("b-3", obj("operativeId" to "op-1", "projectId" to "p2", "date" to "2026-12-10", "timeSlot" to "FULL DAY", "status" to "confirmed")),
+        ), zone)!!,
+        schedule = engine.parseManagerSiteBookings(listOf(
+            StoredDocument("m-9", obj(
+                "userId" to "u-1", "date" to day, "timeSlot" to "CUSTOM_HOURS", "workStartTime" to "11:00", "workEndTime" to "14:00",
+                "locationType" to "project", "locationId" to "p2", "jobCollection" to "projects",
+            )),
+        ), zone)!!,
+        jobs = engine.parseJobs(listOf(StoredDocument("p2", obj("jobNumber" to "J200", "siteName" to "Low Rd"))), "projects", zone)!!,
+        twinSmallWorks = emptyList(),
+        workingHours = policy,
+    )
+
+    /** A booking moved to another job: the person's other booking, filed under their account, is asked about over the leave. */
+    @Test fun aMoveAsksAboutThePersonsOtherBookingsFirst() = runTest {
+        suspend fun move(start: String, end: String) =
+            BookingLeaveCheck(engine).check(labour, "Ollie Op", day, "CUSTOM_HOURS", start, end, policy, people(), zone, booked())
+        val ask = move("08:00", "12:00") as LeaveCheck.Ask
+        assertEquals(
+            listOf(
+                LeaveClashRow("op-1|$day|double_booking", "Ollie Op", "Wed 9 Dec", "Already booked · 11:00–14:00 · J200 Low Rd", "", pending = false, booked = true),
+                LeaveClashRow("op-1|$day|annual_leave", "Ollie Op", "Wed 9 Dec", "Annual leave booked", "AM", pending = false),
+            ),
+            ask.rows,
+        )
+        // Touching is no clash, and neither is the booking itself, somebody else's, or the next day's.
+        assertEquals(LeaveCheck.Clear, move("14:00", "16:00"))
     }
 
     @Test fun timesOutsideTheLeaveHalfAreClear() = runTest {

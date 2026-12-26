@@ -61,6 +61,7 @@ import us.projectplanner.android.rulebook.GhostUpgradeWords
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canUpgradeGhost
 import us.projectplanner.android.rulebook.ghostUpgradeWords
+import us.projectplanner.android.rulebook.superAdminChangedText
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.rememberTypedText
@@ -102,7 +103,16 @@ data class AccountActionsUi(
     val any: Boolean get() = passwordReset || signUpEmail != null || appAccess != null || leaveReport || superAdmin != null || note != null
 }
 
-interface AccountActions {
+/** "Change Super Admin": the list of who may take over, and the question ([SuperAdminDialogs]). */
+interface SuperAdminChoosing {
+    fun openSuperAdminPicker() = Unit
+    fun closeSuperAdminPicker() = Unit
+    fun pickSuperAdmin(successor: SuperAdminSuccessor) = Unit
+    fun cancelSuperAdminChange() = Unit
+    fun changeSuperAdmin() = Unit
+}
+
+interface AccountActions : SuperAdminChoosing {
     fun sendPasswordReset() = Unit
     fun resendSignUpEmail() = Unit
     fun openAppAccess() = Unit
@@ -110,11 +120,6 @@ interface AccountActions {
     fun closeAppAccess() = Unit
     fun giveAppAccess() = Unit
     fun sendSetupEmailAgain() = Unit
-    fun openSuperAdminPicker() = Unit
-    fun closeSuperAdminPicker() = Unit
-    fun pickSuperAdmin(successor: SuperAdminSuccessor) = Unit
-    fun cancelSuperAdminChange() = Unit
-    fun changeSuperAdmin() = Unit
 }
 
 object NoAccountActions : AccountActions
@@ -128,7 +133,6 @@ interface AccountActionWords {
     val signUpUnconfirmed: String
     fun invited(email: String): String
     fun emailNotSent(why: String): String
-    fun superAdminPassedOn(name: String): String
     fun superAdminNotPassedOn(why: String): String
     val superAdminUnconfirmed: String
     val onlyTheSuperAdmin: String
@@ -145,7 +149,6 @@ internal class ResourceAccountActionWords(private val resources: android.content
     override val signUpUnconfirmed get() = resources.getString(R.string.account_actions_sign_up_unconfirmed)
     override fun invited(email: String) = resources.getString(R.string.account_actions_invited, email)
     override fun emailNotSent(why: String) = resources.getString(R.string.account_actions_email_not_sent, why)
-    override fun superAdminPassedOn(name: String) = resources.getString(R.string.super_admin_passed_on, name)
     override fun superAdminNotPassedOn(why: String) = resources.getString(R.string.super_admin_not_passed_on, why)
     override val superAdminUnconfirmed get() = resources.getString(R.string.super_admin_unconfirmed)
     override val onlyTheSuperAdmin get() = resources.getString(R.string.super_admin_only)
@@ -356,10 +359,11 @@ class AccountActionsController(
         val passing = superAdmins ?: return
         chrome.update { it.copy(nextSuperAdmin = null) }
         once {
-            val result = passing.transfer(session, page, next.id)
+            val result = passing.transfer(session, page.storedRoster, next.id)
             Feedback.saved(result == SuperAdminTransferResult.Changed)
             val said = when (result) {
-                SuperAdminTransferResult.Changed -> words.superAdminPassedOn(next.shownName)
+                // The page closes on it; without the rulebook's words nothing is said.
+                SuperAdminTransferResult.Changed -> engine.superAdminChangedText(JsonObject(mapOf("firstName" to JsonPrimitive(next.name), "email" to JsonPrimitive(next.email))))
                 SuperAdminTransferResult.Offline -> offlineWords
                 SuperAdminTransferResult.RulesUnavailable -> words.rules
                 SuperAdminTransferResult.NoLongerSuperAdmin -> words.onlyTheSuperAdmin
@@ -408,11 +412,13 @@ internal fun LazyListScope.accountActionRows(ui: AccountActionsUi, actions: Acco
             )
         }
     }
-    if (ui.superAdmin != null) item(key = "account.superAdmin") {
-        ActionButton(
-            Icons.Rounded.WorkspacePremium, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.super_admin_change), stringResource(R.string.super_admin_change_subtitle),
-            enabled = enabled, chevron = true, tag = "$tag.changeSuperAdminRow", onClick = actions::openSuperAdminPicker,
-        )
+    ui.superAdmin?.let { change ->
+        item(key = "account.superAdmin") {
+            ActionButton(
+                Icons.Rounded.WorkspacePremium, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.super_admin_change), change.subtitle,
+                enabled = enabled, chevron = true, tag = "$tag.changeSuperAdminRow", onClick = actions::openSuperAdminPicker,
+            )
+        }
     }
     if (ui.leaveReport) item(key = "account.leaveReport") {
         ActionButton(

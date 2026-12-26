@@ -22,13 +22,18 @@ import org.junit.Test
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.LookBy
+import us.projectplanner.android.data.write.NewRecordSaver
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.data.write.SinkOp
+import us.projectplanner.android.data.write.cannedWriteRules
 import us.projectplanner.android.rulebook.PlannedQuery
-import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.ServerCopy
+import us.projectplanner.android.rulebook.ServerCopyState
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.parseUsers
 import us.projectplanner.android.rulebook.taskViewerRole
@@ -131,7 +136,8 @@ class OvertimeWorkTest {
         var id = 0
         var notice = 0
         val actions = OvertimeActions(
-            engine, w.session, writer, OfflineGate(engine), MutableStateFlow(online),
+            engine, w.session, writer,
+            NewRecordSaver(engine, writer, CoroutineScope(Dispatchers.Unconfined), newId = { "new-${++id}" }), OfflineGate(engine), MutableStateFlow(online),
             nowMs = { NOW }, newId = { "new-${++id}" }, newNoticeId = { "NOTICE-${++notice}" },
         )
         return Writes(sink, actions)
@@ -503,6 +509,42 @@ class OvertimeWorkTest {
         assertEquals("Overtime report", generated.rows!!.text("documentTitle"))
         assertEquals(listOf("Day", "Job", "Start–Finish", "Overtime"), (generated.rows!!["columns"] as JsonArray).map { (it as JsonPrimitive).content })
     }
+
+    /** RULEBOOK §1 "A save whose answer was lost": the words, the look by person, one document until it is seen. */
+    @Test fun aReportWhoseAnswerWasLostIsNeverSavedTwice() = runTest {
+        val w = world("sam")
+        val p = page(w, "sam", emptyList())
+        val writes = actions(w, engine = OvertimeCanned.engine(given = lostAnswerRules))
+        val sink = writes.sink
+        fun ids() = sink.sets.map { it.first.substringAfterLast('/') }
+        // Refused, and nobody can tell: no rows, so no PDF is made.
+        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        sink.serverSays = ServerCopy(ServerCopyState.UNREACHED)
+        assertEquals(OvertimeActions.GeneratedReport(OvertimeWriteResult.Unknown("not known"), null), writes.actions.generateReport(p))
+        assertEquals(LookBy("userId", "sam"), sink.looked.single().second)
+        // Its late answer comes with nobody looking: the next press gets it and writes nothing.
+        sink.answerAtOnce = null
+        assertEquals(OvertimeWriteResult.Unknown("not known"), writes.actions.generateReport(p).result)
+        sink.finish!!(null)
+        val late = writes.actions.generateReport(p, onScreen = { false })
+        assertEquals(OvertimeWriteResult.Saved(documentId = "new-1"), late.result)
+        assertEquals("Overtime report", late.rows!!.text("documentTitle"))
+        assertEquals("the page had closed", OvertimeWriteResult.Saved(documentId = "new-1"), writes.actions.generateReport(p).result)
+        assertEquals(listOf("new-1", "new-1"), ids())
+        // Seen: a new report. Refused, and not there: not saved, and the press after it starts anew.
+        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        sink.serverSays = null
+        assertEquals(OvertimeActions.GeneratedReport(OvertimeWriteResult.Failed("not saved"), null), writes.actions.generateReport(p))
+        sink.answerAtOnce = Result.success(Unit)
+        assertEquals(OvertimeWriteResult.Saved(documentId = "new-3"), writes.actions.generateReport(p).result)
+        assertEquals(listOf("new-1", "new-1", "new-2", "new-3"), ids())
+    }
+
+    private val lostAnswerRules: Map<String, (JsonArray) -> JsonElement> = mapOf(
+        "newRecordSaveOutcome" to cannedWriteRules.getValue("newRecordSaveOutcome"),
+        "CLAIM_REPORT_NOT_SAVED_MESSAGE" to { _ -> JsonPrimitive("not saved") },
+        "CLAIM_REPORT_UNKNOWN_MESSAGE" to { _ -> JsonPrimitive("not known") },
+    )
 
     /** P79 (a): the name stored on a report is `personSignatureName`, so a person with no name is named by their email. */
     @Test fun aReportOfAPersonWithNoNameCarriesTheirEmail() = runTest {

@@ -46,3 +46,6 @@ internal fun Modifier.spokenByItsRow(): Modifier = semantics { hideFromAccessibi
 
 /** The name of a button that every row of a list has: what it does, and for which row ("Edit task, Fit the door"). */
 internal fun spokenFor(action: String, item: String): String = if (item.isBlank()) action else "$action, $item"
+
+/** A figure and the word under it are read in one stop, "12, Drafts"; without this TalkBack stops at each. */
+internal fun Modifier.spokenTogether(): Modifier = semantics(mergeDescendants = true) {}

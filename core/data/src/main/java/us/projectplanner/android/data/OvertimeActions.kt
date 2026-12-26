@@ -10,10 +10,13 @@ import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.BatchWrite
 import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.NewRecordSave
+import us.projectplanner.android.data.write.NewRecordSaver
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.TransactionWriter
 import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.rulebook.NewRecordOutcome
 import us.projectplanner.android.rulebook.OfflineRefusalDecision
 import us.projectplanner.android.rulebook.OvertimeOfflineAction
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -22,6 +25,8 @@ import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.bookingHoursChangedNotice
 import us.projectplanner.android.rulebook.bookingHoursChangedRecipients
 import us.projectplanner.android.rulebook.bookingTombstonePath
+import us.projectplanner.android.rulebook.claimReportNotSavedMessage
+import us.projectplanner.android.rulebook.claimReportUnknownMessage
 import us.projectplanner.android.rulebook.jobManagerIds
 import us.projectplanner.android.rulebook.notificationCreateFields
 import us.projectplanner.android.rulebook.notificationRelatedId
@@ -73,6 +78,9 @@ sealed interface OvertimeWriteResult {
 
     /** The server refused it or it could not be sent. */
     data class Failed(val message: String, val code: String? = null) : OvertimeWriteResult
+
+    /** It is not known yet whether the report was saved: [message] is `CLAIM_REPORT_UNKNOWN_MESSAGE`. */
+    data class Unknown(val message: String) : OvertimeWriteResult
 }
 
 /**
@@ -107,6 +115,8 @@ class OvertimeActions(
     private val engine: RulebookEngine,
     private val session: Session,
     private val writer: FirestoreWriter,
+    /** Saves the reports. The app's one: these actions are made anew for each page. */
+    private val records: NewRecordSaver,
     private val gate: OfflineGate,
     private val online: StateFlow<Boolean>,
     private val nowMs: () -> Long = System::currentTimeMillis,
@@ -392,9 +402,10 @@ class OvertimeActions(
     /**
      * Generate overtime report: the saved copy (`overtimeReportSnapshot` + server `generatedAt`), and its
      * `overtimeReportRows` for the PDF (generated "now" until the server time is read back). iOS: `generateReport` →
-     * `saveOvertimeReport`, then `OvertimeReportPDF.makeFile`.
+     * `saveOvertimeReport`, then `OvertimeReportPDF.makeFile`. As [PayeClaimEditor.saveReport], one document for the same
+     * lines and dates until its answer was seen; [onScreen] is false once the page it was asked on has closed.
      */
-    suspend fun generateReport(page: OvertimePage): GeneratedReport {
+    suspend fun generateReport(page: OvertimePage, onScreen: () -> Boolean = { true }): GeneratedReport {
         if (!page.mine || !page.visible) return GeneratedReport(OvertimeWriteResult.NotAllowed, null)
         blocked(OvertimeOfflineAction.REPORT)?.let { return GeneratedReport(it, null) }
         val userName = engine.personSignatureName(page.person) ?: return GeneratedReport(OvertimeWriteResult.RulesUnavailable, null)
@@ -407,15 +418,23 @@ class OvertimeActions(
             "lines" to JsonArray(page.lines.map { it.line }),
             "generatedBy" to JsonPrimitive(session.uid),
         ))) ?: return GeneratedReport(OvertimeWriteResult.RulesUnavailable, null)
-        val id = newId()
-        val result = outcome(
-            writer.create(path(REPORTS, id), snapshot, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, serverTimeFields = listOf(GENERATED_AT)),
-            id,
-        )
-        if (result !is OvertimeWriteResult.Saved && result !is OvertimeWriteResult.PendingSync) return GeneratedReport(result, null)
-        val readBack = engine.parseOvertimeReports(listOf(StoredDocument(id, snapshot)))?.firstOrNull()
+        val answer = when (val saved = records.saveOwnReport("organizations/$orgId/$REPORTS", snapshot, session.uid)) {
+            NewRecordSave.RulesUnavailable -> return GeneratedReport(OvertimeWriteResult.RulesUnavailable, null)
+            NewRecordSave.NotAllowed -> return GeneratedReport(OvertimeWriteResult.NotAllowed, null)
+            is NewRecordSave.Answer -> saved
+        }
+        if (!answer.saved) {
+            val said = if (answer.outcome == NewRecordOutcome.NOT_SAVED) {
+                engine.claimReportNotSavedMessage()?.let { OvertimeWriteResult.Failed(it) }
+            } else {
+                engine.claimReportUnknownMessage()?.let(OvertimeWriteResult::Unknown)
+            }
+            return GeneratedReport(said ?: OvertimeWriteResult.RulesUnavailable, null)
+        }
+        val readBack = engine.parseOvertimeReports(listOf(StoredDocument(answer.id, snapshot)))?.firstOrNull()
         val rows = readBack?.let { engine.overtimeReportRows(it, zone, null, nowMs()) }
-        return GeneratedReport(result, rows)
+        if (onScreen()) answer.seen()
+        return GeneratedReport(OvertimeWriteResult.Saved(documentId = answer.id), rows)
     }
 
     // MARK: - Notices (§13)
@@ -532,7 +551,6 @@ class OvertimeActions(
         private const val DECIDED_AT = "decidedAt"
         private const val REVIEWED_AT = "reviewedAt"
         private const val DELETED_AT = "deletedAt"
-        private const val GENERATED_AT = "generatedAt"
         /** Stands for the server time in `notificationCreateFields`' answer (its `serverTimestamp` input). */
         private const val SERVER_TIME_TOKEN = "__overtimeNoticeServerTime__"
     }

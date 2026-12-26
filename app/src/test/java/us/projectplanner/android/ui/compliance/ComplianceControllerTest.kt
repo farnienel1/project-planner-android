@@ -172,6 +172,7 @@ class ComplianceControllerTest {
             if (a[1] == JsonPrimitive(200)) obj("kind" to "ok", "message" to null, "link" to body?.get("link"), "links" to body?.get("links"))
             else obj("kind" to "tryAgain", "message" to "That did not work. Try again.", "link" to null, "links" to null)
         },
+        "orgComplianceShareLinksHeading" to { a -> JsonPrimitive("links: ${a[0].jsonPrimitive.content}") },
         "orgComplianceShareLinkRowText" to { _ -> obj("text" to "1 document · Opened 1 time", "title" to "1 document", "detail" to "Opened 1 time", "warning" to null) },
     )
 
@@ -200,8 +201,8 @@ class ComplianceControllerTest {
     private var strip = LocationStrip.Clean
     private val stripped = mutableListOf<Pair<String, String>>()
 
-    private fun TestScope.rig(online: Boolean = true): Rig {
-        val engine = Engine(answers("onlineOnly"))
+    private fun TestScope.rig(online: Boolean = true, silent: String? = null): Rig {
+        val engine = Engine(answers("onlineOnly").filterKeys { it != silent })
         val sink = Sink()
         val store = Store()
         val gate = OfflineGate(engine)
@@ -589,6 +590,7 @@ class ComplianceControllerTest {
         assertEquals("a second tap makes no second link", listOf("create", "list"), website)
         assertEquals(ComplianceShareLink("link-1", address), made.createdLink)
         assertEquals(listOf(ComplianceShareLinkRow("link-1", ComplianceShareLinkLine("1 document", "Opened 1 time", null))), made.links)
+        assertEquals("links: 1", made.linksHeading)
         assertFalse(made.sharing)
         assertEquals("the ticks stay, as on iOS", setOf("insurance:e1"), made.selected)
         r.controller.turnOffLink(made.links.single())
@@ -596,6 +598,7 @@ class ComplianceControllerTest {
         assertEquals(listOf("create", "list", "revoke", "list"), website)
         assertNull("its address goes with it", r.controller.ui.value.createdLink)
         assertTrue(r.controller.ui.value.links.isEmpty())
+        assertEquals("links: 0", r.controller.ui.value.linksHeading)
     }
 
     /** No clear answer is never said to be a link; one that was made all the same is in the list, to turn off. */
@@ -629,6 +632,17 @@ class ComplianceControllerTest {
         assertNull(r.controller.ui.value.linksProblem)
     }
 
+    /** 1.187.0: the heading over the links is the rulebook's; without one the list is not shown with words of Android's own. */
+    @Test
+    fun withoutTheHeadingsWordsTheLinksSayTheRulesDidNotLoad() = runTest {
+        val r = rig(silent = "orgComplianceShareLinksHeading")
+        shared += "link-1"
+        r.controller.loadLinks()
+        advanceUntilIdle()
+        assertEquals(ComplianceProblem.RulesUnavailable, r.controller.ui.value.linksProblem)
+        assertFalse(r.controller.ui.value.linksRead)
+    }
+
     /** Offline nothing is asked; the page closed keeps no address (iOS: the view's own state). */
     @Test
     fun offlineNoLinkIsAskedForAndTheClosedPageForgetsIt() = runTest {
@@ -640,6 +654,7 @@ class ComplianceControllerTest {
         assertEquals(emptyList<String>(), website)
         assertEquals("not read is not none", ComplianceProblem.Words("Connect to the internet to change this"), away.controller.ui.value.linksProblem)
         assertFalse(away.controller.ui.value.linksRead)
+        assertNull("no number is guessed", away.controller.ui.value.linksHeading)
         assertEquals(ComplianceProblem.Words("Connect to the internet to change this"), away.controller.ui.value.problem)
 
         val r = rig()

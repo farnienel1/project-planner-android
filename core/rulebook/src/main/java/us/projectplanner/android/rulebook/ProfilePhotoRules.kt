@@ -72,7 +72,7 @@ suspend fun RulebookEngine.uploadMaxBytes(kind: String): Long? {
 }
 
 /**
- * `PROFILE_PHOTO_PHONE_REDRAW` (P263, §36): how a phone redraws the profile photo. iOS holds the same numbers in Swift
+ * `PROFILE_PHOTO_PHONE_REDRAW` (P263, §36; 1.187.0: 512 px, was 2560): how a phone redraws the profile photo. iOS holds the same numbers in Swift
  * (`StorageUploadPolicy`, `uploadUserProfilePhoto`). Null: no answer, so nothing is uploaded.
  */
 suspend fun RulebookEngine.profilePhotoRedraw(): PhotoRedraw? {

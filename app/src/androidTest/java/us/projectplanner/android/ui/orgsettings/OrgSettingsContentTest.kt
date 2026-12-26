@@ -776,10 +776,10 @@ class OrgSettingsContentTest {
     @Test fun aPaydayToComeAndAShortMonthAreSaid() {
         var edit by mutableStateOf(payRunsState)
         var runs by mutableStateOf(payRunsBase.payRuns!!.copy(payePayday = "25"))
-        var view by mutableStateOf(settings.payRuns.copy(paye = "PAYE payrun: 17 Nov – 16 Dec · paid 16 Dec", payePending = PaydayPending(25, "17 Dec")))
+        var view by mutableStateOf(settings.payRuns.copy(paye = "PAYE payrun: 17 Nov – 16 Dec · paid 16 Dec", payePending = PaydayPending("25th", "17 Dec")))
         rule.setContent { payPage(edit, runs, view, OrgEditActions(payRuns = { edit = edit.copy(payRuns = it) }))() }
         scrollPay("orgSettings.payRuns.paye")
-        rule.onNodeWithTag("orgSettings.payRuns.paye.pending").assertTextEquals("Changes to day 25 from 17 Dec.")
+        rule.onNodeWithTag("orgSettings.payRuns.paye.pending").assertTextEquals("Changes to the 25th from 17 Dec.")
         rule.onNodeWithTag("orgSettings.payRuns.paye.shortMonths").assertDoesNotExist()
         rule.onNodeWithTag("orgSettings.payRuns.paye.31").performScrollTo().performClick()
         rule.onNodeWithTag("orgSettings.payRuns.paye.shortMonths").performScrollTo().assertTextEquals(SHORT_MONTHS)
@@ -822,7 +822,7 @@ class OrgSettingsContentTest {
                 payRuns = payRunsBase.payRuns!!.copy(payePayday = "31"), payRunStrip = brokenMonth, payRunGlance = PayRunGlance.Current("Wed 16 Dec – Thu 31 Dec · paid Wed 20 Jan", runLines),
                 reminderSummary = "Sent at 08:00, 2 days before payday.", payRunCheck = PayRunCheck.Refused("Payment runs must not overlap — run 2 should start the day after run 1 ends (e.g. 1–15 then 16–31)."),
             ),
-            view = settings.payRuns.copy(payeBanner = PAYE_BANNER, paye = "PAYE payrun: 26 Nov – 25 Dec · paid 25 Dec", payePending = PaydayPending(31, "26 Dec")),
+            view = settings.payRuns.copy(payeBanner = PAYE_BANNER, paye = "PAYE payrun: 26 Nov – 25 Dec · paid 25 Dec", payePending = PaydayPending("31st", "26 Dec")),
         )()
     }) {
         val steps = (1..7).map { "step.$it" }

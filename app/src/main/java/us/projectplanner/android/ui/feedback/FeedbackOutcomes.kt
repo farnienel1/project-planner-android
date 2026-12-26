@@ -96,9 +96,11 @@ object FeedbackOutcomes {
         else -> refused
     }
 
-    fun fileReport(result: FileReportOutcome): SaveFeedback = when (result) {
+    fun fileReport(result: FileReportOutcome): SaveFeedback? = when (result) {
         FileReportOutcome.Sent -> saved
-        FileReportOutcome.PendingSync, is FileReportOutcome.WaitingForServer -> offline
+        FileReportOutcome.PendingSync -> offline
+        // Nobody can tell yet: neither saved nor refused.
+        FileReportOutcome.Unknown -> null
         else -> refused
     }
 
@@ -316,9 +318,11 @@ object FeedbackOutcomes {
     }
 
     /** An overtime action with a named event (send, return, generate): saved → [success]. */
-    fun overtime(result: OvertimeWriteResult, success: FeedbackEvent): FeedbackEvent = when (result) {
+    fun overtime(result: OvertimeWriteResult, success: FeedbackEvent): FeedbackEvent? = when (result) {
         is OvertimeWriteResult.Saved -> success
         OvertimeWriteResult.PendingSync -> FeedbackEvent.SAVED_OFFLINE
+        // Nobody can tell yet: neither saved nor refused.
+        is OvertimeWriteResult.Unknown -> null
         else -> FeedbackEvent.ACTION_REFUSED
     }
 

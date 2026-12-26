@@ -111,6 +111,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WholesalerEditor
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
+import us.projectplanner.android.ui.components.DarkStatusBarIconsWhile
 import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
@@ -673,6 +674,7 @@ internal fun MaterialsSendConfirmationContent(sent: SendConfirmation, onDone: ()
     else stringResource(R.string.materials_email_recipients_many, sent.recipientCount)
     val items = if (sent.itemCount == 1) stringResource(R.string.materials_email_items_one)
     else stringResource(R.string.materials_email_items_many, sent.itemCount)
+    DarkStatusBarIconsWhile(true)
     Column(
         Modifier.fillMaxSize().background(PPInk.Page).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState())
             .padding(24.dp).testTag("materialsSendConfirmation.page"),

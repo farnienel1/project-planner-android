@@ -79,7 +79,11 @@ class PayProfileReadsTest {
         "payProfilePath" to { a -> JsonPrimitive("organizations/org-1/payProfiles/" + (a[1] as JsonPrimitive).content) },
         "parsePayProfileDocument" to { a -> figuresObj("subjectId" to a[0], "fields" to a[1]) },
         "taskViewerRole" to { a -> a[0] },
-        "canViewSensitiveProfile" to { a -> JsonPrimitive((a[0] as JsonObject)["viewerRole"] == figuresObj("role" to "admin")) },
+        // As the contract's samples: an admin, of somebody whose account names the open company.
+        "sensitiveProfileBoxesShown" to { a ->
+            val asked = a[0] as JsonObject
+            JsonPrimitive(asked["viewerRole"] == figuresObj("role" to "admin") && asked["homeOrganizationId"] == asked["organizationId"])
+        },
         "sensitiveProfileDocPath" to { a -> JsonPrimitive("users/" + (a[0] as JsonPrimitive).content + "/private/taxIds") },
     ))
 
@@ -141,21 +145,30 @@ class PayProfileReadsTest {
 
     private fun viewer(role: String) = Session("mia", "mia@test.example", "org-1", "TEST", "UTC", role, figuresObj("id" to "mia"), figuresObj("role" to role))
 
+    private val home = JsonPrimitive("org-1")
+
+    /** 1.187.0: an admin is not shown the boxes of somebody whose own company is another one, so their document is never asked for. */
+    @Test fun theTaxIdsOfAnotherCompanysPersonAreNotAskedFor() = runTest {
+        val listener = Listener()
+        assertEquals(listOf(SensitiveRead.NotAsked), sensitiveRead(engine, listener, viewer("admin"), "ann", JsonPrimitive("org-2")).toList())
+        assertEquals("nothing was read", emptyList<String>(), listener.asked)
+    }
+
     /** Edit user, for a manager: the rules refuse them the person's tax ids, so they are never asked for. */
     @Test fun taxIdsAreAskedForOnlyWhenTheViewerMaySeeThem() = runTest {
         val listener = Listener()
-        assertEquals(listOf(SensitiveRead.NotAsked), sensitiveRead(engine, listener, viewer("manager"), "ann").toList())
+        assertEquals(listOf(SensitiveRead.NotAsked), sensitiveRead(engine, listener, viewer("manager"), "ann", home).toList())
         assertEquals("nothing was read", emptyList<String>(), listener.asked)
 
         val answered = Listener(answers = mapOf("taxIds" to none.copy(serverAnswered = true)))
-        assertEquals(listOf(SensitiveRead.Unread, SensitiveRead.Answered(TaxIdsRead.Read(null))), sensitiveRead(engine, answered, viewer("admin"), "ann").toList())
+        assertEquals(listOf(SensitiveRead.Unread, SensitiveRead.Answered(TaxIdsRead.Read(null))), sensitiveRead(engine, answered, viewer("admin"), "ann", home).toList())
         assertEquals(listOf("taxIds"), answered.asked)
     }
 
     @Test fun withNoAnswerFromTheRulebookTaxIdsAreNotAskedForEither() = runTest {
-        for (missing in listOf("taskViewerRole", "canViewSensitiveProfile", "sensitiveProfileDocPath")) {
+        for (missing in listOf("taskViewerRole", "sensitiveProfileBoxesShown", "sensitiveProfileDocPath")) {
             val listener = Listener()
-            assertEquals(missing, SensitiveRead.Answered(TaxIdsRead.RulesUnavailable), sensitiveRead(CannedEngine(engine.answers - missing), listener, viewer("admin"), "ann").toList().last())
+            assertEquals(missing, SensitiveRead.Answered(TaxIdsRead.RulesUnavailable), sensitiveRead(CannedEngine(engine.answers - missing), listener, viewer("admin"), "ann", home).toList().last())
             assertEquals(emptyList<String>(), listener.asked)
         }
     }

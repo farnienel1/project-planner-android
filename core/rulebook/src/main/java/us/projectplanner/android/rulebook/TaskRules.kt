@@ -278,8 +278,8 @@ suspend fun RulebookEngine.parseTaskFilters(raw: JsonElement?): TaskFilterSet? =
  * `pruneTaskFilters(filters, { loaded, locations, creators, personKeys })` (1.179.0, P154): [filters] without the jobs and the
  * "Assigned by" that are no longer offered; priority and due stay. [loaded]: the tasks, the jobs, the Managers and Operatives
  * rows and the roster have all come from the server; before that nothing is dropped. [locations] is every job, [creators]
- * [taskFilterOptions]'s. With [personKeys] "Assigned to" is judged too, as on the iPhone; without, it stays, as on the
- * website. iOS: `TaskViewingRulebook.pruned` (still in Swift). Null: no answer.
+ * [taskFilterOptions]'s. With [personKeys] "Assigned to" is judged too, as on the iPhone and here; without, it stays, as on
+ * the website. iOS: `TaskViewingRulebook.pruned` (still in Swift). Null: no answer.
  */
 suspend fun RulebookEngine.pruneTaskFilters(
     filters: TaskFilterSet,

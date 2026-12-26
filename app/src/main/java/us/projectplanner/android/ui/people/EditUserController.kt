@@ -478,6 +478,8 @@ class EditUserController(
     asked: Flow<Unit>? = null,
     /** Asks Firebase for another sign-in address on the viewer's own page; null: their own email is only to read. */
     private val ownEmail: OwnEmailAsking? = null,
+    /** False once the page has closed: this controller outlives it. */
+    private val pageOpen: () -> Boolean = { true },
 ) : EditUserActions {
     private val draft = MutableStateFlow(EditUserDraft())
     private val saving = MutableStateFlow(false)
@@ -494,13 +496,16 @@ class EditUserController(
 
     /** What was not saved or deleted, for the app to say once the page has closed ([us.projectplanner.android.ui.nav.SaysWhatFailed]). */
     val failed: Flow<LateReason?> = refusal.map { words ->
-        val person = (latest.value as? EditUserState.Ready)?.let { nameOf(it.person) }
+        val person = personName()
         when (words) {
             null -> null
             RULES_UNAVAILABLE -> LateReason.NoRules(person)
             else -> LateReason.Words(words, person)
         }
     }
+
+    /** The person as the page names them; null until they are read. */
+    fun personName(): String? = (latest.value as? EditUserState.Ready)?.let { nameOf(it.person) }
 
     /** [failed] is said over the app instead. */
     fun failedTold() {
@@ -1034,7 +1039,8 @@ class EditUserController(
      * iOS `EditUserView.deleteUser`: the delete, then the page always closes (the person is gone, so the page could only
      * say "Person not found"). What was not removed, or not kept, is told over the page it was opened from, whichever that is
      * ([deleteNotices], [UserDeleteNoticeHost]; iOS `deleteStopped` on this page, `userStore.deleteNotice` on `ManageUsersView`).
-     * A refused or failed delete keeps the page open with the message above Save (iOS `saveErrorMessage`).
+     * A refused or failed delete keeps the page open with the message above Save (iOS `saveErrorMessage`). One whose end is not known
+     * yet leaves it open too, but is told over whatever page is open: this one may say "Person not found" by then.
      */
     override fun confirmDelete() {
         val loaded = latest.value as? EditUserState.Ready ?: return
@@ -1042,7 +1048,7 @@ class EditUserController(
         if (delete.value.busy || delete.value.question == null || !loaded.canDelete || !editing.connection.value) return
         delete.value = DeleteChrome(confirm = false, busy = true)
         scope.launch {
-            val result = deleter.delete(session, loaded)
+            val result = deleter.delete(session, loaded) { pageOpen() && latest.value is EditUserState.Ready }
             delete.value = DeleteChrome()
             Feedback.saved(FeedbackOutcomes.personDelete(result))
             when (result) {
@@ -1052,6 +1058,7 @@ class EditUserController(
                 }
                 is UserDeleteResult.Refused -> refusal.value = result.message
                 is UserDeleteResult.Failed -> refusal.value = result.message
+                is UserDeleteResult.Unknown -> if (deleteNotices == null) refusal.value = result.message else deleteNotices.post(session, result.message, UserDeleteNotices.End.UNKNOWN)
                 UserDeleteResult.Offline -> refusal.value = loaded.onlineOnlyMessage
                 UserDeleteResult.RulesUnavailable -> refusal.value = RULES_UNAVAILABLE
             }

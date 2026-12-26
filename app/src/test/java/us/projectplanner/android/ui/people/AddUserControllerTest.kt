@@ -1,13 +1,18 @@
 package us.projectplanner.android.ui.people
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -24,9 +29,12 @@ import us.projectplanner.android.data.AddUserContext
 import us.projectplanner.android.data.AddUserContextState
 import us.projectplanner.android.data.AddUserResult
 import us.projectplanner.android.data.LeaveDefaults
+import us.projectplanner.android.data.FormerLink
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.NewGhost
 import us.projectplanner.android.data.NewInvite
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.UnlinkedRecords
 import us.projectplanner.android.data.UnsentInvite
 import us.projectplanner.android.data.UserAdder
 import us.projectplanner.android.data.UserAdding
@@ -34,6 +42,7 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.FormerPersonOffer
 import us.projectplanner.android.rulebook.SameNamePerson
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.nav.Routes
@@ -78,8 +87,16 @@ class AddUserControllerTest {
         var running: CompletableDeferred<Unit>? = null
         val invites = mutableListOf<Pair<NewInvite, Boolean>>()
         val ghosts = mutableListOf<NewGhost>()
-        override suspend fun invite(session: Session, context: AddUserContext, invite: NewInvite, nameConfirmed: Boolean): AddUserResult {
+        val formers = mutableListOf<FormerLink?>()
+        val linked = mutableListOf<UnlinkedRecords>()
+        /** What the next link comes to; null: saved. */
+        var stillUnlinked: UnlinkedRecords? = null
+        override suspend fun linkOldRecords(session: Session, unlinked: UnlinkedRecords): UnlinkedRecords? { linked += unlinked; withContext(NonCancellable) { running?.await() }; return stillUnlinked }
+        override suspend fun invite(session: Session, context: AddUserContext, invite: NewInvite, nameConfirmed: Boolean, former: FormerLink?): AddUserResult {
             invites += invite to nameConfirmed
+            formers += former
+            // As [UserAdder]: from the invitation on it runs to its end.
+            withContext(NonCancellable) { running?.await() }
             return result
         }
         override suspend fun createGhost(session: Session, context: AddUserContext, ghost: NewGhost, nameConfirmed: Boolean): AddUserResult {
@@ -138,6 +155,9 @@ class AddUserControllerTest {
         extra: List<JsonObject> = emptyList(),
         contexts: MutableStateFlow<AddUserContextState> = MutableStateFlow(AddUserContextState.Ready(context)),
         sharing: SharingStarted = SharingStarted.Eagerly,
+        scope: CoroutineScope = backgroundScope,
+        pageOpen: () -> Boolean = { true },
+        late: (LateReason) -> Unit = {},
     ): Setup {
         // `staffTradeLabel` (the header's chip and the Review step's Trade row), as the rulebook words a listed trade and none.
         val trade = listOf(
@@ -149,8 +169,8 @@ class AddUserControllerTest {
         val engine = Canned(canned.map { it.jsonObject } + trade + rates + extra)
         val adding = Adding()
         val controller = AddUserController(
-            backgroundScope, session, engine, adding, contexts, operativeOnly, startAsGhost,
-            invitesOn = invitesOn, sharing = sharing,
+            scope, session, engine, adding, contexts, operativeOnly, startAsGhost,
+            invitesOn = invitesOn, sharing = sharing, pageOpen = pageOpen, late = late,
         )
         runCurrent()
         return Setup(engine, adding, controller)
@@ -315,6 +335,124 @@ class AddUserControllerTest {
         runCurrent()
         assertEquals("sent: not again", 2, s.adding.resent.size)
         assertEquals(2, s.adding.invites.size)
+    }
+
+    /** A deleted person had the email (§11, 1.59.0): both answers save, Back does not, and a link that failed is tried again from the success page. */
+    @Test
+    fun aFormerPersonsEmailIsAskedAboutAndTheAnswerIsSent() = runTest {
+        val offer = FormerPersonOffer(listOf(json("""{"id":"old1"}""")), "TITLE", "MESSAGE", "LINK", "SEPARATE")
+        val s = setup()
+        s.controller.selectLevel("operative")
+        runCurrent()
+        s.controller.update { it.copy(firstName = "Nia", surname = "New", email = "nia@x.test", operativeRate = "150", lineManagerIds = listOf("m1")) }
+        repeat(3) { s.controller.next() }
+        runCurrent()
+        s.controller.answerFormer(link = true)
+        runCurrent()
+        assertTrue("nothing was asked yet", s.adding.invites.isEmpty())
+
+        s.adding.result = AddUserResult.FormerPerson(offer)
+        s.controller.create()
+        runCurrent()
+        assertEquals(offer, s.ui().form.former)
+        assertNull(s.ui().form.created)
+        s.controller.dismissFormer()
+        runCurrent()
+        assertNull(s.ui().form.former)
+        assertEquals("Back sends nothing", 1, s.adding.invites.size)
+
+        s.controller.create()
+        runCurrent()
+        val unlinked = UnlinkedRecords("n1", offer, "refused")
+        s.adding.result = AddUserResult.Created(null, notLinked = unlinked)
+        s.controller.answerFormer(link = true)
+        s.controller.answerFormer(link = false)
+        runCurrent()
+        assertEquals("the second tap is not another invitation", listOf(null, null, FormerLink.Link(offer)), s.adding.formers)
+        assertEquals("the name was checked before the question", true, s.adding.invites.last().second)
+        assertEquals(unlinked, s.ui().form.created?.notLinked)
+
+        s.adding.stillUnlinked = unlinked.copy(why = "not confirmed")
+        s.controller.linkAgain()
+        s.controller.linkAgain()
+        runCurrent()
+        assertEquals("one at a time", listOf(unlinked), s.adding.linked)
+        assertEquals("not confirmed", s.ui().form.created?.notLinked?.why)
+        s.adding.stillUnlinked = null
+        s.controller.linkAgain()
+        runCurrent()
+        assertEquals(AddUserResult.Created(null), s.ui().form.created)
+        s.controller.linkAgain()
+        runCurrent()
+        assertEquals("linked: not again", 2, s.adding.linked.size)
+        assertEquals(3, s.adding.invites.size)
+    }
+
+    /** Old records that were not linked are said once: by the last page while it is there, over the app once it has closed or its company was left. */
+    @Test
+    fun aLinkThatFailedOnceThePageHasClosedIsToldOverTheApp() = runTest {
+        val unlinked = UnlinkedRecords("n1", FormerPersonOffer(emptyList(), "T", "M", "L", "S"), "NOTE")
+        for (leaving in listOf("stays", "closed", "company left")) {
+            val scope = CoroutineScope(backgroundScope.coroutineContext + Job())
+            var open = true
+            val late = mutableListOf<LateReason>()
+            val s = setup(scope = scope, pageOpen = { open }, late = { late += it })
+            s.controller.selectLevel("operative")
+            runCurrent()
+            s.controller.update { it.copy(firstName = "Nia", surname = "New", email = "nia@x.test", operativeRate = "150", lineManagerIds = listOf("m1")) }
+            repeat(3) { s.controller.next() }
+            runCurrent()
+            s.adding.result = AddUserResult.Created(null, notLinked = unlinked)
+            val answer = CompletableDeferred<Unit>()
+            s.adding.running = answer
+            s.controller.create()
+            runCurrent()
+            assertEquals("$leaving: ${s.engine.missed}", 1, s.adding.invites.size)
+            when (leaving) {
+                "closed" -> open = false
+                "company left" -> scope.cancel()
+            }
+            answer.complete(Unit)
+            runCurrent()
+            val told = LateReason.Words("NOTE", about = "Nia New")
+            assertEquals(leaving, if (leaving == "stays") emptyList() else listOf(told), late)
+            if (leaving != "stays") continue
+
+            // Link again, and the page closed before its answer.
+            val second = CompletableDeferred<Unit>()
+            s.adding.running = second
+            s.adding.stillUnlinked = unlinked.copy(why = UserAdder.RULES_MESSAGE)
+            s.controller.linkAgain()
+            runCurrent()
+            open = false
+            second.complete(Unit)
+            runCurrent()
+            assertEquals(listOf(LateReason.NoRules("Nia New")), late)
+            // Linked after all: nothing to say.
+            s.adding.stillUnlinked = null
+            s.controller.linkAgain()
+            runCurrent()
+            assertEquals(1, late.size)
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun keptSeparateIsSentAsThat() = runTest {
+        val s = setup()
+        s.controller.selectLevel("operative")
+        runCurrent()
+        s.controller.update { it.copy(firstName = "Nia", surname = "New", email = "nia@x.test", operativeRate = "150", lineManagerIds = listOf("m1")) }
+        repeat(3) { s.controller.next() }
+        runCurrent()
+        s.adding.result = AddUserResult.FormerPerson(FormerPersonOffer(emptyList(), "T", "M", "L", "S"))
+        s.controller.create()
+        runCurrent()
+        s.adding.result = AddUserResult.Created(null)
+        s.controller.answerFormer(link = false)
+        runCurrent()
+        assertEquals(listOf(null, FormerLink.KeepSeparate), s.adding.formers)
+        assertEquals(AddUserResult.Created(null), s.ui().form.created)
     }
 
     @Test

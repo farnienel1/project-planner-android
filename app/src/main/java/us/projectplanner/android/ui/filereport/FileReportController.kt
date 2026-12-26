@@ -1,7 +1,5 @@
 package us.projectplanner.android.ui.filereport
 
-import us.projectplanner.android.ui.components.ServerWaitState
-import us.projectplanner.android.ui.components.followServerAnswer
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import androidx.lifecycle.ViewModel
@@ -30,8 +28,9 @@ sealed interface FileReportPhase {
     /**
      * The form (iOS `FileReportSheet.form`): the rulebook's reasons, the chosen [reason] code, the [details] typed (at
      * most `FILE_REPORT_DETAILS_MAX`), [sending] while the report is on its way ("Sending…", nothing can be changed),
-     * [failed] after a report that was not sent ("The report could not be sent. Try again."), and [offlineMessage] when
-     * the rulebook says Send report needs a connection (`OFFLINE_ONLINE_ONLY_MESSAGE`; Send report is greyed out).
+     * [failed] after a report that was not sent (`FILE_REPORT_NOT_SENT_MESSAGE`), [unknown] when nobody can tell
+     * (`FILE_REPORT_UNKNOWN_MESSAGE`: it may be sent again, or left), and [offlineMessage] when the rulebook says Send
+     * report needs a connection (`OFFLINE_ONLINE_ONLY_MESSAGE`; Send report is greyed out).
      */
     data class Form(
         val form: FileReportForm,
@@ -42,13 +41,9 @@ sealed interface FileReportPhase {
         val offlineMessage: String?,
         /** False until the rulebook has said whether Send report may be pressed now. */
         val gateKnown: Boolean,
-        /**
-         * The report is saved on this phone and waiting for the server (known issue #128): the form is locked, the
-         * sheet may be closed, and the server's late answer shows when it comes.
-         */
-        val serverWait: ServerWaitState? = null,
+        val unknown: Boolean = false,
     ) : FileReportPhase {
-        val canSend: Boolean get() = reason != null && !sending && serverWait == null && gateKnown && offlineMessage == null
+        val canSend: Boolean get() = reason != null && !sending && gateKnown && offlineMessage == null
     }
 
     /** Sent (iOS: the green tick and `FILE_REPORT_SENT_COPY`); [pending] is "Pending sync" when Firestore still holds it. */
@@ -153,7 +148,7 @@ class FileReportController(
         val phase = _phase.value as? FileReportPhase.Form ?: return
         if (!phase.canSend) return
         val chosen = phase.reason ?: return
-        _phase.value = phase.copy(sending = true, failed = false)
+        _phase.value = phase.copy(sending = true, failed = false, unknown = false)
         sendJob = scope.launch {
             val outcome = reports.send(organizationId, uid, target, chosen, phase.details)
             Feedback.saved(FeedbackOutcomes.fileReport(outcome))
@@ -179,18 +174,10 @@ class FileReportController(
                 _phase.value = FileReportPhase.RulesUnavailable
             }
             is FileReportOutcome.NotSent -> _phase.update { current ->
-                (current as? FileReportPhase.Form)?.copy(sending = false, failed = true, serverWait = null) ?: current
+                (current as? FileReportPhase.Form)?.copy(sending = false, failed = true) ?: current
             }
-            is FileReportOutcome.WaitingForServer -> {
-                // Owner decision 17 Nov: say it is saved on this phone and waiting; never "Sending…" for ever.
-                _phase.update { current -> (current as? FileReportPhase.Form)?.copy(sending = false, serverWait = ServerWaitState.WAITING) ?: current }
-                val late = followServerAnswer(outcome.confirmation) {
-                    _phase.update { current ->
-                        if (current is FileReportPhase.Form && current.serverWait != null) current.copy(serverWait = ServerWaitState.NOT_CONFIRMED) else current
-                    }
-                }
-                Feedback.saved(FeedbackOutcomes.fileReport(late))
-                show(phase, late)
+            FileReportOutcome.Unknown -> _phase.update { current ->
+                (current as? FileReportPhase.Form)?.copy(sending = false, unknown = true) ?: current
             }
         }
     }
