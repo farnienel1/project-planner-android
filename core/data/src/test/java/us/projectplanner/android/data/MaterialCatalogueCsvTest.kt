@@ -60,6 +60,13 @@ class MaterialCatalogueCsvTest {
         assertTrue(lines[2].startsWith("z1,Zebra tape"))
     }
 
+    /** Known issue #68 (10). Fails without the fix: "Écrou" came after "Zebra tape". */
+    @Test fun aNameWithAnAccentStandsWithItsLetter() {
+        val names = listOf("Zebra tape", "Écrou", "eclipse", "Apple box")
+        val sorted = names.map { JsonObject(mapOf("name" to JsonPrimitive(it))) }.catalogueByName().map { it["name"]!!.jsonPrimitive.content }
+        assertEquals(listOf("Apple box", "eclipse", "Écrou", "Zebra tape"), sorted)
+    }
+
     @Test fun theTemplateIsTheHeaderLine() = runTest {
         val template = csv().template()!!
         assertTrue(template.startsWith("Catalogue ID,Name,Category,"))
