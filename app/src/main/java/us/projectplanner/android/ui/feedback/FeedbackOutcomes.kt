@@ -15,6 +15,7 @@ import us.projectplanner.android.data.ManagerAction
 import us.projectplanner.android.data.ManagerSaveOutcome
 import us.projectplanner.android.data.MaterialLineSave
 import us.projectplanner.android.data.OvertimeWriteResult
+import us.projectplanner.android.data.OwnEntryOutcome
 import us.projectplanner.android.data.OwnRevisionOutcome
 import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.data.PasswordChangeResult
@@ -260,10 +261,15 @@ object FeedbackOutcomes {
     /**
      * A reviewer's save on somebody's timesheet: signing off or counter-signing again → `timesheetSigned` (iOS
      * `OperativeTimesheetReviewView`'s sign sheet), ✓ ✕ ⚙ → the saved haptic (iOS `playSaved`); a second press plays nothing,
-     * nor does a signed copy built again, which nobody pressed.
+     * nor does a signed copy built again, which nobody pressed. [lost] (`timesheetSavePlan`'s `notSaved`, 1.190.0 point 41):
+     * somebody else changed the same thing, so what was pressed was not kept; refused, never saved.
      */
-    fun timesheetReview(action: ManagerAction, result: ManagerSaveOutcome): SaveFeedback? = if (action == ManagerAction.RebuildSignedCopy) null else when (result) {
-        ManagerSaveOutcome.Saved, ManagerSaveOutcome.AlreadySaved -> if (action is ManagerAction.SignOff) SaveFeedback.Event(FeedbackEvent.TIMESHEET_SIGNED) else saved
+    fun timesheetReview(action: ManagerAction, result: ManagerSaveOutcome, lost: Boolean = false): SaveFeedback? = if (action == ManagerAction.RebuildSignedCopy) null else when (result) {
+        ManagerSaveOutcome.Saved, ManagerSaveOutcome.AlreadySaved -> when {
+            action is ManagerAction.SignOff -> SaveFeedback.Event(FeedbackEvent.TIMESHEET_SIGNED)
+            lost -> refused
+            else -> saved
+        }
         is ManagerSaveOutcome.BookingChanged -> saved
         ManagerSaveOutcome.Busy -> null
         else -> refused
@@ -299,11 +305,15 @@ object FeedbackOutcomes {
         is ExportOutcome.Stopped, ExportOutcome.RulesUnavailable, ExportOutcome.AlreadyRunning -> null
     }
 
-    /** A price work or expense line saved by its owner (iOS `PayeClaimsViews` → `timesheetSaved`). */
-    fun claimLine(result: ClaimOutcome): FeedbackEvent = when (result) {
-        ClaimOutcome.Saved, is ClaimOutcome.SavedWithMessage -> FeedbackEvent.TIMESHEET_SAVED
+    /** A price work or expense line saved by its owner (iOS `PayeClaimsViews` → `timesheetSaved`). [lost]: as [timesheetReview]'s. */
+    fun claimLine(result: ClaimOutcome, lost: Boolean = false): FeedbackEvent = when (result) {
+        ClaimOutcome.Saved, is ClaimOutcome.SavedWithMessage -> if (lost) FeedbackEvent.ACTION_REFUSED else FeedbackEvent.TIMESHEET_SAVED
         else -> FeedbackEvent.ACTION_REFUSED
     }
+
+    /** A price work or expense line deleted by its owner on their own timesheet, as [claimLine]. */
+    fun entryDeleted(result: OwnEntryOutcome, lost: Boolean): FeedbackEvent =
+        if (result is OwnEntryOutcome.Saved && !lost) FeedbackEvent.TIMESHEET_SAVED else FeedbackEvent.ACTION_REFUSED
 
     /** A claims review Approve (iOS `claimsReviewed(approvedCount:)`), or `ACTION_REFUSED` when it did not save. */
     fun claimsReview(result: ClaimOutcome, approvedCount: Int): FeedbackEvent = when (result) {

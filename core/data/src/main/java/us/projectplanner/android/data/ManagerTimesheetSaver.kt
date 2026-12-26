@@ -36,7 +36,6 @@ import us.projectplanner.android.rulebook.timesheetLoadedSheet
 import us.projectplanner.android.rulebook.timesheetManagerSignOffFields
 import us.projectplanner.android.rulebook.timesheetReviewAmountEdit
 import us.projectplanner.android.rulebook.timesheetReviewAmountTyped
-import us.projectplanner.android.rulebook.timesheetSavePlan
 import us.projectplanner.android.rulebook.timesheetSheetChangedByReviewer
 import us.projectplanner.android.rulebook.timesheetSignedSnapshot
 import us.projectplanner.android.rulebook.timesheetSnapshotStep
@@ -173,7 +172,7 @@ class ManagerTimesheetSaver(
         @Volatile var signed: SignedTimesheet? = null
 
         /** The last run's plan that was written, or had nothing to write. */
-        @Volatile var plan: JsonObject? = null
+        @Volatile var planned: PlannedSave? = null
     }
 
     /** Everything worked out before the sheet is read: nothing here depends on it. */
@@ -231,13 +230,13 @@ class ManagerTimesheetSaver(
         val runs = Runs()
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) { run(session, request, action, prepared, path, runs) }
         fun saved(step: Step.Written): ManagerSaveOutcome {
-            notSaved.saved(session, request.documentId, runs.plan)
+            notSaved.saved(session, request.documentId, runs.planned)
             step.signed?.let { notices.signed(session, it) }
             return ManagerSaveOutcome.Saved
         }
         if (result is TransactionResult.Committed) return when (val step = result.value) {
             is Step.Written -> saved(step)
-            Step.Unchanged -> ManagerSaveOutcome.AlreadySaved.also { notSaved.saved(session, request.documentId, runs.plan) }
+            Step.Unchanged -> ManagerSaveOutcome.AlreadySaved.also { notSaved.saved(session, request.documentId, runs.planned) }
             Step.Gone -> ManagerSaveOutcome.Gone(gone)
             Step.NotNow -> ManagerSaveOutcome.NotNow
             Step.Pending -> ManagerSaveOutcome.DecisionsPending
@@ -307,7 +306,7 @@ class ManagerTimesheetSaver(
         }
         val signing = action is ManagerAction.SignOff
         val signed = withSignedCopy(session, request, prepared, next, signing, standing, exportedAtStored)
-        val plan = engine.timesheetSavePlan(JsonObject(mapOf(
+        val planned = notSaved.plan(session, request.documentId, mapOf(
             "stored" to stored,
             "loaded" to shown,
             "next" to signed,
@@ -323,13 +322,14 @@ class ManagerTimesheetSaver(
             "nowMs" to JsonPrimitive(prepared.at),
             // Make changes on the signed-off sheet: each decision is recorded, so Cancel changes can put it back (1.90.0).
             "makingChanges" to JsonPrimitive(standing.makingChanges(request, sheet)),
-        ) + notSaved.shown(session, request.documentId))) ?: noAnswer()
+        )) ?: noAnswer()
+        val plan = planned.plan
         when (plan.text("action")) {
             "update" -> Unit
             // The decision is already on the sheet: an earlier run of this press put it there, or it was so before. A new
             // signature always changes it, so `none` is no answer to one.
             "none" -> if (signing) noAnswer() else {
-                runs.plan = plan
+                runs.planned = planned
                 return if (runs.sent > 0) Step.Written(null) else Step.Unchanged
             }
             "refused" -> return Step.Changed(plan.text("refusal") ?: noAnswer())
@@ -349,7 +349,7 @@ class ManagerTimesheetSaver(
             payChanged = standing.payChanged,
         )
         update(path, write.write, withMetadata = metadata, tokens = write.tokens, serverTimeFields = write.serverTimeFields)
-        runs.plan = plan
+        runs.planned = planned
         runs.signed = notice
         runs.sent++
         return Step.Written(notice)

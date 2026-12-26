@@ -22,6 +22,7 @@ import us.projectplanner.android.data.LeaveRequestResult
 import us.projectplanner.android.data.ManagerAction
 import us.projectplanner.android.data.ManagerSaveOutcome
 import us.projectplanner.android.data.OvertimeWriteResult
+import us.projectplanner.android.data.OwnEntryOutcome
 import us.projectplanner.android.data.OwnRevisionOutcome
 import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.data.PasswordChangeResult
@@ -224,6 +225,10 @@ class FeedbackDecisionTest {
     @Test fun claimsAndOvertime() {
         assertEquals(FeedbackEvent.TIMESHEET_SAVED, FeedbackOutcomes.claimLine(ClaimOutcome.Saved))
         assertEquals(FeedbackEvent.ACTION_REFUSED, FeedbackOutcomes.claimLine(ClaimOutcome.Offline("offline")))
+        assertEquals("written, but the line was not kept", FeedbackEvent.ACTION_REFUSED, FeedbackOutcomes.claimLine(ClaimOutcome.Saved, lost = true))
+        assertEquals(FeedbackEvent.TIMESHEET_SAVED, FeedbackOutcomes.entryDeleted(OwnEntryOutcome.Saved(null), lost = false))
+        assertEquals(FeedbackEvent.ACTION_REFUSED, FeedbackOutcomes.entryDeleted(OwnEntryOutcome.Saved(null), lost = true))
+        assertEquals(FeedbackEvent.ACTION_REFUSED, FeedbackOutcomes.entryDeleted(OwnEntryOutcome.Unconfirmed, lost = false))
         assertEquals(FeedbackEvent.CLAIMS_APPROVED, FeedbackOutcomes.claimsReview(ClaimOutcome.SavedWithMessage("Approved 1 of 2."), 1))
         assertEquals(FeedbackEvent.CLAIMS_DECLINED, FeedbackOutcomes.claimsReview(ClaimOutcome.SavedWithMessage("Nothing was approved"), 0))
         assertEquals(FeedbackEvent.ACTION_REFUSED, FeedbackOutcomes.claimsReview(ClaimOutcome.Failed(null), 3))
@@ -258,6 +263,10 @@ class FeedbackDecisionTest {
         assertEquals(SaveFeedback.Event(FeedbackEvent.TIMESHEET_SIGNED), FeedbackOutcomes.timesheetReview(sign, ManagerSaveOutcome.Saved))
         assertEquals(savedHaptic, FeedbackOutcomes.timesheetReview(decide, ManagerSaveOutcome.Saved))
         assertEquals("it was so already", savedHaptic, FeedbackOutcomes.timesheetReview(decide, ManagerSaveOutcome.AlreadySaved))
+        for (result in listOf(ManagerSaveOutcome.Saved, ManagerSaveOutcome.AlreadySaved)) {
+            assertEquals("the decision was not kept: never \"saved\"", refused, FeedbackOutcomes.timesheetReview(decide, result, lost = true))
+        }
+        assertEquals("the signature is there all the same", SaveFeedback.Event(FeedbackEvent.TIMESHEET_SIGNED), FeedbackOutcomes.timesheetReview(sign, ManagerSaveOutcome.Saved, lost = true))
         assertEquals("the sheet changed since", refused, FeedbackOutcomes.timesheetReview(sign, ManagerSaveOutcome.Changed("changed")))
         assertNull(FeedbackOutcomes.timesheetReview(sign, ManagerSaveOutcome.Busy))
         for (result in listOf(ManagerSaveOutcome.Saved, ManagerSaveOutcome.AlreadySaved, ManagerSaveOutcome.Offline("offline"))) {

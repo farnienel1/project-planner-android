@@ -69,6 +69,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.TimesheetAmountEditLists
 import us.projectplanner.android.rulebook.englishDayKeyText
 import us.projectplanner.android.rulebook.payeCustomRange
+import us.projectplanner.android.ui.feedback.FeedbackDecision
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.nav.OpenPages
 import us.projectplanner.android.ui.nav.StartsAgain
@@ -85,7 +86,6 @@ import us.projectplanner.android.ui.pay.claims.PayeClaimFormWork
 import us.projectplanner.android.ui.pay.claims.startAgain
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.feedback.Feedback
-import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.schedulewizard.HoursReview
 import us.projectplanner.android.ui.schedulewizard.WizardHoursSheet
 import us.projectplanner.android.ui.schedulewizard.WizardHoursSheetInput
@@ -186,6 +186,7 @@ class PayViewModel @Inject constructor(
                 engine, entriesSaver, session, entries.request, entry, start, entries.form,
                 unconfirmed = context.getString(R.string.pay_entry_unconfirmed),
                 onSaved = { removed -> entrySaved(entries.request, removed) },
+                lastSaveLost = { notSaved.lastSaveLost(session, entries.request.documentId) },
             )
         },
         controller = ::claimFormController,
@@ -362,8 +363,8 @@ class PayViewModel @Inject constructor(
         reviewSaves.save(sheet.documentId, SheetReviewUi.key(entry)) {
             val request = sheet.review?.request ?: return@save ReviewAnswer(context.getString(R.string.engine_failed))
             when (val outcome = reviewer.decide(session, request, entry.kind, entry.id, decision)) {
-                EntryReviewOutcome.Saved -> ReviewAnswer(null, wrote = true)
-                EntryReviewOutcome.AlreadySaved -> ReviewAnswer(null)
+                EntryReviewOutcome.Saved -> kept(session, sheet.documentId, wrote = true)
+                EntryReviewOutcome.AlreadySaved -> kept(session, sheet.documentId, wrote = false)
                 is EntryReviewOutcome.Offline -> ReviewAnswer(outcome.message)
                 EntryReviewOutcome.RulesUnavailable -> ReviewAnswer(context.getString(R.string.engine_failed))
                 is EntryReviewOutcome.Gone -> ReviewAnswer(outcome.message)
@@ -373,6 +374,10 @@ class PayViewModel @Inject constructor(
             }
         }
     }
+
+    /** The server has it: "saved", unless somebody else changed the same thing, so it was not kept ([notSaved] says what). */
+    private fun kept(session: Session, documentId: String, wrote: Boolean): ReviewAnswer =
+        ReviewAnswer(null, wrote = wrote, feedback = FeedbackDecision.save(succeeded = !notSaved.lastSaveLost(session, documentId)))
 
     /**
      * A reviewer's new amount on one price work or expense entry of [sheet] ([TimesheetEntryAmountEditor]:
@@ -385,8 +390,8 @@ class PayViewModel @Inject constructor(
         reviewSaves.save(sheet.documentId, SheetReviewUi.key(entry)) {
             val request = sheet.review?.request ?: return@save ReviewAnswer(context.getString(R.string.engine_failed))
             when (val outcome = amountEditor.edit(session, request, entry.kind, entry.id, text)) {
-                AmountEditOutcome.Saved -> ReviewAnswer(null, wrote = true)
-                AmountEditOutcome.AlreadySaved -> ReviewAnswer(null)
+                AmountEditOutcome.Saved -> kept(session, sheet.documentId, wrote = true)
+                AmountEditOutcome.AlreadySaved -> kept(session, sheet.documentId, wrote = false)
                 is AmountEditOutcome.Offline -> ReviewAnswer(outcome.message)
                 AmountEditOutcome.RulesUnavailable -> ReviewAnswer(context.getString(R.string.engine_failed))
                 is AmountEditOutcome.Gone -> ReviewAnswer(outcome.message)
@@ -435,7 +440,7 @@ class PayViewModel @Inject constructor(
                 wrote = outcome == ManagerSaveOutcome.Saved,
                 closes = outcome == ManagerSaveOutcome.Saved || outcome == ManagerSaveOutcome.AlreadySaved || outcome is ManagerSaveOutcome.Changed,
                 asksWhetherSaved = outcome == ManagerSaveOutcome.Unconfirmed,
-                feedback = FeedbackOutcomes.timesheetReview(action, outcome),
+                feedback = FeedbackOutcomes.timesheetReview(action, outcome, lost = notSaved.lastSaveLost(session, request.documentId)),
             )
         }
     }
@@ -712,7 +717,7 @@ class PayViewModel @Inject constructor(
                 OwnEntryOutcome.Unconfirmed -> context.getString(R.string.pay_entry_unconfirmed)
                 OwnEntryOutcome.AlreadySaving -> null
             }
-            Feedback.play(if (outcome is OwnEntryOutcome.Saved) FeedbackEvent.TIMESHEET_SAVED else FeedbackEvent.ACTION_REFUSED)
+            Feedback.play(FeedbackOutcomes.entryDeleted(outcome, lost = notSaved.lastSaveLost(session, sheetId)))
             if (outcome is OwnEntryOutcome.Saved) entrySaved(entries.request, outcome.message)
             else entriesState.update { it.next(sheetId).copy(message = message) }
         }
