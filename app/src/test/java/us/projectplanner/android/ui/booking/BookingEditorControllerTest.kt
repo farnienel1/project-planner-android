@@ -80,7 +80,7 @@ class BookingEditorControllerTest {
         private fun answer(function: String, args: JsonArray): RuleAnswer {
             if (function in noAnswer) return RuleAnswer.NoAnswer("no answer: $function")
             val value: JsonElement = when (function) {
-                "parseBookingDocument" -> byKey("parse", text(args[0])!!.removePrefix("b-"))
+                "parseBookingDocument" -> byKey("parse", text(args[0])!!.removePrefix("b-")).withNote()
                 "isWeekendDayKey" -> byKey("weekendDay", day(args, 0))
                 "unpaidBreakAppliesOnDay" -> byKey("breakApplies", day(args, 1))
                 "bookingBreakText" -> byKey("breakText", day(args, 1))
@@ -115,6 +115,14 @@ class BookingEditorControllerTest {
             }
             return RuleAnswer.Value(value)
         }
+    }
+
+    /** What `parseBookingDocument` gives as the booking's `notes`; null: as canned (none stored: ""). */
+    private var note: String? = null
+
+    private fun JsonElement.withNote(): JsonElement {
+        val row = this as? JsonObject ?: return this
+        return JsonObject(row + ("booking" to JsonObject(row["booking"]!!.jsonObject + ("notes" to JsonPrimitive(note ?: return this)))))
     }
 
     private val requests = mutableListOf<BookingEditRequest?>()
@@ -160,6 +168,32 @@ class BookingEditorControllerTest {
         val save = requests.single() as BookingEditRequest.Save
         assertEquals(JsonObject(emptyMap()), save.next)
         assertEquals(null, save.rate)
+    }
+
+    // MARK: - The booking's note (the website's Quick add)
+
+    /** Shown as its reader gives it, and never part of a save. */
+    @Test fun theBookingsNoteIsShownAndNeverSaved() = runTest {
+        note = "Bring keys"
+        val c = editor("custom")
+        advanceUntilIdle()
+        assertEquals("Bring keys", c.ui.value.bookingNote)
+        c.setBreak(false)
+        c.save()
+        advanceUntilIdle()
+        val save = requests.single() as BookingEditRequest.Save
+        assertEquals(setOf("isBreakRemoved"), save.next.keys)
+    }
+
+    /** The reader gives "" for a booking with no note, and one of spaces is no note either. */
+    @Test fun aBookingWithNoNoteShowsNone() = runTest {
+        for (none in listOf(null, "", "  ")) {
+            note = none
+            val c = editor("am")
+            advanceUntilIdle()
+            assertEquals(false, c.ui.value.rulesUnavailable)
+            assertNull(c.ui.value.bookingNote)
+        }
     }
 
     // MARK: - Another job (web's Daily Overview booking sheet)

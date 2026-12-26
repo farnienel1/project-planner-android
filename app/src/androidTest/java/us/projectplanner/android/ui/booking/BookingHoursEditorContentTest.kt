@@ -292,6 +292,30 @@ class BookingHoursEditorContentTest {
         }
     }
 
+    private val note = "Bring keys. Gate 2 is locked until 08:00, ring Pat at the office first."
+
+    /** The note is there to read, under the website's label, and nothing on it can be typed in or pressed. */
+    @Test fun theBookingsNoteIsShownToRead() {
+        show(ready.copy(bookingNote = note))
+        rule.onNodeWithTag("bookingEditor.note").performScrollTo().assertIsDisplayed()
+            .assertTextEquals("Notes", note)
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.SetText)).assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+    }
+
+    @Test fun aBookingWithNoNoteShowsNothing() {
+        show(ready)
+        rule.onNodeWithTag("bookingEditor.breakdown").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("bookingEditor.note").assertDoesNotExist()
+        rule.onNodeWithText("Notes").assertDoesNotExist()
+    }
+
+    @Test fun theNoteIsWholeUnderEveryCondition() {
+        rule.showUnderEachCondition(content = { BookingHoursEditorContent(ready.copy(bookingNote = note), actions) }) {
+            rule.onNodeWithTag("bookingEditor.note").assertUsable()
+            rule.assertTextsNotCut("bookingEditor.note")
+        }
+    }
+
     /** Largest text, dark mode and a small phone: every chip can be reached and its words are whole. */
     @Test fun theSlotChipsAreWholeUnderEveryCondition() {
         rule.showUnderEachCondition(content = { BookingHoursEditorContent(ready, actions) }) {

@@ -219,6 +219,8 @@ class BookingEditorController(
         val weekendNotes: List<String>,
         /** A firm's booking whose firm lists people; null: no "Operatives on site". */
         val people: FirmPeoplePicks?,
+        /** [BookingEditorUi.bookingNote]. */
+        val bookingNote: String?,
     )
 
     /** The wheels as the person left Custom hours for a named slot: minutes, and whether each was moved. */
@@ -417,6 +419,9 @@ class BookingEditorController(
             dayBreak = dayBreak.value,
             weekendNotes = notes,
             people = people,
+            // `parseBookingDocument.notes`. The readers of manager and firms' bookings give none (only a labour booking stores
+            // notes, `scheduleQuickAddTarget.showNotes`), and the stored document is never read around its reader.
+            bookingNote = row.text("notes")?.ifBlank { null },
         )
     }
 
@@ -623,6 +628,7 @@ class BookingEditorController(
             timeline = timeline,
             legendShowsBreak = f.breakApplies && i.breakOn && !options.solidTimeline,
             weekendNotes = f.weekendNotes,
+            bookingNote = f.bookingNote,
             // Only one chip (Custom on a weekend: nothing to choose), or an editor opened without a slot choice:
             // no chip row, as iOS.
             slotChips = if (!options.showsSlotChips || f.chips.size < 2) emptyList() else f.chips,
