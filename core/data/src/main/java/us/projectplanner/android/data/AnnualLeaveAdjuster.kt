@@ -12,17 +12,23 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import us.projectplanner.android.data.write.FirestoreWriter
-import us.projectplanner.android.data.write.WriteResult
+import kotlinx.serialization.json.doubleOrNull
+import us.projectplanner.android.data.write.LookBy
+import us.projectplanner.android.data.write.NewRecord
+import us.projectplanner.android.data.write.NewRecordSave
+import us.projectplanner.android.data.write.NewRecordSaver
 import us.projectplanner.android.rulebook.AnnualLeaveAdjustmentCopy
 import us.projectplanner.android.rulebook.AnnualLeaveAdjustmentSteps
+import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.NewRecordOutcome
 import us.projectplanner.android.rulebook.OfflineAvailability
 import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.annualLeaveAdjustmentCreateFields
 import us.projectplanner.android.rulebook.annualLeaveAdjustmentCopy
 import us.projectplanner.android.rulebook.annualLeaveAdjustmentLabel
 import us.projectplanner.android.rulebook.annualLeaveAdjustmentPreview
+import us.projectplanner.android.rulebook.annualLeaveAdjustmentSaveMessage
 import us.projectplanner.android.rulebook.annualLeaveAdjustmentSteps
 import us.projectplanner.android.rulebook.annualLeaveAdjustmentSuccessMessage
 import us.projectplanner.android.rulebook.annualLeaveAdjustmentTitle
@@ -31,8 +37,8 @@ import us.projectplanner.android.rulebook.annualLeaveAdjustmentsCollection
 import us.projectplanner.android.rulebook.annualLeaveBalance
 import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
-import us.projectplanner.android.rulebook.pendingSyncMessage
-import java.util.UUID
+import us.projectplanner.android.rulebook.parseAnnualLeaveAdjustments
+import us.projectplanner.android.rulebook.text
 
 /**
  * What the adjustment form on a Team person's leave page needs (iOS `AnnualLeaveAdjustmentForm` on
@@ -74,13 +80,24 @@ data class LeaveAdjustWords(val copy: AnnualLeaveAdjustmentCopy, val title: Stri
 /** What saving an adjustment did ([AnnualLeaveAdjuster.save]). */
 sealed interface LeaveAdjustResult {
     /**
-     * Written. [pendingSync]: Firestore holds it past its wait; the admins are told once the server confirms it, and a
-     * late refusal raises the app's "Change not saved" alert ([LateRefusals]). [pendingMessage] is the rulebook's
-     * `PENDING_SYNC_MESSAGE` for a held write (null with no answer, or when not held). [successMessage] is
-     * `annualLeaveAdjustmentSuccessMessage(personName)` ("Annual leave adjusted for Jo.") once the server has it (null
-     * with no answer, or when held).
+     * What the server says became of the adjustment (`newRecordSaveOutcome`; RULEBOOK §1 "A save whose answer was lost",
+     * 1.186.0). [AnnualLeaveAdjuster.message] has the words. [storedDays]: the days it has. [kept]: this press added
+     * nothing, it got the late answer to an earlier one. [successMessage]: `annualLeaveAdjustmentSuccessMessage(personName)`
+     * ("Annual leave adjusted for Jo.") for what this press saved (null with no answer).
      */
-    data class Saved(val pendingSync: Boolean, val pendingMessage: String? = null, val successMessage: String? = null) : LeaveAdjustResult
+    data class Answer(
+        val outcome: NewRecordOutcome,
+        val storedDays: JsonElement? = null,
+        val kept: Boolean = false,
+        val successMessage: String? = null,
+    ) : LeaveAdjustResult {
+        internal var onSeen: () -> Unit = {}
+
+        val saved: Boolean get() = outcome == NewRecordOutcome.SAVED || outcome == NewRecordOutcome.OTHER_SAVED
+
+        /** Somebody saw it. Until then the next press for the same person and year gets this answer and adds nothing. */
+        fun seen() = onSeen()
+    }
 
     /** `annualLeaveAdjustmentValidationError`'s words; nothing was written. */
     data class Refused(val message: String) : LeaveAdjustResult
@@ -94,7 +111,7 @@ sealed interface LeaveAdjustResult {
     /** No rulebook answer: "Couldn't load the rules — try again". */
     data object RulesUnavailable : LeaveAdjustResult
 
-    /** The server refused it or it could not be sent; [message] its words (null: the app's fallback). */
+    /** It could not be sent; [message] its words (null: the app's fallback). */
     data class Failed(val message: String?) : LeaveAdjustResult
 }
 
@@ -131,24 +148,22 @@ data class AnnualLeaveAdjustedNotice(
  * - whether it may be made offline is `offlineAvailability(`[ACTION]`)` (online only, `OFFLINE_ACTIONS` since 1.131.0);
  * - the form's words, title, steps, "Remaining becomes" line and success message are the rulebook's ([words],
  *   [preview], `annualLeaveAdjustmentSuccessMessage`; 1.131.0, P281);
- * - it is a new document `organizations/{orgId}/{ANNUAL_LEAVE_ADJUSTMENTS_COLLECTION}/{new id}`, written whole with
- *   [FirestoreWriter.create] (a create, never an update or delete), `createdAt` the server time (RULEBOOK §4.4) and
- *   `writeMetadataFields(uid, 'android')`. The rulebook has no create builder for it (`annualLeaveAdjustmentCreateFields`
- *   gives fields, not a `CreateDocument`), so [FirestoreWriter.createDocument] cannot take it; the plain create is the
- *   same path iOS's `setData` is;
- * - once the server has it, every admin is told ([AnnualLeaveAdjustedNotices]), best effort.
+ * - it is a new document `organizations/{orgId}/{ANNUAL_LEAVE_ADJUSTMENTS_COLLECTION}/{id}`, written whole
+ *   (a create, never an update or delete), `createdAt` the server time (RULEBOOK §4.4) and
+ *   `writeMetadataFields(uid, 'android')`, through [NewRecordSaver]: one document for one person's leave year until the
+ *   answer was seen, so the days are never added twice when an answer is lost;
+ * - once the server has it, every admin is told of the days it has ([AnnualLeaveAdjustedNotices]), once, best effort.
  */
 class AnnualLeaveAdjuster(
     private val engine: RulebookEngine,
-    private val writer: FirestoreWriter,
+    private val records: NewRecordSaver,
     private val online: StateFlow<Boolean>,
     private val notices: AnnualLeaveAdjustedNotices,
     /** Where a late confirmation's notice is sent; it outlives the screen. */
     private val scope: CoroutineScope,
-    private val newId: () -> String = { UUID.randomUUID().toString().uppercase() },
     /**
-     * The server refused a write after its wait ran out (the form already said Pending sync): the app-wide "Change not
-     * saved" alert ([LateRefusals.refused]), as [BookingSaver] and [SubcontractorBookingSaver] report theirs.
+     * The server said after the wait that it was not saved, and the form is closed: the app-wide "Change not saved" alert
+     * ([LateRefusals.refused]), as [BookingSaver] and [SubcontractorBookingSaver] report theirs.
      */
     private val lateRefusal: () -> Unit = {},
 ) {
@@ -190,8 +205,24 @@ class AnnualLeaveAdjuster(
         return LeaveAdjustPreview(label, line.text, line.belowZero)
     }
 
-    /** Saves [days] (signed) with [reason] for [basis]'s person; [personName] is the name the admins' notice shows. */
-    suspend fun save(basis: LeaveAdjustBasis, personName: String, days: Double, reason: String): LeaveAdjustResult {
+    /**
+     * What the form says to [answer] (`annualLeaveAdjustmentSaveMessage`): [Answered.value] null when it is plainly saved
+     * ([LeaveAdjustResult.Answer.successMessage] then). [typedSince]: the form holds something else by now, and stays open.
+     */
+    suspend fun message(answer: LeaveAdjustResult.Answer, typedSince: Boolean): Answered<String>? =
+        engine.annualLeaveAdjustmentSaveMessage(answer.outcome, answer.storedDays, answer.kept, typedSince)
+
+    /**
+     * Saves [days] (signed) with [reason] for [basis]'s person; [personName] is the name the admins' notice shows.
+     * [onLater] hears an answer that came after the wait and says whether the form showed it.
+     */
+    suspend fun save(
+        basis: LeaveAdjustBasis,
+        personName: String,
+        days: Double,
+        reason: String,
+        onLater: suspend (LeaveAdjustResult.Answer) -> Boolean = { false },
+    ): LeaveAdjustResult {
         val problem = engine.annualLeaveAdjustmentValidationError(days, reason) ?: return LeaveAdjustResult.RulesUnavailable
         problem.value?.let { return LeaveAdjustResult.Refused(it) }
         when (maySaveNow()) {
@@ -212,46 +243,49 @@ class AnnualLeaveAdjuster(
         val collection = engine.annualLeaveAdjustmentsCollection() ?: return LeaveAdjustResult.RulesUnavailable
         val org = basis.organizationId.trim()
         if (org.isEmpty() || '/' in org || '/' in collection) return LeaveAdjustResult.RulesUnavailable
-        val id = newId()
-        val notice = AnnualLeaveAdjustedNotice(
-            organizationId = org,
-            actorUid = basis.uid,
-            actor = basis.actor,
-            adjustmentId = id,
-            personUserId = basis.subjectUserId,
-            personName = personName,
-            actorName = basis.actorName,
-            days = days,
-            reason = reason,
+        val record = NewRecord(
+            form = "${basis.subjectUserId}|${basis.yearKey}",
+            folder = "organizations/$org/$collection",
+            fields = set,
+            uid = basis.uid,
+            withMetadata = true,
+            serverTimeFields = listOf(CREATED_AT),
+            lookBy = LookBy("userId", basis.subjectUserId),
         )
-        val result = try {
-            // iOS awaits `setData`: the server's answer, at most the writer's limit, then Pending sync (known issue #128).
-            writer.create(
-                path = "organizations/$org/$collection/$id",
-                fields = set,
-                uid = basis.uid,
-                trigger = SyncWriteTrigger.USER_ACTION,
-                withMetadata = true,
-                serverTimeFields = listOf(CREATED_AT),
-                wait = null,
-                onSettledAfterTimeout = { error -> if (error == null) scope.launch { tell(notice) } else lateRefusal() },
+        val answer = records.save(record) { saved ->
+            // The days and reason the server has: an earlier press's, when that was the one saved.
+            val stored = saved.stored?.let { engine.parseAnnualLeaveAdjustments(listOf(StoredDocument(saved.id, it))) }?.firstOrNull()
+            tell(
+                AnnualLeaveAdjustedNotice(
+                    organizationId = org,
+                    actorUid = basis.uid,
+                    actor = basis.actor,
+                    adjustmentId = saved.id,
+                    personUserId = basis.subjectUserId,
+                    personName = personName,
+                    actorName = basis.actorName,
+                    days = (stored?.get("days") as? JsonPrimitive)?.doubleOrNull ?: days,
+                    reason = stored?.text("reason") ?: reason,
+                ),
             )
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            WriteResult.Failed(e.message ?: e.javaClass.simpleName)
         }
-        return when (result) {
-            WriteResult.Saved, WriteResult.NothingToWrite -> {
-                tell(notice)
-                LeaveAdjustResult.Saved(pendingSync = false, successMessage = engine.annualLeaveAdjustmentSuccessMessage(personName))
+        if (answer !is NewRecordSave.Answer) return LeaveAdjustResult.RulesUnavailable
+        if (answer.outcome == NewRecordOutcome.UNKNOWN) {
+            scope.launch {
+                val late = answer.later() ?: return@launch
+                if (!onLater(result(late, personName)) && late.outcome == NewRecordOutcome.NOT_SAVED) lateRefusal()
             }
-            WriteResult.PendingSync -> LeaveAdjustResult.Saved(pendingSync = true, pendingMessage = engine.pendingSyncMessage())
-            WriteResult.RulesUnavailable, WriteResult.NotAllowed -> LeaveAdjustResult.RulesUnavailable
-            is WriteResult.Refused -> LeaveAdjustResult.Failed(result.message)
-            is WriteResult.Failed -> LeaveAdjustResult.Failed(result.message)
         }
+        return result(answer, personName)
     }
+
+    private suspend fun result(answer: NewRecordSave.Answer, personName: String): LeaveAdjustResult.Answer =
+        LeaveAdjustResult.Answer(
+            outcome = answer.outcome,
+            storedDays = answer.stored?.get("days"),
+            kept = answer.kept,
+            successMessage = if (answer.outcome == NewRecordOutcome.SAVED && !answer.kept) engine.annualLeaveAdjustmentSuccessMessage(personName) else null,
+        ).also { it.onSeen = answer::seen }
 
     /** Notices are best effort: one that fails never undoes the save (iOS `await notifyAnnualLeaveAdjusted`, no throw). */
     private suspend fun tell(notice: AnnualLeaveAdjustedNotice) {

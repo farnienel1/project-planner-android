@@ -203,10 +203,12 @@ data class ReportReadsCheck(val ready: Boolean, val failedNames: List<String>, v
 
 /**
  * `reportReadsCheck({ bookingsFailed, leaveFailed, bankHolidaysFailed, payRateHistoryFailed, clashApprovalsFailed,
- * payrunRecordsFailed, payFailedNames, timesheetsFailedNames })`: the Weekly report and the Payrun Snapshot are built only
- * from complete reads. A read that answered "nothing" did not fail. [bookingsFailed] (1.166.0): the bookings or jobs are
- * only this phone's own copy. [payFailedNames] (1.176.0): `weeklyReportUnreadNames`. iOS: `ReportReads.check`
- * (`Core/ReportReads.swift`, as its hand-off v1.176.0 names it).
+ * payrunRecordsFailed, settingsFailed, operativesFailed, subcontractorsFailed, payFailedNames, timesheetsFailedNames })`:
+ * the Weekly report and the Payrun Snapshot are built only from complete reads. A read that answered "nothing" did not
+ * fail. [bookingsFailed] (1.166.0): the bookings or jobs are only this phone's own copy. [payFailedNames] (1.176.0):
+ * `weeklyReportUnreadNames`. [settingsFailed], [operativesFailed], [subcontractorsFailed] (1.186.0): the company settings,
+ * the operatives list and the sub contractor names. iOS: `ReportReads.check` (`Core/ReportReads.swift`, as its hand-offs
+ * v1.176.0 and v1.186.0 name it).
  */
 suspend fun RulebookEngine.reportReadsCheck(
     timesheetsFailedNames: List<String> = emptyList(),
@@ -217,6 +219,9 @@ suspend fun RulebookEngine.reportReadsCheck(
     leaveFailed: Boolean = false,
     bankHolidaysFailed: Boolean = false,
     payFailedNames: List<String> = emptyList(),
+    settingsFailed: Boolean = false,
+    operativesFailed: Boolean = false,
+    subcontractorsFailed: Boolean = false,
 ): ReportReadsCheck? {
     val input = JsonObject(mapOf(
         "timesheetsFailedNames" to JsonArray(timesheetsFailedNames.map(::JsonPrimitive)),
@@ -227,6 +232,9 @@ suspend fun RulebookEngine.reportReadsCheck(
         "leaveFailed" to JsonPrimitive(leaveFailed),
         "bankHolidaysFailed" to JsonPrimitive(bankHolidaysFailed),
         "payFailedNames" to JsonArray(payFailedNames.map(::JsonPrimitive)),
+        "settingsFailed" to JsonPrimitive(settingsFailed),
+        "operativesFailed" to JsonPrimitive(operativesFailed),
+        "subcontractorsFailed" to JsonPrimitive(subcontractorsFailed),
     ))
     val row = call("reportReadsCheck", args(input)).valueOrNull() as? JsonObject ?: return null
     val ready = row["ready"].boolOf() ?: return null
