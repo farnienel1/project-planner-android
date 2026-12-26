@@ -8,6 +8,10 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextDirectionHeuristics
+import android.text.TextPaint
 import us.projectplanner.android.rulebook.DrawingLayout
 import us.projectplanner.android.rulebook.LayoutOp
 import java.io.File
@@ -148,3 +152,14 @@ private val BEFORE_A_FIGURE = Regex("($RIGHT_TO_LEFT\\p{M}*)(?=[^\\p{L}\\u061b\\
 internal fun asWritten(text: String): String =
     if (!ANY_RIGHT_TO_LEFT.containsMatchIn(text)) text else "\u200E" + text.replace(BEFORE_A_FIGURE, "$1\u200E")
 
+/** [text] on as many lines of [width] as it takes, in the order it was written ([asWritten]): from left to right whatever it starts with. */
+internal fun linesAsWritten(
+    text: String, paint: TextPaint, width: Float, align: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL, fontPadding: Boolean = false,
+): StaticLayout {
+    val shown = asWritten(text)
+    return StaticLayout.Builder.obtain(shown, 0, shown.length, paint, width.toInt().coerceAtLeast(1))
+        .setAlignment(align)
+        .setTextDirection(TextDirectionHeuristics.LTR)
+        .setIncludePad(fontPadding)
+        .build()
+}

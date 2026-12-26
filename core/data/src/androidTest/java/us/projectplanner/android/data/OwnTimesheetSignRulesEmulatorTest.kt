@@ -278,17 +278,16 @@ class OwnTimesheetSignRulesEmulatorTest {
         assertNull(rig().stored(sam.db, path(engine.timesheetDocumentId(sam.uid, "2026-09-01", WriterRulesRig.ZONE)!!)))
     }
 
-    /**
-     * Known issue #760 (P750): with private pay on, the rules let nobody but an admin read a sheet whose login no longer has
-     * a `users` document (nor an Operatives row with the person's email). Signing says it failed, never that it was signed. When web lets the person read it, this
-     * test fails: change it then to expect [SignOutcome.Signed].
-     */
-    @Test fun aSheetUnderALoginThatIsGoneIsNotSaidToBeSigned() = runBlocking<Unit> {
+    /** Known issue #760 (P750): the same once that login no longer has a `users` document, private pay on (the rules of 1.194.1). */
+    @Test fun aSheetUnderALoginThatIsGoneIsSignedToo() = runBlocking<Unit> {
         rig()
-        val sheet = olderSheet("gone-${sam.uid}", "2026-07-01", "2026-07-15")
-        val outcome = sign(sam, sheet, shown = page(ada, sheet))
-        assertTrue("$outcome", outcome is SignOutcome.Failed)
-        assertNull(rig().stored(ada.db, path(sheet.documentId))!!["operativeSignedAt"])
+        val gone = "gone-${sam.uid}"
+        val sheet = olderSheet(gone, "2026-07-01", "2026-07-15")
+        assertEquals(SignOutcome.Signed, sign(sam, sheet))
+
+        val saved = fields(sam, sheet.documentId)
+        assertEquals(listOf(gone, "Sam Tester", "bmV3", sam.uid), listOf("userId", "operativeSignedByName", "operativeSignatureImageBase64", "updatedBy").map(saved::get))
+        assertNull(rig().stored(sam.db, path(engine.timesheetDocumentId(sam.uid, "2026-07-01", WriterRulesRig.ZONE)!!)))
     }
 
     /** Saved, but the answer was lost and the transaction ran again: signed once, and the notice is one the rules accept. */
