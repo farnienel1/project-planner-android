@@ -333,9 +333,9 @@ class UserEditorHomeCompanyTest {
         assertEquals("then their entries and the note, in one batch", listOf(3), sink.batches.map { it.size })
         assertEquals(
             listOf(
-                "organizations/org1/operatives/op1" to mapOf("isActive" to false),
                 "organizations/org1/managers/mg1" to mapOf("isActive" to false),
-                here to mapOf("entriesTurnedOff" to listOf("operatives/op1", "managers/mg1")),
+                "organizations/org1/operatives/op1" to mapOf("isActive" to false),
+                here to mapOf("entriesTurnedOff" to listOf("managers/mg1", "operatives/op1")),
             ),
             turned(),
         )
@@ -368,7 +368,7 @@ class UserEditorHomeCompanyTest {
     /** Whoever may not read their membership writes the entries, with no note. */
     @Test fun aMembershipThatMayNotBeReadHasNoNote() = runTest {
         assertEquals(UserEditSave.Saved(), editor(reads = entries(refused = setOf(here))).save(session, UserEdit(loaded(away), active = false)))
-        assertEquals(listOf("organizations/org1/operatives/op1", "organizations/org1/managers/mg1"), turned().map { it.first })
+        assertEquals(listOf("organizations/org1/managers/mg1", "organizations/org1/operatives/op1"), turned().map { it.first })
     }
 
     /** Something could not be read: the status here stands, no entry is touched, the page says so, and Try again finishes it. */

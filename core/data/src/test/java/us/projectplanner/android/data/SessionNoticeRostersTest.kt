@@ -1,6 +1,5 @@
 package us.projectplanner.android.data
 
-import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -122,7 +121,7 @@ class SessionNoticeRostersTest {
 
     /**
      * 1.191.0: whether a member is told goes by whether they are active in this company (`isActiveHere`), never by their own one: by
-     * their membership here, or for a sender who may not read that, by this company's own entries. Not known: left out.
+     * their membership here, or without one by this company's own entries. Not known: left out.
      */
     @Test fun aVisitorIsActiveAsThisCompanyHasThem() = runTest {
         orgDocument = DocumentRead.Found(mapOf("country" to "IE", "members" to mapOf("v1" to "manager", "v2" to "manager", "v3" to "manager")), fromCache = false)
@@ -134,12 +133,14 @@ class SessionNoticeRostersTest {
         for ((id, here) in listOf("v1" to true, "v2" to false)) people["users/$id/orgMemberships/o2"] = DocumentRead.Found(mapOf("role" to "manager", "accountActive" to here), fromCache = false)
         assertEquals(expected, active())
 
-        val refused = DocumentRead.Failed(FirebaseFirestoreException("not allowed", FirebaseFirestoreException.Code.PERMISSION_DENIED))
-        for (id in listOf("v1", "v2", "v3")) people["users/$id/orgMemberships/o2"] = refused
+        for (id in listOf("v1", "v2", "v3")) people.remove("users/$id/orgMemberships/o2")
         lists["managers"] = listOf("mg1" to mapOf("userId" to "v1", "isActive" to true), "mg2" to mapOf("userId" to "v2", "isActive" to false))
         assertEquals(expected, active())
         lists["managers"] = null
-        assertEquals(emptyMap<String?, Boolean>(), active())
+        assertEquals("the entries are not read", emptyMap<String?, Boolean>(), active())
+        for (id in listOf("v1", "v3")) people["users/$id/orgMemberships/o2"] = DocumentRead.Found(mapOf("accountActive" to true), fromCache = false)
+        people["users/v2/orgMemberships/o2"] = DocumentRead.Failed(IllegalStateException("offline"))
+        assertEquals("one is not known: the others are still told", mapOf<String?, Boolean>("v1" to true, "v3" to true), active())
     }
 
     /** Known issue #594: an approver whose own document names their other company is told too, as this company has them. */
