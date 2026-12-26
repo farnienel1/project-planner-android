@@ -25,12 +25,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.write.ArrayUnionMarker
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.data.write.SinkOp
 import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.FormerPersonOffer
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
@@ -66,6 +68,8 @@ class UserAdderTest {
                 val (organizationId, email) = args.map { it.jsonPrimitive.content }
                 return RuleAnswer.Value(if ('/' in email) JsonNull else JsonPrimitive("organizations/$organizationId/userEmails/$email"))
             }
+            // Asked at every invitation an admin sends (§11, 1.59.0); the real one is `FormerPeopleRulesTest`'s.
+            if (hit == null && function == "DELETED_PEOPLE_COLLECTION") return RuleAnswer.Value(JsonPrimitive("deletedPeople"))
             if (hit == null && function == "parseUserEmailClaim") return RuleAnswer.Value((args[0] as? JsonObject)?.get("userId") ?: JsonNull)
             if (hit == null) {
                 missed += "$function $args"
@@ -85,7 +89,13 @@ class UserAdderTest {
     ) : PlannedListener {
         /** A slow connection: when set, the users wait for it. */
         var hold: CompletableDeferred<Unit>? = null
-        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = emptyFlow()
+        /** `deletedPeople` of the company. */
+        var former: Flow<PlannedRows> = emptyFlow()
+        val listened = mutableListOf<String>()
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
+            listened += queries.map { "$organizationId/${(it as PlannedQuery.All).collection}" }
+            return former
+        }
         override fun listenUsers(organizationId: String): Flow<PlannedRows> = flow {
             hold?.await()
             emit(PlannedRows(users, fromCache = false, failedSources = 0))
@@ -292,6 +302,121 @@ class UserAdderTest {
         assertTrue(s.sink.written.isEmpty())
         val saved = s.adder.invite(session(), context(), invite(firstName = "Olly").copy(surname = "Operative"), nameConfirmed = true)
         assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), saved)
+    }
+
+    // Somebody invited on the email a deleted person had (§11, 1.59.0; web's Add User).
+
+    private val jane = json("""{"id":"old1","displayName":"Jane Smith","email":"nia@x.test","personIds":["old1","OLD2"],"deletedAtMs":5,"deletedBy":"a1"}""")
+    private val janesRecord = StoredDocument("old1", json("""{"displayName":"Jane Smith","email":"nia@x.test"}"""))
+    private val offer = FormerPersonOffer(listOf(jane), "TITLE", "Jane Smith used this email", "LINK", "SEPARATE")
+
+    private fun formerRules(write: String? = """{"arrayUnion":{"formerUserIds":["old1","OLD2"]},"set":{"updatedBy":"a1","updatedFrom":"android"}}""", matches: String = "[$jane]") = listOfNotNull(
+        """{"function":"parseFormerPersonDocument","args":["old1",${janesRecord.data}],"answer":$jane}""",
+        """{"function":"formerPeopleForEmail","args":[{"email":"Nia@X.test ","formerPeople":[$jane],"roster":${JsonArray(roster)}}],"answer":$matches}""",
+        """{"function":"formerPersonLinkOfferMessage","args":[[$jane]],"answer":"Jane Smith used this email"}""",
+        """{"function":"FORMER_PERSON_LINK_TITLE","args":[],"answer":"TITLE"}""",
+        """{"function":"FORMER_PERSON_LINK_ACTION","args":[],"answer":"LINK"}""",
+        """{"function":"FORMER_PERSON_LINK_SKIP","args":[],"answer":"SEPARATE"}""",
+        """{"function":"editOfMissingDocumentIsRefused","args":[{"isCreate":false,"exists":null,"code":"permission-denied"}],"answer":false}""",
+        write?.let { """{"function":"formerPersonLinkWriteFields","args":[{"person":{"id":"id1"},"formerPeople":[$jane],"actorUserId":"a1","platform":"android"}],"answer":$it}""" },
+    ).map(::json)
+
+    private fun formerSetup(rules: List<JsonObject> = formerRules(), rows: PlannedRows = PlannedRows(listOf(janesRecord), fromCache = false, failedSources = 0)) =
+        setup(first = rules).also { it.server.former = flowOf(rows) }
+
+    private suspend fun Setup.press(former: FormerLink? = null, context: AddUserContext = context()) = adder.invite(session(), context, invite(), nameConfirmed = true, former = former)
+
+    /** The link's own write: the only one on the person outside the invitation's batch. */
+    private val Setup.links get() = sink.written.filter { "formerUserIds" in it.second }
+
+    @Test
+    fun aDeletedPersonsEmailIsAskedAboutBeforeAnythingIsWritten() = runTest {
+        val s = formerSetup()
+        assertEquals(s.engine.missed.toString(), AddUserResult.FormerPerson(offer), s.press())
+        assertEquals("this company's list only", listOf("org1/deletedPeople"), s.server.listened)
+        assertTrue(s.sink.written.isEmpty() && s.emails.sent.isEmpty())
+    }
+
+    /** One write, exactly the rulebook's, on the new person's own document, after the invitation; no booking is touched. */
+    @Test
+    fun linkingAddsTheOldIdsToTheNewPersonAfterTheInvitation() = runTest {
+        val s = formerSetup()
+        assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), s.press(FormerLink.Link(offer)))
+        assertEquals(listOf("invitations/id2", "users/id1", "organizations/org1/userEmails/nia@x.test", "users/id1"), s.sink.written.map { it.first })
+        assertEquals(
+            mapOf("formerUserIds" to ArrayUnionMarker(listOf("old1", "OLD2")), "updatedBy" to "a1", "updatedFrom" to "android", "updatedAt" to "SERVER_TIME"),
+            s.links.single().second,
+        )
+        assertEquals(1, s.emails.sent.size)
+    }
+
+    @Test
+    fun keptSeparateNothingIsLinked() = runTest {
+        val s = formerSetup()
+        assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), s.press(FormerLink.KeepSeparate))
+        assertTrue(s.links.isEmpty())
+        assertEquals(1, s.sink.batches.size)
+    }
+
+    /** The person is added whatever becomes of the link, the email goes, and the page says what is left to do. */
+    @Test
+    fun aLinkThatDidNotFinishIsToldWithTheSuccessAndCanBePressedAgain() = runTest {
+        val s = formerSetup()
+        // Only the link is refused: the invitation's batch and the pay are saved.
+        s.sink.onUpdate = { path -> s.sink.answerAtOnce = if (path == "users/id1" && s.sink.batches.isNotEmpty()) Result.failure(Refusal("permission-denied")) else Result.success(Unit) }
+        val refused = s.press(FormerLink.Link(offer)) as AddUserResult.Created
+        assertEquals(UnlinkedRecords("id1", offer, "refused: permission-denied"), refused.notLinked)
+        assertEquals(null, refused.notSaved)
+        assertEquals("the invitation's email goes all the same", 1, s.emails.sent.size)
+
+        // No answer: it may have arrived, so it says that and nothing else.
+        s.sink.onUpdate = null
+        s.sink.answerAtOnce = null
+        val unsure = s.adder.linkOldRecords(session(), refused.notLinked!!)!!
+        assertEquals(UserAdder.NOT_CONFIRMED_MESSAGE, unsure.why)
+
+        s.online.value = false
+        assertEquals("offline nothing is sent", unsure, s.adder.linkOldRecords(session(), unsure))
+        s.online.value = true
+        s.sink.answerAtOnce = Result.success(Unit)
+        assertNull(s.adder.linkOldRecords(session(), unsure))
+        // The same ids each time, added to the list: a second one changes nothing. Nobody is invited twice.
+        assertEquals(listOf("users/id1"), s.links.map { it.first }.distinct())
+        assertEquals(List(3) { ArrayUnionMarker(listOf("old1", "OLD2")) }, s.links.map { it.second["formerUserIds"] })
+        assertEquals(1, s.sink.batches.size)
+    }
+
+    @Test
+    fun withoutAnAnswerForTheLinkThePersonIsAddedAndItIsSaid() = runTest {
+        val s = formerSetup(formerRules(write = null))
+        assertEquals(UnlinkedRecords("id1", offer, UserAdder.RULES_MESSAGE), (s.press(FormerLink.Link(offer)) as AddUserResult.Created).notLinked)
+        assertTrue(s.links.isEmpty())
+    }
+
+    /** No answer to who had the email: nothing is guessed and nothing is written. */
+    @Test
+    fun withoutAnAnswerForTheOfferNothingIsWritten() = runTest {
+        for (missing in listOf("parseFormerPersonDocument", "formerPeopleForEmail", "formerPersonLinkOfferMessage", "FORMER_PERSON_LINK_TITLE")) {
+            val s = formerSetup(formerRules().filter { it["function"] != JsonPrimitive(missing) })
+            assertEquals(missing, AddUserResult.RulesUnavailable, s.press())
+            assertTrue(missing, s.sink.written.isEmpty())
+        }
+    }
+
+    /** As web: a list that cannot be read never holds up an invitation, and nobody but an admin is asked. */
+    @Test
+    fun nobodyIsAskedAboutWithoutAListOrAMatchOrAnAdmin() = runTest {
+        val refused = formerSetup(rows = PlannedRows(emptyList(), fromCache = true, failedSources = 1, refused = true))
+        val nobody = formerSetup(formerRules(matches = "[]"))
+        for (s in listOf(refused, nobody)) assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), s.press())
+        val silent = formerSetup().also { it.server.former = flow { kotlinx.coroutines.awaitCancellation() } }
+        assertEquals("the server did not say in time", AddUserResult.Created(null), silent.press())
+        val manager = formerSetup()
+        manager.press(context = context(admin = false))
+        assertTrue(manager.server.listened.isEmpty())
+        // A manager's own answer is not taken either: the security rules would refuse the write.
+        manager.press(FormerLink.Link(offer), context(admin = false))
+        assertTrue(manager.links.isEmpty())
     }
 
     @Test

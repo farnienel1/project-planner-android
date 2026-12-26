@@ -8,6 +8,7 @@ import us.projectplanner.android.data.JobSaveOutcome
 import us.projectplanner.android.data.MaterialSendResult
 import us.projectplanner.android.data.UserDeleteResult
 import us.projectplanner.android.data.UserEditSave
+import us.projectplanner.android.rulebook.FormerPersonOffer
 
 /** What a job, person or material email result plays, as iOS plays it (known issue #127, part 3). */
 class JobAndPeopleFeedbackTest {
@@ -42,6 +43,7 @@ class JobAndPeopleFeedbackTest {
         assertEquals(invited, FeedbackOutcomes.addUser(AddUserResult.Created(null)))
         assertEquals(invited, FeedbackOutcomes.addUser(AddUserResult.Created("the address was refused")))
         assertNull(FeedbackOutcomes.addUser(AddUserResult.SameName(emptyList())))
+        assertNull(FeedbackOutcomes.addUser(AddUserResult.FormerPerson(FormerPersonOffer(emptyList(), "", "", "", ""))))
         listOf(AddUserResult.Offline, AddUserResult.RulesUnavailable, AddUserResult.Refused("x"), AddUserResult.Failed("x", partly = true))
             .forEach { assertEquals("$it", refused, FeedbackOutcomes.addUser(it)) }
     }

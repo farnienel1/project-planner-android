@@ -33,8 +33,11 @@ import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.EditUserSections
 import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.formerPersonOffer
 import us.projectplanner.android.rulebook.ghostUpgradeWrites
+import us.projectplanner.android.rulebook.parseFormerPeople
 import us.projectplanner.android.rulebook.payProfilePath
 import us.projectplanner.android.rulebook.payeClaimReviewWrites
 import us.projectplanner.android.rulebook.sensitiveProfileDocPath
@@ -218,6 +221,25 @@ class PeopleOvertimeRulesEmulatorTest {
             assertEquals(user, stored("organizations/${session.organizationId}/userEmails/$email")!!.text("userId"))
             assertEquals(Triple(session.organizationId, email, invitation), emails.last())
             if (level == "operative") assertTrue("$told", told.single().let { it.written > 0 && it.notWritten == 0 }) else assertTrue(told.isEmpty())
+        }
+    }
+
+    /** The old ids of a deleted person go onto the new person's own document (§11, 1.59.0), and pressed again nothing more is added. */
+    @Test fun anAdminLinksADeletedPersonsOldRecordsToWhoIsInvited() = runBlocking<Unit> {
+        rig()
+        signedIn(admin) {
+            val user = id("back")
+            val old = id("old")
+            val email = "$user@example.test"
+            val jane = engine.parseFormerPeople(listOf(StoredDocument(old, rigObj("displayName" to "Jane Gone", "email" to email, "personIds" to listOf(old)))))!!
+            val offer = engine.formerPersonOffer(jane)!!
+            val adder = adder(user, id("invitation"))
+            val invite = newInvite(email, "operative", listOf(max.uid))
+            assertEquals(AddUserResult.Created(null, null, null), adder.invite(session, addContext(), invite, nameConfirmed = true, former = FormerLink.Link(offer)))
+            assertNull(adder.linkOldRecords(session, UnlinkedRecords(user, offer, "")))
+            val person = stored("users/$user")!!
+            assertEquals(JsonArray(listOf(JsonPrimitive(old))), person["formerUserIds"])
+            assertEquals(admin.uid, person.text("updatedBy"))
         }
     }
 
