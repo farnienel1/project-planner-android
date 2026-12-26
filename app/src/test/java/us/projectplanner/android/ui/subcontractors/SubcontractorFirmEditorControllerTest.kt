@@ -80,6 +80,8 @@ class SubcontractorFirmEditorControllerTest {
             val row = JsonObject(mapOf("id" to JsonPrimitive(form.id), "name" to JsonPrimitive("${form.firstName} ${form.lastName}"), "position" to JsonPrimitive(form.position), "tradeType" to JsonPrimitive(form.tradeType)))
             return if (contacts.any { it.text("id") == form.id }) contacts.map { if (it.text("id") == form.id) row else it } else contacts + row
         }
+        var trades: List<String>? = null
+        override suspend fun companyTrades(session: Session) = trades
         override suspend fun save(session: Session, opened: JsonObject?, input: SubcontractorFirmInput): SubcontractorFirmSave {
             saved += opened to input
             val answer = hold?.await() ?: answers.removeFirst()
@@ -133,6 +135,26 @@ class SubcontractorFirmEditorControllerTest {
         assertNull(opened)
         assertEquals(listOf("Dee Dale"), input.contacts.map { it.text("name") })
         assertNull("saved: the sheet closes", c.firm.value)
+    }
+
+    /** Known issue #682 (2), iOS `SubcontractorsView.task`: a colleague's trades are kept on this phone, under this company alone. */
+    @Test fun theCompanysTradesAreKeptUnderItsId() = runTest {
+        val kept = mutableListOf<Pair<String, List<String>>>()
+        val editing = FakeEditing()
+        val c = SubcontractorFirmEditorController(Canned(canned["calls"]!!.jsonArray.map { it.jsonObject }, emptySet()), editing, backgroundScope, session) { company, trades -> kept += company to trades }
+        c.pageOpened()
+        runCurrent()
+        assertTrue("not read: nothing kept", kept.isEmpty())
+        editing.trades = listOf("Thatching")
+        c.pageOpened()
+        runCurrent()
+        assertEquals(listOf("org1" to listOf("Thatching")), kept)
+        c.openNew()
+        runCurrent()
+        assertEquals("the sheets suggest that company's", "org1", c.firm.value!!.company)
+        c.openNewOperative(null)
+        runCurrent()
+        assertEquals("org1", c.operative.value!!.company)
     }
 
     @Test fun anOperativesRowIsSavedWithTheFirmAsOpened() = runTest {

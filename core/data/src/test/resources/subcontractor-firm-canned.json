@@ -1,5 +1,5 @@
 {
- "about": "Made with node from the packed canonical-business.js 1.165.0. Each call: a function, the exact arguments Android passes, the rulebook's answer. The edits of subcontractorFirmFields and subcontractorWriteFields were changed by hand for 1.174.0 (`opened`; web lib/canonical/subcontractorForms.ts, editMerge.ts); the real engine answers the contract's samples of them in SubcontractorFormRulesTest.",
+ "about": "Made with node from the packed canonical-business.js 1.165.0. Each call: a function, the exact arguments Android passes, the rulebook's answer. The edits of subcontractorFirmFields and subcontractorWriteFields were changed by hand for 1.174.0 (`opened`; web lib/canonical/subcontractorForms.ts, editMerge.ts); the real engine answers the contract's samples of them in SubcontractorFormRulesTest. The two of parseTradeTypeInventory were written by hand (web lib/canonical/operationsDocuments.ts); the real engine is asked in SubcontractorFormRulesTest too.",
  "refs": {
   "now": 1796900000000,
   "stored": {
@@ -690,6 +690,33 @@
      ]
     },
     "remove": []
+   }
+  },
+  {
+   "function": "parseTradeTypeInventory",
+   "args": [
+    {
+     "trades": [
+      "Fixer",
+      " fixer ",
+      "Electrical"
+     ]
+    }
+   ],
+   "answer": {
+    "trades": [
+     "Fixer",
+     "Electrical"
+    ]
+   }
+  },
+  {
+   "function": "parseTradeTypeInventory",
+   "args": [
+    null
+   ],
+   "answer": {
+    "trades": []
    }
   },
   {

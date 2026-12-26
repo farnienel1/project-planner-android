@@ -258,6 +258,7 @@ class AddUserControllerTest {
         runCurrent()
         assertTrue(s.ui().canProceed)
         assertEquals("Mason", s.ui().tradeReview)
+        assertEquals("the trades suggested are this company's", "org1", s.ui().organizationId)
         s.controller.update { it.copy(email = "not an email") }
         runCurrent()
         assertFalse(s.ui().canProceed)

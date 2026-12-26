@@ -76,9 +76,15 @@ class SubcontractorFirmEditorTest {
     }
 
     private fun editor(engine: Canned, sink: FakeSink, online: Boolean = true) = SubcontractorFirmEditor(
-        engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), MutableStateFlow(online),
+        engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), reader(DocumentRead.Missing), MutableStateFlow(online),
         newId = { "n1" }, nowMs = { now }, scope = CoroutineScope(Dispatchers.Unconfined),
     )
+
+    /** The company's stored trade types read as [answer], and nothing else read. */
+    private fun reader(answer: DocumentRead) = object : DocumentReader {
+        override suspend fun serverThenCache(path: String): DocumentRead = if (path == TRADES) answer else error("not read: $path")
+        override suspend fun serverOnly(path: String): DocumentRead = error("not read: $path")
+    }
 
     private val dee = SubcontractorContactForm("n1", " Dee ", "Dale", "dee@x.test ", "", "Installer", "")
     private val asOpened = SubcontractorFirmInput(
@@ -212,6 +218,20 @@ class SubcontractorFirmEditorTest {
             assertEquals(silent, SubcontractorFirmSave.Saved, e.save(manager, null, SubcontractorFirmInput(" Acme Ltd ", "Roofing", " ", "2 Low Road", e.contactsWith(emptyList(), dee)!!)))
             assertTrue(silent, sink.committedMerges.isEmpty())
         }
+    }
+
+    /** Known issue #682 (2): the trades colleagues added, through `parseTradeTypeInventory`. */
+    @Test fun theCompanysTradeTypesAreRead() = runTest {
+        suspend fun read(answer: DocumentRead, vararg silent: String): List<String>? {
+            val engine = engine(*silent)
+            val editor = SubcontractorFirmEditor(engine, FirestoreWriter(engine, server(), PendingWrites()), reader(answer), MutableStateFlow(true))
+            return editor.companyTrades(manager).also { assertEquals(emptyList<String>(), engine.missed) }
+        }
+        val stored = DocumentRead.Found(mapOf("trades" to listOf("Fixer", " fixer ", "Electrical")), fromCache = false)
+        assertEquals(listOf("Fixer", "Electrical"), read(stored))
+        assertEquals("none stored yet", emptyList<String>(), read(DocumentRead.Missing))
+        assertNull("not read", read(DocumentRead.Failed(IllegalStateException("refused"))))
+        for (silent in listOf("TRADE_TYPE_INVENTORY_DOCUMENT_ID", "parseTradeTypeInventory")) assertNull(silent, read(stored, silent))
     }
 
     @Test fun oneTakenOffGoesAndABlankAddressIsRemoved() = runTest {

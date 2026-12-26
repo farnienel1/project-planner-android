@@ -154,7 +154,7 @@ internal fun FirmEditorContent(
         stringResource(if (ui.opened == null) R.string.firm_new_title else R.string.firm_edit_title), tag, save,
         canSave = ui.ready && save.open, onCancel = onCancel, onRetry = onRetry,
         onSave = {
-            TradeInventory.remember(context, input.trade)
+            TradeInventory.remember(context, ui.company, listOf(input.trade))
             onSave()
         },
     ) {
@@ -165,7 +165,7 @@ internal fun FirmEditorContent(
                     Field(stringResource(R.string.firm_field_name), input.name, "$tag.name", stringResource(R.string.firm_field_name_hint)) { onChange(input.copy(name = it)) }
                     Field(stringResource(R.string.firm_field_trade), input.trade, "$tag.trade", stringResource(R.string.firm_field_trade_hint)) { onChange(input.copy(trade = it)) }
                     // iOS `tradeSuggestions`: the first six that hold what is typed, never the whole list.
-                    TradeSuggestions(input.trade, "$tag.trade", known = ui.trades, keeps = false) { onChange(input.copy(trade = it)) }
+                    TradeSuggestions(input.trade, "$tag.trade", ui.company, known = ui.trades, keeps = false) { onChange(input.copy(trade = it)) }
                     Field(stringResource(R.string.firm_field_website), input.website, "$tag.website", stringResource(R.string.firm_field_website_hint), KeyboardType.Uri, KeyboardCapitalization.None) { onChange(input.copy(website = it)) }
                     Field(stringResource(R.string.firm_field_address), input.address, "$tag.address", stringResource(R.string.firm_field_address_hint)) { onChange(input.copy(address = it)) }
                 }
@@ -232,7 +232,7 @@ internal fun OperativeEditorContent(
         // Inside the firm sheet nothing is written yet, so only the two names decide.
         canSave = ui.ready && (ui.firm == null || save.open), onCancel = onCancel, onRetry = onRetry,
         onSave = {
-            TradeInventory.remember(context, form.tradeType)
+            TradeInventory.remember(context, ui.company, listOf(form.tradeType))
             onSave()
         },
     ) {
@@ -272,7 +272,7 @@ internal fun OperativeEditorContent(
                 }
                 Field(stringResource(R.string.firm_operative_trade_section), form.tradeType, "$tag.trade") { onChange(form.copy(tradeType = it)) }
                 // iOS `tradeSuggestions`: the first eight that hold what is typed, a trade typed whole among them.
-                TradeSuggestions(form.tradeType, "$tag.trade", known = ui.suggestions, most = 8, whole = true, keeps = false, onPick = onTrade)
+                TradeSuggestions(form.tradeType, "$tag.trade", ui.company, known = ui.suggestions, most = 8, whole = true, keeps = false, onPick = onTrade)
             }
         }
     }

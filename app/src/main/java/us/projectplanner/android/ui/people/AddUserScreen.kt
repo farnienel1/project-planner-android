@@ -1017,7 +1017,7 @@ private fun TradePicker(ui: AddUserUi, actions: AddUserActions) {
         }
         if (ui.tradeCustomShown) {
             Input(f.tradeCustom, stringResource(R.string.add_user_trade_custom_hint), "$TAG.tradeCustom") { v -> actions.update { it.copy(tradeCustom = v) } }
-            TradeSuggestions(f.tradeCustom, "$TAG.tradeCustom") { v -> actions.update { it.copy(tradeCustom = v) } }
+            TradeSuggestions(f.tradeCustom, "$TAG.tradeCustom", ui.organizationId) { v -> actions.update { it.copy(tradeCustom = v) } }
         }
         Text(
             stringResource(if (ui.ghostMode) R.string.add_user_trade_optional_note else R.string.add_user_trade_required_note),

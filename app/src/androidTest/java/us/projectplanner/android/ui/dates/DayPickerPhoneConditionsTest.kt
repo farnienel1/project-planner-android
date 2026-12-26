@@ -10,14 +10,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -45,23 +43,6 @@ class DayPickerPhoneConditionsTest {
     /** Saturday 12 December 2026 in London: built on the test's thread, as the engine needs. */
     private val calendar = OrgCalendarForTests.calendar()
 
-    /** Two-digit days in every column of December 2026 (Monday 14 … Sunday 27, and the last day, Thursday 31). */
-    private val twoDigitDays = (14..27).map { "2026-12-$it" } + "2026-12-31"
-
-    /** The node lies wholly across its window's width (its root's): nothing of it is past the phone's edge. */
-    private fun SemanticsNodeInteraction.assertWithinWidth(what: String): SemanticsNodeInteraction {
-        val node = fetchSemanticsNode()
-        var root = node
-        while (root.parent != null) root = root.parent!!
-        val inner = node.boundsInWindow
-        val outer = root.boundsInWindow
-        assertTrue(
-            "$what runs past the phone's width: ${inner.left}–${inner.right} px in ${outer.left}–${outer.right} px",
-            inner.left >= outer.left - 1f && inner.right <= outer.right + 1f,
-        )
-        return this
-    }
-
     /**
      * The picked day (the 8th) and the organisation's today (Saturday 12 December in London) stand out from the card in
      * dark mode: the picked day's number on its tinted circle, today's number in the accent.
@@ -70,19 +51,6 @@ class DayPickerPhoneConditionsTest {
         if (!condition.dark) return
         rule.textOf("$tag.day.2026-12-08").assertStandsOutInDark()
         rule.textOf("$tag.day.2026-12-12").assertStandsOutInDark()
-    }
-
-    private fun checkCalendar(tag: String) {
-        rule.waitForDayGrid("December 2026")
-        rule.onNodeWithTag("$tag.title").assertUsable().assertWithinWidth("the month title")
-        rule.assertTextsNotCut("$tag.title")
-        rule.onNodeWithTag("$tag.next").assertUsable().assertWithinWidth("the next month arrow")
-        (twoDigitDays + "2026-12-01").forEach { key ->
-            rule.onNodeWithTag("$tag.day.$key").assertUsable().assertWithinWidth("day $key")
-            rule.assertTextsNotCut("$tag.day.$key")
-        }
-        // Every text in the grid: the weekday header and all 31 numbers.
-        rule.assertTextsNotCut("$tag.dayGrid")
     }
 
     private fun checkMonthChooser(tag: String) {
@@ -116,7 +84,7 @@ class DayPickerPhoneConditionsTest {
             }
         },
     ) { condition ->
-        checkCalendar("dp")
+        rule.assertCalendarFits("dp")
         checkMarksInDark("dp", condition)
         checkButton("dp.ok", "OK")
         checkButton("dp.cancel", "Cancel")
@@ -127,7 +95,7 @@ class DayPickerPhoneConditionsTest {
     @Test fun chooseADaysCalendarAndDoneFitEachPhone() = rule.showUnderEachCondition(
         content = { WithOrgCalendar(calendar) { ChooseDayCard("2026-12-08", onPicked = {}, onDismiss = {}) } },
     ) { condition ->
-        checkCalendar("schedule.chooseDay.calendar")
+        rule.assertCalendarFits("schedule.chooseDay.calendar")
         checkMarksInDark("schedule.chooseDay.calendar", condition)
         rule.assertTextsNotCut("schedule.chooseDay")
         checkButton("schedule.chooseDay.done", "Done")
@@ -147,7 +115,7 @@ class DayPickerPhoneConditionsTest {
             }
         },
     ) { condition ->
-        checkCalendar("page")
+        rule.assertCalendarFits("page")
         checkMarksInDark("page", condition)
         checkMonthChooser("page")
     }
@@ -168,7 +136,7 @@ class DayPickerPhoneConditionsTest {
             }
         },
     ) { condition ->
-        checkCalendar("dialog")
+        rule.assertCalendarFits("dialog")
         checkMarksInDark("dialog", condition)
         checkButton("dialog.ok", "OK")
         checkButton("dialog.cancel", "Cancel")
