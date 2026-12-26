@@ -226,7 +226,7 @@ internal fun EditUserContent(
                 EditUserPage(ui, ready, actions, onCancel, onQualifications, remaining, account, accountActions, onLeaveReport, refresh, photo, reasonCut, tag)
             }
             // iOS `.safeAreaInset(edge: .bottom) { editUserSaveFooter }`: always in sight, above the keyboard too.
-            if (ready != null && ready.loaded.canEdit && (ready.hasChanges || ready.blockingMessage != null)) SaveBar(ready, actions, tag, barAtMost, reasonScroll)
+            if (ready != null && ready.loaded.canEdit && ready.loaded.payNotRead == null && (ready.hasChanges || ready.blockingMessage != null)) SaveBar(ready, actions, tag, barAtMost, reasonScroll)
         }
     }
     ready?.let { EditUserDialogs(it, actions, tag) }
@@ -310,7 +310,7 @@ private fun EditUserPage(
             TextButton(onClick = onCancel, modifier = Modifier.testTag("$tag.cancel")) {
                 Text(stringResource(R.string.edit_user_cancel), color = Color.White)
             }
-            if (ready?.loaded?.canEdit == true) {
+            if (ready?.loaded?.canEdit == true && ready.loaded.payNotRead == null) {
                 TextButton(onClick = actions::save, enabled = ready.canSave, modifier = Modifier.testTag("$tag.save")) {
                     Text(stringResource(R.string.edit_user_save), color = if (ready.canSave) Color.White else Color.White.copy(alpha = 0.55f), fontWeight = FontWeight.SemiBold)
                 }
@@ -342,6 +342,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
     reasonCut: Boolean,
 ) {
     val loaded = ui.loaded
+    // This company's pay for somebody of another one could not be read (1.189.0): no editor opens on what is not known.
+    loaded.payNotRead?.let { message ->
+        item { Card { PayNotLoaded(refresh, tag, message) } }
+        return
+    }
     // These three come and go above the cards while somebody types: each always has its place in the list (empty when there
     // is nothing to say), and each card with a box has a key, so the box being typed in is never made anew.
     item {
@@ -580,7 +585,7 @@ private fun DetailsCard(ui: EditUserUi, actions: EditUserActions, tag: String, r
             EmploymentRows(shown, enabled = !ui.saving, actions, tag)
         } else if (!loaded.ghost && pay is ProfilePay.Shown) {
             RowDivider(start = 58.dp)
-            val employment = stringResource(if (pay.employmentType == "paye") R.string.person_employment_paye else R.string.person_employment_self_employed)
+            val employment = pay.typeNotSet ?: stringResource(if (pay.employmentType == "paye") R.string.person_employment_paye else R.string.person_employment_self_employed)
             StaticRow(Icons.Rounded.Work, PPInk.Blue, PPInk.BlueTint, stringResource(R.string.edit_user_employment_type), employment, "$tag.detail.employment")
         } else if (!loaded.ghost && pay is ProfilePay.NotLoaded) {
             RowDivider(start = 58.dp)
@@ -611,18 +616,13 @@ private fun SetupCard(ui: EditUserUi, actions: EditUserActions, tag: String, onQ
         }
         val pay = loaded.summary.pay
         val editable = ui.pay?.takeIf { it.canChange }
-        val elsewhere = ui.pay?.elsewhereMessage
         if (editable != null) {
             RateField(editable, enabled = !ui.saving, actions, tag)
-            RowDivider(start = 58.dp)
-        } else if (elsewhere != null) {
-            // Whose pay it is to change (`homeCompanyEditRefusal`), and no rate: it is another company's (1.184.0, P811).
-            PayElsewhereRow(elsewhere, "$tag.payElsewhere")
             RowDivider(start = 58.dp)
         } else if (pay is ProfilePay.Shown) {
             val rate = pay.rate?.let {
                 if (pay.basis == "hourly") stringResource(R.string.person_rate_per_hour, it) else stringResource(R.string.person_rate_per_day, it)
-            } ?: "—"
+            } ?: pay.rateNotSet ?: "—"
             StaticRow(Icons.Rounded.Payments, PPInk.RedText, PPInk.RedTint, stringResource(if (pay.basis == "hourly") R.string.person_hourly_rate else R.string.person_day_rate), rate, "$tag.dayRate")
             RowDivider(start = 58.dp)
         }
@@ -1117,19 +1117,6 @@ internal fun StaticRow(icon: ImageVector, tint: Color, background: Color, label:
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(label, fontSize = 11.sp, color = PPInk.Ink2)
             Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-/** "Pay rate" with the rulebook's sentence in the place of an amount, whole however long the name in it is. */
-@Composable
-private fun PayElsewhereRow(message: String, tag: String) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconChip(Icons.Rounded.Payments, PPInk.RedText, PPInk.RedTint)
-        Spacer(Modifier.width(12.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(stringResource(R.string.person_pay_rate), fontSize = 11.sp, color = PPInk.Ink2)
-            Text(message, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.Ink, modifier = Modifier.testTag(tag))
         }
     }
 }

@@ -8,6 +8,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.homeQuickActionChoices
 import us.projectplanner.android.rulebook.homeQuickActionOptions
+import us.projectplanner.android.rulebook.homeQuickActionTitles
 import us.projectplanner.android.rulebook.isOrganizationSuperAdmin
 import us.projectplanner.android.rulebook.menuItemLabels
 import us.projectplanner.android.rulebook.navigationPageLabels
@@ -28,6 +29,8 @@ sealed interface MenuState {
      * [tiles]: `homeQuickActionChoices` (§38), every quick-action tile the person may have and open; a row whose page is
      * not one of [pages] shows when its page's tile is among them ([MenuEntry.tiles]), so More and Home give one answer.
      * [rowWords] and [pageWords]: `MENU_ITEM_LABELS` and `NAVIGATION_PAGE_LABELS` (§35, P155), the rows' and tabs' words.
+     * [addUserWords]: the Add user row's words where the person has it, its Home tile's on one line (`homeQuickActionTitle`):
+     * "Add operative" for somebody who may add operatives only.
      */
     data class Ready(
         val pages: Set<String>,
@@ -35,6 +38,7 @@ sealed interface MenuState {
         val tiles: Set<String> = emptySet(),
         val rowWords: Map<String, String> = emptyMap(),
         val pageWords: Map<String, String> = emptyMap(),
+        val addUserWords: String? = null,
     ) : MenuState
 }
 
@@ -42,7 +46,7 @@ sealed interface MenuState {
  * The person's [MenuState] once the organisation's stored `creatorUserId` is known ([creatorUserId], null when none):
  * `isOrganizationSuperAdmin`, then `navigationPages(user + organizationSuperAdmin, { profileLoading: false })` (RULEBOOK
  * §35; iOS `UserStore.navigationPages` through `CanonicalBusinessEngine.navigationPages`), then for the same user
- * `homeQuickActionChoices` (§38) and the words. Any missing answer is [MenuState.RulesUnavailable]; nothing is guessed.
+ * `homeQuickActionChoices` (§38), `homeQuickActionTitle` of Add user and the words. Any missing answer is [MenuState.RulesUnavailable]; nothing is guessed.
  *
  * Operative mode is the session's `permissionLevelOf(userDocument)` answer ([Session.permissionLevel], read when the
  * session opened). It is exactly iOS `UserStore.isOperativeMode()` (`!isRosterAdmin && (permissions.operativeMode ||
@@ -55,12 +59,14 @@ suspend fun menuStateFor(engine: RulebookEngine, session: Session, creatorUserId
     val pages = engine.navigationPages(user, profileLoading = false) ?: return MenuState.RulesUnavailable
     val tiles = engine.homeQuickActionChoices(user, homeQuickActionOptions(profileLoading = false, organizationId = session.organizationId))
         ?: return MenuState.RulesUnavailable
+    val addUser = engine.homeQuickActionTitles(tiles.filter { it == MenuCatalog.ADD_USER_TILE }, user) ?: return MenuState.RulesUnavailable
     return MenuState.Ready(
         pages = pages.toSet(),
         operativeMode = session.operativeMode,
         tiles = tiles.toSet(),
         rowWords = engine.menuItemLabels() ?: return MenuState.RulesUnavailable,
         pageWords = engine.navigationPageLabels() ?: return MenuState.RulesUnavailable,
+        addUserWords = addUser[MenuCatalog.ADD_USER_TILE]?.replace('\n', ' '),
     )
 }
 

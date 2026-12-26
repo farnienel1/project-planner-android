@@ -227,7 +227,7 @@ suspend fun RulebookEngine.organizationCurrencySymbolOrBlank(organization: JsonO
 /** The leave year typed on Add user (iOS `annualLeaveInvitationSection`). */
 data class NewLeave(
     val enabled: Boolean,
-    /** `addUserLeaveDays(typed, orgDefaults)`: the days to store (1.128.0, P231). */
+    /** `addUserLeaveDaysCheck(typed, orgDefaults)`: the days to store (1.188.0, point 136). */
     val daysPerYear: Double?,
     val startMonth: Int,
     val endMonth: Int,

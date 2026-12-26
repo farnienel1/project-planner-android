@@ -26,7 +26,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsRamsView
-import us.projectplanner.android.data.HsTalkFacts
+import us.projectplanner.android.data.HsTalkPdf
 import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.RamsSignatureRequest
 import us.projectplanner.android.data.ToolboxAddPeopleRequest
@@ -176,7 +176,8 @@ class ToolboxIssueControllerTest {
         assertNull(c.talkPage.value)
         c.editBrowse { it.copy(openTalkId = "TBT-GEN-001") }
         val talk = (c.talkPage.value as PageState.Ready).value
-        assertEquals(ToolboxTalkPage(ladders.copy(detailText = "TBT-GEN-001 · library · General"), "General", "Why: Ladders", listOf("One", "Two"), uploaded = false, fileUrl = null, facts = HsTalkFacts("1", "approved")), talk)
+        assertEquals(ToolboxTalkPage(ladders.copy(detailText = "TBT-GEN-001 · library · General"), "General", "Why: Ladders", listOf("One", "Two"), uploaded = false, fileUrl = null, pdf = talk.pdf), talk)
+        assertEquals("its PDF is laid out from the talk itself", listOf("TBT-GEN-001", "Ladders"), listOf("id", "title").map { talk.pdf.talk.getValue(it).jsonPrimitive.content })
         c.editBrowse { it.copy(openTalkId = null) }
         assertNull(c.talkPage.value)
         c.openIssue(talk.talk)
@@ -394,6 +395,31 @@ class ToolboxIssueControllerTest {
         c.openSign(roofRams.copy(id = "R2"), listOf(sentTalk, sentRams), ramsCopy)
         assertEquals(JsonArray(emptyList()), asked()["alreadySentUserIds"])
         assertEquals("ID-2", c.form.value?.issueId)
+    }
+
+    /** The rulebook's "could not be notified" is about "the talk", so it is not said of a RAMS. */
+    @Test fun aRamsNeverSaysTheTalkIsSaved() = runTest(UnconfinedTestDispatcher()) {
+        val c = controller(Canned())
+        c.openSign(roofRams, listOf(sentTalk, sentRams), ramsCopy)
+        c.togglePerson("u-ann")
+        answer = { ToolboxIssueOutcome.Saved("I2", notTold = 1) }
+        c.send { }
+        assertEquals(1, signed.size)
+        assertNull(c.form.value)
+        assertNull(c.outcome.value)
+        // More people for one already sent, from Sign-off tracking.
+        c.openAdd(sentRams)
+        c.togglePerson("u-ann")
+        c.send { }
+        assertEquals("I2", added.single().issueId)
+        assertNull(c.form.value)
+        assertNull(c.outcome.value)
+        // One that failed is a RAMS that was not sent, never "the talk".
+        c.openAdd(sentRams)
+        c.togglePerson("u-ann")
+        answer = { ToolboxIssueOutcome.Failed("") }
+        c.send { }
+        assertEquals(true, c.outcome.value?.rams)
     }
 
     @Test fun withoutTheRulesARamsIsNotSent() = runTest(UnconfinedTestDispatcher()) {

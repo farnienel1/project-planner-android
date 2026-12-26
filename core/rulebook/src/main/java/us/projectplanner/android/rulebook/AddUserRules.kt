@@ -261,6 +261,7 @@ suspend fun RulebookEngine.lineManagerSelectionAfterLevelChange(
 /**
  * Whose person the rate check is asked about, and what the form opened with (1.181.0, P811): the open company, the one their
  * account names ([homeOrganizationId], as stored) and the type, basis and amount of the record the form started from.
+ * [openedEmploymentType] is blank while nobody has chosen one in this company ([employmentTypeNotChosen]).
  */
 data class RateVisitor(
     val organizationId: String,
@@ -273,7 +274,8 @@ data class RateVisitor(
 /**
  * `payRateRequiredError({ employmentType, payBasis, dayRate }, { organizationId, homeOrganizationId, opened })`. With [visitor],
  * somebody whose own company is another one is refused only once their type, basis or rate is no longer what the form opened
- * with. iOS: `PayRateRequiredRulebook.error`.
+ * with. [employmentType] is blank while none is chosen (1.189.0): their first rate is then refused with
+ * `EMPLOYMENT_TYPE_REQUIRED_MESSAGE`. iOS: `PayRateRequiredRulebook.error`.
  */
 suspend fun RulebookEngine.payRateRequiredError(employmentType: String, payBasis: String, amount: Double?, visitor: RateVisitor? = null): Answered<String>? {
     fun pay(type: String, basis: String, rate: Double?) = JsonObject(mapOf(

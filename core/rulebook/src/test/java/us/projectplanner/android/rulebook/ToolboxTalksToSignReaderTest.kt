@@ -12,8 +12,8 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * "N toolbox talks to sign" is `toolboxTalksToSign`'s `openCount`, what the person can sign now, and not its `bannerCount`,
- * which also counts a talk still scheduled. The engine is canned; the real counts are the contract's, checked on the
+ * "N toolbox talks to sign" is `toolboxTalksToSign`'s `openCount`, what the person can sign now. Its `bannerCount` counted a
+ * talk still scheduled too until 1.188.0 (point 135) and is the same figure since. The engine is canned; the real counts are the contract's, checked on the
  * emulator (`ToolboxSignRulesTest`).
  */
 class ToolboxTalksToSignReaderTest {

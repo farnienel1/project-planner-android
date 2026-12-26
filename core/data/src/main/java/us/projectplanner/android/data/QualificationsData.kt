@@ -225,6 +225,8 @@ internal suspend fun RulebookEngine.qualificationsOf(
     val rowId = plan.rowId
     if (rowId == null) return MyQualifications.NotLinked(plan.message ?: return null, loading = plan.decision == QualificationRowPlan.WAIT)
     if (plan.decision == QualificationRowPlan.CREATE) {
+        // An operative with no entry: the rule's own words, in place of the page (1.188.0, point 139).
+        plan.message?.let { return MyQualifications.NotLinked(it) }
         if (!plan.viewerMayCreate) return MyQualifications.NotLinked(textConstant("QUALIFICATION_ROW_NOT_LINKED_MESSAGE") ?: return null)
         fun documents(list: List<StoredDocument>) = JsonArray(list.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "data" to it.data)) })
         val context = JsonObject(mapOf(

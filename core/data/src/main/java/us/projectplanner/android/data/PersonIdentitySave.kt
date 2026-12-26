@@ -22,7 +22,7 @@ internal sealed interface IdentitySave {
     /** The rulebook's words: nothing is written. */
     data class Refused(val message: String) : IdentitySave
 
-    /** Who else is on the address, or the company's Operatives and Managers rows, could not be read: nothing is written, never taken as there being none. */
+    /** The company's Operatives and Managers rows could not be read: nothing is written, never taken as there being none. */
     data object Unread : IdentitySave
 
     /** [account] the change of `users/{id}` (empty: left as it is), [ops] every other document, for the same batch. */
@@ -34,9 +34,9 @@ internal sealed interface IdentitySave {
  * `userStore.prepareSaveUser`): which documents take them and what refuses them. Read from the server first: who in the
  * company is on the address the person has after this save and whose its claim is ([companyAccounts]), and its Operatives and
  * Managers rows with their names and links, of which the rule takes the person's on that address (1.186.0). Never those on the
- * old one, which can be a colleague's. When who is on it could not be read the rule is told so and refuses a new address in its
- * own words. It would let a save go on that leaves the address as it was, with this person's name on the row of a colleague who
- * shares it, so that one stops here with nothing written ([IdentitySave.Unread]). Null: no rulebook answer.
+ * old one, which can be a colleague's. When who is on it could not be read the rule is told so (`emailUnread`): it refuses a new
+ * address in its own words, and lets any other change go on, with the name only on rows with an id or the full name of this
+ * person (1.188.0), so never on those of a colleague who shares the address. Null: no rulebook answer.
  */
 internal suspend fun identitySave(
     engine: RulebookEngine, writer: FirestoreWriter, reads: UserDeleteReads?, session: Session, edit: UserEdit, nowMs: Long,
@@ -83,7 +83,7 @@ internal suspend fun identitySave(
     ) + onAddress)
     return when (val plan = engine.personIdentityWrites(input) ?: return null) {
         is PersonIdentityPlan.Refused -> IdentitySave.Refused(plan.message)
-        is PersonIdentityPlan.Writes -> if (EMAIL_UNREAD in onAddress) IdentitySave.Unread else IdentitySave.Writes(
+        is PersonIdentityPlan.Writes -> IdentitySave.Writes(
             RulebookWrite.fromAnswer(plan.account) ?: return null,
             plan.writes.map { identityOp(writer, it) ?: return null },
         )

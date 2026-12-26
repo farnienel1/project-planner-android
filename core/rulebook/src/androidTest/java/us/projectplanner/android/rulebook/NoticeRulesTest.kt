@@ -9,6 +9,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -55,7 +56,7 @@ class NoticeRulesTest {
 
     @Test fun holidayRequestNoticeGivesTheContractsRows() = runTest {
         val calls = ruleCalls("holidayRequestNotice")
-        assertTrue("ruleCalls for holidayRequestNotice", calls.isNotEmpty())
+        assertTrue("ruleCalls for holidayRequestNotice", calls.size >= 5)
         for (c in calls) {
             val input = c.getValue("input").jsonObject
             val answer = engine.holidayRequestNotice(
@@ -65,6 +66,7 @@ class NoticeRulesTest {
                 startDayKey = input.getValue("startDayKey").jsonPrimitive.content,
                 endDayKey = input.textOrNull("endDayKey"),
                 cancellation = (input["cancellation"] as? JsonPrimitive)?.booleanOrNull == true,
+                cancellationRequestedAtMs = (input["cancellationRequestedAtMs"] as? JsonPrimitive)?.longOrNull,
             )
             assertEquals(c["name"].toString(), Answered(noticeOf(c.getValue("expected").jsonObject)), answer)
         }
@@ -151,7 +153,7 @@ class NoticeRulesTest {
 
     @Test fun bookingCreatedNoticesGivesTheContractsRows() = runTest {
         val calls = ruleCalls("bookingCreatedNotices")
-        assertTrue("ruleCalls for bookingCreatedNotices", calls.isNotEmpty())
+        assertTrue("ruleCalls for bookingCreatedNotices, a manager's among them", calls.size >= 5)
         for (c in calls) {
             val input = c.getValue("input").jsonObject
             val rows = engine.bookingCreatedNotices(
@@ -163,6 +165,7 @@ class NoticeRulesTest {
                 operatives = input["operatives"]?.jsonArray?.map { it.jsonObject },
                 bookedBy = input.getValue("bookedBy").jsonPrimitive.content,
                 job = input["job"] as? JsonObject,
+                place = input["place"] as? JsonObject,
             )
             val expected = c.getValue("expected").jsonArray.map { e ->
                 BookingCreatedNoticeRow(e.jsonObject.getValue("recipientUserId").jsonPrimitive.content, noticeOf(e.jsonObject))

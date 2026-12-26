@@ -201,7 +201,7 @@ class TimesheetExporter(
         val person: ExportPerson,
         val exporterName: String,
         val linesInput: JsonObject,
-        /** `timesheetPayrollLines`. */
+        /** `timesheetPayrollLines`: today's, which the comparison with what was signed is asked of. */
         val lines: JsonArray,
         val policyState: JsonObject,
         val selfSigned: Boolean,
@@ -215,11 +215,11 @@ class TimesheetExporter(
 
     /** What the rules say about one copy of a sheet. */
     private sealed interface Checked {
-        /** [signed] is `timesheetSignedSnapshot`'s `{ override, timestampFields, unchanged, signedCopy }`. */
-        class Ready(val stored: JsonObject, val sheet: JsonObject, val signed: JsonObject) : Checked
+        /** [signed] is `timesheetSignedSnapshot`'s `{ override, timestampFields, unchanged, signedCopy }`, [lines] the sheet's as they were signed ([linesAsSigned]). */
+        class Ready(val stored: JsonObject, val sheet: JsonObject, val signed: JsonObject, val lines: JsonArray) : Checked
 
         /** Stamped by this app's own export, whose answer was lost. */
-        class Mine(val stored: JsonObject, val sheet: JsonObject) : Checked
+        class Mine(val stored: JsonObject, val sheet: JsonObject, val lines: JsonArray) : Checked
         data object AlreadyExported : Checked
         data object NotSignedOff : Checked
 
@@ -233,7 +233,7 @@ class TimesheetExporter(
         val label: String,
         /** Null: they left the organisation since (only a sheet of an earlier press). */
         val person: ExportPerson?,
-        /** `timesheetPayrollLines`; none for a sheet of an earlier press, drawn from its signed copy alone. */
+        /** The sheet's lines as they were signed ([Checked]); none for a sheet of an earlier press, drawn from its signed copy alone. */
         val lines: JsonArray,
         val taxIds: ExportTaxIds?,
         val earlier: List<Pair<String, JsonObject>>,
@@ -245,10 +245,10 @@ class TimesheetExporter(
     }
 
     private fun Prepared.stamped(checked: Checked.Ready) =
-        Stamped(row, label, person, lines, taxIds, earlier, checked.stored, JsonObject(checked.sheet + (OVERRIDE_FIELD to checked.signed.getValue("signedCopy"))))
+        Stamped(row, label, person, checked.lines, taxIds, earlier, checked.stored, JsonObject(checked.sheet + (OVERRIDE_FIELD to checked.signed.getValue("signedCopy"))))
 
     /** As the server has it: the copy it was stamped with. */
-    private fun Prepared.stamped(checked: Checked.Mine) = Stamped(row, label, person, lines, taxIds, earlier, checked.stored, checked.sheet)
+    private fun Prepared.stamped(checked: Checked.Mine) = Stamped(row, label, person, checked.lines, taxIds, earlier, checked.stored, checked.sheet)
 
     /** Who was left out, as the messages name them. */
     private class LeftOut {
@@ -430,12 +430,13 @@ class TimesheetExporter(
         if (stored == null) return Checked.NotSignedOff
         val sheet = engine.timesheetLoadedSheet(stored, p.row.documentId, session.timeZone, p.person.ownerUserIds, at) ?: return null
         val exportedAtStored = (sheet["exportedAtStored"] as? JsonPrimitive)?.booleanOrNull ?: return null
+        val lines = engine.linesAsSigned(p.person.inputs, p.lines, sheet) ?: return null
         if (exportedAtStored) {
             val exportedAt = (exportedAt(stored) ?: return null).value
             // Not `updatedBy` for an earlier press: anyone may have saved the sheet since.
             val mine = exportedAt == at && stored.text("updatedBy") == session.uid ||
                 doubts[path(session, p.row.documentId)]?.let { it.uid == session.uid && it.at == exportedAt } == true
-            return if (mine) Checked.Mine(stored, sheet) else Checked.AlreadyExported
+            return if (mine) Checked.Mine(stored, sheet, lines) else Checked.AlreadyExported
         }
         if (!(engine.timesheetPersonSigned(sheet) ?: return null)) return Checked.NotSignedOff
         val change = engine.signedTimesheetChangeForPeriod(JsonObject(p.linesInput + mapOf(
@@ -451,7 +452,7 @@ class TimesheetExporter(
         val step = engine.timesheetSnapshotStep(sheet, SNAPSHOT_SAVE, bookingsReopened = false, selfSigned = p.selfSigned) ?: return null
         val signed = engine.timesheetSignedSnapshot(JsonObject(mapOf(
             "sheet" to sheet,
-            "lines" to if (step.collectLines) p.lines else JsonArray(emptyList()),
+            "lines" to if (step.collectLines) lines else JsonArray(emptyList()),
             "approver" to JsonObject(mapOf("userId" to JsonPrimitive(session.uid), "name" to JsonPrimitive(p.exporterName))),
             "person" to JsonObject(mapOf("id" to JsonPrimitive(p.person.id), "name" to JsonPrimitive(p.person.name))),
             "approvedAtMs" to JsonPrimitive(at),
@@ -466,7 +467,7 @@ class TimesheetExporter(
         if (signed is JsonNull) return Checked.NotSignedOff
         val copy = signed as? JsonObject ?: return null
         if (copy["override"] !is JsonObject || copy["signedCopy"] !is JsonObject || copy.flag("unchanged") == null) return null
-        return Checked.Ready(stored, sheet, copy)
+        return Checked.Ready(stored, sheet, copy, lines)
     }
 
     private fun leaveOut(checked: Checked, p: Prepared, words: TimesheetExportWords, left: LeftOut) {
@@ -826,7 +827,7 @@ class TimesheetExporter(
         if (rebuilt && !confirmedRebuild) {
             return ExportDownload.ConfirmRebuild(engine.textConstant("TIMESHEET_EXPORT_REBUILT_CONFIRM") ?: rulesGone())
         }
-        val lines = if (rebuilt && person != null) liveLines(session, row, person, inputs) else JsonArray(emptyList())
+        val lines = if (rebuilt && person != null) liveLines(session, row, person, inputs, sheet) else JsonArray(emptyList())
         val taxIds = person?.let { (pages.taxIds(session, inputs.viewerRole, it.id, it.inputs.person, includeTaxIds) ?: rulesGone()).value }
         val name = person?.name ?: row.personName
         val group = engine.timesheetExportRunGroups(JsonArray(listOf(runOf(row))))?.singleOrNull() as? JsonObject ?: rulesGone()
@@ -858,7 +859,8 @@ class TimesheetExporter(
         return if (person.pay == ExportPayStatus.LOADING) said else words.payUnread(person.name)
     }
 
-    private suspend fun liveLines(session: Session, row: ExportSheet, person: ExportPerson, inputs: ExportInputs.Ready): JsonArray {
+    /** Today's lines of a [sheet] exported before signed copies were kept, at what was signed ([linesAsSigned]). */
+    private suspend fun liveLines(session: Session, row: ExportSheet, person: ExportPerson, inputs: ExportInputs.Ready, sheet: JsonObject): JsonArray {
         val labour = person.inputs
         val ready = engine.timesheetSnapshotReady(
             labour.bookingsLoaded && labour.bookingsFromServer, labour.bookingsFailed, labour.payProfileLoaded, labour.rateHistoryLoaded,
@@ -868,7 +870,7 @@ class TimesheetExporter(
         val worked = engine.timesheetPayrollLines(OwnTimesheetLabour(engine, session.timeZone).linesInput(labour, policyState, row.startDayKey, row.endDayKey))
             ?: rulesGone()
         if (worked.flag("calculationFailed") != false) stop(engine.textConstant("TIMESHEET_LINES_FAILED_MESSAGE") ?: rulesGone())
-        return worked["lines"] as? JsonArray ?: rulesGone()
+        return engine.linesAsSigned(labour, worked["lines"] as? JsonArray ?: rulesGone(), sheet) ?: rulesGone()
     }
 
     private fun path(session: Session, documentId: String) = "organizations/${session.organizationId}/settings/$documentId"

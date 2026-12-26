@@ -141,6 +141,39 @@ class MyProfileEditContentTest {
         }
     }
 
+    /** 1.189.0: a company open that is not their own, which has set neither yet: said in place of the rate and the type. */
+    @Test fun aRateAndTypeThisCompanyHasNotSetSaySo() {
+        rule.showUnderEachCondition(content = {
+            MyProfileContent(AccountLoad.Ready(profile().copy(rateNotSet = "Rate not set", employment = "Not set")), onBack = {})
+        }) { condition ->
+            for ((tag, words) in listOf("settingsProfileDetail.rate" to "Rate not set", "settingsProfileDetail.employmentType" to "Not set")) {
+                rule.onNodeWithTag("settingsProfileDetail.page").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertIsDisplayed()
+                rule.onNodeWithText(words).assertIsDisplayed().assertTextNotCut()
+                if (condition.dark) rule.onNodeWithText(words).assertStandsOutInDark()
+            }
+            rule.onNodeWithTag("settingsProfileDetail.payNotRead").assertDoesNotExist()
+        }
+    }
+
+    /** Their pay here could not be read: Edit user's words, no rate and no type, and Retry asks again. */
+    @Test fun payThatCouldNotBeReadSaysSoWithRetry() {
+        val words = "This person's pay here could not be read. Check your connection and try again."
+        var retried = 0
+        rule.showUnderEachCondition(content = {
+            MyProfileContent(AccountLoad.Ready(profile().copy(payNotRead = words)), onBack = {}, actions = ProfileActions(onRetryPay = { retried++ }))
+        }) { condition ->
+            val before = retried
+            rule.onNodeWithTag("settingsProfileDetail.page").performScrollToNode(hasTestTag("settingsProfileDetail.payNotRead.retry"))
+            rule.onNodeWithTag("settingsProfileDetail.payNotRead.retry").assertUsable().performClick()
+            assertEquals(before + 1, retried)
+            rule.onNodeWithTag("settingsProfileDetail.page").performScrollToNode(hasTestTag("settingsProfileDetail.payNotRead"))
+            rule.onNodeWithTag("settingsProfileDetail.payNotRead").assertTextEquals(words).assertTextNotCut()
+            if (condition.dark) rule.textOf("settingsProfileDetail.payNotRead").assertStandsOutInDark()
+            for (tag in listOf("settingsProfileDetail.rate", "settingsProfileDetail.employmentType")) rule.onNodeWithTag(tag).assertDoesNotExist()
+        }
+    }
+
     @Test fun aRefusedSaveSaysWhy() {
         rule.setContent {
             MyProfileContent(

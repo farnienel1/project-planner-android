@@ -83,8 +83,8 @@ data class ToolboxSignerLists(
     /** Every issued talk the person is on, newest first: a manager's "Assigned to me". */
     val assigned: List<ToolboxSignerRow>,
     /**
-     * What the person can sign now, for the banner and the tab: "N toolbox talks to sign". A talk still scheduled is not in
-     * it; the iPhone counts that one too (the rulebook's `bannerCount`).
+     * What the person can sign now, for the banner and the tab: "N toolbox talks to sign". A talk still scheduled is
+     * not in it; since 1.188.0 (point 135) `bannerCount` and `bannerText` are this figure too.
      */
     val openCount: Int,
 )

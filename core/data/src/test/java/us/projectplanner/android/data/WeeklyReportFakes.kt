@@ -87,12 +87,24 @@ internal class ReportServerReads : UserDeleteReads {
 
 internal fun strings(vararg values: String) = JsonArray(values.map(::JsonPrimitive))
 
+/** The pay on a users document (`organizationPayPerson`). */
+private val PAY_FIELDS = setOf("payBasis", "dayRate", "hourlyRate", "employmentType", "employmentTypeTransitionFrom", "employmentTypeEffectiveAt")
+
+/** In its real shape (`WeeklyReportRulesTest` runs the script): another company's pay off, this company's profile on. */
+internal val cannedOrganizationPayPerson: Pair<String, (JsonArray) -> JsonElement> = "organizationPayPerson" to { args ->
+    val input = args[0].jsonObject
+    val person = input.getValue("person").jsonObject
+    if ((person["organizationId"] ?: input["organizationId"]) == input["organizationId"]) person
+    else JsonObject(person - PAY_FIELDS + ((input["payProfile"] as? JsonObject)?.getValue("fields")?.jsonObject ?: JsonObject(emptyMap())))
+}
+
 /**
  * What the roster rules answer for the made-up company, in their real shapes (`OrganizationRosterRulesTest` runs the
  * script itself): everyone in `members` and the creator are anchored; somebody whose document names another company has
  * their `members` role and that level's toggles.
  */
 internal val rosterAnswers: Array<Pair<String, (JsonArray) -> JsonElement>> = arrayOf(
+    *otherCompanyAnswers,
     "rosterMembersForOrganization" to { args ->
         val input = args[0].jsonObject
         val anchored = (input["members"] as? JsonObject)?.keys.orEmpty() + listOfNotNull((input["creatorUserId"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
@@ -114,10 +126,8 @@ internal val rosterAnswers: Array<Pair<String, (JsonArray) -> JsonElement>> = ar
         val role = (args[0].jsonObject.getValue("role") as JsonPrimitive).content
         figuresObj("adminAccess" to (role == "admin"), "manager" to (role == "manager"), "operativeMode" to (role == "operative"), "timesheetSelfSign" to false)
     },
+    cannedOrganizationPayPerson,
 )
-
-/** The pay on a users document (`organizationPayPerson`). */
-private val PAY_FIELDS = setOf("payBasis", "dayRate", "hourlyRate", "employmentType", "employmentTypeTransitionFrom", "employmentTypeEffectiveAt")
 
 /** The people of an unread input whom the server refuses for good ([refused]), or whom asking again may still give. */
 private fun unreadIds(args: JsonArray, refused: Boolean): List<String> = args[0].jsonObject.getValue("unread").jsonArray.map { it.jsonObject }
@@ -170,17 +180,11 @@ internal class ReportWorld {
                 if (entry == null) person else JsonObject(person.jsonObject + entry)
             })
         },
+        "payProfilePath" to { args -> JsonPrimitive("organizations/${(args[0] as JsonPrimitive).content}/payProfiles/${(args[1] as JsonPrimitive).content}") },
         "parsePayProfileDocument" to { args -> figuresObj("subjectId" to args[0], "fields" to args[1]) },
         "personPayProfileIds" to { args -> JsonArray(listOf(args[0].jsonObject.getValue("id")) + ((args[0].jsonObject["formerUserIds"] as? JsonArray) ?: JsonArray(emptyList()))) },
         "personPayProfile" to { args -> args[1].jsonArray.firstOrNull() ?: JsonNull },
         "overlayPayProfile" to { args -> JsonObject(args[0].jsonObject + ((args[1] as? JsonObject)?.get("fields")?.jsonObject ?: JsonObject(emptyMap()))) },
-        // In its real shape (`WeeklyReportRulesTest` runs the script): another company's pay off, this company's profile on.
-        "organizationPayPerson" to { args ->
-            val input = args[0].jsonObject
-            val person = input.getValue("person").jsonObject
-            if ((person["organizationId"] ?: input["organizationId"]) == input["organizationId"]) person
-            else JsonObject(person - PAY_FIELDS + ((input["payProfile"] as? JsonObject)?.getValue("fields")?.jsonObject ?: JsonObject(emptyMap())))
-        },
         // Who stops the report and who gets the line, for people who have something in the period.
         "weeklyReportUnreadNames" to { args -> JsonArray(unreadIds(args, refused = false).map { JsonPrimitive("name of $it") }) },
         "weeklyReportUnreadNotice" to { args -> unreadIds(args, refused = true).joinToString().ifEmpty { null }?.let { JsonPrimitive("not read: $it") } ?: JsonNull },

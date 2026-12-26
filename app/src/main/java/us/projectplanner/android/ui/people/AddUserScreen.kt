@@ -598,6 +598,7 @@ private fun AccessStep(ui: AddUserUi, actions: AddUserActions) {
                             }
                         },
                     )
+                    ui.leaveDaysError?.let { Text(it, fontSize = 12.sp, color = PPInk.RedText, modifier = Modifier.spokenWhenItAppears().testTag("$TAG.leaveDaysError")) }
                     Text(stringResource(R.string.add_user_leave_year_note), fontSize = 12.sp, color = PPInk.Ink2)
                 }
                 PlainToggleRow(stringResource(R.string.add_user_carries_over), stringResource(R.string.add_user_carries_over_note), f.leaveCarries, "$TAG.carriesOver") { on ->

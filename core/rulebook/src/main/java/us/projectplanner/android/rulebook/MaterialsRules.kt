@@ -34,6 +34,23 @@ suspend fun RulebookEngine.jobIdQueryValues(ids: List<String>): List<String>? =
     (call("jobIdQueryValues", args(JsonArray(ids.map(::JsonPrimitive))), memo = true).valueOrNull() as? JsonArray)
         ?.map { it.asText() ?: return null }
 
+/**
+ * `jobRecordIds(jobId)` (1.188.0): the ids a job's material lines and orders may be filed under, at most three, its own
+ * first: [jobIdQueryValues], and the id an older iPhone worked out for a job whose id is not a UUID. Empty for no id.
+ */
+suspend fun RulebookEngine.jobRecordIds(jobId: String): List<String>? =
+    (call("jobRecordIds", args(JsonPrimitive(jobId)), memo = true).valueOrNull() as? JsonArray)?.map { it.asText() ?: return null }
+
+/**
+ * `jobRecordRows(rows, jobId)` (1.188.0) of each of [jobIds]: its own among [rows], material lines or orders found by their
+ * `projectId`, whichever of [jobRecordIds] it holds. Null when any answer is missing.
+ */
+suspend fun RulebookEngine.jobRecordRowsOfEach(rows: List<JsonObject>, jobIds: List<String>): List<List<JsonObject>>? {
+    if (jobIds.isEmpty()) return emptyList()
+    return batchInTrips(jobIds.map { RuleCall("jobRecordRows", args(JsonArray(rows), JsonPrimitive(it))) })
+        .map { answer -> (answer.valueOrNull() as? JsonArray)?.map { it as? JsonObject ?: return null } ?: return null }
+}
+
 // MARK: - Who sees what (§16)
 
 /** `canViewMaterialOrderHistory(role)`: the job's Quote & order history. iOS: same name, with `UserStore.staffAccountRole`. */

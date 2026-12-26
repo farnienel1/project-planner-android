@@ -10,6 +10,7 @@ import us.projectplanner.android.rulebook.ListedSheet
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.flag
+import us.projectplanner.android.rulebook.ownCompanyIsAnother
 import us.projectplanner.android.rulebook.parsePayrollTimePolicyState
 import us.projectplanner.android.rulebook.signedTimesheetActions
 import us.projectplanner.android.rulebook.signedTimesheetChangeForPeriod
@@ -83,6 +84,7 @@ internal class OwnSheetChanges(private val engine: RulebookEngine, private val s
             bookings = live?.labour.orEmpty(), managerSiteBookings = live?.site.orEmpty(), operatives = b.operatives, jobs = live?.jobs.orEmpty(),
             payRateHistory = emptyList(), organization = b.organization, bookingsLoaded = live != null, bookingsFailed = false,
             bookingsFromServer = live != null, payProfileLoaded = true, rateHistoryLoaded = false,
+            otherCompanyPerson = engine.ownCompanyIsAnother(session.organizationId, homeOrganizationOf(session.userDocument)) ?: return null,
         )
         val lines = OwnTimesheetLabour(engine, zone).linesInput(inputs, policyState, sheet.start, sheet.end)
         val change = engine.signedTimesheetChangeForPeriod(JsonObject(ManagerSheetBuilder.changeInput(lines, stored, selfSigned) + mapOf(

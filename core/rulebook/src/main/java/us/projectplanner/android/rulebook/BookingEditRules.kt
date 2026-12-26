@@ -299,7 +299,8 @@ data class EditSlotSave(val fields: EditSlotFields, val hoursChanged: Boolean)
  * when it does not). Hours nobody changed are given back exactly as [stored], whatever the word: the rule compares the
  * chip, the times with those the screen opened on ([openedStart], [openedEnd]) and the break with the stored one.
  * [storedCollection] is where the booking is stored now: another one than [collection] is a move between the labour and
- * the manager schedule, which keeps the hours in that collection's own word.
+ * the manager schedule, which keeps the hours in that collection's own word. An Evening or Overtime stored with its times
+ * keeps its word when only its break is changed (1.188.0).
  * The write itself stays [bookingUpdateWriteFields] / [managerSiteBookingUpdateWriteFields]. iOS twin: none yet; iOS
  * decides it in Swift (`OperativeCustomHoursSheet.validateAndSave`, `ScheduleBookingEditSave`).
  */
@@ -326,6 +327,18 @@ suspend fun RulebookEngine.editSlotSave(
     "openedTimes" to if (openedStart == null || openedEnd == null) JsonNull else startEnd(openedStart, openedEnd),
     "stored" to (stored?.let { JsonObject(it.asInput() + ("collection" to JsonPrimitive(storedCollection))) } ?: JsonNull),
 ))).slotSave()
+
+/**
+ * `editSlotBreakWarningHours({ chip, hoursChanged, hours })` (1.188.0 §4.3): the hours [customHoursBreakWarning] is asked
+ * about in Edit booking, from what [editSlotSave] (or [editHoursOnlySave]) answered. Hours changed under Custom are custom
+ * hours, also when the save keeps an Evening's word; hours nobody changed are asked about as stored, so an Evening never warns.
+ */
+suspend fun RulebookEngine.editSlotBreakWarningHours(chip: String, saved: EditSlotSave): JsonObject? =
+    answer("editSlotBreakWarningHours", JsonObject(mapOf(
+        "chip" to JsonPrimitive(chip),
+        "hoursChanged" to JsonPrimitive(saved.hoursChanged),
+        "hours" to JsonObject(saved.fields.asInput()),
+    ))) as? JsonObject
 
 /**
  * `editHoursOnlySave({ times, openedTimes, stored })` (1.160.0 §4.3): the same for a screen with a start and a finish

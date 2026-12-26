@@ -20,7 +20,9 @@ private fun options(profileLoading: Boolean) = JsonObject(mapOf("profileLoading"
 
 /**
  * `navigationPages(user, { profileLoading })`: the page keys this person gets, in `NAVIGATION_PAGE_KEYS` order.
- * [user] is the users document as stored (null before it is read).
+ * [user] is the users document as stored (null before it is read), with `organizationSuperAdmin`
+ * ([withOrganizationSuperAdmin]): the Super Admin, the company's creator with no admin flag included, gets every page
+ * (1.188.0, point 73).
  */
 suspend fun RulebookEngine.navigationPages(user: JsonObject?, profileLoading: Boolean = false): List<String>? =
     call("navigationPages", args(user ?: JsonNull, options(profileLoading))).valueOrNull().strings()

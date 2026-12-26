@@ -98,7 +98,7 @@ internal class PeopleFinder(private val engine: RulebookEngine, private val orga
     suspend fun find(rows: List<RosterRow>, ask: PeopleAsk, sheet: PeopleFilterSheet?, facts: FilterFacts): FoundPeople {
         val searched = ask.search?.let { query -> pick(rows, FilterFacts.NotNeeded) { engine.peopleSearch(it, query) } ?: return FoundPeople.RulesUnavailable } ?: rows
         if (ask.text.isEmpty()) return FoundPeople.Ready(searched)
-        val field = ask.field ?: sheet?.fields?.firstOrNull()?.field ?: return FoundPeople.RulesUnavailable
+        val field = ask.field ?: sheet?.offered(ask.segment == PENDING)?.firstOrNull()?.field ?: return FoundPeople.RulesUnavailable
         if (facts == FilterFacts.Loading) return FoundPeople.Loading
         if (facts == FilterFacts.RulesUnavailable) return FoundPeople.RulesUnavailable
         val found = pick(searched, facts) { engine.peopleFilter(it, field, ask.text, pending = ask.segment == PENDING) } ?: return FoundPeople.RulesUnavailable
@@ -155,12 +155,20 @@ internal class PeopleFinder(private val engine: RulebookEngine, private val orga
      * see ([payShown]): their [stored] users document with the pay profile that counts for them over it while private pay is
      * on (`personPayProfile`, `overlayPayProfile`), as this company pays them (`organizationPayPerson`). Pay only the phone's
      * cache could give is used as it is held; somebody whose pay could not be read has no rate here, never an older one.
+     * [visitors]: this company's profiles of the people whose own company is another one, while private pay is off (1.189.0);
+     * when they were not all read the answer is offline, as it is when nobody's was: one of them may be missing from it.
      */
-    suspend fun rates(people: List<JsonObject>, stored: List<StoredDocument>, profiles: RosterPayProfiles): FilterFacts {
+    suspend fun rates(
+        people: List<JsonObject>, stored: List<StoredDocument>, profiles: RosterPayProfiles, visitors: VisitorsPay = VisitorsPay.Known(emptyMap(), read = true),
+    ): FilterFacts {
         val bySubject = when (profiles) {
             RosterPayProfiles.Loading, RosterPayProfiles.SwitchLoading -> return FilterFacts.Loading
             RosterPayProfiles.RulesUnavailable -> return FilterFacts.RulesUnavailable
-            RosterPayProfiles.Off -> null
+            RosterPayProfiles.Off -> when (visitors) {
+                VisitorsPay.Loading -> return FilterFacts.Loading
+                VisitorsPay.RulesUnavailable -> return FilterFacts.RulesUnavailable
+                is VisitorsPay.Known -> visitors.bySubject.takeIf { it.isNotEmpty() }
+            }
             is RosterPayProfiles.Read -> profiles.bySubject
             is RosterPayProfiles.Unavailable -> profiles.cached
         }
@@ -179,7 +187,7 @@ internal class PeopleFinder(private val engine: RulebookEngine, private val orga
             known.indices.associate { i ->
                 documents[known[i]].id to JsonObject(mapOf("dayRate" to (rates[i]["dayRate"] ?: JsonNull), "hourlyRate" to (rates[i]["hourlyRate"] ?: JsonNull)))
             },
-            offline = profiles is RosterPayProfiles.Unavailable,
+            offline = profiles is RosterPayProfiles.Unavailable || (profiles == RosterPayProfiles.Off && (visitors as? VisitorsPay.Known)?.read == false),
         )
     }
 

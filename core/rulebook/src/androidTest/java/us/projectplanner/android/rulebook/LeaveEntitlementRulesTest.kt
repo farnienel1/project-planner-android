@@ -4,6 +4,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,10 +25,27 @@ class LeaveEntitlementRulesTest {
         for (month in 1..12) assertEquals(null, answered(engine.validateLeaveYearMonths(engine.leaveYearFrom(month)!!.start, engine.leaveYearFrom(month)!!.end)).value)
     }
 
-    /** Edit user asks with 0 as the answer for "no figure", which no allowance can be. */
+    /** 1.188.0 (point 136): 0 is allowed for a person, blank or words are the company's days, below 0 and over 365 are refused, never cut. */
     @Test fun typedDaysAreReadByTheRulebook() = runTest {
-        val read = mapOf("22,5" to 22.5, " 28 " to 28.0, "400" to 366.0, "" to 0.0, "abc" to 0.0, "0" to 0.0, "-3" to 0.0)
-        for ((typed, days) in read) assertEquals(typed, days, engine.addUserLeaveDays(typed, 0.0)!!, 0.0)
+        val read = mapOf("22,5" to 22.5, " 28 " to 28.0, "365" to 365.0, "" to 25.0, "abc" to 25.0, "0" to 0.0)
+        for ((typed, days) in read) assertEquals(typed, LeaveDaysCheck.Days(days), engine.addUserLeaveDaysCheck(typed, 25.0))
+        val refused = LeaveDaysCheck.Refused(engine.textConstant("LEAVE_DAYS_PER_YEAR_MESSAGE")!!)
+        for (typed in listOf("400", "366", "-3")) assertEquals(typed, refused, engine.addUserLeaveDaysCheck(typed, 25.0))
+    }
+
+    @Test fun typedDaysAreTheContracts() = runTest {
+        val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it.text("function") == "addUserLeaveDaysCheck" }
+        assertEquals(9, samples.size)
+        for (sample in samples) {
+            val (typed, company) = sample.getValue("args").jsonArray
+            val expected = sample.getValue("expected").jsonObject
+            assertEquals(
+                "${sample["name"]}",
+                expected.text("message")?.let { LeaveDaysCheck.Refused(it) } ?: LeaveDaysCheck.Days(expected.getValue("days").jsonPrimitive.double),
+                engine.addUserLeaveDaysCheck(typed.jsonPrimitive.content, company.jsonObject.getValue("daysPerYear").jsonPrimitive.double),
+            )
+        }
     }
 
     /** The five fields a save may change go through the profile builder; a cleared start date is taken off. */

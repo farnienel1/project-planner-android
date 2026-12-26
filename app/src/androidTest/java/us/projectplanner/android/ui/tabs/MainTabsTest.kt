@@ -528,11 +528,11 @@ class MainTabsTest {
 
     /** As the website's menu: somebody who may add operatives only reads "Add operative", an administrator "Add user". */
     @Test fun addUsersRowNamesWhatThePersonMayAdd() {
-        var menu by mutableStateOf(everyPage.copy(tiles = everyPage.tiles - "staff-manage-users"))
+        var menu by mutableStateOf(everyPage.copy(addUserWords = "Add operative"))
         rule.setContent { Shell(menu) }
         openMoreAndScrollTo("menu.addUser")
         rule.onNodeWithTag("menu.addUser").assertTextContains("Add operative")
-        menu = everyPage
+        menu = everyPage.copy(addUserWords = "Add user")
         rule.onNodeWithTag("menu.addUser").assertTextContains("Add user")
     }
 

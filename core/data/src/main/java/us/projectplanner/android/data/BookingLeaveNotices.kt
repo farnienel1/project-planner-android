@@ -50,6 +50,7 @@ data class BookedPerson(val bookedPersonId: String, val dayKeys: List<String>)
  * @property job `{ id, jobNumber, siteName }`: the stored job id and its words; null for no job.
  * @property jobCatalogue `projects` or `smallWorks` (the row's `catalogue`), or null.
  * @property people everyone booked in the save.
+ * @property place `{ locationType, customLocationName }` of a manager's booking that is on no job (1.188.0, point 66); else null.
  */
 data class BookingNoticeSave(
     val organizationId: String,
@@ -60,6 +61,7 @@ data class BookingNoticeSave(
     val job: JsonObject?,
     val jobCatalogue: String?,
     val people: List<BookedPerson>,
+    val place: JsonObject? = null,
 )
 
 /**
@@ -77,6 +79,8 @@ data class BookingNoticeSave(
  *   them (iOS `DeferredLeaveNotice.assignedManagerUserId`, the same fallback).
  * @property requesterName the name the notice shows (`leaveRequesterName`, 1.125.0 P189 a, worked out by the caller).
  * @property startDayKey the first day, [endDayKey] the last (`YYYY-MM-DD`, organisation days).
+ * @property cancellationRequestedAtMs a request to cancel's own stored `cancellationRequestedAt`, so asking again is a new
+ *   notice (1.188.0, point 80). Null for a leave request, and for one this phone kept before.
  */
 @Serializable
 data class DeferredLeaveNotice(
@@ -89,6 +93,7 @@ data class DeferredLeaveNotice(
     val startDayKey: String,
     val endDayKey: String?,
     val cancellation: Boolean = false,
+    val cancellationRequestedAtMs: Long? = null,
 ) {
     /** iOS `matches`: the same record (without case) in the same organisation. */
     fun matches(entityId: String, organizationId: String): Boolean =
@@ -166,7 +171,7 @@ interface LeaveRequestNotices {
 
 /**
  * Where a booking save hands its "You've Been Booked" notices ([BookingLeaveNotices.bookingCreated]; a fake in tests).
- * [BookingSaver] calls it once per save, with every kept labour booking grouped per person.
+ * [BookingSaver] calls it once per save, with every kept booking grouped per person.
  */
 fun interface BookingCreatedNotices {
     suspend fun bookingCreated(save: BookingNoticeSave): NoticeReport
@@ -267,6 +272,7 @@ class BookingLeaveNotices(
             operatives = save.catalogue,
             bookedBy = bookedBy,
             job = save.job,
+            place = save.place,
         ) ?: return NoticeReport(rulesUnavailable = true)
         var report = NoticeReport()
         for (row in rows) {
@@ -345,6 +351,7 @@ class BookingLeaveNotices(
                 startDayKey = notice.startDayKey,
                 endDayKey = notice.endDayKey,
                 cancellation = notice.cancellation,
+                cancellationRequestedAtMs = notice.cancellationRequestedAtMs,
             )
             val text = answer?.value
             report += when {

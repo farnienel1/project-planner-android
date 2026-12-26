@@ -15,6 +15,7 @@ internal class ReviewLines(
     /** [OwnTimesheetLabour.linesInput]. */
     val input: JsonObject,
     val policyState: JsonObject,
+    /** Today's: what is stored or paid of them on a signed sheet goes through [linesAsSigned] first. */
     val lines: JsonArray,
 ) {
     fun line(id: String): JsonObject? = lines.firstNotNullOfOrNull { row -> (row as? JsonObject)?.takeIf { it.text("id") == id } }
@@ -40,7 +41,7 @@ internal suspend fun RulebookEngine.reviewLines(request: ManagerSheetRequest, ti
         payProfileLoaded = inputs.payProfileLoaded,
         rateHistoryLoaded = inputs.rateHistoryLoaded,
     ) ?: return unavailable
-    if (ready.flag("ready") != true) return ReviewLinesRead.Not(ManagerSaveOutcome.NotLoaded(ready.text("message") ?: return unavailable))
+    if (ready.flag("ready") != true) return ReviewLinesRead.Not(ManagerSaveOutcome.NotLoaded(payWaitMessage(ready.text("message"), inputs.payFailed) ?: return unavailable))
     if (inputs.roster.isEmpty()) {
         return ReviewLinesRead.Not(ManagerSaveOutcome.NotLoaded(textConstant("TIMESHEET_PAY_INPUTS_LOADING_MESSAGE") ?: return unavailable))
     }

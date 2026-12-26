@@ -28,6 +28,7 @@ import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.jobRecordIds
 import us.projectplanner.android.rulebook.text
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
@@ -401,7 +402,8 @@ class MaterialsDataTest {
             doc("job1", "organizationId" to "orgA", "jobNumber" to "J-1", "siteName" to "Mill", "status" to "live", "createdAt" to at("2026-11-02T09:00:00Z")),
         )
         val sends = Listener(stored + ("users" to people) + ("projects" to works) + ("materialSendRecords" to listOf(
-            send("s-order", "job1", "Order", "2026-12-05T09:00:00Z", mapOf("name" to "Al", "email" to "AL@acme.test"), "materialsDate" to at("2026-12-07T12:00:00Z")),
+            // Filed by an older iPhone under the id it worked out for job1 (point 138): still that job's.
+            send("s-order", engine.jobRecordIds("job1")!!.last(), "Order", "2026-12-05T09:00:00Z", mapOf("name" to "Al", "email" to "AL@acme.test"), "materialsDate" to at("2026-12-07T12:00:00Z")),
             send("s-quote", "job2", "Quote", "2026-12-07T09:00:00Z", mapOf("name" to "Someone", "email" to "x@y.test", "wholesalerName" to "Acme Electrical")),
             send("s-zeta", "job1", "Order", "2026-12-08T09:00:00Z", mapOf("name" to "Zoe", "email" to "zoe@zeta.test")),
         )))
@@ -414,6 +416,7 @@ class MaterialsDataTest {
         val shown = (ready(ada.state) as WholesalerSendsAccess.Allowed).sends
         assertEquals(listOf("s-quote", "s-order"), shown.history.map { it.record.text("id") })
         assertEquals(shown.history, shown.recent)
+        assertEquals(listOf("J-2 · Yard", "J-1 · Mill"), shown.history.map { it.job })
         assertEquals(1, shown.totalOrders)
         assertEquals("2026-12-05" to 3, shown.lastOrder?.let { it.dayKey to it.daysAgo })
         assertEquals("Order · 1 item", shown.history.last().title)
@@ -463,9 +466,10 @@ class MaterialsDataTest {
         assertEquals("https://example.test/cscs.pdf", items[1].row.text("certificateUrl"))
     }
 
+    /** 1.188.0 (point 139): an operative with no row is told whom to ask, by the real rulebook. */
     @Test fun someoneWithNoOperativeRowIsNotLinked() = runTest(timeout = 120.seconds) {
         val session = session("nina")
-        val words = engine.textConstant("QUALIFICATION_ROW_NOT_LINKED_MESSAGE")!!
+        val words = engine.textConstant("QUALIFICATION_ROW_ASK_ADMIN_MESSAGE")!!
         assertEquals(MyQualifications.NotLinked(words), ready(MyQualificationsData(engine, org(session), session).state))
     }
 

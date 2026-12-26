@@ -67,6 +67,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.TimesheetAmountEditLists
 import us.projectplanner.android.rulebook.englishDayKeyText
 import us.projectplanner.android.rulebook.payeCustomRange
+import us.projectplanner.android.rulebook.payeRangeButtonLabel
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.nav.OpenPages
 import us.projectplanner.android.ui.nav.StartsAgain
@@ -324,6 +325,9 @@ class PayViewModel @Inject constructor(
 
     /** A day of Custom date range in the rulebook's words, "17 Dec 2026" (`englishDayKeyText` `dayShortMonthYear`); null with no answer. */
     suspend fun dayText(dayKey: String): String? = engine?.englishDayKeyText(dayKey, "dayShortMonthYear")?.takeIf(String::isNotBlank)
+
+    /** The words on Custom date range's button, "View Price work" (`payeRangeButtonLabel`); null with no answer. */
+    suspend fun rangeButtonLabel(kind: String): String? = engine?.payeRangeButtonLabel(kind)?.takeIf(String::isNotBlank)
 
     /** The rulebook's claim words for [kind]; null when the engine had no answer. */
     suspend fun claimWords(kind: String): ClaimWords? = engine?.let { ClaimWords.load(it, kind) }

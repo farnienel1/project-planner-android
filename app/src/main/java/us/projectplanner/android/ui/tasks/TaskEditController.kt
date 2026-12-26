@@ -120,6 +120,8 @@ data class TaskFormUi(
     val ticked: Set<String> = emptySet(),
     /** New task only: the server had answered for the managers and the operatives when these were put here ([TaskBoardState.Ready.listsLoaded]). */
     val peopleRead: Boolean = false,
+    /** The collection of the job it is on, where it is known: a project and a small work may share an id. */
+    val kind: String? = null,
 ) {
     val changed: Boolean get() = draft != opened
 
@@ -292,7 +294,7 @@ class TaskEditController(
     private data class Filled(val form: FilledTask?, val step: FilledStep?, val files: TaskFilesController.Filled?)
 
     @Serializable
-    private data class FilledTask(val editingId: String?, val draft: TaskDraft, val opened: TaskDraft, val task: JsonObject? = null)
+    private data class FilledTask(val editingId: String?, val draft: TaskDraft, val opened: TaskDraft, val task: JsonObject? = null, val kind: String? = null)
 
     @Serializable
     private data class FilledStep(val ticks: List<String>, val notes: String, val taskId: String? = null, val task: JsonObject? = null)
@@ -317,7 +319,7 @@ class TaskEditController(
     /** What the page keeps for when Android closes the app: the open form or step, else the one [waiting]. Null: neither, or it is being saved. */
     fun filled(): String? {
         waiting?.let { return it }
-        val form = _form.value?.takeIf { !it.busy }?.let { FilledTask(it.editingId, it.draft, it.opened, it.task) }
+        val form = _form.value?.takeIf { !it.busy }?.let { FilledTask(it.editingId, it.draft, it.opened, it.task, it.kind) }
         val step = _complete.value?.takeIf { !it.busy }?.let { FilledStep(it.ticks, it.notes, it.taskId, it.task) }
         return if (form == null && step == null) null else Filled(form, step, files?.filled()).asFilled()
     }
@@ -332,7 +334,7 @@ class TaskEditController(
             form != null && form.editingId == id -> {
                 waiting = filled
                 if (id == null) limitTasks = board.allTasks
-                scope.launch { open(board, id, form.draft, form.draft.locationId, task, before) }
+                scope.launch { open(board, id, form.draft, form.draft.locationId, task, before, kind = form.kind ?: jobKind) }
             }
             before.step != null && task != null -> {
                 waiting = filled
@@ -347,17 +349,18 @@ class TaskEditController(
      * "New task" on a job's Tasks page: the job locked, the rulebook's default priority, To Do, and due today — RULEBOOK
      * 1.91.0 decision C ("A new task's due date still starts as today"), iOS `AddProjectTaskView` `dueDate = Date()`.
      * Today is `dayKeyInOrganizationZone(now, organisation zone)`, never the phone's zone. Whoever makes it is on it from the
-     * start (`newTaskAssignees`, P767; iOS "Myself"), and can take themselves off.
+     * start (`newTaskAssignees`, P767; iOS "Myself"), and can take themselves off. [kind]: the job's collection where the page
+     * is not one job's (the Tasks page).
      */
-    fun openNew(board: TaskBoardState.Ready, jobId: String) {
+    fun openNew(board: TaskBoardState.Ready, jobId: String, kind: String? = jobKind) {
         scope.launch {
-            val retry = { openNew(board, jobId) }
+            val retry = { openNew(board, jobId, kind) }
             val priority = engine.taskDefaultPriority() ?: return@launch rulesUnavailable(retry = retry)
             val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(nowMs()), session.timeZone) ?: return@launch rulesUnavailable(retry = retry)
             val maker = engine.newTaskAssignees(makerEmail(), board.managerRows, board.operativeRows) ?: return@launch rulesUnavailable(retry = retry)
             val draft = TaskDraft(locationId = jobId, managerIds = maker.managerIds, operativeIds = maker.operativeIds, priority = priority, dueDayKey = today)
             limitTasks = board.allTasks
-            open(board, null, draft, jobId)
+            open(board, null, draft, jobId, kind = kind)
         }
     }
 
@@ -410,10 +413,10 @@ class TaskEditController(
         scope.launch { open(board, id, draft, draft.locationId, task) }
     }
 
-    private suspend fun open(board: TaskBoardState.Ready, id: String?, draft: TaskDraft, jobId: String, task: JsonObject? = null, before: Filled? = null) {
+    private suspend fun open(board: TaskBoardState.Ready, id: String?, draft: TaskDraft, jobId: String, task: JsonObject? = null, before: Filled? = null, kind: String? = jobKind) {
         val retry = {
             if (before != null) reopen(board, task, before.asFilled())
-            else if (id == null) openNew(board, jobId)
+            else if (id == null) openNew(board, jobId, kind)
             else board.visible.firstOrNull { it.text("id") == id }?.let { openEdit(board, it) } ?: Unit
         }
         val broughtBack = before != null
@@ -436,7 +439,7 @@ class TaskEditController(
             editingId = id,
             draft = draft,
             opened = before?.form?.opened ?: draft,
-            jobLine = jobLine(board.job(jobId, jobKind)),
+            jobLine = jobLine(board.job(jobId, kind)),
             managers = people.first,
             operatives = people.second,
             priorities = priorities,
@@ -449,6 +452,7 @@ class TaskEditController(
             ticked = ticked,
             // One brought back is asked about once more: it may have waited when Android closed the app.
             peopleRead = before == null && board.listsLoaded,
+            kind = kind,
         )
     }
 

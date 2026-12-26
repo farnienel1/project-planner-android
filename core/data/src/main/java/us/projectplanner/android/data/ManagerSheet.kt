@@ -350,6 +350,8 @@ data class ManagerSheet(
      * again from the live bookings, the signatures as they are ([ManagerAction.RebuildSignedCopy]).
      */
     val rebuildsSignedCopy: Boolean = false,
+    /** [SheetLabour.Ready.rateNote]: read before signing off; it stops nothing. */
+    val rateNote: String? = null,
 )
 
 /** This page while the reviewer makes changes on the sign-off of [signedOff]; unchanged once the sheet has another one. */
@@ -397,7 +399,7 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
             payProfileLoaded = inputs.payProfileLoaded,
             rateHistoryLoaded = inputs.rateHistoryLoaded,
         ) ?: return null
-        if (ready.flag("ready") != true) return notYet(ManagerWait(ready.text("message") ?: return null, failed = ready.flag("failed") == true))
+        if (ready.flag("ready") != true) return notYet(ManagerWait(engine.payWaitMessage(ready.text("message"), inputs.payFailed) ?: return null, failed = ready.flag("failed") == true))
         val policyState = engine.parsePayrollTimePolicyState(inputs.organization, timeZone) ?: return null
         val labourRules = OwnTimesheetLabour(engine, timeZone)
         val linesInput = labourRules.linesInput(inputs, policyState, request.startDayKey, request.endDayKey)
@@ -405,7 +407,8 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
         if (worked.flag("calculationFailed") != false) {
             return notYet(ManagerWait(engine.textConstant("TIMESHEET_LINES_FAILED_MESSAGE") ?: return null, failed = true))
         }
-        val payroll = (worked["lines"] as? JsonArray)?.map { it as? JsonObject ?: return null } ?: return null
+        // Today's lines: what the comparison with what was signed is asked of.
+        val today = (worked["lines"] as? JsonArray)?.map { it as? JsonObject ?: return null } ?: return null
         val change = engine.signedTimesheetChangeForPeriod(changeInput(linesInput, loaded, request.who.subjectSelfSigned)) ?: return null
         val standing = engine.reviewStanding(stored, change, request.who) ?: return null
 
@@ -419,6 +422,8 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
         ) ?: return null
         // The same inputs were ready and worked out just above.
         if (labour !is SheetLabour.Ready) return null
+        // The lines as they were signed ([linesAsSigned]): the page, its totals and the sign-off are of these.
+        val payroll = labour.payrollLines
         val figures = engine.sheetForFigures(stored, sheet, request.documentId, exportedAtStored, standing.bookingsReopened, liveLines = JsonArray(payroll)) ?: return null
         val late = lateExtras(loaded, standing.lateExtrasOpen, exportedAtStored) ?: return null
         val personName = engine.personSignatureName(inputs.person) ?: return null
@@ -463,9 +468,10 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
             request = request,
             draft = if (versions == null || context == null) null else (draft(request, stored, linesInput, versions, context, personName) ?: return null).value,
             cards = if (versions == null || context == null) null
-            else ManagerSheetCards(engine, timeZone, currency).build(request, stored, loaded, payroll, change, versions, context, personName) ?: return null,
+            else ManagerSheetCards(engine, timeZone, currency).build(request, stored, loaded, today, change, versions, context, personName) ?: return null,
             waitingForPerson = standing.waitingForPerson,
             rebuildsSignedCopy = figures.beingRebuilt && request.who.reviewer,
+            rateNote = labour.rateNote,
         )
     }
 
@@ -581,7 +587,12 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
                 dayKey = line.dayKey,
                 title = line.title,
                 times = line.times,
-                calculation = if (rows[i].flag("isOvertimeLine") == true && multiplied[i] != null) line.hours else "",
+                calculation = when {
+                    // "1.00 day · Rate not set": why the day is at nothing.
+                    rows[i].flag("rateMissing") == true -> line.overtimeText.orEmpty()
+                    rows[i].flag("isOvertimeLine") == true && multiplied[i] != null -> line.hours
+                    else -> ""
+                },
                 overlapping = line.overlapping,
                 removed = line.removed || amounts[i].decision == TimesheetEntryDecisions.DECLINED,
                 decision = amounts[i].decision.orEmpty(),

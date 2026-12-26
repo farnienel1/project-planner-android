@@ -745,6 +745,21 @@ class ManagerReviewContentTest {
         assertEquals(false, reviewOpen.signOpen.value)
     }
 
+    /** RULEBOOK §8 (1.189.0): days without a rate are said on the Sign Off page and never hold it back; such a line says so too. */
+    @Test fun daysWithNoRateAreSaidBeforeTheSignOff() {
+        val note = "Rate not set for 1 day, so the total does not include it."
+        val noRate = managed.copy(rateNote = note, lines = listOf(monday.copy(calculation = "1.00 day · Rate not set", amount = "£0.00")))
+        rule.setContent { Page(sheet(noRate)) { _, key -> closed(key) } }
+        onSheet("pay.manager.line.op-b1-normal")
+        words("pay.manager.line.op-b1-normal", "1.00 day · Rate not set")
+        onSheet("pay.manager.signOff").assertIsEnabled().performClick()
+        onSign("pay.managerSign.rateNote")
+        words("pay.managerSign.rateNote", note)
+        draw()
+        onSign("pay.managerSign.confirm").assertIsEnabled().performClick()
+        assertEquals("sign", saves.single().first)
+    }
+
     @Test fun aRefusedSignOffKeepsThePageAndItsDrawing() {
         var ui by mutableStateOf(SheetReviewUi())
         var state by mutableStateOf<PageState<SheetDetail>>(PageState.Ready(sheet()))
@@ -1025,7 +1040,11 @@ class ManagerReviewContentTest {
     }
 
     @Test fun theSignOffPageStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
-        rule.showUnderEachCondition(content = { ManagerSignContent(managed, SheetReviewUi(), onBack = {}, onSign = {}) }) { condition ->
+        val noted = managed.copy(rateNote = "Rate not set for 2 days, so the total does not include them.")
+        rule.showUnderEachCondition(content = { ManagerSignContent(noted, SheetReviewUi(), onBack = {}, onSign = {}) }) { condition ->
+            onSign("pay.managerSign.rateNote").assertUsable()
+            rule.assertTextsNotCut("pay.managerSign.rateNote")
+            if (condition.dark) onSign("pay.managerSign.rateNote").assertStandsOutInDark()
             onSign("pay.managerSign.as")
             rule.assertTextsNotCut("pay.managerSign.words")
             onSign("pay.managerSign.card").assertUsable()

@@ -250,6 +250,8 @@ data class TimesheetTotalsShown(
     val totals: JsonObject,
     val extrasLabel: String,
     val extras: Double,
+    /** Whether the extras are listed at all: also when every one was declined, so 0 (1.188.0). */
+    val extrasShown: Boolean,
     /** The extras as entered, when the line manager changed them. */
     val extrasWas: Double?,
     /** "Includes line manager adjustments", or null. */
@@ -270,6 +272,7 @@ suspend fun RulebookEngine.timesheetTotalsShown(input: JsonObject, managerHasSig
         totals = row["totals"] as? JsonObject ?: return null,
         extrasLabel = row["extrasLabel"].asString() ?: return null,
         extras = row["extras"].asNumber() ?: return null,
+        extrasShown = row["extrasShown"].asFlag() ?: return null,
         extrasWas = was,
         note = (row["note"].optionalText() ?: return null).value,
     )

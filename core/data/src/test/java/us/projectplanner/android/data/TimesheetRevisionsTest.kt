@@ -118,6 +118,34 @@ class TimesheetRevisionsTest {
         assertEquals(listOf(JsonPrimitive("m1"), JsonPrimitive(false), JsonPrimitive(true)), listOf("writerUserId", "writerIsSubject", "draft").map(asked::get))
     }
 
+    /**
+     * RULEBOOK §8 1.189.0: a day of another company's person stays at what they signed, so a decision on it is compared with
+     * that amount, as web's `payroll.lineItems`. Failed before: it was compared at today's rate.
+     */
+    @Test fun aDayOfAnotherCompanysPersonIsComparedAsTheySignedIt() = runTest {
+        val loaded = json("""{"exportedAtStored":true,"userId":"u1"}""")
+        val asSigned = Json.parseToJsonElement("""[{"id":"op-b1-normal","bookingFingerprint":"f1","amount":200,"paidHours":8,"title":"x"}]""")
+        val answers = rules("timesheetLoadedSheet" to loaded, "timesheetLinesAsSigned" to asSigned)
+        val visitor = exported.copy(inputs = inputs.copy(otherCompanyPerson = true))
+        val (revisions, _) = rig(answers)
+        assertEquals(RevisionOutcome.Open(draftId), revisions.create(session, visitor))
+        assertEquals("the exported version, as it is stored", stored, asked.getValue("timesheetLoadedSheet").single()[0])
+        val question = asked.getValue("timesheetLinesAsSigned").single()[0].jsonObject
+        assertEquals(loaded, question["sheet"])
+        assertEquals(JsonPrimitive(255), question.getValue("lines").jsonArray.single().jsonObject["amount"])
+        fun compared() = asked.getValue("timesheetRevisionCreateFields").single()[0].jsonObject.getValue("liveLines").jsonArray.single().jsonObject["amount"]
+        assertEquals(JsonPrimitive(200), compared())
+
+        val (own, _) = rig(answers)
+        own.create(session, exported)
+        assertEquals("anybody else's at today's", JsonPrimitive(255), compared())
+        assertNull(asked["timesheetLinesAsSigned"])
+
+        val (silent, sink) = rig(answers - "timesheetLinesAsSigned")
+        assertEquals(RevisionOutcome.Stopped(ManagerSaveOutcome.RulesUnavailable), silent.create(session, visitor))
+        nothingWritten("no answer", sink)
+    }
+
     @Test fun oneThatIsThereAlreadyIsOpenedAndNothingIsWritten() = runTest {
         val (revisions, sink) = rig()
         sink.docs[draftPath] = storedDraft
