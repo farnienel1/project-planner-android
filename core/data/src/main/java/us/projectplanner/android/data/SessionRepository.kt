@@ -60,9 +60,10 @@ data class Session(
     val annualLeaveDefaults: JsonObject? = null,
     /**
      * In a company that is not the person's home one, what the session read about them there, so a live copy of
-     * `users/{uid}` is read the same way ([sessionUserDocument], review M2). Null in the home company.
+     * `users/{uid}` is read the same way ([sessionUserDocument], review M2). Null in the home company. The name this
+     * company has for them follows the server as [user] does.
      */
-    val otherCompany: OrganizationSessionInputs? = null,
+    @Volatile var otherCompany: OrganizationSessionInputs? = null,
 ) {
     /**
      * Takes the [fields] of [now], the same person in the same company as the server has them now, and nothing else. In
@@ -73,6 +74,7 @@ data class Session(
         fun JsonObject.with(newer: JsonObject) = JsonObject(filterKeys { it !in fields } + newer.filterKeys { it in fields })
         user = user.with(now.user)
         userDocument = userDocument.with(now.userDocument)
+        otherCompany = otherCompany?.copy(memberName = now.otherCompany?.memberName)
     }
 }
 

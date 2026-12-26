@@ -55,6 +55,14 @@ class OwnSheetSigningTest {
         assertEquals(SheetSigning(counterSigned = false, offer = SignOffer.Open(again = false, page = page)), build(selfSigned = true))
     }
 
+    /** Days without a rate are said on the page and hold nothing back (RULEBOOK §8, 1.189.0). */
+    @Test fun daysWithNoRateAreOnThePage() = runTest {
+        val note = "Rate not set for 1 day, so the total does not include it."
+        val open = build(labour = ready.copy(rateNote = note))!!.offer as SignOffer.Open
+        assertEquals(note, open.page.rateNote)
+        assertNull((build()!!.offer as SignOffer.Open).page.rateNote)
+    }
+
     /** What the save compares (1.167.0, P601): the sheet and the bookings of the very figures on the page. */
     @Test fun thePageCarriesTheSheetAndBookingsItShows() = runTest {
         val page = (build()!!.offer as SignOffer.Open).page

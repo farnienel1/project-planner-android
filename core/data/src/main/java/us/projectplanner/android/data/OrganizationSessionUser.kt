@@ -1,5 +1,7 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -11,6 +13,7 @@ import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.rulebook.OrganizationSessionProfile
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.memberLineManagerPathAnswer
+import us.projectplanner.android.rulebook.memberNamePath
 import us.projectplanner.android.rulebook.organizationOpenDecision
 import us.projectplanner.android.rulebook.organizationSessionUser
 import us.projectplanner.android.rulebook.parseUserDocument
@@ -31,12 +34,15 @@ data class OrganizationSessionInputs(
     val creatorUserId: String?,
     /** `organizations/{org}/memberLineManagers/{uid}` as read, or none. */
     val lineManagerRecord: JsonObject?,
+    /** `organizations/{org}/memberNames/{uid}` as read, or none: the name this company has for them (RULEBOOK §11). */
+    val memberName: JsonObject? = null,
 )
 
 /**
  * The person as a company that is not their home one sees them (P46, P264, P265; RULEBOOK §14 "Opening a company that
  * is not the home company"; iOS `loadDeviceSessionProfile`). Reads, as iOS does, `users/{uid}/orgMemberships/{org}`
- * and `organizations/{org}/memberLineManagers/{uid}` (server, then this phone's copy). Whether the company opens is the
+ * and `organizations/{org}/memberLineManagers/{uid}`, and `organizations/{org}/memberNames/{uid}`, whose name is what the
+ * person signs and sends with here (server, then this phone's copy). Whether the company opens is the
  * rulebook's `organizationOpenDecision`; the users document the app reads there is the rulebook's
  * `organizationSessionUser`. Nothing is written (iOS: "Does not write `users/{uid}`").
  */
@@ -93,12 +99,16 @@ class OrganizationSessionUser(private val engine: RulebookEngine, private val re
             // "refuse" carries the rulebook's words; "wait" is never asked for here (no "pending" read).
             return decision.message?.let { Result.Refused(it) } ?: Result.RulesUnavailable
         }
-        // iOS `readMemberLineManagerRecord`: a failed read is no record (the rulebook then gives none here).
-        val path = engine.memberLineManagerPathAnswer(organizationId, uid) ?: return Result.RulesUnavailable
-        val record = path.value?.let { p ->
-            (reader.serverThenCache(p) as? DocumentRead.Found)?.let { FirestoreJson.document(it.data) }
+        val recordPath = engine.memberLineManagerPathAnswer(organizationId, uid) ?: return Result.RulesUnavailable
+        val namePath = engine.memberNamePath(organizationId, uid) ?: return Result.RulesUnavailable
+        // Both at once: on a weak signal each can take the server's whole limit.
+        val inputs = coroutineScope {
+            // iOS `readMemberLineManagerRecord`: a failed read is no record (the rulebook then gives none here).
+            val record = async { recordPath.value?.let { stored(it) } }
+            // No entry, or a failed read: the name on their account, as everywhere the company's names are laid over the roster.
+            val name = async { stored(namePath) }
+            OrganizationSessionInputs(membership, membersRole, creatorUserId, record.await(), name.await())
         }
-        val inputs = OrganizationSessionInputs(membership, membersRole, creatorUserId, record)
         val answer = engine.organizationSessionUser(
             organizationId = organizationId,
             userId = uid,
@@ -107,6 +117,7 @@ class OrganizationSessionUser(private val engine: RulebookEngine, private val re
             membersRole = inputs.membersRole,
             creatorUserId = inputs.creatorUserId,
             lineManagerRecord = inputs.lineManagerRecord,
+            memberName = inputs.memberName,
         ) ?: return Result.RulesUnavailable
         // The rest of the app reads the level from this document (`permissionLevelOf`). The rulebook guarantees it is
         // the profile's; if a later rulebook ever disagreed, nothing opens rather than give two screens two different
@@ -116,6 +127,10 @@ class OrganizationSessionUser(private val engine: RulebookEngine, private val re
         if (level != answer.profile.level) return Result.RulesUnavailable
         return Result.Ready(answer.profile, answer.user, inputs)
     }
+
+    /** The document at [path]; null when there is none or the read failed. */
+    private suspend fun stored(path: String): JsonObject? =
+        (reader.serverThenCache(path) as? DocumentRead.Found)?.let { FirestoreJson.document(it.data) }
 }
 
 /**
@@ -134,6 +149,7 @@ suspend fun RulebookEngine.sessionUserDocument(session: Session, stored: JsonObj
         membersRole = inputs.membersRole,
         creatorUserId = inputs.creatorUserId,
         lineManagerRecord = inputs.lineManagerRecord,
+        memberName = inputs.memberName,
     )?.user
 }
 

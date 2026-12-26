@@ -31,6 +31,7 @@ class OwnPayProfileTest {
     private fun profile(id: String, rate: Int) = json("""{"subjectId":"$id","fields":{"payBasis":"day","dayRate":$rate}}""")
 
     private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
+        *otherCompanyAnswers,
         "personPayProfileIds" to { a -> JsonArray(listOf(a[0].jsonObject.getValue("id")) + a[0].jsonObject.getValue("formerUserIds").jsonArray) },
         "personPayProfile" to { a ->
             val ids = listOf("U-1", "INVITE-1", "INVITE-2")
@@ -63,7 +64,7 @@ class OwnPayProfileTest {
         override fun listenDocument(path: String): Flow<PlannedRows> {
             val id = path.removePrefix("organizations/org1/payProfiles/")
             read += id
-            if (id in refused || id in failed) return flowOf(PlannedRows(emptyList(), fromCache = true, failedSources = 1))
+            if (id in refused || id in failed) return flowOf(PlannedRows(emptyList(), fromCache = true, failedSources = 1, refused = id in refused))
             return flowOf(PlannedRows(listOfNotNull(stored[id]?.let { StoredDocument(id, it) }), fromCache = id in cached, failedSources = 0))
         }
     }
@@ -85,6 +86,19 @@ class OwnPayProfileTest {
         val listener = Profiles(mapOf("INVITE-1" to rate200))
         assertEquals(listOf(waiting, OwnPay(profile("INVITE-1", 200), loaded = true)), pay(listener, read()))
         assertEquals(listOf("U-1", "INVITE-1", "INVITE-2"), listener.read)
+    }
+
+    /**
+     * Mia manages this person, so their pay was asked for among other people's ([RosterPayProfiles.Read.answered]). The server
+     * answered that nothing is stored under the id they have now: only the ids from before are looked at. Not answered for,
+     * refused or never asked for, it is asked for alone, and a refusal is never "no pay".
+     */
+    @Test fun whatTheRostersReadDidNotAnswerForIsNeverNoPay() = runTest {
+        val here = Profiles(mapOf("INVITE-1" to rate200))
+        assertEquals(listOf(waiting, OwnPay(profile("INVITE-1", 200), loaded = true)), pay(here, RosterPayProfiles.Read(emptyMap(), answered = setOf("M-1", "U-1"))))
+        assertEquals("answered already", listOf("INVITE-1", "INVITE-2"), here.read)
+        for (answered in listOf(setOf("M-1"), emptySet()))
+            assertEquals(listOf(waiting, OwnPay(null, loaded = false, refused = true)), pay(Profiles(refused = setOf("U-1")), RosterPayProfiles.Read(emptyMap(), answered)))
     }
 
     /** As web's `payStripReady.test.ts`: a former id the security rules refuse has no profile, and the next one counts. */
@@ -116,6 +130,23 @@ class OwnPayProfileTest {
         assertEquals(listOf(waiting), pay(Profiles(mapOf("INVITE-1" to rate200), cached = setOf("INVITE-1")), read()))
         assertEquals(listOf(waiting), pay(Profiles(mapOf("INVITE-2" to rate200), cached = setOf("INVITE-1")), read()))
         assertEquals(listOf(waiting), pay(Profiles(cached = setOf("INVITE-1", "INVITE-2")), read()))
+    }
+
+    /** RULEBOOK §8 (1.189.0): refused and failed are kept apart, since a page shows nothing of the one and says the other could not be read. */
+    @Test fun anOwnIdThatFailedIsNotTakenForRefused() = runTest {
+        assertEquals(listOf(waiting, OwnPay(null, loaded = false, failed = true)), pay(Profiles(failed = setOf("U-1")), read()))
+        assertEquals(listOf(waiting, OwnPay(null, loaded = false, failed = true)), pay(Profiles(mapOf("INVITE-1" to rate200), failed = setOf("U-1")), read()))
+    }
+
+    /** The switch off: this company keeps only the pay of people from another company on a profile ([RosterPayProfiles.Read.kept]). */
+    @Test fun withPrivatePayOffOnlySomebodyOfAnotherCompanyHasAProfile() = runTest {
+        fun roster(kept: Set<String>, waiting: Boolean = false, answered: Set<String> = kept) = RosterPayProfiles.Read(emptyMap(), answered, kept, waiting)
+        val listener = Profiles(mapOf("U-1" to rate200))
+        assertEquals("their pay is on their users document", listOf(OwnPay(null, loaded = true)), pay(listener, roster(setOf("V-1"))))
+        assertEquals("the server may still answer", listOf(waiting), pay(listener, roster(setOf("U-1"), waiting = true, answered = emptySet())))
+        assertTrue(listener.read.isEmpty())
+        assertEquals("none stored here", listOf(waiting, OwnPay(null, loaded = true)), pay(Profiles(), roster(setOf("U-1"))))
+        assertEquals("refused", listOf(waiting, OwnPay(null, loaded = false, refused = true)), pay(Profiles(refused = setOf("U-1")), roster(setOf("U-1"), answered = emptySet())))
     }
 
     @Test fun noProfileAnywhereIsLoadedOnceTheServerSaysSo() = runTest {

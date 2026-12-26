@@ -11,11 +11,14 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.WeeklyReportWords
 import us.projectplanner.android.rulebook.effectivePermissions
+import us.projectplanner.android.rulebook.memberNamesCollection
 import us.projectplanner.android.rulebook.organizationLevelFor
+import us.projectplanner.android.rulebook.organizationPayPeople
 import us.projectplanner.android.rulebook.ownDocumentCountsIn
 import us.projectplanner.android.rulebook.rosterAnchors
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.weeklyReportWords
+import us.projectplanner.android.rulebook.withMemberNames
 
 /** What [AnchoredPeople.read] came to. */
 sealed interface AnchoredPeopleRead {
@@ -44,10 +47,10 @@ class AnchoredPeopleFound(val documents: List<StoredDocument>, val unread: List<
  * admin's own home company, so no retry could help. Any other read that fails stops the page ([AnchoredPeopleRead.Stopped]).
  * The Weekly report asks [readEach] instead and names both (§7, `weeklyReportUnreadNames`, `weeklyReportUnreadNotice`).
  *
- * Their document is given on as stored, as web and iPhone do, with only their level replaced by this company's
- * ([personHere]). So `isActive` is the stored one (P622), and so is their pay: the Weekly report takes it off
- * (`organizationPayPerson`), the Payrun Snapshot lays this company's pay profile over it, as over everybody's. For these two,
- * which must be whole; the other pages have these people live from [OrganizationData.users].
+ * Their document is given on as stored, with their level replaced by this company's and their other company's pay taken off
+ * ([personHere]), so `isActive` is the stored one (P622). Each page lays this company's own pay profile over it, as over
+ * everybody's. For the Weekly report and the Payrun Snapshot, which must be whole; the other pages have these people live
+ * from [OrganizationData.users].
  *
  * One instance is one opening of a page: what was read is kept, so a live change reads only new people and refused ones.
  */
@@ -107,6 +110,11 @@ internal data class PersonHere(val document: StoredDocument, val visiting: Boole
  * because the rules read the top one first. A document that names this company, or no company at all, is this company's
  * ([ownDocumentCountsIn]) and keeps its own level, as on web and iPhone. Null: no answer.
  *
+ * Everybody else's pay basis, rates and employment type are their other company's and never this one's (RULEBOOK "Somebody in
+ * two companies"; owner, 26 Dec 2026), so `organizationPayPerson` takes them off here, before any reader sees them: this is
+ * the one way another company's document comes into the app. A page that reads pay profiles lays this company's own over the
+ * result (`overlayPayProfile`), which is what the function answers when it is given the profile itself.
+ *
  * @param membersRole the company's `members[id]` as stored.
  */
 internal suspend fun RulebookEngine.personHere(
@@ -119,14 +127,25 @@ internal suspend fun RulebookEngine.personHere(
     val own = ownDocumentCountsIn(organizationId, home) ?: return null
     val named = JsonObject(mapOf("organizationId" to if (own) JsonPrimitive(organizationId) else home ?: JsonNull))
     val level = organizationLevelFor(organizationId, person.id, named, membersRole, creatorUserId) ?: return null
-    if (level.source == "users") return PersonHere(person, visiting = !own)
+    val here = if (own) person.data else organizationPayPeople(organizationId, listOf(person.data to null))?.single() ?: return null
+    if (level.source == "users") return PersonHere(StoredDocument(person.id, here), visiting = !own)
     val role = JsonObject(mapOf("role" to JsonPrimitive(level.level), "isSuperAdmin" to JsonPrimitive(level.isSuperAdmin)))
     val toggles = effectivePermissions(role) ?: return null
-    val stored = person.data["permissions"] as? JsonObject ?: JsonObject(emptyMap())
+    val stored = here["permissions"] as? JsonObject ?: JsonObject(emptyMap())
     return PersonHere(
-        StoredDocument(person.id, JsonObject(person.data + role + toggles + ("permissions" to JsonObject(stored + toggles)))),
+        StoredDocument(person.id, JsonObject(here + role + toggles + ("permissions" to JsonObject(stored + toggles)))),
         visiting = !own,
     )
+}
+
+/**
+ * [people] (`parseUserDocument` rows) as [organizationId] names them (RULEBOOK §11, `applyMemberNames`), as the roster's own
+ * rows are. Somebody with no entry, and everybody when the entries could not be read, keeps the name on their account. Null:
+ * no answer.
+ */
+internal suspend fun RulebookEngine.namedHere(reads: UserDeleteReads, organizationId: String, people: List<JsonObject>): List<JsonObject>? {
+    val entries = reads.collection(organizationId, memberNamesCollection() ?: return null)
+    return if (entries.isNullOrEmpty()) people else withMemberNames(people, entries)
 }
 
 /** The people on a company's roster whom its own list does not give: [roles] is their `members` entry by id. */

@@ -24,6 +24,7 @@ import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.PlatformConfigSnapshot
 import us.projectplanner.android.data.RosterPayProfiles
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.homeOrganizationOf
 import us.projectplanner.android.data.organizationMidnights
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
@@ -33,6 +34,7 @@ import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.overlayPayProfile
 import us.projectplanner.android.rulebook.parseInvoicing
 import us.projectplanner.android.rulebook.parseUserDocument
+import us.projectplanner.android.rulebook.payKeptInCompanyProfile
 import us.projectplanner.android.rulebook.securitySwitchOn
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.timesheetParticipant
@@ -46,8 +48,8 @@ import us.projectplanner.android.rulebook.timesheetSubmissionNoticeId
  * write one row between them and a second phone finds it already there. Nobody caused it: the row names no `actorUserId`,
  * which the security rules allow for this type and the push needs (whoever caused a notice is not pushed it).
  *
- * Nothing is decided before the server has given the organisation, the security switches and, while private pay is on, the
- * person's own pay details: without those a PAYE person reads as self-employed (RULEBOOK §8). My notifications' switch
+ * Nothing is decided before the server has given the organisation, the security switches and, where this company keeps the
+ * person's pay on a profile of its own (`payKeptInCompanyProfile`), those pay details: without those a PAYE person reads as self-employed (RULEBOOK §8). My notifications' switch
  * stops the push, not the row (`notificationShowsInInbox`).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -74,7 +76,8 @@ class TimesheetSubmissionReminder(
     private val person: Flow<JsonObject> = combine(storedUser, privatePay, ::Pair).flatMapLatest { (stored, private) ->
         val row = engine.parseUserDocument(session.uid, stored, null, zone)?.let { OwnTimesheetLabour.timesheetPerson(it) } ?: return@flatMapLatest emptyFlow()
         val me = JsonObject(row + listOfNotNull(stored["notificationPreferences"]?.let { PREFERENCES to it }))
-        if (!private) flowOf(me)
+        val kept = engine.payKeptInCompanyProfile(org, homeOrganizationOf(stored), private) ?: return@flatMapLatest emptyFlow()
+        if (!kept) flowOf(me)
         else OwnPayProfile(engine, listener, org).read(me, RosterPayProfiles.Read(emptyMap())).mapNotNull { pay ->
             if (pay?.loaded != true) null else pay.profile?.let { engine.overlayPayProfile(me, it) } ?: me.takeIf { pay.profile == null }
         }

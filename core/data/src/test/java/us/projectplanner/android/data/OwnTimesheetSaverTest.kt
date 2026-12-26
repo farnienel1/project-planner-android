@@ -85,6 +85,7 @@ class OwnTimesheetSaverTest {
     private fun answers(vararg changes: Pair<String, JsonElement>): Map<String, (JsonArray) -> JsonElement> {
         val changed = mapOf(*changes)
         val stand = mapOf<String, (JsonArray) -> JsonElement>(
+            *otherCompanyAnswers,
             "offlineAvailability" to { _ -> JsonPrimitive("onlineOnly") },
             "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
             "TIMESHEET_PAY_INPUTS_LOADING_MESSAGE" to { _ -> JsonPrimitive("Loading pay settings…") },
@@ -245,6 +246,25 @@ class OwnTimesheetSaverTest {
         assertEquals("TIMESTAMP($now)", fields["operativeSignedAt"])
         // REV 1's own notice.
         assertEquals(1, r.told.sheets.single().revision)
+    }
+
+    /**
+     * RULEBOOK §8 (1.189.0): on somebody whose own company is another one the copy stored with a signature has what was signed
+     * (`timesheetLinesAsSigned`), and what they sign now is today's lines.
+     */
+    @Test fun theStoredCopyOfSomebodyOfAnotherCompanyHasWhatWasSigned() = runTest {
+        val signedAt = list("""[{"id":"op-b9-normal","amount":250}]""")
+        val r = rig(answers(
+            "timesheetLinesAsSigned" to signedAt,
+            "timesheetSelfSigned" to JsonPrimitive(true),
+            "timesheetSnapshotStep" to json("""{"collectLines":true,"rebuildSnapshot":false,"refreshSignedMoney":true}"""),
+            "timesheetSignedSnapshot" to json("""{"unchanged":false,"signedCopy":{"approvedAtMs":$now,"lines":[{"id":"op-b9-normal","amount":250}]}}"""),
+        ))
+        assertEquals(SignOutcome.Signed, r.sign(session, request(inputs.copy(otherCompanyPerson = true)), "bmV3"))
+        assertEquals(JsonPrimitive(true), input("timesheetPayrollLines")["otherCompanyPerson"])
+        assertEquals(lines, input("timesheetLinesAsSigned")["lines"])
+        assertEquals("today's lines are what is signed", lines, asked.getValue("timesheetSignedLiveLines")[0])
+        assertEquals(signedAt, input("timesheetSignedSnapshot")["lines"])
     }
 
     @Test fun aSelfSignedPersonsCopyIsBuiltFromTheRulesLines() = runTest {

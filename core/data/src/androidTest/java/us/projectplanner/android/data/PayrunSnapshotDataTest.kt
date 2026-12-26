@@ -241,19 +241,21 @@ class PayrunSnapshotDataTest {
 
     /**
      * RULEBOOK §1 "Anchored people" (known issue #594): Vi is in this company's `members` but opened their other company,
-     * where they are an admin, last. They are on the Snapshot as this company's operative, with this company's pay profile;
-     * without one, or with privatePay off, as their document says (as web and iPhone, P622). One whose account is gone, or
-     * whom the server refuses, is left out; any other failed read stops it.
+     * where they are an admin on PAYE, last. They are on the Snapshot as this company's operative, with this company's pay
+     * profile, with privatePay off as well (1.189.0); without one nobody chose their type here, which reads "Not set", never the
+     * other company's PAYE nor self-employed (owner, 26 Dec 2026). One whose
+     * account is gone, or whom the server refuses, is left out; any other failed read stops it.
      */
     @Test fun somebodyWhoOpenedTheirOtherCompanyLastIsOnTheSnapshot() = runTest(timeout = 120.seconds) {
         val organization = stored.getValue("organization").single()
         val members = JsonObject(mapOf("ada" to s("admin"), "ollie" to s("operative"), "vi" to s("operative"), "gone" to s("operative")))
         val vi = doc("vi", "organizationId" to s("orgB"), "email" to s("vi@example.test"), "role" to s("admin"), "adminAccess" to JsonPrimitive(true),
-            "firstName" to s("Vi"), "surname" to s("Visitor"), "passwordSet" to JsonPrimitive(true), "employmentType" to s("self_employed"))
+            "firstName" to s("Vi"), "surname" to s("Visitor"), "passwordSet" to JsonPrimitive(true), "employmentType" to s("paye"))
         val docs = stored + mapOf(
             "organization" to listOf(StoredDocument(organization.id, JsonObject(organization.data + ("members" to members)))),
             "elsewhere" to listOf(vi),
             "payProfiles" to listOf(doc("vi", "userId" to s("vi"), "employmentType" to s("paye"))),
+            "memberNames" to listOf(doc("vi", "firstName" to s("Violet"), "surname" to s("Vane"))),
         )
         val privatePay = JsonObject(mapOf("privatePay" to JsonPrimitive(true)))
         val server = Server(docs)
@@ -262,16 +264,26 @@ class PayrunSnapshotDataTest {
         val row = rows.single { it.row.personId == "vi" }.row
         assertEquals("Operative", row.levelLabel)
         assertEquals("paye", row.employment)
+        assertEquals("as this company names them", "Violet Vane", row.name)
         assertTrue(rows.none { it.row.personId == "gone" })
         assertEquals(listOf("users/gone", "users/vi"), server.asked.filter { it.startsWith("users/") }.sorted())
         assertTrue("settings/vi" in server.asked)
 
-        for ((docsThen, config) in listOf(docs - "payProfiles" to privatePay, docs to null)) {
-            val stored = snapshot("ada", Listener(docsThen), config)
-            val asStored = stored.builder.rows(ready(stored).snapshot.input, lastWeek)!!.single { it.row.personId == "vi" }.row
-            assertEquals("Operative", asStored.levelLabel)
-            assertEquals("selfEmployed", asStored.employment)
+        for (config in listOf(privatePay, null)) {
+            val none = snapshot("ada", Listener(docs - "payProfiles"), config)
+            val noTypeHere = none.builder.rows(ready(none).snapshot.input, lastWeek)!!.associateBy { it.row.personId }
+            val visitor = noTypeHere.getValue("vi").row
+            assertEquals("Operative", visitor.levelLabel)
+            assertEquals("$config", "Not set", visitor.employmentLabel)
+            assertEquals("$config", listOf("Not set", "Not set", "Not set"), cells(noTypeHere.getValue("vi")).drop(1).map { it[1] })
+            assertTrue("$config: somebody of this company", noTypeHere.getValue("ollie").row.employmentLabel != "Not set")
         }
+        // The switch off: this company's own profile of theirs is read all the same, and only theirs.
+        val off = Listener(docs)
+        val switchedOff = snapshot("ada", off, null)
+        val paidHere = switchedOff.builder.rows(ready(switchedOff).snapshot.input, lastWeek)!!.single { it.row.personId == "vi" }.row
+        assertEquals("paye", paidHere.employment)
+        assertEquals(setOf("vi"), off.asked.filterIsInstance<PlannedQuery.Documents>().filter { it.collection == "payProfiles" }.flatMap { it.ids }.toSet())
 
         // An admin away from their home company is refused both, on every try.
         for (id in listOf("vi", "gone")) server.documentFailures["users/$id"] = "permission-denied"

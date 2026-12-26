@@ -53,6 +53,12 @@ class SheetFailureTest {
         assertEquals(SheetFailure.Pay(PayInputFailed.PROFILE), failureBehind(pay, "Loading pay…"))
     }
 
+    /** The rulebook has its own words for this one (`PAY_NOT_READ_MESSAGE`, 1.189.0): never "loading", nor the words of a refusal. */
+    @Test fun payHereThatCouldNotBeReadIsSaidInTheRulebooksWords() {
+        for (signed in listOf(false, true)) assertEquals(SheetFailure.Said("Words"), waiting(failed = false, pay = PayInputFailed.NOT_READ, signed = signed))
+        assertEquals(SheetFailure.Pay(PayInputFailed.PROFILE), waiting(failed = false, pay = PayInputFailed.PROFILE))
+    }
+
     @Test fun aSignedSheetsBookingCheckComesFirstThenThePayThenTheBookings() {
         assertEquals(SheetFailure.BookingCheck, waiting(failed = true, pay = PayInputFailed.HISTORY, signed = true))
         assertEquals(SheetFailure.Pay(PayInputFailed.HISTORY), waiting(failed = true, pay = PayInputFailed.HISTORY))
