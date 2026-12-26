@@ -223,9 +223,12 @@ internal fun TransactionWriter.touchLog(path: String, stored: JsonObject?) {
 /**
  * Every variation of the job as the server has it, one stored under its old id form too (`variationParentIdForms`): its
  * number counts. Null without an answer.
+ *
+ * The page listens to this same query, and Firestore answers a second read of exactly that query from the listener's copy, which
+ * can be behind. The limit (Firestore's largest) makes it a query of its own (web `jobVariationsServerQuery`).
  */
 internal suspend fun UserDeleteReads.jobVariations(engine: RulebookEngine, organizationId: String, jobId: String): ServerRead<List<StoredDocument>>? =
-    engine.variationParentIdForms(jobId)?.let { query("organizations/$organizationId/variations", inField = "parentId", inValues = it) }
+    engine.variationParentIdForms(jobId)?.let { query("organizations/$organizationId/variations", inField = "parentId", inValues = it, limit = 10_000) }
 
 /**
  * Adds, edits and changes the status of a variation (parity A52, RULEBOOK §22 "Saving a variation" 1.146.0). iOS:
@@ -372,7 +375,7 @@ class VariationEditor(
             // after they are read changes the log read before them, and the save runs again.
             val listed = when (val read = reads.jobVariations(engine, org, job.id)) {
                 null -> noAnswer()
-                is ServerRead.Failed -> return@saving failed(read.message, read.code)
+                is ServerRead.Failed -> fail(read.message, read.code)
                 is ServerRead.Found -> engine.parseVariationDocuments(read.value) ?: noAnswer()
             }
             val others = (shown + (listed + logged).filterNot { it.text("id").equals(id, ignoreCase = true) }.map(::numberRow)).distinct()
@@ -689,12 +692,10 @@ class VariationEditor(
     private suspend fun outcome(result: TransactionResult<VariationSave>): VariationSave = when (result) {
         is TransactionResult.Committed -> result.value
         TransactionResult.RulesUnavailable, TransactionResult.NotAllowed -> VariationSave.RulesUnavailable
-        is TransactionResult.Failed -> failed(result.message, result.code)
+        is TransactionResult.Failed ->
+            if (result.code == "unavailable") engine.offlineOnlineOnlyMessage()?.let(VariationSave::Offline) ?: VariationSave.RulesUnavailable
+            else VariationSave.Failed(result.message)
     }
-
-    private suspend fun failed(message: String, code: String?): VariationSave =
-        if (code == "unavailable") engine.offlineOnlineOnlyMessage()?.let(VariationSave::Offline) ?: VariationSave.RulesUnavailable
-        else VariationSave.Failed(message)
 
     /** Only what a new number is worked out from, of a variation the page holds. */
     private fun numberRow(row: JsonObject) = JsonObject(listOf("id", "voNumber", "sequence", "numberHistory").associateWith { row[it] ?: JsonNull })

@@ -172,12 +172,14 @@ class VariationRenumberingTest {
     }
 
     /** The server's own copies, as the query and the tracker's read find them before the transaction. */
-    private inner class Reads(val failing: String? = null) : UserDeleteReads {
-        override suspend fun document(path: String): ServerRead<JsonObject?> = failing?.let { ServerRead.Failed(it, "no") } ?: ServerRead.Found(sink.docs[path])
+    private inner class Reads(val failing: String? = null, val failingFrom: Int = 1) : UserDeleteReads {
+        var asked = 0
+        override suspend fun document(path: String): ServerRead<JsonObject?> = failing?.takeIf { failingFrom == 1 }?.let { ServerRead.Failed(it, "no") } ?: ServerRead.Found(sink.docs[path])
         override suspend fun query(collectionPath: String, equals: List<Pair<String, String>>, inField: String?, inValues: List<String>, limit: Long?): ServerRead<List<StoredDocument>> {
             assertEquals("$org/variations", collectionPath)
             assertEquals("the job's id and its old capital form", Triple(emptyList<Any>(), "parentId", listOf("j1", "J1")), Triple(equals, inField, inValues))
-            failing?.let { return ServerRead.Failed(it, "The connection was lost.") }
+            assertEquals("never the page's own query, which Firestore answers from the listener's copy", 10_000L, limit)
+            if (++asked >= failingFrom) failing?.let { return ServerRead.Failed(it, "The connection was lost.") }
             return ServerRead.Found(sink.docs.filter { (path, data) -> path.startsWith("$collectionPath/") && data.text("parentId") in inValues }.map { (path, data) -> StoredDocument(path.substringAfterLast('/'), data) })
         }
     }
@@ -376,6 +378,20 @@ class VariationRenumberingTest {
         sink.beforeTransaction = { run -> if (run == 2) sink.docs["$org/variations/v4"] = row("v4", "VO-004", "open", 4) }
         assertEquals(TrackerChange.NotSaved(stale), renumbering().saveOrder(base, listOf("v3", "v2")))
         nothingWritten()
+    }
+
+    /** The list read again while saving fails: the transaction ends there, with nothing written and no other try. */
+    @Test fun aListThatFailsWhileSavingEndsTheSave() = runTest {
+        for ((code, words) in listOf("aborted" to "Nothing was renumbered: The connection was lost.", "unavailable" to offline)) for (typed in listOf(false, true)) {
+            val reads = Reads(code, failingFrom = 2)
+            val saves = renumbering(reads = reads)
+            val runs = sink.transactionRuns
+            val change = if (typed) saves.changeNumber(base, "v2", "9", confirmed = false) else saves.saveOrder(base, listOf("v3", "v2"))
+            assertEquals("$code, typed: $typed", TrackerChange.NotSaved(words), change)
+            assertEquals("$code, typed: $typed", 2 to 1, reads.asked to sink.transactionRuns - runs)
+            assertEquals("$code, typed: $typed", emptyList<Any>(), sink.committed)
+            nothingWritten()
+        }
     }
 
     /** A clash with a save that is not in the log either: the job's variations are asked for again each time the save runs. */

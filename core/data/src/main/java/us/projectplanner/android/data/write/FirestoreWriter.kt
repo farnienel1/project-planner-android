@@ -644,6 +644,7 @@ class FirestoreWriter(
             done.complete(e)
         }
         val error = done.await()
+        lastRun.get()?.failure?.let { return it }
         when (lastRun.get()?.stopped) {
             TransactionWriter.Stop.NO_ANSWER -> return TransactionResult.RulesUnavailable
             TransactionWriter.Stop.NOT_ALLOWED -> return TransactionResult.NotAllowed
@@ -1088,6 +1089,10 @@ class TransactionWriter internal constructor(
     @Volatile internal var stopped: Stop? = null
         private set
 
+    /** What a run ended itself with ([fail]). */
+    @Volatile internal var failure: TransactionResult.Failed? = null
+        private set
+
     /** The document at [path] as rulebook JSON, or null when it is missing. */
     fun read(path: String): JsonObject? = scope.read(path)
 
@@ -1235,6 +1240,16 @@ class TransactionWriter internal constructor(
 
     /** A write the body may not make (a create the [CreateGuard] holds back): the transaction ends, nothing written. */
     fun notAllowed(): Nothing = stop(Stop.NOT_ALLOWED)
+
+    /**
+     * Something the body needs could not be read outside the transaction (a list): it ends as [TransactionResult.Failed], with
+     * nothing written. Ending it matters: a body that only returns is still committed, and Firestore can then run it again,
+     * waiting for the same read each time. It never runs one again that ended this way.
+     */
+    fun fail(message: String, code: String?): Nothing {
+        failure = TransactionResult.Failed(message, code)
+        throw StoppedTransaction(message)
+    }
 
     private fun stop(reason: Stop): Nothing {
         stopped = reason

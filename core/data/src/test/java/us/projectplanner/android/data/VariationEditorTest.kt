@@ -118,9 +118,12 @@ class VariationEditorTest {
 
     /** The variations of `j1` the server has: [sink]'s. */
     private inner class Reads(private val sink: FakeSink, private val failing: String? = null) : UserDeleteReads {
+        var asked = 0
         override suspend fun document(path: String): ServerRead<JsonObject?> = error("not read")
         override suspend fun query(collectionPath: String, equals: List<Pair<String, String>>, inField: String?, inValues: List<String>, limit: Long?): ServerRead<List<StoredDocument>> {
+            asked++
             assertEquals(Triple("$base/variations", "parentId", listOf("j1", "J1")), Triple(collectionPath, inField, inValues))
+            assertEquals("never the page's own query, which Firestore answers from the listener's copy", 10_000L, limit)
             failing?.let { return ServerRead.Failed(it, "The connection was lost.") }
             return ServerRead.Found(sink.docs.filter { (path, data) -> path.startsWith("$collectionPath/") && data.text("parentId") in inValues }.map { (path, data) -> StoredDocument(path.substringAfterLast('/'), data) })
         }
@@ -299,12 +302,14 @@ class VariationEditorTest {
 
     @Test fun withoutTheJobsVariationsNothingIsAdded() = runTest {
         val sink = FakeSink()
-        val failed = editor(Canned(), sink, reads = Reads(sink, failing = "aborted")).addTo()
-        assertTrue("$failed", failed is VariationSave.Failed)
+        val reads = Reads(sink, failing = "aborted")
+        assertEquals(VariationSave.Failed("The connection was lost."), editor(Canned(), sink, reads = reads).addTo())
+        assertEquals("asked once", 1 to 1, reads.asked to sink.transactionRuns)
         val offline = editor(Canned(), sink, reads = Reads(sink, failing = "unavailable")).addTo()
         assertTrue("$offline", offline is VariationSave.Offline)
         assertEquals(VariationSave.RulesUnavailable, editor(Canned(silent = setOf("variationParentIdForms")), sink).addTo())
-        assertEquals(emptyList<Any>(), sink.committed.flatten() + sink.committedUpdates)
+        // A transaction that ends by itself is still committed, and can be run again with another wait for the list.
+        assertEquals("each ended where the list failed", emptyList<Any>(), sink.committed)
         assertTrue(told.isEmpty())
     }
 
