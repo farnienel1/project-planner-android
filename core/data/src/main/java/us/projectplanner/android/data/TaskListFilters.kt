@@ -76,8 +76,8 @@ data class FilteredTasks(val slice: TaskSlice, val panel: TaskFilterPanel, val s
 class TaskListFilters(private val engine: RulebookEngine, private val timeZone: String) {
     /**
      * [stored] without what is no longer offered (`pruneTaskFilters`, RULEBOOK 1.179.0 §34, P154): judged against every job and
-     * whoever assigned any task this person can see, on both screens. "Assigned to" stays, as on the website (the iPhone drops
-     * that too; with the owner), so no person keys are given. Null: no answer.
+     * whoever assigned any task this person can see, on both screens. "Assigned to" is judged against the people of the board
+     * ([TaskBoardState.Ready.personKeys]), so somebody who has left goes, as on the iPhone. Null: no answer.
      */
     suspend fun offered(board: TaskBoardState.Ready, stored: TaskFilterSet): TaskFilterSet? {
         if (stored == TaskFilterSet()) return stored
@@ -85,7 +85,7 @@ class TaskListFilters(private val engine: RulebookEngine, private val timeZone: 
         // Who assigned a task is only looked up when it is to be judged.
         val creators = if (!board.listsLoaded || stored.creatorKey.isEmpty()) emptyList()
         else (engine.taskFilterOptions(board.visible, jobs, board.personKeys, board.roster) ?: return null).creators
-        return engine.pruneTaskFilters(stored, board.listsLoaded, jobs, creators)
+        return engine.pruneTaskFilters(stored, board.listsLoaded, jobs, creators, board.personKeys)
     }
 
     /**

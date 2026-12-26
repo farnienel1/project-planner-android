@@ -51,7 +51,7 @@ import javax.inject.Provider
 /**
  * A remembered filter that is no longer offered goes, and stays gone on this phone (RULEBOOK 1.179.0 §34, P154); and the
  * hub's "Qualification reminders" reach the page. The rulebook is a stand-in: its `pruneTaskFilters` drops a project no job
- * has and an "Assigned by" who assigned nothing, once everything has loaded. The real judging is checked on the emulator (`OwnRemindersAndFiltersTest`).
+ * has, an "Assigned by" who assigned nothing and an "Assigned to" none of the people is, once everything has loaded. The real judging is checked on the emulator (`OwnRemindersAndFiltersTest`).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class TaskFiltersOfferedTest {
@@ -83,8 +83,10 @@ class TaskFiltersOfferedTest {
                 val offered = args[1].jsonObject
                 fun kept(key: String, list: String, id: String) =
                     filters.getValue(key).takeIf { value -> offered.getValue(list).jsonArray.any { it.jsonObject[id] == value } } ?: JsonPrimitive("")
+                val people = offered["personKeys"]?.jsonObject?.values
+                val assignee = filters.getValue("assigneeKey").takeIf { people == null || it in people } ?: JsonPrimitive("")
                 if (offered["loaded"] != JsonPrimitive(true)) filters
-                else JsonObject(filters + mapOf("projectId" to kept("projectId", "locations", "id"), "creatorKey" to kept("creatorKey", "creators", "value")))
+                else JsonObject(filters + mapOf("projectId" to kept("projectId", "locations", "id"), "creatorKey" to kept("creatorKey", "creators", "value"), "assigneeKey" to assignee))
             }
             "taskTabCounts" -> JsonObject(mapOf("active" to JsonPrimitive(args[0].jsonArray.size)))
             "sortTasks" -> args[0]
@@ -125,6 +127,7 @@ class TaskFiltersOfferedTest {
         tabLabels = listOf("active" to "Active"), tabKeys = mapOf("t1" to listOf("active"), "t2" to listOf("active")),
         words = listOf("t1", "t2").associateWith { TaskWords("To do", "grey", "High", "amber", "Due today", null, "amber", false, 0, 0) },
         people = emptyMap(), jobs = mapOf("j1" to obj("id" to "j1", "collection" to "projects")), nowMs = 0L, fromCache = true, failedSources = 0,
+        personKeys = mapOf("u-kim" to "kim"),
     )
     private val session = Session(
         uid = "u1", email = null, organizationId = "org1", organizationName = "Test organisation",
@@ -171,6 +174,23 @@ class TaskFiltersOfferedTest {
         rig.model.setFilters(TaskFilterSet(projectId = "j1"))
         assertEquals("one that is offered stays", TaskFilterSet(projectId = "j1"), rig.shown().filter!!.filters)
         assertEquals(TaskFilterSet(projectId = "j1"), rig.store.filters("main"))
+    }
+
+    /** "Assigned to" somebody who has left goes too, on the page and on this phone; somebody still here stays. */
+    @Test fun assignedToSomebodyWhoHasLeftGoes() = runTest(UnconfinedTestDispatcher()) {
+        val left = TaskFilterSet(assigneeKey = "left", priority = "High")
+        val rig = Rig(this, StandIn(), Kept("pp.tasks.filters.main.org1" to left.json().toString()))
+        assertEquals("not judged on a partial load", left, rig.shown().filter!!.filters)
+        assertEquals(emptyList<String>(), rig.shown().tasks.map { it.id })
+
+        rig.hub.value = rig.at(loaded = true)
+        assertEquals("the priority stays", left.copy(assigneeKey = ""), rig.shown().filter!!.filters)
+        assertEquals("the list is no longer empty", listOf("t1"), rig.shown().tasks.map { it.id })
+        assertEquals("the next time the page opens too", left.copy(assigneeKey = ""), rig.store.filters("main"))
+
+        rig.model.setFilters(TaskFilterSet(assigneeKey = "kim"))
+        assertEquals("somebody still here stays", TaskFilterSet(assigneeKey = "kim"), rig.shown().filter!!.filters)
+        assertEquals(TaskFilterSet(assigneeKey = "kim"), rig.store.filters("main"))
     }
 
     /** The same on a job's own Tasks page, with the filters it keeps for itself: an "Assigned by" of somebody who assigned nothing any more. */
