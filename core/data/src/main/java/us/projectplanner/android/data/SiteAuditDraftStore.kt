@@ -201,6 +201,9 @@ class SiteAuditDraftStore(private val root: () -> File, private val io: Coroutin
     /** How many drafts [uid] has here, in every organisation (iOS `draftCount`): what their sign-out deletes. */
     suspend fun count(uid: String): Int = on { folder(uid).listFiles().orEmpty().sumOf { list(it).size } } ?: 0
 
+    /** How many of [uid]'s here, in every organisation, are submitted and not saved yet. */
+    suspend fun submittedCount(uid: String): Int = on { folder(uid).listFiles().orEmpty().sumOf { o -> list(o).count { it.submitted } } } ?: 0
+
     /** Deletes every draft of [uid] (a sign-out they chose). A forced sign-out leaves them for when that person is back. */
     suspend fun removeAll(uid: String) {
         adding.values.forEach { it.cancel() }

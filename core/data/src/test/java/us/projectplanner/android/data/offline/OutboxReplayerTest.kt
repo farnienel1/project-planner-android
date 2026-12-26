@@ -163,7 +163,9 @@ class OutboxReplayerTest {
         sink.onUpdate = { r.signedIn(null) }
         r.replay("u1")
         assertEquals(1, sink.written.size)
-        assertEquals(listOf("b"), store.entries.value.map { it.id })
+        // Theirs still, and nobody else sees it (1.190.0, point 46).
+        assertEquals(listOf("b"), store.everyEntry.value.map { it.id })
+        assertTrue(store.entries.value.isEmpty())
     }
 
     @Test fun discardRemovesAChangeUnsent() = runTest {
