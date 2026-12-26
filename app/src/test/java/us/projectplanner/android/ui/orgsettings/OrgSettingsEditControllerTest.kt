@@ -1017,8 +1017,9 @@ class OrgSettingsEditControllerTest {
         assertEquals(rows("run 1", "run 2"), c.currentPayRuns()!!.timesheetSubmission)
         c.deadline(0, SheetDeadlineEdit(deadlineDay = 5))
         c.payRunMode("date_ranges")
-        c.save(OrgSettingsSave.PayRuns)
         c.payDateMode("weekday")
+        c.save(OrgSettingsSave.PayRuns)
+        c.payDateMode("last_day")
         c.payRunMode("recurring_timeframe")
         assertEquals("nor after a save", rows("run 1", "run 2"), c.currentPayRuns()!!.timesheetSubmission)
     }
