@@ -52,10 +52,13 @@ class WalkAdminFilesTest : WalkHands() {
             type("personalAuditCreate.jobName", "Harbour Street")
             type("personalAuditCreate.customTitle", "My own snags")
             takePhoto("personalAuditCreate.takePhoto", "personal audit, the camera")
-            await(30) { s -> s.tags.any { it.startsWith("personalAuditCreate.photo.") } }
+            // "Each photo needs a title before the audit can be saved."
+            type(tagLike("personalAuditCreate\\.photo\\.[^.]+\\.title", 30), "Scratched door")
             whole("personal audit, the form")
             tap("personalAuditCreate.save")
-            await(60) { s -> s.tags.any { it.startsWith("personalAudits.row.") } }
+            val left = await(60) { "personalAuditCreate.page" !in it.tags }
+            if ("personalAuditCreate.page" in left.tags) fault("The form stayed open: ${left.texts.takeLast(6)}")
+            await(30) { s -> s.tags.any { it.startsWith("personalAudits.row.") } }
             shot("personal audits")
             open(tagLike("personalAudits\\.row\\.[^.]+"))
             val page = whole("the personal audit")
@@ -130,7 +133,9 @@ class WalkAdminFilesTest : WalkHands() {
             type("catalogueEditor.brand", "Traymaker")
             type("catalogueEditor.code", "CT100")
             tagLike("catalogueEditor\\.chips\\..*").let(::choose)
+            await(20) { canBeTapped("catalogueEditor.save") }
             shot("add to the catalogue")
+            if (!canBeTapped("catalogueEditor.save")) fault("Save is greyed out although the item has a name")
             tap("catalogueEditor.save")
             // As fast as a finger: usually the page has closed by then.
             val quick = "catalogueEditor.cancel" in seen().tags && runCatching { tap("catalogueEditor.cancel", 1) }.isSuccess
@@ -142,6 +147,7 @@ class WalkAdminFilesTest : WalkHands() {
             whole("the catalogue item")
             tap("catalogueItem.edit")
             type("catalogueEditor.brand", "Traymaker Pro")
+            await(20) { canBeTapped("catalogueEditor.save") }
             shot("the catalogue item, being changed")
             tap("catalogueEditor.save")
             val closed = await(40) { "catalogueEditor.save" !in it.tags }

@@ -94,10 +94,11 @@ abstract class WalkRig {
 
     /**
      * One step: [did] is what the hands do, the answer of [body] what the eyes saw. Tried once: a step that was already done
-     * (before a crash) is passed over. Whatever stops it, or it calls [fault] for, is its result.
+     * (before a crash) is passed over, and so is one that this run was not asked for ([ONLY]). Whatever stops it, or it calls
+     * [fault] for, is its result.
      */
     internal fun step(id: String, did: String, body: () -> String) {
-        if (book.isDone(id)) return
+        if (book.isDone(id) || (ONLY.isNotEmpty() && id !in ONLY)) return
         found.clear()
         book.start(id, person, did)
         var broken = false
@@ -222,9 +223,10 @@ abstract class WalkRig {
 
     /**
      * The page, looked at as a person would: wait until it has loaded, a picture named [name], down to its end, another picture.
-     * Writes down a rules message, an error, an endless wait.
+     * Writes down a rules message, an error, an endless wait; not the words [cutOff], which are what the app rightly says on
+     * this page when the website does not answer (nothing here may reach it, scripts/whole-app-walk-lock.sh).
      */
-    internal fun whole(name: String?): Seen {
+    internal fun whole(name: String?, cutOff: String? = null): Seen {
         await { !it.loading }
         // A tab keeps the place it was scrolled to.
         toTheTop()
@@ -246,7 +248,7 @@ abstract class WalkRig {
                 val still = await(5) { !it.loading }
                 if (still.loading) fault("Still loading after 25 s: ${still.tags.filter { it.endsWith(".loading") }} ${still.texts.filter { it.startsWith("Loading") }}${if (still.turning) " a turning circle" else ""}")
             }
-            problems(all).forEach(::fault)
+            problems(all).filter { cutOff == null || it != "says \"$cutOff\"" }.forEach(::fault)
         }
         return all
     }
@@ -273,7 +275,7 @@ abstract class WalkRig {
 
     /** The words and tags the app uses when something is wrong. */
     private fun problems(s: Seen): List<String> =
-        s.texts.filter { WRONG.containsMatchIn(it) && !NO_OUTSIDE_WORLD.containsMatchIn(it) }.map { "says \"${it.take(160)}\"" } +
+        s.texts.filter { WRONG.containsMatchIn(it) }.map { "says \"${it.take(160)}\"" } +
             s.tags.filter { tag -> "rulesUnavailable" in tag || BAD_ENDS.any { tag.endsWith(it) } }.map { "shows $it" }
 
     internal fun shot(name: String) {
@@ -351,10 +353,22 @@ abstract class WalkRig {
         press(if (merged.isNotEmpty()) all[merged.lastIndex] else rule.onAllNodes(matcher, useUnmergedTree = true)[0])
     }
 
+    /**
+     * As a person does: the finger on the box, the keyboard comes up, then the words. (Put in while the keyboard was still
+     * coming, the first words of a page were sometimes gone again: the keyboard's first message to the box was from before
+     * them.) They must still be there a moment later.
+     */
     internal fun type(tag: String, words: String) {
         find(hasTestTag(tag), tag, 20)
+        runCatching { one(tag).performSemanticsAction(SemanticsActions.RequestFocus) }
+        pass(900)
         one(tag).performTextReplacement(words)
-        pass(300)
+        pass(600)
+        if (words.isNotBlank() && nodes(hasTestTag(tag)).lastOrNull()?.config?.getOrNull(SemanticsProperties.EditableText)?.text?.isBlank() == true) {
+            fault("\"$words\" was typed in $tag, and gone again")
+            one(tag).performTextReplacement(words)
+            pass(600)
+        }
     }
 
     /** Types in the first box inside what is tagged [tag] (a time, whose boxes have no names of their own). */
@@ -431,13 +445,27 @@ abstract class WalkRig {
         tap("tab.home")
     }
 
-    /** Taps [tag] and waits until something else is on the screen. */
+    /** Taps [tag], once its page has stopped moving, and waits until another page is on the screen. */
     internal fun open(tag: String) {
         find(hasTestTag(tag), tag, 20)
-        val before = seen()
+        var before = seen()
+        // Figures that arrive push the rows about: a finger waits for that.
+        for (look in 1..10) {
+            pass(400)
+            val now = seen()
+            if (now.tags == before.tags && now.texts == before.texts && !now.loading) break
+            before = now
+        }
+        fun pages(s: Seen) = s.tags.filter { it.endsWith(".page") }
+        fun stillThere(s: Seen) = tag in s.tags && s.layers == before.layers && pages(s) == pages(before)
         press(one(tag))
-        val after = await(8) { it.tags != before.tags || it.layers != before.layers }
-        if (after.tags == before.tags && after.texts == before.texts) throw NotThere("Tapping $tag opened nothing")
+        var after = await(8) { !stillThere(it) }
+        if (stillThere(after) && after.tags != before.tags) {
+            // The page got more of its own meanwhile, and the finger missed the row.
+            press(one(tag))
+            after = await(8) { !stillThere(it) }
+        }
+        if (stillThere(after) && after.tags == before.tags && after.texts == before.texts) throw NotThere("Tapping $tag opened nothing")
     }
 
     // MARK: - The phone's other apps
@@ -499,10 +527,10 @@ abstract class WalkRig {
     }
 
     private companion object {
+        /** Only these steps, when the run names any (`-e only "31;33"`); else all. */
+        val ONLY: Set<String> = InstrumentationRegistry.getArguments().getString("only").orEmpty().split(';').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
         val WRONG = Regex("couldn['’]t|could not|can['’]t be (shown|opened|read|loaded)|something went wrong|try again|may be offline|permission.denied|not opened|failed to|no answer", RegexOption.IGNORE_CASE)
 
-        /** True on this phone, and what the app should say: the bank holidays come from a public service the phone's lock keeps out (scripts/whole-app-walk-lock.sh). */
-        val NO_OUTSIDE_WORLD = Regex("^Bank holidays could not be loaded")
         val BAD_ENDS = listOf(".notRead", ".notOpened", ".notFound", ".error", ".failed", ".unavailable", ".notVisible")
     }
 }

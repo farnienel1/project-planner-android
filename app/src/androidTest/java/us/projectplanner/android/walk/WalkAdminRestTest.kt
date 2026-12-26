@@ -35,13 +35,13 @@ class WalkAdminRestTest : WalkHands() {
             chooseFile("orgCompliance.form.chooseFile", name)
             await(20) { "orgCompliance.form.fileName" in it.tags }
             type("orgCompliance.form.title", "Public liability")
-            whole("a certificate, the form")
+            whole("a certificate, the form", cutOff = NO_LINKS)
             tap("orgCompliance.form.save")
             await(60) { s -> s.tags.any { it.startsWith("orgCompliance.row.insurance.") } }
-            whole("insurance and accreditations")
+            whole("insurance and accreditations", cutOff = NO_LINKS)
             tap(tagLike("orgCompliance\\.menu\\.insurance\\..*"))
             tap(tagLike("orgCompliance\\.view\\.insurance\\..*"))
-            opensAsPdf("the certificate")
+            val browser = browserOpens("the certificate")
 
             home()
             listOf("tab.more", "menu.subcontractors", "subcontractors.row.SUB-1").forEach(::open)
@@ -57,8 +57,10 @@ class WalkAdminRestTest : WalkHands() {
             tap("$row.editExpiry")
             tap("subdocs.editExpiry.expiry.toggle")
             tap("subdocs.editExpiry.expiry.day")
+            fun the15th(s: Seen) = s.tags.filter { it.startsWith(DAY) && it.endsWith("-15") }
+            val thisMonth = the15th(await(10) { the15th(it).size == 1 }).singleOrNull() ?: throw NotThere("The calendar shows no 15th")
             tap("subdocs.editExpiry.expiry.day.calendar.next")
-            val day = await(10) { s -> s.tags.any { it.startsWith(DAY) && it.endsWith("-15") } }.tags.filter { it.startsWith(DAY) && it.endsWith("-15") }.maxOrNull() ?: throw NotThere("The calendar shows no 15th")
+            val day = the15th(await(10) { the15th(it).singleOrNull().let { d -> d != null && d != thisMonth } }).firstOrNull { it != thisMonth } ?: throw NotThere("The next month did not come")
             tap(day)
             shot("a new expiry date")
             tap("subdocs.editExpiry.expiry.day.ok")
@@ -68,7 +70,7 @@ class WalkAdminRestTest : WalkHands() {
             awaitStored("the expiry date $key", read = { WalkStore.read("subcontractors/SUB-1").toString() }) { key in it || key.replace("-", "") in it || "\"expir" in it }
             val after = whole("the subcontractor's new expiry date")
             if ("$row.expiry" !in after.tags) fault("The new expiry date does not show")
-            "Both PDFs opened inside the app. Expiry $key: ${after.texts.filter { "xpir" in it }.take(3)}"
+            "The certificate went to the phone's browser ($browser), as on the iPhone; the subcontractor's PDF opened inside the app. Expiry $key: ${after.texts.filter { "xpir" in it }.take(3)}"
         }
         step("46", "My Profile: Take Photo, Choose; a mobile number, Save. My notifications: one off, away and back") {
             settings("settings.personFill")
@@ -169,6 +171,8 @@ class WalkAdminRestTest : WalkHands() {
     }
 
     private companion object {
+        /** Under "Active share links": the website keeps them, and it cannot be reached from here. */
+        const val NO_LINKS = "That did not work. Try again."
         /** The cut-off as the company's document has it: the hour, then the minutes. */
         val CUT_OFF = Regex("\"materialCutOffHour\":\"?(\\d+)\"?,\"materialCutOffMinute\":\"?(\\d+)")
         val ROW = Regex("firm\\.documents\\.row\\.[^.]+")

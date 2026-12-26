@@ -208,6 +208,25 @@ abstract class WalkHands : WalkRig() {
         return "$front: $words"
     }
 
+    /**
+     * A file that the app hands to the phone's browser, as the iPhone does: the browser must come up with a link to Google's
+     * file store. What the browser shows of it cannot be seen here: nothing on this phone reaches further than the emulators.
+     */
+    internal fun browserOpens(picture: String): String {
+        val end = SystemClock.elapsedRealtime() + 40_000
+        while (inFront().let { it == me || it.isEmpty() }) {
+            if (SystemClock.elapsedRealtime() > end) throw NotThere("Nothing opened the file: ${seen().texts.takeLast(12)}")
+            pass(500)
+        }
+        SystemClock.sleep(1_500)
+        look(picture)
+        val front = inFront()
+        val asked = shell("dumpsys activity activities").lineSequence().firstOrNull { "act=android.intent.action.VIEW" in it && "https" in it }.orEmpty().trim()
+        if ("dat=https://${WalkRunner.STORAGE}" !in asked) fault("$front was not asked for a stored file: ${asked.take(200)}")
+        backToTheApp()
+        return front
+    }
+
     /** Aeroplane mode, as the phone's own switch does it. */
     internal fun aeroplane(on: Boolean) {
         shell("cmd connectivity airplane-mode ${if (on) "enable" else "disable"}")
@@ -272,6 +291,9 @@ abstract class WalkHands : WalkRig() {
             if (SystemClock.elapsedRealtime() > end) throw NotThere("Still not done after $seconds s ($said): ${now.texts.take(15)}")
         }
     }
+
+    /** Whether the button tagged [tag] is there and not greyed out. */
+    internal fun canBeTapped(tag: String): Boolean = nodes(hasTestTag(tag)).lastOrNull()?.config?.contains(SemanticsProperties.Disabled) == false
 
     /** The words of the sheet or message [tag] is on. */
     internal fun wordsNear(tag: String): String {

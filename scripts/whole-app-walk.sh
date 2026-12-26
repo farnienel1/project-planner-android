@@ -4,10 +4,11 @@
 # again after a crash (the test goes on with the step after the one that crashed). Pulls the pictures and the table to
 # app/build/walk after every start. Fails when a step found something wrong or the part did not get to its end.
 #
-#   scripts/whole-app-walk.sh <test class> <test method>
+#   scripts/whole-app-walk.sh <test class> <test method> [only these steps, as "31;33"]
 set -uo pipefail
 class="us.projectplanner.android.walk.$1"
 method="$2"
+only="${3:-}"
 app=us.projectplanner.android
 runner="$app.test/$app.walk.WalkRunner"
 out=app/build/walk
@@ -15,7 +16,7 @@ mkdir -p "$out"
 
 call() { timeout 60 adb "$@"; }
 # The run prints OK or the failure; `instrument` itself always ends with 0.
-run() { timeout 1500 adb shell am instrument -w -e class "$class#$1" "$runner" 2>&1 | tr -d '\r' | tee -a "$out/instrument.txt"; }
+run() { timeout 1500 adb shell "am instrument -w ${only:+-e only '$only'} -e class '$class#$1' $runner" 2>&1 | tr -d '\r' | tee -a "$out/instrument.txt"; }
 
 # Safety first: the APK must be the walk's own, holding the invented Firebase project and no other.
 aapt2=$(ls "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/*/aapt2 | tail -1)
