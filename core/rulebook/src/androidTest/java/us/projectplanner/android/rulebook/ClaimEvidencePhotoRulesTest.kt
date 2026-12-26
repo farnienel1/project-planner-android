@@ -2,7 +2,14 @@ package us.projectplanner.android.rulebook
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -15,6 +22,23 @@ class ClaimEvidencePhotoRulesTest {
         // 2026-12-21T14:05:00Z, and a summer moment.
         assertEquals("21 Dec 2026, 14:05", engine.claimEvidencePhotoStampText(1_797_861_900_000, "Europe/London"))
         assertEquals("21 Dec 2026, 09:05", engine.claimEvidencePhotoStampText(1_797_861_900_000, "America/New_York"))
+    }
+
+    /** Every stamp of the contract, the website's "Added …" (1.187.0) among them. */
+    @Test fun everyStampSampleAnswersAsTheContract() = runTest {
+        val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it["function"]?.jsonPrimitive?.content == "claimEvidencePhotoStampText" }
+        assertTrue("one says when it was added", samples.any { it.getValue("args").jsonArray.size > 2 })
+        for (sample in samples) {
+            val args = sample.getValue("args").jsonArray
+            assertEquals(
+                sample.getValue("name").jsonPrimitive.content, sample.getValue("expected").jsonPrimitive.content,
+                engine.claimEvidencePhotoStampText(
+                    args[0].jsonPrimitive.double.toLong(), args[1].jsonPrimitive.content,
+                    added = (args.getOrNull(2) as? JsonObject)?.get("added")?.jsonPrimitive?.booleanOrNull == true,
+                ),
+            )
+        }
     }
 
     @Test fun theEncodingsStartAt2560AndNeverEnlarge() = runTest {

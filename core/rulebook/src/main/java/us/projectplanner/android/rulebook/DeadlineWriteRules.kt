@@ -82,6 +82,7 @@ suspend fun RulebookEngine.parseDeadlineItems(raws: List<JsonElement>, projectId
  * history, or why it can't be saved. [existing] is the deadline as the form was opened on it, null for a new one;
  * [form] is `{ title, locations, trade, detail, dueDayKey, startDayKey, isCritical, reminder, assignees, siteAudit }`;
  * [context] `{ id, projectId, contextKind, userId }`. A due day before the start day is refused (the rulebook's default).
+ * `dueDayKey` null or "" keeps a stored deadline without a due date as it is (1.187.0); a new one needs a due date.
  */
 suspend fun RulebookEngine.deadlineFormSave(existing: JsonObject?, form: JsonObject, context: JsonObject, by: DeadlineChangeBy, timeZone: String): DeadlineChange? =
     call("deadlineFormSave", args(JsonObject(mapOf(

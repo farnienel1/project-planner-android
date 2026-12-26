@@ -5,10 +5,14 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -51,13 +55,37 @@ class MaterialSendPageRulesTest {
         assertEquals(emptyList<JsonObject>(), engine.materialSendLineQuantityFields(emptyList()))
     }
 
-    /** "Draft ready to send" (1.169.0, P692): a draft on any day shows it, and it opens the day on screen. */
+    /** The contract's own "Draft ready to send" (1.187.0): the nearest day with a draft, only its drafts, and no day chosen. */
+    @Test fun everyDraftBannerSampleAnswersAsTheContract() = runTest {
+        val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it["function"]?.jsonPrimitive?.contentOrNull == "materialDraftSend" }
+        assertTrue("samples: ${samples.size}", samples.size >= 4)
+        assertTrue("one has no day chosen", samples.any { it.getValue("input").jsonObject["selectedDayKey"] is JsonNull })
+        for (sample in samples) {
+            val input = sample.getValue("input").jsonObject
+            val expected = sample.getValue("expected").jsonObject
+            assertEquals(
+                sample.getValue("name").jsonPrimitive.content,
+                MaterialDraftSend(
+                    show = expected.getValue("show").jsonPrimitive.boolean,
+                    dayKey = expected.getValue("dayKey").jsonPrimitive.content,
+                    lineIds = expected.getValue("lineIds").jsonArray.map { it.jsonPrimitive.content },
+                ),
+                engine.materialDraftSend(input.getValue("lines").jsonArray.map { it.jsonObject }, input["selectedDayKey"]?.jsonPrimitive?.contentOrNull),
+            )
+        }
+    }
+
+    /** "Draft ready to send" (1.169.0, P692): a draft on any day shows it, and it goes to that day with only the draft ticked. */
     @Test fun theDraftBannerAndWhatItOpens() = runTest {
         fun line(id: String, day: String, status: String) =
             JsonObject(mapOf("id" to JsonPrimitive(id), "dayKey" to JsonPrimitive(day), "status" to JsonPrimitive(status), "material" to JsonPrimitive("Cable")))
         val draft = listOf(line("m1", "2026-12-08", "ordered"), line("m2", "2026-12-08", "sentForQuote"), line("m3", "2026-12-15", "draft"))
-        assertEquals(MaterialDraftSend(true, "2026-12-08", listOf("m1", "m2")), engine.materialDraftSend(draft, "2026-12-08"))
-        assertEquals(MaterialDraftSend(true, "2026-12-07", emptyList()), engine.materialDraftSend(draft, "2026-12-07"))
+        assertEquals(MaterialDraftSend(true, "2026-12-15", listOf("m3")), engine.materialDraftSend(draft, "2026-12-08"))
+        assertEquals(MaterialDraftSend(true, "2026-12-15", listOf("m3")), engine.materialDraftSend(draft, "2026-12-07"))
+        // A draft with no day is in no day's list: the chosen day stays and nothing is ticked.
+        val undated = JsonObject(line("m4", "", "draft") + ("dayKey" to JsonNull))
+        assertEquals(MaterialDraftSend(true, "2026-12-08", emptyList()), engine.materialDraftSend(draft.dropLast(1) + undated, "2026-12-08"))
         assertEquals(false, engine.materialDraftSend(draft.dropLast(1), "2026-12-08")!!.show)
         assertEquals(false, engine.materialDraftSend(emptyList(), "2026-12-08")!!.show)
     }
