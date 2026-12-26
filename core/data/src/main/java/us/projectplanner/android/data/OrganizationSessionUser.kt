@@ -1,5 +1,7 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -97,14 +99,16 @@ class OrganizationSessionUser(private val engine: RulebookEngine, private val re
             // "refuse" carries the rulebook's words; "wait" is never asked for here (no "pending" read).
             return decision.message?.let { Result.Refused(it) } ?: Result.RulesUnavailable
         }
-        // iOS `readMemberLineManagerRecord`: a failed read is no record (the rulebook then gives none here).
-        val path = engine.memberLineManagerPathAnswer(organizationId, uid) ?: return Result.RulesUnavailable
-        val record = path.value?.let { p ->
-            (reader.serverThenCache(p) as? DocumentRead.Found)?.let { FirestoreJson.document(it.data) }
+        val recordPath = engine.memberLineManagerPathAnswer(organizationId, uid) ?: return Result.RulesUnavailable
+        val namePath = engine.memberNamePath(organizationId, uid) ?: return Result.RulesUnavailable
+        // Both at once: on a weak signal each can take the server's whole limit.
+        val inputs = coroutineScope {
+            // iOS `readMemberLineManagerRecord`: a failed read is no record (the rulebook then gives none here).
+            val record = async { recordPath.value?.let { stored(it) } }
+            // No entry, or a failed read: the name on their account, as everywhere the company's names are laid over the roster.
+            val name = async { stored(namePath) }
+            OrganizationSessionInputs(membership, membersRole, creatorUserId, record.await(), name.await())
         }
-        // No entry, or a failed read: the name on their account, as everywhere the company's names are laid over the roster.
-        val named = reader.serverThenCache(engine.memberNamePath(organizationId, uid) ?: return Result.RulesUnavailable) as? DocumentRead.Found
-        val inputs = OrganizationSessionInputs(membership, membersRole, creatorUserId, record, named?.let { FirestoreJson.document(it.data) })
         val answer = engine.organizationSessionUser(
             organizationId = organizationId,
             userId = uid,
@@ -123,6 +127,10 @@ class OrganizationSessionUser(private val engine: RulebookEngine, private val re
         if (level != answer.profile.level) return Result.RulesUnavailable
         return Result.Ready(answer.profile, answer.user, inputs)
     }
+
+    /** The document at [path]; null when there is none or the read failed. */
+    private suspend fun stored(path: String): JsonObject? =
+        (reader.serverThenCache(path) as? DocumentRead.Found)?.let { FirestoreJson.document(it.data) }
 }
 
 /**

@@ -115,8 +115,8 @@ class FirestoreOvertimeRecords(
  * - **The booking, before and after**: the stored copies through their document reader and [overtimeBookingInputs], as
  *   the Overtime page builds them, with the job number and name of the loaded job.
  * - **The person's account**: `notificationRecipientAccountId`. While `privatePay` is on their pay profile is laid over
- *   their row (`overlayPayProfile`), since the notice is for PAYE people only and the pay type is stored there; a profile
- *   this viewer may not read leaves the row as it is.
+ *   their row (`overlayPayProfile`), since the notice is for PAYE people only and the pay type is stored there. A pay type
+ *   that cannot be read is not known, never "self-employed": nothing is decided and nobody is told.
  * - **Their overtime records** ([records]), read only when somebody could be told at all (`overtimeReopenedRecipients`),
  *   and passed as null when this viewer may not read them: the rule then takes any overtime change as reopened.
  *
@@ -213,13 +213,15 @@ class OvertimeReopenNotifier(
 
     /**
      * [roster] with [accountId]'s pay type from their pay profile (their own id, else a former id) while `privatePay` is
-     * on. The roster as it is when the switch is off, or no profile is stored or readable. Null without an answer.
+     * on. The roster as it is when the switch is off or no profile is stored. Null without an answer, and when the switch or
+     * the profile could not be read: the row of somebody whose pay is private, or who is at home in another company, has no
+     * type and would read as self-employed.
      */
     private suspend fun withPay(org: String, accountId: String, roster: List<JsonObject>): List<JsonObject>? {
         val person = roster.firstOrNull { it.text("id") == accountId } ?: return roster
         val profile = when (val pay = storedPay(engine, reader, org, person)) {
-            StoredPay.NoAnswer -> return null
-            StoredPay.OnTheirRow, StoredPay.Unreadable -> return roster
+            StoredPay.NoAnswer, StoredPay.Unreadable -> return null
+            StoredPay.OnTheirRow -> return roster
             is StoredPay.Profile -> pay.profile
         }
         val laid = engine.overlayPayProfile(JsonObject(mapOf("employmentType" to (person["employmentType"] ?: JsonNull))), profile) ?: return null

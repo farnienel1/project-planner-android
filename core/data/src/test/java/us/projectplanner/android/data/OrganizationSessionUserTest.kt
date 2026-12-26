@@ -1,5 +1,8 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -147,6 +150,23 @@ class OrganizationSessionUserTest {
             assertNull((user().load("u1", "orgB", home, orgB) as OrganizationSessionUser.Result.Ready).inputs.memberName)
             assertEquals(JsonNull, userInputs.last()["memberName"])
         }
+    }
+
+    /** On a weak signal every read takes the server's whole limit: the membership, then the other two at once. Failed before: 24 seconds. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun theLineManagerAndTheNameAreReadTogether() = runTest {
+        docs["organizations/orgB/memberLineManagers/u1"] = DocumentRead.Found(mapOf("assignedManagerUserIds" to listOf("boss")), fromCache = true)
+        docs["organizations/orgB/memberNames/u1"] = DocumentRead.Found(mapOf("firstName" to "Alicia"), fromCache = true)
+        val slow = object : DocumentReader by reader {
+            override suspend fun serverThenCache(path: String): DocumentRead {
+                delay(8_000)
+                return reader.serverThenCache(path)
+            }
+        }
+        val ready = OrganizationSessionUser(CannedEngine(rules), slow).load("u1", "orgB", home, orgB) as OrganizationSessionUser.Result.Ready
+        assertEquals(16_000L, currentTime)
+        assertEquals(JsonArray(listOf(JsonPrimitive("boss"))), ready.inputs.lineManagerRecord!!["assignedManagerUserIds"])
+        assertEquals(JsonPrimitive("Alicia"), ready.inputs.memberName!!["firstName"])
     }
 
     @Test fun aRefusalShowsTheRulebooksWordsAndOpensNothing() = runTest {
