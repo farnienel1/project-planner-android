@@ -9,12 +9,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.WindowInsets
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -23,11 +27,12 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.graphics.Insets
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -65,20 +70,25 @@ class StatusBarContentTest {
 
     private fun Window.darkIcons() = rule.runOnIdle { WindowCompat.getInsetsController(this, decorView).isAppearanceLightStatusBars }
 
+    /** [content] in the app's colours on a phone whose clock takes [CLOCK]. */
+    private fun show(content: @Composable () -> Unit) = rule.setContent {
+        val insets = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, with(LocalDensity.current) { CLOCK.roundToPx() }, 0, 0)).build()
+        DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(insets)) { ProjectPlannerTheme(content) }
+    }
+
     private fun assertNavyBehindWhiteIcons(at: String) {
         val strip = rule.onNodeWithTag(STATUS_BAR_NAVY)
         val bounds = strip.getUnclippedBoundsInRoot()
         assertEquals("$at: at the very top", 0.dp, bounds.top)
-        assertTrue("$at: as high as the status bar", bounds.bottom > 0.dp)
+        assertEquals("$at: as high as the status bar", CLOCK.value, bounds.bottom.value, 0.6f)
         val drawn = strip.captureToImage().toPixelMap()
         assertEquals("$at: navy, over the page", PPColor.Navy, drawn[drawn.width / 8, drawn.height - 1])
         assertEquals("$at: white icons", false, rule.activity.window.darkIcons())
     }
 
     @Test fun theNavyStaysBehindTheClockWhileAPageScrolls() {
-        rule.setContent {
-            ProjectPlannerTheme { PPPage(title = "Title", tag = "demo", onBack = {}) { items(60) { Text("Row $it", Modifier.height(48.dp)) } } }
-        }
+        show { PPPage(title = "Title", tag = "demo", onBack = {}) { items(60) { Text("Row $it", Modifier.height(48.dp)) } } }
         for (mode in listOf(ThemeChoice.Light, ThemeChoice.Dark)) {
             rule.runOnIdle { PPAppearance.choice = mode }
             for (row in listOf(0, 1, 40)) {
@@ -90,11 +100,9 @@ class StatusBarContentTest {
 
     @Test fun theListsThatDrawTheirOwnHeaderHaveItToo() {
         var works by mutableStateOf(true)
-        rule.setContent {
-            ProjectPlannerTheme {
-                if (works) WorksListContent(WorksKind.Projects, WorksUi.RulesUnavailable, onChoose = {})
-                else AnnualLeaveContent(LeaveUi.RulesUnavailable, onPage = {}, onMonth = {})
-            }
+        show {
+            if (works) WorksListContent(WorksKind.Projects, WorksUi.RulesUnavailable, onChoose = {})
+            else AnnualLeaveContent(LeaveUi.RulesUnavailable, onPage = {}, onMonth = {})
         }
         assertNavyBehindWhiteIcons("works")
         rule.runOnIdle { works = false }
@@ -104,14 +112,12 @@ class StatusBarContentTest {
     /** iOS's own bar over a pale page has dark icons in light mode; its page has no navy to keep. */
     @Test fun aPalePageHasDarkIconsAndGivesThemBack() {
         var page by mutableStateOf("bar")
-        rule.setContent {
-            ProjectPlannerTheme {
-                when (page) {
-                    "bar" -> PPPage(title = "Task", tag = "demo", onBack = {}, systemBar = true) { items(60) { Text("Row $it", Modifier.height(48.dp)) } }
-                    "signing out" -> SigningOutScreen()
-                    "lock" -> AppPrivacyCover()
-                    else -> PPPage(title = "Title", tag = "demo", onBack = {}) {}
-                }
+        show {
+            when (page) {
+                "bar" -> PPPage(title = "Task", tag = "demo", onBack = {}, systemBar = true) { items(60) { Text("Row $it", Modifier.height(48.dp)) } }
+                "signing out" -> SigningOutScreen()
+                "lock" -> AppPrivacyCover()
+                else -> PPPage(title = "Title", tag = "demo", onBack = {}) {}
             }
         }
         for (pale in listOf("bar", "signing out", "lock")) {
@@ -142,5 +148,9 @@ class StatusBarContentTest {
         assertEquals("the app's stay white", false, rule.activity.window.darkIcons())
         rule.runOnIdle { open = false }
         assertEquals(false, rule.activity.window.darkIcons())
+    }
+
+    private companion object {
+        val CLOCK = 24.dp
     }
 }
