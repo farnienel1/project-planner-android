@@ -43,7 +43,9 @@ import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SubcontractorDocument
 import us.projectplanner.android.ui.nav.LeftPage
-import us.projectplanner.android.ui.pay.claims.LocationStrip
+import us.projectplanner.android.ui.files.FakeRedraw
+import us.projectplanner.android.ui.files.PLACE
+import us.projectplanner.android.ui.files.photoWithPlace
 import java.io.File
 
 /**
@@ -96,8 +98,9 @@ class SubcontractorDocumentsControllerTest {
 
     private class Store : ObjectStore {
         val puts = mutableListOf<String>()
+        val bytes = mutableListOf<String>()
         val deletes = mutableListOf<String>()
-        override suspend fun put(path: String, file: File, contentType: String) { puts += path }
+        override suspend fun put(path: String, file: File, contentType: String) { puts += path; bytes += file.readText() }
         override suspend fun delete(path: String) { deletes += path }
     }
 
@@ -124,9 +127,7 @@ class SubcontractorDocumentsControllerTest {
         else -> "application/pdf"
     }
 
-    /** What the location strip answers for each picked name (Clean when not listed), and what it was asked. */
-    private val strips = mutableMapOf<String, LocationStrip>()
-    private val stripped = mutableListOf<Pair<String, String>>()
+    private val redraw = FakeRedraw()
 
     /** The add builder refuses files whose name has "full" in it (a full list). */
     private var expiryOutcome = "changed"
@@ -146,6 +147,10 @@ class SubcontractorDocumentsControllerTest {
             if (a[0].jsonObject["sizeBytes"]?.jsonPrimitive?.content == "0") obj("allowed" to false, "reason" to "empty", "message" to "This file is empty.")
             else obj("allowed" to true, "contentType" to typeOf(a[0].jsonObject["fileName"]!!.jsonPrimitive.content))
         },
+        "UPLOAD_ALLOWED_TYPES" to { _ -> obj("subcontractor_document" to obj("maxBytes" to 10_485_760)) },
+        "UPLOAD_DIMENSION_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
+        "imageDimensionsFromHeader" to { _ -> JsonNull },
+        "photoPrepareRefusal" to { _ -> JsonNull },
         "uploadFileExtension" to { _ -> JsonPrimitive("pdf") },
         "subcontractorDocumentStoragePath" to { a -> JsonPrimitive("organizations/org1/subcontractors/s1/documents/u1_${a[0].jsonObject["unixMs"]}.pdf") },
         "subcontractorDocumentAddWriteFields" to { a ->
@@ -164,7 +169,7 @@ class SubcontractorDocumentsControllerTest {
 
     private val words = DocumentWords(
         "Not uploaded — ", "This document could not be saved. Try again.",
-        "Couldn't load the rules — try again", "Location not removed.",
+        "Couldn't load the rules — try again", "Photo not read.",
     )
     private val session = Session("u1", null, "org1", "Acme", "Europe/London", "manager", obj("id" to "u1"), obj())
     private val document = SubcontractorDocument("d1", "organizations/org1/subcontractors/s1/documents/u9_5.pdf", "Old.pdf", "application/pdf", 5, "u9", null)
@@ -187,22 +192,13 @@ class SubcontractorDocumentsControllerTest {
         val discarded = mutableListOf<String>()
         // On the test scheduler but not a child of the test: the gate's connection watch never ends.
         val scope = CoroutineScope(StandardTestDispatcher(testScheduler))
-        val strip: suspend (File, String) -> LocationStrip = { f, type ->
-            val name = names.getValue(f)
-            stripped += name to type
-            strips[name] ?: LocationStrip.Clean
-        }
-        val controller = SubcontractorDocumentsController(editor, scope, words, strip) { discarded += it.name }
+        val controller = SubcontractorDocumentsController(editor, scope, words, redraw) { discarded += it.name }
         controller.open(session, "s1")
         return Rig(scope, controller, sink, store, online, discarded)
     }
 
-    /** Each cache copy's picked name, so the fake strip can answer by name. */
-    private val names = mutableMapOf<File, String>()
-
     private fun file(name: String, bytes: ByteArray = "%PDF".toByteArray()): PendingFile {
         val f = File.createTempFile("doc", ".bin").apply { deleteOnExit(); writeBytes(bytes) }
-        names[f] = name
         return PendingFile(UploadSource(f, name, typeOf(name), photo = false), name)
     }
 
@@ -219,7 +215,9 @@ class SubcontractorDocumentsControllerTest {
     @Test
     fun uploadSavesEachFileNamesTheOnesThatDidNotAndClosesTheSheet() = runTest {
         val r = rig()
-        r.controller.picked("insurance", "Insurance", listOf(file("Cover.pdf"), file("full.pdf"), file("Empty.pdf", ByteArray(0))))
+        val empty = file("Empty.pdf", ByteArray(0))
+        r.controller.picked("insurance", "Insurance", listOf(file("Cover.pdf"), file("full.pdf"), empty))
+        assertFalse(empty.source.file.exists())
         assertEquals("an empty file is refused when picked", 2, r.controller.state.value.pending!!.files.size)
         assertEquals("Not uploaded — Empty.pdf: This file is empty.", r.controller.state.value.message)
         r.controller.upload("2027-01-01")
@@ -230,7 +228,7 @@ class SubcontractorDocumentsControllerTest {
         assertNull(state.busyKind)
         assertEquals("Not uploaded — full.pdf: Full.", state.message)
         assertEquals(1, r.sink.updates.size)
-        assertEquals(listOf("Empty.pdf", "Cover.pdf", "full.pdf"), r.discarded)
+        assertEquals(listOf("Cover.pdf", "full.pdf"), r.discarded)
     }
 
     /** A large file from a cloud drive takes a while to copy: the section is busy with it from the pick until the sheet opens. */
@@ -286,48 +284,63 @@ class SubcontractorDocumentsControllerTest {
         assertNull(r.controller.state.value.pending)
     }
 
+    private fun photo(name: String) = photoWithPlace(name, typeOf(name)).let { PendingFile(it, it.fileName) }
+
     @Test
     fun aPhotoWhoseLocationCouldNotBeRemovedIsNeverUploaded() = runTest {
-        strips["Site.jpg"] = LocationStrip.Failed
+        redraw.unreadable = { true }
         val r = rig()
-        r.controller.picked("insurance", "Insurance", listOf(file("Site.jpg"), file("Cover.pdf")))
-        assertEquals(listOf("Site.jpg" to "image/jpeg", "Cover.pdf" to "application/pdf"), stripped)
+        val photos = listOf(photo("Site.jpg"), photo("Scan.heic"))
+        r.controller.picked("insurance", "Insurance", photos + file("Cover.pdf"))
+        assertEquals("a PDF is not drawn", 2, redraw.asked.size)
         assertEquals(listOf("Cover.pdf"), r.controller.state.value.pending!!.files.map { it.name })
-        assertEquals("Not uploaded — Site.jpg: Location not removed.", r.controller.state.value.message)
-        assertEquals("its copy is deleted at once", listOf("Site.jpg"), r.discarded)
+        assertEquals("Not uploaded — Site.jpg: Photo not read. · Scan.heic: Photo not read.", r.controller.state.value.message)
+        assertTrue("its copy is deleted at once", photos.none { it.source.file.exists() })
         r.controller.upload(null)
         advanceUntilIdle()
         assertEquals(1, r.store.puts.size)
         assertEquals(listOf("Cover.pdf"), r.sink.updates.flatMap { (_, f) -> (f["documents.insurance"] as List<*>).map { (it as Map<*, *>)["name"] } })
     }
 
+    /** A photo with the place it was taken goes up without it, a HEIC's too, and its name says what it now is (iOS). */
     @Test
-    fun aFileThatCannotBeRewrittenIsKeptAsPicked() = runTest {
-        strips["Scan.heic"] = LocationStrip.NotRewritable
-        strips["Cover.pdf"] = LocationStrip.NotRewritable
+    fun aPhotoGoesUpWithoutThePlaceItWasTakenAndAPdfAsPicked() = runTest {
         val r = rig()
-        r.controller.picked("rams", "RAMS", listOf(file("Scan.heic"), file("Cover.pdf")))
-        assertEquals(listOf("Scan.heic", "Cover.pdf"), r.controller.state.value.pending!!.files.map { it.name })
+        val photos = listOf(photo("Scan.heic"), photo("Site.jpg"))
+        val pdf = file("Cover.pdf")
+        r.controller.picked("insurance", "Insurance", photos + pdf)
+        assertEquals(listOf("Scan.jpg", "Site.jpg", "Cover.pdf"), r.controller.state.value.pending!!.files.map { it.name })
         assertNull(r.controller.state.value.message)
-        assertTrue(r.discarded.isEmpty())
+        assertTrue("no photo as it was picked is left", photos.none { it.source.file.exists() } && pdf.source.file.exists())
+        r.controller.upload(null)
+        advanceUntilIdle()
+        assertEquals(3, r.store.puts.size)
+        assertTrue(r.store.bytes.none { PLACE in it } && r.store.bytes.last() == "%PDF")
+        assertEquals(listOf("Scan.jpg", "Site.jpg", "Cover.pdf"), r.sink.updates.flatMap { (_, f) -> (f["documents.insurance"] as List<*>).map { (it as Map<*, *>)["name"] } })
+        assertEquals(listOf("Scan.jpg", "Site.jpg", "Cover.pdf"), r.discarded)
+        // One the picker gave no name keeps none: the rulebook's builder names it.
+        r.controller.picked("insurance", "Insurance", listOf(PendingFile(photoWithPlace(".heic", "image/heic"), "")))
+        assertEquals("" to "photo.jpg", r.controller.state.value.pending!!.files.single().let { it.name to it.source.fileName })
     }
 
     @Test
     fun aFileWithNoNameIsNamedByTheReasonAloneNeverAnAndroidWord() = runTest {
         val r = rig()
-        r.controller.picked("rams", "RAMS", listOf(file("", ByteArray(0))))
+        val empty = file("", ByteArray(0))
+        r.controller.picked("rams", "RAMS", listOf(empty))
         assertNull(r.controller.state.value.pending)
-        assertEquals(listOf(""), r.discarded)
+        assertFalse(empty.source.file.exists())
         assertEquals("Not uploaded — This file is empty.", r.controller.state.value.message)
     }
 
     @Test
     fun noRulebookAnswerWhenPickedDropsTheFileWithTheRulesWords() = runTest {
         val r = rig(withoutUploadCheck = true)
-        r.controller.picked("rams", "RAMS", listOf(file("Cover.pdf")))
+        val cover = file("Cover.pdf")
+        r.controller.picked("rams", "RAMS", listOf(cover))
         assertNull(r.controller.state.value.pending)
-        assertTrue(stripped.isEmpty())
-        assertEquals(listOf("Cover.pdf"), r.discarded)
+        assertTrue(redraw.asked.isEmpty())
+        assertFalse(cover.source.file.exists())
         assertEquals("Not uploaded — Cover.pdf: Couldn't load the rules — try again", r.controller.state.value.message)
     }
 
@@ -344,7 +357,7 @@ class SubcontractorDocumentsControllerTest {
         // A pick whose files are all refused still replaces the sheet: the waiting copy goes too.
         r.controller.picked("rams", "RAMS", listOf(file("Empty.pdf", ByteArray(0))))
         assertNull(r.controller.state.value.pending)
-        assertEquals(listOf("First.pdf", "Second.pdf", "Empty.pdf", "Third.pdf"), r.discarded)
+        assertEquals(listOf("First.pdf", "Second.pdf", "Third.pdf"), r.discarded)
 
         r.controller.upload(null)
         advanceUntilIdle()

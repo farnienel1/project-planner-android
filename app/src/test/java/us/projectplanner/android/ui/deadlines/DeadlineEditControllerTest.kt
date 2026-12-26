@@ -46,7 +46,10 @@ import us.projectplanner.android.rulebook.DeadlineCopy
 import us.projectplanner.android.rulebook.DeadlineDependants
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.files.AttachmentIntake
-import us.projectplanner.android.ui.pay.claims.LocationStrip
+import us.projectplanner.android.ui.files.FakeRedraw
+import us.projectplanner.android.ui.files.PLACE
+import us.projectplanner.android.ui.files.photoWithPlace
+import us.projectplanner.android.ui.files.pickChecks
 import java.io.File
 
 /**
@@ -105,7 +108,9 @@ class DeadlineEditControllerTest {
         var checking: CompletableDeferred<Unit>? = null
         val outcomes = ArrayDeque<AttachmentOutcome>()
         val sent = mutableListOf<Pair<AttachmentPlace, String>>()
+        val bytes = mutableListOf<String>()
         val back = mutableListOf<StoredUpload>()
+        override fun picks(kind: String) = pickChecks { check(kind, it) }
         override suspend fun checkBeforeCopy(kind: String, fileName: String, declaredType: String?, sizeBytes: Long) = checked.takeIf { sizeBytes > 10 }
         override suspend fun check(kind: String, source: UploadSource): UploadCheckResult {
             checking?.await()
@@ -113,6 +118,7 @@ class DeadlineEditControllerTest {
         }
         override suspend fun upload(session: Session, place: AttachmentPlace, source: UploadSource, stallMs: Long?, onSent: (Long) -> Unit): AttachmentOutcome {
             sent += place to source.fileName
+            bytes += source.file.readText()
             hold?.await()
             return outcomes.removeFirst()
         }
@@ -120,10 +126,11 @@ class DeadlineEditControllerTest {
     }
 
     private val uploads = Uploads()
+    private val redraw = FakeRedraw()
     private val offered = AttachableAudit("A-7", "Riser cupboard", "Snagging", "P-104 High Street", "Mia Manager", 2, "11 Dec 2026")
     private fun TestScope.attaching() = DeadlineEditController(
         engine, editing, CoroutineScope(backgroundScope.coroutineContext), session, current = { shown }, formChoices = { choices }, newId = { "NEW-1" }, nowMs = { page.nowMs + 123 },
-        attaching = DeadlineAttaching(uploads, AttachmentIntake(uploads, "health_safety", { _, _ -> LocationStrip.Clean }, "location", UnconfinedTestDispatcher(testScheduler)), flowOf(AttachableAudits.Ready(listOf(offered)))),
+        attaching = DeadlineAttaching(uploads, AttachmentIntake(uploads, "health_safety", redraw, "This photo could not be read.", UnconfinedTestDispatcher(testScheduler)), flowOf(AttachableAudits.Ready(listOf(offered)))),
     )
     private fun picked(name: String) = UploadSource(File.createTempFile("pick", ".pdf").apply { deleteOnExit() }, name, "application/pdf", photo = false)
     private fun up(name: String) = StoredUpload("path/$name", "https://files.test/$name")
@@ -221,6 +228,35 @@ class DeadlineEditControllerTest {
         assertEquals(DeadlineAudit("A-7", "Riser cupboard"), editing.drafts.last().siteAudit)
         assertTrue("a saved file is never taken back", uploads.back.isEmpty())
         assertFalse("the app's copy is gone", source.file.exists())
+    }
+
+    /** A photo with the place it was taken goes up without it, a HEIC's too; one the phone can't read is refused. */
+    @Test fun aPhotoGoesUpWithoutThePlaceItWasTaken() = runTest {
+        val c = attaching()
+        uploads.checked = UploadCheckResult.Allowed("image/heic")
+        c.openEdit("D-1")
+        runCurrent()
+        redraw.unreadable = { true }
+        val broken = photoWithPlace("Riser.heic")
+        c.pickFile(broken)
+        runCurrent()
+        assertEquals(DeadlineAlert.Words("This photo could not be read."), c.alert.value)
+        assertNull(c.form.value!!.picked)
+        assertFalse(broken.file.exists())
+        c.dismissAlert()
+        redraw.unreadable = { false }
+        val photo = photoWithPlace("Riser.heic")
+        c.pickFile(photo)
+        runCurrent()
+        assertEquals("Riser.jpg", c.form.value!!.fileName)
+        uploads.outcomes += AttachmentOutcome.Stored(up("riser"))
+        editing.answers += DeadlineSave.Saved("D-1")
+        c.saveForm()
+        runCurrent()
+        assertNull(c.form.value)
+        assertEquals(listOf<Pair<AttachmentPlace, String>>(AttachmentPlace.Deadline("job-1") to "Riser.jpg"), uploads.sent)
+        assertFalse(PLACE in uploads.bytes.single())
+        assertFalse("nothing is left on the phone", photo.file.exists() || redraw.of(photo).exists())
     }
 
     @Test fun aFileThatDoesNotGoUpSavesNothing() = runTest {

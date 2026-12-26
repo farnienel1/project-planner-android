@@ -107,8 +107,8 @@ First, on the website, invite one account for Google's reviewers to the **test o
 | 52 | In each: **Collected**, not shared; not ephemeral; Required or Optional as below; **App functionality** (also **Account management** for the first three) | Each marked as done |
 | 53 | **Next**, read the preview, then **Save as draft**. Press **Submit** only once testers have the first test build | A draft, then Data safety is done |
 
-- **Required (8):** Name, Email address, User IDs, App interactions, Other user-generated content, Crash logs, Diagnostics, Device or other IDs.
-- **Optional (7):** Precise location, Phone number, Other info, Other financial info, Emails, Photos, Files and docs.
+- **Required (9):** Name, Email address, User IDs, Other info, App interactions, Other user-generated content, Crash logs, Diagnostics, Device or other IDs.
+- **Optional (6):** Address, Phone number, Other financial info, Emails, Photos, Files and docs.
 
 ## G. The store page (10 minutes). Closes 4.4
 

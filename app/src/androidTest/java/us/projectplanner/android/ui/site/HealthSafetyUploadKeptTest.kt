@@ -21,13 +21,14 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.HsNewDocument
 import us.projectplanner.android.data.HsUploadOutcome
-import us.projectplanner.android.data.UploadCheckResult
+import us.projectplanner.android.data.PickChecks
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.ui.pay.claims.LocationStrip
+import us.projectplanner.android.ui.orgsettings.LogoRedraw
+import us.projectplanner.android.ui.orgsettings.LogoRedrawResult
 
 /** Known issue #810: a Health & Safety upload after Android closed the app behind the file picker. What is kept: `HealthSafetyUploadControllerTest`. */
 @RunWith(AndroidJUnit4::class)
@@ -42,12 +43,12 @@ class HealthSafetyUploadKeptTest {
     }
 
     private object Unused : HealthSafetyUploadController.Uploads {
-        override suspend fun check(source: UploadSource): UploadCheckResult = UploadCheckResult.RulesUnavailable
+        override val picks: PickChecks get() = error("nothing is picked here")
         override suspend fun isPdf(contentType: String): Boolean? = null
         override suspend fun save(document: HsNewDocument, file: UploadSource?): HsUploadOutcome = HsUploadOutcome.RulesUnavailable
     }
 
-    private fun controller() = HealthSafetyUploadController(Silent, "Europe/London", MainScope(), Unused, stripLocation = { _, _ -> LocationStrip.Clean })
+    private fun controller() = HealthSafetyUploadController(Silent, "Europe/London", MainScope(), Unused, redraw = LogoRedraw { _, _, _ -> LogoRedrawResult.Failed })
 
     @Test fun theFormComesBackOnceThePageOffersUploadsAndACancelledOneDoesNot() {
         var mayUpload by mutableStateOf(true)
