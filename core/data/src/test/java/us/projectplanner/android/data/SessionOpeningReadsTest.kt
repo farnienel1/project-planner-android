@@ -225,11 +225,11 @@ class SessionOpeningReadsTest {
         pat("orgA")
         server[account] = Answer(offline())
         server[company("orgA")] = Answer(found("trialAccessBlocked" to true), after = 60 * TRIP)
-        assertEquals(SessionGate.Unreadable, repository().open(user))
+        assertEquals(SessionGate.Unreadable(), repository().open(user))
         assertEquals("not waited for", TRIP, currentTime)
         assertEquals("and let go", listOf(company("orgA"), membership("orgA")), stopped)
         // Also when the rulebook has no answer to which company that is: the account comes first.
-        assertEquals(SessionGate.Unreadable, repository(CannedEngine(rules - "organizationIdFromValue")).open(user))
+        assertEquals(SessionGate.Unreadable(), repository(CannedEngine(rules - "organizationIdFromValue")).open(user))
         assertEquals(SessionGate.RulesUnavailable, run { pat("orgA"); repository(CannedEngine(rules - "organizationIdFromValue")).open(user) })
     }
 
@@ -242,7 +242,7 @@ class SessionOpeningReadsTest {
     @Test fun aCompanyThatCannotBeReadIsAskedForAgainAndThenTakenFromThisPhone() = runTest {
         pat("orgA")
         server[company("orgA")] = Answer(offline())
-        assertEquals(SessionGate.Unreadable, repository().open(user))
+        assertEquals(SessionGate.Unreadable("orgA"), repository().open(user))
         // Beside the account, for the probe, and for the session with this phone's copy behind it.
         assertEquals(listOf("0", "1", "2"), asked.filter { it.endsWith(company("orgA")) }.map { it.substringBefore(' ') })
         server[company("orgA")] = Answer(offline(), cached = DocumentRead.Found(mapOf("name" to "Acme, kept"), fromCache = true))
@@ -259,11 +259,11 @@ class SessionOpeningReadsTest {
         }
         fun orgA(vararg fields: Pair<String, Any?>) { server[company("orgA")] = Answer(found("name" to "Acme Build", *fields)) }
         for (remembered in listOf("orgA", null)) {
-            assertEquals(SessionGate.OrganizationNotFound, gate(remembered) { server.remove(company("orgA")) })
+            assertEquals(SessionGate.OrganizationNotFound("orgA"), gate(remembered) { server.remove(company("orgA")) })
             assertEquals(SessionGate.Deactivated("orgA"), gate(remembered, "isActive" to false))
             assertEquals("also when the company cannot be read", SessionGate.Deactivated("orgA"), gate(remembered, "isActive" to false) { server[company("orgA")] = Answer(offline()) })
-            assertEquals("a locked company before it", SessionGate.TrialBlocked("Call the office."), gate(remembered, "isActive" to false) { orgA("trialAccessBlocked" to true) })
-            assertEquals(SessionGate.TrialBlocked("Second trial."), gate(remembered) { orgA("isTrial" to true) })
+            assertEquals("a locked company before it", SessionGate.TrialBlocked("Call the office.", "orgA"), gate(remembered, "isActive" to false) { orgA("trialAccessBlocked" to true) })
+            assertEquals(SessionGate.TrialBlocked("Second trial.", "orgA"), gate(remembered) { orgA("isTrial" to true) })
             assertEquals(SessionGate.OrganizationDeleted("Acme Build", "Deleted.", "orgA"), gate(remembered) { orgA("deletion" to mapOf("status" to "scheduled"), "billing" to mapOf("status" to "canceled")) })
             assertEquals(SessionGate.SubscriptionLapsed("Lapsed.", "orgA"), gate(remembered) { orgA("billing" to mapOf("status" to "canceled")) })
             assertTrue(gate(remembered, "policyAccepted" to false) is SessionGate.LegalTerms)
@@ -271,8 +271,8 @@ class SessionOpeningReadsTest {
         assertEquals(SessionGate.NoOrganization, gate(null) { server.remove(account) })
         // Another company: off it, not there, unreadable, turned off there.
         assertOpens("orgA", "manager", gate("orgB") { server[company("orgB")] = Answer(found("name" to "Bob's Co")); server.remove(membership("orgB")) })
-        assertEquals(SessionGate.OrganizationNotFound, gate("orgB") { server.remove(company("orgB")) })
-        assertEquals(SessionGate.Unreadable, gate("orgB") { server[company("orgB")] = Answer(offline()) })
+        assertEquals(SessionGate.OrganizationNotFound("orgB"), gate("orgB") { server.remove(company("orgB")) })
+        assertEquals(SessionGate.Unreadable("orgB"), gate("orgB") { server[company("orgB")] = Answer(offline()) })
         assertEquals(SessionGate.Deactivated("orgB"), gate("orgB") { server[membership("orgB")] = Answer(found("role" to "operative", "accountActive" to false)) })
         assertEquals(SessionGate.OrganizationRefused("Refused: failed.", "orgB"), gate("orgB") { orgB(); server[membership("orgB")] = Answer(offline()) })
     }
