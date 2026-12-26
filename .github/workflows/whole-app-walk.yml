@@ -92,7 +92,7 @@ jobs:
           WEB_REF: ''
         run: node scripts/fetch-web-firebase-rules.mjs "$RULES_DIR"
       - name: Firebase CLI
-        run: npm install -g firebase-tools@15.39.0
+        run: npm install -g --before=2026-12-26T00:00:00Z firebase-tools@15.39.0
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
