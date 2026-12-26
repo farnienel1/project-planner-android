@@ -269,8 +269,8 @@ class BookingReplayTest {
         // The alert says the same, never "cancelled or deleted on another device".
         assertEquals("You no longer have permission", alert)
         assertEquals(1, notified.size)
-        // Both are asked of the booking's own company, on the server.
-        assertEquals(setOf(company, tombstone), sink.looked.map { it.first }.toSet())
+        // Both are asked of the booking's own company, on the server (after the writer's own look for the booking itself).
+        assertEquals(listOf("organizations/o1/bookings/n1", company, tombstone), sink.looked.map { it.first })
     }
 
     @Test fun aRefusedNewBookingOfACompanyTheyLeftSaysSo() = runTest {
