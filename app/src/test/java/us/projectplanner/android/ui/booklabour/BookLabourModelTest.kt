@@ -140,6 +140,7 @@ class BookLabourModelTest {
                 RuleAnswer.Value(JsonNull)
             }
             // Book yourself in's hours page, on a 07:30–16:00 day with an unpaid 12:00–12:30 break and time and a half.
+            "bookingStandardDayOn" -> RuleAnswer.Value(args[0])
             "slotInterval" -> when (((args[0] as JsonObject)["timeSlot"] as JsonPrimitive).content) {
                 "AM" -> RuleAnswer.Value(obj("start" to JsonPrimitive(450), "end" to JsonPrimitive(720)))
                 "PM" -> RuleAnswer.Value(obj("start" to JsonPrimitive(720), "end" to JsonPrimitive(960)))

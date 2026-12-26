@@ -65,6 +65,16 @@ class ScheduleWarningWrappersTest {
         assertEquals(Maybe(null), engine.slotInterval(objOf("""{"timeSlot":"OVERTIME"}"""), late))
     }
 
+    /** A Saturday with its own 07:30 to 13:00 window: a full day there ends at 13:00, on a Friday at 16:00. */
+    @Test fun aNamedSlotOnAWeekendTakesThatDaysOwnWindow() = runTest {
+        val policy = objOf(
+            """{"standardDayStart":"07:30","standardDayEnd":"16:00","unpaidBreakMinutes":30,"standardPaidHours":8,"breakWindowStart":"12:00","breakWindowEnd":"12:30","weekdayOutsideStandardMultiplier":1.5,"saturday":{"allHoursAtMultiplierMode":false,"allHoursMultiplier":2,"definedWindowStart":"07:30","definedWindowEnd":"13:00","countsAsStandardHours":8,"outsideWindowMultiplier":2,"sameAsSaturday":false,"breakPaid":true},"sunday":{"allHoursAtMultiplierMode":true,"allHoursMultiplier":2,"definedWindowStart":"07:30","definedWindowEnd":"16:00","countsAsStandardHours":8,"outsideWindowMultiplier":2,"sameAsSaturday":false,"breakPaid":true}}""",
+        )
+        suspend fun fullDay(dayKey: String) = engine.slotInterval(objOf("""{"timeSlot":"FULL DAY"}"""), engine.bookingStandardDayOn(policy, dayKey)!!)
+        assertEquals(Maybe(objOf("""{"start":450,"end":960}""")), fullDay("2026-12-11"))
+        assertEquals(Maybe(objOf("""{"start":450,"end":780}""")), fullDay("2026-12-12"))
+    }
+
     @Test fun dailySettingsAreReadForEachDayOrNotAtAll() = runTest {
         fun input(live: String) = objOf(
             """{"organizationId":"org1","liveOrganizationId":"$live","dayKey":"2026-12-09","timeZone":"$zone","now":"2026-12-09T10:00:00.000Z",

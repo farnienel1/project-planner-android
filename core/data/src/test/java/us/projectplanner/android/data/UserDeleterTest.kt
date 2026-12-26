@@ -625,6 +625,25 @@ class UserDeleterTest {
         assertEquals(1, gone.sink.transactionRuns)
     }
 
+    /** Cut off after the server had it, and the look at it failed: the second send is refused, as all is gone, and it is done. */
+    @Test
+    fun aSecondSendRefusedBecauseTheFirstArrivedIsDone() = runTest {
+        val writes = setup().also { it.deleter.delete(session, loaded()) }.sink.committed.flatten()
+        assertTrue("the bookings go in a transaction", writes.isNotEmpty())
+        val stored = defaultReads().documents.toMutableMap()
+        val unread = writes.map { it.first }.toMutableSet()
+        val s = setup(reads = Reads(stored, defaultReads().rows, failing = unread))
+        s.sink.transactionErrors += listOf(Refusal("unavailable"), Refusal("permission-denied"))
+        s.sink.beforeTransaction = { run ->
+            if (run == 2) {
+                for ((path, fields) in writes) stored[path] = fields?.let { json("{}") }
+                unread.clear()
+            }
+        }
+        assertEquals(UserDeleteResult.Deleted(null), s.deleter.delete(session, loaded()))
+        assertEquals("sent twice, and looked at after each", 2, s.sink.transactionRuns)
+    }
+
     /** iOS `PersonDeleteStopped`: the account is gone and a later step was refused, so what is left behind is said; it read as done. */
     @Test
     fun aDeleteThatStopsPartWaySaysWhatWasNotRemoved() = runTest {
