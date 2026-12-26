@@ -207,13 +207,16 @@ class TaskEditControllerTest {
     }
 
     /** The rulebook's answers for [makerEngine] when nobody is loaded yet: it names and offers nobody (`taskOwnPerson`, `taskAssigneeCandidates`). */
-    private fun slowPeopleEngine() = Canned(
+    private fun slowPeopleEngine() = Canned(slowPeopleAnswers())
+
+    private fun slowPeopleAnswers(): List<JsonObject> =
         canned["calls"]!!.jsonArray.map { it.jsonObject } + listOf(
             canned("newTaskAssignees", """{"email":"$makerEmail","managers":[],"operatives":[]}""", """{"managerIds":[],"operativeIds":[]}"""),
             canned("newTaskAssignees", """{"email":"$makerEmail","managers":${refs["managers"]},"operatives":${refs["operatives"]}}""", """{"managerIds":[],"operativeIds":["op1"]}"""),
             canned("taskAssigneeCandidates", """{"managers":[],"operatives":[],"roster":${refs["roster"]}}""", """{"managerIds":[],"operativeIds":[],"goneIds":[],"leftovers":[]}"""),
-        ),
-    )
+            canned("newTaskAssignees", """{"email":"$makerEmail","managers":${refs["managers"]},"operatives":[]}""", """{"managerIds":[],"operativeIds":[]}"""),
+            canned("taskAssigneeCandidates", """{"managers":${refs["managers"]},"operatives":[],"roster":${refs["roster"]}}""", """{"managerIds":["m1"],"operativeIds":[],"goneIds":[],"leftovers":[]}"""),
+        )
 
     private fun canned(function: String, input: String, answer: String) = JsonObject(mapOf(
         "function" to JsonPrimitive(function), "args" to JsonArray(listOf(Json.parseToJsonElement(input))), "answer" to Json.parseToJsonElement(answer),
@@ -266,14 +269,74 @@ class TaskEditControllerTest {
         assertEquals(listOf("op1"), c.form.value!!.operatives.map { it.id })
     }
 
-    /** The maker taken off stays off when the board comes again, and Edit task never gets anybody by itself. */
-    @Test fun peopleComingAgainPutNobodyBack() = runTest {
+    /** The managers' list and the operatives' come one after the other: the form waits for both. */
+    @Test fun theSecondPeopleListComesInToo() = runTest {
+        val engine = slowPeopleEngine()
+        val c = TaskEditController(engine, FakeEditing(), this, makerSession(), nowMs = { clock })
+        c.openNew(board().copy(operativeRows = emptyList()), "J1")
+        advanceUntilIdle()
+        assertEquals(listOf("m1") to emptyList<String>(), c.form.value!!.let { it.managers.map { p -> p.id } to it.operatives.map { p -> p.id } })
+        c.peopleCame(board().copy(listsLoaded = true))
+        val ui = c.form.value!!
+        assertTrue(engine.missed.toString(), engine.missed.isEmpty())
+        assertEquals(listOf("op1"), ui.operatives.map { it.id })
+        assertEquals("the maker, an operative", listOf("op1"), ui.draft.operativeIds)
+        assertFalse(ui.changed)
+        assertFalse("both have come", ui.waitsForPeople)
+    }
+
+    /** Whoever the person ticked or took off while the lists were still coming stays as they left it. */
+    @Test fun theListsComingAgainPutNobodyBack() = runTest {
         val c = TaskEditController(slowPeopleEngine(), FakeEditing(), this, makerSession(), nowMs = { clock })
         c.openNew(board(), "J1")
         advanceUntilIdle()
+        assertTrue("the server has not answered yet", c.form.value!!.waitsForPeople)
         c.togglePerson(manager = false, id = "op1")
+        c.togglePerson(manager = true, id = "m1")
+        c.peopleCame(board().copy(listsLoaded = true))
+        assertEquals(listOf("m1") to emptyList<String>(), c.form.value!!.draft.let { it.managerIds to it.operativeIds })
+        assertFalse(c.form.value!!.waitsForPeople)
+    }
+
+    /** With the lists there from the start nothing is asked again. */
+    @Test fun aNewTaskWithBothListsReadDoesNotWait() = runTest {
+        val engine = slowPeopleEngine()
+        val c = TaskEditController(engine, FakeEditing(), this, makerSession(), nowMs = { clock })
+        c.openNew(board().copy(listsLoaded = true), "J1")
+        advanceUntilIdle()
+        assertFalse(c.form.value!!.waitsForPeople)
+        val asked = engine.asked.size
         c.peopleCame(board())
-        assertEquals(emptyList<String>(), c.form.value!!.draft.operativeIds)
+        assertEquals(asked, engine.asked.size)
+    }
+
+    /** Android closed the app while the form still waited: brought back with the lists there, its maker is on it. */
+    @Test fun aNewTaskBroughtBackGetsItsMakerToo() = runTest {
+        val first = TaskEditController(slowPeopleEngine(), FakeEditing(), this, makerSession(), nowMs = { clock })
+        first.openNew(board().copy(managerRows = emptyList(), operativeRows = emptyList()), "J1")
+        advanceUntilIdle()
+        first.change(first.form.value!!.draft.copy(title = "Order sand"))
+        val filled = first.filled()!!
+        val c = TaskEditController(slowPeopleEngine(), FakeEditing(), this, makerSession(), nowMs = { clock })
+        c.reopen(board().copy(listsLoaded = true), null, filled)
+        advanceUntilIdle()
+        assertTrue(c.form.value!!.waitsForPeople)
+        c.peopleCame(board().copy(listsLoaded = true))
+        assertEquals(listOf("op1"), c.form.value!!.draft.operativeIds)
+        assertEquals("Order sand", c.form.value!!.draft.title)
+        assertFalse(c.form.value!!.waitsForPeople)
+    }
+
+    /** No answer from the rulebook while nobody can be offered: said, with Try again, and what was typed stays. */
+    @Test fun noAnswerForThePeopleThatCameIsSaid() = runTest {
+        val engine = Canned(slowPeopleAnswers().filterNot { it["function"]!!.jsonPrimitive.content == "newTaskAssignees" && "\"op1\"" in it["answer"].toString() })
+        val c = TaskEditController(engine, FakeEditing(), this, makerSession(), nowMs = { clock })
+        c.openNew(board().copy(managerRows = emptyList(), operativeRows = emptyList()), "J1")
+        advanceUntilIdle()
+        assertNull(c.alert.value)
+        c.peopleCame(board())
+        assertTrue(c.alert.value is TaskAlert.RulesUnavailable)
+        assertTrue(c.form.value!!.waitsForPeople)
     }
 
     /** The email of the person's own document first, as elsewhere. */
