@@ -28,6 +28,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import us.projectplanner.android.data.offline.DocumentCreatePayload
 import us.projectplanner.android.data.offline.OutboxEntry
 import us.projectplanner.android.data.offline.OutboxOperation
@@ -41,6 +42,7 @@ import us.projectplanner.android.rulebook.leaveCalendarDayColours
 import us.projectplanner.android.rulebook.leavePhoneLists
 import us.projectplanner.android.rulebook.leaveRowsForPerson
 import us.projectplanner.android.rulebook.englishDayKeyTexts
+import us.projectplanner.android.rulebook.ownLeaveSlotChangeAllowed
 import us.projectplanner.android.rulebook.parseHolidays
 import us.projectplanner.android.rulebook.parseUserDocument
 import us.projectplanner.android.rulebook.text
@@ -264,6 +266,11 @@ sealed interface AnnualLeaveState {
          * [mine]'s with the requests still queued on this phone.
          */
         val request: LeaveRequestBasis? = null,
+        /**
+         * The records of [dayKinds] whose day part their owner may not change (`ownLeaveSlotChangeAllowed` said no, 1.198.0
+         * P956): a tap on such a half day answers as a day that is booked (RULEBOOK §9).
+         */
+        val fixedSlotRecordIds: Set<String> = emptySet(),
         /** The month's days in words for TalkBack (`englishDayKeyText` `dayMonthYear`, "14 December 2026"); empty without an answer. */
         val spokenDays: Map<String, String> = emptyMap(),
         /** The same for the Team calendar's month ([teamDays]). */
@@ -279,6 +286,20 @@ sealed interface AnnualLeaveState {
         /** What the Team page's own figures and list are worked out from ([AnnualLeaveData.teamFigures]). Null in tests with no Team. */
         val team: TeamLeaveBasis? = null,
     ) : AnnualLeaveState
+}
+
+/**
+ * The ids of [records] behind the partly taken days of [dayKinds] (`leaveDayKind`: a record, not locked) whose day part the
+ * person themself may not change (`ownLeaveSlotChangeAllowed`). Null without an answer.
+ */
+internal suspend fun RulebookEngine.fixedSlotRecordIds(records: List<JsonObject>, dayKinds: Collection<JsonObject>, selfBooks: Boolean, viewer: JsonObject): Set<String>? {
+    val shown = dayKinds.filter { (it["isLocked"] as? JsonPrimitive)?.booleanOrNull != true }.mapNotNull { it.text("recordId") }.toSet()
+    val fixed = mutableSetOf<String>()
+    for (record in records) {
+        val id = record.text("id")?.takeIf { it in shown } ?: continue
+        if (!(ownLeaveSlotChangeAllowed(record, selfBooks, viewer) ?: return null)) fixed += id
+    }
+    return fixed
 }
 
 /** What the Team page shows besides the calendar, and what its figures are worked out from. Built with the page itself. */
@@ -549,6 +570,7 @@ class AnnualLeaveData(
         // The month's days: calendar counting on the organisation's day key, no zone involved.
         val dayKeys = (1..month.lengthOfMonth()).map { month.atDay(it).toString() }
         val dayKinds = dayKeys.zip(engine.leaveDayKinds(dayKeys.map { mineRecords to it }, zone, nonWorking) ?: return unavailable).toMap()
+        val fixedSlots = engine.fixedSlotRecordIds(mineRecords, dayKinds.values, selfBooks, team.viewer) ?: return unavailable
         // My leave's lists: the rulebook's rows, one per record, from the organisation's today, each with its manager's note
         // and what it offers its owner (whether their leave saves approved decides it).
         val myLists = engine.leavePhoneLists(mineRecords, today, zone, nonWorking, selfBooks) ?: return unavailable
@@ -677,6 +699,7 @@ class AnnualLeaveData(
             alsoOff = clashes.alsoOff,
             weekendDayKeys = weekend,
             request = request,
+            fixedSlotRecordIds = fixedSlots,
             spokenDays = spokenDays,
             teamSpokenDays = teamSpokenDays,
             lists = myLists,

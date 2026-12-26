@@ -233,6 +233,14 @@ class AnnualLeaveDataTest {
         assertEquals(setOf("2026-12-05", "2026-12-06", "2026-12-12", "2026-12-13", "2026-12-19", "2026-12-20", "2026-12-26", "2026-12-27"), s.weekendDayKeys)
     }
 
+    /** 1.198.0 (P956): Ollie asks for leave, so an approved half day of theirs is fixed and a waiting one is not. */
+    @Test fun anApprovedHalfDayOfSomebodyWhoAsksIsFixed() = runTest(timeout = 120.seconds) {
+        val docs = stored() + ("holidayBookings" to stored().getValue("holidayBookings") + leave("h-half", "ollie", "2026-12-16", "2026-12-16", "Approved", slot = "PM"))
+        val s = state("ollie", docs)
+        assertEquals("approvedHalf" to "pendingHalf", kind(s, "2026-12-16") to kind(s, "2026-12-18"))
+        assertEquals(setOf("h-half"), s.fixedSlotRecordIds)
+    }
+
     @Test fun theMonthMovesFromTheOrganisationsToday() = runTest(timeout = 120.seconds) {
         val s = state("ollie", monthOffset = 2)
         assertEquals("2027-02", s.monthKey)

@@ -607,7 +607,7 @@ class BookingSaver(
         }
         kept.keys.removeAll { id -> BOOKING_COLLECTIONS.any { refKey(it, id) in alreadyReplaced } }
 
-        return BookingSaveReport(outcome(results.values + notListed, plan), results, tellBooked(session, input, results, byId))
+        return BookingSaveReport(outcome(results.values + notListed, plan), results, tellBooked(session, input, results, byId, documents))
     }
 
     private suspend fun outcome(results: Collection<BookingRequestResult>, plan: BookingSavePlan): BookingSaveOutcome =
@@ -962,21 +962,26 @@ class BookingSaver(
 
     /**
      * iOS `notifyBookedUsers` after the save: every kept booking, its days grouped per person. A save has one place: its job,
-     * or the place of a manager's booking that is on none (web `managerBookingForNotice`).
+     * or the place of a manager's booking that is on none (web `managerBookingForNotice`). Each person's row names the ids
+     * their bookings are stored under, so a second booking on the same day and job is told too (P954); a save queued offline
+     * is stored under the same ids when it is sent.
      */
     private fun tellBooked(
         session: Session,
         input: BookingSaveInput,
         results: Map<String, BookingRequestResult>,
         byId: Map<String, BookingSaveRequest>,
+        documents: Map<String, Built>,
     ): Job? {
         val context = input.notices ?: return null
         val daysByPerson = LinkedHashMap<String, MutableList<String>>()
+        val idsByPerson = LinkedHashMap<String, MutableList<String>>()
         for ((requestId, result) in results) {
             if (result is BookingRequestResult.NotSaved) continue
             val request = byId[requestId] ?: continue
             val days = daysByPerson.getOrPut(request.personId) { mutableListOf() }
             if (request.dayKey !in days) days += request.dayKey
+            documents[requestId]?.document?.let { idsByPerson.getOrPut(request.personId) { mutableListOf() } += it.documentId }
         }
         if (daysByPerson.isEmpty()) return null
         val place = if (context.job != null) null else input.requests.firstNotNullOfOrNull { request ->
@@ -990,7 +995,7 @@ class BookingSaver(
             catalogue = context.catalogue,
             job = context.job,
             jobCatalogue = context.jobCatalogue,
-            people = daysByPerson.map { (person, days) -> BookedPerson(person, days.sorted()) },
+            people = daysByPerson.map { (person, days) -> BookedPerson(person, days.sorted(), idsByPerson[person].orEmpty()) },
             place = place,
         )
         return scope.launch { notices.bookingCreated(save) }

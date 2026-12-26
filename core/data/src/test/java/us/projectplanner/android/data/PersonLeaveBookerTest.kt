@@ -57,6 +57,8 @@ class PersonLeaveBookerTest {
 
     /** The rows handed to the notice writer, with who wrote them. */
     private val told = mutableListOf<Pair<List<JsonObject>, String>>()
+    /** The `changedAtMs` each `holidayBookedForYouNotice` was asked with (absent for a booking). */
+    private val changedAt = mutableListOf<JsonElement?>()
     /** What `canBookLeaveFor` was asked about (the person's id). */
     private val askedAbout = mutableListOf<String?>()
 
@@ -88,7 +90,7 @@ class PersonLeaveBookerTest {
             JsonArray(a[0].jsonArray.map { doc -> JsonObject(doc.jsonObject["data"]!!.jsonObject + ("id" to doc.jsonObject["id"]!!)) })
         },
         // The pack's rows for these inputs (node, 23 Dec), keyed on what the test checks.
-        "holidayBookedForYouNotice" to { a -> noticeRow(a[0].jsonObject, "holiday_booked_for_you", "bookedBy") },
+        "holidayBookedForYouNotice" to { a -> changedAt += a[0].jsonObject["changedAtMs"]; noticeRow(a[0].jsonObject, "holiday_booked_for_you", "bookedBy") },
         "holidayCancelledByManagerNotice" to { a -> noticeRow(a[0].jsonObject, "holiday_cancelled_by_manager", "manager") },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
         "canBookLeaveFor" to { a ->
@@ -149,8 +151,9 @@ class PersonLeaveBookerTest {
         engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), online, newId = { "B1" }, lateRefused = { lateRefusals++ },
         notices = CompanyActivityNotices { rows, actor -> told += rows to actor; NoticeReport() },
         // A notice of a write that lands late is sent at once, in the callback, so the test sees it.
-        scope = CoroutineScope(Dispatchers.Unconfined),
+        scope = CoroutineScope(Dispatchers.Unconfined), now = { clock++ },
     )
+    private var clock = 1_796_000_000_000L
 
     private val heldPath = "organizations/o1/holidayBookings/H1"
 
@@ -284,6 +287,17 @@ class PersonLeaveBookerTest {
         assertEquals("holiday_booked_for_you", text(row["type"]))
         assertEquals("Lee for 2026-12-22 (FULL DAY)", text(row["message"]))
         assertEquals("H1", text(row["relatedId"]))
+    }
+
+    /** 1.198.0: a change is told with its own moment, so a second one is a notice of its own; a booking has none. */
+    @Test fun eachChangeIsANoticeOfItsOwn() = runTest {
+        val b = booker()
+        b.book(basis(), "2026-12-21", "PM")
+        b.changeSlot(basis(), held, "FULL DAY")
+        b.changeSlot(basis(), held, "PM")
+        b.changeSlot(basis(), held, "AM") // The part it has already: nothing changed, nobody told.
+        assertEquals(listOf(null, JsonPrimitive(1_796_000_000_000L), JsonPrimitive(1_796_000_000_001L)), changedAt)
+        assertEquals(3, told.size)
     }
 
     @Test fun nothingSavedTellsNobody() = runTest {

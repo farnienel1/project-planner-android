@@ -23,6 +23,7 @@ import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.rulebook.OfflineSyncResultKind
 import us.projectplanner.android.rulebook.OfflineSyncResultReason
 import us.projectplanner.android.rulebook.ServerCopy
 import us.projectplanner.android.rulebook.ServerCopyState
@@ -269,6 +270,7 @@ class WaitingChangesTest {
         r.putAside("u1", null)
         assertEquals(1, r.replay("u1").refused)
         assertEquals(listOf("new" to OfflineSyncResultReason.MISSING), reasons())
+        assertEquals("said as a new booking, not a change of one", OfflineSyncResultKind.CREATE, results.records.value.single().kind)
         assertTrue(sink.written.isEmpty() && sink.batches.isEmpty())
     }
 

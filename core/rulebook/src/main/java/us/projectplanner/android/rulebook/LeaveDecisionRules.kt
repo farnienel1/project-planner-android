@@ -78,6 +78,16 @@ suspend fun RulebookEngine.ownLeaveRowAction(record: JsonObject, selfBooks: Bool
         args(record, JsonObject(mapOf("selfBooks" to JsonPrimitive(selfBooks), "todayDayKey" to JsonPrimitive(todayDayKey)))),
     ).valueOrNull().textOrNull()
 
+/**
+ * `ownLeaveSlotChangeAllowed(record, { selfBooks, viewer })` (1.198.0, P956; RULEBOOK §9): whether the person may change
+ * their own [record] between full day and half day, as the server allows it: a request still waiting always, approved leave
+ * only with [selfBooks] (`canSelfBookAnnualLeave`), or stored under an older id of theirs only for an admin. [viewer] is the
+ * signed-in person as `canDecideLeave` takes them. Null without an answer. iOS twin: not yet.
+ */
+suspend fun RulebookEngine.ownLeaveSlotChangeAllowed(record: JsonObject, selfBooks: Boolean, viewer: JsonObject): Boolean? =
+    (call("ownLeaveSlotChangeAllowed", args(record, JsonObject(mapOf("selfBooks" to JsonPrimitive(selfBooks), "viewer" to viewer)))).valueOrNull() as? JsonPrimitive)
+        ?.takeUnless { it.isString }?.content?.toBooleanStrictOrNull()
+
 /** `OWN_LEAVE_REMOVE_COPY` (1.133.0, P300): "Remove this booking?", Remove / Keep it, "Annual leave removed.". */
 data class OwnLeaveRemoveCopy(val confirmTitle: String, val confirmLabel: String, val keepLabel: String, val removed: String)
 

@@ -104,7 +104,7 @@ class KeepingWorkRulesTest {
     /** The two new reasons on the Not synced page. */
     @Test fun theNotSyncedPageHasWordsForWhatWaitedTooLongAndACompanyTheyLeft() = runTest {
         val c = cases("offlineSyncResultRows", 1).last { it.getValue("input").jsonArray.any { row -> row.jsonObject.text("reason") == OfflineSyncResultReason.WAITED_TOO_LONG } }
-        val rows = engine.offlineSyncResultRows(c.getValue("input").jsonArray.map { it.jsonObject }, "Europe/London")!!
+        val rows = engine.offlineSyncResultRows(c.getValue("input").jsonArray.map { it.jsonObject }, "Europe/London", openOrganizationId = null)!!
         assertEquals(c.expected.jsonArray.map { it.jsonObject.text("detail") }, rows.map { it.detail })
         assertEquals(c.expected.jsonArray.map { it.jsonObject.text("title") }, rows.map { it.title })
     }
@@ -116,7 +116,7 @@ class KeepingWorkRulesTest {
             "attempted" to JsonObject(attempted.associate { (key, value) -> key to JsonPrimitive(value) }),
         ))
         val rows = engine.offlineSyncResultRows(
-            listOf(row("a", "dayKey" to "2027-01-05", "place" to "Annual leave request"), row("b", "place" to "My profile")), "Europe/London",
+            listOf(row("a", "dayKey" to "2027-01-05", "place" to "Annual leave request"), row("b", "place" to "My profile")), "Europe/London", openOrganizationId = null,
         )!!
         assertEquals(listOf("You tried to change Tue 5 Jan · Annual leave request", "You tried to change My profile"), rows.map { it.title })
         assertEquals(listOf("2027-01-05", null), rows.map { it.dayKey })
