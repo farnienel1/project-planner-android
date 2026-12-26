@@ -1440,7 +1440,8 @@ object DataModule {
 
     /**
      * Create Personal Site Audit (wave 7 slice 1, A53; iOS `PersonalSiteAuditViews.swift`, `FirebaseBackend+PayeClaims.swift`):
-     * the shared upload helper, one new document with server `createdAt`, online only (`personal_site_audits.save`), no notices.
+     * the shared upload helper, one new document with server `createdAt`, no notices; without a signal it waits on this phone
+     * with the job audits (`site_audit.submit`, 1.190.0 point 64).
      */
     @Provides @Singleton
     fun providePersonalSiteAuditEditor(
@@ -1450,12 +1451,14 @@ object DataModule {
         gate: OfflineGate,
         connectivity: Connectivity,
         auth: AuthRepository,
+        siteAudits: SiteAuditSender,
     ): PersonalSiteAuditEditor = PersonalSiteAuditEditor(
         engine, writer, uploader, gate, connectivity.isOnline,
         // App-wide, so a held audit's late refusal still deletes its photos after the form is closed (known issue #128),
         // but only while the person who saved is still signed in. A clean-up that throws is logged, never a crash.
         afterwards = afterwardsScope { logAfterwards("A clean-up after a held save failed", it) },
         signedInUid = { auth.currentUid },
+        keep = siteAudits::keepPersonal,
     )
 
     /**

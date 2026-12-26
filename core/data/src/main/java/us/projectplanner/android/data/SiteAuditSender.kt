@@ -9,7 +9,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -18,6 +17,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -45,6 +45,8 @@ import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.parseSiteAudits
 import us.projectplanner.android.rulebook.personalSiteAuditValidationError
+import us.projectplanner.android.rulebook.personalSiteAuditWriteFields
+import us.projectplanner.android.rulebook.personalSiteAuditsCollection
 import us.projectplanner.android.rulebook.siteAuditEditError
 import us.projectplanner.android.rulebook.siteAuditFieldLimitError
 import us.projectplanner.android.rulebook.siteAuditPhotoObjectPath
@@ -201,6 +203,9 @@ interface SiteAuditSending {
  * Discard deletes the photos already up only where `fileDeletePermission` allows and only when the server says the audit
  * was not saved. Photos and documents are only ever sent as the person who made the audit ([signedIn]).
  *
+ * **A personal site audit** saved without a signal ([keepPersonal]; 1.190.0 point 64, §26) waits and is sent the same way, under
+ * the same `site_audit.submit`: its photos under its owner's own name, its document by `personalSiteAuditWriteFields`.
+ *
  * **Changing a saved audit** ([change]; P702, iOS `submitAudit` with `existingAudit`, web `siteAuditStore`) is never kept
  * for later: what `offlineAvailability` answers for an action its table does not name, "onlineOnly". `siteAuditEditError`
  * checks it, new photos go up under names of their own, and one transaction writes [siteAuditChange] over the audit read
@@ -320,6 +325,26 @@ class SiteAuditSender(
         return SiteAuditSubmit.Kept
     }
 
+    /**
+     * Keeps [audit], a personal one [PersonalSiteAuditEditor] has checked, with a copy of each item's photo ([photos], by item
+     * id), then sends it when there is a signal. False when the phone could not keep it: nothing of it is left here.
+     */
+    suspend fun keepPersonal(session: Session, audit: SiteAuditDraft, photos: Map<String, File>): Boolean {
+        val owner = SiteAuditDraftOwner(session)
+        val items = audit.items.map { item ->
+            val name = photos[item.id]?.let { store.addPhoto(owner, audit.id, item.id, it, copy = true) }
+            item.copy(photo = name ?: return dropped(owner, audit.id))
+        }
+        if (!store.save(owner, audit.copy(items = items))) return dropped(owner, audit.id)
+        start(session, audit.id, SyncWriteTrigger.USER_ACTION)
+        return true
+    }
+
+    private suspend fun dropped(owner: SiteAuditDraftOwner, id: String): Boolean {
+        store.remove(owner, id)
+        return false
+    }
+
     override fun retry(session: Session, id: String) = start(session, id, SyncWriteTrigger.USER_ACTION)
 
     /** Sends every audit [session]'s person has submitted here and not sent: when their session opens, and on reconnect. */
@@ -365,12 +390,12 @@ class SiteAuditSender(
         if (!online.value) return SiteAuditSendState.Waiting
         val none = SiteAuditSendState.NotSent(rulesUnavailable = true)
         // Asked again on every try: it may have waited while their access changed.
-        if (!(engine.canOpenSiteAudit(session.userDocument) ?: return none)) return SiteAuditSendState.NotSent()
+        if (!draft.personal && !(engine.canOpenSiteAudit(session.userDocument) ?: return none)) return SiteAuditSendState.NotSent()
         val created = draft.createdAtMs ?: return SiteAuditSendState.NotSent()
         for ((index, item) in draft.items.withIndex()) {
             if (item.imageUrl != null) continue
             say(id, SiteAuditSendState.Uploading(index + 1, draft.items.size))
-            val sent = sendPhoto(session, id, id, created, item)
+            val sent = sendPhoto(session, id, id, created, item, draft.personal)
             val url = sent.url ?: return sent.refusal
             draft = store.update(owner, id) { kept ->
                 kept.copy(items = kept.items.map { if (it.id == item.id) it.copy(imageUrl = url, imagePath = sent.path) else it })
@@ -379,18 +404,18 @@ class SiteAuditSender(
         }
         say(id, SiteAuditSendState.Saving)
         // Once it is on its way to the server, a sign-out or Discard waits for the answer.
-        return withContext(NonCancellable) { write(session, draft, created, trigger) }
+        return withContext(NonCancellable) { if (draft.personal) writePersonal(session, draft, created, trigger) else write(session, draft, created, trigger) }
     }
 
     /** A photo that went up: its name and its link; no [url]: why not. */
     private class PhotoSent(val path: String?, val url: String?, val refusal: SiteAuditSendState.NotSent)
 
     /** Sends the photo of [item], kept in the [folder] of a draft, for the audit [id]. */
-    private suspend fun sendPhoto(session: Session, folder: String, id: String, created: Long, item: SiteAuditDraftItem): PhotoSent {
+    private suspend fun sendPhoto(session: Session, folder: String, id: String, created: Long, item: SiteAuditDraftItem, personal: Boolean = false): PhotoSent {
         val source = UploadSource(store.photo(SiteAuditDraftOwner(session), folder, item.photo), item.fileName, item.declaredType, photo = true)
         var path: String? = null
         val outcome = withTimeoutOrNull(photoLimitMs) {
-            uploader.upload(UPLOAD_KIND, source, onStarting = { path = it }) { photoPath(session, id, created, item, it) }
+            uploader.upload(if (personal) PERSONAL_SITE_AUDIT_KIND else UPLOAD_KIND, source, onStarting = { path = it }) { photoPath(session, id, created, item, it, personal) }
         }
         val refusal = when (outcome) {
             is UploadOutcome.Refused -> return PhotoSent(null, null, SiteAuditSendState.NotSent(outcome.message))
@@ -402,8 +427,8 @@ class SiteAuditSender(
         return PhotoSent(path, path?.let { link(it) }, refusal)
     }
 
-    private suspend fun photoPath(session: Session, id: String, created: Long, item: SiteAuditDraftItem, extension: String): String? =
-        engine.siteAuditPhotoObjectPath(PATH_KIND, session.organizationId, session.uid, id, created, item.place, extension)?.value
+    private suspend fun photoPath(session: Session, id: String, created: Long, item: SiteAuditDraftItem, extension: String, personal: Boolean): String? =
+        engine.siteAuditPhotoObjectPath(if (personal) PERSONAL_PHOTO_PATH_KIND else PATH_KIND, session.organizationId, session.uid, id, created, item.place, extension)?.value
 
     private suspend fun link(path: String): String? = try {
         withTimeoutOrNull(LINK_LIMIT_MS) { links.downloadUrl(path) }?.takeIf { it.isNotBlank() }
@@ -424,13 +449,34 @@ class SiteAuditSender(
         else engine.siteAuditVisibilityToSave(open.userDocument, draft.visibleToOperatives, stored = null) ?: return none
         val audit = document(session, draft.copy(visibleToOperatives = visible), job, dayStart, created, moments::at) { it.imageUrl.orEmpty() }
         val fields = RulebookWrite.fromAnswer(engine.siteAuditWriteFields(null, audit))?.set?.takeIf { it.isNotEmpty() } ?: return none
-        val path = path(session.organizationId, draft.id)
+        return writeOnce(session, draft.id, path(session.organizationId, draft.id), fields, moments, trigger)
+    }
+
+    /** As [PersonalSiteAuditEditor] writes one, with the moment it was made (web `savePersonalSiteAudit` with `createdAtMs`), never the server's of now. */
+    private suspend fun writePersonal(session: Session, draft: SiteAuditDraft, created: Long, trigger: String): SiteAuditSendState {
+        val none = SiteAuditSendState.NotSent(rulesUnavailable = true)
+        val job = draft.job ?: return none
+        val full = personalAuditShape(
+            job.jobNumber, job.siteName, draft.type, draft.customTitle, draft.date, draft.authorName,
+            draft.items.map { personalAuditItem(it.id, it.title, it.location, it.comments, it.imagePath.orEmpty(), it.takenAtMs) },
+        )
+        val refusal = engine.personalSiteAuditValidationError(full, session.organizationId, session.uid) ?: return none
+        refusal.value?.let { return SiteAuditSendState.NotSent(it) }
+        val fields = (engine.personalSiteAuditWriteFields(session.uid, full, session.organizationId) ?: return none).value ?: return SiteAuditSendState.NotSent()
+        val moments = SiteAuditMoments(writer::timestamp)
+        val path = path(session, draft.id, personal = true) ?: return none
+        return writeOnce(session, draft.id, path, JsonObject(fields + ("createdAt" to moments.at(created))), moments, trigger)
+    }
+
+    /** Only when the audit is not there yet; saved, its copy on the phone goes. */
+    private suspend fun writeOnce(session: Session, id: String, path: String, fields: JsonObject, moments: SiteAuditMoments, trigger: String): SiteAuditSendState {
+        val none = SiteAuditSendState.NotSent(rulesUnavailable = true)
         val result = writer.transaction(session.uid, trigger) {
             if (read(path) == null) create(path, fields, withMetadata = true, tokens = moments.tokens)
         }
         return when (result) {
             is TransactionResult.Committed -> {
-                store.remove(SiteAuditDraftOwner(session), draft.id)
+                store.remove(SiteAuditDraftOwner(session), id)
                 SiteAuditSendState.Saved
             }
             TransactionResult.RulesUnavailable -> none
@@ -466,7 +512,8 @@ class SiteAuditSender(
     suspend fun forReport(session: Session, id: String, newFile: () -> File): SiteAuditForReport {
         val owner = SiteAuditDraftOwner(session)
         val draft = store.load(owner, id) ?: return SiteAuditForReport.Gone
-        val job = draft.job ?: return SiteAuditForReport.Gone
+        // A personal audit's PDF is made on its own page, once it is saved.
+        val job = draft.job?.takeIf { !draft.personal } ?: return SiteAuditForReport.Gone
         val created = draft.createdAtMs ?: return SiteAuditForReport.Gone
         val dayStart = engine.organizationDayStartMs(draft.date, session.timeZone) ?: return SiteAuditForReport.RulesUnavailable
         val copies = store.copyPhotos(owner, id, newFile) ?: return SiteAuditForReport.Gone
@@ -484,21 +531,22 @@ class SiteAuditSender(
         val owner = SiteAuditDraftOwner(session)
         val draft = store.load(owner, id)
         val created = draft?.createdAtMs
+        val personal = draft?.personal == true
         // Each photo's own name, whether or not its upload was heard to finish (deleting one that is not there does nothing).
         val photos = if (created == null) emptyList() else draft.items.mapNotNull { item ->
-            item.imagePath ?: engine.uploadFileExtension(item.fileName)?.let { photoPath(session, id, created, item, it) }
+            item.imagePath ?: engine.uploadFileExtension(item.fileName)?.let { photoPath(session, id, created, item, it, personal) }
         }
         store.remove(owner, id)
         say(id, null)
-        if (photos.isNotEmpty()) deletePhotos(session, id, photos)
+        if (photos.isNotEmpty()) path(session, id, personal)?.let { deletePhotos(session, it, photos) }
     }
 
     /**
      * Only when the server says the audit was never saved: its photos would otherwise be gone from a saved audit. Of a saved
      * one, those [unused] finds in it.
      */
-    private suspend fun deletePhotos(session: Session, id: String, all: List<String>, unused: (JsonObject) -> List<String> = { emptyList() }) {
-        val photos = when (val read = reader.serverOnly(path(session.organizationId, id))) {
+    private suspend fun deletePhotos(session: Session, path: String, all: List<String>, unused: (JsonObject) -> List<String> = { emptyList() }) {
+        val photos = when (val read = reader.serverOnly(path)) {
             DocumentRead.Missing -> all
             is DocumentRead.Found -> unused(FirestoreJson.document(read.data)).ifEmpty { return }
             is DocumentRead.Failed -> return
@@ -508,6 +556,11 @@ class SiteAuditSender(
         val allowed = photos.filter { engine.fileDeletePermission(it, session.organizationId, session.uid, role, now, null) == true }
         uploader.deleteEach(allowed) { signedIn() == session.uid }
     }
+
+    /** Where the audit [id] is stored; null when the rulebook did not name the personal ones' collection. */
+    private suspend fun path(session: Session, id: String, personal: Boolean): String? =
+        if (!personal) path(session.organizationId, id)
+        else engine.personalSiteAuditsCollection()?.takeIf { it.isNotBlank() }?.let { "organizations/${session.organizationId}/$it/$id" }
 
     // MARK: Changing a saved audit
 
@@ -569,7 +622,7 @@ class SiteAuditSender(
             }
         } finally {
             if (sent.isNotEmpty()) withContext(NonCancellable) {
-                deletePhotos(session, opened.id, sent.keys.toList()) { audit ->
+                deletePhotos(session, path(session.organizationId, opened.id), sent.keys.toList()) { audit ->
                     val shown = audit.siteRows("items").map { it.text("imageURL") }
                     sent.filterValues { it == null || it !in shown }.keys.toList()
                 }

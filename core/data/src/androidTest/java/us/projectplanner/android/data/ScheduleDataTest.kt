@@ -337,7 +337,7 @@ class ScheduleDataTest {
         val mine = week(waitingEdit.copy(userId = "ollie"), waitingCreate.copy(userId = "ollie", payload = queueJson.encodeToJsonElement(BookingSavePayload.serializer(), BookingSavePayload(
             collection = "bookings", documentId = "n2", isCreate = true,
             set = JsonObject(mapOf(
-                "id" to JsonPrimitive("n2"), "operativeId" to JsonPrimitive("op1"), "projectId" to JsonPrimitive("job-1"), "status" to JsonPrimitive("Confirmed"),
+                "id" to JsonPrimitive("n2"), "operativeId" to JsonPrimitive("ollie"), "projectId" to JsonPrimitive("job-1"), "status" to JsonPrimitive("Confirmed"),
                 "date" to JsonPrimitive(day("2026-12-10").seconds * 1000), "timeSlot" to JsonPrimitive("FULL DAY"),
             )),
             timeZone = zone, timestampFields = listOf("date"),
