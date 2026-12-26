@@ -158,10 +158,10 @@ class PayeClaimEditorTest {
         return Rig(editor, sink, store, reader)
     }
 
-    private var reportIds = 0
-
-    private fun records(engine: CannedEngine, sink: FakeSink) =
-        NewRecordSaver(engine, FirestoreWriter(engine, sink, PendingWrites()), CoroutineScope(Dispatchers.Unconfined), newId = { "new${++reportIds}" })
+    private fun records(engine: CannedEngine, sink: FakeSink): NewRecordSaver {
+        var id = 0
+        return NewRecordSaver(engine, FirestoreWriter(engine, sink, PendingWrites()), CoroutineScope(Dispatchers.Unconfined), newId = { "new${++id}" })
+    }
 
     private fun photo(): PendingClaimEvidence {
         val file = File.createTempFile("photo", ".jpg").apply { deleteOnExit(); writeBytes(byteArrayOf(-1, -40, -1, -32)) }

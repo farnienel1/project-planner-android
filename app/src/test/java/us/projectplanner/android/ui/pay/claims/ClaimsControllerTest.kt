@@ -148,10 +148,10 @@ class ClaimsControllerTest {
         },
     ) + extra
 
-    private var reportIds = 0
-
-    private fun records(engine: RulebookEngine, sink: Sink) =
-        NewRecordSaver(engine, FirestoreWriter(engine, sink, PendingWrites()), CoroutineScope(Dispatchers.Unconfined), newId = { "r${++reportIds}" })
+    private fun records(engine: RulebookEngine, sink: Sink): NewRecordSaver {
+        var id = 0
+        return NewRecordSaver(engine, FirestoreWriter(engine, sink, PendingWrites()), CoroutineScope(Dispatchers.Unconfined), newId = { "r${++id}" })
+    }
 
     private fun editor(engine: RulebookEngine, sink: Sink, store: Store = Store(), online: Boolean = true, afterwards: CoroutineScope? = null) =
         if (afterwards == null) editorWith(engine, sink, store, online) else editorWith(engine, sink, store, online, afterwards)
