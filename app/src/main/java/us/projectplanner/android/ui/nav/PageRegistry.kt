@@ -389,7 +389,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         )
         Routes.DELETE_MY_ACCOUNT -> DeleteMyAccountScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
         Routes.MY_NOTIFICATIONS -> MyNotificationsScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
-        Routes.NOTIFICATIONS -> NotificationsInboxScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
+        Routes.NOTIFICATIONS -> NotificationsInboxScreen(session, shared, listModel(page, shared), onBack = nav::back)
         Routes.HELP -> HelpScreen(onBack = nav::back)
         Routes.PRIVACY_TERMS -> PrivacyTermsScreen(hiltViewModel<PrivacyTermsViewModel>().pack, onBack = nav::back)
         Routes.ORGANISATION_SETTINGS -> OrgSettingsHubScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back) { route, args ->

@@ -217,6 +217,27 @@ class ClaimsControllerTest {
         assertEquals("said, but no share sheet by itself", ClaimNotice.Text("ready") to null, report.ui.value.let { it.notice to it.share })
     }
 
+    /** Known issue #1210: a saved report still being drawn as Past PAYE payruns closes opens no share sheet at the next visit. */
+    @Test
+    fun aSavedReportStillBeingDrawnGoesWithThePage() = runTest {
+        val file = File.createTempFile("report", ".pdf").apply { deleteOnExit() }
+        val gate = CompletableDeferred<Unit>()
+        val said = answers(mapOf("payeClaimReportNotice" to { _ -> s("ready") }))
+        val c = claimsController(Engine(said), Sink(), ClaimPdfMaker { _, _, _ -> gate.await(); ClaimPdf(file) })
+        val row = ClaimReportRow("r7", "1 Dec – 24 Dec · £10.00", 1, "saving…", obj("id" to s("r7")), null)
+        c.share(row, words)
+        advanceUntilIdle()
+        assertEquals("r7", c.ui.value.sharing)
+        c.startAgain()
+        assertEquals("its Share can be pressed again", ClaimsUi(), c.ui.value)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(ClaimsUi(), c.ui.value)
+        c.share(row, words)
+        advanceUntilIdle()
+        assertEquals(SharedFile(file, "application/pdf"), c.ui.value.share)
+    }
+
     /** Approve on Ann's claims, Back while it waits, and it fails: Bob's page opened and closed meanwhile takes none of it along. */
     @Test
     fun aFailedApproveIsStillToldAfterAnotherListOpenedAndClosed() = runTest {

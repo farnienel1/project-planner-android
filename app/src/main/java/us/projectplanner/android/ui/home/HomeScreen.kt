@@ -1,7 +1,10 @@
 package us.projectplanner.android.ui.home
 
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.text.TextAutoSize
+import us.projectplanner.android.ui.components.StatusBarNavy
 import us.projectplanner.android.ui.feedback.SignInWelcome
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
@@ -131,13 +134,16 @@ fun HomeScreen(
             extras.retry()
         }
     }
+    val scroll = rememberScrollState()
+    // The header's own navy, with its grid, is behind the clock until the page is scrolled; under the banner it never is.
+    val headerAtTop by remember(scroll) { derivedStateOf { scroll.value == 0 } }
     PPRefreshBox(PageRefresh(refreshing, refresh), tag = "home", modifier = Modifier.fillMaxSize()) {
         Column(
             Modifier
                 .fillMaxSize()
                 // The sheet's colour: the sheet is drawn 24 up (`offset`), which leaves 24 of this colour below it.
                 .background(PPInk.Page)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(scroll),
         ) {
             taskLimit?.let { banner -> HomeTaskLimitBannerView(banner, Modifier.statusBarsPadding()) }
             Column(
@@ -219,6 +225,7 @@ fun HomeScreen(
                 }
             }
         }
+        if (!headerAtTop || taskLimit != null) StatusBarNavy()
     }
     // iOS `HomeQuickActionAddSheet` and the first Customise's "Quick actions" hint.
     val quickReady = quickState as? HomeQuickActionsState.Ready

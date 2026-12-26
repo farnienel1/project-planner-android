@@ -1045,7 +1045,7 @@ private fun SubmittedPage(draft: SiteAuditDraft, state: SiteAuditSendState?, sen
                 }
             }
         }
-        report.made?.let { file -> item { ReportFileCard(file, draft.items.size) } }
+        report.made?.let { file -> item { ReportFileCard(file, report.madeItems ?: draft.items.size) } }
         item {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 // Once it is saved and its photos have left the phone, a PDF that was not made here is shared from the audit's page.

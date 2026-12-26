@@ -7,6 +7,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -111,7 +112,8 @@ class ProfilePhotoChangeTest {
         open: Boolean = true,
         owner: PhotoOwner? = PhotoOwner("o1", null, "Olly"),
         asked: MutableList<PhotoRedraw> = mutableListOf(),
-    ) = ProfilePhotoChange(page, photos, sendScope = backgroundScope, files = StandardTestDispatcher(testScheduler), prepare = { _, _, numbers, _ -> asked += numbers; fit }) {
+        turn: Mutex = Mutex(),
+    ) = ProfilePhotoChange(page, photos, sendScope = backgroundScope, files = StandardTestDispatcher(testScheduler), prepare = { _, _, numbers, _ -> asked += numbers; fit }, turn = turn) {
         if (open) PhotoTarget(session, engine) { owner } else null
     }
 
@@ -222,6 +224,43 @@ class ProfilePhotoChangeTest {
         runCurrent()
         assertEquals(PhotoAlert.Updated, change.ui.value.alert)
         assertFalse(picked.exists())
+    }
+
+    /** Known issue #1450 (1): sent in one company, another chosen in the next while the first is on its way: the last one stays. */
+    @Test fun aNewerPhotoWaitsForTheOneOnItsWay() = runTest {
+        val turn = Mutex()
+        photos.hold = CompletableDeferred()
+        val first = change(fit = ProfilePhotoFit.Result.Fits("first".toByteArray()), turn = turn)
+        first.send(photo())
+        runCurrent()
+        val second = change(fit = ProfilePhotoFit.Result.Fits("second".toByteArray()), turn = turn)
+        second.send(photo())
+        runCurrent()
+        assertEquals("only the first is on its way", listOf("first"), photos.sent.map { it.second })
+        assertTrue("the spinner", second.ui.value.uploading)
+        photos.hold!!.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("first", "second"), photos.sent.map { it.second })
+        assertEquals(listOf(PhotoAlert.Updated, PhotoAlert.Updated), listOf(first, second).map { it.ui.value.alert })
+    }
+
+    /** Known issue #1450 (2): Android closes the page behind another app, and brings it back with its square. */
+    @Test fun aPhotoThePageKeepsOutlivesThePage() = runTest {
+        val picked = photo()
+        val change = change()
+        change.crop(picked)
+        val kept = change.filled()!!
+        change.close()
+        assertTrue(picked.exists())
+        val back = change()
+        back.reopen(kept)
+        assertEquals(picked, back.ui.value.cropping)
+        // Another chosen since was never handed to the page.
+        val later = photo()
+        back.crop(later)
+        assertFalse(picked.exists())
+        back.close()
+        assertFalse(later.exists())
     }
 
     @Test fun aPhotoNotSentIsLetGo() = runTest {

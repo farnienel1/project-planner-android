@@ -240,7 +240,7 @@ class WorksListContentTest {
         rule.onNodeWithTag("projects.row.p1")
             .assertContentDescriptionEquals("P100, High Street, CAT B, 37 percent complete, 12 days left, active")
         // The words on the card are in that line already, so TalkBack does not say them again after it.
-        for (words in listOf("P100", "High Street", "CAT B", "37%", "12 days left")) {
+        for (words in listOf("P100", "High Street", "CAT B", "37%", "12 days left", "Acme", "1 High St, Leeds", "Pat Lee")) {
             rule.onNode(hasText(words) and hasAnyAncestor(hasTestTag("projects.row.p1")), useUnmergedTree = true)
                 .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility))
         }

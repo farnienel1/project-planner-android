@@ -363,10 +363,12 @@ class MaterialsContentTest {
         var ui by mutableStateOf(CatalogueUi(2, listOf(CatalogueGroupUi("Electrical", listOf(twin))), null, counts))
         rule.setContent { MaterialCatalogueContent(PageState.Ready(ui), "", onBack = {}, onSearch = {}, onItem = {}) }
         fun figures() = mapOf("brands" to ("Brands" to "12"), "categories" to ("Categories" to "7"), "addedToday" to ("Added today" to "3")).forEach { (tag, shown) ->
-            rule.onNodeWithTag("catalogue.stat.$tag.label").assertTextEquals(shown.first)
-            rule.onNodeWithTag("catalogue.stat.$tag.value").assertTextEquals(shown.second)
+            rule.onNodeWithTag("catalogue.stat.$tag.label", useUnmergedTree = true).assertTextEquals(shown.first)
+            rule.onNodeWithTag("catalogue.stat.$tag.value", useUnmergedTree = true).assertTextEquals(shown.second)
         }
         figures()
+        // TalkBack says a figure with its label, in one stop (iOS `.accessibilityElement(children: .combine)`; known issue #1332).
+        rule.onNode(hasText("Brands") and hasText("12")).assertExists()
         ui = CatalogueUi(2, emptyList(), listOf(socket), counts)
         rule.onNodeWithTag("catalogue.matches").assertTextEquals("1 matches")
         figures()
@@ -376,7 +378,7 @@ class MaterialsContentTest {
         val ui = PageState.Ready(CatalogueUi(2, listOf(CatalogueGroupUi("Electrical", listOf(twin))), null, Answered(null)))
         rule.setContent { MaterialCatalogueContent(ui, "", onBack = {}, onSearch = {}, onItem = {}) }
         rule.onNodeWithTag("catalogue.stats.rulesUnavailable").assertTextEquals("Couldn't load the rules — try again")
-        rule.onNodeWithTag("catalogue.stat.brands.value").assertDoesNotExist()
+        rule.onNodeWithTag("catalogue.stat.brands.value", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithTag("catalogue.count").assertTextEquals("2")
         rule.onNodeWithTag("catalogue.group.Electrical").performClick()
         rule.onNodeWithTag("catalogue.row.c-twin").assertIsDisplayed()
@@ -386,8 +388,8 @@ class MaterialsContentTest {
         val ui = PageState.Ready(CatalogueUi(2480, listOf(CatalogueGroupUi("Electrical", listOf(twin))), null, Answered(MaterialCatalogueCounts(1204, 118, 1500))))
         rule.showUnderEachCondition(content = { MaterialCatalogueContent(ui, "", onBack = {}, onSearch = {}, onItem = {}) }) {
             listOf("brands", "categories", "addedToday").forEach {
-                rule.onNodeWithTag("catalogue.stat.$it.value").assertUsable().assertTextNotCut()
-                rule.onNodeWithTag("catalogue.stat.$it.label").assertUsable().assertTextNotCut()
+                rule.onNodeWithTag("catalogue.stat.$it.value", useUnmergedTree = true).assertUsable().assertTextNotCut()
+                rule.onNodeWithTag("catalogue.stat.$it.label", useUnmergedTree = true).assertUsable().assertTextNotCut()
             }
             rule.onNodeWithTag("catalogue.page").performScrollToNode(hasTestTag("catalogue.group.Electrical"))
             rule.onNodeWithTag("catalogue.group.Electrical").assertUsable()
@@ -428,8 +430,8 @@ class MaterialsContentTest {
     @Test fun wholesalersListTheirContacts() {
         val opened = mutableListOf<String>()
         rule.setContent { WholesalersContent(PageState.Ready(listOf(acme)), onBack = {}, onWholesaler = { opened += it }) }
-        rule.onNodeWithTag("wholesalers.count.value").assertTextEquals("1")
-        rule.onNodeWithTag("wholesalers.contacts.value").assertTextEquals("3")
+        rule.onNodeWithTag("wholesalers.count.value", useUnmergedTree = true).assertTextEquals("1")
+        rule.onNodeWithTag("wholesalers.contacts.value", useUnmergedTree = true).assertTextEquals("3")
         rule.onNodeWithTag("wholesalers.row.w-acme.contacts", useUnmergedTree = true).assertTextEquals("3 contacts")
         rule.onNodeWithTag("wholesalers.row.w-acme.more", useUnmergedTree = true).assertTextEquals("+1 more contacts")
         rule.onNodeWithText("No email", useUnmergedTree = true).assertExists()

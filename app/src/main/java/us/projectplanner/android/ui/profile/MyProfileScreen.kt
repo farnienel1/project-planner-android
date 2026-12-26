@@ -131,9 +131,10 @@ class MyProfileViewModel internal constructor(
     photos: ProfilePhotoSaving,
     /** Save and a photo being sent go on to their end when the page, or its company, is left meanwhile, as the iPhone's do. */
     private val sends: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    private val turns: OwnSaveTurns = OwnSaveTurns(),
 ) : ViewModel(), SaysWhatFailed {
-    @Inject constructor(config: PlatformConfigRepository, writer: OwnAccountWriter, rowCopier: LinkedRowCopier, photos: ProfilePhotoSaver) :
-        this({ session, shared, scope -> accountData(session, shared, config, scope) }, writer, rowCopier, photos)
+    @Inject constructor(config: PlatformConfigRepository, writer: OwnAccountWriter, rowCopier: LinkedRowCopier, photos: ProfilePhotoSaver, turns: OwnSaveTurns) :
+        this({ session, shared, scope -> accountData(session, shared, config, scope) }, writer, rowCopier, photos, turns = turns)
 
     private val data = MutableStateFlow<Flow<AccountLoad<MyProfile>>?>(null)
     private var session: Session? = null
@@ -188,7 +189,7 @@ class MyProfileViewModel internal constructor(
     }
 
     /** The photo's Change (iOS `SettingsProfileDetailView`): the person's own photo. */
-    internal val photoChange = ProfilePhotoChange(viewModelScope, photos, sendScope = sends) {
+    internal val photoChange = ProfilePhotoChange(viewModelScope, photos, sendScope = sends, turn = turns.photo) {
         val s = session
         val e = engine
         if (s == null || e == null) null else PhotoTarget(s, e) { PhotoOwner.self(s) }
@@ -260,18 +261,20 @@ class MyProfileViewModel internal constructor(
     /**
      * iOS `saveProfile`: the mobile number (when changed), then the billing details (when changed). Each is one rulebook
      * write ([OwnAccountWriter]); a refused one keeps its draft and says why. It runs in [sends]: another company
-     * opened meanwhile would else leave the billing details unsent, with nothing said.
+     * opened meanwhile would else leave the billing details unsent, with nothing said. One made there waits for this one's end
+     * ([OwnSaveTurns]), so the details typed last are the ones that stay.
      */
     fun save() {
         val s = session ?: return
         val e = engine ?: return
-        val p = (profile.value as? AccountLoad.Ready)?.value ?: return
+        val shown = (profile.value as? AccountLoad.Ready)?.value ?: return
         val start = editState.value
-        if (start.saving || !start.dirty(p)) return
+        if (start.saving || !start.dirty(shown)) return
         editState.update { it.copy(saving = true, mobileNote = null, billingNote = null) }
         unsaved.value = emptyList()
         val generation = discards
         sends.launch {
+            var turn = false
             var mobileDraft = start.mobile
             var vat = start.vat
             var utr = start.utr
@@ -280,6 +283,10 @@ class MyProfileViewModel internal constructor(
             var billingNote: ProfileNote? = null
             val results = mutableListOf<OwnSave>()
             try {
+                turns.details.lock()
+                turn = true
+                // What an older save has stored meanwhile: the number not typed here is sent as it is now, not as it was.
+                val p = (profile.value as? AccountLoad.Ready)?.value ?: shown
                 if (start.mobileDirty(p)) {
                     val next = start.mobileShown(p).trim()
                     val result = writer.saveMobileNumber(s, p.storedUser, next, queuedMobile = start.queued.mobile) {
@@ -329,6 +336,7 @@ class MyProfileViewModel internal constructor(
                 // One feedback for the whole Save (iOS `saveProfile`).
                 Feedback.saved(FeedbackOutcomes.own(results))
             } finally {
+                if (turn) turns.details.unlock()
                 val m = mobileDraft
                 val v = vat
                 val u = utr

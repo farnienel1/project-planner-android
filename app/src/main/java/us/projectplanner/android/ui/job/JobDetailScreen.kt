@@ -91,6 +91,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.UnavailableNotice
+import us.projectplanner.android.ui.components.spokenTogether
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
@@ -369,7 +370,7 @@ private fun ProgressBar(percent: Int, modifier: Modifier) {
 /** iOS `PPStat`: the value over its caption. */
 @Composable
 private fun HeroStat(value: String, label: String, tag: String, modifier: Modifier) {
-    Column(modifier.testTag(tag)) {
+    Column(modifier.spokenTogether().testTag(tag)) {
         // `.title` rounded bold (PPHomeComponents.swift:200–202).
         val size = MaterialTheme.typography.headlineMedium.fontSize
         Text(
