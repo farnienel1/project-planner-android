@@ -124,6 +124,8 @@ class NavigationAndWorksCardsContractTest {
         val user = creatorUser(mapOf("role" to JsonPrimitive("manager")))
         assertTrue("operatives" in engine.navigationPages(user)!!)
         assertEquals(engine.navigationPageKeys(), engine.navigationPages(user))
+        // They read a firm's documents (the page) and change none.
+        assertEquals(true to false, engine.canOpenNavigationPage(user, "subContractors") to engine.canManageSubcontractors(user))
         // Without the answer the same document does not.
         assertTrue("operatives" !in engine.navigationPages(JsonObject(mapOf("role" to JsonPrimitive("manager"))))!!)
     }

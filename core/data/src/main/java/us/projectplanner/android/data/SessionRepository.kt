@@ -64,6 +64,11 @@ data class Session(
      * company has for them follows the server as [user] does.
      */
     @Volatile var otherCompany: OrganizationSessionInputs? = null,
+    /**
+     * The organisation document's `creatorUserId` as the session read it, so that [SessionAccessWatch] compares the pages the
+     * menu shows (`isOrganizationSuperAdmin`, 1.188.0, point 73). Pages ask the live document instead.
+     */
+    val organizationCreatorUserId: String? = null,
 ) {
     /**
      * Takes the [fields] of [now], the same person in the same company as the server has them now, and nothing else. In
@@ -399,6 +404,7 @@ class SessionRepository(
             userDocument = sessionUserData,
             annualLeaveDefaults = leaveDefaults,
             otherCompany = otherCompanyInputs,
+            organizationCreatorUserId = organization.text("creatorUserId"),
         )
         val needsTerms = engine.legalPackNeedsAcceptance(
             policyAccepted = person.flag("policyAccepted"),

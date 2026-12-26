@@ -175,7 +175,7 @@ internal fun <T> PageGate.page(open: PageState<T>): PageState<T> = when (this) {
 }
 
 /** The two pages these screens are, and Wholesalers ([us.projectplanner.android.ui.materials]), each with its own rulebook gate. */
-enum class CataloguePage { Clients, JobTypes, Wholesalers }
+enum class CataloguePage { Clients, JobTypes, Wholesalers, SubContractors }
 
 /**
  * Whether the person may open [page] (RULEBOOK §35, 1.141.0, P36): `canOpenClients` / `canOpenJobTypes` for the person
@@ -190,6 +190,8 @@ internal suspend fun mayOpen(engine: RulebookEngine, session: Session, creatorUs
         CataloguePage.JobTypes -> engine.canOpenJobTypes(user, profileLoading = false)
         // The menu's own answer for the row (`navigationPages`): the page has no gate function of its own.
         CataloguePage.Wholesalers -> engine.canOpenNavigationPage(user, "wholesalers", profileLoading = false)
+        // The same, for who reads a firm's Insurance and RAMS documents (1.188.0, point 73).
+        CataloguePage.SubContractors -> engine.canOpenNavigationPage(user, "subContractors", profileLoading = false)
     }
 }
 

@@ -99,6 +99,7 @@ class SessionAccessScreensTest {
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
             // Which stored fields are the person's own details: an open session takes a changed one over in place.
             if (function == "USER_DOCUMENT_KEYS") return RuleAnswer.Value(JsonObject(mapOf("mobileNumber" to JsonArray(listOf(JsonPrimitive("mobileNumber"))))))
+            if (function == "isOrganizationSuperAdmin") return RuleAnswer.Value(JsonPrimitive(false))
             val person = args[0] as JsonObject
             val role = person.getValue("role")
             return when (function) {
