@@ -433,16 +433,6 @@ class BookingLeaveNoticesTest {
         assertTrue(queue.all().isEmpty())
     }
 
-    /** What somebody else holds here (the app signed them out) waits for them, as their queued request does. */
-    @Test fun signingOutLeavesSomebodyElsesHeldNotices() = runTest {
-        val n = notices()
-        val bobs = leave(holidayId = "H-2").copy(actorUid = "uid-bob", requesterUserId = "uid-bob")
-        n.leaveRequested(bobs, pendingSync = true)
-        n.leaveRequested(leave(), pendingSync = true)
-        n.forgotten()
-        assertEquals(listOf(bobs), queue.all())
-    }
-
     @Test fun theNextAccountsHeldNoticesSurviveTheLastSignOut() = runTest {
         // The sign-out's clear is awaited, so a notice the next account holds afterwards is never wiped by it.
         val n = notices()

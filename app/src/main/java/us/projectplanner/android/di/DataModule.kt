@@ -740,7 +740,9 @@ object DataModule {
         connectivity: Connectivity,
         cancelled: BookingCancelledNotifier,
         reopened: OvertimeReopenNotifier,
-    ): BookingEditor = BookingEditor(engine, writer, store, connectivity.isOnline, cancelled = cancelled, reopened = reopened)
+    ): BookingEditor = BookingEditor(
+        engine, writer, store, connectivity.isOnline, cancelled = cancelled, reopened = reopened, signedInUid = { Firebase.auth.currentUser?.uid },
+    )
 
     /**
      * The material catalogue editor (wave 4 slice 3; parity A50): New item, Edit item and Remove, admins only
@@ -932,10 +934,10 @@ object DataModule {
         ),
     )
 
-    /** "Resend sign-up email" (parity A55, A56): `pickOpenInvitation`, or a new one with none open, then Add user's set-up email for it. Online only. */
+    /** "Resend sign-up email" (parity A55, A56): `pickOpenInvitation`, then Add user's set-up email for that invitation. Online only. */
     @Provides @Singleton
-    fun provideSignUpEmailResender(engine: RulebookEngine, reads: UserDeleteReads, writer: FirestoreWriter, adder: UserAdder, connectivity: Connectivity): SignUpEmailResender =
-        SignUpEmailResender(engine, reads, writer, adder::resendSetupEmail, connectivity.isOnline, newId = { java.util.UUID.randomUUID().toString() })
+    fun provideSignUpEmailResender(engine: RulebookEngine, reads: UserDeleteReads, adder: UserAdder, connectivity: Connectivity): SignUpEmailResender =
+        SignUpEmailResender(engine, reads, adder::resendSetupEmail, connectivity.isOnline)
 
     /** Change Super Admin (parity A56): `canChangeSuperAdmin`, `superAdminSuccessors`, `superAdminTransferWrites`. Online only. */
     @Provides @Singleton

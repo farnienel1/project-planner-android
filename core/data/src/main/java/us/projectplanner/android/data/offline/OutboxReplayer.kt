@@ -70,7 +70,7 @@ interface OutboxFollowUps {
     fun settled(entry: OutboxEntry, confirmed: Boolean)
 
     /**
-     * A sign-out the person chose: the queue was cleared, so nothing held for it will ever settle. Awaited by
+     * Sign-out: the queue was cleared, so nothing held for it will ever settle. Awaited by
      * [OutboxReplayer.forgetAccount], so it has finished before the next account signs in.
      */
     suspend fun forgotten() {}
@@ -198,26 +198,10 @@ class OutboxReplayer(
         latestUid = userId?.trim().orEmpty()
     }
 
-    /** [signedIn], and the queue is that person's: what they left here when the app signed them out is theirs again. */
-    suspend fun takeUpAccount(userId: String) {
-        signedIn(userId)
-        store.signedIn(userId)
-    }
-
     /**
-     * The app signed the person out by itself: nothing more is sent or shown for them, and what they queued is kept on this
-     * phone for when they are back ([OutboxStore.setAside]), with the notices held for it. Nothing of it reaches the next
-     * account.
-     */
-    suspend fun leaveAccount() {
-        latestUid = ""
-        refusedState.update { emptyList() }
-        store.setAside()
-    }
-
-    /**
-     * A sign-out the person chose: nothing they queued or were refused here is kept (iOS `clearDeviceQueuesOnSignOut`). A
-     * write still on its way for the old account is not reported or put back later ([lateFailure] checks the account).
+     * Sign-out, whatever caused it: nothing queued or refused here is kept for the next account (iOS
+     * `clearDeviceQueuesOnSignOut`, which runs on every sign-out). A write still on its way for the old account is
+     * not reported or put back later ([lateFailure] checks the account).
      */
     suspend fun forgetAccount() {
         latestUid = ""

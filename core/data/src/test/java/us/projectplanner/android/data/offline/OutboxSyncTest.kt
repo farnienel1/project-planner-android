@@ -55,48 +55,21 @@ class OutboxSyncTest {
         assertEquals(3, sink.written.size)
     }
 
-    /**
-     * A sign-out nobody chose (a revoked session): the queue is that person's, so the next account neither sees nor sends it,
-     * and it is sent once its own person is back, after a restart too.
-     */
-    @Test fun whatAForcedSignOutLeavesWaitsForItsOwnPerson() = runTest(UnconfinedTestDispatcher()) {
+    /** A forced sign-out (a revoked session) clears the queue too, as every iOS sign-out does. */
+    @Test fun anySignOutClearsTheQueue() = runTest(UnconfinedTestDispatcher()) {
         val engine = CannedEngine(cannedOfflineRules)
-        val file = MemoryOutboxFile()
-        val sink = FakeSink()
-        val online = MutableStateFlow(false)
-        fun started(uid: MutableStateFlow<String?>): OutboxStore {
-            val store = OutboxStore(engine, file, Dispatchers.Unconfined)
-            val replayer = OutboxReplayer(store, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), engine, backgroundScope)
-            OutboxSync(online, uid, MutableStateFlow(true), store.changes, replayer).start(backgroundScope)
-            return store
-        }
+        val store = OutboxStore(engine, MemoryOutboxFile(), Dispatchers.Unconfined)
+        val replayer = OutboxReplayer(
+            store, FirestoreWriter(engine, FakeSink(), PendingWrites(), waitMillis = 1_000), engine, backgroundScope,
+        )
         val uid = MutableStateFlow<String?>("u1")
-        val store = started(uid)
+        OutboxSync(MutableStateFlow(false), uid, MutableStateFlow(true), store.changes, replayer).start(backgroundScope)
         store.enqueue(partialEntry(id = "a"))
         testScheduler.runCurrent()
         assertEquals(1, store.entries.value.size)
         uid.value = null
         testScheduler.runCurrent()
         assertEquals(0, store.entries.value.size)
-
-        online.value = true
-        uid.value = "u2"
-        testScheduler.runCurrent()
-        assertEquals(0, store.entries.value.size)
-        store.enqueue(partialEntry(id = "b", path = "users/u2", userId = "u2"))
-        testScheduler.runCurrent()
-        assertEquals(listOf("users/u2"), sink.written.map { it.first })
-
-        // The app closes and opens again with the second person signed in, then the first comes back.
-        val nextRun = MutableStateFlow<String?>("u2")
-        val again = started(nextRun)
-        testScheduler.runCurrent()
-        assertEquals(0, again.entries.value.size)
-        assertEquals(1, sink.written.size)
-        nextRun.value = "u1"
-        testScheduler.runCurrent()
-        assertEquals(listOf("users/u2", "users/u1"), sink.written.map { it.first })
-        assertEquals(0, again.entries.value.size)
     }
 
     /** iOS `willEnterForegroundNotification` → `refreshConnectionAndSync`: a return to the app sends what is waiting. */

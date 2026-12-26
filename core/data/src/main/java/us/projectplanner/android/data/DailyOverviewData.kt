@@ -168,7 +168,7 @@ class DailyOverviewData(
         // Unbooked people are "nobody in either booking list": the rulebook says when the lists have come far enough.
         val mayPublish = engine.dailyOverviewMayPublish(bookings.fromCache, bookings.items.size, managerBookings.fromCache, managerBookings.items.size)
             ?: return DailyOverviewState.RulesUnavailable
-        // As web's `firstPaint`: no booking of either kind here yet.
+        // Nothing to draw yet: no booking of either kind has come.
         if (!mayPublish && bookings.items.isEmpty() && managerBookings.items.isEmpty()) return DailyOverviewState.Loading
 
         val settings = engine.dailyOverviewSettings(JsonObject(mapOf(
