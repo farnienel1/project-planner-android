@@ -568,6 +568,23 @@ class SiteDataTest {
 
     // MARK: Health & Safety
 
+    @Test fun somebodyWhoLeftIsSomeoneNeverAnId() = runTest(timeout = 120.seconds) {
+        val w = world(mapOf(
+            "organizations/orgA/settings/healthSafety_projects_P-NOW" to listOf(doc("healthSafety_projects_P-NOW",
+                "talks" to listOf(mapOf("id" to "T1", "title" to "Ladders")),
+                "issues" to listOf(mapOf("id" to "I1", "talkId" to "T1", "weekCommencing" to "2026-12-07", "issuedAt" to "2026-12-07T09:00:00Z", "recipientUserIds" to listOf("a", "left-us"))),
+                "signatures" to listOf(
+                    mapOf("id" to "S1", "issueId" to "I1", "userId" to "a", "status" to "pending"),
+                    mapOf("id" to "S2", "issueId" to "I1", "userId" to "left-us", "status" to "pending"),
+                ),
+            )),
+        ))
+        val page = ready(HealthSafetyData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
+        val names = page.issues.single().signers.associate { it.userId to it.name }
+        assertEquals("Someone", names["left-us"])
+        assertEquals("only the one who left", 1, names.values.count { it == "Someone" })
+    }
+
     @Test fun healthAndSafetyFromBothCopies() = runTest(timeout = 120.seconds) {
         val w = world(mapOf(
             "organizations/orgA/settings/healthSafety_projects_P-NOW" to listOf(doc("healthSafety_projects_P-NOW",
