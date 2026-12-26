@@ -1,9 +1,11 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -18,6 +20,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.offline.cannedBookingRules
@@ -59,9 +62,11 @@ class SubcontractorBookingSaverTest {
     private var onServer: ServerRead<List<ServerFirmBooking>> = ServerRead.Found(emptyList())
     private val asked = mutableListOf<Triple<String, Long, Long>>()
     private val askedById = mutableListOf<List<String>>()
+    private var whileReading: (() -> Unit)? = null
     private val reads = SubcontractorBookingReads { organizationId, fromMs, beforeMs, ids ->
         asked += Triple(organizationId, fromMs, beforeMs)
         askedById += ids
+        whileReading?.invoke()
         onServer
     }
 
@@ -160,7 +165,7 @@ class SubcontractorBookingSaverTest {
         runCurrent()
         assertEquals("only the first is writing", 1, sink.sets.size)
         joinAll(first, second)
-        assertEquals("the same press writes the same documents", listOf("ID-1", "ID-2", "ID-1", "ID-2"), sink.sets.map { it.first.substringAfterLast('/') })
+        assertEquals("the second is the same press: it waits for the first's answers and sends nothing", listOf("ID-1", "ID-2"), sink.sets.map { it.first.substringAfterLast('/') })
     }
 
     @Test fun anotherAccountSignedInWhileSavingSavesNoMoreDaysInTheFirstsName() = runTest {
@@ -343,14 +348,115 @@ class SubcontractorBookingSaverTest {
         assertOutcome(BookingSaveOutcomeText.NOT_SAVED, "ALREADY BOOKED", saver.save(session, request(fullDay)).outcome)
     }
 
-    /** The server never got it: the same document is written, not a second one. */
-    @Test fun aBookingTheServerDoesNotHaveIsWrittenWithItsOwnId() = runTest {
+    /** The server does not show it and has not answered: the phone may still be sending it, so it is waited for and not sent again. */
+    @Test fun aWriteNobodyAnsweredIsNeverSentTwice() = runTest {
         sink.answerAtOnce = null
         val saver = saver(engine(*pressed))
         saver.save(session, request(fullDay))
         sink.answerAtOnce = Result.success(Unit)
+        assertEquals("NOT KNOWN", saver.save(session, request(fullDay)).notKnown)
+        assertEquals(listOf("ID-1"), sink.sets.map { it.first.substringAfterLast('/') })
+    }
+
+    /** The answer came after the press had ended: the next press says "saved", also with no connection to look. */
+    @Test fun aLateSavedIsToldByTheNextPress() = runTest {
+        sink.answerAtOnce = null
+        val saver = saver(engine(*pressed))
+        saver.save(session, request(fullDay))
+        sink.finish!!(null)
+        onServer = ServerRead.Failed("unavailable", "x")
+        val again = saver.save(session, request(fullDay))
+        assertEquals(BookingSaveOutcomeText.CONFIRMED to null, again.outcome.kind to again.notKnown)
+        assertEquals(1 to listOf("2026-12-16"), sink.sets.size to again.keptDays)
+    }
+
+    /** Saved late, then deleted by somebody: the same days again are a new booking. The old id would be refused for good. */
+    @Test fun aBookingDeletedSinceIsMadeAsANewOne() = runTest {
+        sink.answerAtOnce = null
+        val saver = saver(engine(*pressed), newIds = listOf("ID-1", "ID-2"))
+        saver.save(session, request(fullDay))
+        sink.finish!!(null)
+        sink.answerAtOnce = Result.success(Unit)
         assertEquals(BookingSaveOutcomeText.CONFIRMED, saver.save(session, request(fullDay)).outcome.kind)
+        assertEquals(listOf("ID-1", "ID-2"), sink.sets.map { it.first.substringAfterLast('/') })
+    }
+
+    /** Refused after the press had ended: it is said once, and nothing is kept of it. */
+    @Test fun aLateRefusalKeepsNothing() = runTest {
+        sink.answerAtOnce = null
+        val saver = saver(engine(*pressed), newIds = listOf("ID-1", "ID-2"))
+        saver.save(session, request(fullDay))
+        sink.finish!!(Refusal("permission-denied"))
+        assertEquals(1, lateRefusals)
+        onServer = ServerRead.Failed("unavailable", "x")
+        assertNull("nothing is unknown any more", saver.save(session, request(fullDay)).notKnown)
+        assertEquals(listOf(emptyList<String>(), emptyList()), askedById)
+    }
+
+    /** Refused while the next press is looking: that press writes the booking again and says how it went, and nothing else does. */
+    @Test fun aRefusalWhileAPressLooksIsThatPresses() = runTest {
+        sink.answerAtOnce = null
+        val saver = saver(engine(*pressed))
+        saver.save(session, request(fullDay))
+        whileReading = {
+            sink.finish!!(Refusal("permission-denied"))
+            sink.answerAtOnce = Result.success(Unit)
+        }
+        assertEquals(BookingSaveOutcomeText.CONFIRMED, saver.save(session, request(fullDay)).outcome.kind)
+        assertEquals("no alert beside it", 0, lateRefusals)
         assertEquals(listOf("ID-1", "ID-1"), sink.sets.map { it.first.substringAfterLast('/') })
+    }
+
+    /** Only the phone's own copy was seen, and the server refuses it during the look: it is not called saved. */
+    @Test fun aRefusalWhileThePhonesOwnCopyIsSeenIsSaid() = runTest {
+        sink.answerAtOnce = null
+        val saver = saver(engine(*pressed))
+        saver.save(session, request(fullDay))
+        onServer = ServerRead.Found(listOf(stored("ID-1", "2026-12-16", onItsWay = true)))
+        whileReading = { sink.finish!!(Refusal("permission-denied")) }
+        val again = saver.save(session, request(fullDay))
+        assertEquals(BookingSaveOutcomeText.NOT_SAVED to null, again.outcome.kind to again.notKnown)
+        assertEquals("said by the press, once", 0 to 1, lateRefusals to sink.sets.size)
+    }
+
+    /** "Saved" comes during a look that does not show it yet: saved, not deleted, and no second booking. */
+    @Test fun aSavedDuringALookThatDoesNotShowItIsSaved() = runTest {
+        sink.answerAtOnce = null
+        val saver = saver(engine(*pressed), newIds = listOf("ID-1", "ID-2"))
+        saver.save(session, request(fullDay))
+        whileReading = { sink.finish!!(null) }
+        val again = saver.save(session, request(fullDay))
+        assertEquals(BookingSaveOutcomeText.CONFIRMED to 1, again.outcome.kind to sink.sets.size)
+    }
+
+    /** An earlier write may be saved, so a read the server refuses does not make it "not saved". */
+    @Test fun aRefusedReadDoesNotMakeAnEarlierWriteNotSaved() = runTest {
+        sink.answerAtOnce = null
+        val saver = saver(engine(*pressed))
+        saver.save(session, request(fullDay))
+        onServer = ServerRead.Failed("permission-denied", "x")
+        assertEquals("NOT KNOWN", saver.save(session, request(fullDay)).notKnown)
+    }
+
+    /** A slow server: each day's own short wait runs out, and all of them are waited for together before anything is not known. */
+    @Test fun slowAnswersAreWaitedForTogether() = runTest {
+        sink.answerAtOnce = null
+        sink.onUpdate = { launch { sink.finish!!.let { answer -> delay(6_000); answer(null) } } }
+        val report = saver(engine(*pressed)).save(session, request(fullDay, custom))
+        assertEquals(BookingSaveOutcomeText.CONFIRMED to null, report.outcome.kind to report.notKnown)
+        assertEquals(2 to listOf("2026-12-16", "2026-12-17"), sink.sets.size to report.keptDays)
+        assertTrue("$currentTime", currentTime < 10_000)
+    }
+
+    /** Somebody else signed in on the phone makes the same booking: it is theirs, and never the first person's try. */
+    @Test fun theSamePressOfAnotherAccountIsItsOwn() = runTest {
+        sink.answerAtOnce = null
+        val saver = saver(engine(*pressed), newIds = listOf("ID-1", "ID-2"))
+        saver.save(session, request(fullDay))
+        signedIn = "u2"
+        saver.save(session.copy(uid = "u2"), request(fullDay))
+        assertEquals(listOf("ID-1", "ID-2"), sink.sets.map { it.first.substringAfterLast('/') })
+        assertEquals(listOf(emptyList<String>(), emptyList()), askedById)
     }
 
     /** The phone still holds the first write: the press waits for its answer, sends nothing, and says a refusal itself. */

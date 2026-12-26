@@ -73,18 +73,16 @@ class ExportedTimesheetsTest {
     }
 
     /**
-     * RULEBOOK §7, 1.190.0: one version with a stored date no calendar has, or a person whose pay is not known, and no version of
-     * that pay run has a total or a difference (web `payKnown`). Failed before: the totals stood.
+     * RULEBOOK §7, 1.190.0: one version with a stored date no calendar has, and no version of that pay run has a total or a
+     * difference.
      */
     @Test fun aPayRunThatCannotBeReadHasNoTotals() = runTest {
         val odd = version("sheet", 0, true, """{"managerSignedAt":"2026-12-01","operativeSignedAt":"2026-11-30","weekStart":$ODD_DATE}""")
-        suspend fun read(original: JsonObject, payUnread: Set<String> = emptySet()) =
-            ExportedTimesheets(engine(JsonArray(listOf(original, first)))).let { it.versions(it.chains(documents)!!, "GBP", payUnread)!!.getValue("sheet_rev1") }
+        suspend fun read(original: JsonObject) =
+            ExportedTimesheets(engine(JsonArray(listOf(original, first)))).let { it.versions(it.chains(documents)!!, "GBP")!!.getValue("sheet_rev1") }
         val whole = read(original)
         val without = whole.map { it.copy(total = null, difference = null) }
         assertEquals("the first version's date", without, read(odd))
-        assertEquals("the person's pay", without, read(original, payUnread = setOf("sheet_rev1")))
-        assertEquals("somebody else's", whole, read(original, payUnread = setOf("sheet_9")))
         assertNull("no answer about the dates", ExportedTimesheets(CannedEngine(engine(JsonArray(listOf(original, first))).answers - "recordDatesOffCalendar")).let { it.versions(it.chains(documents)!!, "GBP") })
     }
 

@@ -583,7 +583,12 @@ class UserAdder(
             listener.listen(organizationId, listOf(PlannedQuery.All(collection))).firstOrNull { !it.fromCache || it.failedSources > 0 }
         }?.takeIf { it.failedSources == 0 } ?: return Answered(null)
         if (rows.documents.isEmpty()) return Answered(null)
-        val people = engine.formerPeopleForEmail(email, engine.parseFormerPeople(rows.documents) ?: return null, roster, operativeEntries(organizationId)) ?: return null
+        val deleted = engine.parseFormerPeople(rows.documents) ?: return null
+        // The Operatives list can only take somebody out of the answer, so nobody waits for it unless there is somebody.
+        val found = engine.formerPeopleForEmail(email, deleted, roster, operatives = null) ?: return null
+        if (found.isEmpty()) return Answered(null)
+        val entries = operativeEntries(organizationId)
+        val people = if (entries == null) found else engine.formerPeopleForEmail(email, deleted, roster, entries) ?: return null
         return Answered(if (people.isEmpty()) null else engine.formerPersonOffer(people) ?: return null)
     }
 

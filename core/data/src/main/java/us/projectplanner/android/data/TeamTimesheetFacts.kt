@@ -31,23 +31,10 @@ import java.time.Instant
 
 /** The company's bookings and pay as the rows of User / Operative timesheets need them. */
 internal sealed interface TeamBookings {
-    /**
-     * Whose pay is not known here, so nothing is worked out for them: this viewer has not been given it
-     * ([RosterPayProfiles.Read.answered]), or their change of employment type has no day any calendar has ([payTypeUnread]).
-     */
-    val payUnread: Set<String> get() = emptySet()
-
-    /** Nobody's pay is known: it, or whether it is private, is still being read or could not be read as a whole (web `payProfilesStatusFor`). */
-    val everyPayUnread: Boolean get() = false
-
-    fun payUnreadOf(personId: String) = everyPayUnread || personId in payUnread
-
-    data object RulesUnavailable : TeamBookings {
-        override val everyPayUnread get() = true
-    }
+    data object RulesUnavailable : TeamBookings
 
     /** Not here yet; [failed]: a read failed, so the rows stay without what they need them for and the page says "Last updated". */
-    data class Waiting(val failed: Boolean, override val payUnread: Set<String> = emptySet(), override val everyPayUnread: Boolean = false) : TeamBookings
+    data class Waiting(val failed: Boolean) : TeamBookings
 
     data class Ready(
         val labour: List<JsonObject>,
@@ -60,7 +47,11 @@ internal sealed interface TeamBookings {
         val from: String,
         /** The server gave them; only then can they say that a signed sheet's bookings changed. */
         val answered: Boolean,
-        override val payUnread: Set<String> = emptySet(),
+        /**
+         * Whose pay is not known here, so nothing is worked out for them: this viewer has not been given it
+         * ([RosterPayProfiles.Read.answered]), or their change of employment type has no day any calendar has ([payTypeUnread]).
+         */
+        val payUnread: Set<String> = emptySet(),
     ) : TeamBookings {
         /**
          * [members] with the employment their pay profile holds while `privatePay` is on: without it a PAYE person reads as
@@ -112,7 +103,7 @@ internal class TeamTimesheetFacts(
     fun reads(b: PayData.Base, profiles: Flow<RosterPayProfiles>): Flow<TeamBookings> {
         val roster = profiles.distinctUntilChanged().flatMapLatest { known(b, it) }.distinctUntilChanged().mapLatest { it to people(b, it.profiles) }
         return combine(org.bookings, org.managerBookings, org.jobs, roster) { labour, site, jobs, (pay, people) -> ready(listOf(labour, site, jobs), pay, people) }
-            .onStart { emit(TeamBookings.Waiting(failed = false, everyPayUnread = true)) }
+            .onStart { emit(TeamBookings.Waiting(failed = false)) }
             .distinctUntilChanged()
     }
 
@@ -154,7 +145,7 @@ internal class TeamTimesheetFacts(
         if (pay == RosterPayProfiles.RulesUnavailable || lists.any { it is Live.RulesUnavailable }) return TeamBookings.RulesUnavailable
         val rows = lists.filterIsInstance<Live.Rows>()
         val payUnread = known.unread + people?.noPayType.orEmpty()
-        fun waiting(failed: Boolean) = TeamBookings.Waiting(failed, payUnread, everyPayUnread = people == null)
+        fun waiting(failed: Boolean) = TeamBookings.Waiting(failed)
         // Unread pay is never read as "no pay": a PAYE person's day would be on the sheet.
         val failed = pay is RosterPayProfiles.Unavailable || rows.any { it.failedSources > 0 }
         if (failed || rows.size < lists.size || pay is RosterPayProfiles.Loading || pay is RosterPayProfiles.SwitchLoading) return waiting(failed)

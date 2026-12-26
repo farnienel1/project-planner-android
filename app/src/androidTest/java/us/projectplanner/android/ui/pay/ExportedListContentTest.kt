@@ -121,7 +121,7 @@ class ExportedListContentTest {
         none("pay.users.row.timesheet_ollie.versionList")
     }
 
-    /** A date of a version or the person's pay could not be read (RULEBOOK §7, 1.190.0): "—" for the money, as on the website; the PDF stays. */
+    /** A date of a version could not be read (RULEBOOK §7, 1.190.0): "—" for the money, as on the website; the PDF stays. */
     @Test fun aPayRunThatCannotBeReadShowsADashForTheMoney() {
         val downloaded = mutableListOf<String>()
         show(users.copy(exported = listOf(ollie.copy(versions = versions.map { it.copy(total = null, difference = null) }), ann))) { downloaded += it.documentId }

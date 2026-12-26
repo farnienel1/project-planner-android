@@ -2,22 +2,26 @@
 
 Read this first in every new chat. Update it before a chat gets long.
 
-## START HERE: 26 Dec 2026, morning
+## START HERE: 26 Dec 2026, evening
 
 The coordinator runs the Android work: it has every pull request (PR) reviewed by somebody else, fixes what fails and merges what is green and
 reviewed. Its tools are in `docs/coordinator/` (start with its `README.md`). "Still in force from 23 Dec 2026" below still counts; everything after
 it is history.
 
-**Where it stands.** With batches 30 and 31, **81 of the 82 screens** are ✅. The last one, A78 (error reports), waits for the owner to switch Crashlytics
-on. Rulebook **1.185.0** is in, the newest on web's main on 26 Dec. The ✅ rows were first compared with the iPhone of 23 Dec; on 26 Dec every
-change it made since (`cd9b924` to `ffb6a1c`, 137 files) was read against Android and the ten real differences built (branch `iphone-sync`).
-Its version of 26 Dec (`970d14b8`, 116 files) was read the same way: five small differences built (branch `last-small-faults`). **When the iPhone's main moves again, compare from `970d14b8`.** **The owner has tried none of it on a real phone yet**, so what is left on the launch
+**Where it stands.** **81 of the 82 screens** are ✅ in the checklist. The last one, A78 (error reports), waits for the owner to switch Crashlytics
+on. Rulebook **1.192.0** is the newest taken (branch `sync-1.192.0`). **When the iPhone's main moves again, compare from `970d14b8`**; its screens stay as they
+are until after launch. **The owner has tried none of it on a real phone yet**, so what is left on the launch
 checklist is his: the walkthrough on a phone, Firebase and Google Play. The launch checklist stands at 104 of 134 lines (78%). Launch stays 1 January. What a user would miss is
 `docs/reports/NOT_FINISHED_25DEC.md`; the owner's shortest page is `docs/release/OWNER_FIRST_30_MINUTES.md`.
 
-**The web/iPhone chat's list of 189 smaller faults** (private to the owner) was checked number by number against Android on 26 Dec: 100 were right already, 17 were fixed
-(batch 32), 31 wait for a rulebook function, 20 for the owner's yes, and the rest need nothing here. Each new rulebook version from 1.186.0 on brings the functions; four
-cures (13, 46, 63, 164) were built and taken out again, because the rulebook has no answer for them yet.
+**Like for like (asked by the owner on 26 Dec), counted from the notes and not by a new look at both phones.** With the 43 cures of branch `like-the-iphone` in:
+**44 of 82 screens** have no visible difference noted; 14 differ only where the rulebook or the website decides against the iPhone (kept so on purpose); 24 still have a small one,
+most of them waiting for the owner, the website or the rulebook. On the owner's list in the web/iPhone chat, Android stays as it is until answered: #690, #797, #843, #888, #1040, #1050,
+#1460 and #150.
+
+**The web/iPhone chat's list of 189 smaller faults** (private to the owner) was checked number by number against Android. The owner agreed the points on 26 Dec; rulebooks
+1.186.0 to 1.192.0 brought the functions and each is built. **Still to come:** 1.193.0 (two sentences, and every letter on PDFs), then one record per person per company (mobile, photo,
+trade, start date, leave figures, "Timesheets on"): nothing is built on that record before its version is on web's main.
 
 **What to do next, in this order:** (1) faults the owner or the whole-app walk (`whole-app-walk.yml`) finds; (2) a new rulebook version once it is on web's main, with what waits for it; (3) after launch, what
 the known issues list says "after the launch".
@@ -51,6 +55,10 @@ the time the allowance comes back. On 25 Dec seven hours were lost that way.
 | #440 (batch 31, with batch 30 in it) | A quote or order that fails after its page was left is said over the app; a delete whose answer was lost is no longer told as failed; every row file applied to the two tables; the final not-finished list |
 | #441 | The same for a new record: extra leave days saved with the answer lost can no longer be added twice |
 | batch 32 | Rulebook 1.185.0 (#444) and its five functions; the 189 list's plain faults: a delete cut off by the signal is finished, hourly rates on an invitation, quarter hours in Quick Add, Daily Overview shows what has come; a failed save of a page that was left is said over the app |
+| #447, #448, #450 to #452 | Rulebooks 1.186.0 to 1.189.0; the points the owner agreed; pay and employment type are each company's own |
+| #453 | Every photo is drawn again before it goes up: no location in it, HEIC too |
+| #454, #455, #456 | Rulebook 1.190.0; the 43 like-for-like cures; rulebook 1.191.0 (active, user type and Super Admin are each company's own) |
+| branch `sync-1.192.0` | Rulebook 1.192.0: a sub contractor booking is made once, a former person's records, the hint under the leave reasons |
 
 ### Open with the website, none needed for launch
 

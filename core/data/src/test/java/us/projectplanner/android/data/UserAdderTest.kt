@@ -350,9 +350,11 @@ class UserAdderTest {
     private val janesRecord = StoredDocument("old1", json("""{"displayName":"Jane Smith","email":"nia@x.test"}"""))
     private val offer = FormerPersonOffer(listOf(jane), "TITLE", "Jane Smith used this email", "LINK", "SEPARATE")
 
-    private fun formerRules(write: String? = """{"arrayUnion":{"formerUserIds":["old1","OLD2"]},"set":{"updatedBy":"a1","updatedFrom":"android"}}""", matches: String = "[$jane]") = listOfNotNull(
+    private fun formerRules(write: String? = """{"arrayUnion":{"formerUserIds":["old1","OLD2"]},"set":{"updatedBy":"a1","updatedFrom":"android"}}""", matches: String = "[$jane]", withEntries: String = matches) = listOfNotNull(
         """{"function":"parseFormerPersonDocument","args":["old1",${janesRecord.data}],"answer":$jane}""",
-        """{"function":"formerPeopleForEmail","args":[{"email":"Nia@X.test ","formerPeople":[$jane],"roster":${JsonArray(roster)},"operatives":[]}],"answer":$matches}""",
+        // Asked without the Operatives entries first, and with them only when somebody matches.
+        """{"function":"formerPeopleForEmail","args":[{"email":"Nia@X.test ","formerPeople":[$jane],"roster":${JsonArray(roster)}}],"answer":$matches}""",
+        """{"function":"formerPeopleForEmail","args":[{"email":"Nia@X.test ","formerPeople":[$jane],"roster":${JsonArray(roster)},"operatives":[]}],"answer":$withEntries}""",
         """{"function":"formerPersonLinkOfferMessage","args":[[$jane]],"answer":"Jane Smith used this email"}""",
         """{"function":"FORMER_PERSON_LINK_TITLE","args":[],"answer":"TITLE"}""",
         """{"function":"FORMER_PERSON_LINK_ACTION","args":[],"answer":"LINK"}""",
@@ -435,8 +437,7 @@ class UserAdderTest {
         assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), s.press(FormerLink.Link(offer)))
         assertEquals(ArrayUnionMarker(listOf("old1")), s.links.single().second["formerUserIds"])
 
-        val without = matching.replace(""","operatives":$given""", "")
-        val unread = formerSetup(formerRules() + json(linkRule("null", roster, null)) + json(without))
+        val unread = formerSetup(formerRules() + json(linkRule("null", roster, null)))
         unread.company.entries = ServerRead.Failed("unavailable", "offline")
         assertEquals(unread.engine.missed.toString(), AddUserResult.FormerPerson(offer), unread.press())
         assertEquals(unread.engine.missed.toString(), AddUserResult.Created(null, notLinked = UnlinkedRecords("id1", offer, "NOTE")), unread.press(FormerLink.Link(offer)))
@@ -575,6 +576,10 @@ class UserAdderTest {
         val refused = formerSetup(rows = PlannedRows(emptyList(), fromCache = true, failedSources = 1, refused = true))
         val nobody = formerSetup(formerRules(matches = "[]"))
         for (s in listOf(refused, nobody)) assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), s.press())
+        assertEquals("nobody waits for the Operatives list without a match", emptyList<String>(), nobody.company.asked)
+        val colleagues = formerSetup(formerRules(withEntries = "[]"))
+        assertEquals("every old id is a colleague's entry", AddUserResult.Created(null), colleagues.press())
+        assertEquals(listOf("organizations/org1/operatives []"), colleagues.company.asked)
         val silent = formerSetup().also { it.server.former = flow { kotlinx.coroutines.awaitCancellation() } }
         assertEquals("the server did not say in time", AddUserResult.Created(null), silent.press())
         val manager = formerSetup()

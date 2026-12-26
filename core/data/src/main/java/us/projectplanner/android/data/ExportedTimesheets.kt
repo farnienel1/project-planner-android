@@ -34,7 +34,8 @@ data class ExportedVersion(
     val signedAtMs: Double?,
     /**
      * Its total, or `TIMESHEET_REVISION_TOTAL_UNKNOWN` when it was exported without a signed copy (`timesheetExportedTotal`'s
-     * null). Null, for every version of the pay run, when a date of one of them or the person's pay could not be read: "—".
+     * null). Null, for every version of the pay run, when a date of one of them could not be read: "—". What is known of the
+     * person's pay now makes no difference: it is what was signed.
      */
     val total: String?,
     /** `timesheetRevisionCopy.differenceText`: "+£44.12" from the version before; null for the original, and without a [total]. */
@@ -71,11 +72,11 @@ internal class ExportedTimesheets(private val engine: RulebookEngine) {
 
     /**
      * The versions of every pay run in [chains] that has more than one, oldest first, by the shown version's document id.
-     * The caller passes only the pay runs whose money the viewer may see (`canViewPersonPay`). One in [payUnread] (by the same
-     * id: the person's pay is not known), or with a stored date no calendar has on any version, has no totals and no
-     * differences (web `TimesheetsScreen` `payKnown`, `sheetPayStatus`; 1.190.0).
+     * The caller passes only the pay runs whose money the viewer may see (`canViewPersonPay`). A total is what
+     * that version was signed at (`timesheetExportedTotal`), so it waits for nobody's pay, somebody who has left among them; a
+     * pay run with a stored date no calendar has on any version has no totals and no differences (1.190.0).
      */
-    suspend fun versions(chains: List<ExportedChain>, currency: String, payUnread: Set<String> = emptySet()): Map<String, List<ExportedVersion>>? {
+    suspend fun versions(chains: List<ExportedChain>, currency: String): Map<String, List<ExportedVersion>>? {
         val many = chains.filter { it.versions.size > 1 }
         if (many.isEmpty()) return emptyMap()
         val earlier = engine.timesheetEarlierVersionsEach(many.map { JsonArray(it.versions) }) ?: return null
@@ -92,7 +93,7 @@ internal class ExportedTimesheets(private val engine: RulebookEngine) {
             ))
         }) ?: return null
         val datesOff = engine.recordDatesOffCalendarEach("settings", rows.zip(datas) { (_, version), data -> StoredDocument(version.text("documentId").orEmpty(), data) }) ?: return null
-        val unread = rows.filterIndexed { i, (chain, _) -> datesOff[i] || chain.shown.text("documentId") in payUnread }.map { it.first }.toSet()
+        val unread = rows.filterIndexed { i, _ -> datesOff[i] }.map { it.first }.toSet()
         val signed = engine.documentInstantsMs(datas.flatMap { listOf(it["managerSignedAt"], it["operativeSignedAt"]) }) ?: return null
         val money = engine.formatMoneyEach(totals.mapNotNull { it.value }, currency)?.iterator() ?: return null
         val original = engine.textConstant("TIMESHEET_ORIGINAL_VERSION_LABEL") ?: return null
