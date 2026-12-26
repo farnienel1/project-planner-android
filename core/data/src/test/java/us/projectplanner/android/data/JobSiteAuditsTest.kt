@@ -1,6 +1,7 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
@@ -98,9 +99,15 @@ class JobSiteAuditsTest {
             JsonObject(mapOf("role" to JsonObject(mapOf("isOperativeMode" to JsonPrimitive(false))), "ids" to JsonArray(listOf(JsonPrimitive("u1"))))),
             ownBookingIds = emptyList(), email = null, enforcedReads = false, operativeOwnLeave = false,
         ))
+        val nothing = object : PlannedListener {
+            override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = emptyFlow()
+            override fun listenUsers(organizationId: String): Flow<PlannedRows> = emptyFlow()
+            override fun listenOrganization(organizationId: String): Flow<PlannedRows> = emptyFlow()
+            override fun listenDocument(path: String): Flow<PlannedRows> = emptyFlow()
+        }
         suspend fun page(rules: Map<String, (JsonArray) -> JsonElement>): SiteState<SiteAuditsPage> {
             val engine = CannedEngine(rules)
-            val org = OrganizationData(engine, stored, session, flowOf(null), flowOf(emptyList()), backgroundScope, nowMs = { 0 })
+            val org = OrganizationData(engine, nothing, session, flowOf(null), flowOf(emptyList()), backgroundScope, nowMs = { 0 })
             return SiteAuditData(engine, org, stored, session, lower, "projects", backgroundScope, nowMs = { 0 }).build(viewer, Live.Rows(emptyList(), false, 0), Live.Rows(rows, false, 0))
         }
         val page = (page(rules) as SiteState.Ready).value
