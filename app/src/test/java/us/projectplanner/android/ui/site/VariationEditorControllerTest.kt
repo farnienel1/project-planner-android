@@ -1051,6 +1051,7 @@ class VariationEditorControllerTest {
         saving.answer = VariationSave.Saved("NEW-1")
         c.save()
         assertEquals(listOf("wall.jpg", "roof.jpg"), files.sent.map { it.second })
+        assertEquals("both photos were read", 2, files.bytes.size)
         assertTrue(files.bytes.none { PLACE in it })
     }
 
