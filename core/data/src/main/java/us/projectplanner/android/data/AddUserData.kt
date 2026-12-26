@@ -142,9 +142,7 @@ class AddUserData(
 ) {
     @OptIn(ExperimentalCoroutinesApi::class)
     fun context(): Flow<AddUserContextState> {
-        val claims: Flow<List<String>?> = listener.listen(session.organizationId, listOf(PlannedQuery.All(CLAIMS)))
-            .map<PlannedRows, List<String>?> { rows -> if (rows.failedSources > 0) null else rows.documents.map { it.id }.sorted() }
-            .onStart { emit(null) }
+        val claims: Flow<List<String>?> = claimedEmailsOf(listener, session.organizationId).onStart { emit(null) }
         val organization: Flow<JsonObject?> = listener.listenOrganization(session.organizationId)
             .map<PlannedRows, JsonObject?> { it.documents.firstOrNull()?.data }
             .onStart { emit(null) }
@@ -212,7 +210,6 @@ class AddUserData(
         const val ADMIN = "admin"
         const val MANAGER = "manager"
         const val OPERATIVE = "operative"
-        private const val CLAIMS = "userEmails"
     }
 }
 

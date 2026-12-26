@@ -143,4 +143,4 @@ fun claimedEmailsOf(listener: PlannedListener, organizationId: String): Flow<Lis
 suspend fun claimedEmailsOnce(listener: PlannedListener, organizationId: String): List<String>? =
     listener.listen(organizationId, listOf(PlannedQuery.All("userEmails"))).first { it.failedSources > 0 || it.serverAnswered }.claimedEmails()
 
-private fun PlannedRows.claimedEmails(): List<String>? = if (failedSources > 0 || !serverAnswered) null else documents.map { it.id }.sorted()
+internal fun PlannedRows.claimedEmails(): List<String>? = if (failedSources > 0 || !serverAnswered) null else documents.map { it.id }.sorted()
