@@ -469,6 +469,7 @@ fun OrgSettingsPageScreen(
                 pickLogoPhoto = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 pickLogoPdf = { pdfPicker.launch(arrayOf(LOGO_PDF_TYPE)) },
                 removeLogo = e::removeLogo,
+                clearPickedLogo = e::clearPickedLogo,
                 currency = e::currency,
                 hoursField = e::hoursField,
                 hoursFrom = e::hoursFrom,

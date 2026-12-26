@@ -50,7 +50,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.R
 import us.projectplanner.android.data.CompanyLogoChange
-import us.projectplanner.android.data.StoredFileFetcher
+import us.projectplanner.android.data.OrganisationSettings
+import us.projectplanner.android.rulebook.CompanyLogoBox
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.PPInk
@@ -63,25 +64,27 @@ import java.io.File
 
 /**
  * Company details' "Company logo" card (iOS `CompanyDetailsEditView`, :190–:264; parity A71, P111 b): the 72-point
- * preview, "Upload logo (JPEG)" (the photo picker), "Upload PDF" (the file picker) and "Remove logo", then the footer.
- * What may be picked is `uploadAllowed('company_logo')`'s answer ([OrgEditState.logoProblem] holds its refusal); the
- * footer's limits are `uploadAllowedHint('company_logo')`. The change is kept until Save, as iOS.
+ * preview, "Upload logo" (the photo picker), "Upload PDF" (the file picker, the phones' own) and "Remove logo", or "Clear
+ * selection" while a picked file is not saved, then the footer. The words are `COMPANY_LOGO_COPY`'s (1.196.0; without them there
+ * are no buttons, and it says so once they did not come). What may be picked is `uploadAllowed('company_logo')`'s answer
+ * ([OrgEditState.logoProblem] holds its refusal). The change is kept until Save, as iOS.
  *
  * The preview, as iOS: a picked photo as picked; a picked PDF as a document icon (`doc.fill`); a removed or missing logo as
- * the photo icon; the stored logo ([logoUrl], already `safeExternalUrl`'s) fitted whole, a spinner while it loads, "PDF
- * logo" for a stored PDF ([isPdfLogo]) and "Couldn't load" for one that did not come.
+ * the photo icon; the stored logo fitted whole, a spinner while it loads, and `companyLogoBox`'s "PDF logo" for a stored PDF
+ * and "Couldn't load" for one that did not come ([OrganisationSettings.logoBox]).
  */
-internal fun LazyListScope.companyLogoSection(edit: OrgEditState, actions: OrgEditActions, tag: String, logoUrl: String?, enabled: Boolean) {
-    item { GroupTitle(stringResource(R.string.org_logo_section)) }
+internal fun LazyListScope.companyLogoSection(edit: OrgEditState, actions: OrgEditActions, tag: String, settings: OrganisationSettings, enabled: Boolean) {
+    val words = edit.logoWords
+    item { GroupTitle(words?.title ?: stringResource(R.string.org_logo_section)) }
     item {
         SettingsCard(tag = "$tag.logoCard") {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 val shape = RoundedCornerShape(14.dp)
                 Box(Modifier.size(72.dp).clip(shape).background(PPInk.Page).testTag("$tag.logoPreview"), contentAlignment = Alignment.Center) {
-                    LogoPreview(edit.logo, logoUrl, tag)
+                    LogoPreview(edit.logo, settings, tag)
                 }
                 Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (words != null) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val go = enabled && !edit.logoChecking
                     Box(
                         Modifier.clip(RoundedCornerShape(10.dp)).background(PPColor.Brand)
@@ -89,19 +92,20 @@ internal fun LazyListScope.companyLogoSection(edit: OrgEditState, actions: OrgEd
                             .heightIn(min = 36.dp).padding(horizontal = 12.dp, vertical = 8.dp).testTag("$tag.uploadLogoJPEG"),
                         contentAlignment = Alignment.CenterStart,
                     ) {
-                        Text(stringResource(R.string.org_logo_upload_photo), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White)
+                        Text(words.upload, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White)
                     }
                     LogoTextButton(stringResource(R.string.org_logo_upload_pdf), PPColor.Brand, FontWeight.SemiBold, go, "$tag.uploadLogoPDF", actions.pickLogoPdf)
-                    LogoTextButton(stringResource(R.string.org_logo_remove), PPInk.RedText, FontWeight.Medium, go, "$tag.removeLogo", actions.removeLogo)
+                    val picked = edit.logo is CompanyLogoChange.Upload
+                    LogoTextButton(
+                        if (picked) words.clearSelection else words.remove, PPInk.RedText, FontWeight.Medium, go, if (picked) "$tag.clearLogo" else "$tag.removeLogo",
+                        if (picked) actions.clearPickedLogo else actions.removeLogo,
+                    )
                 }
             }
         }
     }
-    // iOS "Image or PDF, up to 5 MB. Shown on Home and Site Audit report header.": the limits from the rulebook.
-    item {
-        val shown = stringResource(R.string.org_logo_shown_on)
-        SettingsFooter(edit.logoHint?.let { "$it. $shown" } ?: shown, "$tag.logoFooter")
-    }
+    if (words != null) item { SettingsFooter(words.footer, "$tag.logoFooter") }
+    else if (edit.logoWordsUnanswered) item { SaveNoteLine(stringResource(R.string.engine_failed), ok = false, tag = "$tag.logoWordsUnanswered") }
     if (edit.logoChecking) {
         item { SaveNoteLine(stringResource(R.string.org_logo_checking), ok = true, tag = "$tag.logoChecking") }
     }
@@ -109,7 +113,8 @@ internal fun LazyListScope.companyLogoSection(edit: OrgEditState, actions: OrgEd
         item {
             val text = when (problem) {
                 is LogoProblem.Words -> problem.message
-                LogoProblem.Unreadable -> stringResource(R.string.org_logo_unreadable)
+                LogoProblem.Unreadable -> words?.unreadable ?: stringResource(R.string.engine_failed)
+                LogoProblem.NotDrawn -> words?.previewFailed ?: stringResource(R.string.engine_failed)
                 LogoProblem.RulesUnavailable -> stringResource(R.string.engine_failed)
             }
             SaveNoteLine(text, ok = false, tag = "$tag.logoProblem")
@@ -128,26 +133,22 @@ private fun LogoTextButton(text: String, color: Color, weight: FontWeight, enabl
 }
 
 @Composable
-private fun LogoPreview(change: CompanyLogoChange?, logoUrl: String?, tag: String) {
+private fun LogoPreview(change: CompanyLogoChange?, settings: OrganisationSettings, tag: String) {
+    val box = settings.logoBox
     when {
         change is CompanyLogoChange.Upload && change.contentType.startsWith("image/") -> PickedPhoto(change.source.file, tag)
         change is CompanyLogoChange.Upload ->
             Icon(Icons.Rounded.Description, contentDescription = null, tint = PPColor.Brand, modifier = Modifier.size(28.dp).testTag("$tag.logoPreview.pdf"))
-        change == CompanyLogoChange.Remove || logoUrl == null -> NoLogo(tag)
-        isPdfLogo(logoUrl) -> LogoLabel(Icons.Rounded.Description, PPColor.Brand, stringResource(R.string.org_logo_is_pdf), "$tag.logoPreview.storedPdf")
+        change == CompanyLogoChange.Remove || box == null -> NoLogo(tag)
+        box.shown.kind == CompanyLogoBox.PDF -> LogoLabel(Icons.Rounded.Description, PPColor.Brand, box.shown.text, "$tag.logoPreview.storedPdf")
+        box.shown.kind != CompanyLogoBox.PICTURE -> NoLogo(tag)
         else -> RemotePhoto(
-            logoUrl, 72.dp, Modifier.testTag("$tag.logoPreview.stored"),
+            settings.logoUrl, 72.dp, Modifier.testTag("$tag.logoPreview.stored"),
             shapeRadius = 14.dp, contentScale = ContentScale.Fit, description = stringResource(R.string.org_logo_preview),
-            failed = { LogoLabel(Icons.Rounded.Warning, PPInk.Red, stringResource(R.string.org_logo_not_loaded), "$tag.logoPreview.notLoaded") },
+            failed = { LogoLabel(Icons.Rounded.Warning, PPInk.Red, box.notLoaded.text, "$tag.logoPreview.notLoaded") },
         ) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
     }
 }
-
-/**
- * Whether the stored logo's file is a PDF, which cannot be drawn as a photo (iOS `CompanyLogoPreviewKind.isPDF`): its
- * path ends ".pdf", whatever comes after the "?".
- */
-internal fun isPdfLogo(url: String): Boolean = StoredFileFetcher.nameOf(url).lowercase().endsWith(".pdf")
 
 /** iOS `CompanyLogoPreviewLabel`: an icon over a short caption inside the 72-point square, shrinking to stay whole. */
 @Composable

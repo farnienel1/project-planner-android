@@ -45,6 +45,8 @@ import us.projectplanner.android.rulebook.payrollPolicyHistoryRows
 import us.projectplanner.android.rulebook.payrollTimePolicyTimeline
 import us.projectplanner.android.rulebook.resolveMaterialCutOffClock
 import us.projectplanner.android.rulebook.resolveOrganizationCurrency
+import us.projectplanner.android.rulebook.CompanyLogoBox
+import us.projectplanner.android.rulebook.companyLogoBox
 import us.projectplanner.android.rulebook.safeExternalUrl
 import us.projectplanner.android.rulebook.scheduleOptionsWriteFields
 import us.projectplanner.android.rulebook.storedWarningDetection
@@ -216,12 +218,15 @@ data class OrgSettingsEditBase(
     val leave: LeaveDefaultsBase? = null,
 )
 
+/** What the logo box shows for the stored logo: [shown] (`companyLogoBox`), and [notLoaded] once the app could not load it. */
+data class CompanyLogoBoxes(val shown: CompanyLogoBox, val notLoaded: CompanyLogoBox)
+
 /** The organisation settings hub and its read-only pages (iOS `OrganisationSettingsHubView` and the pages it opens). */
 data class OrganisationSettings(
     /** `displayOrganizationName(parseCompanyDetails.name)`. */
     val name: String,
     val countryTitle: String,
-    /** `safeExternalUrl(companyLogoURL)`. */
+    /** `safeExternalUrl(companyLogoURL)`; what its box shows is [logoBox]. */
     val logoUrl: String?,
     val company: CompanyDetailsView,
     val currency: CurrencyView,
@@ -234,6 +239,8 @@ data class OrganisationSettings(
     val payRuns: PayRunsView,
     /** The saving pages' starting values; null when the rulebook gave none (the pages stay read only) or on a page drawn for a test. */
     val edit: OrgSettingsEditBase? = null,
+    /** The logo box of Company details. */
+    val logoBox: CompanyLogoBoxes? = null,
 )
 
 /**
@@ -287,7 +294,12 @@ class OrganisationSettingsData(
         val country = engine.bankHolidayCountryTitle(details.text("countryCode")) ?: return unavailable
         val regionId = details.text("bankHolidayRegionId")?.trim()?.ifEmpty { null }
         val region = regionId?.let { engine.bankHolidayRegionLabel(it) ?: return unavailable }
-        val logo = engine.safeExternalUrl(details.text("companyLogoURL")?.ifEmpty { null }) ?: return unavailable
+        val storedLogo = details.text("companyLogoURL")?.ifEmpty { null }
+        val logo = engine.safeExternalUrl(storedLogo) ?: return unavailable
+        val logoBox = CompanyLogoBoxes(
+            engine.companyLogoBox(storedLogo, loadFailed = false) ?: return unavailable,
+            engine.companyLogoBox(storedLogo, loadFailed = true) ?: return unavailable,
+        )
         val company = CompanyDetailsView(
             name = name,
             abbreviation = details.text("documentAbbreviation")?.trim()?.ifEmpty { null },
@@ -446,6 +458,7 @@ class OrganisationSettingsData(
                 name = name,
                 countryTitle = country,
                 logoUrl = logo.value,
+                logoBox = logoBox,
                 company = company,
                 currency = currency,
                 hours = hours,

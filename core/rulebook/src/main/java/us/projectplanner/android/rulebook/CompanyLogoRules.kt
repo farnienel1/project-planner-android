@@ -2,6 +2,7 @@ package us.projectplanner.android.rulebook
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -68,7 +69,48 @@ suspend fun RulebookEngine.companyLogoWriteFields(url: String): CompanyLogoWrite
 /**
  * `uploadAllowedHint(kind)` (RULEBOOK §24): the picker hint for an upload kind, e.g. "Photo (JPEG, PNG, HEIC or WebP)
  * or PDF · up to 5 MB" for `company_logo`; `""` for a kind it does not know, returned as null. iOS: none (Company
- * details' footer is Swift text, "Image or PDF, up to 5 MB."; known issue #443).
+ * details' footer is Swift text, "Image or PDF, up to 5 MB."; Android's is [CompanyLogoCopy.footer]).
  */
 suspend fun RulebookEngine.uploadAllowedHint(kind: String): String? =
     call("uploadAllowedHint", args(JsonPrimitive(kind)), memo = true).valueOrNull().asText()?.takeIf { it.isNotBlank() }
+
+/**
+ * `COMPANY_LOGO_COPY` (1.196.0, Android P530 a): the words of the logo card. [clearSelection] stands in place of [remove] while a
+ * picked file is not saved yet; [unreadable]: a picked file that cannot be opened; [previewFailed]: one that was opened but
+ * cannot be drawn; [saveFailed]: the upload or the save failed without a sentence of its own. A refused file has
+ * `uploadAllowed`'s own sentence.
+ */
+data class CompanyLogoCopy(
+    val title: String, val upload: String, val clearSelection: String, val remove: String, val footer: String,
+    val unreadable: String, val previewFailed: String, val saveFailed: String,
+)
+
+/** `COMPANY_LOGO_COPY`. iOS: `CompanyDetailsEditView` in Swift, with words of its own. Null: no answer. */
+suspend fun RulebookEngine.companyLogoCopy(): CompanyLogoCopy? {
+    val copy = constant("COMPANY_LOGO_COPY").valueOrNull() as? JsonObject ?: return null
+    fun word(name: String) = copy[name].asText()
+    return CompanyLogoCopy(
+        title = word("title") ?: return null, upload = word("upload") ?: return null, clearSelection = word("clearSelection") ?: return null,
+        remove = word("remove") ?: return null, footer = word("footer") ?: return null, unreadable = word("unreadable") ?: return null,
+        previewFailed = word("previewFailed") ?: return null, saveFailed = word("saveFailed") ?: return null,
+    )
+}
+
+/** `companyLogoBox`'s answer: [kind] is "empty", "picture", "pdf" or "failed"; [text] is empty when there are no words. */
+data class CompanyLogoBox(val kind: String, val text: String) {
+    companion object {
+        const val PICTURE = "picture"
+        const val PDF = "pdf"
+        const val FAILED = "failed"
+    }
+}
+
+/**
+ * `companyLogoBox({ url, loadFailed })` (1.196.0): what the logo box shows for the stored `companyLogoURL`, and once the app
+ * could not load it. iOS: `CompanyLogoPreviewKind` and `CompanyLogoPreviewLabel` in Swift. Null: no answer.
+ */
+suspend fun RulebookEngine.companyLogoBox(url: String?, loadFailed: Boolean): CompanyLogoBox? {
+    val input = JsonObject(mapOf("url" to (url?.let(::JsonPrimitive) ?: JsonNull), "loadFailed" to JsonPrimitive(loadFailed)))
+    val answer = call("companyLogoBox", args(input)).valueOrNull() as? JsonObject ?: return null
+    return CompanyLogoBox(answer["kind"].asText() ?: return null, answer["text"].asText() ?: return null)
+}
