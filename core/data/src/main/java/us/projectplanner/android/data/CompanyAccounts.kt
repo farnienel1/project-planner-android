@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.rulebook.AccountsOnEmail
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
@@ -33,10 +34,15 @@ internal sealed interface CompanyAccounts {
  * claim names when it has the address. One the security rules hide is kept by its id alone, and counts as on [address] when the
  * claim names it. When somebody besides [personId] is on it, everybody on it also gets the company's own name for them.
  * [address]: in small letters, not blank. Null: no rulebook answer.
+ *
+ * Read only once everything this phone wrote has reached the server: Firestore lays what waits in its queue over every read, so
+ * somebody whose delete is not sent yet, from before a restart too, reads as gone and may not be. Not after
+ * [QUEUE_WAIT_MILLIS]: [CompanyAccounts.Unread]. So no caller may have a write of its own on the way.
  */
 internal suspend fun companyAccounts(
-    engine: RulebookEngine, reads: UserDeleteReads, organizationId: String, address: String, personId: String,
+    engine: RulebookEngine, writer: FirestoreWriter, reads: UserDeleteReads, organizationId: String, address: String, personId: String,
 ): CompanyAccounts? = coroutineScope {
+    if (!writer.awaitPendingWrites(QUEUE_WAIT_MILLIS)) return@coroutineScope CompanyAccounts.Unread
     val claimPath = engine.userEmailClaimPath(organizationId, address) ?: return@coroutineScope null
     val claimRead = async { claimPath.value?.let { reads.document(it) } ?: ServerRead.Found(null) }
     val listRead = async { reads.query(USERS, listOf("organizationId" to organizationId)) }
@@ -118,6 +124,9 @@ internal val NAME_FIELDS = listOf("firstName", "surname", "lastName", "name", "d
 
 /** Names one document of a collection. */
 private fun isDocumentId(id: String) = id.isNotBlank() && '/' !in id
+
+/** How long [companyAccounts] waits for this phone's own writes. */
+private const val QUEUE_WAIT_MILLIS = 5_000L
 
 private const val USERS = "users"
 private const val ORGANIZATIONS = "organizations"

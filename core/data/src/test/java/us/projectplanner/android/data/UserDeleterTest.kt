@@ -893,6 +893,19 @@ class UserDeleterTest {
         assertEquals(2, server.plans)
     }
 
+    /** One from before the app was started again, which no plan here knows of: the same. */
+    @Test
+    fun nobodyIsDeletedWhileAnOlderWriteWaits() = runTest {
+        val s = setup()
+        s.sink.answerAtOnce = null
+        s.sink.update("users/kim", emptyMap()) {}
+        s.sink.answerAtOnce = Result.success(Unit)
+        assertEquals(UserDeleteResult.Failed("Nothing was deleted: the email was not checked."), s.deleter.delete(session, loaded()))
+        assertTrue(s.sink.batches.isEmpty() && s.sink.committed.isEmpty() && s.jobs.isEmpty())
+        s.sink.deliverHeld()
+        assertEquals(UserDeleteResult.Deleted(null), s.deleter.delete(session, loaded()))
+    }
+
     /** The first batch was refused and the one without the optional writes is held: its late answer says that the record was not kept. */
     @Test
     fun aHeldBatchWithoutTheOptionalWritesIsNotSentAgain() = runTest {

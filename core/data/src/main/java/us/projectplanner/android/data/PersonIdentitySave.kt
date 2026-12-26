@@ -54,7 +54,7 @@ internal suspend fun identitySave(
     val manages = engine.memberNameWriterManagesOperative(JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid))), loaded.stored) ?: return null
 
     val address = next.getValue(EMAIL).trim().lowercase()
-    val onAddress = whoIsOn(engine, server, org, address, id) ?: return null
+    val onAddress = whoIsOn(engine, writer, server, org, address, id) ?: return null
     val rows = listOf("operatives", "managers").flatMap { collection ->
         when (val read = server.query("organizations/$org/$collection")) {
             is ServerRead.Failed -> return IdentitySave.Unread
@@ -95,10 +95,10 @@ internal suspend fun identitySave(
  * and `emailClaimUserId`, or `emailUnread` when that could not be read. Null: no rulebook answer.
  */
 internal suspend fun whoIsOn(
-    engine: RulebookEngine, reads: UserDeleteReads, organizationId: String, address: String, personId: String,
+    engine: RulebookEngine, writer: FirestoreWriter, reads: UserDeleteReads, organizationId: String, address: String, personId: String,
 ): Map<String, JsonElement>? {
     if (address.isEmpty()) return mapOf("sameEmailAccounts" to JsonArray(emptyList()), "emailClaimUserId" to JsonNull)
-    return when (val read = companyAccounts(engine, reads, organizationId, address, personId) ?: return null) {
+    return when (val read = companyAccounts(engine, writer, reads, organizationId, address, personId) ?: return null) {
         CompanyAccounts.Unread -> mapOf("sameEmailAccounts" to JsonArray(emptyList()), EMAIL_UNREAD to JsonPrimitive(true))
         is CompanyAccounts.Read -> mapOf(
             "sameEmailAccounts" to JsonArray(engine.otherAccountsOnEmail(personId, address, read.onEmail.accounts) ?: return null),
