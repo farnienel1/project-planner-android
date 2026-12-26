@@ -32,9 +32,12 @@ class WarningsRefreshModelTest {
     private var scans = 0
     private val said = mutableListOf<Pair<WarningsMessageKind, WarningsUpdated?>>()
 
+    /** `WARNINGS_WEAK_SIGNAL_SECONDS`. */
+    private var waitSeconds: Int? = 10
     private val model = WarningsRefreshModel(
         online = { online },
         rescan = { if (open) { scans++; WarningsRefreshModel.Scan(states) { days } } else null },
+        waitSeconds = { waitSeconds },
         say = { kind, updated -> said += kind to updated },
     )
 
@@ -80,7 +83,7 @@ class WarningsRefreshModelTest {
     @Test fun noServerAnswerInTimeSaysStillLoading() = runTest {
         tap()
         states.emit(WarningsState.Loading)
-        advanceTimeBy(WarningsRefreshModel.WAIT_MS + 1)
+        advanceTimeBy(10_001)
         runCurrent()
         assertFalse(model.refreshing.value)
         assertEquals(listOf(WarningsMessageKind.STILL_LOADING to null), said)
@@ -104,6 +107,15 @@ class WarningsRefreshModelTest {
         days = null
         states.emit(list)
         tap()
+        assertEquals(listOf(WarningsMessageKind.RULES_UNAVAILABLE to null), said)
+    }
+
+    /** 1.196.0: how long it waits is the rulebook's; without it nothing is scanned, and the page says why. */
+    @Test fun noAnswerForTheWaitScansNothing() = runTest {
+        waitSeconds = null
+        tap()
+        assertEquals(0, scans)
+        assertFalse(model.refreshing.value)
         assertEquals(listOf(WarningsMessageKind.RULES_UNAVAILABLE to null), said)
     }
 
