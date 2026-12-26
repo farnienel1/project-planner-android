@@ -14,7 +14,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -79,12 +78,7 @@ class DailyOverviewMayPublishTest {
             "bankHolidaysForRegion" -> json(emptyList<Any>())
             "rosterPeople" -> obj("people" to a[0], "userIdAliases" to obj())
             "dailyOverviewSettings" -> obj("payrollPolicy" to null)
-            // The day: empty when no booking of it was passed.
-            "dailyOverviewDay" -> {
-                val ask = a[0].jsonObject
-                val booked = ask.getValue("bookings").jsonArray.any { it.jsonObject.text("date")?.take(10) == ask.text("dayKey") }
-                obj("dayKey" to ask.text("dayKey"), "empty" to !booked, "unbookedNames" to listOf("Una Booked"))
-            }
+            "dailyOverviewDay" -> obj("dayKey" to a[0].jsonObject.text("dayKey"), "unbookedNames" to listOf("Una Booked"))
             else -> null
         }
 
@@ -133,12 +127,12 @@ class DailyOverviewMayPublishTest {
         assertEquals(obj("bookingsLoading" to false, "bookingCount" to 1, "managerLoading" to false, "managerBookingCount" to 0), engine.asked.last())
     }
 
-    /** The other list may hold that day's bookings: still loading, never "No bookings". */
-    @Test fun aDayWithNothingSoFarIsStillLoading() = runTest {
+    /** No booking of either kind here yet: still loading. A day without any of those that came shows, as on the website. */
+    @Test fun withNoBookingAtAllTheDayIsStillLoading() = runTest {
         val engine = Engine().apply { mayPublish = JsonPrimitive(false) }
-        assertEquals(DailyOverviewState.Loading, show(engine, Listener(server(booking)), "2026-12-25").state)
-        assertEquals("neither list has a booking", DailyOverviewState.Loading, show(engine, Listener(server())).state)
-        assertTrue("may be said: nothing is booked", show(Engine(), Listener(server(booking)), "2026-12-25").state is DailyOverviewState.Ready)
+        assertEquals(DailyOverviewState.Loading, show(engine, Listener(server())).state)
+        assertTrue("got ${engine.missed}", show(engine, Listener(server(booking)), "2026-12-25").state is DailyOverviewState.Ready)
+        assertTrue("may be said: nobody is booked", show(Engine(), Listener(server())).state is DailyOverviewState.Ready)
     }
 
     @Test fun withoutTheRulesAnswerNothingIsGuessed() = runTest {

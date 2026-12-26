@@ -231,9 +231,6 @@ class DailyOverviewDataTest {
         val tuesday = half.day("2026-12-08").first { it !is DailyOverviewState.Loading } as DailyOverviewState.Ready
         assertEquals(false to false, tuesday.mayPublish to tuesday.unbookedKnown)
         assertEquals(1, tuesday.day.getValue("jobCards").jsonArray.size)
-        // A day with nothing on it so far is still loading, never "No bookings".
-        val wednesday = said(half.day("2026-12-09"), 15_000)
-        assertTrue("got $wednesday", wednesday.isNotEmpty() && wednesday.all { it == DailyOverviewState.Loading })
         assertTrue(ready(stored, FakeNagerDate(emptyList())).unbookedKnown)
     }
 

@@ -15,7 +15,6 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.dailyOverviewDay
 import us.projectplanner.android.rulebook.dailyOverviewMayPublish
@@ -24,7 +23,7 @@ import us.projectplanner.android.rulebook.rosterPeople
 
 /** Daily Overview for one day. */
 sealed interface DailyOverviewState {
-    /** A list has not answered yet, or the bookings are still coming and the day has nothing on it so far. */
+    /** A list has not answered yet, or no booking of either kind has come so far. */
     data object Loading : DailyOverviewState
 
     /** The engine had no answer: "Couldn't load the rules — try again". Never a guess. */
@@ -202,8 +201,6 @@ class DailyOverviewData(
             enforcedReads = viewer.viewer.enforcedReads,
         )
         val day = engine.dailyOverviewDay(input) ?: return DailyOverviewState.RulesUnavailable
-        // The day's own bookings may be in the list still to come: never "No bookings" from the other one alone.
-        if (!mayPublish && (day["empty"] as? JsonPrimitive)?.booleanOrNull != false) return DailyOverviewState.Loading
         return DailyOverviewState.Ready(
             dayKey = dayKey,
             day = day,
