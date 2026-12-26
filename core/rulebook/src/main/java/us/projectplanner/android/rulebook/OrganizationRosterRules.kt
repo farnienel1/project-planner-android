@@ -173,7 +173,7 @@ suspend fun RulebookEngine.withOrganizationLineManagers(people: List<StoredDocum
 }
 
 /**
- * `organisationRoleCounts(users).text` (P23, §11): "2 admin · 3 managers · 14 ops" on Organisation settings. [users]: one row
+ * `organisationRoleCounts(users).text` (P23, §11): "2 admins · 3 managers · 14 ops" on Organisation settings. [users]: one row
  * a person (`rosterPeople`, then `listedRosterUsers`); the rule leaves the inactive out. iOS counts in Swift
  * (`OrganisationSettingsHubView`). Null: no answer.
  */

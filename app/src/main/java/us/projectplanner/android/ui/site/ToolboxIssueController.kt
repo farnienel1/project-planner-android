@@ -24,7 +24,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsRamsView
-import us.projectplanner.android.data.HsTalkFacts
+import us.projectplanner.android.data.HsTalkPdf
 import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.RamsSignatureRequest
 import us.projectplanner.android.data.ToolboxAddPeopleRequest
@@ -145,8 +145,8 @@ data class ToolboxTalkPage(
     val uploaded: Boolean,
     /** An uploaded talk's file, when the rulebook lets it be opened. */
     val fileUrl: String?,
-    /** Its version and status, for its PDF. */
-    val facts: HsTalkFacts,
+    /** The talk as its PDF is laid out from. */
+    val pdf: HsTalkPdf,
 )
 
 /**
@@ -366,7 +366,7 @@ class ToolboxIssueController(
                 ToolboxPickerTalk(talk.text("id") ?: id, talk.text("referenceCode").orEmpty(), talk.text("title").orEmpty(), detail),
                 trade, talk.text("purpose").orEmpty(),
                 (talk["keyPoints"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty(),
-                uploaded, open.single(), HsTalkFacts.of(talk),
+                uploaded, open.single(), HsTalkPdf.of(talk),
             ),
         )
     }
@@ -426,7 +426,7 @@ class ToolboxIssueController(
         val form = _form.value ?: return
         val ready = (built.value as? PageState.Ready)?.value?.takeIf { it.issueId == form.issueId } ?: return
         if (!_sending.compareAndSet(expect = false, update = true)) return
-        val rams = form.signing != null
+        val rams = form.signing != null || form.adding?.rams == true
         scope.launch {
             val end = try {
                 loadWords(form.chosen.size)?.let { words -> submit(form, ready).let { ToolboxIssueEnd(it, words.of(it, rams), rams) } }

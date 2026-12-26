@@ -213,11 +213,11 @@ class UserEditorPayTest {
     }
 
     /**
-     * 1.179.0 (P796): the pay of somebody whose own company is another one. While `privatePay` is on here it is this company's:
-     * its own records are written, their account is not, not even with who changed it and when. While it is off it is on
-     * their account, so the whole save is refused, the name with it.
+     * 1.189.0: the pay of somebody whose own company is another one is this company's, on its own records, their account not
+     * written, not even with who changed it and when. [EditPay.privatePay] is `payKeptInCompanyProfile`'s answer, true for them
+     * with the switch off too (`PayInCompanyRulesTest`). Were it ever false the whole save is refused, the name with it.
      */
-    @Test fun thePayOfAnotherCompanysPersonIsThisCompanysOnlyWithPrivatePay() = runTest {
+    @Test fun thePayOfAnotherCompanysPersonGoesToThisCompanysRecordsAlone() = runTest {
         val visitor = JsonObject(stored + ("organizationId" to JsonPrimitive("org2")))
         val change = EditPayChange(employmentType = "paye", rate = Answered(220.0))
         val off = UserEdit(loaded(pay(privatePay = false), stored = visitor), pay = change, name = NameEdit("Ray", "Lee"))
@@ -267,6 +267,47 @@ class UserEditorPayTest {
         assertEquals(setOf(profilePath, historyPath, copyPath), sink.batches.single().map { it.path }.toSet())
         assertEquals("day", set(profilePath)["payBasis"])
         assertEquals(200.0, set(profilePath).number("dayRate"), 0.0)
+    }
+
+    /** 1.189.0: nobody has chosen their type here. It is written once somebody has, self-employed too, and never on its own. */
+    @Test fun aTypeNobodyHasChosenHereIsWrittenOnlyOnceSomebodyChooses() = runTest {
+        val visitor = JsonObject(stored + ("organizationId" to JsonPrimitive("org2")))
+        val page = loaded(
+            pay(privatePay = true, amount = null).copy(
+                record = JsonObject(visitor - setOf("payBasis", "dayRate", "employmentType")), typeNotSet = "Not set", employmentDate = "Not set",
+                rateVisitor = RateVisitor("org1", JsonPrimitive("org2"), "", "day", null),
+            ),
+            stored = visitor,
+        )
+        val chooseFirst = "Choose PAYE or self-employed. The rate is saved together with it."
+        val rules = RecordingEngine(answers + mapOf<String, (JsonArray) -> JsonElement>(
+            "payRateRequiredError" to { a -> if (a[0].jsonObject["employmentType"] == JsonPrimitive("") && a[0].jsonObject["dayRate"] != JsonNull) JsonPrimitive(chooseFirst) else JsonNull },
+            "applyEmploymentTypeChange" to { a -> json("""{"employmentType":${a[0].jsonObject["nextType"]},"employmentTypeTransitionFrom":null,"employmentTypeEffectiveAt":null}""") },
+        ))
+        assertEquals(UserEditSave.Refused(chooseFirst, rateField = true), save(UserEdit(page, pay = EditPayChange(rate = Answered(200.0)), checksRate = true), rules))
+        assertTrue(sink.batches.isEmpty() && sink.written.isEmpty())
+
+        // Their name alone: no pay is written, and so no type.
+        assertEquals(UserEditSave.Saved(), save(UserEdit(page, name = NameEdit("Ray", "Lee"), checksRate = true), rules))
+        assertEquals(listOf("organizations/org1/memberNames/U1"), sink.batches.single().map { it.path })
+
+        sink.batches.clear()
+        assertEquals(UserEditSave.Saved(), save(UserEdit(page, pay = EditPayChange(employmentType = "self_employed", rate = Answered(200.0)), checksRate = true), rules))
+        assertEquals(setOf(profilePath, historyPath, copyPath), sink.batches.single().map { it.path }.toSet())
+        assertEquals("self_employed", set(profilePath)["employmentType"])
+        assertEquals(200.0, set(profilePath).number("dayRate"), 0.0)
+    }
+
+    /** 1.189.0 (7c): their pay here could not be read. What it would start from is not known, so nothing of the page is saved. */
+    @Test fun whileTheirPayHereCouldNotBeReadNothingIsSaved() = runTest {
+        val unread = "This person's pay here could not be read. Check your connection and try again."
+        val page = loaded(pay = null, stored = JsonObject(stored + ("organizationId" to JsonPrimitive("org2")))).copy(payNotRead = unread)
+        for (edit in listOf(UserEdit(page, name = NameEdit("Ray", "Lee")), UserEdit(page, active = false), UserEdit(page, pay = EditPayChange(rate = Answered(200.0))))) {
+            assertEquals(UserEditSave.Refused(unread), save(edit))
+        }
+        assertTrue(sink.batches.isEmpty() && sink.written.isEmpty())
+        // Refused is another thing: the page opens without their pay, and the rest is saved.
+        assertEquals(UserEditSave.Saved(), save(UserEdit(page.copy(payNotRead = null), name = NameEdit("Ray", "Lee"), checksRate = true)))
     }
 
     @Test fun aClearedRateComesOffBothDocuments() = runTest {

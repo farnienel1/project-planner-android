@@ -22,6 +22,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -36,6 +37,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.TaskSearchPanel
+import us.projectplanner.android.rulebook.NewTaskJob
 import us.projectplanner.android.rulebook.TaskEmptyWords
 import us.projectplanner.android.data.StoredLink
 import us.projectplanner.android.ui.PhoneCondition
@@ -58,6 +60,7 @@ import androidx.compose.runtime.setValue
 import us.projectplanner.android.ui.components.LocalNameInitials
 import us.projectplanner.android.ui.components.NameInitials
 import us.projectplanner.android.ui.components.PageRefresh
+import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.offline.WithSignal
 import us.projectplanner.android.data.NotRead
 
@@ -94,6 +97,46 @@ class TasksContentTest {
         rule.onNodeWithTag("tasks.tab.overdue").performClick()
         rule.onNodeWithTag("tasks.row.t-late").performClick()
         assertEquals(listOf("scope:mine", "tab:overdue", "open:t-late"), picked)
+    }
+
+    /** RULEBOOK 1.188.0 (point 169): New task on the Tasks page, for whoever may make one, asks which job first. */
+    @Test fun newTaskOnTheHubAsksWhichJob() {
+        val hub = mutableStateOf(TasksHubUi.Ready(emptyList(), "mine", tabs, "active", emptyList(), offline = false, search = panel.copy(newTask = "New task")))
+        val jobs = mutableStateOf<PageState<List<NewTaskJob>>?>(null)
+        val small = NewTaskJob("J1", "smallWorks", "Small works · S9 Mill Lane")
+        rule.setContent {
+            jobs.value?.let { NewTaskJobsContent("New task", it, onBack = { jobs.value = null }, onPick = { job -> picked += "${job.collection}/${job.id}" }, onRetry = { picked += "retry" }) }
+                ?: TasksHubContent(hub.value, {}, {}, {}, {}, onNewTask = { jobs.value = PageState.Ready(listOf(NewTaskJob("J1", "projects", "Project · C123 Station Rd"), small)) })
+        }
+        rule.onNodeWithTag("tasks.newTask").assertDoesNotExist()
+        hub.value = hub.value.copy(canCreate = true)
+        rule.onNodeWithContentDescription("New task").performClick()
+        rule.onNodeWithText("Choose a project or small works").assertIsDisplayed()
+        rule.onNodeWithText("Project · C123 Station Rd").assertIsDisplayed()
+        rule.onNodeWithText("Small works · S9 Mill Lane").performClick()
+        jobs.value = PageState.Ready(emptyList())
+        rule.onNodeWithText("No projects or small works").assertIsDisplayed()
+        for (state in listOf<PageState<List<NewTaskJob>>>(PageState.Loading, PageState.Ready(emptyList(), unread = NotRead.FAILED))) {
+            jobs.value = state
+            rule.onNodeWithText("No projects or small works").assertDoesNotExist()
+        }
+        rule.onNodeWithText("Could not load this list").assertIsDisplayed()
+        jobs.value = PageState.RulesUnavailable
+        rule.onNodeWithTag("newTaskJobs.retry").performClick()
+        assertEquals(listOf("smallWorks/J1", "retry"), picked)
+        rule.onNodeWithTag("newTaskJobs.back").performClick()
+        rule.onNodeWithTag("tasks.newTask").assertIsDisplayed()
+    }
+
+    /** Launch checklist 6.7: New task's jobs at the largest text, in dark mode and on a small phone. */
+    @Test fun newTasksJobsStayUsableUnderEachCondition() {
+        val job = NewTaskJob("J1", "projects", "Project · C123 Station Road Shopping Centre, North Entrance")
+        rule.showUnderEachCondition(content = { NewTaskJobsContent("New task", PageState.Ready(listOf(job)), onBack = {}, onPick = { picked += it.id }) }) { condition ->
+            picked.clear()
+            rule.onNodeWithTag("newTaskJobs.back").assertUsable()
+            rule.onNodeWithTag("newTaskJobs.row.J1").assertUsable().performClick()
+            assertEquals("$condition", listOf("J1"), picked)
+        }
     }
 
     /** iOS `tasksNavyHeader`'s box (TasksDetailView.swift:329–347) and the job's (ProjectDetailView.swift:3100–3114). */

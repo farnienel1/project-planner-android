@@ -78,6 +78,29 @@ class OvertimePagesContentTest {
         assertEquals(listOf("ann"), opened)
     }
 
+    /** Nobody chose their employment type here (RULEBOOK §8, 1.189.0): "Not set", under Everyone only, and never self-employed. */
+    @Test fun somebodyWithNoTypeHereReadsNotSet() {
+        rule.setContent { OvertimePeopleContent(PageState.Ready(listOf(people[1], PersonRow("vi", "Vi Visitor", typeNotSet = "Not set"))), "Users' overtime", onBack = {}, onOpen = {}) }
+        rule.onNodeWithTag("pay.overtimePeople.row.vi.subtitle", useUnmergedTree = true).assertTextEquals("Not set")
+        for (filter in 1..2) {
+            rule.onNodeWithTag("overtime.users.filter.$filter").performClick()
+            rule.onNodeWithTag("pay.overtimePeople.row.vi").assertDoesNotExist()
+        }
+        rule.onNodeWithTag("overtime.users.filter.0").performClick()
+        rule.onNodeWithTag("pay.overtimePeople.row.vi").assertIsDisplayed()
+    }
+
+    @Test fun thePagesOfSomebodyWithNoTypeHereNeverSaySelfEmployed() {
+        val none = ranges.copy(personName = "Vi Visitor", paye = false, current = null, typeNotSet = true)
+        var kind by mutableStateOf("overtime")
+        rule.setContent { PayRangesContent(PageState.Ready(none), kind, onBack = {}, onRange = { _, _ -> }) }
+        rule.onNodeWithText("Vi Visitor's employment type is not set: their overtime is on their timesheet. Open User Timesheets.").assertIsDisplayed()
+        rule.onNodeWithText("self-employed", substring = true, ignoreCase = true).assertDoesNotExist()
+        kind = "priceWork"
+        rule.onNodeWithText("Vi Visitor's employment type is not set", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("self-employed", substring = true, ignoreCase = true).assertDoesNotExist()
+    }
+
     private val words = PayePagesCopy(
         currentPayrun = "Current PAYE payrun", pastPayruns = "Past PAYE payruns", customRange = "Custom date range", noPastPayruns = "None yet", rangeStart = "Start", rangeEnd = "End",
         savedOvertimeReports = "Saved overtime reports", savedReportsForRange = "Saved reports for this range", savedReportsFailed = "Not loaded", savedReportSaving = "saving…",

@@ -321,7 +321,7 @@ class HealthSafetyViewModel @Inject constructor(
             askToSign = { issuer.askToSign(session, it) },
         )
         val temporary = { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) }
-        _pdfs.value = ToolboxTalkPdfs(viewModelScope, shared.engine::fileNameSafeText, ToolboxTalkPdfFiles(context.resources, folder = temporary)::write)
+        _pdfs.value = ToolboxTalkPdfs(viewModelScope, shared.engine::fileNameSafeText, ToolboxTalkPdfFiles(context.resources, shared.engine, session.timeZone, folder = temporary)::write)
         _shares.value = FileShares(viewModelScope, files::fetch, shared.engine::fileNameSafeText, temporary)
         val smallWorks = kind == "smallWorks"
         _uploading.value = HealthSafetyUploadController(
@@ -510,7 +510,7 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
             )
         }
         page?.let { it.issues + it.scheduled.talks.map { talk -> talk.issue } }?.firstOrNull { it.id == signaturesId }?.let { issue ->
-            val document = ToolboxTalkDocument.signed(issue, page.job.siteName) ?: return@let
+            val document = ToolboxTalkDocument.signed(page, issue) ?: return@let
             val previewTitle = stringResource(R.string.hsp_signatures_of, issue.title)
             CustomSignedTalkDialog(issue, onClose = { signaturesId = null }, onPreview = { pdfs?.make(document, previewTitle) }, onShare = { pdfs?.make(document) })
         }

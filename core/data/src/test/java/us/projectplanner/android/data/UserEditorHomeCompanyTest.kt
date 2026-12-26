@@ -62,7 +62,8 @@ class UserEditorHomeCompanyTest {
         },
         "lineManagerRequiredError" to { _ -> JsonNull },
         "editUserTradeError" to { _ -> JsonNull },
-        "addUserLeaveDays" to { a -> JsonPrimitive(a[0].jsonPrimitive.content.toDouble()) },
+        "addUserLeaveDaysCheck" to { a -> JsonObject(mapOf("days" to JsonPrimitive(a[0].jsonPrimitive.content.toDouble()), "message" to JsonNull)) },
+        "parseAnnualLeaveDefaults" to { _ -> JsonObject(mapOf("daysPerYear" to JsonPrimitive(25))) },
         "permissionsWriteMap" to { a -> JsonObject(mapOf("materials" to (a[0].jsonObject["materials"] ?: JsonPrimitive(false)))) },
         // What is given and differs is set; null takes a stored field off.
         "userProfileWriteFields" to { a ->

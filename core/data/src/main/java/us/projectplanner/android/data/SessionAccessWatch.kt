@@ -16,9 +16,13 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.write.FirestoreValues
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.effectivePermissions
+import us.projectplanner.android.rulebook.flag
+import us.projectplanner.android.rulebook.isOrganizationSuperAdmin
 import us.projectplanner.android.rulebook.navigationPages
 import us.projectplanner.android.rulebook.taskViewerRole
+import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.userDocumentKeys
+import us.projectplanner.android.rulebook.withOrganizationSuperAdmin
 
 /**
  * Follows what decides a signed-in person's access while the app is open, so a person who is deactivated, demoted or
@@ -171,8 +175,8 @@ class SessionAccessWatch(
         if (before == null || after == null) return shown == now
         if (shown::class != now::class || before.organizationId != after.organizationId || before.permissionLevel != after.permissionLevel) return false
         if (shown is SessionGate.LegalTerms && now is SessionGate.LegalTerms && shown.isSuperAdmin != now.isSuperAdmin) return false
-        if (before.userDocument == after.userDocument) return true
-        return (engine.access(before.userDocument) ?: return null) == (engine.access(after.userDocument) ?: return null)
+        if (before.userDocument == after.userDocument && before.organizationCreatorUserId == after.organizationCreatorUserId) return true
+        return (engine.access(before) ?: return null) == (engine.access(after) ?: return null)
     }
 
     private fun SessionGate.openSession(): Session? = when (this) {
@@ -191,11 +195,22 @@ class SessionAccessWatch(
 /** The rulebook's answers every page's own check is made from, for one copy of the person. */
 private data class Access(val role: JsonElement, val permissions: JsonObject, val pages: List<String>)
 
-private suspend fun RulebookEngine.access(user: JsonObject): Access? = Access(
-    role = taskViewerRole(user) ?: return null,
-    permissions = effectivePermissions(user) ?: return null,
-    pages = navigationPages(user) ?: return null,
-)
+/** The pages are asked as the menu asks them: the company's creator has them all, with no mark of their own (1.188.0, point 73). */
+private suspend fun RulebookEngine.access(session: Session): Access? {
+    val user = session.userDocument
+    val superAdmin = isOrganizationSuperAdmin(
+        viewerId = session.uid,
+        viewerIsSuperAdmin = session.user.flag("isSuperAdmin") == true,
+        viewerOrganizationId = session.user.text("organizationId"),
+        organizationId = session.organizationId,
+        creatorUserId = session.organizationCreatorUserId,
+    ) ?: return null
+    return Access(
+        role = taskViewerRole(user) ?: return null,
+        permissions = effectivePermissions(user) ?: return null,
+        pages = navigationPages(withOrganizationSuperAdmin(user, superAdmin)) ?: return null,
+    )
+}
 
 /**
  * Whether [after] gives the person less than [before], from the same rulebook answers [SessionAccessWatch] compares:
@@ -204,8 +219,8 @@ private suspend fun RulebookEngine.access(user: JsonObject): Access? = Access(
  */
 suspend fun RulebookEngine.accessTakenAway(before: Session, after: Session): Boolean? {
     if (before.uid != after.uid || before.organizationId != after.organizationId || before.permissionLevel != after.permissionLevel) return true
-    val had = access(before.userDocument) ?: return null
-    val has = access(after.userDocument) ?: return null
+    val had = access(before) ?: return null
+    val has = access(after) ?: return null
     val on = JsonPrimitive(true)
     return had.role != has.role || !has.pages.containsAll(had.pages) || had.permissions.any { (toggle, value) -> value == on && has.permissions[toggle] != on }
 }

@@ -26,6 +26,7 @@ import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.PlannedRows
 import us.projectplanner.android.data.PlatformConfigSnapshot
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.otherCompanyAnswers
 import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.StoredDocument
@@ -45,6 +46,7 @@ class TimesheetSubmissionReminderTest {
     private val asked = mutableListOf<Pair<String, JsonArray>>()
 
     private val answers: Map<String, (JsonArray) -> JsonElement> = mapOf(
+        *otherCompanyAnswers,
         "securitySwitchOn" to { JsonPrimitive(it[0].jsonObject["privatePay"]?.jsonPrimitive?.content == "on") },
         "parseUserDocument" to { JsonObject(it[1].jsonObject + ("id" to it[0]) - "notificationPreferences") },
         "personPayProfileIds" to { a -> JsonArray(listOf(a[0].jsonObject.getValue("id"))) },

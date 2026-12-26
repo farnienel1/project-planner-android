@@ -12,6 +12,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.rulebook.PeopleFilterField
+import us.projectplanner.android.rulebook.PeopleFilterSheet
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.text
 
@@ -70,6 +72,17 @@ class PeopleFinderTest {
         assertEquals(FoundPeople.RulesUnavailable, finder(all).find(rows, search.copy(text = "a"), null, FilterFacts.NotNeeded))
     }
 
+    /** Nobody has chosen a field: the first of those the tab offers (`pendingFields` on Pending, 1.188.0). */
+    @Test fun theSheetsFirstFieldIsTheTabsOwn() = runTest {
+        fun field(name: String) = PeopleFilterField(name, name, name)
+        val sheet = PeopleFilterSheet("Filter", null, "Search text", listOf(field("dayRate"), field("email")), pendingFields = listOf(field("email")))
+        val finder = finder(mapOf("peopleSearch" to answering(0, 1, 2), "peopleFilter" to answering(0), "peopleFilterLine" to { _: JsonArray -> s("line") }))
+        listOf("active" to "dayRate", "pending" to "email").forEach { (tab, first) ->
+            finder.find(rows, PeopleAsk("operatives", tab, search = "", text = "x"), sheet, FilterFacts.Read(emptyMap()))
+            assertEquals(first, asked.last().text("field"))
+        }
+    }
+
     /** The staff records and the pay are read only for the field that looks at them, and never on Pending. */
     @Test fun nothingIsReadUntilTheFilterNeedsIt() {
         fun kind(field: String?, text: String = "x", segment: String = "active") = FactsNeeded.of(PeopleAsk("operatives", segment, "", field, text), rows).kind
@@ -117,6 +130,27 @@ class PeopleFinderTest {
         payRules.keys.forEach { missing ->
             assertEquals(missing, FilterFacts.RulesUnavailable, finder(payRules - missing).rates(people, stored, RosterPayProfiles.Read(mapOf("ann" to profile(180)))))
         }
+    }
+
+    /** 1.189.0: with private pay off somebody of another company is found by what this one pays them, on its own profile. */
+    @Test fun aVisitorIsFoundByTheRateHere() = runTest {
+        val rules = payRules + mapOf<String, (JsonArray) -> JsonElement>(
+            "personPayProfile" to { args -> args[1].jsonArray.firstOrNull { it.jsonObject["subjectId"] == args[0].jsonObject["id"] } ?: JsonNull },
+            // Joann's own company is another one: only this company's profile counts for her.
+            "organizationPayPerson" to { args ->
+                val input = args[0].jsonObject
+                if (input.getValue("person").jsonObject["organizationId"] == null) input.getValue("person") else (input["payProfile"] as? JsonObject)?.get("fields") ?: JsonObject(emptyMap())
+            },
+        )
+        val documents = stored.map { if (it.id == "joann") StoredDocument(it.id, JsonObject(it.data + ("organizationId" to s("orgB")))) else it }
+        suspend fun joann(visitors: VisitorsPay) = (finder(rules).rates(rows.take(2).map { it.person }, documents, RosterPayProfiles.Off, visitors) as FilterFacts.Read).byPerson
+            .also { assertEquals("Ann is paid as on her account", JsonPrimitive(100), it.getValue("ann")["dayRate"]) }.getValue("joann")["dayRate"]
+        assertEquals(JsonPrimitive(180), joann(VisitorsPay.Known(mapOf("joann" to JsonObject(profile(180) + ("subjectId" to s("joann")))), read = true)))
+        assertEquals("never the 100 on her account", JsonNull, joann(VisitorsPay.Known(emptyMap(), read = true)))
+        // Joann's pay here was not read: the list may be missing her, and says so.
+        for (read in listOf(true, false)) assertEquals("read $read", !read, (finder(rules).rates(rows.map { it.person }, documents, RosterPayProfiles.Off, VisitorsPay.Known(emptyMap(), read)) as FilterFacts.Read).offline)
+        assertEquals(FilterFacts.Loading, finder(rules).rates(rows.map { it.person }, documents, RosterPayProfiles.Off, VisitorsPay.Loading))
+        assertEquals(FilterFacts.RulesUnavailable, finder(rules).rates(rows.map { it.person }, documents, RosterPayProfiles.Off, VisitorsPay.RulesUnavailable))
     }
 
     /** Somebody with an old staff row and a current one: the start date is the row's that `preferredOperativeRow` picks, whatever order they come in. */

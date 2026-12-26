@@ -28,6 +28,10 @@ class PayRatePresentTest {
         assertEquals(PayRateUi.Shown("Set a rate", listOf(NoticePerson("sam", "Sam Self"), NoticePerson("una", "una@example.test"))), payRateUi(notice))
     }
 
+    @Test fun aTypeNobodyHasChosenGoesOnToTheTitle() {
+        assertEquals(PayRateUi.Shown("Set a rate", listOf(NoticePerson("sam", "Sam Self")), typeNotSet = true), payRateUi(PayRateNotice.Shown(listOf(person("sam", "Sam Self", "sam@example.test")), "Set a rate", typeNotSet = true)))
+    }
+
     @Test fun aPersonWithNoIdIsListedWithAnEmptyId() {
         val nameless = JsonObject(mapOf("email" to JsonPrimitive("x@example.test")))
         assertEquals(NoticePerson("", "x@example.test"), noticePersonOf(nameless))

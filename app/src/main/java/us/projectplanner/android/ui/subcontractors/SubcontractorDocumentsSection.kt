@@ -84,7 +84,8 @@ internal fun LazyListScope.documentItems(section: DocumentsSectionUi, pageTag: S
         FirmDocumentsState.RulesUnavailable -> item { RulesUnavailableRow(tag, section.onRetry) }
         is FirmDocumentsState.Ready -> {
             val gate = section.state.gate
-            if (gate == ActionGate.RulesUnavailable) {
+            val mayChange = docs.mayChange
+            if (mayChange && gate == ActionGate.RulesUnavailable) {
                 item { RulesUnavailableRow("$tag.gate", section.onRetry) }
             }
             val enabled = gate == ActionGate.Enabled
@@ -96,7 +97,7 @@ internal fun LazyListScope.documentItems(section: DocumentsSectionUi, pageTag: S
                             fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp, color = PPInk.Ink2,
                             modifier = Modifier.weight(1f).testTag("$tag.${block.kind}.title"),
                         )
-                        if (gate != ActionGate.RulesUnavailable) {
+                        if (mayChange && gate != ActionGate.RulesUnavailable) {
                             if (section.state.busyKind == block.kind) {
                                 CircularProgressIndicator(Modifier.size(20.dp).testTag("$tag.${block.kind}.busy"), strokeWidth = 2.dp)
                             } else {
@@ -119,7 +120,7 @@ internal fun LazyListScope.documentItems(section: DocumentsSectionUi, pageTag: S
                             Text(docs.documents.emptyText, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(14.dp).testTag("$tag.${block.kind}.empty"))
                         } else block.rows.forEachIndexed { index, row ->
                             if (index > 0) RowDivider(start = 14.dp)
-                            DocumentRow(row, block.kind, tag, enabled && gate != ActionGate.RulesUnavailable, section)
+                            DocumentRow(row, block.kind, tag, mayChange, enabled && gate != ActionGate.RulesUnavailable, section)
                         }
                     }
                 }
@@ -129,7 +130,7 @@ internal fun LazyListScope.documentItems(section: DocumentsSectionUi, pageTag: S
                     Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).spokenWhenItAppears().testTag("$tag.message"))
                 }
             }
-            (gate as? ActionGate.Disabled)?.let { off ->
+            (gate as? ActionGate.Disabled)?.takeIf { mayChange }?.let { off ->
                 item(key = "$tag.offline") {
                     Text(off.message, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("$tag.offline"))
                 }
@@ -155,7 +156,7 @@ private fun expiryColour(state: String): Color = when (state) {
 }
 
 @Composable
-private fun DocumentRow(row: FirmDocumentRow, kind: String, tag: String, enabled: Boolean, section: DocumentsSectionUi) {
+private fun DocumentRow(row: FirmDocumentRow, kind: String, tag: String, mayChange: Boolean, enabled: Boolean, section: DocumentsSectionUi) {
     val doc = row.document
     var menu by remember { mutableStateOf(false) }
     Row(
@@ -175,8 +176,10 @@ private fun DocumentRow(row: FirmDocumentRow, kind: String, tag: String, enabled
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text(stringResource(R.string.subdocs_view)) }, onClick = { menu = false; section.onView(doc) }, modifier = Modifier.testTag("$tag.row.${doc.id}.view"))
-                DropdownMenuItem(text = { Text(stringResource(R.string.subdocs_edit_expiry)) }, enabled = enabled, onClick = { menu = false; section.onEditExpiry(kind, doc) }, modifier = Modifier.testTag("$tag.row.${doc.id}.editExpiry"))
-                DropdownMenuItem(text = { Text(stringResource(R.string.subdocs_remove), color = if (enabled) PPInk.RedText else Color.Unspecified) }, enabled = enabled, onClick = { menu = false; section.onRemove(kind, doc) }, modifier = Modifier.testTag("$tag.row.${doc.id}.remove"))
+                if (mayChange) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.subdocs_edit_expiry)) }, enabled = enabled, onClick = { menu = false; section.onEditExpiry(kind, doc) }, modifier = Modifier.testTag("$tag.row.${doc.id}.editExpiry"))
+                    DropdownMenuItem(text = { Text(stringResource(R.string.subdocs_remove), color = if (enabled) PPInk.RedText else Color.Unspecified) }, enabled = enabled, onClick = { menu = false; section.onRemove(kind, doc) }, modifier = Modifier.testTag("$tag.row.${doc.id}.remove"))
+                }
             }
         }
     }

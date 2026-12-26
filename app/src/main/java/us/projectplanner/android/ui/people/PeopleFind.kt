@@ -64,6 +64,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.FoundPeople
 import us.projectplanner.android.data.PeopleAnswer
 import us.projectplanner.android.data.PeopleAsk
+import us.projectplanner.android.rulebook.PeopleFilterField
 import us.projectplanner.android.rulebook.PeopleFilterSheet
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -227,16 +228,20 @@ internal fun PeopleFilterLine(line: String, tag: String, onClear: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun PeopleFilterOptions(sheet: PeopleFilterSheet?, managers: Boolean, field: String?, text: String, onField: (String) -> Unit, onText: (String) -> Unit, onDone: () -> Unit) {
+internal fun PeopleFilterOptions(
+    sheet: PeopleFilterSheet?, managers: Boolean, field: String?, text: String, onField: (String) -> Unit, onText: (String) -> Unit, pending: Boolean, onDone: () -> Unit,
+) {
     ModalBottomSheet(onDismissRequest = onDone, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = PPInk.Page) {
-        PeopleFilterOptionsContent(sheet, managers, field, text, onField, onText, onDone)
+        PeopleFilterOptionsContent(sheet, managers, field, text, onField, onText, onDone, pending)
     }
 }
 
 /**
  * The filter sheet: the fields, then the text. The words and the fields are `PEOPLE_FILTER_SHEETS`. On Operatives the
  * fields are a list and choosing one closes the sheet (iOS `OperativeFilterOptionsView`); on Managers they are a picker
- * and it stays (iOS `ManagerFilterOptionsView`).
+ * and it stays (iOS `ManagerFilterOptionsView`). [pending]: the Pending tab, which offers its own fields (`pendingFields`,
+ * 1.188.0). A field chosen on another tab that is not one of them (Day Rate) leaves everybody in there, so the sheet starts
+ * on its first field with nothing typed.
  */
 @Composable
 internal fun PeopleFilterOptionsContent(
@@ -247,9 +252,17 @@ internal fun PeopleFilterOptionsContent(
     onField: (String) -> Unit,
     onText: (String) -> Unit,
     onDone: () -> Unit,
+    pending: Boolean = false,
 ) {
     val tag = if (managers) "managerFilterOptions" else "operativeFilterOptions"
-    val chosen = sheet?.fields?.firstOrNull { it.field == field } ?: sheet?.fields?.firstOrNull()
+    val offered = sheet?.offered(pending).orEmpty()
+    val chosen = offered.firstOrNull { it.field == field } ?: offered.firstOrNull()
+    val elsewhere = field != null && chosen?.field != field
+    val shownText = if (elsewhere) "" else text
+    fun choose(next: String) {
+        if (elsewhere) onText("")
+        onField(next)
+    }
     Column(Modifier.fillMaxWidth().imePadding().padding(bottom = 16.dp).testTag(tag)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -265,14 +278,14 @@ internal fun PeopleFilterOptionsContent(
         Column(Modifier.verticalScroll(rememberScrollState())) {
             if (managers) {
                 sheet.fieldHeading?.let { Heading(it) }
-                PPCard(radius = 12.dp) { FieldPicker(sheet, chosen.field, onField, tag) }
+                PPCard(radius = 12.dp) { FieldPicker(offered, chosen, ::choose, tag) }
             } else {
                 PPCard(radius = 12.dp, modifier = Modifier.padding(top = 8.dp)) {
-                    sheet.fields.forEachIndexed { index, option ->
+                    offered.forEachIndexed { index, option ->
                         if (index > 0) RowDivider(start = 14.dp)
                         val on = option.field == chosen.field
                         Row(
-                            Modifier.fillMaxWidth().selectable(on, role = Role.RadioButton) { onField(option.field); onDone() }.heightIn(min = 48.dp)
+                            Modifier.fillMaxWidth().selectable(on, role = Role.RadioButton) { choose(option.field); onDone() }.heightIn(min = 48.dp)
                                 .padding(horizontal = 14.dp, vertical = 12.dp).testTag("$tag.row.${option.field}"),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -286,17 +299,17 @@ internal fun PeopleFilterOptionsContent(
             PPCard(radius = 12.dp) {
                 val focus = LocalFocusManager.current
                 BasicTextField(
-                    value = text,
-                    onValueChange = onText,
+                    value = shownText,
+                    onValueChange = { if (elsewhere) onField(chosen.field); onText(it) },
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = PPInk.Ink),
                     cursorBrush = SolidColor(PPInk.Blue),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp).spokenField(sheet.textHeading, text).testTag(if (managers) "$tag.enterSearchTerm" else "$tag.filterBy"),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp).spokenField(sheet.textHeading, shownText).testTag(if (managers) "$tag.enterSearchTerm" else "$tag.filterBy"),
                     decorationBox = { box ->
                         Box(contentAlignment = Alignment.CenterStart) {
-                            if (text.isEmpty()) Text(chosen.placeholder, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink2)
+                            if (shownText.isEmpty()) Text(chosen.placeholder, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink2)
                             box()
                         }
                     },
@@ -314,22 +327,22 @@ private fun Heading(text: String) = Text(
 
 /** Managers' "Filter By" menu, on the chosen field. */
 @Composable
-private fun FieldPicker(sheet: PeopleFilterSheet, chosen: String, onField: (String) -> Unit, tag: String) {
+private fun FieldPicker(fields: List<PeopleFilterField>, chosen: PeopleFilterField, onField: (String) -> Unit, tag: String) {
     var open by remember { mutableStateOf(false) }
     Box {
         Row(
             Modifier.fillMaxWidth().clickable(role = Role.DropdownList) { open = true }.defaultMinSize(minHeight = 48.dp).padding(horizontal = 14.dp, vertical = 12.dp).testTag("$tag.filterType"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(sheet.fields.first { it.field == chosen }.label, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink, modifier = Modifier.weight(1f))
+            Text(chosen.label, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink, modifier = Modifier.weight(1f))
             Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = PPInk.Ink2)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            sheet.fields.forEach { option ->
+            fields.forEach { option ->
                 DropdownMenuItem(
                     text = { Text(option.label) },
                     onClick = { open = false; onField(option.field) },
-                    trailingIcon = { if (option.field == chosen) Icon(Icons.Rounded.Check, contentDescription = null) },
+                    trailingIcon = { if (option.field == chosen.field) Icon(Icons.Rounded.Check, contentDescription = null) },
                     modifier = Modifier.testTag("$tag.filterType.${option.field}"),
                 )
             }

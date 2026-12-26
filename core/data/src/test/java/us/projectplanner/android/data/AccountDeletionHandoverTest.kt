@@ -18,6 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.SuperAdminQuestion
 import us.projectplanner.android.rulebook.text
 
 /**
@@ -33,7 +34,7 @@ class AccountDeletionHandoverTest {
     private val visitor = json("""{"id":"v1","email":"v@x.test","organizationId":"org2","displayName":"Vic Visitor"}""")
     // The session's own copy still says Super Admin after it was passed on.
     private val session = Session("a1", "a@x.test", "org1", "Org", "Europe/London", "admin", ada, ada)
-    private val change = SuperAdminChange(listOf(SuperAdminSuccessor("b1", "Bea Boss", "b@x.test")), "NOBODY", "SUBTITLE")
+    private val change = SuperAdminChange(listOf(SuperAdminSuccessor("b1", "Bea Boss", "b@x.test", SuperAdminQuestion("TITLE", "MESSAGE", "NO", "YES"))), "NOBODY", "SUBTITLE")
 
     private inner class Server(var creator: String? = "a1") : UserDeleteReads {
         var company: ServerRead<JsonObject?>? = null
@@ -70,6 +71,7 @@ class AccountDeletionHandoverTest {
     private val pathAsked = mutableListOf<JsonArray>()
     private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
         "parseUserDocument" to { a -> JsonObject(a[1].jsonObject + ("id" to a[0])) },
+        "superAdminChangeQuestion" to { _ -> json("""{"title":"TITLE","message":"MESSAGE","cancel":"NO","confirm":"YES"}""") },
         "rosterPeople" to { a -> JsonObject(mapOf("people" to a[0], "aliasToCanonicalId" to JsonObject(emptyMap()))) },
         "ownCompanyIsAnother" to { a -> a[0].jsonObject.let { JsonPrimitive(it["organizationId"] != it["homeOrganizationId"]) } },
         "canChangeSuperAdmin" to { a -> JsonPrimitive(a[2].jsonObject["creatorUserId"] == a[0].jsonObject["id"]) },

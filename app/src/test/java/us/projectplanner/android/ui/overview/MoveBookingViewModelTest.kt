@@ -92,7 +92,7 @@ class MoveBookingViewModelTest {
             "payrollBreakOnDay" -> on("dayBreak", DAY)
             "weekendBookingNotes" -> on("notes", DAY)
             "bookingWheelTimes" -> on("wheel", "${a[0].jsonPrimitive.content}|${a[1].jsonPrimitive.content}")
-            "editSlotChoices", "editSlotSave" -> EditSlotAnswers.answer(function, a)
+            "editSlotChoices", "editSlotSave", "editSlotBreakWarningHours" -> EditSlotAnswers.answer(function, a)
             "bookingOnSiteHours" -> on("onSite", "${a[0].jsonPrimitive.content}|${a[1].jsonPrimitive.content}")
             "payrollHoursResult" -> canned["result"]
             "payrollMultipliedHours" -> canned["multiplied"]

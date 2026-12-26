@@ -293,12 +293,6 @@ object MenuCatalog {
     /** Manage users' tile (administrators only behind it): the menu's row. */
     const val MANAGE_USERS_TILE = "staff-manage-users"
 
-    /**
-     * Somebody whose [tiles] (`homeQuickActionChoices`) have Add user and not Manage users adds operatives only: their Home
-     * tile and menu row say "Add operative" (iOS `HomeView.displayTitleForQuickAction`, web `getAddUserLabel`).
-     */
-    fun addsOperativesOnly(tiles: Collection<String>): Boolean = ADD_USER_TILE in tiles && MANAGE_USERS_TILE !in tiles
-
     val sections = listOf(
         MenuSection(R.string.menu_section_navigate, listOf(
             MenuEntry(R.string.menu_clients, Icons.Rounded.Work, MenuTarget.Open(Routes.CLIENTS), "menu.clients", detailId = "clients", family = PPFamily.Sites, menuId = "dashboard_clients", tiles = setOf("staff-clients")),

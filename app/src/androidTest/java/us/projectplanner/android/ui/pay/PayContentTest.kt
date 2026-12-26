@@ -600,7 +600,7 @@ class PayContentTest {
             when (page) {
                 0 -> PayRangesContent(self, "priceWork", onBack = {}, onRange = { _, _ -> })
                 1 -> PastPayrunsContent(self, "priceWork", onBack = {}, onRange = { _, _ -> })
-                else -> PayCustomRangeContent(self, "priceWork", "2026-12-08", "2026-12-08", "8 Dec", "8 Dec", rulesMissing = false, onStart = {}, onEnd = {}, onView = {}, onBack = {})
+                else -> PayCustomRangeContent(self, "priceWork", "2026-12-08", "2026-12-08", "8 Dec", "8 Dec", PageState.Ready("View Price work"), rulesMissing = false, onStart = {}, onEnd = {}, onView = {}, onBack = {})
             }
         }
         rule.onNodeWithTag("pay.ranges.selfEmployed").assertIsDisplayed()
@@ -752,12 +752,18 @@ class PayContentTest {
     @Test fun theCustomRangeShowsBothDaysAndTheViewButton() {
         var views = 0
         var missing by mutableStateOf(false)
+        var label by mutableStateOf<PageState<String>>(PageState.RulesUnavailable)
         rule.setContent {
             PayCustomRangeContent(
-                PageState.Ready(payeRanges), "priceWork", "2026-12-08", "2026-12-08", "8 Dec 2026", "8 Dec 2026", missing,
-                onStart = {}, onEnd = {}, onView = { views++ }, onBack = {},
+                PageState.Ready(payeRanges), "priceWork", "2026-12-08", "2026-12-08", "8 Dec 2026", "8 Dec 2026", label, missing,
+                onStart = {}, onEnd = {}, onView = { views++ }, onBack = {}, onRetryLabel = { label = PageState.Ready("View Price work") },
             )
         }
+        // 1.188.0 (point 148): the button's words are the rulebook's; without them there is no button, and Try again asks again.
+        rule.onNodeWithTag("pay.custom.view").assertDoesNotExist()
+        rule.onNodeWithTag("pay.custom.view.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithTag("pay.custom.view.retry").performClick()
+        rule.onNodeWithTag("pay.custom.view.rulesUnavailable").assertDoesNotExist()
         rule.onNodeWithText("Custom date range").assertIsDisplayed()
         rule.onNodeWithText("Start").assertIsDisplayed()
         rule.onNodeWithText("End").assertIsDisplayed()
@@ -773,7 +779,7 @@ class PayContentTest {
 
     @Test fun theCustomRangeOfSomeoneTheViewerCannotSeeShowsNoDays() {
         rule.setContent {
-            PayCustomRangeContent(PageState.Ready(payeRanges.copy(visible = false)), "overtime", null, null, null, null, false, {}, {}, {}, {})
+            PayCustomRangeContent(PageState.Ready(payeRanges.copy(visible = false)), "overtime", null, null, null, null, PageState.Ready("View Overtime"), false, {}, {}, {}, {})
         }
         rule.onNodeWithTag("pay.custom.notVisible").assertIsDisplayed()
         rule.onNodeWithTag("pay.custom.view").assertDoesNotExist()

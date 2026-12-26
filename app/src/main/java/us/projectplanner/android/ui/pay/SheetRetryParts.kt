@@ -64,6 +64,8 @@ internal fun sheetFailure(sheet: SheetDetail): SheetFailure? {
     val payFailed = if (own != null) own.payFailed else inputs?.payFailed
     return when {
         bookingsFailed && (sheet.operativeSigned || sheet.managerSigned) -> SheetFailure.BookingCheck
+        // The message is the rulebook's own then (`PAY_NOT_READ_MESSAGE`).
+        payFailed == PayInputFailed.NOT_READ -> SheetFailure.Said(message)
         payFailed != null -> SheetFailure.Pay(payFailed)
         bookingsFailed || wait?.failed == true -> SheetFailure.Said(message)
         sheet.noSignal == SheetNoSignal.BOOKINGS -> SheetFailure.BookingCheck
@@ -85,7 +87,7 @@ internal fun SheetFailure.words(sheet: SheetDetail): String = when (this) {
     SheetFailure.BookingCheck -> stringResource(R.string.pay_sheet_check_unavailable)
     is SheetFailure.Pay -> when (input) {
         PayInputFailed.HISTORY -> stringResource(R.string.pay_history_failed)
-        PayInputFailed.PROFILE -> payFailedText(if (sheet.review == null) PayFailed.OWN else PayFailed.THEIRS, sheet.personName)
+        PayInputFailed.PROFILE, PayInputFailed.NOT_READ -> payFailedText(if (sheet.review == null) PayFailed.OWN else PayFailed.THEIRS, sheet.personName)
     }
     is SheetFailure.Said -> message
 }

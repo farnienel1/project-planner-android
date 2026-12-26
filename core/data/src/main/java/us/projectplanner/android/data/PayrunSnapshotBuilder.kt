@@ -162,7 +162,7 @@ class PayrunSnapshotBuilder(private val engine: RulebookEngine, private val time
     }
 
     /** The person's pay profile: filed under their own id, else a former one (iOS `payEditorRecord`). */
-    private fun profileOf(user: JsonObject, profiles: Map<String, JsonObject>?): JsonObject? {
+    internal fun profileOf(user: JsonObject, profiles: Map<String, JsonObject>?): JsonObject? {
         val ids = listOfNotNull(user.text("id")) + ((user["formerUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content } ?: emptyList())
         return profiles?.let { all -> ids.firstNotNullOfOrNull { all[it] } }
     }

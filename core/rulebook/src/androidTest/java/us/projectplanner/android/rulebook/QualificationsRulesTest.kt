@@ -222,6 +222,44 @@ class QualificationsRulesTest {
         }
     }
 
+    /** 1.188.0, point 131: every sample, and a ready-made entry somebody deleted stays deleted. */
+    @Test fun aDeletedReadyMadeEntryLeavesAMark() = runTest {
+        val deletes = contract("qualificationLibraryDelete")
+        assertEquals(2, deletes.size)
+        for (sample in deletes) {
+            val input = sample.getValue("input").jsonObject
+            val expected = sample.getValue("expected").jsonObject["write"] as? JsonObject
+            val write = answered(engine.qualificationLibraryDelete(input.text("documentId")!!, input.text("name"), input.getValue("nowMs").jsonPrimitive.long)).value
+            assertEquals("${sample["name"]}", expected?.get("set"), write?.set)
+            assertEquals("${sample["name"]}", expected?.get("timestampFields"), write?.let { JsonArray(it.timestampFields.map(::JsonPrimitive)) })
+            if (write != null) assertEquals(input.text("documentId"), write.documentId)
+        }
+        val marks = contract("parseRemovedQualification")
+        assertEquals(3, marks.size)
+        for (sample in marks) {
+            val (id, data) = sample.getValue("args").jsonArray
+            val expected = (sample["expected"] as? JsonObject)?.let { RemovedQualification(it.text("id")!!, it.text("name")) }
+            assertEquals("${sample["name"]}", expected, answered(engine.parseRemovedQualification(id.jsonPrimitive.content, data.jsonObject)).value)
+        }
+        // Deleted, read again as a mark and not as an entry, and not made again.
+        val codes = answered(engine.starterQualificationWrites(emptySet(), 1_000)).map { it.documentId }
+        val code = codes.first()
+        val mark = answered(answered(engine.qualificationLibraryDelete(code, null, 1_000)).value)
+        assertEquals(code, answered(engine.parseRemovedQualification(code, mark.set)).value?.id)
+        assertEquals(null, answered(engine.parseQualificationDocument(code, mark.set)).value)
+        assertEquals(codes - code, answered(engine.starterQualificationWrites(setOf(code), 1_000)).map { it.documentId })
+    }
+
+    /**
+     * Whether an entry somebody still has was deleted from the library: no wrapper, because Android never puts a person's
+     * qualification back into the library.
+     */
+    @Test fun whatWasDeletedIsFoundByIdOrName() = runTest {
+        val samples = contract("qualificationWasRemoved")
+        assertEquals(2, samples.size)
+        for (sample in samples) assertEquals("${sample["name"]}", sample["expected"], engine.call("qualificationWasRemoved", sample.getValue("args").jsonArray).valueOrNull())
+    }
+
     // MARK: Somebody's own row (1.169.0, P674)
 
     @Test fun aPersonsRowIsTheirEmailsThenTheirIdsThenANewOne() = runTest {
@@ -231,7 +269,8 @@ class QualificationsRulesTest {
         assertEquals(QualificationRowPlan("existing", "OP-1", true, null), plan("u-ann", "ann@site.test "))
         assertEquals(QualificationRowPlan("existing", "u-ben", true, null), plan("u-ben", "ben@site.test", "manager"))
         assertEquals(QualificationRowPlan("create", "u-cal", true, null), plan("u-cal", "cal@site.test"))
-        assertEquals(QualificationRowPlan("create", "u-cal", false, null), plan("u-cal", "cal@site.test", "operative"))
+        // 1.188.0 (point 139): an operative with no entry is told whom to ask.
+        assertEquals(QualificationRowPlan("create", "u-cal", false, engine.textConstant("QUALIFICATION_ROW_ASK_ADMIN_MESSAGE")!!), plan("u-cal", "cal@site.test", "operative"))
         assertEquals(QualificationRowPlan("wait", null, true, engine.textConstant("OPERATIVE_ROWS_NOT_LOADED_MESSAGE")!!), plan("u-cal", "cal@site.test", loaded = false, list = emptyList()))
         assertEquals(QualificationRowPlan("none", null, true, engine.textConstant("QUALIFICATION_ROW_NOT_LINKED_MESSAGE")!!), plan("u-cal", ""))
         // Two rows on the email: the newer of two alike, by the reader's `updatedAtMs`.

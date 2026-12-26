@@ -90,6 +90,7 @@ class TimesheetExporterTest {
     private fun signedCopyOf(sheet: JsonObject) = json("""{"lines":[{"id":"l1","from":"${sheet["mark"].str()}"}],"approvedAt":"iso"}""")
 
     private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
+        *otherCompanyAnswers,
         "offlineAvailability" to { _ -> JsonPrimitive("onlineOnly") },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
         "timesheetExportRecipientCheck" to { a -> JsonObject(mapOf("allowed" to JsonPrimitive(true), "recipient" to a[0].jsonObject.getValue("callerEmail"))) },
@@ -302,6 +303,25 @@ class TimesheetExporterTest {
         "exportedAt" to "TIMESTAMP($now)", "updatedAt" to "SERVER_TIME", "updatedBy" to "boss", "updatedFrom" to "android",
         "weeklyReportOverride" to mapOf("lines" to listOf(mapOf("id" to "l1", "from" to mark)), "approvedAt" to "TIMESTAMP(1795996800000)"),
     )
+
+    // MARK: - Somebody whose own company is another one
+
+    /**
+     * RULEBOOK §8 (1.189.0): Luke is of another company, Ann of this one. His signed copy and the PDF from it are made of the
+     * lines as he signed them (`timesheetLinesAsSigned` of today's lines and the sheet), hers of today's; what changed is asked of
+     * today's for both. Failed before: his were made of today's too.
+     */
+    @Test fun aPersonOfAnotherCompanyIsExportedAtWhatTheySigned() = runTest {
+        val r = Rig(with("timesheetLinesAsSigned" to { _ -> list("""[{"id":"as signed"}]""") }), scope = this)
+        val people = ready(person("luke", "Luke", change = { it.copy(otherCompanyPerson = true) }), person("ann", "Ann"))
+        r.export(people)
+        fun ids(rows: JsonElement?) = (rows as JsonArray).map { it.jsonObject["id"].str() }
+        val given = asked.getValue("timesheetSignedSnapshot").map { ids(it[0].jsonObject["lines"]) }
+        assertEquals(setOf(listOf("as signed"), listOf("live-ann")), given.toSet())
+        assertEquals(setOf(listOf("live-luke")), asked.getValue("timesheetLinesAsSigned").map { ids(it[0].jsonObject["lines"]) }.toSet())
+        assertEquals(listOf(listOf("as signed"), listOf("live-ann")), r.drawn.map { ids(it["lines"]!!.jsonArray[0].jsonObject["live"]) })
+        assertEquals(listOf(JsonPrimitive(true), null), asked.getValue("signedTimesheetChangeForPeriod").map { it[0].jsonObject["otherCompanyPerson"] }.distinct())
+    }
 
     // MARK: - The whole way
 

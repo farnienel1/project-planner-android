@@ -652,6 +652,7 @@ internal fun ManagerSignContent(managed: ManagerSheet, ui: SheetReviewUi, onBack
                 )
             }
         }
+        managed.rateNote?.let { note -> item { SignRateNote(note, "pay.managerSign.rateNote") } }
         item {
             PPCard(radius = 12.dp, tag = "pay.managerSign.card") {
                 Column(Modifier.padding(12.dp)) { TimesheetSignaturePad(pad, label = stringResource(R.string.pay_review_manager_signature)) }

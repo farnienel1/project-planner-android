@@ -69,8 +69,18 @@ class DeadlineReminderRowsTest {
         JsonArray(wrong.map { it.getValue("id") })
     }
 
+    /** Somebody on the deadline under an Operatives id is known only through the list, as in the rule. */
+    private val planOfTheKnown: (JsonArray) -> JsonElement = { args ->
+        val input = args[0].jsonObject
+        val listed = input.getValue("catalogue").jsonArray.map { it.jsonObject.text("id") }
+        val deadline = input.getValue("deadline").jsonObject
+        val known = deadline.getValue("assigneeUserIds").jsonArray.filter { id -> id.jsonPrimitive.content.let { !it.startsWith("OP-") || it in listed } }
+        plan(JsonArray(listOf(JsonObject(input + ("deadline" to JsonObject(deadline + ("assigneeUserIds" to JsonArray(known))))))))
+    }
+
     private val rules = cannedWriteRules + mapOf(
-        "deadlineReminderRowPlan" to plan,
+        "deadlineReminderRowPlan" to planOfTheKnown,
+        "parseOperativeDocument" to { args -> JsonObject(args[1].jsonObject + ("id" to args[0])) },
         "deadlineReminderRowsToDelete" to takeBack,
         "stableManagerId" to { args -> JsonPrimitive(args.single().jsonPrimitive.content.uppercase()) },
         "parseNotificationDocument" to { args ->
@@ -92,6 +102,9 @@ class DeadlineReminderRowsTest {
     /** What was asked of the inbox, each time. */
     private val looked = mutableListOf<List<Pair<String, String>>>()
     private var inboxFails = false
+    /** The Operatives list as this phone has it, and as the server gives it (null: it cannot be read). */
+    private var operatives: List<JsonObject>? = listOf(obj("""{"id":"OP-1"}"""))
+    private var serversOperatives: List<StoredDocument>? = null
     /** Another phone, between that read and the first delete. */
     private var meanwhile: () -> Unit = {}
 
@@ -99,6 +112,7 @@ class DeadlineReminderRowsTest {
     private val inbox = object : UserDeleteReads {
         override suspend fun document(path: String): ServerRead<JsonObject?> = error("not asked")
         override suspend fun query(collectionPath: String, equals: List<Pair<String, String>>, inField: String?, inValues: List<String>, limit: Long?): ServerRead<List<StoredDocument>> {
+            if (collectionPath == "organizations/o1/operatives") return serversOperatives?.let { ServerRead.Found(it) } ?: ServerRead.Failed("unavailable", "no signal")
             looked += equals
             if (inboxFails) return ServerRead.Failed("unavailable", "no signal")
             val (field, value) = equals.single()
@@ -109,7 +123,7 @@ class DeadlineReminderRowsTest {
 
     private fun TestScope.rows(rules: Map<String, (JsonArray) -> JsonElement> = this@DeadlineReminderRowsTest.rules): DeadlineReminderRows {
         val engine = CannedEngine(rules)
-        val people = DeadlineReminderPeople({ roster }, { listOf(obj("""{"id":"OP-1"}""")) }, inbox)
+        val people = DeadlineReminderPeople({ roster }, { operatives }, inbox)
         return DeadlineReminderRows(engine, FirestoreWriter(engine, sink, PendingWrites()), online, backgroundScope, people, { signedIn }, nowMs = { NOW }, refused = { (it.error as? Refusal)?.code == "permission-denied" }) { logged += it }
     }
 
@@ -310,6 +324,66 @@ class DeadlineReminderRowsTest {
         rows.write(session, job(now))
         runCurrent()
         assertEquals(listOf("REMINDER-D1-U-PAT", "DUE-D1-U-PAT").map(::path), made.map { it.first })
+    }
+
+    /** Somebody on the deadline under an Operatives id: not loaded on this phone, or empty as a list that failed is, it is read from the server. */
+    @Test fun anOperativesListThisPhoneDoesNotHaveIsReadFromTheServer() = runTest {
+        serversOperatives = listOf(StoredDocument("OP-1", obj("""{"email":"pat@x.test"}""")))
+        for (here in listOf(null, emptyList<JsonObject>())) {
+            operatives = here
+            sink.committed.clear()
+            sink.docs.clear()
+            line("REMINDER-D1-OP-1", OLD, "OP-1")
+            line("DUE-D1-OP-1", OLD, "OP-1")
+            rows().saved(session, job, moved(NEW, "OP-1"), moved(OLD, "OP-1"))
+            runCurrent()
+            assertEquals(listOf("REMINDER-D1-OP-1-$NEW", "DUE-D1-OP-1-$NEW").map(::path), made.map { it.first })
+        }
+        assertEquals(emptyList<String>(), logged)
+    }
+
+    /** Not to be read at all: the others get theirs, it is logged, and the next opening makes the rest, also over an old line. */
+    @Test fun withTheOperativesListUnreadTheRestIsMadeAtTheNextOpening() = runTest {
+        for (who in listOf(session, admin)) {
+            operatives = null
+            sink.committed.clear()
+            sink.docs.clear()
+            logged.clear()
+            line("DUE-D1-OP-1", OLD, "OP-1")
+            val rows = rows()
+            rows.saved(who, job, moved(NEW, "u-pat", "OP-1"), moved(OLD, "u-pat", "OP-1"))
+            runCurrent()
+            val known = listOf("REMINDER-D1-U-PAT", "DUE-D1-U-PAT").map(::path).toSet()
+            assertEquals(known, made.filter { it.second != null }.map { it.first }.toSet())
+            assertEquals(listOf("deadline reminders: 1 not written"), logged)
+            // The page still shows it as it was before the save: nothing is done with that.
+            rows.write(who, job(moved(OLD, "u-pat", "OP-1")))
+            runCurrent()
+            line("DUE-D1-OP-1", OLD, "OP-1")
+            rows.write(who, job(moved(NEW, "u-pat", "OP-1")))
+            runCurrent()
+            assertTrue("$who", sink.docs.values.any { it.text("userId") == "OP-1" && it.text("type") == "deadline_due" && "$NEW" in it.text("createdAt")!! })
+            assertEquals("nothing more is owed", listOf("deadline reminders: 1 not written"), logged)
+            val runs = sink.transactionRuns
+            rows.write(who, job(moved(NEW, "u-pat", "OP-1")))
+            runCurrent()
+            assertEquals("done once", runs, sink.transactionRuns)
+        }
+    }
+
+    /** The same for a save that got nowhere: the next opening knows the day the line was for before it. */
+    @Test fun aSaveThatMadeNoLineIsDoneAgainAtTheNextOpening() = runTest {
+        line("DUE-D1-U-PAT", OLD, "u-pat")
+        roster = null
+        val rows = rows()
+        rows.saved(session, job, moved(NEW, "u-pat"), moved(OLD, "u-pat"))
+        // Saved again before that: the line is still for the first day.
+        rows.saved(session, job, moved(NEW, "u-pat"), moved(NEW, "u-pat"))
+        runCurrent()
+        assertTrue(made.isEmpty())
+        rows.write(session, job(moved(NEW, "u-pat")))
+        runCurrent()
+        assertEquals(listOf("REMINDER-D1-U-PAT", "DUE-D1-U-PAT-$NEW").map(::path), made.map { it.first })
     }
 
     @Test fun withoutTheRosterTheRulesOrTheAccountNothingIsMadeAfterASave() = runTest {

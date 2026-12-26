@@ -18,6 +18,7 @@ import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.deadlineReminderRowPlan
 import us.projectplanner.android.rulebook.deadlineReminderRowsToDelete
 import us.projectplanner.android.rulebook.parseNotifications
+import us.projectplanner.android.rulebook.parseOperatives
 import us.projectplanner.android.rulebook.stableManagerId
 import us.projectplanner.android.rulebook.text
 
@@ -50,7 +51,7 @@ fun interface DeadlineReminderSaving {
 /** What a save's reminder lines are made from beside the deadline, each read when it is needed. */
 class DeadlineReminderPeople(
     val rosters: NoticeRosterSource,
-    /** The `operatives` rows; null while they cannot be had: then the people already known get theirs. */
+    /** The `operatives` rows this phone has open; null or empty: the server is asked ([reads]). */
     val operatives: suspend (Session) -> List<JsonObject>?,
     val reads: UserDeleteReads,
 )
@@ -73,6 +74,10 @@ class DeadlineReminderPeople(
  *   security rules let nobody else read or delete them (RULEBOOK §16);
  * - anybody else's makes the new line beside the old one (`ifTaken`) when one stands under its id already. So does an
  *   admin's when the rows could not be read.
+ *
+ * A save whose lines were not all made (no signal, or somebody may be on the deadline under an Operatives id and that list
+ * could not be read) is owed: the page does it again when it next has the deadline, from how the deadline was before that
+ * save, as the ordinary writing leaves a line of the old day where it is.
  *
  * Best effort, as on the iPhone: it runs in the app's scope, never holds up a save, and a row not written is only logged.
  */
@@ -98,6 +103,9 @@ class DeadlineReminderRows(
     /** The rows this phone made since the app started, as it made them. */
     private val made = mutableMapOf<String, CreateDocument>()
 
+    /** The saves whose lines are owed ([whose]): each deadline as it was before the first of them; null for a new one. */
+    private val owed = mutableMapOf<String, JsonObject?>()
+
     override fun write(session: Session, job: DeadlineReminderJob) = inTurn { writeNow(session, job) }
 
     override fun saved(session: Session, job: DeadlineJob, deadline: JsonObject, previous: JsonObject?) = inTurn { followNow(session, job, deadline, previous) }
@@ -119,8 +127,17 @@ class DeadlineReminderRows(
     private suspend fun writeNow(session: Session, job: DeadlineReminderJob): Int? {
         if (!online.value) return 0
         val basis = DeadlineReminderBasis(session.organizationId, job.jobName, session.timeZone, job.roster, job.catalogue)
-        val rows = engine.deadlineReminderRowPlan(basis, job.deadlines, nowMs()) ?: return null
-        return each(session, rows.filter { it.path !in settled }) { lay(session, it) }
+        // One still as it was before the save: the page has not caught up with it yet, so it stays owed.
+        val (again, others) = job.deadlines.partition { d -> whose(session, d).let { it in owed && owed[it] != d } }
+        var left = 0
+        for (deadline in again) {
+            val whose = whose(session, deadline)
+            val more = follow(session, basis, deadline, owed[whose]) ?: return null
+            if (more == 0) owed -= whose
+            left += more
+        }
+        val rows = engine.deadlineReminderRowPlan(basis, others, nowMs()) ?: return null
+        return left + each(session, rows.filter { it.path !in settled }) { lay(session, it) }
     }
 
     /** [work] on each row; how many are still to be written. */
@@ -136,14 +153,30 @@ class DeadlineReminderRows(
 
     private fun mayGoOn(session: Session) = online.value && signedIn() == session.uid
 
-    /** The lines of a deadline just saved, taken back and made again ([DeadlineReminderSaving]). What it returns: as [writeNow]. */
+    private fun whose(session: Session, deadline: JsonObject) = "${session.uid}|${session.organizationId}|${deadline.text("id")}"
+
+    /** The lines of a deadline just saved ([DeadlineReminderSaving]), owed until all are made. What it returns: as [writeNow]. */
     private suspend fun followNow(session: Session, job: DeadlineJob, deadline: JsonObject, previous: JsonObject?): Int? {
+        val whose = whose(session, deadline)
+        val before = owed[whose] ?: previous
+        owed[whose] = before
         if (!mayGoOn(session)) return 1
-        val basis = DeadlineReminderBasis(
-            session.organizationId, job.name, session.timeZone,
-            roster = people.rosters.roster(session.organizationId) ?: return 1,
-            catalogue = people.operatives(session).orEmpty(),
-        )
+        val roster = people.rosters.roster(session.organizationId) ?: return 1
+        val catalogue = catalogue(session)
+        val left = follow(session, DeadlineReminderBasis(session.organizationId, job.name, session.timeZone, roster, catalogue.orEmpty()), deadline, before) ?: return null
+        // Who of the deadline's people the list would have named is not known, so they count as one line not made.
+        return (if (catalogue == null) left + 1 else left).also { if (it == 0) owed -= whose }
+    }
+
+    /** The company's `operatives` rows; null when they could not be read. An empty list of this phone's can be one that failed. */
+    private suspend fun catalogue(session: Session): List<JsonObject>? {
+        people.operatives(session)?.takeIf { it.isNotEmpty() }?.let { return it }
+        val found = people.reads.query("organizations/${session.organizationId}/operatives") as? ServerRead.Found ?: return null
+        return engine.parseOperatives(found.value, session.timeZone)
+    }
+
+    /** The lines of [deadline] after a save, the wrong ones taken back and the right ones made. What it returns: as [writeNow]. */
+    private suspend fun follow(session: Session, basis: DeadlineReminderBasis, deadline: JsonObject, previous: JsonObject?): Int? {
         val stored = if (session.permissionLevel == ADMIN) standing(session, basis, deadline) else null
         val rows = engine.deadlineReminderRowPlan(basis, listOf(deadline), nowMs(), previous, stored) ?: return null
         return each(session, rows) { row ->

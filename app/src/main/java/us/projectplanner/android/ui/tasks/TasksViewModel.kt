@@ -42,8 +42,11 @@ import us.projectplanner.android.data.TaskHubState
 import us.projectplanner.android.data.TaskListFilters
 import us.projectplanner.android.data.TaskSearchPanel
 import us.projectplanner.android.data.TasksData
+import us.projectplanner.android.rulebook.NewTaskJob
 import us.projectplanner.android.rulebook.TaskFilterSet
+import us.projectplanner.android.rulebook.newTaskJobs
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.leave.HubLeaveDecisions
 import us.projectplanner.android.ui.leave.LeaveApprovalsUi
 import us.projectplanner.android.ui.leave.LeaveDecisionsController
@@ -136,6 +139,8 @@ sealed interface TasksHubUi {
         val unread: NotRead? = null,
         /** The search box; null only in tests that leave it out. */
         val search: TaskSearchPanel? = null,
+        /** `taskAccess(role).canCreate`: "New task" shows in the bar. */
+        val canCreate: Boolean = false,
     ) : TasksHubUi
 }
 
@@ -194,6 +199,16 @@ class TasksHubViewModel @Inject constructor(
     /** [filtered]: [hub]'s tasks with the filters and sort on; null while either is unread, or without the rules. */
     internal data class Listed(val hub: TaskHubState, val remembered: RememberedTaskFilters, val filtering: TaskListFilters?, val filtered: FilteredTasks?)
 
+    private val picking = MutableStateFlow(false)
+
+    /**
+     * New task's job, picked first (web's Tasks page, RULEBOOK 1.188.0 §21): the jobs `newTaskJobs` offers of those loaded,
+     * again as more come; null while it is not asked. The iPhone has New task on a job's page only.
+     */
+    val newTaskJobs: StateFlow<PageState<List<NewTaskJob>>?> = combine(picking, hub, engine, retries) { on, h, e, _ -> if (on) h to e else null }
+        .mapLatest { asked -> asked?.let { (h, e) -> jobsOffered(h, e) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     /** Each card's button, whatever tab or filter is on; asked again as the tasks change. */
     val cardActions: StateFlow<TaskCardActionsState> = cardActionsOf(hub, engine, retries)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TaskCardActionsState.Loading)
@@ -223,7 +238,11 @@ class TasksHubViewModel @Inject constructor(
         val decider = decider.get()
         open(
             session, shared.engine, TasksData(shared.engine, org, session, viewModelScope)::hub, LeaveApprovalsData(shared.engine, org, session).state,
-            TaskEditController(shared.engine, editing.get(), viewModelScope, session, attaching = attaching.get().of(shared.engine, shared.listener, session, org.viewer)),
+            TaskEditController(
+                shared.engine, editing.get(), viewModelScope, session,
+                latestTasks = { (hub.value as? TaskHubState.Ready)?.board?.allTasks },
+                attaching = attaching.get().of(shared.engine, shared.listener, session, org.viewer),
+            ),
             LeaveDecisionsController(decider, viewModelScope, session) { decider.basis(session, org) },
             OwnQualificationRemindersData(shared.engine, org, session).state,
         )
@@ -250,6 +269,29 @@ class TasksHubViewModel @Inject constructor(
         this.preference = preference
         scope.value = preference.shownTo()
         viewModelScope.launch { choices.load(preference, session.organizationId) }
+        // As [JobTasksViewModel]: New task opened before the people lists were read. The tasks are only read while it waits.
+        viewModelScope.launch {
+            cards.form.map { it?.waitsForPeople == true && !it.busy }.distinctUntilChanged()
+                .flatMapLatest { waits -> if (waits) hub.map { (it as? TaskHubState.Ready)?.board }.distinctUntilChanged() else flowOf(null) }
+                .collectLatest { it?.let { ready -> cards.peopleCame(ready) } }
+        }
+    }
+
+    /** "New task": which job it is for comes first. */
+    fun newTask() {
+        picking.value = true
+    }
+
+    /** Back from the jobs: no task. */
+    fun closeJobs() {
+        picking.value = false
+    }
+
+    /** The New task form on the [job] picked. */
+    fun pickJob(job: NewTaskJob) {
+        val board = (hub.value as? TaskHubState.Ready)?.board ?: return
+        picking.value = false
+        _controller.value?.openNew(board, job.id, job.collection)
     }
 
     fun setFilters(next: TaskFilterSet) = choices.setFilters(next)
@@ -271,29 +313,29 @@ class TasksHubViewModel @Inject constructor(
         _controller.value?.actOnCard(task, offered)
     }
 
-    /** Try again on the cards' "Couldn't load the rules — try again". */
+    /** Try again on "Couldn't load the rules — try again" of the cards or of New task's jobs. */
     fun retryActions() {
         retries.value += 1
     }
 
-    /** [TaskEditController.filled] of the complete step. */
+    /** [TaskEditController.filled] of New task or the complete step. */
     fun filled(): String? = _controller.value?.filled()
 
-    /** The complete step again as [filled] left it when Android closed the app; the tasks are read. */
+    /** New task or the complete step again as [filled] left it when Android closed the app; the tasks are read. */
     fun reopen(filled: String) {
         val board = (hub.value as? TaskHubState.Ready)?.board ?: return
-        val id = TaskEditController.taskIdIn(filled) ?: return
-        val task = board.visible.firstOrNull { it.text("id") == id } ?: return
+        val task = TaskEditController.taskIdIn(filled)?.let { id -> board.visible.firstOrNull { it.text("id") == id } ?: return }
         _controller.value?.reopen(board, task, filled)
     }
 
     /**
      * iOS `TasksDetailView`: `tab` (Active) and `searchText` are the view's own, and so are a card's complete step and what
-     * it said; the filters, the sort and My tasks / Everyone are kept on the phone.
+     * it said (and here New task); the filters, the sort and My tasks / Everyone are kept on the phone.
      */
     override fun startAgain() {
         tab.value = null
         _search.value = ""
+        picking.value = false
         _controller.value?.pageClosed()
     }
 
@@ -306,6 +348,21 @@ class TasksHubViewModel @Inject constructor(
     }
 
     companion object {
+        /**
+         * `newTaskJobs` over the jobs the page has: a job stored in both collections as both. Nothing offered while more jobs may
+         * come, or when they were not read, is not "no jobs".
+         */
+        private suspend fun jobsOffered(hub: TaskHubState, engine: RulebookEngine?): PageState<List<NewTaskJob>> {
+            if (hub !is TaskHubState.Ready || engine == null) return if (hub == TaskHubState.RulesUnavailable) PageState.RulesUnavailable else PageState.Loading
+            val (smallWorks, projects) = hub.board.everyJob.partition { it.text("collection") == "smallWorks" }
+            val jobs = engine.newTaskJobs(projects, smallWorks) ?: return PageState.RulesUnavailable
+            return when {
+                jobs.isNotEmpty() -> PageState.Ready(jobs)
+                hub.board.moreJobsToCome -> PageState.Loading
+                else -> PageState.Ready(jobs, unread = hub.board.jobsUnread)
+            }
+        }
+
         /** The cards' buttons for each list of tasks and [retries] value: a "Try again" asks the rulebook again when nothing else changed. */
         internal fun cardActionsOf(hub: Flow<TaskHubState>, engine: Flow<RulebookEngine?>, retries: Flow<Int>): Flow<TaskCardActionsState> =
             combine(hub, engine, retries) { h, e, _ -> h to e }.mapLatest { (h, e) ->
@@ -354,6 +411,7 @@ class TasksHubViewModel @Inject constructor(
                     filter = filter,
                     unread = board.tasksUnread,
                     search = filtered?.search,
+                    canCreate = board.access["canCreate"] == true,
                 )
             }
         }

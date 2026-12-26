@@ -50,6 +50,7 @@ class ManagerSheetTest {
     private fun answers(vararg changes: Pair<String, JsonElement>): Map<String, (JsonArray) -> JsonElement> {
         fun JsonArray.marked(name: String) = this[0].jsonObject[name] == JsonPrimitive(true)
         val base = mapOf<String, (JsonArray) -> JsonElement>(
+            *otherCompanyAnswers,
             "personSignatureName" to { a -> JsonPrimitive("${a[0].jsonObject["firstName"]!!.jsonPrimitive.content} ${a[0].jsonObject["surname"]!!.jsonPrimitive.content}") },
             "parseTimesheetStatusFields" to { a -> a[0] },
             "isTimesheetExported" to { a -> flag(a.marked("exported")) },
@@ -95,7 +96,7 @@ class ManagerSheetTest {
                 json("""{"hours":14,"standardLabour":255,"overtimeLabour":191.25,"labour":446.25,"priceWork":100,"expenses":40,"extras":140,"submittedExtras":140,"total":586.25,"pendingEntries":$waiting,"source":"live"}""")
             },
             // Asked by the lines' own reader, whose figures this page does not show.
-            "timesheetTotalsShown" to { _ -> json("""{"totals":{"labour":446.25,"priceWork":100,"expenses":40,"extras":140,"submittedExtras":140,"total":586.25},"extrasLabel":"Extras","extras":140,"extrasWas":null,"note":null}""") },
+            "timesheetTotalsShown" to { _ -> json("""{"totals":{"labour":446.25,"priceWork":100,"expenses":40,"extras":140,"submittedExtras":140,"total":586.25},"extrasLabel":"Extras","extras":140,"extrasShown":true,"extrasWas":null,"note":null}""") },
             "timesheetSnapshotMoneyRowsCurrent" to { _ -> JsonArray(emptyList()) },
             "timesheetSignedLiveLines" to { a -> JsonArray((a[0] as JsonArray).map { JsonObject(mapOf("live" to it.jsonObject.getValue("id"))) }) },
             "timesheetSnapshotNeedsRebuild" to { _ -> flag(false) },
@@ -128,6 +129,43 @@ class ManagerSheetTest {
     }
 
     private val signed = json("""{"person":true}""")
+
+    /**
+     * RULEBOOK §8 (1.189.0): on somebody whose own company is another one the page and its total are of what they signed, and what
+     * changed is asked of today's lines. A day with no rate here says so, and the note before the signature never holds it back.
+     */
+    @Test fun aSheetOfSomebodyOfAnotherCompanyShowsWhatTheySignedAndSaysWhichDaysHaveNoRate() = runTest {
+        val today = json(lines).getValue("lines") as JsonArray
+        fun line(index: Int, amount: Int, more: Map<String, JsonElement> = emptyMap()) = JsonObject(today[index].jsonObject + ("amount" to JsonPrimitive(amount)) + more)
+        val noRate = mapOf("hasRate" to flag(false), "rateMissing" to flag(true), "dayRate" to JsonPrimitive(0))
+        val visitor = inputs.copy(otherCompanyPerson = true)
+        val rules = answers("timesheetLinesAsSigned" to JsonArray(listOf(line(0, 250), line(1, 0, noRate))))
+        val sheet = build(signed, rules, visitor)!!
+        assertEquals(listOf("£250.00" to "", "£0.00" to "1.00 day · Rate not set"), sheet.lines.map { it.amount to it.calculation })
+        assertEquals("Rate not set for 1 day, so the total does not include it.", sheet.rateNote)
+        assertEquals(ManagerSignOff.Open(again = false, enabled = true, decisionsPending = false), sheet.signOff)
+        assertEquals("today's lines", today, asked.getValue("timesheetLinesAsSigned").first()[0].jsonObject["lines"])
+        assertEquals("the total is of what was signed", listOf(JsonPrimitive(250), JsonPrimitive(0)),
+            (asked.getValue("timesheetTotals").last()[0].jsonObject["payrollLines"] as JsonArray).map { it.jsonObject["amount"] })
+        assertEquals(flag(true), asked.getValue("signedTimesheetChangeForPeriod").first()[0].jsonObject["otherCompanyPerson"])
+
+        assertNull("every day has a rate", build(signed, inputs = visitor)!!.rateNote)
+        assertNull("somebody of this company: never said", build(signed, rules)!!.rateNote)
+        assertNull("no rule, no page", build(signed, answers() - "timesheetRateMissingNote", visitor))
+    }
+
+    /** Refused, failed and missing are kept apart (1.189.0): only a read that failed is said in `PAY_NOT_READ_MESSAGE`'s words. */
+    @Test fun payOfSomebodyOfAnotherCompanyThatWasNotReadHoldsTheSignOffAndSaysWhy() = runTest {
+        val waiting = answers("timesheetSnapshotReady" to json("""{"ready":false,"failed":false,"message":"Loading pay settings…"}"""))
+        fun unread(why: PayInputFailed) = inputs.copy(otherCompanyPerson = true, payProfileLoaded = false, payFailed = why)
+        for ((why, words) in listOf(PayInputFailed.PROFILE to "Loading pay settings…", PayInputFailed.NOT_READ to "This person's pay here could not be read. Check your connection and try again.")) {
+            val sheet = build(signed, waiting, unread(why))!!
+            assertEquals("$why", ManagerWait(words, failed = false), sheet.wait)
+            assertNull("no figure of theirs", sheet.totals)
+            assertNull(sheet.rateNote)
+            assertEquals(ManagerSignOff.Open(again = false, enabled = false, decisionsPending = false), sheet.signOff)
+        }
+    }
 
     @Test fun aSheetThePersonSignedShowsItsLinesTotalsAndTheSignOff() = runTest {
         val sheet = build(signed)!!

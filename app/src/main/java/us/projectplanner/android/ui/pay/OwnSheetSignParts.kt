@@ -230,14 +230,21 @@ private fun SignatureLine(base64: String, label: String, words: String, tag: Str
 
 /** iOS's note with the red triangle, on the "required" red tint. */
 @Composable
-private fun SignWarning(text: String, tag: String) {
+private fun SignWarning(text: String, tag: String) = SignNote(text, tag, tint = PPInk.RedTint, mark = PPInk.Red, ink = PPInk.RedText)
+
+/** Days without a rate, in the rulebook's words ([SignPage.rateNote]): amber, and read before signing. The signature goes ahead. */
+@Composable
+internal fun SignRateNote(text: String, tag: String) = SignNote(text, tag, tint = PPInk.AmberTint, mark = PPInk.Amber, ink = PPInk.AmberText)
+
+@Composable
+private fun SignNote(text: String, tag: String, tint: Color, mark: Color, ink: Color) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(12.dp)).background(PPInk.RedTint).padding(12.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(12.dp)).background(tint).padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Icon(Icons.Rounded.Warning, contentDescription = null, tint = PPInk.Red, modifier = Modifier.size(20.dp))
-        Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.spokenWhenItAppears().testTag(tag))
+        Icon(Icons.Rounded.Warning, contentDescription = null, tint = mark, modifier = Modifier.size(20.dp))
+        Text(text, style = MaterialTheme.typography.bodySmall, color = ink, modifier = Modifier.spokenWhenItAppears().testTag(tag))
     }
 }
 
@@ -314,6 +321,7 @@ internal fun SignTimesheetContent(
                 }
             }
         }
+        page.rateNote?.let { note -> item { SignRateNote(note, "pay.sign.rateNote") } }
         page.changes?.let { changes -> item { SheetChangesCard(changes, "pay.sign.changes") } }
         item {
             PPCard(radius = 14.dp, tag = "pay.sign.signature") {
