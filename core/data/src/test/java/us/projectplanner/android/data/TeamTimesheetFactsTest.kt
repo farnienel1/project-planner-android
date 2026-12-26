@@ -52,7 +52,7 @@ class TeamTimesheetFactsTest {
         "dayKeyInOrganizationZone" to { a -> s(a[0].jsonPrimitive.content.take(10)) },
         "rosterPeople" to { a -> JsonObject(mapOf("people" to a[0], "userIdAliases" to json("{}"))) },
         "isOrganizationSuperAdmin" to { JsonPrimitive(false) },
-        "parseUserDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
+        "parseUserDocument" to { a -> JsonObject(mapOf("id" to a[0]) + readEmploymentChange(a[1].jsonObject)) },
         "overlayPayProfile" to { a -> if (a[1] is JsonNull) a[0] else JsonObject(a[0].jsonObject + a[1].jsonObject.getValue("fields").jsonObject) },
         "parsePayrollTimePolicyState" to { json("""{"policy":1}""") },
         "parsePayrunSnapshotSheet" to { a -> JsonObject(mapOf("documentId" to a[0], "userId" to (a[1].jsonObject["userId"] ?: JsonNull))) },

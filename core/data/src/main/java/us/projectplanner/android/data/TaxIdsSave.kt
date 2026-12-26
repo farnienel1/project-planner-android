@@ -57,9 +57,10 @@ internal class TaxIdsSave(
      * is none, then `sensitiveProfileChangeFields` written whole. Then [removeOldCopies]. Online only, as every transaction.
      *
      * [kept]: the change waited on this phone through a sign-out; what the phone had then. `keptChangeDecision` is asked first.
+     * [stillHere]: asked before the old copies go; false once [uid] is signed out, whose write that would no longer be.
      */
     suspend fun change(
-        personId: String, path: String, vatNumber: String?, utrNumber: String?, uid: String, trigger: String, kept: KeptBefore? = null,
+        personId: String, path: String, vatNumber: String?, utrNumber: String?, uid: String, trigger: String, kept: KeptBefore? = null, stillHere: () -> Boolean = { true },
     ): TaxIdsChange {
         val result = writer.transaction<TaxIdsChange>(uid, trigger) {
             val privateDoc = read(path)
@@ -85,7 +86,7 @@ internal class TaxIdsSave(
         }
         return when (result) {
             is TransactionResult.Committed -> {
-                if (result.value == TaxIdsChange.Saved) removeOldCopies(personId, uid, trigger)
+                if (result.value == TaxIdsChange.Saved && stillHere()) removeOldCopies(personId, uid, trigger)
                 result.value
             }
             TransactionResult.RulesUnavailable -> TaxIdsChange.RulesUnavailable

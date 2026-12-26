@@ -199,7 +199,7 @@ class TimesheetExportReads(
         }
         if (noRule) return none
         // A change of employment type with no day any calendar has: which pay counts is not known (RULEBOOK §8, 1.190.0).
-        val payType = own != null && engine.payTypeUnread(listOf(person to own.profile))?.single() ?: return none
+        val payType = own != null && engine.payTypeUnread(listOf(person to own.profile), zone)?.single() ?: return none
         val pay = when {
             payType -> ExportPayStatus.FAILED
             // The viewer may not see this person's pay, so it cannot be known here.

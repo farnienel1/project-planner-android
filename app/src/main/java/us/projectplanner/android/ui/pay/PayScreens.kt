@@ -6,6 +6,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.flow.first
 import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.spokenByItsRow
@@ -55,6 +59,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -946,8 +952,11 @@ internal fun SheetContent(
     ManagerReviewSheets(state, review.ui, manager)
     OwnDocumentDialogs(ready?.ownDocument, document)
     ready?.ownEntries?.let { own -> ask?.let { asked -> OwnEntryQuestion(own, asked, entries, onClose = { ask = null }) } }
+    val list = rememberLazyListState()
+    GoesToNotSaved(notSaved.takeIf { ready?.unread == false }, list)
     PPPage(
         systemBar = true,
+        listState = list,
         title = stringResource(if (ready?.review != null || someoneElses && ready?.signElsewhere != true) R.string.pay_review_title else R.string.pay_timesheet_title),
         tag = "pay.sheet",
         onBack = onBack,
@@ -975,7 +984,7 @@ internal fun SheetContent(
                 item { SheetUnread(refresh) }
                 return@stateItems
             }
-            if (notSaved != null) item(key = "notSaved") { NotSavedCard(notSaved, onCloseNotSaved) }
+            if (notSaved != null) item(key = NOT_SAVED_KEY) { NotSavedCard(notSaved, onCloseNotSaved) }
             sheet.manager?.let { managed ->
                 managerReviewItems(sheet, managed, reviewing, manager, refresh)
                 return@stateItems
@@ -1059,6 +1068,30 @@ internal fun SheetContent(
                 }
             }
         }
+    }
+}
+
+private const val NOT_SAVED_KEY = "notSaved"
+
+/** The card's place in the list: under the bar ([PPPage]) and "Last updated" ([stateItems]), which always has its row. */
+private const val NOT_SAVED_ROW = 2
+
+/**
+ * The save was pressed anywhere down the sheet, and what it could not keep is said at the top ([NotSavedCard]): the page goes
+ * there, once for each such save ([NotSavedNotice.loss]), and not again when the phone is turned.
+ */
+@Composable
+private fun GoesToNotSaved(notice: NotSavedNotice?, list: LazyListState) {
+    var told by rememberSaveable { mutableLongStateOf(0) }
+    LaunchedEffect(notice?.loss) {
+        val loss = notice?.loss ?: return@LaunchedEffect
+        if (loss == told) return@LaunchedEffect
+        told = loss
+        // Once the card has been laid out: it may stand in sight already.
+        withFrameNanos {}
+        val shown = snapshotFlow { list.layoutInfo }.first { it.totalItemsCount > NOT_SAVED_ROW }
+        val whole = shown.visibleItemsInfo.any { it.key == NOT_SAVED_KEY && it.offset >= 0 && it.offset + it.size <= shown.viewportEndOffset }
+        if (!whole) list.animateScrollToItem(NOT_SAVED_ROW)
     }
 }
 
@@ -1421,7 +1454,8 @@ internal fun OvertimePeopleContent(state: PageState<List<PersonRow>>, title: Str
                 val person = people[i]
                 OvertimeTile(
                     person.name, "pay.overtimePeople.row.${person.id}", { onOpen(person.id) },
-                    subtitle = person.typeNotSet ?: person.paye?.let { stringResource(if (it) R.string.ot_filter_paye else R.string.ot_filter_self_employed) },
+                    subtitle = if (person.payUnread) stringResource(R.string.person_pay_not_loaded)
+                    else person.typeNotSet ?: person.paye?.let { stringResource(if (it) R.string.ot_filter_paye else R.string.ot_filter_self_employed) },
                 )
             }
         }

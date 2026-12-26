@@ -466,9 +466,10 @@ class MaterialsDataTest {
         assertEquals("https://example.test/cscs.pdf", items[1].row.text("certificateUrl"))
     }
 
+    /** 1.188.0 (point 139): an operative with no row is told whom to ask, by the real rulebook. */
     @Test fun someoneWithNoOperativeRowIsNotLinked() = runTest(timeout = 120.seconds) {
         val session = session("nina")
-        val words = engine.textConstant("QUALIFICATION_ROW_NOT_LINKED_MESSAGE")!!
+        val words = engine.textConstant("QUALIFICATION_ROW_ASK_ADMIN_MESSAGE")!!
         assertEquals(MyQualifications.NotLinked(words), ready(MyQualificationsData(engine, org(session), session).state))
     }
 

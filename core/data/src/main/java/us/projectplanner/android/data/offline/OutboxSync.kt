@@ -31,6 +31,7 @@ import kotlinx.coroutines.launch
  * @param entries [OutboxStore.entries], for the retry timer; with none (the default) the timer never runs.
  * @param openOrganizationId the company open now ([ReplaySessionContext.openOrganization]): opening one starts a pass, for the
  *   changes kept for it (RULEBOOK §2 "Signed out by the app").
+ * @param others what else of theirs waits on this phone (their site audits), counted for [onKept].
  * @param onKept told how many of a person's changes stay on this phone when they are signed out without choosing it.
  * @param retryDelayMillis the retry timer's wait before pass n, in milliseconds (`offlineRetryDelaySeconds(n)`); null
  *   without an answer. The default never answers, so the timer never runs.
@@ -43,6 +44,7 @@ class OutboxSync(
     private val replayer: OutboxReplayer,
     private val entries: Flow<List<OutboxEntry>> = emptyFlow(),
     private val openOrganizationId: Flow<String?> = flowOf(null),
+    private val others: AlsoWaiting = AlsoWaiting.None,
     private val onKept: suspend (count: Int) -> Unit = {},
     private val retryDelayMillis: suspend (pass: Int) -> Long? = { null },
 ) {
@@ -86,7 +88,7 @@ class OutboxSync(
                     // Hidden first, so the next person never sees them for a moment.
                     if (before != null) replayer.signedIn(null)
                     try {
-                        val kept = replayer.putAside(before, now)
+                        val kept = replayer.putAside(before, now) + if (before == null) 0 else others.waitingFor(before)
                         if (now == null && kept > 0) onKept(kept)
                     } catch (e: CancellationException) {
                         throw e

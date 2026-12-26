@@ -10,6 +10,7 @@ import us.projectplanner.android.rulebook.documentInstantsMs
 import us.projectplanner.android.rulebook.formatMoneyEach
 import us.projectplanner.android.rulebook.paymentRunPeriodTexts
 import us.projectplanner.android.rulebook.payRunListStartDayKey
+import us.projectplanner.android.rulebook.recordDatesOffCalendarEach
 import us.projectplanner.android.rulebook.selectableTimesheetPaymentRunPeriods
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
@@ -31,9 +32,12 @@ data class ExportedVersion(
     val invoiceNumber: String,
     /** The line manager's signature, else the person's (`documentInstantMs`). */
     val signedAtMs: Double?,
-    /** Its total, or `TIMESHEET_REVISION_TOTAL_UNKNOWN` when it was exported without a signed copy (`timesheetExportedTotal`'s null). */
-    val total: String,
-    /** `timesheetRevisionCopy.differenceText`: "+£44.12" from the version before; null for the original. */
+    /**
+     * Its total, or `TIMESHEET_REVISION_TOTAL_UNKNOWN` when it was exported without a signed copy (`timesheetExportedTotal`'s
+     * null). Null, for every version of the pay run, when a date of one of them or the person's pay could not be read: "—".
+     */
+    val total: String?,
+    /** `timesheetRevisionCopy.differenceText`: "+£44.12" from the version before; null for the original, and without a [total]. */
     val difference: String?,
     /** `timesheetRevisionLabel`: "REV 1", '' for the original. */
     val revisionLabel: String = "",
@@ -67,9 +71,11 @@ internal class ExportedTimesheets(private val engine: RulebookEngine) {
 
     /**
      * The versions of every pay run in [chains] that has more than one, oldest first, by the shown version's document id.
-     * The caller passes only the pay runs whose money the viewer may see (`canViewPersonPay`).
+     * The caller passes only the pay runs whose money the viewer may see (`canViewPersonPay`). One in [payUnread] (by the same
+     * id: the person's pay is not known), or with a stored date no calendar has on any version, has no totals and no
+     * differences (web `TimesheetsScreen` `payKnown`, `sheetPayStatus`; 1.190.0).
      */
-    suspend fun versions(chains: List<ExportedChain>, currency: String): Map<String, List<ExportedVersion>>? {
+    suspend fun versions(chains: List<ExportedChain>, currency: String, payUnread: Set<String> = emptySet()): Map<String, List<ExportedVersion>>? {
         val many = chains.filter { it.versions.size > 1 }
         if (many.isEmpty()) return emptyMap()
         val earlier = engine.timesheetEarlierVersionsEach(many.map { JsonArray(it.versions) }) ?: return null
@@ -85,6 +91,8 @@ internal class ExportedTimesheets(private val engine: RulebookEngine) {
                 "currency" to JsonPrimitive(currency),
             ))
         }) ?: return null
+        val datesOff = engine.recordDatesOffCalendarEach("settings", rows.zip(datas) { (_, version), data -> StoredDocument(version.text("documentId").orEmpty(), data) }) ?: return null
+        val unread = rows.filterIndexed { i, (chain, _) -> datesOff[i] || chain.shown.text("documentId") in payUnread }.map { it.first }.toSet()
         val signed = engine.documentInstantsMs(datas.flatMap { listOf(it["managerSignedAt"], it["operativeSignedAt"]) }) ?: return null
         val money = engine.formatMoneyEach(totals.mapNotNull { it.value }, currency)?.iterator() ?: return null
         val original = engine.textConstant("TIMESHEET_ORIGINAL_VERSION_LABEL") ?: return null
@@ -93,14 +101,15 @@ internal class ExportedTimesheets(private val engine: RulebookEngine) {
             val shownId = chain.shown.text("documentId") ?: return null
             val id = version.text("documentId") ?: return null
             val revision = copies[i].text("label").orEmpty()
+            val total = if (totals[i].value == null) noTotal else money.next()
             shownId to ExportedVersion(
                 documentId = id,
                 label = revision.ifBlank { original },
                 latest = id == shownId,
                 invoiceNumber = copies[i].text("invoiceNumber").orEmpty(),
                 signedAtMs = (signed[2 * i].value ?: signed[2 * i + 1].value)?.toDouble(),
-                total = if (totals[i].value == null) noTotal else money.next(),
-                difference = copies[i].text("differenceText"),
+                total = total.takeIf { chain !in unread },
+                difference = copies[i].text("differenceText").takeIf { chain !in unread },
                 revisionLabel = revision,
             )
         }.groupBy({ it.first }, { it.second })

@@ -99,7 +99,7 @@ class OrganisationSettingsEditorTest {
         "parseCompanyDetails" to { a -> a[0] },
         "parseAnnualLeaveDefaults" to { a -> a[0] as? JsonObject ?: json("""{"daysPerYear":25,"startMonth":1,"endMonth":12,"carriesOver":false,"maxCarryOverDays":null}""") },
         "resolveMaterialCutOffClock" to { a ->
-            (a[0] as? JsonObject)?.get("materialCutOff") ?: json("""{"materialOrderCutOff":true,"materialCutOffHour":14,"materialCutOffMinute":30,"materialCutOffOnSaturday":false,"materialCutOffOnSunday":false}""")
+            (a[0].jsonObject["organizationSettings"] as? JsonObject)?.get("materialCutOff") ?: json("""{"materialOrderCutOff":true,"materialCutOffHour":14,"materialCutOffMinute":30,"materialCutOffOnSaturday":false,"materialCutOffOnSunday":false}""")
         },
         "resolveWarningDetectionRaw" to { a -> a[0] },
         "parseWarningDetection" to { a ->

@@ -71,12 +71,17 @@ class OutboxSyncTest {
         val uid = MutableStateFlow<String?>("u1")
         val online = MutableStateFlow(false)
         val kept = mutableListOf<Int>()
-        OutboxSync(online, uid, MutableStateFlow(true), store.changes, replayer, onKept = { kept += it }).start(backgroundScope)
+        val audits = object : AlsoWaiting {
+            override val waiting = MutableStateFlow(0)
+            override suspend fun waitingFor(userId: String) = if (userId == "u1") 2 else 0
+            override suspend fun sendAll() = Unit
+        }
+        OutboxSync(online, uid, MutableStateFlow(true), store.changes, replayer, others = audits, onKept = { kept += it }).start(backgroundScope)
         store.enqueue(partialEntry(id = "a", before = mapOf("firstName" to "Old")))
         testScheduler.runCurrent()
         uid.value = null
         testScheduler.runCurrent()
-        assertEquals(listOf(1), kept)
+        assertEquals("the change and the two site audits", listOf(3), kept)
         assertEquals("nobody sees it", 0, store.entries.value.size)
         online.value = true
         uid.value = "u2"

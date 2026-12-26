@@ -264,15 +264,16 @@ private fun changeTitle(change: QueuedChange): Int {
         OutboxOperation.BOOKING_DELETE ->
             if (schedule) R.string.sync_change_delete_schedule_booking else R.string.sync_change_delete_labour_booking
         OutboxOperation.BOOKING_REPLACE -> R.string.sync_change_replace_booking
-        else -> changeTitle(change.actionId)
+        else -> ownChangeTitle(change.actionId) ?: R.string.sync_change_other
     }
 }
 
-private fun changeTitle(actionId: String): Int = when (actionId) {
+/** The title of a change that is no booking, by its offline action id, here and on "Not synced"; null for one without a title. */
+internal fun ownChangeTitle(actionId: String): Int? = when (actionId) {
     "profile.own_fields" -> R.string.sync_change_profile
     "notifications.own_toggles" -> R.string.sync_change_notifications
     "annual_leave.request" -> R.string.sync_change_annual_leave
     // iOS never queues My list (Firestore holds it), so it has no title of its own; RULEBOOK §2 queues it (P59).
     "works.my_list" -> R.string.sync_change_my_list
-    else -> R.string.sync_change_other
+    else -> null
 }

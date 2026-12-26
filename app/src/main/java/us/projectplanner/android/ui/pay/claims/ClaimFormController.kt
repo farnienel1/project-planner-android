@@ -194,6 +194,9 @@ interface ClaimFormWork {
     /** False while the save cannot even start (a PAYE claim without the organisation's currency). */
     val maySave: Boolean get() = true
 
+    /** Whether the save that has just been answered could not keep what was typed, because somebody else changed the same thing: the page behind says so. */
+    val lost: Boolean get() = false
+
     /**
      * Uploads [ui]'s picks, then writes the form [latest] gives once they are uploaded (iOS builds its draft after the upload,
      * `PayeClaimsViews.swift:1137–1150`).
@@ -659,7 +662,7 @@ class ClaimFormController(
             return
         }
         // Guide §4 `timesheetSaved`: a price work or expense line is saved (iOS `PayeClaimsViews` save).
-        Feedback.play(FeedbackOutcomes.claimLine(outcome))
+        Feedback.play(FeedbackOutcomes.claimLine(outcome, work.lost))
         if (outcome == ClaimOutcome.Saved) deletePicks(ui.pending)
         _ui.update {
             it?.copy(

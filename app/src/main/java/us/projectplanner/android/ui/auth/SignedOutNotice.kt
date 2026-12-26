@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.auth
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import us.projectplanner.android.rulebook.TextOrNone
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -18,6 +19,7 @@ class SignedOutNotice @Inject constructor() {
 
     private var reason: String? = null
     private var kept: String? = null
+    private var unanswered = false
 
     @Synchronized fun say(message: String) {
         reason = message
@@ -26,21 +28,28 @@ class SignedOutNotice @Inject constructor() {
 
     /**
      * Under the reason: that changes of theirs stay on this phone, and until when (`waitingChangesKeptText`, RULEBOOK §2
-     * "Signed out by the app"). The first one said for a sign-out stands. Null (none, or no answer): nothing is added.
+     * "Signed out by the app"). The first answer said for a sign-out stands. Null, no answer: that the rules couldn't be loaded,
+     * until an answer comes, as something was kept and nothing here can say what.
      */
-    @Synchronized fun sayKept(text: String?) {
+    @Synchronized fun sayKept(answer: TextOrNone?) {
         if (kept != null) return
-        kept = text
+        unanswered = answer == null
+        kept = answer?.text
         show()
     }
 
     @Synchronized fun clear() {
         reason = null
         kept = null
+        unanswered = false
         show()
     }
 
     private fun show() {
-        text.value = listOfNotNull(reason, kept).joinToString("\n\n").ifEmpty { null }
+        text.value = listOfNotNull(reason, kept ?: RULES_UNAVAILABLE.takeIf { unanswered }).joinToString("\n\n").ifEmpty { null }
+    }
+
+    private companion object {
+        const val RULES_UNAVAILABLE = "Couldn't load the rules — try again"
     }
 }

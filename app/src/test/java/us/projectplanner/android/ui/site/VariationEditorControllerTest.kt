@@ -818,7 +818,7 @@ class VariationEditorControllerTest {
         assertEquals("a new line left blank is still 1", "1no", c.ui.materials.last().text("quantity"))
     }
 
-    /** `variationMaterialSuggestions`: each with the unit it starts with; without an answer nothing is offered. */
+    /** `variationMaterialSuggestions`: each with the unit it starts with; without an answer that is said, until Try again, and the name can still be typed. */
     @Test fun aPickedMaterialBringsItsUnit() = test {
         val c = controller()
         c.openNew()
@@ -827,9 +827,22 @@ class VariationEditorControllerTest {
         assertEquals(listOf(VariationMaterialHit("Clips", "unit of Box"), VariationMaterialHit("Cable", "unit of Drum")), c.ui.suggestions)
         c.pickMaterial(c.ui.suggestions.first())
         assertEquals(MaterialComposer("Clips", "", "unit of Box"), c.ui.materialComposer)
+        assertFalse(c.ui.suggestionsUnavailable)
         rules.silent = setOf("variationMaterialSuggestions")
         c.setMaterial(MaterialComposer("Ca", "", "m"))
         assertEquals(emptyList<VariationMaterialHit>(), c.ui.suggestions)
+        assertTrue("never told as no suggestions", c.ui.suggestionsUnavailable)
+        rules.silent = emptySet()
+        c.retry()
+        assertFalse(c.ui.suggestionsUnavailable)
+        assertEquals("the typed name stays", "Ca", c.ui.materialComposer.name)
+        assertTrue(c.ui.suggestions.isNotEmpty())
+        rules.silent = setOf("variationMaterialSuggestions")
+        c.setMaterial(MaterialComposer("Cab", "", "m"))
+        assertTrue(c.ui.suggestionsUnavailable)
+        c.commitMaterial()
+        assertEquals("a typed one is still added", "Cab", c.ui.materials.last().text("name"))
+        assertFalse(c.ui.suggestionsUnavailable)
     }
 
     @Test fun aCostLineIsCheckedThenAdded() = test {
