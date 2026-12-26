@@ -16,8 +16,8 @@ checklist is his: the walkthrough on a phone, Firebase and Google Play. The laun
 `docs/reports/NOT_FINISHED_25DEC.md`; the owner's shortest page is `docs/release/OWNER_FIRST_30_MINUTES.md`.
 
 **The web/iPhone chat's list of 189 smaller faults** (private to the owner) was checked number by number against Android on 26 Dec: 100 were right already, 17 were fixed
-(batch 32), 31 wait for a rulebook function, 20 for the owner's yes, and the rest need nothing here. Each new rulebook version from 1.186.0 on brings the functions; the
-cures taken out again because the rulebook has no answer yet are on the branches `l189-pay-later` (13), `l189-safety` (164), `l189-people` (63) and `l189-bookings` (46).
+(batch 32), 31 wait for a rulebook function, 20 for the owner's yes, and the rest need nothing here. Each new rulebook version from 1.186.0 on brings the functions; four
+cures (13, 46, 63, 164) were built and taken out again, because the rulebook has no answer for them yet.
 
 **What to do next, in this order:** (1) faults the owner or the whole-app walk (`whole-app-walk.yml`) finds; (2) a new rulebook version once it is on web's main, with what waits for it; (3) after launch, what
 the known issues list says "after the launch".
