@@ -61,8 +61,10 @@ class WalkAdminPayTest : WalkHands() {
             type("pay.claims.form.title", "Fit back boxes")
             type("pay.claims.form.jobNumber", "J-100")
             type("pay.claims.form.amount", "45")
-            val approver = whole("add price work").tags.firstOrNull { it == "pay.claims.form.approver.${WalkSeed.ADMIN.uid}" }
+            // Until somebody is ticked the form says "Choose who approved this price work.", as it should.
+            val approver = whole(null).tags.firstOrNull { it == "pay.claims.form.approver.${WalkSeed.ADMIN.uid}" }
             if (approver != null) tap(approver)
+            whole("add price work")
             takePhoto("pay.claims.form.takePhoto", "price work, the camera")
             await(30) { "pay.claims.form.pending.0" in it.tags }
             shot("add price work, filled in")

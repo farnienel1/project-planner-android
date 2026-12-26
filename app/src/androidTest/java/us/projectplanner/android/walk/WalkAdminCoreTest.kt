@@ -101,13 +101,16 @@ class WalkAdminCoreTest : WalkHands() {
             tap("scheduleOperative.addPeopleEmpty")
             type("selectOperatives.search", WalkSeed.OPERATIVE.first)
             tap(tagLike("selectOperatives\\.row\\..*\\.toggle"))
-            shot("book people, the person")
-            tap("selectOperatives.save")
-            tap(tagLike("scheduleOperative\\.row\\..*\\.expand"))
+            // The clash is asked about under the person's name, on this page or on the one before it.
+            val confirm = Regex("checkDays\\.row\\..*\\.confirm")
+            await(15) { s -> s.tags.any(confirm::matches) }
             val asked = whole("book people, clashes need acknowledgement")
-            if ("leave" !in asked) fault("The leave is not named before you can go on")
-            tap(tagLike(".*\\.row\\..*\\.confirm"))
+            if (asked.texts.none { "annual leave" in it.lowercase() }) fault("The leave is not named before you can go on")
+            tap(tagLike(confirm.pattern))
             shot("book people, acknowledged")
+            tap("selectOperatives.save")
+            await(20) { "selectOperatives.page" !in it.tags }
+            whole("book people, ready")
             tap("scheduleOperative.checkmark")
             val said = answer(60, "checkDays.book", "leaveGate.book", "bookingConfirmation.done", "scheduleOperative.alertOK", picture = "book people, the end") { "jobgrid.page" in it.tags && it.layers == 1 }
             val stored = awaitStored("a booking on $leaveDay", read = { onTheLeaveDay() }) { it.isNotEmpty() }

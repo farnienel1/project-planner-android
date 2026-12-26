@@ -21,11 +21,11 @@ class WalkAdminRestTest : WalkHands() {
                 return s.texts.firstOrNull { it.startsWith("Saved") }.orEmpty()
             }
             val said = cutOff(930)
-            val stored = awaitStored("15:30", read = { WalkStore.read("").toString() }) { "15:30" in it || "930" in it }
+            val stored = awaitStored("15:30", read = { WalkStore.read("").toString() }) { CUT_OFF.find(it)?.destructured?.let { (h, m) -> h.toInt() * 60 + m.toInt() } == 930 }
             theHub("bellBadgeFill")
             if ("15:30" !in await(20) { "15:30" in it }) fault("Opened again, it does not show 15:30")
             cutOff(960)
-            awaitStored("16:00 again", read = { WalkStore.read("").toString() }) { "15:30" !in it && "\"930\"" !in it }
+            awaitStored("16:00 again", read = { WalkStore.read("").toString() }) { CUT_OFF.find(it)?.destructured?.let { (h, m) -> h.toInt() * 60 + m.toInt() } == 960 }
             "\"$said\"; stored ${Regex("\"materialCutOff[^}]*").find(stored)?.value.orEmpty().take(200)}; put back"
         }
         step("45", "Insurance & accreditations: add a PDF, open it. A subcontractor: Upload a document, open it, Edit expiry") {
@@ -169,6 +169,8 @@ class WalkAdminRestTest : WalkHands() {
     }
 
     private companion object {
+        /** The cut-off as the company's document has it: the hour, then the minutes. */
+        val CUT_OFF = Regex("\"materialCutOffHour\":\"?(\\d+)\"?,\"materialCutOffMinute\":\"?(\\d+)")
         val ROW = Regex("firm\\.documents\\.row\\.[^.]+")
         const val DAY = "subdocs.editExpiry.expiry.day.calendar.day."
         val MORE = listOf(

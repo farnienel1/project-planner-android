@@ -368,8 +368,13 @@ def step_62(wrong):
     time.sleep(5)
     if find(screen(), "Project Planner is locked"):
         wrong.append("The app was still locked although step 52 turned the lock off")
-    nodes = wait("New task", 60)
+    # The form comes back where it was left, half way down: its photo first, then up to its title and what was typed.
+    wait("Create task", 60)
     shot("the-app-again")
+    for _ in range(6):
+        shell("input swipe 540 900 540 1900 300")
+    nodes = wait("New task", 10)
+    shot("the-app-again-its-top")
     top = words(nodes)
     if not find(nodes, "New task"):
         wrong.append(f"The app does not open on New task: {top[:12]}")

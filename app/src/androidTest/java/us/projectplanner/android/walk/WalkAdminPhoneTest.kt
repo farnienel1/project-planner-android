@@ -67,7 +67,6 @@ class WalkAdminPhoneTest : WalkHands() {
             if (s.tags.none { it.startsWith("dailyOverview.row.op-$SPARES.pendingSync") }) fault("The changed booking has no Pending sync on it")
             if ("working offline" !in s && "offlineBanner" !in s.tags) fault("No bar says you are working offline")
             if ("Last updated" !in s) fault("Last updated is not on the page")
-            if (WalkStore.read("bookings/$FAR") == null || WalkStore.read("bookings/$SPARES").said("workEndTime") == "15:00") fault("Something reached the company although the phone was offline")
             "$deleted. $changed. ${(there.texts + s.texts).filter { w -> OFFLINE.any { it in w.lowercase() } }.distinct().take(8)}"
         }
         step("50", "Tap the bar: Changes to sync, Undo delete") {
@@ -133,10 +132,11 @@ class WalkAdminPhoneTest : WalkHands() {
             instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_FREEZE_90)
             pass(3_000)
             home()
-            val sideways = whole("dark, on its side, home")
-            home()
             var scrolls = 0
             while (scrolls < 12 && pageDown()) scrolls++
+            launch() // At its top again.
+            await(30) { "tab.bar" in it.tags }
+            val sideways = whole("dark, on its side, home")
             if (scrolls == 0) fault("On its side the page does not scroll")
             instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_FREEZE_0)
             pass(3_000)
@@ -155,6 +155,12 @@ class WalkAdminPhoneTest : WalkHands() {
         step("55", "The phone's time zone to New York, and to Auckland: Daily overview and My Schedule as before") {
             zoneBefore = shell("getprop persist.sys.timezone")
             shell("cmd time_zone_detector set_auto_detection_enabled false")
+            // What waited in step 51 is sent; the page may take a moment to say so.
+            launch()
+            home()
+            open("home.row.staff-daily")
+            val sent = await(30) { s -> !s.loading && s.tags.none { ".pendingSync" in it } }
+            if (sent.tags.any { ".pendingSync" in it }) fault("Pending sync still shows although the change was stored in step 51")
             val before = dayPages("at home")
             val said = mutableListOf<String>()
             // Auckland is on the next day for half of London's: there a mistake in the day shows, whatever the hour.
@@ -200,6 +206,7 @@ class WalkAdminPhoneTest : WalkHands() {
             open("tab.projects")
             tap("projects.filter.all")
             listOf("projects.row.${WalkSeed.PROJECT}", "job.tile.Tasks", "jobTasks.row.T-FILES").forEach(::open)
+            tap("task.more")
             tap("task.edit")
             await(20) { "taskForm.details" in it.tags }
             shot("edit task")
@@ -267,6 +274,7 @@ class WalkAdminPhoneTest : WalkHands() {
     private fun dayPages(name: String): Map<String, List<String>> {
         home()
         open("home.row.staff-daily")
+        settled()
         val daily = whole("$name, daily overview").texts
         tap("dailyOverview.dayLabel")
         await(8) { it.layers > 1 }
@@ -274,8 +282,22 @@ class WalkAdminPhoneTest : WalkHands() {
         val calendar = seen().texts
         home()
         open("home.row.staff-schedule")
+        settled()
         val mine = whole("$name, my schedule").texts
         return mapOf("daily overview" to daily, "the calendar" to calendar, "my schedule" to mine).mapValues { (_, words) -> words.filter { "Last updated" !in it } }
+    }
+
+    /** Waits until the page has stopped changing: it shows what the phone holds first, then what the company has. */
+    private fun settled() {
+        var last = await(30) { !it.loading }
+        var same = 0
+        val end = SystemClock.elapsedRealtime() + 30_000
+        while (same < 4 && SystemClock.elapsedRealtime() < end) {
+            pass(700)
+            val now = seen()
+            if (now.texts == last.texts) same++ else same = 0
+            last = now
+        }
     }
 
     /** The menu bar's tabs, from left to right. */

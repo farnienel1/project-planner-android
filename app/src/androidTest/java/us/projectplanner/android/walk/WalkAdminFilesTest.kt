@@ -1,6 +1,7 @@
 package us.projectplanner.android.walk
 
 import android.content.ClipboardManager
+import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,6 +48,8 @@ class WalkAdminFilesTest : WalkHands() {
             open("home.row.staff-audit")
             open("siteAudit.personal")
             tap("personalAudits.create")
+            type("personalAuditCreate.jobNumber", "J-100")
+            type("personalAuditCreate.jobName", "Harbour Street")
             type("personalAuditCreate.customTitle", "My own snags")
             takePhoto("personalAuditCreate.takePhoto", "personal audit, the camera")
             await(30) { s -> s.tags.any { it.startsWith("personalAuditCreate.photo.") } }
@@ -100,6 +103,10 @@ class WalkAdminFilesTest : WalkHands() {
             whole("materials")
             tap("materials.send")
             whole("the send list")
+            // The iPhone asks for somebody to send it to as well (`beginWhatsApp`): the wholesaler's contact.
+            tap("materialsSendList.wholesaler.W-1")
+            tap("materialsSendList.contact.wc-1")
+            shot("the send list, a contact ticked")
             tap("materialsSendList.whatsApp")
             tapWords("Order", inside = "materialsWhatsApp.type")
             val s = whole("the WhatsApp message")
@@ -135,17 +142,28 @@ class WalkAdminFilesTest : WalkHands() {
             whole("the catalogue item")
             tap("catalogueItem.edit")
             type("catalogueEditor.brand", "Traymaker Pro")
+            shot("the catalogue item, being changed")
             tap("catalogueEditor.save")
-            await(20) { "catalogueEditor.save" !in it.tags }
-            if (!expect("Traymaker Pro")) fault("The change does not show")
+            val closed = await(40) { "catalogueEditor.save" !in it.tags }
+            if ("catalogueEditor.save" in closed.tags) fault("Save did not close the page: ${closed.texts.takeLast(8)}")
+            awaitStored("the new brand", read = { WalkStore.read("materialCatalogue/$id") }) { it.said("brand") == "Traymaker Pro" }
+            val stored = SystemClock.elapsedRealtime()
+            if (!expect("Traymaker Pro")) {
+                back()
+                theCatalogueRow(id)
+                val list = wordsOf("catalogue.row.$id")
+                open("catalogue.row.$id")
+                fault("Stored, but ${(SystemClock.elapsedRealtime() - stored) / 1000} s later the item's page still had the old brand; the list says \"$list\"; opened again: ${"Traymaker Pro" in await(10) { "Traymaker Pro" in it }}")
+            }
             shot("the catalogue item, changed")
             tap("catalogueItem.remove")
             if ("catalogueItem.removeConfirm" !in await(10) { "catalogueItem.removeConfirm" in it.tags }.tags) fault("Removing does not ask first")
             shot("remove from the catalogue")
             tap("catalogueItem.removeConfirm.remove")
             awaitStored("the item's removal", read = ::trays) { it.isEmpty() }
-            val after = whole("the catalogue after it")
-            if ("Cable tray 100mm" in after) fault("The removed item is still in the list")
+            val gone = await(20) { "catalogue.page" in it.tags && "catalogue.row.$id" !in it.tags }
+            whole("the catalogue after it")
+            if ("catalogue.row.$id" in gone.tags || "catalogue.row.$id" in whole(null).tags) fault("The removed item is still in the list after 20 s")
             "Saved ${if (quick) "with Cancel pressed straight after" else "before Cancel could be reached"}, changed and removed"
         }
         step("43", "Tasks, the task with files: its PDF opens; press on it for a second, Report a problem with this file, Send report") {
