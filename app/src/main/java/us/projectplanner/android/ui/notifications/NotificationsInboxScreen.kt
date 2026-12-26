@@ -302,7 +302,7 @@ internal fun NotificationsInboxContent(
                     item {
                         Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp), contentAlignment = Alignment.CenterEnd) {
                             TextButton(onClick = onMarkAllRead, modifier = Modifier.testTag("notifications.markAllRead")) {
-                                Text(stringResource(R.string.inbox_mark_all_read), color = PPInk.Blue, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                                Text(stringResource(R.string.inbox_mark_all_read), color = PPInk.BlueText, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                             }
                         }
                     }
