@@ -105,7 +105,7 @@ class ComplianceControllerTest {
 
     private class Store : ObjectStore {
         val puts = mutableListOf<String>()
-        /** Holds each upload until completed (a save mid-upload). */
+        /** Holds each upload until completed (a save mid-upload). The clock stands meanwhile (`runCurrent`): a minute with nothing sent ends it. */
         var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
         /** Whether each uploaded file was still on disk when its bytes were sent. */
         val present = mutableListOf<Boolean>()
@@ -307,7 +307,7 @@ class ComplianceControllerTest {
         r.controller.pick(pick())
         advanceUntilIdle()
         r.controller.save()
-        advanceUntilIdle()
+        runCurrent()
         r.controller.pageClosed()
         assertTrue("the upload goes on", r.controller.ui.value.form!!.saving)
         r.store.gate!!.complete(Unit)
@@ -498,11 +498,11 @@ class ComplianceControllerTest {
         r.controller.pick(first)
         advanceUntilIdle()
         r.controller.save()
-        advanceUntilIdle()
+        runCurrent()
         assertTrue("held mid-upload", r.controller.ui.value.form!!.saving)
         val second = pick("PL-2027.pdf")
         r.controller.pick(second)
-        advanceUntilIdle()
+        runCurrent()
         assertEquals("the newer pick shows in the form, as iOS", second, r.controller.ui.value.form!!.file)
         assertTrue("the file being uploaded is still there", first.source.file.exists())
         r.store.gate!!.complete(Unit)
@@ -528,10 +528,10 @@ class ComplianceControllerTest {
         r.controller.pick(first)
         advanceUntilIdle()
         r.controller.save()
-        advanceUntilIdle()
+        runCurrent()
         val second = pick("PL-2027.pdf")
         r.controller.pick(second)
-        advanceUntilIdle()
+        runCurrent()
         r.store.gate!!.complete(Unit)
         advanceUntilIdle()
         assertEquals("the upload had its file", listOf(true), r.store.present)

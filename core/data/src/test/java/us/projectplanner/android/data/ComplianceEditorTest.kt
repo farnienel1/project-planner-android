@@ -1,7 +1,10 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -19,6 +22,7 @@ import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.cannedUploadStalled
 import us.projectplanner.android.data.write.cannedWriteRules
 import us.projectplanner.android.rulebook.OrgComplianceDetails
 import java.io.File
@@ -35,9 +39,12 @@ class ComplianceEditorTest {
         val puts = mutableListOf<String>()
         val deletes = mutableListOf<String>()
         var failPut = false
+        /** True: a put never finishes (until cancelled). */
+        var hang = false
         override suspend fun put(path: String, file: File, contentType: String) {
             if (failPut) throw IllegalStateException("Storage refused")
             puts += path
+            if (hang) awaitCancellation()
         }
         override suspend fun delete(path: String) { deletes += path }
     }
@@ -84,7 +91,7 @@ class ComplianceEditorTest {
         return JsonObject(map)
     }
 
-    private fun answers(availability: String): Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf<String, (JsonArray) -> JsonElement>(
+    private fun answers(availability: String): Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + cannedUploadStalled + mapOf<String, (JsonArray) -> JsonElement>(
         "offlineAvailability" to { _ -> JsonPrimitive(availability) },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
         "orgComplianceTodayKey" to { _ -> JsonPrimitive("2026-12-11") },
@@ -145,7 +152,7 @@ class ComplianceEditorTest {
         val store = FakeStore()
         val reader = FakeReader(DocumentRead.Found(mapOf("documents" to mapOf("insurance" to emptyList<Any>())), fromCache = false))
         val editor = ComplianceEditor(
-            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), reader, StorageUploader(engine, store),
+            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), reader, StorageUploader(engine, store, Dispatchers.Unconfined),
             OfflineGate(engine), MutableStateFlow(online), nowMs = { 5_000L },
         )
         return Rig(editor, sink, store, reader, engine)
@@ -157,6 +164,18 @@ class ComplianceEditorTest {
     }
 
     private val newPath = "organizations/org1/compliance/u1_5000.pdf"
+
+    /** Known issue #1549: on a dead signal it ends after a minute with nothing sent, and leaves no file behind. */
+    @Test
+    fun aDocumentThatStandsStillIsGivenUp() = runTest {
+        val r = rig()
+        r.store.hang = true
+        val outcome = withTimeoutOrNull(10 * 60_000L) { r.editor.add(session, "insurance", details, pdf()) }
+        assertEquals(ComplianceOutcome.Failed("PL certificate.pdf stopped uploading. Check your connection and retry."), outcome)
+        assertEquals("a minute after it stood still", 60_000L, testScheduler.currentTime)
+        assertEquals(listOf(newPath), r.store.deletes)
+        assertEquals(0, r.sink.transactionRuns)
+    }
 
     @Test
     fun offlineEverySaveIsRefusedWithTheRulebooksWordsAndNothingIsUploadedOrWritten() = runTest {
