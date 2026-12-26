@@ -221,7 +221,8 @@ abstract class WalkHands : WalkRig() {
         SystemClock.sleep(1_500)
         look(picture)
         val front = inFront()
-        val asked = shell("dumpsys activity activities").lineSequence().firstOrNull { "act=android.intent.action.VIEW" in it && "https" in it }.orEmpty().trim()
+        // The phone's own line about it: the browser has put pages of its own on top by now.
+        val asked = shell("logcat -d -s ActivityTaskManager:I").lineSequence().lastOrNull { "START" in it && "act=android.intent.action.VIEW" in it }.orEmpty().trim()
         if ("dat=https://${WalkRunner.STORAGE}" !in asked) fault("$front was not asked for a stored file: ${asked.take(200)}")
         backToTheApp()
         return front

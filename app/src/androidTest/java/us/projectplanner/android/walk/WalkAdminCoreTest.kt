@@ -57,16 +57,17 @@ class WalkAdminCoreTest : WalkHands() {
             tap("bookLabourFlow.projects")
             shot("book labour, the projects")
             tap("bookLabourFlow.job.${WalkSeed.PROJECT}")
-            // The quick option books at once; "Save booking" further down is for the custom hours.
+            // As on the iPhone (`applyQuickTimeSlot`), Full day fills in the day's hours and Save booking books them, as custom hours.
             val fullDay = tagLike("(?i)bookLabourFlow\\.quick\\.full.?day")
             shot("book labour, the hours")
             tap(fullDay)
+            tap("bookLabourFlow.saveBooking")
             val said = answer(60, "bookLabourFlow.breakWarning.save", "bookingSaveAlert.ok", "bookLabourFlow.ok", picture = "book labour, a question") { s -> s.tags.none { it.startsWith("bookLabourFlow") } }
             val booked = awaitStored("a booking of ${WalkSeed.SPARE.name} on the project", read = ::theSparesBookings) { it.isNotEmpty() }
             await(20) { s -> s.tags.any(::isTheSparesRow) }
             val after = whole("daily overview, booked")
             if (after.tags.none(::isTheSparesRow)) fault("${WalkSeed.SPARE.first} is not under the project")
-            if (booked.values.any { it.said("timeSlot") != "FULL DAY" }) fault("Full day was tapped, stored is ${booked.values.map { it.said("timeSlot") }}")
+            if (booked.values.any { it.said("workStartTime") != "07:30" || it.said("workEndTime") != "16:00" }) fault("Full day was tapped, stored is not 07:30 to 16:00")
             if (unbooked(after) != unbooked(before) - 1) fault("There is not one unbooked person fewer: ${counts(before)}, then ${counts(after)}")
             "Before: ${counts(before)}. After: ${counts(after)}. $said Stored: ${booked.values.map { "${it.said("timeSlot")} ${it.said("workStartTime")}-${it.said("workEndTime")}" }}"
         }
@@ -116,8 +117,11 @@ class WalkAdminCoreTest : WalkHands() {
             val said = answer(60, "checkDays.book", "leaveGate.book", "bookingConfirmation.done", "scheduleOperative.alertOK", picture = "book people, the end") { "jobgrid.page" in it.tags && it.layers == 1 }
             val stored = awaitStored("a booking on $leaveDay", read = { onTheLeaveDay() }) { it.isNotEmpty() }
             toTheLeaveWeek()
-            val grid = whole("the grid in the week of the leave")
-            if (grid.tags.none { it.startsWith("jobgrid.dayList.$leaveDay.row.") }) fault("The booking is not in the grid")
+            whole("the grid in the week of the leave")
+            if (wordsOf(tagLike("jobgrid\\.row\\..*${WalkSeed.OPERATIVE.uid}\\.$leaveDay")).isBlank()) fault("The booking is not in the grid")
+            // Day by day is folded until its day is tapped.
+            tap("jobgrid.dayList.$leaveDay.header")
+            if (await(10) { s -> s.tags.any { it.startsWith("jobgrid.dayList.$leaveDay.row.") } }.tags.none { it.startsWith("jobgrid.dayList.$leaveDay.row.") }) fault("The booking is not in Day by day")
             "Named: ${asked.texts.filter { "leave" in it.lowercase() }.take(3)}. $said. Stored: ${stored.values.map { it.said("timeSlot") }}"
         }
         step("34", "That booking in the grid: change END, Save, Check these days, Book") {
