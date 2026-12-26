@@ -133,6 +133,50 @@ class AnchoredPeopleTest {
         assertEquals(mapOf("vi" to JsonPrimitive(true)) to emptyList<String>(), activeOf("vi" to "manager", on = AnchoredPeople(engine, reads, "org-1")))
     }
 
+    /**
+     * Their level and toggles are the ones their membership here holds, as on the live roster: the Weekly report, the Payrun
+     * Snapshot and the notices took a visiting admin who signs their own timesheet for one who does not. Without a membership, or
+     * refused it, they are the ones of the level on this company's list.
+     */
+    @Test fun theTogglesAreTheirMembershipsHere() = runTest {
+        val membership = "users/vi/orgMemberships/org-1"
+        suspend fun signs(readsDetails: Boolean): Any? {
+            val on = AnchoredPeople(engine, reads, "org-1", readsDetails = readsDetails)
+            val vi = (on.read(listOf(ada), organization("vi" to "admin"), "ada") as AnchoredPeopleRead.Read).documents.single().data
+            on.read(listOf(ada), organization("vi" to "admin"), "ada")
+            assertEquals("read once", 1, reads.asked.count { it == membership })
+            reads.asked.clear()
+            assertEquals(vi["timesheetSelfSign"], vi.getValue("permissions").jsonObject["timesheetSelfSign"])
+            return listOf(vi["role"], vi["timesheetSelfSign"])
+        }
+        for (readsDetails in listOf(true, false)) {
+            for (on in listOf(true, false)) {
+                reads.documents[membership] = figuresObj("role" to "admin", "accountActive" to true, "permissions" to figuresObj("timesheetSelfSign" to on))
+                assertEquals(listOf(JsonPrimitive("admin"), JsonPrimitive(on)), signs(readsDetails))
+            }
+            reads.documentFailures[membership] = "permission-denied"
+            assertEquals("refused", listOf(JsonPrimitive("admin"), JsonPrimitive(false)), signs(readsDetails))
+            reads.documentFailures.clear()
+            reads.documents -= membership
+            assertEquals("none", listOf(JsonPrimitive("admin"), JsonPrimitive(false)), signs(readsDetails))
+        }
+    }
+
+    /** What Change user type starts from: nothing of the account's own company, nor what their level reads as on. */
+    @Test fun whatTheirMembershipHoldsIsKeptApart() = runTest {
+        val vi = StoredDocument("vi", JsonObject(stored("vi") + ("timesheetSelfSign" to JsonPrimitive(true))))
+        val membership = figuresObj("role" to "manager", "materials" to false, "permissions" to figuresObj("timesheetSelfSign" to true))
+        val here = engine.personHere("org-1", vi, "manager", "ada", membership)!!
+        val held = figuresObj("materials" to false, "timesheetSelfSign" to true)
+        assertEquals(held, here.togglesHeld)
+        assertEquals("a manager's own switch is not on", JsonPrimitive(false), here.document.data["timesheetSelfSign"])
+        val before = holdingOnly(here.document.data, here.togglesHeld!!)
+        assertEquals(held + mapOf("role" to JsonPrimitive("manager"), "isSuperAdmin" to JsonPrimitive(false), "permissions" to held), before - setOf("email", "organizationId", "isActive"))
+        assertEquals("the rest as it is", listOf("email", "organizationId", "isActive").map { here.document.data[it] }, listOf("email", "organizationId", "isActive").map { before[it] })
+        assertEquals("without one", null, engine.personHere("org-1", vi, "manager", "ada")!!.togglesHeld)
+        assertEquals("at home here", null, engine.personHere("org-2", vi, "manager", "ada", membership)!!.togglesHeld)
+    }
+
     /** Not read: they are among those who could not be read, never on or off by a guess; and asked for again next time. */
     @Test fun aStatusThatCannotBeReadIsNotGuessed() = runTest {
         reads.documentFailures["users/vi/orgMemberships/org-1"] = "unavailable"

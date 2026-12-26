@@ -167,6 +167,18 @@ class WeeklyReportGeneratorTest {
         assertTrue(world.engine.called("rosterMembersForOrganization").all { call -> call[0].jsonObject.getValue("users").jsonArray.all { "dayRate" !in it.jsonObject } })
     }
 
+    /** An admin of another company who signs their own timesheets here, as their membership says: their signature was not enough. */
+    @Test fun aVisitingAdminsOwnSignatureCountsAsTheirMembershipSays() = runTest {
+        for (on in listOf(true, false)) {
+            val world = withVi()
+            world.reads.documents["users/vi/orgMemberships/org-1"] = figuresObj("role" to "admin", "accountActive" to true, "permissions" to figuresObj("timesheetSelfSign" to on))
+            world.engine.answers["timesheetSelfSigned"] = { args -> args[0].jsonObject["timesheetSelfSign"] ?: JsonPrimitive(false) }
+            assertTrue(world.generate() is WeeklyReportResult.Ready)
+            val said = world.engine.input("weeklyReportTimesheetInputs").getValue("users").jsonArray.map { it.jsonObject["timesheetSelfSigned"] }
+            assertEquals(listOf(false, false, on).map(::JsonPrimitive), said)
+        }
+    }
+
     /**
      * RULEBOOK §8 "Somebody in two companies" (1.176.0): with no pay profile here, or `privatePay` off, the report priced
      * Vi's hours at the other company's £999. Nobody else's pay changes.

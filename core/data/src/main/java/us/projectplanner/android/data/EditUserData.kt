@@ -242,7 +242,12 @@ sealed interface EditUserState {
         val payNotRead: String? = null,
         /** What the page shows filled in from the person's invitation, and does not have saved ([InvitationDetails.filledIn], 1.195.0). */
         val fromInvitation: InvitationFill? = null,
-    ) : EditUserState
+        /** Of somebody whose own company is another one: the toggles their membership here holds, empty without one. Null: theirs are on the account. */
+        val togglesHeld: JsonObject? = null,
+    ) : EditUserState {
+        /** [stored] as Change user type takes them: with the toggles as they are stored, never as their level reads them ([holdingOnly]). */
+        val beforeTypeChange: JsonObject get() = togglesHeld?.let { holdingOnly(stored, it) } ?: stored
+    }
 }
 
 /**
@@ -389,7 +394,7 @@ class EditUserData(
             val people = roster.people()
             val person = people.firstOrNull { it.text("id") == id }
             StoredPeople(
-                person, people, statusUnread = roster.statusUnread[id],
+                person, people, statusUnread = roster.statusUnread[id], togglesHeld = roster.togglesHeld[id],
                 elsewhere = person?.let { engine.ownCompanyIsAnother(session.organizationId, homeOrganizationOf(it)) },
             )
         }
@@ -424,9 +429,9 @@ class EditUserData(
 
     /**
      * [person]: the one edited, null when they are not on the roster; [roster] everyone on it, as stored; [statusUnread]: as
-     * [StoredRoster] has it of them; [elsewhere]: `ownCompanyIsAnother` for them (null: nobody, or no answer).
+     * [StoredRoster] has it of them, and [togglesHeld]; [elsewhere]: `ownCompanyIsAnother` for them (null: nobody, or no answer).
      */
-    private data class StoredPeople(val person: JsonObject?, val roster: List<JsonObject>, val statusUnread: StatusUnread?, val elsewhere: Boolean?)
+    private data class StoredPeople(val person: JsonObject?, val roster: List<JsonObject>, val statusUnread: StatusUnread?, val togglesHeld: JsonObject?, val elsewhere: Boolean?)
 
     /** The signed-in person as `editUserAccess` takes them. */
     private val viewerRow = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
@@ -606,6 +611,7 @@ class EditUserData(
             emailElsewhereMessage = emailElsewhere,
             canChangeOwnEmail = access.canEdit && isSelf && person.flag("ghost") != true,
             payNotRead = if (summary.payUnread == OtherCompanyPayUnread.Failed) engine.payNotReadMessage() ?: return unavailable else null,
+            togglesHeld = if (elsewhere) people.togglesHeld ?: JsonObject(emptyMap()) else null,
         )
     }
 

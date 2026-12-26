@@ -1195,7 +1195,7 @@ class EditUserController(
         rowsJob?.cancel()
         sheet.update { it?.copy(asking = true) }
         rowsJob = scope.launch {
-            val rows = rules.typeRows(kind, loaded.stored, loaded.isSelf)
+            val rows = rules.typeRows(kind, loaded.beforeTypeChange, loaded.isSelf)
             ensureActive()
             sheet.value = TypeSheet(storedKind = storedKind, kind = kind, rows = rows)
         }
@@ -1210,7 +1210,7 @@ class EditUserController(
         val open = sheet.value?.takeIf { it.rows == null } ?: return
         if (rowsJob?.isActive == true) return
         rowsJob = scope.launch {
-            val rows = rules.typeRows(open.kind, loaded.stored, loaded.isSelf)
+            val rows = rules.typeRows(open.kind, loaded.beforeTypeChange, loaded.isSelf)
             ensureActive()
             sheet.update { if (it != null && it.kind == open.kind && it.rows == null) it.copy(rows = rows) else it }
         }

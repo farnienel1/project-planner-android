@@ -44,6 +44,7 @@ import us.projectplanner.android.rulebook.jobReadIds
 import us.projectplanner.android.rulebook.leaveQueryPlan
 import us.projectplanner.android.rulebook.memberLineManagersCollection
 import us.projectplanner.android.rulebook.memberNamesCollection
+import us.projectplanner.android.rulebook.membershipTogglesHeld
 import us.projectplanner.android.rulebook.operativeOwnLeaveEnabled
 import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.formerLoginReadIds
@@ -204,6 +205,8 @@ data class StoredRoster(
     val statusUnread: Map<String, StatusUnread> = emptyMap(),
     /** The ids of those whose account was read and names no company (RULEBOOK §11, 1.197.0), as stored: worked out again on every read. */
     val namingNoCompany: Set<String> = emptySet(),
+    /** By id, the toggles the membership here of each of [visitingIds] holds ([PersonHere.togglesHeld]), where one was read. */
+    val togglesHeld: Map<String, JsonObject> = emptyMap(),
 ) {
     /** Everyone as a row with their `id`, and with `accountNamesNoCompany` for [namingNoCompany]: what [SuperAdminTransferring] and Change user type take. */
     fun people(): List<JsonObject> = rows.documents.map { namingNoCompany(JsonObject(it.data + ("id" to JsonPrimitive(it.id))), none = it.id in namingNoCompany) }
@@ -412,6 +415,7 @@ class OrganizationData(
         val statusUnread: Map<String, StatusUnread> = emptyMap(),
         /** As [StoredRoster] has them. */
         val namingNoCompany: Set<String> = emptySet(),
+        val togglesHeld: Map<String, JsonObject> = emptyMap(),
     )
 
     /**
@@ -422,7 +426,8 @@ class OrganizationData(
      */
     private suspend fun here(person: StoredDocument, unlisted: UnlistedPeople, membership: JsonObject?): PersonHere? =
         if (person.id == session.uid && session.otherCompany != null) {
-            engine.sessionUserDocument(session, person.data)?.let { PersonHere(StoredDocument(person.id, it), visiting = true) }
+            val held = session.otherCompany?.membership?.let { engine.membershipTogglesHeld(it) ?: return null }
+            engine.sessionUserDocument(session, person.data)?.let { PersonHere(StoredDocument(person.id, it), visiting = true, togglesHeld = held) }
         } else {
             engine.personHere(org, person, unlisted.roles[person.id], unlisted.creatorUserId, membership)
         }
@@ -566,6 +571,7 @@ class OrganizationData(
                 unlisted.statusUnread.filterKeys { id -> added.any { it.document.id == id } },
                 // Those listed were asked for by this company's id, so each of their accounts names it.
                 added.map { it.document.id }.filterTo(LinkedHashSet()) { it in unlisted.namingNoCompany },
+                added.mapNotNull { one -> one.togglesHeld?.let { one.document.id to it } }.toMap(),
             )
         }.distinctUntilChanged().collect { send(it) }
     }.shareIn(scope, sharing, 1)
@@ -577,7 +583,7 @@ class OrganizationData(
     val storedRoster: Flow<StoredRoster> = roster
         .map {
             val rows = it.rows ?: PlannedRows(emptyList(), fromCache = true, failedSources = 0)
-            StoredRoster(rows, it.visitingIds, whole = it.whole && !rows.fromCache && rows.failedSources == 0, it.statusUnread, it.namingNoCompany)
+            StoredRoster(rows, it.visitingIds, whole = it.whole && !rows.fromCache && rows.failedSources == 0, it.statusUnread, it.namingNoCompany, it.togglesHeld)
         }
         .distinctUntilChanged()
 
