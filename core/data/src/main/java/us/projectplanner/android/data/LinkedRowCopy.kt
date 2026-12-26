@@ -106,6 +106,12 @@ data class LinkedRowInputs(
     val privatePay: Boolean,
 )
 
+/**
+ * What the copy of a staff save needs besides of somebody whose own company is another one (1.195.0): the emails this company
+ * gave them ([emailsGivenHere]), and [previousMobile], the number they had here before the save: a row still on it loses it.
+ */
+data class Visitor(val emailsGivenHere: List<String>, val previousMobile: String?)
+
 /** What the copy did (iOS `LinkedRowCopyResult`). */
 sealed interface LinkedRowCopyResult {
     /** Not in operative mode: no row is kept in step (web `syncLinkedOperative`'s guard). */
@@ -175,13 +181,14 @@ class LinkedRowCopier(
      * signed-in email; the claims for the person's email). [homeOrganizationId] is the company their account names
      * ([homeOrganizationOf]): of somebody whose own company is another one, `linkedRosterRowProfileFields` copies neither the
      * status nor the pay (1.179.0, P796); the status given here goes on their entries with `staffRowsActiveWrites` ([UserEditor],
-     * 1.191.0). [previousEmail]: the email they had before this save, when it changed: their row is still on it.
+     * 1.191.0). [previousEmail]: the email they had before this save, when it changed: their row is still on it. [visitor]: what
+     * only somebody whose own company is another one has, whose details are this company's own (1.195.0).
      */
     suspend fun copyStaffSave(
         session: Session, inputs: LinkedRowInputs, personId: String, profile: JsonObject, homeOrganizationId: JsonElement?,
-        previousEmail: String? = null,
+        previousEmail: String? = null, visitor: Visitor? = null,
     ): LinkedRowCopyResult =
-        copy(session, inputs, personId, profile, homeOrganizationId, LinkedRowActor.STAFF, signedIn = null, trigger = SyncWriteTrigger.USER_ACTION, previousEmail)
+        copy(session, inputs, personId, profile, homeOrganizationId, LinkedRowActor.STAFF, signedIn = null, trigger = SyncWriteTrigger.USER_ACTION, previousEmail, visitor)
 
     private suspend fun copy(
         session: Session,
@@ -193,6 +200,8 @@ class LinkedRowCopier(
         signedIn: String?,
         trigger: String,
         previousEmail: String? = null,
+        visitor: Visitor? = null,
+        previousMobile: String? = visitor?.previousMobile,
     ): LinkedRowCopyResult {
         if (!copiesARow(profileData)) return LinkedRowCopyResult.NotOperative
         val organizationId = session.organizationId
@@ -219,13 +228,18 @@ class LinkedRowCopier(
             )))
         }
 
-        val claims = when (val read = reads.emailClaims(organizationId, claimEmails(listOf(signedIn, profileData.text(EMAIL), previousEmail)))) {
+        // A staff save asks about somebody of another company as somebody of this one: an entry linked to them, or on an email this
+        // company gave them, is theirs too (web `copyProfileOntoOperativeRow`). Their own save stays as it was: the security rules decide it.
+        val asked = if (visitor == null) profile else document(personId, JsonObject(profileData + ("organizationId" to JsonPrimitive(organizationId))))
+        val onEntries = if (visitor == null) emptyList()
+        else visitor.emailsGivenHere + inputs.rows.filter { it.text(LINKED_USER_ID).equals(personId, ignoreCase = true) }.map { it.text(EMAIL) }
+        val claims = when (val read = reads.emailClaims(organizationId, claimEmails(listOf(signedIn, profileData.text(EMAIL), previousEmail) + onEntries))) {
             is LinkedRowClaims.Read -> read.claims
             LinkedRowClaims.RulesUnavailable -> return LinkedRowCopyResult.RulesUnavailable
         }
         val rowId = when (val answer = engine.linkedRosterRowFor(
             organizationId = organizationId,
-            user = profile,
+            user = asked,
             rows = rows,
             users = users,
             emailClaims = claims,
@@ -242,7 +256,7 @@ class LinkedRowCopier(
             is StoredRowRead.Failed -> return LinkedRowCopyResult.Failed(read.message)
             is StoredRowRead.Found -> read.data
         }
-        val answer = engine.linkedRosterRowProfileFields(profileData, stored, actor, inputs.privatePay, organizationId, homeOrganizationId)
+        val answer = engine.linkedRosterRowProfileFields(profileData, stored, actor, inputs.privatePay, organizationId, homeOrganizationId, previousMobile = previousMobile)
             ?: return LinkedRowCopyResult.RulesUnavailable
         val write = RulebookWrite.fromAnswer(answer)?.nullsRemoved() ?: return LinkedRowCopyResult.RulesUnavailable
         if (write.isEmpty) return LinkedRowCopyResult.NothingToWrite(rowId)

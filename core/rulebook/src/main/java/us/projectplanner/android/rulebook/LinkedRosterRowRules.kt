@@ -78,6 +78,9 @@ suspend fun RulebookEngine.linkedRosterRowFor(
  * [organizationId], the open one, neither the status nor the pay of their account is copied: only [activeHere], the status
  * this save gave them in the open company (null: it did not change it).
  *
+ * 1.195.0: of such a person [user] is as [organizationDetailsPerson] gives them here. Without a mobile number here the row
+ * keeps its phone, unless that is [previousMobile], the number this save took off.
+ *
  * iOS: `CanonicalBusinessEngine.linkedRosterRowProfileFields(user:row:actor:privatePay:kind:)` (`UserStore.linkedRowCopy`).
  * Null: no answer, so nothing is written.
  */
@@ -90,10 +93,11 @@ suspend fun RulebookEngine.linkedRosterRowProfileFields(
     homeOrganizationId: JsonElement?,
     activeHere: Boolean? = null,
     kind: String = "operatives",
+    previousMobile: String? = null,
 ): JsonObject? =
     call(
         "linkedRosterRowProfileFields",
-        args(JsonObject(mapOf(
+        args(JsonObject(listOfNotNull(previousMobile?.let { "previousMobile" to JsonPrimitive(it) }).toMap() + mapOf(
             "user" to user,
             "row" to row,
             "actor" to JsonPrimitive(actor.token),

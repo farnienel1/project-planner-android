@@ -22,6 +22,8 @@ import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.JobManagerRemoval
 import us.projectplanner.android.rulebook.AccountTypeChange
 import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.MemberDetailsHere
+import us.projectplanner.android.rulebook.MemberDetailsRead
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.AccountsOnEmail
@@ -29,6 +31,7 @@ import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.accountTypeChangeWrites
 import us.projectplanner.android.rulebook.changeRemovesJobManager
 import us.projectplanner.android.rulebook.editUserTradeError
+import us.projectplanner.android.rulebook.detailsKeptHere
 import us.projectplanner.android.rulebook.homeCompanyEditRefusal
 import us.projectplanner.android.rulebook.isHomeOrganization
 import us.projectplanner.android.rulebook.isSuperAdminAccount
@@ -37,10 +40,15 @@ import us.projectplanner.android.rulebook.jobManagerRemovalWrites
 import us.projectplanner.android.rulebook.lineManagerChangeBlock
 import us.projectplanner.android.rulebook.lineManagerChanged
 import us.projectplanner.android.rulebook.lineManagerRequiredError
+import us.projectplanner.android.rulebook.memberDetailsFromInvitation
+import us.projectplanner.android.rulebook.memberDetailsNotLoadedMessage
 import us.projectplanner.android.rulebook.memberLineManagerPath
 import us.projectplanner.android.rulebook.memberLineManagerWriteFields
 import us.projectplanner.android.rulebook.memberNameValidationError
+import us.projectplanner.android.rulebook.membershipTogglesWrite
 import us.projectplanner.android.rulebook.orgLineManagerEditTarget
+import us.projectplanner.android.rulebook.organizationDetailsPerson
+import us.projectplanner.android.rulebook.parseUserEmailClaims
 import us.projectplanner.android.rulebook.ownCompanyIsAnother
 import us.projectplanner.android.rulebook.permissionsWriteMap
 import us.projectplanner.android.rulebook.personAccessChange
@@ -129,6 +137,13 @@ data class UserEdit(
     val ownEmail: String? = null,
     /** With [retryRow]: the email they had before the save that left the row behind, when it changed that: the row may still be on it. */
     val retryEmail: String? = null,
+    /** With [retryRow]: the mobile number that save changed here: the row may still have it as its phone (`previousMobile`, 1.195.0). */
+    val retryMobile: String? = null,
+    /**
+     * The details typed when the person was invited, as the page filled them in (`memberDetailsFromInvitation`, 1.195.0) and
+     * without those changed on it since: the page's own Save keeps them for this company. Null: none, or nothing was filled in.
+     */
+    val fromInvitation: JsonObject? = null,
     /**
      * The page's own Save, not Deactivate or Reactivate: a self-employed person with no rate is refused whatever else
      * changed (RULEBOOK §8 `payRateRequiredError`), where the viewer may set their pay.
@@ -138,7 +153,7 @@ data class UserEdit(
     val hasChanges: Boolean
         get() = lineManagers != null || toggles != null || annualLeaveEnabled != null || active != null || sensitive != null ||
             trade != null || leave != null || retryRow || pay != null || name != null || mobile != null || email != null || ownEmail != null ||
-            loaded.repairLevel != null
+            fromInvitation != null || loaded.repairLevel != null
 }
 
 /**
@@ -170,9 +185,8 @@ interface UserEditing {
  *    `memberNameValidationError` and, for a changed rate, `payRateChangeWrites` (refused while the history has not loaded).
  *    A changed name, email or mobile asks `personIdentityWrites` ([identitySave]; 1.182.0, P776), which reads the other
  *    accounts and rows on their address first: one that cannot be read saves nothing.
- *    Last, `homeCompanyEditRefusal` on the fields step 3 would write on `users/{uid}`: a toggle, the trade, a leave
- *    setting or the mobile number of a person whose own company is another one
- *    refuses the whole save, before step 2 (RULEBOOK §11).
+ *    Last, `homeCompanyEditRefusal` on the fields step 3 would write on `users/{uid}`: the email of a person whose own
+ *    company is another one refuses the whole save, before step 2 (RULEBOOK §11).
  * 2. A partly saved user type is finished (`accountTypeSyncState` repair → `accountTypeChangeWrites`), one batch; in step 3's
  *    for an account that names no company (1.191.0).
  * 3. The profile, one batch: `userProfileWriteFields(stored, next)` on `users/{uid}` with the write metadata, where
@@ -187,7 +201,10 @@ interface UserEditing {
  *    name, email and mobile: `account` on `users/{uid}` and every other document `personIdentityWrites` names (4b copies them
  *    onto their own roster row). While `privatePay` is on, and always for somebody whose own company is another one (1.189.0,
  *    `payKeptInCompanyProfile`), the pay leaves nothing for `users/{uid}`, which is then not written at all, not even with the
- *    write metadata: the account of somebody of another company is not this company's to write.
+ *    write metadata: the account of somebody of another company is not this company's to write. What this company keeps of such a
+ *    person (`detailsKeptHere`, 1.195.0) goes elsewhere in the same batch: the mobile, trade, start date, leave settings and
+ *    Timesheets switch on its own record of them (`memberDetailsWrites`, [memberDetailsSplit]; nothing is saved while that could
+ *    not be read), and the toggles on their membership of it (`orgMembershipWriteFields`, [membershipTogglesOp]).
  * 4. Active: `lineManagerChangeBlock` first (deactivate), then `userActiveWrites` (users documents; the membership
  *    update by admins only, as web); the jobs the person stops managing (`jobManagerRemovalWrites`) come after 4b.
  * 4b. After every save that wrote the profile or Active (and on [UserEdit.retryRow]), the person's own roster row
@@ -292,9 +309,14 @@ class UserEditor(
             superAdminStays(session, loaded, edit)?.let { return it }
         }
 
+        // What this company keeps of somebody whose own company is another one, as it is stored now (1.195.0); null: nothing.
+        val kept = keptHere(session, loaded) ?: return UserEditSave.RulesUnavailable
+        val details = kept.details
         // Their name, email and mobile: who else is on the address is read before anything is written; unread, the rule is told so.
-        val identity = if (edit.name == null && edit.email == null && edit.mobile == null) null
-        else when (val plan = identitySave(engine, writer, reads, session, edit, nowMs())) {
+        // The mobile this company keeps of somebody is none of it: it is one of the details of [profileOps] (web `mobileAsOpened`).
+        val identified = if (details == null) edit else edit.copy(mobile = null)
+        val identity = if (identified.name == null && identified.email == null && identified.mobile == null) null
+        else when (val plan = identitySave(engine, writer, reads, session, identified, nowMs())) {
             null -> return UserEditSave.RulesUnavailable
             // A roster row left behind by the save before is still left behind: the next Save tries it again.
             IdentitySave.Unread -> return UserEditSave.Failed(ADDRESS_UNREAD, rowNotUpdated = edit.retryRow)
@@ -302,8 +324,11 @@ class UserEditor(
             is IdentitySave.Writes -> plan
         }
         // The whole record as this save leaves it, for the roster row copy (§11): the checks' draft and what else changed.
-        // It starts from their account as it is stored ([EditUserData]), which of another company's person has their status there.
-        val saved = savedPerson(draftPerson(loaded.linkedRow?.profile ?: loaded.person, edit, lineManagerRecord), edit, payWrite, identity?.account)
+        // It starts from their account as it is stored ([EditUserData]), which of another company's person has their status there,
+        // but never that company's details of them (1.195.0): only what this one keeps goes on its own row.
+        val profileNow = loaded.linkedRow?.profile ?: loaded.person
+        val profileHere = if (details == null) profileNow
+        else engine.organizationDetailsPerson(session.organizationId, profileNow, details, homeOrganizationOf(loaded.stored)) ?: return UserEditSave.RulesUnavailable
 
         // The person's pay copy is written with a changed rate: read before anything is written, never taken as missing.
         val payCopy = if (payWrite?.changesRate == true) {
@@ -311,11 +336,13 @@ class UserEditor(
         } else null
 
         // The profile's writes are built, and refused, before anything is sent: a save the rulebook refuses writes nothing.
-        val profile = when (val built = profileOps(session, loaded, edit, lineManagerRecord, leaveFields, payWrite, payCopy, identity)) {
+        val profile = when (val built = profileOps(session, loaded, edit, lineManagerRecord, leaveFields, payWrite, payCopy, identity, details)) {
             null -> return UserEditSave.RulesUnavailable
             is ProfileOps.Refused -> return UserEditSave.Refused(built.message)
+            ProfileOps.CompanyUnread -> return companyUnread(edit.retryRow)
             is ProfileOps.Ops -> built
         }
+        val saved = savedPerson(draftPerson(JsonObject(profileHere + profile.filledIn), edit, lineManagerRecord), edit, payWrite, identity?.account)
 
         var partly = false
         // A failure before the roster row copy: when this save already wrote something (or retries the copy), the row
@@ -361,7 +388,7 @@ class UserEditor(
         // row follows the record as saved (web `syncLinkedOperative` off the profile and Active writes). A copy that
         // does not go through never stops what follows; the save then ends saying so, and a second Save tries it again.
         // Then this company's own entries of somebody of another company follow the status given here (1.191.0).
-        val copied = if (partly || edit.retryRow) copyRow(session, edit, saved) else RowCopy.Done
+        val copied = if (partly || edit.retryRow) copyRow(session, edit, saved, details) else RowCopy.Done
         val turned = staffRows(session, edit)
         val rowLeft = if (copied is RowCopy.Left) copied else turned
         fun after(out: UserEditSave): UserEditSave =
@@ -388,14 +415,19 @@ class UserEditor(
     }
 
     /** The person's own roster row from [saved] ([LinkedRowCopier.copyStaffSave], actor `staff`; RULEBOOK §11). */
-    private suspend fun copyRow(session: Session, edit: UserEdit, saved: JsonObject): RowCopy {
+    private suspend fun copyRow(session: Session, edit: UserEdit, saved: JsonObject, details: MemberDetailsHere?): RowCopy {
         val loaded = edit.loaded
         // Someone with no roster row to copy (not in operative mode) is never told their entry was not updated.
         if (!LinkedRowCopier.copiesARow(saved)) return RowCopy.Done
         val copier = rowCopier ?: return RowCopy.Left(null)
         val inputs = loaded.linkedRow ?: return RowCopy.Left(null)
         val previousEmail = edit.retryEmail ?: edit.email?.let { loaded.person.text("email") }
-        val copy = copier.copyStaffSave(session, inputs, loaded.stored.text("id").orEmpty(), saved, homeOrganizationOf(loaded.stored), previousEmail)
+        val id = loaded.stored.text("id").orEmpty()
+        val copy = if (details == null) copier.copyStaffSave(session, inputs, id, saved, homeOrganizationOf(loaded.stored), previousEmail)
+        else copier.copyStaffSave(
+            session, inputs, id, saved, homeOrganizationOf(loaded.stored), previousEmail,
+            Visitor(emailsGivenHere(session, id) ?: return RowCopy.Left(null), edit.retryMobile ?: details.record?.text("mobileNumber")),
+        )
         return when (copy) {
             LinkedRowCopyResult.NotOperative, LinkedRowCopyResult.NoRow, is LinkedRowCopyResult.RowGone,
             is LinkedRowCopyResult.NothingToWrite, is LinkedRowCopyResult.Written -> RowCopy.Done
@@ -404,6 +436,23 @@ class UserEditor(
             LinkedRowCopyResult.RulesUnavailable -> RowCopy.Left(null)
             is LinkedRowCopyResult.Failed -> RowCopy.Left(copy.message)
         }
+    }
+
+    /** The emails this company gave [personId] (`userEmails`, by whom each is claimed); null: they could not be read. */
+    private suspend fun emailsGivenHere(session: Session, personId: String): List<String>? {
+        val claims = (reads?.query("$ORGANIZATIONS/${session.organizationId}/$STAFF_EMAIL_CLAIMS") as? ServerRead.Found)?.value ?: return null
+        val owners = engine.parseUserEmailClaims(claims.map(StoredDocument::data)) ?: return null
+        return claims.zip(owners).filter { (_, owner) -> owner.value.equals(personId, ignoreCase = true) }.map { (claim, _) -> claim.id }
+    }
+
+    /** Whether this company keeps details of the person ([details]), and what. */
+    private class KeptHere(val details: MemberDetailsHere?)
+
+    /** `detailsKeptHere`: their account names another company, so what this one knows of them is its own record, read now. Null: no answer. */
+    private suspend fun keptHere(session: Session, loaded: EditUserState.Ready): KeptHere? {
+        val org = session.organizationId
+        if (!(engine.detailsKeptHere(org, homeOrganizationOf(loaded.stored)) ?: return null)) return KeptHere(null)
+        return KeptHere(readMemberDetails(engine, reads, org, loaded.stored.text("id").orEmpty()) ?: return null)
     }
 
     /** One at a time: Reactivate pressed straight after Deactivate reads what Deactivate wrote (web `staffRowsQueue`). */
@@ -605,19 +654,36 @@ class UserEditor(
         readDocument(payCopyPath(session, personId))?.let { PayCopy(it.firstOrNull()?.data) }
 
     private sealed interface ProfileOps {
-        data class Ops(val ops: List<BatchWrite>) : ProfileOps
+        /** [filledIn]: the invitation's details among them ([UserEdit.fromInvitation]). */
+        data class Ops(val ops: List<BatchWrite>, val filledIn: JsonObject = JsonObject(emptyMap())) : ProfileOps
         data class Refused(val message: String) : ProfileOps
+
+        /** Their membership of this company, where a toggle goes, could not be read. */
+        data object CompanyUnread : ProfileOps
     }
 
-    /** The profile batch's writes, or the rulebook's refusal of them (null: no rulebook answer). Nothing is sent here. */
+    /**
+     * The profile batch's writes, or the rulebook's refusal of them (null: no rulebook answer). Nothing is sent here. [details]: what
+     * this company keeps of somebody whose own company is another one, null for everybody else.
+     */
     private suspend fun profileOps(
         session: Session, loaded: EditUserState.Ready, edit: UserEdit, lineManagerRecord: JsonObject?, leave: Map<String, JsonElement>, pay: PayFields.Fields?, payCopy: PayCopy?,
-        identity: IdentitySave.Writes?,
+        identity: IdentitySave.Writes?, details: MemberDetailsHere?,
     ): ProfileOps? {
         val id = loaded.stored.text("id").orEmpty()
+        val org = session.organizationId
+        val home = homeOrganizationOf(loaded.stored)
         val next = LinkedHashMap<String, JsonElement>()
         val ops = mutableListOf<BatchWrite>()
-        edit.toggles?.let { toggles ->
+        // An admin's change of a toggle of theirs here goes on their membership; anybody else's is refused as one on the account.
+        val onMembership = details != null && loaded.sections.adminMembershipWrite
+        edit.toggles?.takeIf { onMembership }?.let { toggles ->
+            when (val op = membershipToggles(session, loaded, toggles) ?: return null) {
+                MembershipToggles.Unread -> return ProfileOps.CompanyUnread
+                is MembershipToggles.Write -> op.op?.let(ops::add)
+            }
+        }
+        edit.toggles?.takeUnless { onMembership }?.let { toggles ->
             // Only the toggles whose rulebook value changed, never one the stored document merely lacks: `firestore.rules`
             // lets a manager with Operatives change a fixed list of an operative's keys, and one key outside it refuses
             // the whole save (known issue #717). Dotted, so another device's change to another toggle stays.
@@ -628,16 +694,23 @@ class UserEditor(
                 next["permissions.$key"] = value
             }
         }
+        // What the invitation said, asked again of the record as it is now: an admin may have set a detail since (web `setHereSinceOpened`).
+        val filledIn = edit.fromInvitation?.takeIf { details != null }?.let { filled ->
+            if (details?.read != MemberDetailsRead.Loaded) return ProfileOps.Refused(engine.memberDetailsNotLoadedMessage() ?: return null)
+            engine.memberDetailsFromInvitation(org, JsonObject(filled + ("organizationId" to JsonPrimitive(org))), details.record) ?: return null
+        } ?: JsonObject(emptyMap())
+        next.putAll(filledIn)
         edit.annualLeaveEnabled?.let { next["annualLeaveEnabled"] = JsonPrimitive(it) }
         edit.trade?.let { next.putAll(tradeFields(it)) }
+        if (details != null) edit.mobile?.let { next.putAll(mobileFields(it)) }
         next.putAll(leave)
         if (edit.lineManagers != null) {
             val record = lineManagerRecord ?: return null
-            val target = engine.orgLineManagerEditTarget(session.organizationId, homeOrganizationOf(loaded.stored)) ?: return null
+            val target = engine.orgLineManagerEditTarget(org, home) ?: return null
             when (target.value) {
                 TARGET_USERS -> LINE_MANAGER_FIELDS.forEach { key -> next[key] = record[key] ?: JsonNull }
                 TARGET_RECORD -> {
-                    val path = engine.memberLineManagerPath(session.organizationId, id) ?: return null
+                    val path = engine.memberLineManagerPath(org, id) ?: return null
                     ops += BatchWrite.SetDocument(path, record, withMetadata = false, serverTimeFields = listOf(UPDATED_AT))
                 }
                 else -> return ProfileOps.Refused(engine.textConstant("ORG_LINE_MANAGER_HOME_UNKNOWN_MESSAGE") ?: return null)
@@ -649,18 +722,34 @@ class UserEditor(
         if (next.isNotEmpty() || !own.isEmpty) {
             // A pay change is compared with the record the page started from (this company's pay profile laid over where the pay
             // is kept on it, §8 `payEditorStartingValues`); it differs from the stored document in the pay fields and in naming their own company.
-            val before = if (pay != null) loaded.pay?.record ?: return null else loaded.stored
+            val opened = if (pay != null) loaded.pay?.record ?: return null else loaded.stored
+            // Of somebody whose details are kept here, those of the record as it is now, never the account's (1.195.0).
+            val before = if (details == null) opened else engine.organizationDetailsPerson(org, opened, details, home) ?: return null
             val change = if (next.isEmpty()) NO_WRITE else RulebookWrite.fromAnswer(engine.userProfileWriteFields(before, JsonObject(next)) ?: return null) ?: return null
             // With what `personIdentityWrites` changes on it: one update of the document.
             var write = RulebookWrite(JsonObject(change.set + own.set), (change.remove + own.remove).distinct())
-            if (!write.isEmpty) {
+            var refused = emptyList<String>()
+            if (details != null) {
+                // Never against details that were not read: what is not there could not be told from what is empty.
+                if (details.read != MemberDetailsRead.Loaded) {
+                    val asked = JsonObject(next.filterValues { it !is JsonNull })
+                    val touched = split(session, loaded, asked, (next.keys - asked.keys).toList()) ?: return null
+                    if (touched.record != null || touched.refused.isNotEmpty()) return ProfileOps.Refused(engine.memberDetailsNotLoadedMessage() ?: return null)
+                }
+                val split = split(session, loaded, write.set, write.remove) ?: return null
+                write = RulebookWrite(split.account.set, split.account.remove)
+                refused = split.refused
+                split.record?.let(ops::add)
+            }
+            if (!write.isEmpty || refused.isNotEmpty()) {
                 // §11: what is on the account is the person's own company's to change (web `prepareSaveUser`). Asked of the whole
                 // change, the pay included: with `privatePay` the rule says whether that is on the account.
                 val refusal = engine.homeCompanyEditRefusal(
-                    session.organizationId, homeOrganizationOf(loaded.stored), write.set.keys + write.remove, edit.name?.firstName ?: loaded.person.text("firstName"),
+                    org, home, write.set.keys + write.remove + refused, edit.name?.firstName ?: loaded.person.text("firstName"),
                     loaded.pay?.privatePay, loaded.isSelf,
                 ) ?: return null
                 refusal.value?.let { return ProfileOps.Refused(it) }
+                if (refused.isNotEmpty()) return ProfileOps.Refused(NOT_ALLOWED)
             }
             if (pay != null) {
                 val split = payWrites(engine, writer, session, id, loaded.pay?.privatePay ?: return null, write, pay, payCopy, newId) ?: return null
@@ -669,7 +758,39 @@ class UserEditor(
             }
             if (!write.isEmpty) ops.add(0, BatchWrite.UpdateDocument("$USERS/$id", write, withMetadata = true, tokens = pay?.tokens.orEmpty()))
         }
-        return ProfileOps.Ops(ops)
+        return ProfileOps.Ops(ops, filledIn)
+    }
+
+    private suspend fun split(session: Session, loaded: EditUserState.Ready, set: JsonObject, remove: List<String>): MemberDetailsSplit? =
+        memberDetailsSplit(
+            engine, writer, session.organizationId, homeOrganizationOf(loaded.stored), loaded.stored.text("id").orEmpty(),
+            set, remove, serverTimeFields = emptyList(), writerUserId = session.uid, writerIsAdmin = loaded.sections.adminMembershipWrite,
+        )
+
+    private sealed interface MembershipToggles {
+        data object Unread : MembershipToggles
+
+        /** [op] null: nothing to write. */
+        class Write(val op: BatchWrite?) : MembershipToggles
+    }
+
+    /**
+     * What [toggles], the page's switches, change on the person's membership of this company (RULEBOOK §14, 1.195.0): only those
+     * that differ from what the page showed, over the membership as it is stored now ([membershipTogglesOp]). Null: no answer.
+     */
+    private suspend fun membershipToggles(session: Session, loaded: EditUserState.Ready, toggles: Map<String, Boolean>): MembershipToggles? {
+        val shown = withToggles(loaded.stored, loaded.permissionRows.associate { it.field to it.value })
+        val before = engine.permissionsWriteMap(shown, loaded.level) ?: return null
+        val after = engine.permissionsWriteMap(withToggles(shown, toggles), loaded.level) ?: return null
+        val changed = after.filter { (key, value) -> before[key] != value }
+        if (changed.isEmpty()) return MembershipToggles.Write(null)
+        val path = "$USERS/${loaded.stored.text("id").orEmpty()}/$MEMBERSHIPS/${session.organizationId}"
+        val stored = when (val read = reads?.document(path)) {
+            is ServerRead.Found -> read.value
+            is ServerRead.Failed, null -> return MembershipToggles.Unread
+        }
+        val write = engine.membershipTogglesWrite(session.organizationId, stored, changed, after, loaded.level, loaded.active) ?: return null
+        return MembershipToggles.Write(write.value?.let { membershipTogglesOp(path, session.organizationId, it) })
     }
 
     /** `userActiveWrites`, then the jobs a deactivated person stops managing. */
