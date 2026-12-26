@@ -6,6 +6,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -35,6 +36,7 @@ import us.projectplanner.android.rulebook.TrialMembership
 import us.projectplanner.android.rulebook.hasAccess
 import us.projectplanner.android.rulebook.organizationIsTrial
 import us.projectplanner.android.rulebook.trialLoginBlockMessage
+import java.util.concurrent.TimeoutException
 
 /** The signed-in session, once every gate is open. */
 data class Session(
@@ -336,12 +338,22 @@ class SessionRepository(
     /** What a company's probe is made from, as the server gave it: its document and the person's membership of it. */
     private class ProbeReads(val organization: DocumentRead, val membership: DocumentRead)
 
-    /** iOS `probeSessionOrganizationAccess`: 2.5-second server reads, side by side. One that failed [ahead] is read again now. */
+    /** iOS `probeSessionOrganizationAccess`: 2.5-second server reads, side by side. */
     private suspend fun probeReads(uid: String, organizationId: String, reader: DocumentReader, ahead: ReadAhead?): ProbeReads = coroutineScope {
         val same = ahead?.takeIf { it.organizationId == organizationId }
-        val organization = async { same?.organization?.await().fromServer() ?: reader.serverOnly(organizationPath(organizationId)) }
-        val membership = async { same?.membership?.await().fromServer() ?: reader.serverOnly(membershipPath(uid, organizationId)) }
+        val organization = async { probeRead(organizationPath(organizationId), reader, same?.organization) }
+        val membership = async { probeRead(membershipPath(uid, organizationId), reader, same?.membership) }
         ProbeReads(organization.await(), membership.await())
+    }
+
+    /**
+     * One read of a probe. What was started [ahead] and failed is read again, both within the 2.5 seconds the probe has from now
+     * on, so a head start never makes it longer. Time that ran out is a failed read, as in the reader: never "no such document".
+     */
+    private suspend fun probeRead(path: String, reader: DocumentReader, ahead: Deferred<DocumentRead?>?): DocumentRead {
+        if (ahead == null) return reader.serverOnly(path)
+        return withTimeoutOrNull(DocumentReader.PROBE_LIMIT) { ahead.await().fromServer() ?: reader.serverOnly(path) }
+            ?: DocumentRead.Failed(TimeoutException("$path took longer than ${DocumentReader.PROBE_LIMIT}"))
     }
 
     /** The server's own answer ("no such document" is one), or null: a failed read, or this phone's copy. */

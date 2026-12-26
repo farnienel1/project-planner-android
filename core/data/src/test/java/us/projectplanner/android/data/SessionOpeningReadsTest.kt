@@ -311,6 +311,42 @@ class SessionOpeningReadsTest {
         }
     }
 
+    /**
+     * The account came quickly and the company did not: asked again it has what is left of the 2.5 seconds since the account, not
+     * 2.5 of its own (failed before: 6.2 seconds). Then the long read, and nobody is taken off a company over it.
+     */
+    @Test fun aCompanyReadAgainHasOnlyWhatIsLeftOfTheProbe() = runTest {
+        pat("orgB")
+        server[account] = Answer(server.getValue(account).read, after = 200)
+        server.remove(membership("orgB"))
+        orgB()
+        first[company("orgB")] = mutableListOf({ delay(2_500); offline() }, { delay(2_500); offline() })
+        var probed = 0L
+        val reader = object : DocumentReader {
+            val asks = Reader(this@runTest)
+            override suspend fun serverOnly(path: String) = asks.serverOnly(path)
+            override suspend fun serverThenCache(path: String): DocumentRead {
+                if (path == company("orgB")) probed = currentTime
+                return asks.serverThenCache(path)
+            }
+        }
+        val gate = SessionRepository(CannedEngine(rules), reader, store, "1.1") { 0L }.open(user)
+        // A failed probe is "not known", so the company stays: "denied" would have opened orgA.
+        assertEquals(SessionGate.OrganizationRefused("Refused: loaded.", "orgB"), gate)
+        assertEquals("2.5 seconds after the account, then orgA's probe", 200 + 2_500 + TRIP, probed)
+        assertEquals("two for the probe and the long one", 3, asked.count { it.endsWith(company("orgB")) })
+        assertEquals("the second was stopped", 1, stopped.count { it == company("orgB") })
+    }
+
+    /** What is left is enough: the answer counts, and the long read is not needed. */
+    @Test fun aCompanyReadAgainInTimeCounts() = runTest {
+        pat("orgA")
+        first[company("orgA")] = mutableListOf({ delay(2 * TRIP); offline() })
+        assertOpens("orgA", "manager", repository().open(user))
+        assertEquals(2, asked.count { it.endsWith(company("orgA")) })
+        assertEquals(3 * TRIP, currentTime)
+    }
+
     @Test fun anOpeningThatIsLeftStopsEveryRead() = runTest {
         pat("orgA")
         server[account] = Answer(found("organizationId" to "orgA"), after = 5 * TRIP)
