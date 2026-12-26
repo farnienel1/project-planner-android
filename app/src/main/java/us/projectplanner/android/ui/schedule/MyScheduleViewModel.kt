@@ -201,7 +201,7 @@ class MyScheduleViewModel @Inject constructor(
     private val engine: RulebookEngine,
     private val bookingEditor: BookingEditor,
     private val signedTimesheets: SignedTimesheetSheets,
-    outbox: OutboxStore,
+    private val outbox: OutboxStore,
     calendarFiles: WeekCalendarWriter,
     connectivity: Connectivity,
     private val lateRefusals: LateRefusals,
@@ -262,7 +262,7 @@ class MyScheduleViewModel @Inject constructor(
      */
     fun open(session: Session, shared: SessionDataViewModel, visit: String, dayKey: String? = null) =
         open(session, visit, dayKey, need = { days -> shared.need("mySchedule", days) }, asked = shared.listener.retryAsks) { scope ->
-            MyScheduleData(engine, ScheduleSources(engine, shared.organization(session), shared.listener, session, scope), shared.bankHolidays)
+            MyScheduleData(engine, ScheduleSources(engine, shared.organization(session), shared.listener, session, scope, queue = outbox.entries), shared.bankHolidays)
         }
 
     /** [open] with where the weeks come from and who downloads the days (tests answer for themselves). */
@@ -387,7 +387,7 @@ class MyScheduleViewModel @Inject constructor(
                     leavePending = day.leave?.pending == true,
                     attendance = day.attendance.map { row(it, it.booking.text("locationType") ?: "custom", state, allowed[false to idOf(it)], queued) },
                     onSite = day.onSite.map { row(it, LABOUR, state, allowed[true to idOf(it)], queued) },
-                    hours = day.hours?.let { ScheduleHoursUi.of(it, day.attendance + day.onSite, day.leave?.slot) },
+                    hours = day.hours?.let { ScheduleHoursUi.of(it, day.hoursFrom, day.leave?.slot) },
                     moreLeave = day.moreLeave.map { LeaveUi(it.slotLabel, it.pending, it.isHalf) },
                     leaveHalf = day.leave?.isHalf == true,
                 )

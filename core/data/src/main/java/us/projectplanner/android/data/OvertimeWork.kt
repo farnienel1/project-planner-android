@@ -158,6 +158,7 @@ class OvertimeWork(
 ) {
     private val zone = session.timeZone
     private val orgId = session.organizationId
+    private val figures = FigureReads(engine)
 
     // MARK: - The page
 
@@ -212,8 +213,10 @@ class OvertimeWork(
         jobs: List<JsonObject>, managers: List<JsonObject>, viewer: JsonObject, totalLabel: String, empty: String, offline: Boolean,
     ): PayLoad<OvertimePage> {
         val unavailable = PayLoad.RulesUnavailable
-        val labour = engine.parseBookings(rows[0].documents, zone) ?: return unavailable
-        val site = engine.parseManagerSiteBookings(rows[1].documents, zone) ?: return unavailable
+        // A booking on a day no calendar has may be in the range or not: then they were not read (RULEBOOK §7, 1.190.0).
+        val (labourRows, siteRows) = figures.of("bookings" to rows[0], "managerSiteBookings" to rows[1]) ?: return unavailable
+        val labour = engine.parseBookings(labourRows.documents, zone) ?: return unavailable
+        val site = engine.parseManagerSiteBookings(siteRows.documents, zone) ?: return unavailable
         val requests = pay.overtimeRequests(rows[2]) ?: return unavailable
         val reviews = engine.parseOvertimeReviews(rows[3].documents) ?: return unavailable
         val reports = pay.savedOvertimeReports(rows[4].documents) ?: return unavailable
@@ -304,11 +307,11 @@ class OvertimeWork(
                 timeZone = zone,
                 reportsTitle = copy.savedReportsForRange,
                 // The bookings, requests and reviews the lines come from; a saved report that failed shows none, as on the iPhone.
-                incomplete = rows.take(4).any { it.failedSources > 0 },
+                incomplete = (rows.drop(2).take(2) + labourRows + siteRows).any { it.failedSources > 0 },
             ),
             offline = b.offline || offline,
             // No line is "no overtime" only once the bookings were read (known issue 1410).
-            unread = if (items.isEmpty()) notReadAmong(rows[0], rows[1]) else null,
+            unread = if (items.isEmpty()) notReadAmong(labourRows, siteRows) else null,
         )
     }
 

@@ -21,25 +21,25 @@ import us.projectplanner.android.data.write.Refusal
  * for a write Firestore held, refused (at once or later), discarded, and never while it is still queued.
  */
 class LeaveRequestFollowUpsTest {
-    private val engine = CannedEngine(cannedBookingRules)
+    private val engine = CannedEngine(cannedWaitingRules + cannedBookingRules)
     private val sink = FakeSink()
     private val store = OutboxStore(engine, MemoryOutboxFile(), Dispatchers.Unconfined)
     private val told = mutableListOf<Pair<String, Boolean>>()
-    private var forgotten = 0
+    private val forgotten = mutableListOf<String>()
     private val followUps = object : OutboxFollowUps {
         override fun settled(entry: OutboxEntry, confirmed: Boolean) {
             told += entry.entityId to confirmed
         }
-        override suspend fun forgotten() {
+        override suspend fun forgotten(userId: String) {
             // Takes a moment, as clearing a file does: the sign-out must still wait for it.
             kotlinx.coroutines.delay(10)
-            forgotten++
+            forgotten += userId
         }
     }
 
     private fun TestScope.replayer() = OutboxReplayer(
         store, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), engine, backgroundScope,
-        followUps = followUps,
+        followUps = followUps, waiting = WaitingChanges(engine, { "o1" }, now = { 42L }),
     ) { 42L }
 
     private fun leaveEntry(id: String = "l1") = OutboxEntry(
@@ -115,9 +115,11 @@ class LeaveRequestFollowUpsTest {
 
     @Test fun signingOutForgetsThemBeforeItReturns() = runTest {
         store.enqueue(leaveEntry())
-        replayer().forgetAccount()
+        val r = replayer()
+        r.signedIn("u1")
+        r.signedOutByPerson()
         // Awaited: done before the next account can sign in, so it never wipes that account's held notices.
-        assertEquals(1, forgotten)
+        assertEquals(listOf("u1"), forgotten)
         assertTrue(told.isEmpty())
     }
 
@@ -126,7 +128,7 @@ class LeaveRequestFollowUpsTest {
         store.enqueue(leaveEntry())
         val r = replayer()
         r.replay("u1")
-        r.forgetAccount()
+        r.signedOutByPerson()
         sink.finish!!(null)
         testScheduler.runCurrent()
         assertTrue("nothing is done for the old account", told.isEmpty())

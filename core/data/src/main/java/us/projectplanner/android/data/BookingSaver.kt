@@ -49,7 +49,8 @@ import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.bookingCreateDocument
 import us.projectplanner.android.rulebook.bookingDeleteFingerprint
-import us.projectplanner.android.rulebook.bookingDeleteSignedTimesheetWarning
+import us.projectplanner.android.rulebook.ReplaceSignedQuestion
+import us.projectplanner.android.rulebook.bookingReplaceSignedTimesheetQuestion
 import us.projectplanner.android.rulebook.bookingJobId
 import us.projectplanner.android.rulebook.bookingPersonIdForWrite
 import us.projectplanner.android.rulebook.bookingRefusalWords
@@ -218,7 +219,7 @@ data class BookingSaveInput(
 
 /**
  * The `users` (`parseUserDocument`) and `operatives` (`parseOperativeDocument`) rows a Replace's signed-timesheet
- * warning reads the replaced booking's person through ([SignedTimesheetSheets.sheets]), as the screen's live listeners
+ * question reads the replaced booking's person through ([SignedTimesheetSheets.sheets]), as the screen's live listeners
  * last gave them.
  */
 data class BookingSavePeople(val users: List<JsonObject>, val operatives: List<JsonObject>)
@@ -240,7 +241,7 @@ fun BookingSaveInput.secondBookingPromptInput(places: List<JsonObject>, editingB
     )
 }
 
-/** A booking's person's timesheets as `bookingDeleteSignedTimesheetWarning` takes them ([SignedTimesheetSheets]). */
+/** A booking's person's timesheets as `bookingDeleteSignedTimesheetWarning` and `bookingReplaceSignedTimesheetQuestion` take them ([SignedTimesheetSheets]). */
 fun interface BookedPersonSheets {
     suspend fun sheets(
         organizationId: String,
@@ -388,12 +389,6 @@ data class BookingSaveReport(
     val outcome: BookingSaveOutcome,
     val results: Map<String, BookingRequestResult> = emptyMap(),
     val notices: Job? = null,
-    /**
-     * `bookingDeleteSignedTimesheetWarning` for the first booking a Replace removes that is on one of its person's
-     * signed or exported timesheets (iOS `BookingReplaceNotices.warnIfOnSignedTimesheet`): shown with the outcome; the
-     * Replace still goes ahead, as a delete does. Null: none, or no answer.
-     */
-    val replaceWarning: String? = null,
     /** The account that asked for the save is not the one signed in as it ends: nobody is there to tell. */
     val accountChanged: Boolean = false,
 )
@@ -447,8 +442,10 @@ class BookingSaver(
     private val online: StateFlow<Boolean>,
     /** Where the notices run once the save has answered; it outlives the screen. */
     private val scope: CoroutineScope,
-    /** Reads the replaced bookings' people's timesheets for the Replace's signed-timesheet warning; null: no warning. */
+    /** Reads the replaced bookings' people's timesheets for the question before a Replace; null: nothing is asked. */
     private val signedSheets: BookedPersonSheets? = null,
+    /** Asks the person ([ReplaceQuestions.ask]); true: replace anyway. */
+    private val askReplace: suspend (ReplaceSignedQuestion) -> Boolean = { false },
     private val replaceFollowUps: BookingReplaceFollowUps = BookingReplaceFollowUps.None,
     /** The organisation open now (iOS `resolvedOrganizationIdForOfflineWrites`); null when not known. */
     private val openOrganizationId: () -> String? = { null },
@@ -529,7 +526,6 @@ class BookingSaver(
     }
 
     private suspend fun saveNow(session: Session, input: BookingSaveInput): BookingSaveReport {
-        val startedAt = now()
         val zone = session.timeZone
         val plan = engine.bookingSavePlan(planInput(input, zone, newId())) ?: return BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
         if (plan.unresolvedRequestIds.isNotEmpty() || plan.blocks.isNotEmpty()) return BookingSaveReport(BookingSaveOutcome.NotReady(plan))
@@ -552,6 +548,16 @@ class BookingSaver(
             return BookingSaveReport(outcome(listOf(BookingRequestResult.NotSaved(message)), plan))
         }
 
+        // Asked before anything is written; "Cancel" saves nothing at all.
+        val question = (signedQuestion(session, input, plan) ?: return BookingSaveReport(BookingSaveOutcome.RulesUnavailable)).value
+        // The sheets are read from the server first: whoever is here by now is not asked about a booking that is not theirs.
+        if (question != null) sessionLeft(session, words)?.let { return BookingSaveReport(outcome(listOf(it), plan)) }
+        if (question != null && !askReplace(question)) {
+            return BookingSaveReport(outcome(listOf(BookingRequestResult.NotSaved(question.nothingSavedMessage)), plan))
+        }
+
+        // The waits count from here, never the time the question was on screen.
+        val startedAt = now()
         // Every document is built before anything is written: a missing rule answer stops the save with nothing written.
         val createdAtMs = now()
         val documents = LinkedHashMap<String, Built>()
@@ -566,7 +572,7 @@ class BookingSaver(
         }
 
         val timings = engine.bookingWriteTimings() ?: return BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
-        val run = SaveRun(input, WaitBudget(timings.bookingFirstWaitSeconds, startedAt), timings.ackSeconds, words)
+        val run = SaveRun(WaitBudget(timings.bookingFirstWaitSeconds, startedAt), timings.ackSeconds, words)
         val results = LinkedHashMap<String, BookingRequestResult>()
 
         // Replace first, in day order (iOS): a booking replaced on an earlier day is not replaced again.
@@ -581,9 +587,7 @@ class BookingSaver(
             }
             val result = when {
                 built.document == null -> BookingRequestResult.NotSaved(built.refusal)
-                accountChanged(session) -> BookingRequestResult.NotSaved(null)
-                organizationChanged(session) -> BookingRequestResult.NotSaved(words.organizationChanged)
-                else -> replace(session, built, refs, existingByRef, replaceQueueable, run)
+                else -> sessionLeft(session, words) ?: replace(session, built, refs, existingByRef, replaceQueueable, run)
             }
             results[entry.requestId] = result
             if (result !is BookingRequestResult.NotSaved) refs.forEach { alreadyReplaced += refKey(it.collection, it.bookingId) }
@@ -592,9 +596,7 @@ class BookingSaver(
             val built = documents.getValue(requestId)
             results[requestId] = when {
                 built.document == null -> BookingRequestResult.NotSaved(built.refusal)
-                accountChanged(session) -> BookingRequestResult.NotSaved(null)
-                organizationChanged(session) -> BookingRequestResult.NotSaved(words.organizationChanged)
-                else -> create(session, built, run.wait, createQueueable)
+                else -> sessionLeft(session, words) ?: create(session, built, run.wait, createQueueable)
             }
         }
 
@@ -605,7 +607,7 @@ class BookingSaver(
         }
         kept.keys.removeAll { id -> BOOKING_COLLECTIONS.any { refKey(it, id) in alreadyReplaced } }
 
-        return BookingSaveReport(outcome(results.values + notListed, plan), results, tellBooked(session, input, results, byId), run.warning)
+        return BookingSaveReport(outcome(results.values + notListed, plan), results, tellBooked(session, input, results, byId))
     }
 
     private suspend fun outcome(results: Collection<BookingRequestResult>, plan: BookingSavePlan): BookingSaveOutcome =
@@ -621,10 +623,8 @@ class BookingSaver(
         data object NoAnswer : Build
     }
 
-    /** One save's shared state: its waits, the online Replace's bound and the first signed-timesheet warning. */
-    private class SaveRun(val input: BookingSaveInput, val wait: WaitBudget, val ackSeconds: Double, val words: BookingRefusalWords) {
-        var warning: String? = null
-    }
+    /** One save's shared state: its waits, the online Replace's bound and the refusals' words. */
+    private class SaveRun(val wait: WaitBudget, val ackSeconds: Double, val words: BookingRefusalWords)
 
     /**
      * The id a labour booking is filed under (RULEBOOK 1.101.0 §11, iOS `BookingPersonFiling.forCreate`):
@@ -700,6 +700,13 @@ class BookingSaver(
 
     /** The account that asked for the save is no longer the one signed in: nothing more is written or queued in its name. */
     private fun accountChanged(session: Session): Boolean = signedInUid != null && signedInUid.invoke() != session.uid
+
+    /** Why nothing more is asked or written: the person signed out, or opened another company. Null: neither. */
+    private fun sessionLeft(session: Session, words: BookingRefusalWords): BookingRequestResult? = when {
+        accountChanged(session) -> BookingRequestResult.NotSaved(null)
+        organizationChanged(session) -> BookingRequestResult.NotSaved(words.organizationChanged)
+        else -> null
+    }
 
     /** iOS `BookingStore.organizationChanged`: the save's organisation and the open one, trimmed, both known and different. */
     private fun organizationChanged(session: Session): Boolean {
@@ -783,11 +790,8 @@ class BookingSaver(
         }
         val waiting = refs.any { outbox.hasUnsentBookingChange(session.uid, session.organizationId, it.collection, it.bookingId) }
         if (!online.value || waiting) {
-            val queued = queueReplace(session, built, targets, queueable)
-            if (queued !is BookingRequestResult.NotSaved) warnIfOnSignedTimesheet(session, targets, run)
-            return queued
+            return queueReplace(session, built, targets, queueable)
         }
-        warnIfOnSignedTimesheet(session, targets, run)
         return replaceOnline(session, built, targets, run)
     }
 
@@ -923,23 +927,23 @@ class BookingSaver(
     }
 
     /**
-     * iOS `BookingReplaceNotices.warnIfOnSignedTimesheet`: the first replaced booking on one of its person's signed or
-     * exported timesheets gives the delete's warning (`bookingDeleteSignedTimesheetWarning` for its day). Never stops the
-     * Replace; nothing to read, a failed read or no answer is no warning.
+     * `bookingReplaceSignedTimesheetQuestion` (1.190.0, point 4) for the bookings [plan] replaces, in day order: the first that is on one
+     * of its person's signed or exported timesheets is asked about, once for the whole save (web `signedTimesheetQuestionForReplace`).
+     * The same sheets as the delete's warning; none to be read asks nothing. Null: no rulebook answer.
      */
-    private suspend fun warnIfOnSignedTimesheet(session: Session, targets: List<Target>, run: SaveRun) {
-        if (run.warning != null) return
-        val reads = signedSheets ?: return
-        val people = run.input.people ?: return
-        for (target in targets) {
-            val row = target.row
+    private suspend fun signedQuestion(session: Session, input: BookingSaveInput, plan: BookingSavePlan): Answered<ReplaceSignedQuestion>? {
+        val reads = signedSheets ?: return Answered(null)
+        val people = input.people ?: return Answered(null)
+        val held = input.existing.associateBy { refKey(it.collection, it.id) }
+        val replaced = plan.replace.flatMap { it.replaced }.mapNotNull { held[refKey(it.collection, it.bookingId)] }.distinct().sortedBy { it.dayKey }
+        for (row in replaced) {
             val stored = row.stored ?: continue
-            val sheets = reads.sheets(session.organizationId, EditableBooking(row.collection, row.id, stored), people.users, people.operatives, session.timeZone)
-            if (sheets.isNullOrEmpty()) continue
-            val warning = engine.bookingDeleteSignedTimesheetWarning(row.dayKey, sheets)?.value ?: continue
-            run.warning = warning
-            return
+            val sheets = reads.sheets(session.organizationId, EditableBooking(row.collection, row.id, stored), people.users, people.operatives, session.timeZone) ?: return null
+            if (sheets.isEmpty()) continue
+            val asked = engine.bookingReplaceSignedTimesheetQuestion(listOf(row.dayKey), sheets) ?: return null
+            if (asked.value != null) return asked
         }
+        return Answered(null)
     }
 
     private suspend fun queueReplace(session: Session, built: Built, targets: List<Target>, queueable: Boolean): BookingRequestResult {

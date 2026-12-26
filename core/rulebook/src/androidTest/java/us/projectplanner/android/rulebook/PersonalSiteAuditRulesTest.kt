@@ -105,5 +105,7 @@ class PersonalSiteAuditRulesTest {
         assertFalse(engine.fileDeletePermission(path, "org1", "u2", admin, 1_796_000_060_000L, null)!!)
         // Saving is online only: no offline id for it yet (P141).
         assertEquals(OfflineAvailability.ONLINE_ONLY, engine.offlineAvailability("personal_site_audits.save"))
+        // The one name for a new audit, a job's or a personal one (1.190.0, point 64).
+        assertEquals(OfflineAvailability.ALLOWED_OFFLINE, engine.offlineAvailability("site_audit.submit"))
     }
 }

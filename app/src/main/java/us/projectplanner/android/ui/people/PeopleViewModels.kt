@@ -388,7 +388,7 @@ class ManageUsersViewModel @Inject constructor(
         val stillOpen = pageOpen.stateIn(viewModelScope, SharingStarted.Eagerly, true)
         rowReset.value = ManageUsersResetController(
             viewModelScope, people.passwordResettable, { passwordResets.send(session.organizationId, it) }, people.signUpResendable,
-            { email, passedOn -> signUpEmails.resendSignUpEmail(session, email, passedOn) }, online, rowEmailWords(shared.engine),
+            { person, passedOn -> signUpEmails.resendSignUpEmail(session, person, passedOn) }, online, rowEmailWords(shared.engine),
             pageOpen = { stillOpen.value },
             late = { person, why, passwordReset -> lateInvitations.failed(session, person, why, unsent = null, passwordReset = passwordReset) },
         )

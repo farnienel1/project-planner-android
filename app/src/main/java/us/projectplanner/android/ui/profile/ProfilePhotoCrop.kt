@@ -17,8 +17,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,6 +80,9 @@ internal data class PhotoFraming(val width: Int, val height: Int, val frame: Flo
 
     private fun kept(): PhotoFraming = copy(x = x.coerceIn(min(0f, frame - width * scale), 0f), y = y.coerceIn(min(0f, frame - height * scale), 0f))
 
+    /** The same square of the photo in a frame of another size: the phone was turned. */
+    fun at(frame: Float): PhotoFraming = if (frame == this.frame) this else copy(frame = frame, x = x * frame / this.frame, y = y * frame / this.frame)
+
     val square: PhotoSquare get() = PhotoSquare(-x / (width * scale), -y / (height * scale), 1f / zoom)
 
     companion object {
@@ -89,6 +95,11 @@ internal data class PhotoFraming(val width: Int, val height: Int, val frame: Flo
         }
     }
 }
+
+private val FramingSaver = Saver<PhotoFraming?, Any>(
+    save = { f -> f?.let { arrayListOf(it.width, it.height, it.frame, it.zoom, it.x, it.y) } },
+    restore = { (it as? List<*>)?.let { v -> PhotoFraming(v[0] as Int, v[1] as Int, v[2] as Float, v[3] as Float, v[4] as Float, v[5] as Float) } },
+)
 
 /**
  * iOS's picker with `allowsEditing`: the picked photo behind a square, moved and pinched, then "Choose" ([onChoose] with
@@ -110,14 +121,17 @@ internal fun ProfilePhotoCropDialog(file: File, onCancel: () -> Unit, onUnreadab
         if (drawn == null) onUnreadable() else image = drawn.asImageBitmap()
     }
     Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
-        ProfilePhotoCropContent(image, onCancel, onChoose)
+        // Another photo starts in the middle, whatever its size.
+        key(file.path) { ProfilePhotoCropContent(image, onCancel, onChoose) }
     }
 }
 
 /** [ProfilePhotoCropDialog]'s page for one [image] (null while it is being read). */
 @Composable
 internal fun ProfilePhotoCropContent(image: ImageBitmap?, onCancel: () -> Unit, onChoose: (PhotoSquare) -> Unit) {
-    var framing by remember(image) { mutableStateOf<PhotoFraming?>(null) }
+    // Kept while the phone is turned (known issue #980), for this photo only: it is read again then.
+    var kept by rememberSaveable(stateSaver = FramingSaver) { mutableStateOf<PhotoFraming?>(null) }
+    val framing = kept?.takeIf { it.width == image?.width && it.height == image.height }
     val described = stringResource(R.string.profile_photo_crop_picture)
     Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding().testTag("profilePhoto.crop")) {
         Text(
@@ -137,14 +151,14 @@ internal fun ProfilePhotoCropContent(image: ImageBitmap?, onCancel: () -> Unit, 
                             detectTransformGestures { centroid, pan, zoom, _ ->
                                 val side = min(size.width, size.height).toFloat()
                                 val corner = Offset((size.width - side) / 2, (size.height - side) / 2)
-                                val now = framing?.takeIf { it.frame == side } ?: PhotoFraming.centred(image.width, image.height, side)
-                                framing = now.moved(pan.x, pan.y, zoom, centroid.x - corner.x, centroid.y - corner.y)
+                                val now = kept?.takeIf { it.width == image.width && it.height == image.height }?.at(side) ?: PhotoFraming.centred(image.width, image.height, side)
+                                kept = now.moved(pan.x, pan.y, zoom, centroid.x - corner.x, centroid.y - corner.y)
                             }
                         },
                 ) {
                     val side = min(size.width, size.height)
                     val corner = Offset((size.width - side) / 2, (size.height - side) / 2)
-                    val shown = framing?.takeIf { it.frame == side } ?: PhotoFraming.centred(image.width, image.height, side)
+                    val shown = framing?.at(side) ?: PhotoFraming.centred(image.width, image.height, side)
                     drawImage(
                         image,
                         dstOffset = IntOffset((corner.x + shown.x).roundToInt(), (corner.y + shown.y).roundToInt()),

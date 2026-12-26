@@ -17,9 +17,15 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-/** The job a site audit is made on: its stored id, which kind (`projects` / `smallWorks`), its number and name. */
+/**
+ * The job a site audit is made on: its stored id, which kind (`projects` / `smallWorks`), its number and name. A personal
+ * audit's ([PERSONAL_AUDIT]) is only the number and name typed on it: it is on no stored job.
+ */
 @Serializable
 data class SiteAuditDraftJob(val id: String, val kind: String, val jobNumber: String, val siteName: String)
+
+/** [SiteAuditDraftJob.kind] of a personal site audit (RULEBOOK §26), kept here while it waits for a signal. */
+const val PERSONAL_AUDIT = "personal"
 
 /**
  * One item of a new site audit: its [photo] (the file's name in the draft's folder), the words typed, and the moment the
@@ -67,6 +73,9 @@ data class SiteAuditDraft(
     val visibleToOperatives: Boolean = true,
 ) {
     val submitted: Boolean get() = submittedAtMs != null
+
+    /** A personal site audit waiting to be sent: its owner's alone, on no job. */
+    val personal: Boolean get() = job?.kind == PERSONAL_AUDIT
 }
 
 /** Whose drafts: one account in one organisation. Nobody else on this phone is shown them. */
@@ -133,15 +142,16 @@ class SiteAuditDraftStore(private val root: () -> File, private val io: Coroutin
 
     /**
      * Puts a picked photo's [file] into the draft's folder (moved) and gives its name there; null when it could not.
-     * [photoId] is new for every photo, so one taken again never replaces the first until it is saved.
+     * [photoId] is new for every photo, so one taken again never replaces the first until it is saved. [copy]: [file] stays too.
      */
-    suspend fun addPhoto(owner: SiteAuditDraftOwner, id: String, photoId: String, file: File): String? = on {
+    suspend fun addPhoto(owner: SiteAuditDraftOwner, id: String, photoId: String, file: File, copy: Boolean = false): String? = on {
         val folder = folder(owner, id)
         if (folder in removed) return@on null
         folder.mkdirs()
         val name = "${safe(photoId)}.photo"
         val target = File(folder, name)
-        if (!file.renameTo(target)) {
+        if (copy) file.copyTo(target, overwrite = true)
+        else if (!file.renameTo(target)) {
             file.copyTo(target, overwrite = true)
             file.delete()
         }
@@ -190,6 +200,9 @@ class SiteAuditDraftStore(private val root: () -> File, private val io: Coroutin
 
     /** How many drafts [uid] has here, in every organisation (iOS `draftCount`): what their sign-out deletes. */
     suspend fun count(uid: String): Int = on { folder(uid).listFiles().orEmpty().sumOf { list(it).size } } ?: 0
+
+    /** How many of [uid]'s here, in every organisation, are submitted and not saved yet. */
+    suspend fun submittedCount(uid: String): Int = on { folder(uid).listFiles().orEmpty().sumOf { o -> list(o).count { it.submitted } } } ?: 0
 
     /** Deletes every draft of [uid] (a sign-out they chose). A forced sign-out leaves them for when that person is back. */
     suspend fun removeAll(uid: String) {

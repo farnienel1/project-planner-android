@@ -18,6 +18,7 @@ import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.HolidayDecisionNoticeKind
 import us.projectplanner.android.rulebook.HolidayDecisionStatus
 import us.projectplanner.android.rulebook.LeaveDecisionAction
+import us.projectplanner.android.rulebook.LeaveDecisionState
 import us.projectplanner.android.rulebook.OfflineAvailability
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
@@ -28,8 +29,10 @@ import us.projectplanner.android.rulebook.holidayDecisionRecipients
 import us.projectplanner.android.rulebook.holidayDecisionServerTimeFields
 import us.projectplanner.android.rulebook.holidayDecisionWriteFields
 import us.projectplanner.android.rulebook.leaveDecisionActions
+import us.projectplanner.android.rulebook.leaveDecisionClosedMessage
 import us.projectplanner.android.rulebook.leaveDecisionPeerNotices
 import us.projectplanner.android.rulebook.leaveDecisionRequester
+import us.projectplanner.android.rulebook.leaveDecisionState
 import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.parseHolidays
@@ -64,11 +67,10 @@ sealed interface LeaveDecisionResult {
     data object RulesUnavailable : LeaveDecisionResult
 
     /**
-     * Read again from the server, the record is no longer waiting for this person's decision (`leaveDecisionActions`
-     * leaves it out: decided, withdrawn or removed elsewhere), or it changed between a request and a cancellation
-     * request. Nothing was written.
+     * Read again from the server, somebody else decided, changed or withdrew it first (`leaveDecisionState` closed, 1.190.0,
+     * point 34). Nothing was written. [message] is `LEAVE_DECISION_CLOSED_MESSAGE`.
      */
-    data object NoLongerWaiting : LeaveDecisionResult
+    data class Closed(val message: String) : LeaveDecisionResult
 
     /** The server refused it or it could not be sent; [message] is Firestore's. */
     data class Failed(val message: String) : LeaveDecisionResult
@@ -107,8 +109,8 @@ interface LeaveDeciding {
      */
     suspend fun offers(basis: LeaveDecisionBasis, record: JsonObject): Answered<LeaveDecisionKind>?
 
-    /** Makes [decision] on the stored record [recordId] ([LeaveDecider.decide]). */
-    suspend fun decide(session: Session, basis: LeaveDecisionBasis, recordId: String, decision: LeaveDecision): LeaveDecisionResult
+    /** Makes [decision] on the stored record [recordId] ([LeaveDecider.decide]); [seen] is that record as the screen showed it. */
+    suspend fun decide(session: Session, basis: LeaveDecisionBasis, recordId: String, decision: LeaveDecision, seen: JsonObject?): LeaveDecisionResult
 }
 
 /**
@@ -121,9 +123,10 @@ interface LeaveDeciding {
  * - **Who and which**: [offers] — `leaveDecisionActions(viewer, record, roster)` (rulebook 1.131.0, P274: approve /
  *   decline for a pending request, approveCancellation / keepBooking for approved leave with a cancellation asked
  *   (`holidayCancellationRequested`), only when `canDecideLeave` allows) — for the buttons, and again at the write on
- *   the record read from the server in the transaction (`parseHolidayDocument`): the decision is made only when the
- *   rulebook still lists its action. iOS does not read it again (it writes from its copy); Firestore's rules
- *   (`hbCanDecide`) hold the same either way.
+ *   the record read from the server in the transaction (`parseHolidayDocument`).
+ * - **The first decision stands** (1.190.0, point 34; web `writeLeaveDecision`): in that transaction `leaveDecisionState`
+ *   says whether the record still waits, on the days the screen showed. Closed: nothing is written and its message is said.
+ *   Made: this same decision is stored already and only its answer was lost, so it is saved.
  * - **Approve / Decline**: one partial update, `holidayDecisionWriteFields({ status, approverUid, decisionNote })` with
  *   `HOLIDAY_DECISION_SERVER_TIME_FIELDS` (`approvedAt`) as the server time and `writeMetadataFields(uid, 'android')`
  *   (iOS `decideHolidayBooking`, web `decideBooking`).
@@ -184,10 +187,13 @@ class LeaveDecider(
      * Makes [decision] on `organizations/{org}/holidayBookings/{recordId}` in one transaction: the record is read from
      * the server, judged again ([LeaveDecider]'s "Who"), then updated or removed. Online only.
      */
-    override suspend fun decide(session: Session, basis: LeaveDecisionBasis, recordId: String, decision: LeaveDecision): LeaveDecisionResult {
+    override suspend fun decide(
+        session: Session, basis: LeaveDecisionBasis, recordId: String, decision: LeaveDecision, seen: JsonObject?,
+    ): LeaveDecisionResult {
         blocked()?.let { return it }
         val id = recordId.trim()
-        if (id.isEmpty() || '/' in id) return LeaveDecisionResult.NoLongerWaiting
+        val closed = LeaveDecisionResult.Closed(engine.leaveDecisionClosedMessage() ?: return LeaveDecisionResult.RulesUnavailable)
+        if (id.isEmpty() || '/' in id) return closed
         // The decision's write is the rulebook's, worked out before the transaction (it depends on nothing stored).
         val write: DecisionWrite = when (decision) {
             LeaveDecision.ApproveCancellation -> DecisionWrite.Remove
@@ -196,24 +202,31 @@ class LeaveDecider(
             LeaveDecision.KeepBooking -> refusalWrite() ?: return LeaveDecisionResult.RulesUnavailable
         }
         val path = path(session, id)
+        // The record this press already sent its decision on: Firestore runs the transaction again when the answer was lost.
+        var sent: JsonObject? = null
         val result = writer.transaction<JsonObject?>(session.uid, SyncWriteTrigger.USER_ACTION) {
-            val stored = read(path) ?: return@transaction null
-            val parsed = engine.parseHolidays(listOf(StoredDocument(id, stored)), session.timeZone) ?: noAnswer()
-            // The reader could not read the stored record (no days, say): it is not waiting for anyone. Left alone.
-            val record = parsed.singleOrNull() ?: return@transaction null
-            // Still offered to this viewer on the record just read (`leaveDecisionActions`); otherwise left alone. So
-            // approved leave with no cancellation asked is never removed or kept, whatever the card showed.
-            val actions = engine.leaveDecisionActions(basis.viewer, record, basis.roster) ?: noAnswer()
+            val stored = read(path)
+            val parsed = stored?.let { engine.parseHolidays(listOf(StoredDocument(id, it)), session.timeZone) ?: noAnswer() }
+            // The reader could not read the stored record (no days, say): the rulebook judges it as it is stored, as web.
+            val record = parsed?.singleOrNull()
+            when (engine.leaveDecisionState(actionOf(decision), session.uid, record ?: stored, sentBefore = sent != null, seen = seen) ?: noAnswer()) {
+                LeaveDecisionState.CLOSED -> return@transaction null
+                LeaveDecisionState.MADE -> return@transaction sent ?: record
+                LeaveDecisionState.OPEN -> Unit
+            }
+            // Still theirs to decide on the record just read (`canDecideLeave`), as the buttons are offered.
+            val actions = engine.leaveDecisionActions(basis.viewer, record ?: return@transaction null, basis.roster) ?: noAnswer()
             if (actionOf(decision) !in actions) return@transaction null
             when (write) {
                 DecisionWrite.Remove -> delete(path)
                 is DecisionWrite.Update -> update(path, write.fields, withMetadata = write.withMetadata, serverTimeFields = write.serverTimeFields)
             }
+            sent = record
             record
         }
         return when (result) {
             is TransactionResult.Committed -> {
-                val record = result.value ?: return LeaveDecisionResult.NoLongerWaiting
+                val record = result.value ?: return closed
                 // "Saved" is said at once, as the iPhone; the notices follow and nothing waits for them (known issue #203 (f)).
                 scope.launch { tell(session, basis, record, decision) }
                 LeaveDecisionResult.Saved

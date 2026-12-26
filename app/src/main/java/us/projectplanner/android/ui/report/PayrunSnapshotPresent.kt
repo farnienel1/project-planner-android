@@ -9,6 +9,7 @@ import us.projectplanner.android.rulebook.PayrunPeriods
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.payrunSnapshotCustomPeriod
 import us.projectplanner.android.rulebook.textConstant
+import us.projectplanner.android.ui.nav.Navigator
 import us.projectplanner.android.ui.nav.Routes
 
 /** One row of the period choice (iOS `PayrunSnapshotPeriodChooser.Option`). [detail] null on Custom: the screen's own words. */
@@ -58,8 +59,13 @@ sealed interface PayrunSnapshotUiState {
     }
 }
 
-/** Where a cell opens: a route and its arguments, on Android's existing read-only pay pages. */
-data class PayrunTarget(val route: String, val args: List<Pair<String, String>>)
+/** Where a cell opens: a route and its arguments, on Android's existing pay pages; [over] is the page opened under it, which Back shows. */
+data class PayrunTarget(val route: String, val args: List<Pair<String, String>>, val over: String? = null) {
+    internal fun openOn(nav: Navigator) {
+        over?.let { nav.open(it) }
+        nav.open(route, *args.toTypedArray())
+    }
+}
 
 /**
  * The Payrun Snapshot's choices, as iOS `PayrunSnapshotView` makes them; nothing here decides a rule. Every period,
@@ -142,7 +148,8 @@ internal object PayrunSnapshotPresent {
         link ?: return null
         val range = listOf("person" to link.personId, "start" to link.start, "end" to link.end)
         return when (link.kind) {
-            "timesheet" -> timesheetDocumentId?.let { PayrunTarget(Routes.TIMESHEET, listOf("doc" to it) + range) }
+            // Somebody else's: over User Timesheets (iOS `OperativeTimesheetsView(initialReviewUserId:)`). Their own opens alone.
+            "timesheet" -> timesheetDocumentId?.let { PayrunTarget(Routes.TIMESHEET, listOf("doc" to it) + range, over = Routes.USER_TIMESHEETS.takeIf { !link.opensOwnPage }) }
             "overtime" -> PayrunTarget(Routes.OVERTIME_LINES, range)
             "expenses" -> PayrunTarget(Routes.PAYE_CLAIMS, range + ("kind" to "expense"))
             "priceWork" -> PayrunTarget(Routes.PAYE_CLAIMS, range + ("kind" to "priceWork"))

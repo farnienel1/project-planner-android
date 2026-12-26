@@ -80,8 +80,6 @@ class ListTripsTest {
         assertEquals(1, tripSizeCarrying(5_000_000))
         val roster = JsonArray(List(1000) { JsonPrimitive("x".repeat(98)) }) // 100 chars a name plus commas and brackets
         assertEquals(SHARED_ARGUMENT_CHARS_PER_TRIP / roster.toString().length, tripSizeCarrying(roster))
-        // The works cards' manager names use the same budget.
-        assertEquals(tripSizeCarrying(250_000), managerNamesPerTrip(250_000))
     }
 
     // MARK: - PayRules `each`
@@ -297,27 +295,30 @@ class ListTripsTest {
         assertNull(TripEngine(failAt = 200) { text("x") }.ghostBadgeLabels(people(201)))
     }
 
-    /** The works cards: job-only calls 250 a trip, the manager names as many a trip as the roster allows. */
-    @Test fun worksCardsKeepTheRosterBudgetForManagerNames() = runBlocking<Unit> {
-        val jobs = (0 until 100).map { JsonObject(mapOf("id" to text("p$it"))) }
+    /** The works cards: up to 250 jobs in one call, the roster once in each, and each call its own trip. */
+    @Test fun worksCardsSendTheRosterOnceForUpTo250Jobs() = runBlocking<Unit> {
+        val jobs = (0 until 300).map { JsonObject(mapOf("id" to text("p$it"))) }
         val roster = JsonObject(mapOf("users" to JsonArray(List(1000) { text("x".repeat(248)) }))) // about 250,000 characters
         val answer: (RuleCall) -> JsonElement = { c ->
-            when (c.function) {
-                "jobWorkStatus" -> text("active")
-                "worksCardProgress" -> JsonPrimitive(50)
-                "worksCardDeadline" -> JsonObject(mapOf("label" to text("Due"), "tone" to text("green")))
-                "jobTypeDisplay" -> JsonObject(mapOf("label" to text("Project"), "swatch" to text("#000")))
-                else -> text("manager of " + firstId(c))
-            }
+            JsonArray(((c.args[0] as JsonObject)["jobs"] as JsonArray).map { job ->
+                JsonObject(mapOf(
+                    "status" to text("active"), "progress" to JsonPrimitive(50),
+                    "deadline" to JsonObject(mapOf("label" to text("Due"), "tone" to text("green"))),
+                    "type" to JsonObject(mapOf("label" to text("Project"), "swatch" to text("#000"))),
+                    "managerName" to text("manager of " + ((job as JsonObject)["id"] as JsonPrimitive).content),
+                ))
+            })
         }
         val engine = TripEngine(answer = answer)
         val cards = engine.worksCards(jobs, "2026-12-12T00:00:00Z", "Europe/London", roster)!!
-        assertEquals((0 until 100).map { "manager of p$it" }, cards.map { it.manager })
-        val perTrip = managerNamesPerTrip(roster.toString().length)
-        assertEquals(tripSizeCarrying(roster), perTrip)
-        assertEquals(listOf(250, 150) + List(100 / perTrip) { perTrip } + listOfNotNull((100 % perTrip).takeIf { it > 0 }), engine.trips.map { it.size })
-        assertTrue(engine.trips.drop(2).flatten().all { it.function == "jobManagerDisplayName" && it.args[1] == roster })
+        assertEquals((0 until 300).map { "manager of p$it" }, cards.map { it.manager })
+        assertEquals(listOf(1, 1), engine.trips.map { it.size })
+        val asked = engine.trips.flatten().map { it.args[0] as JsonObject }
+        assertEquals(listOf(250, 50), asked.map { (it["jobs"] as JsonArray).size })
+        assertTrue(engine.trips.flatten().all { it.function == "worksCards" } && asked.all { it["roster"] == roster })
         assertNull(TripEngine(short = 1, answer = answer).worksCards(jobs, "2026-12-12T00:00:00Z", "Europe/London", roster))
-        assertNull(TripEngine(failAt = 450, answer = answer).worksCards(jobs, "2026-12-12T00:00:00Z", "Europe/London", roster))
+        assertNull(TripEngine(failAt = 1, answer = answer).worksCards(jobs, "2026-12-12T00:00:00Z", "Europe/London", roster))
+        // Fewer cards than jobs is no list, never cards read against the wrong jobs.
+        assertNull(TripEngine { c -> JsonArray((answer(c) as JsonArray).drop(1)) }.worksCards(jobs, "2026-12-12T00:00:00Z", "Europe/London", roster))
     }
 }

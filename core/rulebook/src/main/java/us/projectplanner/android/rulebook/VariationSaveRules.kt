@@ -352,11 +352,12 @@ suspend fun RulebookEngine.variationLabourMergedLine(existing: JsonObject, opera
     call("variationLabourMergedLine", args(existing, obj("operatives" to JsonPrimitive(operatives), "hoursEach" to JsonPrimitive(hoursEach)))).valueOrNull() as? JsonObject
 
 /**
- * `variationMaterialQuantityTyped(typed)`: the quantity as typed, "1" when it is left blank; what
- * [variationMaterialQuantityError] and [variationMaterialLineFields] are then given. iOS: `VariationEditorSheet.commitMaterial`.
+ * `variationMaterialQuantityTyped(typed, storedNotANumberText)`: the quantity as typed, "1" when it is left blank; what
+ * [variationMaterialQuantityError] and [variationMaterialLineFields] are then given. [stored] (1.190.0, point 27): the text of
+ * the line being edited when it is no number ("1-"); a blank box is then refused until a number is typed. iOS: `VariationEditorSheet.commitMaterial`.
  */
-suspend fun RulebookEngine.variationMaterialQuantityTyped(typed: String): String? =
-    call("variationMaterialQuantityTyped", args(JsonPrimitive(typed))).valueOrNull().asText()
+suspend fun RulebookEngine.variationMaterialQuantityTyped(typed: String, stored: String? = null): String? =
+    call("variationMaterialQuantityTyped", if (stored == null) args(JsonPrimitive(typed)) else args(JsonPrimitive(typed), JsonPrimitive(stored))).valueOrNull().asText()
 
 /** `variationMaterialQuantityError(typed)`: why the quantity is refused, [Answered.value] null when it is fine. iOS: same name. */
 suspend fun RulebookEngine.variationMaterialQuantityError(typed: String): Answered<String>? =

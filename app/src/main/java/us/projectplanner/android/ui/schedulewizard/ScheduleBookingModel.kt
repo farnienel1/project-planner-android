@@ -86,7 +86,6 @@ import us.projectplanner.android.ui.dates.OrganizationCalendar
 import us.projectplanner.android.ui.dates.PickerMonth
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackDecision
-import us.projectplanner.android.R
 
 /**
  * The time slots on the wizard's control (`allowedTimeSlotsOnDay` words). Names only: which are offered is the rulebook's,
@@ -169,11 +168,8 @@ sealed interface ScheduleAlert {
     /** "Hours caused clashes": new hours made clashes (once per visit, iOS). */
     data object HoursCausedClashes : ScheduleAlert
 
-    /** The save's outcome alert ([report]); the Replace warning follows it. */
+    /** The save's outcome alert ([report]). */
     data class Outcome(val report: BookingSaveReport) : ScheduleAlert
-
-    /** `bookingDeleteSignedTimesheetWarning` after a Replace (iOS "Booking deleted" notice). */
-    data class ReplaceWarning(val message: String) : ScheduleAlert
 
     /** No rulebook answer: "Couldn't load the rules — try again". */
     data object RulesUnavailable : ScheduleAlert
@@ -904,10 +900,9 @@ class ScheduleBookingModel(
             }
             Feedback.play(FeedbackDecision.bookingSave(report))
             // This visit is over, or its page has closed: a page opened since is left alone, and what was not saved is said
-            // over the app, with the reason, and so is a Replace's signed-timesheet warning.
+            // over the app, with the reason.
             if (!left && isActive && pageOpen()) return@launch finished(report, d)
             (if (left) LateReason.Booking else report.outcome.lateReason())?.let(refusedAfterLeaving)
-            report.replaceWarning?.let { refusedAfterLeaving(LateReason.Warning(R.string.booking_deleted, it)) }
         }
     }
 
@@ -930,12 +925,11 @@ class ScheduleBookingModel(
         bookedDays = if (outcome.clearsSelection) d.days else emptyList()
         draft.update { if (outcome.clearsSelection) Draft(month = it.month) else it.copy(saving = false) }
         val text = (outcome as? BookingSaveOutcome.Finished)?.text
-        if (text?.kind == BookingSaveOutcomeText.CONFIRMED && report.replaceWarning == null) {
+        if (text?.kind == BookingSaveOutcomeText.CONFIRMED) {
             _confirmed.value = text
             return
         }
         post(ScheduleAlert.Outcome(report))
-        report.replaceWarning?.let { post(ScheduleAlert.ReplaceWarning(it)) }
     }
 
     /** The current alert was dismissed ([closes]: the outcome's OK closes the screen). */
@@ -944,7 +938,6 @@ class ScheduleBookingModel(
         _alert.value = alerts.removeFirstOrNull()
         val outcome = (done as? ScheduleAlert.Outcome)?.report?.outcome
         if (outcome != null && closes && _alert.value == null) onClose(bookedDays)
-        if (done is ScheduleAlert.ReplaceWarning && bookedDays.isNotEmpty() && _alert.value == null) onClose(bookedDays)
     }
 
     /** "Booking Confirmed" closed: the screen closes (iOS `onDismiss`). */

@@ -125,6 +125,13 @@ class TimesheetExportStatesTest {
         assertEquals(TimesheetExportUi(share = File("Luke.pdf")), TimesheetExportUi.downloaded(File("Luke.pdf"), "Couldn't build the PDF for Luke."))
     }
 
+    /** Rulebook 1.190.0 (point 11): the PDF opens all the same, and it is said that the tax numbers asked for are not on it. */
+    @Test fun aDownloadWithoutItsTaxNumbersOpensAndSaysSo() {
+        val note = "Tax numbers could not be read, so the PDF is without them: Luke."
+        assertEquals(TimesheetExportUi(share = File("Luke.pdf"), message = note, failed = true), TimesheetExportUi.downloaded(File("Luke.pdf"), "Couldn't build the PDF for Luke.", note))
+        assertEquals("the PDF that was not kept comes first", "Couldn't build the PDF for Luke.", TimesheetExportUi.downloaded(null, "Couldn't build the PDF for Luke.", note).message)
+    }
+
     /**
      * A restart after an interrupted export: the sign-in arrives a moment later, and the note must still be there to show.
      * Each `emit` comes back only when what it says has been dealt with, so nothing here waits for a clock, and "ada" is

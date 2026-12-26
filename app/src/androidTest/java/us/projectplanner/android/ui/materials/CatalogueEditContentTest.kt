@@ -29,6 +29,7 @@ import us.projectplanner.android.data.CatalogueItemInput
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
+import org.junit.Assert.assertTrue
 
 /**
  * The catalogue editor's screens (parity A50): the admin's buttons, the item's Edit and Remove, the editor sheet and its
@@ -221,6 +222,9 @@ class CatalogueEditContentTest {
         rule.onNodeWithTag("catalogueEditor.page").performScrollToNode(hasTestTag("catalogueEditor.measure.m"))
         rule.onNodeWithTag("catalogueEditor.measure.m").assertIsDisplayed()
         rule.onNodeWithTag("catalogueEditor.cancel").assertIsDisplayed()
+        // Known issue #68 (3): Cancel at the start of the bar and Save at its end, the title between them.
+        val (cancel, title, save) = listOf("cancel", "title", "save").map { rule.onNodeWithTag("catalogueEditor.$it").fetchSemanticsNode().boundsInRoot }
+        assertTrue(cancel.right <= title.left && title.right <= save.left)
         rule.onNodeWithTag("catalogueEditor.save").assertIsDisplayed().performClick()
         assertEquals(1, saves)
     }

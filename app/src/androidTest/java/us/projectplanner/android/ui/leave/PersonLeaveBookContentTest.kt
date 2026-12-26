@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -370,7 +371,7 @@ class PersonLeaveBookContentTest {
         val shown = removablePage().value
         showRemovable(PageState.Ready(shown.copy(booked = LeaveListUi("Booked annual leave", "No booked annual leave.", listOf(row, other)), removable = setOf("h-am"))))
         scrollTo("personLeave.booked.h-am.remove")
-        rule.onNodeWithTag("personLeave.booked.h-am.remove").performClick()
+        rule.onNodeWithTag("personLeave.booked.h-am.remove").assertContentDescriptionEquals("Remove annual leave booking").performClick()
         rule.onNodeWithTag("annualLeaveRemoveBookingConfirm.title").assertIsDisplayed()
         assertEquals("nothing is removed before the confirm", emptyList<String>(), removed)
         rule.onNodeWithTag("annualLeaveRemoveBookingConfirm.remove").performClick()

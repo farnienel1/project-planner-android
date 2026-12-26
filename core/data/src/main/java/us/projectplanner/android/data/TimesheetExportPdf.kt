@@ -5,7 +5,6 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
-import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canViewSensitiveProfile
 import us.projectplanner.android.rulebook.exportIncludesSensitiveFields
@@ -32,6 +31,9 @@ fun interface TimesheetPdfMaker {
 
 /** A person's UTR and VAT number for the PDF ("" for one not stored). */
 data class ExportTaxIds(val utr: String, val vat: String)
+
+/** What reading them came to: [ids] null prints none; [unread] when they were asked for and could not be read. */
+class PdfTaxIds(val ids: ExportTaxIds?, val unread: Boolean = false)
 
 /** One sheet's PDF as the rulebook writes it. */
 data class ExportPage(
@@ -141,20 +143,21 @@ class TimesheetExportPages(private val engine: RulebookEngine, private val reade
 
     /**
      * The person's UTR and VAT number when the exporter asked for them and may see them (`canViewSensitiveProfile`,
-     * `exportIncludesSensitiveFields`), read from `sensitiveProfileDocPath` with `resolveSensitiveProfile`. A value of null:
-     * the PDF goes without them, also when they could not be read (as iOS `InvoicePDFGenerationSupport.taxIdsForExport` and
-     * web `loadTaxIds`; P653 asks whether that should be said). Null: no rulebook answer.
+     * `exportIncludesSensitiveFields`), read from `sensitiveProfileDocPath` with `resolveSensitiveProfile`. When they could
+     * not be read the PDF goes without them and that is said (`timesheetExportTaxNumbersUnreadText`, 1.190.0 point 11; web
+     * `loadTaxIds`). Null: no rulebook answer.
      */
-    suspend fun taxIds(session: Session, viewerRole: JsonObject, personId: String, person: JsonObject, requested: Boolean): Answered<ExportTaxIds>? {
-        val without = Answered<ExportTaxIds>(null)
+    suspend fun taxIds(session: Session, viewerRole: JsonObject, personId: String, person: JsonObject, requested: Boolean): PdfTaxIds? {
+        val without = PdfTaxIds(null)
+        val unread = PdfTaxIds(null, unread = true)
         val canView = engine.canViewSensitiveProfile(session.uid, personId, viewerRole) ?: return null
         if (!(engine.exportIncludesSensitiveFields(requested, canView) ?: return null)) return without
         val stored = when (val read = reader.serverThenCache(engine.sensitiveProfileDocPath(personId) ?: return null)) {
-            is DocumentRead.Found -> (if (read.fromCache) null else FirestoreJson.of(read.data) as? JsonObject) ?: return without
+            is DocumentRead.Found -> (if (read.fromCache) null else FirestoreJson.of(read.data) as? JsonObject) ?: return unread
             DocumentRead.Missing -> null
-            is DocumentRead.Failed -> return without
+            is DocumentRead.Failed -> return unread
         }
         val ids = engine.resolveSensitiveProfile(stored, person) ?: return null
-        return Answered(ExportTaxIds(utr = ids.text("utrNumber").orEmpty(), vat = ids.text("vatNumber").orEmpty()))
+        return PdfTaxIds(ExportTaxIds(utr = ids.text("utrNumber").orEmpty(), vat = ids.text("vatNumber").orEmpty()))
     }
 }

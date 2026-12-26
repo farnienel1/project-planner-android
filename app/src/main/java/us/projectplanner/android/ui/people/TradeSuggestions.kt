@@ -29,12 +29,14 @@ import androidx.compose.ui.unit.dp
 import us.projectplanner.android.ui.components.PPInk
 
 /**
- * The trades offered while an "Other" trade is typed: a list this phone starts with and the trades typed on it before
- * (iOS `TradeTypeInventory`). A help with typing, not a rule: RULEBOOK 1.147.0 (P283) leaves it to each app, web has none,
- * and what is saved is whatever stands in the box.
+ * The trades offered while an "Other" trade is typed: a list every phone starts with, and for each company the trades typed
+ * on this phone before and the company's own (iOS `TradeTypeInventory`, whose one list holds every company's: the owner wants
+ * nothing of one company shown in another). A help with typing, not a rule: RULEBOOK 1.147.0 (P283) leaves it to each app,
+ * web has none, and what is saved is whatever stands in the box.
  */
 internal object TradeInventory {
     private const val FILE = "trade_type_inventory"
+    /** A company's list is under this and its id. Alone, it was one list for all of them: not read any more. */
     private const val KEY = "tradeTypeInventory.v1"
     private const val SHOWN = 6
 
@@ -45,36 +47,48 @@ internal object TradeInventory {
         "Brick & Block", "Dryliner", "Painter & Decorator", "Demolition Operative", "Steel Fixer", "Plant Operator",
     )
 
-    /** The first six trades that hold [typed], in alphabetical order; none for an empty box or a trade typed whole. */
-    fun suggestions(typed: String, before: Collection<String>): List<String> {
+    /** The first [most] trades that hold [typed], in alphabetical order; none for an empty box, nor [typed] itself unless [whole]. */
+    fun suggestions(typed: String, before: Collection<String>, most: Int = SHOWN, whole: Boolean = false): List<String> {
         val query = typed.trim()
         if (query.isEmpty()) return emptyList()
         return (SEEDED + before).map { it.trim() }.distinctBy { it.lowercase() }
-            .filter { it.contains(query, ignoreCase = true) && !it.equals(query, ignoreCase = true) }
-            .sortedWith(String.CASE_INSENSITIVE_ORDER).take(SHOWN)
+            .filter { it.contains(query, ignoreCase = true) && (whole || !it.equals(query, ignoreCase = true)) }
+            .sortedWith(String.CASE_INSENSITIVE_ORDER).take(most)
     }
 
-    fun typedBefore(context: Context): Set<String> = prefs(context).getStringSet(KEY, null).orEmpty().toSet()
+    /** What this phone keeps for the company with the id [company]. */
+    fun typedBefore(context: Context, company: String): Set<String> = prefs(context).getStringSet("$KEY.$company", null).orEmpty().toSet()
 
-    /** Kept when the box is left (the iPhone keeps every letter typed, so its list fills with "El", "Ele"…). */
-    fun remember(context: Context, trade: String) {
-        val value = trade.trim()
-        val before = typedBefore(context)
-        if (value.isEmpty() || (SEEDED + before).any { it.equals(value, ignoreCase = true) }) return
-        prefs(context).edit().putStringSet(KEY, before + value).apply()
+    /**
+     * Keeps [trades] for [company]: what stands in the box when it is left (the iPhone keeps every letter typed, so its list
+     * fills with "El", "Ele"…), and the company's stored list (iOS `register(trades:)`).
+     */
+    fun remember(context: Context, company: String, trades: Collection<String>) {
+        if (company.isBlank()) return
+        val before = typedBefore(context, company)
+        val known = (SEEDED + before).mapTo(HashSet()) { it.lowercase() }
+        val new = trades.map { it.trim() }.filter { it.isNotEmpty() && known.add(it.lowercase()) }
+        if (new.isNotEmpty()) prefs(context).edit().putStringSet("$KEY.$company", before + new).remove(KEY).apply()
     }
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 }
 
-/** The row of suggestions under an "Other" trade's box (iOS `StaffTradeTypeFormSection.customSuggestions`); a tap fills the box. */
+/**
+ * The row of suggestions under an "Other" trade's box (iOS `StaffTradeTypeFormSection.customSuggestions`); a tap fills the box.
+ * Under a sub contractor's trade too (iOS `tradeSuggestions` of both sheets): [known] are the company's own, [most] and
+ * [whole] as in [TradeInventory.suggestions], and what is typed is kept by that sheet's Save ([keeps] false). [company]: the
+ * id of the company whose trades these are.
+ */
 @Composable
-internal fun TradeSuggestions(typed: String, tag: String, modifier: Modifier = Modifier, onPick: (String) -> Unit) {
+internal fun TradeSuggestions(
+    typed: String, tag: String, company: String, modifier: Modifier = Modifier, known: List<String> = emptyList(), most: Int = 6, whole: Boolean = false, keeps: Boolean = true, onPick: (String) -> Unit,
+) {
     val context = LocalContext.current
-    val before = remember { TradeInventory.typedBefore(context) }
     val last by rememberUpdatedState(typed)
-    DisposableEffect(Unit) { onDispose { TradeInventory.remember(context, last) } }
-    val shown = remember(typed) { TradeInventory.suggestions(typed, before) }
+    DisposableEffect(company) { onDispose { if (keeps) TradeInventory.remember(context, company, listOf(last)) } }
+    // Asked at every letter: the company's own list may come while the sheet is open.
+    val shown = remember(typed, known, company) { TradeInventory.suggestions(typed, TradeInventory.typedBefore(context, company) + known, most, whole) }
     if (shown.isEmpty()) return
     Row(modifier.horizontalScroll(rememberScrollState()).testTag("$tag.suggestions"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         shown.forEach { trade ->

@@ -18,6 +18,9 @@ import us.projectplanner.android.rulebook.OfflineSyncResultRow
 interface AlsoWaiting {
     val waiting: StateFlow<Int>
 
+    /** How many [userId] has on this phone, in every organisation: what stays for them when the app signs them out. */
+    suspend fun waitingFor(userId: String): Int = waiting.value
+
     /** Tries each of them again; returns once each has been tried. */
     suspend fun sendAll()
 
@@ -90,7 +93,7 @@ class OfflineSyncControl(
         scope.launch { safely { replayer.undo(entryId) } }
     }
 
-    /** Every queued change on this phone, oldest first. */
+    /** The signed-in person's queued changes, oldest first; one kept for somebody else is never here ([OutboxStore.entries]). */
     val entries: StateFlow<List<OutboxEntry>> = store.entries
 
     /** The person's submitted site audits not saved yet. */
@@ -171,13 +174,21 @@ class OfflineSyncControl(
     }
 
     /**
-     * At sign-out: nothing queued or refused here is kept for the next account (iOS `clearDeviceQueuesOnSignOut`). Site
-     * audit drafts go only when the sign-out is [chosen]; one the app makes by itself keeps them for when that person is
-     * back (RULEBOOK §29 "Sign-out and old copies").
+     * At sign-out. [chosen]: the person's own queued changes and site audit drafts go (they were asked), nobody else's. One the
+     * app makes by itself keeps them all for when that person is back (RULEBOOK §2 "Signed out by the app", §29 "Sign-out and
+     * old copies"), unseen by anybody else. Returns how many are kept for them.
      */
-    suspend fun clearOnSignOut(chosen: Boolean = true) {
-        if (chosen) safely { alsoClear() }
-        safely { replayer.forgetAccount() }
+    suspend fun clearOnSignOut(chosen: Boolean = true): Int {
+        if (chosen) {
+            safely { alsoClear() }
+            safely { replayer.signedOutByPerson() }
+            return 0
+        }
+        val person = replayer.signedInNow
+        var kept = 0
+        safely { kept += others.waitingFor(person) }
+        safely { kept += replayer.keepForLater() }
+        return kept
     }
 
     private suspend fun safely(block: suspend () -> Unit) {

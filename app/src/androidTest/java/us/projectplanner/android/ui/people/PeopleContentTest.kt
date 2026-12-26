@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -795,6 +796,8 @@ class PeopleContentTest {
             else ManageUsersContent(PageState.Ready(manage()), {}, { find.showList(it.kind) }, find::showSegment, {}, find = find)
         }
         rule.onNodeWithTag("operatives.segment.active").assertIsSelected()
+        // iOS `OperativeTabButton`: 34 high.
+        rule.onNodeWithTag("operatives.segment.active").getUnclippedBoundsInRoot().let { assertEquals(34f, (it.bottom - it.top).value, 0.6f) }
         rule.onNodeWithTag("operatives.segment.pending").performClick()
         rule.onNodeWithTag("operatives.segment.pending").assertIsSelected()
         rule.onNodeWithTag("operatives.segment.active").assertIsNotSelected()

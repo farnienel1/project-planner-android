@@ -56,11 +56,10 @@ class DailyOverviewContentTest {
 
     private var backs = 0
     private var nexts = 0
-    private var todays = 0
     private var closes = 0
 
     private fun show(ui: OverviewUi) = rule.setContent {
-        DailyOverviewContent(ui, onClose = { closes++ }, onToday = { todays++ }, onBack = { backs++ }, onNext = { nexts++ })
+        DailyOverviewContent(ui, onClose = { closes++ }, onBack = { backs++ }, onNext = { nexts++ })
     }
 
     /**
@@ -70,7 +69,7 @@ class DailyOverviewContentTest {
     @Test fun whoeverMayNotSeeItHasThePageClosed() {
         var canOpen by mutableStateOf<Boolean?>(null)
         rule.setContent {
-            DailyOverviewGate(canOpen, onClose = { closes++ }) { DailyOverviewContent(OverviewUi.Loading, onClose = {}, onToday = {}, onBack = {}, onNext = {}) }
+            DailyOverviewGate(canOpen, onClose = { closes++ }) { DailyOverviewContent(OverviewUi.Loading, onClose = {}, onBack = {}, onNext = {}) }
         }
         rule.onNodeWithTag("dailyOverview").assertExists()
         rule.runOnIdle { canOpen = true }
@@ -82,7 +81,7 @@ class DailyOverviewContentTest {
 
     /** iOS starts the day's name at `.title2`, 22 (DailyOverviewView.swift:315–320), and makes it smaller only when it does not fit. */
     @Test fun theDaysNameStartsAtTheIphonesSize() {
-        rule.setContent { ProjectPlannerTheme { DailyOverviewContent(OverviewUi.Ready(view().copy(dayLabel = "Tue 8")), onClose = {}, onToday = {}, onBack = {}, onNext = {}) } }
+        rule.setContent { ProjectPlannerTheme { DailyOverviewContent(OverviewUi.Ready(view().copy(dayLabel = "Tue 8")), onClose = {}, onBack = {}, onNext = {}) } }
         rule.assertTextSize("dailyOverview.dayLabel", 22.sp)
     }
 
@@ -116,7 +115,7 @@ class DailyOverviewContentTest {
     /** iOS `overtimeStatText`: the rulebook's sum, else its clock hours; the hint shows on a set-window weekend day. */
     @Test fun theOvertimeAndWeekendWindowFigures() {
         var shown by mutableStateOf(view())
-        rule.setContent { DailyOverviewContent(OverviewUi.Ready(shown), onClose = {}, onToday = {}, onBack = {}, onNext = {}) }
+        rule.setContent { DailyOverviewContent(OverviewUi.Ready(shown), onClose = {}, onBack = {}, onNext = {}) }
         rule.onNodeWithText("0.5h OT").assertIsDisplayed()
         rule.onNodeWithTag("dailyOverview.standardHint", useUnmergedTree = true).assertDoesNotExist()
         rule.runOnIdle { shown = view().copy(overtimeText = "4.5h OT × 1.5 = 6.75h", standardLabel = "Weekend window hrs", standardHint = "07:30–13:00 counts as a full day") }
@@ -147,14 +146,15 @@ class DailyOverviewContentTest {
         show(OverviewUi.Ready(view(isToday = false)))
         rule.onNodeWithTag("dailyOverview.back").performClick()
         rule.onNodeWithTag("dailyOverview.chevronRight").performClick()
-        rule.onNodeWithTag("dailyOverview.today").performClick()
         rule.onNodeWithTag("dailyOverview.close").performClick()
-        assertEquals(listOf(1, 1, 1, 1), listOf(backs, nexts, todays, closes))
+        assertEquals(listOf(1, 1, 1), listOf(backs, nexts, closes))
     }
 
-    @Test fun todayHasNoTodayButton() {
-        show(OverviewUi.Ready(view(isToday = true)))
+    /** Known issue #677 (4): the iPhone has the arrows and "View by date" only. */
+    @Test fun noDayHasATodayButton() {
+        show(OverviewUi.Ready(view(isToday = false)))
         rule.onNodeWithTag("dailyOverview.today").assertDoesNotExist()
+        rule.onNodeWithTag("dailyOverview.viewByDate").assertIsDisplayed()
     }
 
     @Test fun leaveThatCouldNotBeWorkedOutSaysSo() {
@@ -177,7 +177,7 @@ class DailyOverviewContentTest {
 
     /** Known issue #970, as iOS: without a connection the day says when its rows are from, complete or not. */
     @Test fun offlineSaysWhenTheRowsAreFrom() = rule.assertSaysLastUpdatedOffline("dailyOverview.lastUpdated") {
-        DailyOverviewContent(OverviewUi.Ready(view()), onClose = {}, onToday = {}, onBack = {}, onNext = {})
+        DailyOverviewContent(OverviewUi.Ready(view()), onClose = {}, onBack = {}, onNext = {})
     }
 
     /** Q149, as the website and the iPhone: with bank holidays that could not be loaded the page works, and says nothing of it. */
@@ -196,7 +196,7 @@ class DailyOverviewContentTest {
 
     private fun showEditable(ui: OverviewUi, notice: BookingEditRouting.Outcome? = null) = rule.setContent {
         DailyOverviewContent(
-            ui, onClose = {}, onToday = {}, onBack = {}, onNext = {},
+            ui, onClose = {}, onBack = {}, onNext = {},
             onEditRow = { edits += it }, notice = notice?.let { BookingEditRouting.Notice(1, it) },
             onNoticeShown = { id -> assertEquals(1L, id); noticesShown++ },
         )
@@ -224,7 +224,7 @@ class DailyOverviewContentTest {
         var id = 0L
         rule.setContent {
             DailyOverviewContent(
-                OverviewUi.Ready(view()), onClose = {}, onToday = {}, onBack = {}, onNext = {},
+                OverviewUi.Ready(view()), onClose = {}, onBack = {}, onNext = {},
                 onEditRow = { edits += it }, notice = outcome?.let { BookingEditRouting.Notice(id, it) },
                 onNoticeShown = { noticesShown++ },
             )
@@ -283,7 +283,7 @@ class DailyOverviewContentTest {
     @Test fun aRowWithAQueuedDeleteSaysItWillBeDeleted() {
         val ui = OverviewUi.Ready(view().copy(pendingRowIds = setOf("b1"), pendingLabel = "Pending sync", pendingChanges = mapOf("b1" to PendingChangeUi(QueuedBookingChange.Kind.DELETE))))
         rule.showUnderEachCondition(content = {
-            DailyOverviewContent(ui, onClose = {}, onToday = {}, onBack = {}, onNext = {})
+            DailyOverviewContent(ui, onClose = {}, onBack = {}, onNext = {})
         }) { condition ->
             rule.onNodeWithTag("dailyOverview.row.b1").performScrollTo()
             val words = rule.onNodeWithTag("dailyOverview.row.b1.pendingSync.change", useUnmergedTree = true)
@@ -325,7 +325,7 @@ class DailyOverviewContentTest {
     /** The iPhone's header always names the day it is on: here it was blank until the day was in, and with no rules. */
     @Test fun theDayIsNamedWhileItLoadsAndWithNoRules() {
         var ui by mutableStateOf<OverviewUi>(OverviewUi.Loading)
-        rule.setContent { DailyOverviewContent(ui, onClose = {}, onToday = {}, onBack = {}, onNext = {}, dayKey = "2026-12-08") }
+        rule.setContent { DailyOverviewContent(ui, onClose = {}, onBack = {}, onNext = {}, dayKey = "2026-12-08") }
         for (state in listOf(OverviewUi.Loading, OverviewUi.RulesUnavailable)) {
             rule.runOnIdle { ui = state }
             rule.onNodeWithTag("dailyOverview.dayLabel", useUnmergedTree = true).assertTextEquals("Tuesday, 8 December 2026")
@@ -346,7 +346,7 @@ class DailyOverviewContentTest {
         rule.setContent {
             DailyOverviewContent(
                 OverviewUi.Ready(bookLabourView(canBookLabour = true)),
-                onClose = {}, onToday = {}, onBack = {}, onNext = {}, onBookLabour = { opened += it },
+                onClose = {}, onBack = {}, onNext = {}, onBookLabour = { opened += it },
             )
         }
         rule.onNodeWithText("Half-day unbooked").assertExists()
@@ -367,7 +367,7 @@ class DailyOverviewContentTest {
         rule.showUnderEachCondition(content = {
             DailyOverviewContent(
                 OverviewUi.Ready(bookLabourView(canBookLabour = true)),
-                onClose = {}, onToday = {}, onBack = {}, onNext = {},
+                onClose = {}, onBack = {}, onNext = {},
             )
         }) { _ ->
             rule.onNodeWithTag("dailyOverview.bookLabour").assertUsable()
@@ -380,7 +380,7 @@ class DailyOverviewContentTest {
     /** The day shrinks to fit its line, as on the iPhone: a long one was cut off on a 412 dp phone. */
     @Test fun aLongDayIsWholeAtNormalText() {
         rule.showAtNormalTextOn(content = {
-            DailyOverviewContent(OverviewUi.Ready(view(isToday = false).copy(dayKey = "2026-12-09", dayLabel = "Wednesday, 9 December 2026")), onClose = {}, onToday = {}, onBack = {}, onNext = {})
+            DailyOverviewContent(OverviewUi.Ready(view(isToday = false).copy(dayKey = "2026-12-09", dayLabel = "Wednesday, 9 December 2026")), onClose = {}, onBack = {}, onNext = {})
         }) { rule.onNodeWithTag("dailyOverview.dayLabel", useUnmergedTree = true).assertTextEquals("Wednesday, 9 December 2026").assertTextNotCut() }
     }
 
@@ -399,14 +399,12 @@ class DailyOverviewContentTest {
                         PersonRow("m2", "Max Mo", "MM", "17:00–19:00", "2h", "manager", personKey = "P3", tone = "otOnly", overtimeColour = true),
                     ))),
                 )),
-                onClose = { closes++ }, onToday = { todays++ }, onBack = { backs++ }, onNext = { nexts++ },
+                onClose = { closes++ }, onBack = { backs++ }, onNext = { nexts++ },
             )
         }) { condition ->
             rule.onNodeWithTag("dailyOverview.close").assertUsable().performClick()
             rule.assertTextsNotCut("dailyOverview.close")
             rule.assertTextsNotCut("dailyOverview.title")
-            rule.onNodeWithTag("dailyOverview.today").assertUsable().performClick()
-            rule.textOf("dailyOverview.today").assertTextNotCut()
             rule.onNodeWithTag("dailyOverview.viewByDate").assertUsable()
             rule.textOf("dailyOverview.viewByDate").assertTextNotCut()
             rule.onNodeWithTag("dailyOverview.back").assertUsable().performClick()
@@ -428,6 +426,6 @@ class DailyOverviewContentTest {
             if (condition.dark) rule.onNodeWithText("Ollie Op", useUnmergedTree = true).assertStandsOutInDark()
         }
         val times = PhoneCondition.entries.size
-        assertEquals(listOf(times, times, times, times), listOf(closes, todays, backs, nexts))
+        assertEquals(listOf(times, times, times), listOf(closes, backs, nexts))
     }
 }

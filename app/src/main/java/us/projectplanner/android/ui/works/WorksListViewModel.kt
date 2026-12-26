@@ -316,7 +316,7 @@ class WorksListViewModel @Inject constructor(
             var generation: Int? = null
             // Online behind a queued My list, this waits for the queue to send it, as iOS waits for Firestore's answer
             // ([OwnAccountWriter.saveMyWorksPicks]); the haptic plays once, when it settles.
-            val result = writer.saveMyWorksPicks(s, open.kind, open.ids) {
+            val result = writer.saveMyWorksPicks(s, open.kind, open.ids, storedIds = latestPicker?.storedIds) {
                 generation = ++saveGeneration
                 // Not a sheet opened again since (its own Save has not been tapped).
                 if (sheetState.value?.saving == true) closePicker()

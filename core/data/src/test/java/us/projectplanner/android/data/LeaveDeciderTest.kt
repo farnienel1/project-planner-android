@@ -89,6 +89,32 @@ class LeaveDeciderTest {
                     }.map(::JsonPrimitive),
                 )
             },
+            // Whether the record still waits (canned, as leaveDecisions.ts for the records here): other days, somebody else's
+            // answer or a record that is gone close it; this person's own answer, sent before, is made.
+            "leaveDecisionState" to { a: JsonArray ->
+                val i = a[0].jsonObject
+                states += i
+                val stored = i["stored"] as? JsonObject
+                fun JsonObject.word(name: String) = (this[name] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                val asked = stored?.word("cancellationRequestedByUserId") != null
+                val offered = when (stored?.word("status")) {
+                    "pending" -> listOf("approve", "decline")
+                    "approved" -> if (asked) listOf("approveCancellation", "keepBooking") else emptyList()
+                    else -> emptyList()
+                }
+                val action = i.word("action")
+                val sentBefore = i["sentBefore"] == JsonPrimitive(true)
+                val seen = i["seen"] as? JsonObject
+                JsonPrimitive(
+                    when {
+                        action in offered -> if (seen?.word("endDayKey") != null && seen.word("endDayKey") != stored?.word("endDayKey")) "closed" else "open"
+                        action == "approveCancellation" -> if (stored == null && sentBefore) "made" else "closed"
+                        stored?.word("approvedByUserId") == i.word("approverUid") -> "made"
+                        else -> "closed"
+                    },
+                )
+            },
+            "LEAVE_DECISION_CLOSED_MESSAGE" to { _: JsonArray -> JsonPrimitive(closedWords) },
             "holidayDecisionWriteFields" to { a: JsonArray -> decisionFields(a[0].jsonObject) },
             "HOLIDAY_DECISION_SERVER_TIME_FIELDS" to { _: JsonArray -> JsonArray(listOf(JsonPrimitive("approvedAt"))) },
             "holidayCancellationRefusalWriteFields" to { _: JsonArray ->
@@ -136,6 +162,15 @@ class LeaveDeciderTest {
             },
         )).filterKeys { it !in silent },
     )
+
+    private val closedWords = "Already decided by somebody else."
+
+    /** What `leaveDecisionState` was asked. */
+    private val states = mutableListOf<JsonObject>()
+
+    /** The tests that are not about what the screen showed: nothing shown is known. */
+    private suspend fun LeaveDecider.decide(session: Session, basis: LeaveDecisionBasis, recordId: String, decision: LeaveDecision) =
+        decide(session, basis, recordId, decision, seen = null)
 
     /** Which request the two notices were asked about (`cancellationRequestedAtMs`). */
     private val askedAt = mutableListOf<Pair<String, JsonElement?>>()
@@ -210,34 +245,58 @@ class LeaveDeciderTest {
     @Test fun approvedLeaveWithNoCancellationRequestIsNeverDeleted() = runTest {
         // The (canned) queue keeps it and the reader says approved, but the reader's record names no cancellation request.
         val sink = sink(cancellation = true, requested = false)
-        assertEquals(LeaveDecisionResult.NoLongerWaiting, decider(engine(), sink).decide(session, basis, "h1", LeaveDecision.ApproveCancellation))
+        assertEquals(LeaveDecisionResult.Closed(closedWords), decider(engine(), sink).decide(session, basis, "h1", LeaveDecision.ApproveCancellation))
         assertTrue(sink.committed.all { it.isEmpty() })
         assertTrue(sink.committedUpdates.isEmpty())
+    }
+
+    /** Point 34: the days on the screen are the ones decided on. Changed meanwhile: closed, and nothing is written. */
+    @Test fun otherDaysThanTheScreenShowedAreNotDecidedOn() = runTest {
+        val seen = JsonObject(mapOf("endDayKey" to JsonPrimitive("2026-12-08")))
+        val sink = sink().apply { docs[path] = JsonObject(docs.getValue(path) + ("endDayKey" to JsonPrimitive("2026-12-11"))) }
+        assertEquals(LeaveDecisionResult.Closed(closedWords), decider(engine(), sink).decide(session, basis, "h1", LeaveDecision.Approve, seen))
+        assertTrue(sink.committedUpdates.isEmpty())
+        assertEquals("what the screen showed is what is asked", seen, states.single()["seen"])
+        sink.docs[path] = JsonObject(sink.docs.getValue(path) + seen)
+        assertEquals(LeaveDecisionResult.Saved, decider(engine(), sink).decide(session, basis, "h1", LeaveDecision.Approve, seen))
+    }
+
+    /** The server stored it and its answer was lost, so Firestore runs the transaction again: saved, written once, told once. */
+    @Test fun aDecisionWhoseAnswerWasLostIsSavedOnce() = runTest {
+        for (decision in listOf(LeaveDecision.Approve, LeaveDecision.ApproveCancellation)) {
+            told.clear()
+            val sink = sink(cancellation = decision == LeaveDecision.ApproveCancellation).apply { lostReplies.addLast(null) }
+            assertEquals("$decision", LeaveDecisionResult.Saved, decider(engine(), sink).decide(session, basis, "h1", decision))
+            assertEquals(2, sink.transactionRuns)
+            assertEquals("$decision", 1, if (decision == LeaveDecision.Approve) sink.committedUpdates.size else sink.committed.count { it.isNotEmpty() })
+            assertEquals("the requester is told, once", 1, told.size)
+            assertEquals(JsonPrimitive(true), states.last()["sentBefore"])
+        }
     }
 
     @Test fun aRecordTheReaderCannotReadIsNoLongerWaiting() = runTest {
         // The reader answers, but with no record (an unreadable document): left alone, not "Couldn't load the rules".
         val engine = engine(unreadable = true)
         val sink = sink()
-        assertEquals(LeaveDecisionResult.NoLongerWaiting, decider(engine, sink).decide(session, basis, "h1", LeaveDecision.Approve))
+        assertEquals(LeaveDecisionResult.Closed(closedWords), decider(engine, sink).decide(session, basis, "h1", LeaveDecision.Approve))
         assertTrue(sink.committedUpdates.isEmpty())
     }
 
     @Test fun aRecordThatChangedKindIsLeftAlone() = runTest {
         // A request that became a cancellation request (or the other way round) since the card was drawn.
         val toCancellation = sink(cancellation = true)
-        assertEquals(LeaveDecisionResult.NoLongerWaiting, decider(engine(), toCancellation).decide(session, basis, "h1", LeaveDecision.Approve))
+        assertEquals(LeaveDecisionResult.Closed(closedWords), decider(engine(), toCancellation).decide(session, basis, "h1", LeaveDecision.Approve))
         val toPending = sink()
-        assertEquals(LeaveDecisionResult.NoLongerWaiting, decider(engine(), toPending).decide(session, basis, "h1", LeaveDecision.ApproveCancellation))
+        assertEquals(LeaveDecisionResult.Closed(closedWords), decider(engine(), toPending).decide(session, basis, "h1", LeaveDecision.ApproveCancellation))
         assertTrue(toCancellation.committedUpdates.isEmpty() && toPending.committed.all { it.isEmpty() })
     }
 
     @Test fun aRecordNoLongerWaitingOrGoneIsLeftAlone() = runTest {
         val decided = sink()
-        assertEquals(LeaveDecisionResult.NoLongerWaiting, decider(engine(waiting = false), decided).decide(session, basis, "h1", LeaveDecision.Approve))
+        assertEquals(LeaveDecisionResult.Closed(closedWords), decider(engine(waiting = false), decided).decide(session, basis, "h1", LeaveDecision.Approve))
         assertTrue(decided.committedUpdates.isEmpty())
         val gone = FakeSink()
-        assertEquals(LeaveDecisionResult.NoLongerWaiting, decider(engine(), gone).decide(session, basis, "h1", LeaveDecision.Approve))
+        assertEquals(LeaveDecisionResult.Closed(closedWords), decider(engine(), gone).decide(session, basis, "h1", LeaveDecision.Approve))
         assertTrue(gone.committedUpdates.isEmpty())
     }
 
@@ -254,7 +313,7 @@ class LeaveDeciderTest {
     }
 
     @Test fun withoutARulebookAnswerNothingIsWritten() = runTest {
-        for (silent in listOf("offlineAvailability", "parseHolidayDocuments", "leaveDecisionActions", "holidayDecisionWriteFields", "HOLIDAY_DECISION_SERVER_TIME_FIELDS")) {
+        for (silent in listOf("offlineAvailability", "parseHolidayDocuments", "leaveDecisionActions", "leaveDecisionState", "LEAVE_DECISION_CLOSED_MESSAGE", "holidayDecisionWriteFields", "HOLIDAY_DECISION_SERVER_TIME_FIELDS")) {
             val sink = sink()
             assertEquals(silent, LeaveDecisionResult.RulesUnavailable, decider(engine(silent = setOf(silent)), sink).decide(session, basis, "h1", LeaveDecision.Approve))
             assertTrue(silent, sink.committedUpdates.isEmpty())
@@ -294,9 +353,9 @@ class LeaveDeciderTest {
 
     @Test fun keepBookingNeedsACancellationRequest() = runTest {
         val pending = sink()
-        assertEquals(LeaveDecisionResult.NoLongerWaiting, decider(engine(), pending).decide(session, basis, "h1", LeaveDecision.KeepBooking))
+        assertEquals(LeaveDecisionResult.Closed(closedWords), decider(engine(), pending).decide(session, basis, "h1", LeaveDecision.KeepBooking))
         val notAsked = sink(cancellation = true, requested = false)
-        assertEquals(LeaveDecisionResult.NoLongerWaiting, decider(engine(), notAsked).decide(session, basis, "h1", LeaveDecision.KeepBooking))
+        assertEquals(LeaveDecisionResult.Closed(closedWords), decider(engine(), notAsked).decide(session, basis, "h1", LeaveDecision.KeepBooking))
         assertTrue(pending.committedUpdates.isEmpty() && notAsked.committedUpdates.isEmpty())
         assertTrue(told.isEmpty())
     }

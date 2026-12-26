@@ -33,6 +33,7 @@ class PayrunRecordsTest {
     private val engine = ReportEngine(
         *names.map { (constant, name) -> constant to { _: JsonArray -> JsonPrimitive(name) } }.toTypedArray(),
         "reportReadsCheck" to ReportWorld().engine.answers.getValue("reportReadsCheck"),
+        *figureDateAnswers.toList().toTypedArray(),
     )
     private val reads = ReportServerReads().apply {
         collections["$org/settings?userId=ollie"] = listOf(StoredDocument("sheet-1", figuresObj("userId" to "ollie")))
@@ -71,6 +72,22 @@ class PayrunRecordsTest {
             assertTrue(name, read() is PayrunRecords.Stopped)
             assertEquals(name, JsonPrimitive(true), engine.input("reportReadsCheck")["payrunRecordsFailed"])
         }
+    }
+
+    /** RULEBOOK §7, 1.190.0: with a stored date no calendar has nobody can say which pay run a record is in: it was not read. */
+    @Test fun aStoredDateNoCalendarHasIsARecordNotRead() = runTest {
+        for (name in names.values) {
+            val before = reads.collections.getValue("$org/$name")
+            reads.collections["$org/$name"] = before + StoredDocument("odd", figuresObj("userId" to "pat", "date" to ODD_DATE))
+            assertTrue(name, read() is PayrunRecords.Stopped)
+            assertEquals(name, JsonPrimitive(true), engine.input("reportReadsCheck")["payrunRecordsFailed"])
+            reads.collections["$org/$name"] = before
+        }
+        reads.collections["$org/settings?userId=pat"] = listOf(StoredDocument("sheet-3", figuresObj("userId" to "pat", "weekStart" to ODD_DATE)))
+        assertTrue(read() is PayrunRecords.Stopped)
+        assertEquals(strings("Pat Paye"), engine.input("reportReadsCheck")["timesheetsFailedNames"])
+        engine.answers -= "recordDatesOffCalendar"
+        assertEquals(PayrunRecords.RulesUnavailable, read())
     }
 
     /** The rulebook would let it through though a read failed, or has no words: never a Snapshot from part of it. */

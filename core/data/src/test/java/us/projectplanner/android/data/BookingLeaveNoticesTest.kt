@@ -457,7 +457,7 @@ class BookingLeaveNoticesTest {
     @Test fun signingOutClearsTheHeldNotices() = runTest {
         val n = notices()
         n.leaveRequested(leave(), pendingSync = true)
-        n.forgotten()
+        n.forgotten(leave().actorUid)
         assertTrue(queue.all().isEmpty())
     }
 
@@ -465,7 +465,7 @@ class BookingLeaveNoticesTest {
         // The sign-out's clear is awaited, so a notice the next account holds afterwards is never wiped by it.
         val n = notices()
         n.leaveRequested(leave(), pendingSync = true)
-        n.forgotten()
+        n.forgotten(leave().actorUid)
         val next = leave(holidayId = "H-2").copy(actorUid = "uid-bob", requesterUserId = "uid-bob")
         n.leaveRequested(next, pendingSync = true)
         testScheduler.runCurrent()

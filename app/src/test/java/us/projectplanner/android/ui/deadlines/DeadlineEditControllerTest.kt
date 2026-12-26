@@ -168,6 +168,26 @@ class DeadlineEditControllerTest {
         assertNull(c.form.value!!.fileName)
     }
 
+    /** "Stop waiting" (known issue #1131): Save is there again, with the file the form had. */
+    @Test fun aFileOnItsWayCanBeLetGo() = runTest {
+        val c = attaching()
+        c.openEdit("D-1")
+        runCurrent()
+        c.pickFile(picked("first.pdf"))
+        runCurrent()
+        val slow = CompletableDeferred<Unit>()
+        var wanted: Boolean? = null
+        c.bringFile { stillWanted -> slow.await(); wanted = stillWanted() }
+        runCurrent()
+        assertTrue(c.fileComing.value)
+        c.stopWaiting()
+        assertFalse(c.fileComing.value)
+        slow.complete(Unit)
+        runCurrent()
+        assertEquals(false, wanted)
+        assertEquals("first.pdf", c.form.value!!.fileName)
+    }
+
     /** A file that is slow to come is let go by picking another: the one picked last is kept, whichever comes last. */
     @Test fun theFilePickedLastIsTheDeadlines() = runTest {
         val c = attaching()
@@ -447,7 +467,7 @@ class DeadlineEditControllerTest {
         runCurrent()
         // Olly, and somebody no longer offered: neither is on this job.
         assertEquals(listOf("u-olly", "u-gone"), c.form.value!!.fields.people)
-        assertEquals("kept at the end of the list", DeadlinePerson("u-gone", "Gone Person"), c.form.value!!.people.last())
+        assertEquals("kept, and shown first (1.190.0, point 39)", DeadlinePerson("u-gone", "Gone Person", ALREADY_ON_IT), c.form.value!!.people.first())
         assertFalse(c.form.value!!.allLive)
         c.change(c.form.value!!.liveTapped())
         runCurrent()
@@ -499,12 +519,28 @@ class DeadlineEditControllerTest {
         assertEquals("2026-12-01" to "2027-01-08", ui.fields.startDayKey to ui.fields.dueDayKey)
         assertEquals("the linked audit is kept", DeadlineAudit("A-1", "Snagging"), ui.draft.siteAudit)
         // Somebody on it who is no longer offered stays, under the name stored with it.
-        assertEquals(listOf(DeadlinePerson("u-olly", "Olly Operative"), DeadlinePerson("u-gone", "Gone Person")), ui.draft.people)
+        assertEquals(listOf(DeadlinePerson("u-olly", "Olly Operative"), DeadlinePerson("u-gone", "Gone Person", ALREADY_ON_IT)), ui.draft.people)
         editing.answers += DeadlineSave.NothingToSave
         c.saveForm()
         runCurrent()
         assertEquals(listOf("edit D-1"), editing.asked)
         assertNull(c.form.value)
+    }
+
+    /** Points 39 and 40: an id in another letter case is the same person, ticked once and saved as it is stored; no answer opens no form. */
+    @Test fun somebodyOfferedUnderAnotherSpellingIsNotShownTwice() = runTest {
+        choices = choices!!.copy(people = listOf(DeadlinePerson("U-OLLY", "Olly Operative"), DeadlinePerson("u-max", "Max Manager")))
+        val c = controller()
+        c.openEdit("D-1")
+        runCurrent()
+        assertEquals(listOf("u-gone", "u-olly", "u-max"), c.form.value!!.people.map { it.id })
+        assertEquals(listOf("u-olly", "u-gone"), c.form.value!!.draft.people.map { it.id })
+        c.pageClosed()
+        engine.without += "deadlineFormKept"
+        c.openEdit("D-1")
+        runCurrent()
+        assertNull(c.form.value)
+        assertTrue(c.alert.value is DeadlineAlert.RulesUnavailable)
     }
 
     /** No day is ever filled in for a due date that is not there, nor a reminder or a start. */

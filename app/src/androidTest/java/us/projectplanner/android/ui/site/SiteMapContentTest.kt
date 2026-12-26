@@ -112,6 +112,9 @@ class SiteMapContentTest {
         scrollTo("siteMap.map.pin.p1")
         rule.onNodeWithContentDescription("P1 High Street, Project").assertIsDisplayed()
         rule.onNodeWithContentDescription("S1 Mews, Small Works").assertIsDisplayed()
+        // Under each pin, as the iPhone's markers.
+        rule.onNodeWithTag("siteMap.map.name.p1", useUnmergedTree = true).assertTextEquals("P1 High Street").assertIsDisplayed()
+        rule.onNodeWithTag("siteMap.map.name.s1", useUnmergedTree = true).assertTextEquals("S1 Mews").assertIsDisplayed()
         rule.onNodeWithTag("siteMap.map.credit").assertExists()
         rule.onNodeWithText("© OpenStreetMap contributors", useUnmergedTree = true).assertExists()
         scrollTo("siteMap.hint")
@@ -162,6 +165,9 @@ class SiteMapContentTest {
         show(ui.copy(page = PageState.Ready(page.copy(jobs = listOf(under, placed, waitingForItsPostcode, small)))))
         scrollTo("siteMap.map")
         assertEquals(rule.onNodeWithTag("siteMap.map.pin.p1").getUnclippedBoundsInRoot(), rule.onNodeWithTag("siteMap.map.pin.p9").getUnclippedBoundsInRoot())
+        // The name of the pin on top: two names are never written over each other.
+        rule.onNodeWithTag("siteMap.map.name.p1", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("siteMap.map.name.p9", useUnmergedTree = true).assertIsNotDisplayed()
         rule.onNodeWithTag("siteMap.map.pin.p9").performClick()
         assertEquals("a tap reaches the pin on top only", "p1", selections.last())
         rule.runOnIdle { ui = ui.copy(selected = null) }

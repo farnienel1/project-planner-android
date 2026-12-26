@@ -10,6 +10,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import us.projectplanner.android.data.offline.WaitingChanges
 import us.projectplanner.android.data.phoneAppCheck
 import us.projectplanner.android.data.AccountDeleter
 import us.projectplanner.android.data.AccountDeletionHandover
@@ -24,6 +25,8 @@ import us.projectplanner.android.data.push.OpenAppPush
 import us.projectplanner.android.data.push.PushRegistrationStatus
 import us.projectplanner.android.data.push.PushTestSender
 import us.projectplanner.android.data.push.PushTokenRegistrar
+import us.projectplanner.android.rulebook.waitingChangesKeptText
+import us.projectplanner.android.ui.auth.SignedOutNotice
 import us.projectplanner.android.ui.pay.SharedPreferencesNoteDrafts
 import us.projectplanner.android.ui.push.SharedPreferencesPushTokenMemory
 import us.projectplanner.android.ui.push.firebaseMessagingToken
@@ -65,6 +68,7 @@ import us.projectplanner.android.ui.people.UserDeleteNotices
 import us.projectplanner.android.ui.home.SharedPreferencesHomeMetricsStore
 import us.projectplanner.android.ui.home.HomeQuickActionStore
 import us.projectplanner.android.ui.home.SharedPreferencesHomeQuickActionStore
+import us.projectplanner.android.ui.site.SharedPreferencesKeptSignatures
 import us.projectplanner.android.ui.warnings.SharedPreferencesWarningsSortStore
 import us.projectplanner.android.ui.warnings.WarningsSortStore
 import us.projectplanner.android.ui.settings.AppearancePreference
@@ -147,6 +151,7 @@ import us.projectplanner.android.data.PushTapResolver
 import us.projectplanner.android.data.write.FirestoreWriteSink
 import us.projectplanner.android.data.offline.OfflineSyncResultStore
 import us.projectplanner.android.ui.offline.AndroidSyncResultNotifier
+import us.projectplanner.android.ui.offline.ownChangeTitle
 import us.projectplanner.android.ui.push.AndroidPostedNotifications
 import us.projectplanner.android.ui.push.AppIconNumber
 import us.projectplanner.android.data.reminders.LocalReminderSchedule
@@ -165,10 +170,12 @@ import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.FirebaseObjectStore
 import us.projectplanner.android.data.PayeClaimEditor
 import us.projectplanner.android.data.TimesheetEntryReviewer
+import us.projectplanner.android.data.TimesheetNotSaved
 import us.projectplanner.android.data.OwnTimesheetEntriesSaver
 import us.projectplanner.android.data.OwnTimesheetNotes
 import us.projectplanner.android.data.OwnTimesheetRevisions
 import us.projectplanner.android.data.OwnTimesheetSaver
+import us.projectplanner.android.data.DeclinedEntryNotifier
 import us.projectplanner.android.data.TimesheetEntryAmountEditor
 import us.projectplanner.android.data.TimesheetSubmittedNotifier
 import us.projectplanner.android.data.PersonalSiteAuditEditor
@@ -186,6 +193,7 @@ import us.projectplanner.android.data.BookingSaver
 import us.projectplanner.android.data.replaceFollowUps
 import us.projectplanner.android.data.SubcontractorBookingSaver
 import us.projectplanner.android.data.LateRefusals
+import us.projectplanner.android.data.ReplaceQuestions
 import us.projectplanner.android.data.offline.OutboxSync
 import us.projectplanner.android.data.offline.ReplaySessionContext
 import kotlinx.coroutines.flow.map
@@ -372,8 +380,10 @@ object DataModule {
 
     /** The queue of changes made offline (parity A81), kept in the app's private files across restarts. */
     @Provides @Singleton
-    fun provideOutboxStore(@ApplicationContext context: Context, engine: RulebookEngine): OutboxStore =
+    fun provideOutboxStore(@ApplicationContext context: Context, engine: RulebookEngine, auth: AuthRepository): OutboxStore =
         OutboxStore(engine, AtomicOutboxFile(File(context.filesDir, "offline-outbox.json")))
+            // From the first screen on, nobody sees what is kept for somebody else; [OutboxSync] follows who signs in after.
+            .also { it.showOnly(auth.currentUid) }
 
     /** Refused booking changes kept for "Not synced" (RULEBOOK §2 1.86.0): on this phone only, never Firestore. */
     @Provides @Singleton
@@ -393,6 +403,7 @@ object DataModule {
         notices: BookingLeaveNotices,
         cancelled: BookingCancelledNotifier,
         reopened: OvertimeReopenNotifier,
+        memberships: OrganizationMemberships,
     ): OutboxReplayer = OutboxReplayer(
         store, writer, engine, CoroutineScope(SupervisorJob() + Dispatchers.Default),
         results = results,
@@ -405,6 +416,12 @@ object DataModule {
         cancelled = cancelled,
         // A queued edit, delete or Replace that reopens an overtime line tells the person (RULEBOOK §25).
         reopened = reopened,
+        // What waited for somebody who was signed out by the app (RULEBOOK §2, 1.190.0). A short list of companies is no list.
+        waiting = WaitingChanges(engine, replayContext::openOrganizationId, {
+            replayContext.session?.let { memberships.membershipIds(it) }?.takeIf { it.complete }?.ids
+        }),
+        // "Not synced" names a change as the sync list does.
+        titleOf = { entry -> ownChangeTitle(entry.actionId)?.let(context::getString) },
     )
 
     /**
@@ -593,6 +610,10 @@ object DataModule {
         queued = replayer,
     )
 
+    /** The question before a Replace of a booking on a signed timesheet: one for the whole app, over whichever page is open. */
+    @Provides @Singleton
+    fun provideReplaceQuestions(): ReplaceQuestions = ReplaceQuestions()
+
     /** Late refusals of booking writes, for the app-wide "Change not saved" alert (iOS `SDKPendingWrites.lateRefusal`). */
     @Provides @Singleton
     fun provideLateRefusals(replayContext: ReplaySessionContext): LateRefusals =
@@ -600,8 +621,8 @@ object DataModule {
 
     /**
      * A booking save (S4, wired by the Schedule booking wizard, S5; iOS `ScheduleOperativeView.proceedWithBooking`):
-     * the "You've Been Booked" notices ([BookingLeaveNotices]), the Replace's signed-timesheet warning
-     * ([SignedTimesheetSheets]), the company-switch check (the open session's organisation), the account check and a
+     * the "You've Been Booked" notices ([BookingLeaveNotices]), the question before a Replace on a signed
+     * timesheet ([SignedTimesheetSheets], [ReplaceQuestions]), the company-switch check (the open session's organisation), the account check and a
      * late refusal's alert. One for the whole app: its saves run one after the other.
      * What a Replace deletes is told as "Booking cancelled" and the overtime reopen notice. Notices run in the app's scope.
      */
@@ -617,6 +638,7 @@ object DataModule {
         lateRefusals: LateRefusals,
         cancelled: BookingCancelledNotifier,
         reopened: OvertimeReopenNotifier,
+        replaceQuestions: ReplaceQuestions,
     ): BookingSaver = BookingSaver(
         engine = engine,
         writer = writer,
@@ -625,6 +647,7 @@ object DataModule {
         online = connectivity.isOnline,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         signedSheets = sheets,
+        askReplace = replaceQuestions::ask,
         // For each booking a Replace deletes: "Booking cancelled" (RULEBOOK §13) and the overtime reopen notice (§25).
         replaceFollowUps = cancelled.replaceFollowUps().and(reopened.replaceFollowUps()),
         openOrganizationId = replayContext::openOrganizationId,
@@ -828,7 +851,10 @@ object DataModule {
         engine: RulebookEngine,
         writer: FirestoreWriter,
         connectivity: Connectivity,
-    ): ToolboxSigner = ToolboxSigner(engine, writer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+        @ApplicationContext context: Context,
+    ): ToolboxSigner = ToolboxSigner(
+        engine, writer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default), SharedPreferencesKeptSignatures(context),
+    )
 
     /**
      * Issuing a toolbox talk and sending it to more people (parity A54, RULEBOOK §39): `toolboxTalkIssueWrite` /
@@ -974,10 +1000,11 @@ object DataModule {
         signedIn = { auth.currentUid == it.uid },
     )
 
-    /** "Resend sign-up email" (parity A55, A56): `pickOpenInvitation`, then Add user's set-up email for that invitation. Online only. */
+    /** "Resend sign-up email" (parity A55, A56): `pickOpenInvitation` (or a new one, `resendInvitationPlan`), then Add user's set-up email for that invitation. Online only. */
     @Provides @Singleton
-    fun provideSignUpEmailResender(engine: RulebookEngine, reads: UserDeleteReads, adder: UserAdder, connectivity: Connectivity): SignUpEmailResender =
-        SignUpEmailResender(engine, reads, adder::resendSetupEmail, connectivity.isOnline)
+    fun provideSignUpEmailResender(
+        engine: RulebookEngine, reads: UserDeleteReads, adder: UserAdder, connectivity: Connectivity, newRecords: NewRecordSaver,
+    ): SignUpEmailResender = SignUpEmailResender(engine, reads, adder::resendSetupEmail, connectivity.isOnline, newRecords)
 
     /** Change Super Admin (parity A56): `canChangeSuperAdmin`, `superAdminSuccessors`, `superAdminTransferWrites`. Online only. */
     @Provides @Singleton
@@ -1221,6 +1248,9 @@ object DataModule {
         engine: RulebookEngine,
         store: OutboxStore,
         replayer: OutboxReplayer,
+        replayContext: ReplaySessionContext,
+        notice: SignedOutNotice,
+        siteAudits: SiteAuditSender,
     ): OutboxSync = OutboxSync(
         connectivity.isOnline,
         auth.user.map { it?.uid },
@@ -1228,6 +1258,9 @@ object DataModule {
         store.changes,
         replayer,
         entries = store.entries,
+        openOrganizationId = replayContext.openOrganization,
+        others = siteAudits,
+        onKept = { count -> notice.sayKept(engine.waitingChangesKeptText(count)) },
         // RULEBOOK §2 1.147.0 (P150): the waits are the rulebook's; no answer, no timer pass.
         retryDelayMillis = { pass -> engine.offlineRetryDelaySeconds(pass)?.let { (it * 1000).toLong() } },
     )
@@ -1367,16 +1400,16 @@ object DataModule {
      * `timesheetEntryReviewWriteFields` in one transaction, online only (`approvals.timesheet_signing`).
      */
     @Provides @Singleton
-    fun provideTimesheetEntryReviewer(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): TimesheetEntryReviewer =
-        TimesheetEntryReviewer(engine, writer, gate, connectivity.isOnline)
+    fun provideTimesheetEntryReviewer(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity, notSaved: TimesheetNotSaved): TimesheetEntryReviewer =
+        TimesheetEntryReviewer(engine, writer, gate, connectivity.isOnline, notSaved = notSaved)
 
     /**
      * A reviewer's ⚙ (a new amount) on a timesheet's price work and expenses (parity A67): `timesheetReviewAmountEdit`
      * then `timesheetSavePlan` in one transaction, online only (`approvals.timesheet_signing`).
      */
     @Provides @Singleton
-    fun provideTimesheetEntryAmountEditor(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): TimesheetEntryAmountEditor =
-        TimesheetEntryAmountEditor(engine, writer, gate, connectivity.isOnline)
+    fun provideTimesheetEntryAmountEditor(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity, notSaved: TimesheetNotSaved): TimesheetEntryAmountEditor =
+        TimesheetEntryAmountEditor(engine, writer, gate, connectivity.isOnline, notSaved = notSaved)
 
     /**
      * Signing your own timesheet (parity A65; iOS `MyTimesheetView.markTimesheetSigned`): the rulebook's signing steps and
@@ -1412,11 +1445,18 @@ object DataModule {
         gate: OfflineGate,
         connectivity: Connectivity,
         auth: AuthRepository,
-    ): OwnTimesheetEntriesSaver = OwnTimesheetEntriesSaver(
-        engine, writer, uploader, gate, connectivity.isOnline,
-        scope = afterwardsScope { logAfterwards("A clean-up after a timesheet entry save failed", it) },
-        signedInUid = { auth.currentUid },
-    )
+        reader: DocumentReader,
+        replayContext: ReplaySessionContext,
+        notices: BookingLeaveNotices,
+        notSaved: TimesheetNotSaved,
+    ): OwnTimesheetEntriesSaver {
+        val scope = afterwardsScope { logAfterwards("A clean-up after a timesheet entry save failed", it) }
+        val rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore))
+        return OwnTimesheetEntriesSaver(
+            engine, writer, uploader, gate, connectivity.isOnline, scope = scope, signedInUid = { auth.currentUid }, notSaved = notSaved,
+            declined = DeclinedEntryNotifier(engine, rosters, notices, scope),
+        )
+    }
 
     /** The "Note to manager" while it is typed (parity A65): kept on this phone until it is saved, gone with the account ([ProjectPlannerApp]). */
     @Provides @Singleton
@@ -1433,7 +1473,8 @@ object DataModule {
 
     /**
      * Create Personal Site Audit (wave 7 slice 1, A53; iOS `PersonalSiteAuditViews.swift`, `FirebaseBackend+PayeClaims.swift`):
-     * the shared upload helper, one new document with server `createdAt`, online only (`personal_site_audits.save`), no notices.
+     * the shared upload helper, one new document with server `createdAt`, no notices; without a signal it waits on this phone
+     * with the job audits (`site_audit.submit`, 1.190.0 point 64).
      */
     @Provides @Singleton
     fun providePersonalSiteAuditEditor(
@@ -1443,12 +1484,14 @@ object DataModule {
         gate: OfflineGate,
         connectivity: Connectivity,
         auth: AuthRepository,
+        siteAudits: SiteAuditSender,
     ): PersonalSiteAuditEditor = PersonalSiteAuditEditor(
         engine, writer, uploader, gate, connectivity.isOnline,
         // App-wide, so a held audit's late refusal still deletes its photos after the form is closed (known issue #128),
         // but only while the person who saved is still signed in. A clean-up that throws is logged, never a crash.
         afterwards = afterwardsScope { logAfterwards("A clean-up after a held save failed", it) },
         signedInUid = { auth.currentUid },
+        keep = siteAudits::keepPersonal,
     )
 
     /**

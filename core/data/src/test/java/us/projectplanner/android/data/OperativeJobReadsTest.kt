@@ -74,12 +74,15 @@ class OperativeJobReadsTest {
             assertEquals("no job is loaded yet", JsonNull, a[2])
             datedJobs(a)
         },
-        "operativeJobIds" to { a ->
+        // The job of every booking and day given, then those of the tasks and deadlines that name them.
+        "jobReadIds" to { a ->
             val context = a[1].jsonObject
             // Sam's account, and any row of theirs on the Operatives list.
             val people = sam + context.getValue("operatives").jsonArray.map { it.jsonObject.getValue("id") }
             val tasks = context.getValue("tasks").jsonArray.map { it.jsonObject }.filter { task -> task.getValue("assignedOperativeIds").jsonArray.any { it in people } }
-            JsonArray(tasks.map { it.getValue("projectId") } + context.getValue("deadlineJobIds").jsonArray)
+            val days = context.getValue("bookings").jsonArray.mapNotNull { it.jsonObject["projectId"] } +
+                context.getValue("managerSiteBookings").jsonArray.mapNotNull { it.jsonObject["locationId"] }
+            JsonArray((days + tasks.map { it.getValue("projectId") } + context.getValue("deadlineJobIds").jsonArray).distinct().sortedBy { (it as JsonPrimitive).content })
         },
         // Each id also in small letters, as `jobIdQueryValues`; no id, no read.
         "jobQueryPlan" to { a ->
@@ -116,11 +119,11 @@ class OperativeJobReadsTest {
         "myWorksEmptyActionLabel" to { JsonPrimitive("Choose projects") },
         "canCreateJob" to { JsonPrimitive(false) },
         "worksListUnmatchedOperative" to { JsonPrimitive(false) },
-        "jobWorkStatus" to { JsonPrimitive("active") },
-        "worksCardProgress" to { JsonPrimitive(0) },
-        "worksCardDeadline" to { json("""{"label":"","tone":"ok"}""") },
-        "jobTypeDisplay" to { json("""{"label":"","swatch":""}""") },
-        "jobManagerDisplayName" to { JsonPrimitive("") },
+        "worksCards" to { a ->
+            JsonArray(a[0].jsonObject.getValue("jobs").jsonArray.map {
+                json("""{"status":"active","progress":0,"deadline":{"label":"","tone":"ok"},"type":{"label":"","swatch":""},"managerName":""}""")
+            })
+        },
     )
 
     private fun server(vararg docs: StoredDocument) = PlannedRows(docs.toList(), fromCache = false, failedSources = 0)
@@ -193,7 +196,7 @@ class OperativeJobReadsTest {
         private val canned = CannedEngine(rules)
         val engine: RulebookEngine = object : RulebookEngine by canned {
             override suspend fun call(function: String, args: JsonArray, memo: Boolean) =
-                if (function == "operativeJobIds" && silent()) RuleAnswer.NoAnswer("turned off") else canned.call(function, args, memo)
+                if (function == "jobReadIds" && silent()) RuleAnswer.NoAnswer("turned off") else canned.call(function, args, memo)
         }
         val session = Session("sam", "sam@test.example", "org-1", "TEST", "Europe/London", "operative", JsonObject(emptyMap()), JsonObject(emptyMap()))
         val org = OrganizationData(engine, listener, session, config, flowOf(emptyList()), scope.backgroundScope, nowMs = { now })
@@ -230,10 +233,6 @@ class OperativeJobReadsTest {
             "bookingQueryPlan" to { json("""{"queries":[{"kind":"own","collection":"bookings","field":"operativeId","op":"in","values":["sam"]},
                 {"kind":"own","collection":"managerSiteBookings","field":"managerId","op":"in","values":["sam"]}]}""") },
             "parseManagerSiteBookingDocument" to { a -> JsonObject(mapOf("ok" to JsonPrimitive(true), "booking" to JsonObject(a[1].jsonObject + ("id" to a[0])))) },
-            "bookingJobId" to { a ->
-                assertEquals(JsonPrimitive("managerSiteBookings"), a[0].jsonObject["collection"])
-                a[0].jsonObject["locationId"] ?: JsonNull
-            },
         ))
         assertEquals("shown at once, without waiting for those days", setOf("job-booked"), jobs(rig.last()))
         assertTrue("and more may come", rig.last().moreToCome)

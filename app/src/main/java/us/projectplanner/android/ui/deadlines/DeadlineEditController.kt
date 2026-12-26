@@ -44,6 +44,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.deadlineDayText
 import us.projectplanner.android.rulebook.deadlineDisplays
+import us.projectplanner.android.rulebook.deadlineFormKept
 import us.projectplanner.android.rulebook.deadlineFormOverNewer
 import us.projectplanner.android.rulebook.deadlineFormTrades
 import us.projectplanner.android.rulebook.deadlineFormValues
@@ -182,7 +183,8 @@ data class DeadlineFormUi(
             startDayKey = if (fields.hasStart) fields.startDayKey else null,
             critical = fields.critical,
             reminder = fields.reminder,
-            people = people.filter { it.id in fields.people },
+            // As stored, then as ticked: somebody kept is shown first and still saved where they were.
+            people = fields.people.mapNotNull { id -> people.firstOrNull { it.id == id } },
             siteAudit = siteAudit,
             file = if (picked != null && stored != null) DeadlineFile(picked.name, stored.url) else null,
         )
@@ -379,17 +381,20 @@ class DeadlineEditController(
         // The trades to pick from (`deadlineFormTrades`), the stored deadline's own among them however it is spelled.
         val offered = engine.deadlineFormTrades(stored.item.text("trade")) ?: return null
         val shown = deadlineFormFields(values)
-        val names = stored.item.strings("assignees")
-        // Somebody already on it who is no longer offered (they left, or are filed under an older id) stays, under the name stored with it.
-        val kept = stored.item.strings("assigneeUserIds").mapIndexedNotNull { at, id -> if (people.any { it.id == id }) null else DeadlinePerson(id, names.getOrNull(at).orEmpty()) }
+        // Who and which audit is on it and not offered (they left, or it cannot be found) stays until it is taken off
+        // (`deadlineFormKept`, 1.190.0, points 39 and 40), shown first.
+        val kept = engine.deadlineFormKept(stored.item, people.map { it.id }, audits = emptyList()) ?: return null
+        // An offered person's id as the deadline has it, whatever its letter case: ticked, and saved as it is stored.
+        val onIt = shown.people + stored.item.strings("assigneeUserIds")
+        val offeredPeople = people.map { person -> onIt.firstOrNull { it.equals(person.id, ignoreCase = true) }?.let { person.copy(id = it) } ?: person }
         val audit = values.text("auditId").orEmpty()
         return copy(
             opened = stored, filled = values,
             // The start day comes back when its switch is turned on again.
             fields = shown.copy(startDayKey = shown.startDayKey ?: fields.startDayKey),
             trades = offered,
-            people = people + kept,
-            siteAudit = if (audit.isEmpty()) null else siteAudit?.takeIf { it.id == audit } ?: DeadlineAudit(audit, stored.item.text("siteAuditTitle").orEmpty()),
+            people = kept.people.map { DeadlinePerson(it.id, it.name, it.subtitle, it.isLive) } + offeredPeople,
+            siteAudit = if (audit.isEmpty()) null else siteAudit?.takeIf { it.id == audit } ?: DeadlineAudit(audit, kept.auditTitle.takeIf { kept.auditId == audit }.orEmpty()),
         )
     }
 
@@ -600,6 +605,9 @@ class DeadlineEditController(
 
     /** Copies a picked file here, with the form: turning the phone does not lose it. The one picked last is kept, whichever comes last. */
     fun bringFile(work: suspend (wanted: () -> Boolean) -> Unit) = coming.bringInstead(work)
+
+    /** "Stop waiting": the form goes on without the file on its way, with the one it had. */
+    fun stopWaiting() = coming.stopWaiting()
 
     /** Whether a file with this name, type and size may be picked; when not, it says why. */
     suspend fun mayPick(name: String, type: String?, sizeBytes: Long): Boolean = when (val refused = attaching?.intake?.before(name, type, sizeBytes)) {

@@ -18,6 +18,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
@@ -175,7 +176,6 @@ class OwnSheetCardsTest {
         "isTimesheetManagerSigned" to JsonPrimitive(true),
         "TIMESHEET_ADJUSTMENTS_HEADING" to JsonPrimitive("Line manager adjustments"),
         "timesheetAdjustmentsSummary" to JsonPrimitive("Pat Lee reviewed your timesheet."),
-        "payrollLineReview" to json("""{"decision":"approved","revisedAmount":null}"""),
         *changed,
     )
     /** The sheet with a stored decision on the day "l1". */
@@ -192,28 +192,34 @@ class OwnSheetCardsTest {
             json("""{"expenseEntries":[{"id":"e1"}],"priceWorkEntries":[{"id":"p1"}],"currency":"GBP"}"""), asked.getValue("timesheetEntryAdjustmentRows").single(),
         )
         assertEquals("the name they signed with", JsonPrimitive("Pat Lee"), asked.getValue("timesheetAdjustmentsSummary").single())
-        assertEquals("a day they approved changes nothing", card, build(adjusted(), dayDecided)!!.adjustments)
+        assertFalse("no decision on a day: nothing is asked about one", "timesheetDayAdjustmentRows" in asked)
         assertEquals("without the other versions too", card, build(adjusted(), reads = reads.copy(versions = null))!!.adjustments)
     }
 
-    /** No card before the line manager signs, with nothing changed, or when they changed a day too: the list would leave it out. */
+    /** Rulebook 1.190.0 (point 20): the days they changed or removed follow the entries. Fails without the fix: a changed day hid the whole card. */
+    @Test fun theDaysTheyChangedFollowTheEntries() = runTest {
+        val days = "timesheetDayAdjustmentRows" to Json.parseToJsonElement("""[{"title":"Mon 16 Nov · J-1","decision":"edited","detail":"£255.00 → £200.00"}]""")
+        val rows = build(adjusted(days), dayDecided)!!.adjustments!!.rows
+        assertEquals(listOf("Expense: Parking", "Price work: Extra", "Mon 16 Nov · J-1"), rows.map { it.title })
+        assertEquals(TimesheetEntryAdjustment("Mon 16 Nov · J-1", "edited", "£255.00 → £200.00"), rows.last())
+        assertEquals(
+            "the stored decisions against the lines as they are now",
+            json("""{"sheet":{"payrollLineReviews":${dayDecided.data["payrollLineReviews"]}},"lines":${JsonArray(labour.payrollLines)},"timeZone":"Europe/London","currency":"GBP"}"""),
+            asked.getValue("timesheetDayAdjustmentRows").single(),
+        )
+        // The day alone is a card too; a decision that no longer counts for its day is no row.
+        val none = "timesheetEntryAdjustmentRows" to JsonArray(emptyList())
+        assertEquals(listOf("Mon 16 Nov · J-1"), build(adjusted(none, days), dayDecided)!!.adjustments!!.rows.map { it.title })
+        assertNull(build(adjusted(none, "timesheetDayAdjustmentRows" to JsonArray(emptyList())), dayDecided)!!.adjustments)
+        assertNull("no answer: no cards, which the page says", build(adjusted(), dayDecided))
+    }
+
+    /** No card before the line manager signs or with nothing changed. */
     @Test fun nothingAdjustedIsNoCard() = runTest {
         assertNull(build()!!.adjustments)
         assertNull("not signed yet", build(adjusted("isTimesheetManagerSigned" to JsonPrimitive(false)))!!.adjustments)
-        for (decision in listOf("declined", "edited"))
-            assertNull(decision, build(adjusted("payrollLineReview" to json("""{"decision":"$decision","revisedAmount":null}""")), dayDecided)!!.adjustments)
         for (name in listOf("timesheetEntryAdjustmentRows", "parseTimesheetStatusFields", "isTimesheetManagerSigned", "TIMESHEET_ADJUSTMENTS_HEADING", "timesheetAdjustmentsSummary"))
             assertNull(name, build(adjusted() - name))
-        assertNull("payrollLineReview", build(adjusted() - "payrollLineReview", dayDecided))
-    }
-
-    /** A day declined before its booking changed no longer counts (`payrollLineReview` answers null): the card stays, as on the iPhone. */
-    @Test fun aDayDecisionThatNoLongerCountsHidesNothing() = runTest {
-        assertEquals(2, build(adjusted("payrollLineReview" to JsonNull), dayDecided)!!.adjustments!!.rows.size)
-        assertEquals(
-            "the stored decision against the line as it is now",
-            JsonArray(listOf(JsonObject(dayDecided.data - "userId"), JsonPrimitive("l1"), labour.payrollLines.single())), asked.getValue("payrollLineReview"),
-        )
     }
 
     @Test fun aMissingAnswerIsNeverGuessed() = runTest {

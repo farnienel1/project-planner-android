@@ -168,6 +168,34 @@ class PersonalSiteAuditEditorTest {
         assertTrue(r.sink.written.isEmpty())
     }
 
+    /** RULEBOOK §2 (1.190.0, point 64): a personal audit waits for a signal under the same name as a job's. */
+    @Test
+    fun withoutASignalItIsCheckedThenKeptWithItsPhotos() = runTest {
+        val asked = mutableListOf<JsonElement>()
+        val engine = CannedEngine(answers() + ("offlineAvailability" to { a: JsonArray -> asked += a[0]; JsonPrimitive("allowedOffline") }))
+        val sink = FakeSink()
+        val store = FakeStore()
+        val kept = mutableListOf<Pair<SiteAuditDraft, Map<String, File>>>()
+        var room = true
+        val editor = PersonalSiteAuditEditor(
+            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), StorageUploader(engine, store, Dispatchers.IO), OfflineGate(engine), MutableStateFlow(false),
+            nowMs = { 1_000L }, newId = { "audit1" }, afterwards = cancelledAtEnd(CoroutineScope(SupervisorJob() + Dispatchers.Default)), keep = { _, audit, photos -> if (room) kept += audit to photos; room },
+        )
+        assertEquals(PersonalAuditOutcome.Kept, editor.save(session, draft))
+        assertEquals("site_audit.submit", asked.distinct().single().jsonPrimitive.content)
+        val (audit, photos) = kept.single()
+        assertEquals(draft.photos.associate { it.id to it.source.file }, photos)
+        assertTrue(audit.personal && audit.submitted)
+        assertEquals(listOf("audit1", "J-1", "Shop", "2026-12-11", "Pat Paye", 1_000L), audit.run { listOf(id, job!!.jobNumber, job!!.siteName, date, authorName, createdAtMs) })
+        assertEquals(listOf(0 to "Door", 1 to "Window"), audit.items.map { it.place to it.title })
+        assertEquals(listOf(1_796_000_000_000L), audit.items.map { it.takenAtMs }.distinct())
+        room = false
+        assertEquals(PersonalAuditOutcome.NotKept, editor.save(session, draft))
+        limitError = "Title can be up to 120 characters (130 now)."
+        assertTrue(editor.save(session, draft) is PersonalAuditOutcome.Refused)
+        assertTrue(store.puts.isEmpty() && sink.written.isEmpty())
+    }
+
     @Test
     fun theShapeIsCheckedBeforeAnyUpload() = runTest {
         shapeError = "Each photo needs a title before the audit can be saved."

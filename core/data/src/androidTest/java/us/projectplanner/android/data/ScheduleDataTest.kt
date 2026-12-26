@@ -324,11 +324,29 @@ class ScheduleDataTest {
         assertEquals(listOf("b1"), jobWeek(listOf(waitingDelete.copy(userId = "mia"))).listed("2026-12-08"))
     }
 
-    /** RULEBOOK §2: My Schedule stays as last synced, whatever waits (its rows say what will change). */
-    @Test fun myScheduleStaysAsLastSynced() = runTest(timeout = 120.seconds) {
-        val state = MyScheduleData(engine, sources("ollie", waiting = listOf(waitingDelete.copy(userId = "ollie"))), BankHolidays(engine, FakeNagerDate()))
-            .week("2026-12-08", flowOf(true)).first { it !is MyScheduleState.Loading }
-        assertEquals(setOf("b1", "b2"), (state as MyScheduleState.Ready).days.first { it.dayKey == "2026-12-08" }.onSite.map { it.booking.text("id") }.toSet())
+    /**
+     * RULEBOOK §2 (1.190.0, point 45): My Schedule shows the person's own bookings that wait on this phone, laid over the last
+     * synced ones; the day's hours stay those of what the server has. Another account's waiting change moves nothing.
+     */
+    @Test fun myScheduleShowsMyOwnWaitingChanges() = runTest(timeout = 120.seconds) {
+        suspend fun week(vararg waiting: OutboxEntry) = MyScheduleData(engine, sources("ollie", waiting = waiting.toList()), BankHolidays(engine, FakeNagerDate()))
+            .week("2026-12-08", flowOf(true)).first { it !is MyScheduleState.Loading } as MyScheduleState.Ready
+        fun MyScheduleState.Ready.on(dayKey: String) = days.first { it.dayKey == dayKey }
+        val synced = week()
+        assertEquals(setOf("b1", "b2"), synced.on("2026-12-08").onSite.map { it.booking.text("id") }.toSet())
+        val mine = week(waitingEdit.copy(userId = "ollie"), waitingCreate.copy(userId = "ollie", payload = queueJson.encodeToJsonElement(BookingSavePayload.serializer(), BookingSavePayload(
+            collection = "bookings", documentId = "n2", isCreate = true,
+            set = JsonObject(mapOf(
+                "id" to JsonPrimitive("n2"), "operativeId" to JsonPrimitive("ollie"), "projectId" to JsonPrimitive("job-1"), "status" to JsonPrimitive("Confirmed"),
+                "date" to JsonPrimitive(day("2026-12-10").seconds * 1000), "timeSlot" to JsonPrimitive("FULL DAY"),
+            )),
+            timeZone = zone, timestampFields = listOf("date"),
+        )) as JsonObject))
+        assertEquals("AM", mine.on("2026-12-08").onSite.first { it.booking.text("id") == "b1" }.booking.text("timeSlot"))
+        assertEquals(listOf("n2"), mine.on("2026-12-10").onSite.map { it.booking.text("id") })
+        for (key in listOf("2026-12-08", "2026-12-10")) assertEquals(key, synced.on(key).hours, mine.on(key).hours)
+        assertEquals(setOf("b2"), week(waitingDelete.copy(userId = "ollie")).on("2026-12-08").onSite.map { it.booking.text("id") }.toSet())
+        assertEquals("somebody else's", synced.on("2026-12-08").onSite, week(waitingDelete.copy(userId = "mia")).on("2026-12-08").onSite)
     }
 
     /** A firm's row (RULEBOOK §37 P75): who from the firm each booking names, and the firm itself for Edit booking. */
@@ -663,6 +681,17 @@ class ScheduleDataTest {
         assertEquals(JobScheduleState.RulesUnavailable, JobScheduleData(engine, sources("ada", failing = setOf("organization")), BankHolidays(engine, FakeNagerDate())).week("job-1", "2026-12-08").first { it !is JobScheduleState.Loading })
         // The page names what failed ("Details: organisation document").
         assertEquals(WarningsState.RulesUnavailable("organisation document"), warnings(sources("ada", failing = setOf("organization"))).clashes("oldest", flowOf(true)).settled())
+    }
+
+    /** Known issue #360: nobody is "unbooked" because the bookings could not be read. Nothing is listed, and why is said. */
+    @Test fun bookingsThatCantBeReadMakeNoWarnings() = runTest(timeout = 120.seconds) {
+        for ((collection, why) in listOf("bookings" to WarningsNotChecked.Bookings, "managerSiteBookings" to WarningsNotChecked.ManagerSchedules)) {
+            val state = warnings(sources("ada", failing = setOf(collection)), BankHolidays(engine, FakeNagerDate())).clashes("oldest", flowOf(true)).settled()
+            assertTrue("got $state", state is WarningsState.Ready)
+            state as WarningsState.Ready
+            assertEquals(why, state.notChecked)
+            assertEquals(emptyList<WarningRow>() to emptyList<ClashCard>(), state.active to state.approved)
+        }
     }
 
     @Test fun approvalsThatCantBeReadAreNotAnEndlessSpinner() = runTest(timeout = 120.seconds) {

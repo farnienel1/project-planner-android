@@ -111,7 +111,7 @@ class DayPickersContentTest {
     @Test fun viewByDateAndTheCaptionOpenDateOverview() {
         var opened = 0
         rule.setContent {
-            DailyOverviewContent(OverviewUi.Ready(overview()), onClose = {}, onToday = {}, onBack = {}, onNext = {}, onViewByDate = { opened++ })
+            DailyOverviewContent(OverviewUi.Ready(overview()), onClose = {}, onBack = {}, onNext = {}, onViewByDate = { opened++ })
         }
         rule.onNodeWithText("TODAY · TAP TO CHANGE", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("dailyOverview.viewByDate").performClick()
@@ -120,14 +120,14 @@ class DayPickersContentTest {
     }
 
     @Test fun anotherDaysCaptionSaysTapToChange() {
-        rule.setContent { DailyOverviewContent(OverviewUi.Ready(overview(isToday = false)), onClose = {}, onToday = {}, onBack = {}, onNext = {}) }
+        rule.setContent { DailyOverviewContent(OverviewUi.Ready(overview(isToday = false)), onClose = {}, onBack = {}, onNext = {}) }
         rule.onNodeWithText("TAP TO CHANGE", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test fun aLoadedJobsCardOpensItsPage() {
         val opened = mutableListOf<Pair<String, String>>()
         rule.setContent {
-            DailyOverviewContent(OverviewUi.Ready(overview()), onClose = {}, onToday = {}, onBack = {}, onNext = {}, onOpenJob = { id, kind -> opened += id to kind })
+            DailyOverviewContent(OverviewUi.Ready(overview()), onClose = {}, onBack = {}, onNext = {}, onOpenJob = { id, kind -> opened += id to kind })
         }
         rule.onNodeWithTag("dailyOverview.job.job-1.open").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Open project", useUnmergedTree = true).assertIsDisplayed()
@@ -141,7 +141,7 @@ class DayPickersContentTest {
     }
 
     @Test fun aJobThatIsNotLoadedHasNoFooter() {
-        rule.setContent { DailyOverviewContent(OverviewUi.Ready(overview(collections = emptyMap())), onClose = {}, onToday = {}, onBack = {}, onNext = {}) }
+        rule.setContent { DailyOverviewContent(OverviewUi.Ready(overview(collections = emptyMap())), onClose = {}, onBack = {}, onNext = {}) }
         rule.onNodeWithTag("dailyOverview.job.job-1.open").assertDoesNotExist()
     }
 

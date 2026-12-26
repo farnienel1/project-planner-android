@@ -761,7 +761,7 @@ class PeopleOvertimeRulesEmulatorTest {
         val draft = WarningsDraft(days = 10, includeWeekends = true, excluded = listOf(lee.uid))
         for (who in listOf(admin, sam)) signedIn(who) {
             val editor = OrganisationSettingsEditor(engine, writer, OfflineGate(engine), MutableStateFlow(true))
-            assertEquals(who.key, SettingsSave.Saved, editor.saveWarnings(session, draft))
+            assertEquals(who.key, SettingsSave.Saved, editor.saveWarnings(session, draft, null))
             val after = stored("organizations/${r.org}")!!
             assertEquals("10", (after["warningDetection"] as JsonObject)["clashLookaheadDays"].toString())
             // The older place is left as it was: it is read only while the new one is missing.
@@ -769,7 +769,7 @@ class PeopleOvertimeRulesEmulatorTest {
         }
         for (who in listOf(mia, lee)) signedIn(who) {
             val editor = OrganisationSettingsEditor(engine, writer, OfflineGate(engine), MutableStateFlow(true))
-            assertEquals(who.key, SettingsSave.NotAllowed, editor.saveWarnings(session, draft))
+            assertEquals(who.key, SettingsSave.NotAllowed, editor.saveWarnings(session, draft, null))
             val sent = writer.update("organizations/${r.org}", RulebookWrite(rigObj("warningDetection.detectClashes" to false)), who.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true)
             assertEquals(who.key, "permission-denied", (sent as WriteResult.Failed).code)
         }

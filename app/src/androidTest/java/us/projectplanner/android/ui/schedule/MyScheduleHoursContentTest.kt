@@ -61,6 +61,7 @@ class MyScheduleHoursContentTest {
         scrollTo("schedule.hours.$today")
         rule.onNodeWithTag("schedule.hours.standard", useUnmergedTree = true).assertTextEquals("Standard 07:30–16:00 · 8 hrs")
         rule.onNodeWithTag("schedule.hours.total", useUnmergedTree = true).assertTextEquals("11")
+        rule.onNodeWithTag("schedule.hours.onBar", useUnmergedTree = true).assertTextEquals("11h")
         rule.onNodeWithTag("schedule.hours.overtime", useUnmergedTree = true).assertTextEquals("incl. 2h OT × 1.5 = 3h")
         rule.onNodeWithTag("schedule.hours.break", useUnmergedTree = true).assertTextEquals("30-minute unpaid break (12:00–12:30)")
     }

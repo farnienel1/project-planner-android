@@ -161,6 +161,8 @@ interface ClaimFormActions {
     fun startAgain()
     suspend fun mayCopy(fileName: String, declaredType: String?, sizeBytes: Long): Boolean
     fun evidenceRefused(message: String)
+    /** "Stop waiting": the form goes on without the photos and files on their way. */
+    fun stopWaiting()
     fun removeKept(entry: JsonObject)
     fun removePending(piece: PendingClaimEvidence)
     fun save()
@@ -193,6 +195,9 @@ interface ClaimFormWork {
 
     /** False while the save cannot even start (a PAYE claim without the organisation's currency). */
     val maySave: Boolean get() = true
+
+    /** Whether the save that has just been answered could not keep what was typed, because somebody else changed the same thing: the page behind says so. */
+    val lost: Boolean get() = false
 
     /**
      * Uploads [ui]'s picks, then writes the form [latest] gives once they are uploaded (iOS builds its draft after the upload,
@@ -324,6 +329,10 @@ class ClaimFormController(
     private var saving: Job? = null
     /** Counts closes, so a late server answer for a closed form is not shown on the next one. */
     private var opened = 0
+    /** Counts "Stop waiting", so a pick that was no longer waited for is not added when it comes. */
+    private var stops = 0
+    /** Which form, and which wait of it, a pick belongs to. */
+    private fun wait() = opened to stops
     /** Picks whose check had no rulebook answer, kept for the Evidence card's Try again ([ClaimFormUi.evidenceRetry]). */
     private val held = mutableListOf<Held>()
 
@@ -451,16 +460,16 @@ class ClaimFormController(
     }
 
     override fun addEvidence(bring: suspend (refused: (String) -> Unit) -> PendingClaimEvidence?) {
-        val form = opened
+        val form = wait()
         val forGone = forGone
         countAdding(form, +1)
         scope.launch {
             try {
-                val piece = bring { message -> if (form == opened) evidenceRefused(message) }
+                val piece = bring { message -> if (form == wait()) evidenceRefused(message) }
                 when {
                     piece == null -> Unit
-                    // The form was closed meanwhile: its pick is not wanted, by the next form either.
-                    form != opened -> deletePicks(listOf(piece))
+                    // The form was closed or stopped waiting meanwhile: its pick is not wanted, by the next form either.
+                    form != wait() -> deletePicks(listOf(piece))
                     else -> add(piece, forGone)
                 }
             } finally {
@@ -485,7 +494,7 @@ class ClaimFormController(
             deletePicks(listOf(piece))
             return
         }
-        val form = opened
+        val form = wait()
         countAdding(form, +1)
         scope.launch {
             try {
@@ -498,10 +507,10 @@ class ClaimFormController(
     }
 
     /** Checks one pick (`uploadAllowed` / `photoPrepareRefusal`), gets it ready and keeps it, for the form [form]. */
-    private suspend fun checkPick(piece: PendingClaimEvidence, form: Int, forGone: Boolean) {
+    private suspend fun checkPick(piece: PendingClaimEvidence, form: Pair<Int, Int>, forGone: Boolean) {
         val checked = if (piece.audit != null) work.checkEvidence(piece.source) else work.checkPick(piece.source)
-        // The form was closed meanwhile: its pick is not wanted.
-        if (form != opened) {
+        // The form was closed or stopped waiting meanwhile: its pick is not wanted.
+        if (form != wait()) {
             deletePicks(listOf(piece))
             return
         }
@@ -509,7 +518,7 @@ class ClaimFormController(
             is UploadCheckResult.Allowed -> {
                 val ready = if (piece.audit != null) PreparedEvidence.Ready(piece.source, redrawn = false) else prepare(piece.source, checked.contentType)
                 val made = (ready as? PreparedEvidence.Ready)?.takeIf { it.redrawn }?.let { piece.copy(source = it.source) }
-                if (form != opened) return deletePicks(listOfNotNull(piece, made))
+                if (form != wait()) return deletePicks(listOfNotNull(piece, made))
                 when (ready) {
                     is PreparedEvidence.Ready -> {
                         if (made != null) deletePicks(listOf(piece))
@@ -539,8 +548,8 @@ class ClaimFormController(
     private fun PendingClaimEvidence.named(count: Int) = if (kind == "photo") this else copy(label = photoName(count + 1), kind = "photo")
 
     /** Picks on their way: Save waits while any is (#179 review: a photo taken just before Save). */
-    private fun countAdding(form: Int, by: Int) {
-        if (form == opened) _ui.update { it?.copy(addingEvidence = (it.addingEvidence + by).coerceAtLeast(0)) }
+    private fun countAdding(form: Pair<Int, Int>, by: Int) {
+        if (form == wait()) _ui.update { it?.copy(addingEvidence = (it.addingEvidence + by).coerceAtLeast(0)) }
     }
 
     /**
@@ -578,6 +587,11 @@ class ClaimFormController(
                 false
             }
         }
+
+    override fun stopWaiting() {
+        stops++
+        _ui.update { it?.copy(addingEvidence = 0) }
+    }
 
     /** A refusal found before a file existed (a site audit copy that could not be drawn). */
     override fun evidenceRefused(message: String) = _ui.update { it?.copy(evidenceError = message) }
@@ -659,7 +673,7 @@ class ClaimFormController(
             return
         }
         // Guide §4 `timesheetSaved`: a price work or expense line is saved (iOS `PayeClaimsViews` save).
-        Feedback.play(FeedbackOutcomes.claimLine(outcome))
+        Feedback.play(FeedbackOutcomes.claimLine(outcome, work.lost))
         if (outcome == ClaimOutcome.Saved) deletePicks(ui.pending)
         _ui.update {
             it?.copy(

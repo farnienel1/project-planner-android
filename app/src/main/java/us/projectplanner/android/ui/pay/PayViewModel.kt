@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -39,6 +40,7 @@ import us.projectplanner.android.data.OwnNote
 import us.projectplanner.android.data.OwnTimesheetNotes
 import us.projectplanner.android.data.OwnTimesheetRevisions
 import us.projectplanner.android.data.OwnTimesheetSaver
+import us.projectplanner.android.data.NotSavedNotice
 import us.projectplanner.android.data.NoticePages
 import us.projectplanner.android.data.PayData
 import us.projectplanner.android.data.PayLoad
@@ -68,6 +70,7 @@ import us.projectplanner.android.rulebook.TimesheetAmountEditLists
 import us.projectplanner.android.rulebook.englishDayKeyText
 import us.projectplanner.android.rulebook.payeCustomRange
 import us.projectplanner.android.rulebook.payeRangeButtonLabel
+import us.projectplanner.android.ui.feedback.FeedbackDecision
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.nav.OpenPages
 import us.projectplanner.android.ui.nav.StartsAgain
@@ -84,7 +87,6 @@ import us.projectplanner.android.ui.pay.claims.PayeClaimFormWork
 import us.projectplanner.android.ui.pay.claims.startAgain
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.feedback.Feedback
-import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.schedulewizard.HoursReview
 import us.projectplanner.android.ui.schedulewizard.WizardHoursSheet
 import us.projectplanner.android.ui.schedulewizard.WizardHoursSheetInput
@@ -96,6 +98,7 @@ import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 import us.projectplanner.android.data.RevisionOutcome
+import us.projectplanner.android.data.TimesheetNotSaved
 import us.projectplanner.android.data.TimesheetRevisions
 import us.projectplanner.android.data.startedAgain
 
@@ -116,6 +119,7 @@ class PayViewModel @Inject constructor(
     private val entriesSaver: OwnTimesheetEntriesSaver,
     private val ownRevisions: OwnTimesheetRevisions,
     private val ownNotes: OwnTimesheetNotes,
+    private val notSaved: TimesheetNotSaved,
     private val fetcher: StoredFileFetcher,
     @ApplicationContext private val context: Context,
 ) : ViewModel(), StartsAgain {
@@ -183,6 +187,7 @@ class PayViewModel @Inject constructor(
                 engine, entriesSaver, session, entries.request, entry, start, entries.form,
                 unconfirmed = context.getString(R.string.pay_entry_unconfirmed),
                 onSaved = { removed -> entrySaved(entries.request, removed) },
+                lastSaveLost = { notSaved.lastSaveLost(session, entries.request.documentId) },
             )
         },
         controller = ::claimFormController,
@@ -231,6 +236,13 @@ class PayViewModel @Inject constructor(
     }
 
     fun open(session: Session, shared: SessionDataViewModel) {
+        open(session, shared.engine, shared.listener, shared.openPages) {
+            PayData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope, platformConfig = shared.platformConfigSnapshots, bankHolidays = shared.bankHolidays, needDays = { shared.need("teamTimesheets", it) })
+        }
+    }
+
+    /** [open], from what it takes of the session's data; [payData] makes the pay pages' own, once a session. */
+    internal fun open(session: Session, engine: RulebookEngine, listener: PlannedListener, openPages: OpenPages?, payData: () -> PayData) {
         val key = "${session.uid}/${session.organizationId}"
         if (opened == key) return
         opened = key
@@ -247,13 +259,13 @@ class PayViewModel @Inject constructor(
         closeEntryForm()
         entriesState.value = OwnEntriesUi()
         shown.clear()
-        openPages = shared.openPages
-        this.engine = shared.engine
+        this.openPages = openPages
+        this.engine = engine
         this.session = session
-        listener = shared.listener
-        data = PayData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope, platformConfig = shared.platformConfigSnapshots, bankHolidays = shared.bankHolidays, needDays = { shared.need("teamTimesheets", it) })
-        noticePages = NoticePages(shared.engine, session, data!!, shared.listener)
-        audits = PersonalSiteAuditData(shared.engine, shared.listener, session, viewModelScope)
+        this.listener = listener
+        data = payData()
+        noticePages = NoticePages(engine, session, data!!, listener)
+        audits = PersonalSiteAuditData(engine, listener, session, viewModelScope)
     }
 
     /** The viewer's temporary folder (`cache/viewer`, shared through `ViewerFileProvider`; swept hourly). */
@@ -362,8 +374,8 @@ class PayViewModel @Inject constructor(
         reviewSaves.save(sheet.documentId, SheetReviewUi.key(entry)) {
             val request = sheet.review?.request ?: return@save ReviewAnswer(context.getString(R.string.engine_failed))
             when (val outcome = reviewer.decide(session, request, entry.kind, entry.id, decision)) {
-                EntryReviewOutcome.Saved -> ReviewAnswer(null, wrote = true)
-                EntryReviewOutcome.AlreadySaved -> ReviewAnswer(null)
+                EntryReviewOutcome.Saved -> kept(session, sheet.documentId, wrote = true)
+                EntryReviewOutcome.AlreadySaved -> kept(session, sheet.documentId, wrote = false)
                 is EntryReviewOutcome.Offline -> ReviewAnswer(outcome.message)
                 EntryReviewOutcome.RulesUnavailable -> ReviewAnswer(context.getString(R.string.engine_failed))
                 is EntryReviewOutcome.Gone -> ReviewAnswer(outcome.message)
@@ -373,6 +385,10 @@ class PayViewModel @Inject constructor(
             }
         }
     }
+
+    /** The server has it: "saved", unless somebody else changed the same thing, so it was not kept ([notSaved] says what). */
+    private fun kept(session: Session, documentId: String, wrote: Boolean): ReviewAnswer =
+        ReviewAnswer(null, wrote = wrote, feedback = FeedbackDecision.save(succeeded = !notSaved.lastSaveLost(session, documentId)))
 
     /**
      * A reviewer's new amount on one price work or expense entry of [sheet] ([TimesheetEntryAmountEditor]:
@@ -385,8 +401,8 @@ class PayViewModel @Inject constructor(
         reviewSaves.save(sheet.documentId, SheetReviewUi.key(entry)) {
             val request = sheet.review?.request ?: return@save ReviewAnswer(context.getString(R.string.engine_failed))
             when (val outcome = amountEditor.edit(session, request, entry.kind, entry.id, text)) {
-                AmountEditOutcome.Saved -> ReviewAnswer(null, wrote = true)
-                AmountEditOutcome.AlreadySaved -> ReviewAnswer(null)
+                AmountEditOutcome.Saved -> kept(session, sheet.documentId, wrote = true)
+                AmountEditOutcome.AlreadySaved -> kept(session, sheet.documentId, wrote = false)
                 is AmountEditOutcome.Offline -> ReviewAnswer(outcome.message)
                 AmountEditOutcome.RulesUnavailable -> ReviewAnswer(context.getString(R.string.engine_failed))
                 is AmountEditOutcome.Gone -> ReviewAnswer(outcome.message)
@@ -435,7 +451,7 @@ class PayViewModel @Inject constructor(
                 wrote = outcome == ManagerSaveOutcome.Saved,
                 closes = outcome == ManagerSaveOutcome.Saved || outcome == ManagerSaveOutcome.AlreadySaved || outcome is ManagerSaveOutcome.Changed,
                 asksWhetherSaved = outcome == ManagerSaveOutcome.Unconfirmed,
-                feedback = FeedbackOutcomes.timesheetReview(action, outcome),
+                feedback = FeedbackOutcomes.timesheetReview(action, outcome, lost = notSaved.lastSaveLost(session, request.documentId)),
             )
         }
     }
@@ -712,7 +728,7 @@ class PayViewModel @Inject constructor(
                 OwnEntryOutcome.Unconfirmed -> context.getString(R.string.pay_entry_unconfirmed)
                 OwnEntryOutcome.AlreadySaving -> null
             }
-            Feedback.play(if (outcome is OwnEntryOutcome.Saved) FeedbackEvent.TIMESHEET_SAVED else FeedbackEvent.ACTION_REFUSED)
+            Feedback.play(FeedbackOutcomes.entryDeleted(outcome, lost = notSaved.lastSaveLost(session, sheetId)))
             if (outcome is OwnEntryOutcome.Saved) entrySaved(entries.request, outcome.message)
             else entriesState.update { it.next(sheetId).copy(message = message) }
         }
@@ -721,6 +737,13 @@ class PayViewModel @Inject constructor(
     /** The timesheet page: the sheet [documentId] of [personId] ([PayData.sheet]). */
     fun sheet(documentId: String, personId: String, start: String?, end: String?): StateFlow<PageState<SheetDetail>> =
         state("sheet|$documentId|$personId|$start|$end") { it.sheet(documentId, personId, start, end) }.also { reviewSaves.page(documentId, it) }
+
+    /** What saves of the sheet [documentId] could not keep, until it is closed ([closeNotSaved]) or saved (rulebook 1.190.0, point 41). */
+    fun notSaved(documentId: String): Flow<NotSavedNotice?> = session?.let { notSaved.notice(it, documentId) } ?: flowOf(null)
+
+    fun closeNotSaved(documentId: String) {
+        session?.let { notSaved.close(it, documentId) }
+    }
 
     /** The live state of one page, made once per [key] (a page and its arguments). */
     @Suppress("UNCHECKED_CAST")

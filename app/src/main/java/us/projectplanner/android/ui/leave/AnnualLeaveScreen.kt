@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import us.projectplanner.android.ui.components.AlertDialog
@@ -277,10 +278,14 @@ internal fun AnnualLeaveContent(
                 item { Header(ui, onPage, onBack) }
                 when (ui) {
                     LeaveUi.Loading -> item {
-                        Row(Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                            Spacer(Modifier.width(10.dp))
-                            Text(stringResource(R.string.leave_loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        // iOS `ProgressView("Loading…")` with its Retry under it (`leave.retry`).
+                        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(10.dp))
+                                Text(stringResource(R.string.leave_loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Button(onClick = onRetry, modifier = Modifier.testTag("leave.retry")) { Text(stringResource(R.string.leave_sync_failed_retry)) }
                         }
                     }
                     LeaveUi.RulesUnavailable -> item { RulesUnavailableRow("leave", modifier = Modifier.padding(24.dp)) }
@@ -755,10 +760,10 @@ private fun TeamCalendar(ui: LeaveUi.Ready, selectedDay: String?, onDay: (String
     }
     cells.chunked(7).forEach { week ->
         // iOS `AnnualLeaveDayFace` (AnnualLeaveDashboardUI.swift:282): at least 44 tall (`frame(minHeight: 44)`), growing
-        // with its text. Android keeps its earlier 48 dp minimum (owner question: 44 as iOS?); a week's days share one height.
+        // with its text, 3 from the next one. A week's days share one height.
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
             (0 until 7).forEach { i ->
-                Box(Modifier.weight(1f).heightIn(min = 48.dp).fillMaxHeight().padding(1.5.dp)) { week.getOrNull(i)?.let { TeamDay(it, it.dayKey == selectedDay, onDay) } }
+                Box(Modifier.weight(1f).heightIn(min = 47.dp).fillMaxHeight().padding(1.5.dp)) { week.getOrNull(i)?.let { TeamDay(it, it.dayKey == selectedDay, onDay) } }
             }
         }
     }
@@ -766,7 +771,7 @@ private fun TeamCalendar(ui: LeaveUi.Ready, selectedDay: String?, onDay: (String
 
 @Composable
 private fun TeamDay(cell: TeamDayCell, selected: Boolean, onDay: (String) -> Unit) {
-    val shape = RoundedCornerShape(9.dp)
+    val shape = RoundedCornerShape(13.dp)
     // Drawing only, as iOS `teamDayCell` (owner request 25 Nov): the rulebook says which colour a day has
     // (`leaveCalendarDayColour`); two or more off solid blue, one approved green, one pending amber.
     val (fill, ink) = when (cell.colour) {

@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
@@ -248,10 +249,11 @@ class WeeklyReportContentTest {
 
     private fun made(name: String) = ReportFile.Made(File(name), "type/$name", failed = "The $name file is gone.")
     private val shared = mutableListOf<ReportFile.Made>()
+    private val opened = mutableListOf<ReportFile.Made>()
 
     /** iOS `reportGeneratedSuccessSheet`: the tick, and Share for each file. */
     @Test fun aFinishedReportOffersBothFiles() {
-        rule.setContent { ReportMadeContent(ReportFiles(made("excel"), made("pdf")), onShare = { shared += it; true }) }
+        rule.setContent { ReportMadeContent(ReportFiles(made("excel"), made("pdf")), onShare = { shared += it; true }, onOpen = { opened += it; ReportOpened.Yes }) }
         rule.onNodeWithText("Report Generated Successfully").assertIsDisplayed()
         rule.onNodeWithText("Your weekly report is ready to share.").assertIsDisplayed()
         rule.onNodeWithTag("report.excel.share").performClick()
@@ -261,14 +263,14 @@ class WeeklyReportContentTest {
 
     /** One file failed: it says why and has no Share; the other is still offered. */
     @Test fun aFileThatFailedSaysWhy() {
-        rule.setContent { ReportMadeContent(ReportFiles(made("excel"), ReportFile.Failed("The PDF could not be made.")), onShare = { true }) }
+        rule.setContent { ReportMadeContent(ReportFiles(made("excel"), ReportFile.Failed("The PDF could not be made.")), onShare = { true }, onOpen = { ReportOpened.Yes }) }
         rule.onNodeWithText("The PDF could not be made.").assertIsDisplayed()
         rule.onNodeWithTag("report.pdf.share").assertDoesNotExist()
         rule.onNodeWithTag("report.excel.share").assertIsDisplayed()
     }
 
     @Test fun neitherFileMadeIsNotCalledASuccess() {
-        rule.setContent { ReportMadeContent(ReportFiles(ReportFile.Failed("No Excel."), ReportFile.Failed("No PDF.")), onShare = { true }) }
+        rule.setContent { ReportMadeContent(ReportFiles(ReportFile.Failed("No Excel."), ReportFile.Failed("No PDF.")), onShare = { true }, onOpen = { ReportOpened.Yes }) }
         rule.onNodeWithText("Report Generated Successfully").assertDoesNotExist()
         rule.onNodeWithText("No Excel.").assertIsDisplayed()
         rule.onNodeWithText("No PDF.").assertIsDisplayed()
@@ -276,21 +278,46 @@ class WeeklyReportContentTest {
 
     /** The phone cleared the copy (after an hour): Share says so instead of doing nothing. */
     @Test fun aFileThatIsGoneSaysSoAtShare() {
-        rule.setContent { ReportMadeContent(ReportFiles(made("excel"), made("pdf")), onShare = { false }) }
+        rule.setContent { ReportMadeContent(ReportFiles(made("excel"), made("pdf")), onShare = { false }, onOpen = { ReportOpened.Gone }) }
         rule.onNodeWithTag("report.excel.share").performClick()
         rule.onNodeWithText("The excel file is gone.").assertIsDisplayed()
         rule.onNodeWithTag("report.excel.share").assertDoesNotExist()
     }
 
+    /** Known issue #1172: each file opens in the phone's own app too, without being sent anywhere first. */
+    @Test fun eachFileOpensBesideItsShare() {
+        rule.setContent { ReportMadeContent(ReportFiles(made("excel"), made("pdf")), onShare = { shared += it; true }, onOpen = { opened += it; ReportOpened.Yes }) }
+        rule.onNodeWithTag("report.excel.open").assertContentDescriptionEquals("Open the Excel file").performClick()
+        rule.onNodeWithTag("report.pdf.open").assertContentDescriptionEquals("Open the PDF").performClick()
+        assertEquals(listOf("excel", "pdf"), opened.map { it.file.name })
+        assertEquals(emptyList<ReportFile.Made>(), shared)
+        rule.onNodeWithTag("report.pdf.problem").assertDoesNotExist()
+    }
+
+    /** No app for it: said under that file only, and Share is still there. A copy that is gone says so, as at Share. */
+    @Test fun aFileThatDoesNotOpenSaysWhy() {
+        rule.setContent {
+            ReportMadeContent(ReportFiles(made("excel"), made("pdf")), onShare = { true }, onOpen = { if (it.file.name == "excel") ReportOpened.NoApp else ReportOpened.Gone })
+        }
+        rule.onNodeWithTag("report.excel.open").performClick()
+        rule.onNodeWithTag("report.excel.problem").assertTextEquals("No app on this phone can open this file. Share it to save it or send it on.")
+        rule.onNodeWithTag("report.pdf.problem").assertDoesNotExist()
+        rule.onNodeWithTag("report.excel.share").assertIsDisplayed()
+        rule.onNodeWithTag("report.pdf.open").performClick()
+        rule.onNodeWithTag("report.pdf.problem").assertTextEquals("The pdf file is gone.")
+        rule.onNodeWithTag("report.pdf.open").assertDoesNotExist()
+    }
+
     @Test fun theFinishedReportStaysUsableUnderEachCondition() {
         rule.showUnderEachCondition(content = {
-            ReportMadeContent(ReportFiles(made("excel"), ReportFile.Failed("The PDF could not be made. Check your connection and try again.")), onShare = { shared += it; true })
+            ReportMadeContent(ReportFiles(made("excel"), ReportFile.Failed("The PDF could not be made. Check your connection and try again.")), onShare = { shared += it; true }, onOpen = { opened += it; ReportOpened.Yes })
         }) {
             rule.onNodeWithTag("report.excel.share").assertUsable().performClick()
+            rule.onNodeWithTag("report.excel.open").assertUsable().performClick()
             rule.onNodeWithTag("report.pdf.problem").assertUsable()
             rule.assertTextsNotCut("report.made")
         }
-        assertEquals(PhoneCondition.entries.size, shared.size)
+        assertEquals(PhoneCondition.entries.size to PhoneCondition.entries.size, shared.size to opened.size)
     }
 
     /** iOS `payrunSnapshotButton`: the PAYRUN card's row carries the rulebook's label and opens the Snapshot. */

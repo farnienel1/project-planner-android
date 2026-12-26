@@ -155,6 +155,7 @@ internal class ReportWorld {
 
     val engine = ReportEngine(
         *rosterAnswers,
+        *figureDateAnswers.toList().toTypedArray(),
         "canOpenWeeklyReport" to { JsonPrimitive(true) },
         "weeklyReportOrganization" to { ReportContract.answer("weeklyReportOrganization", "the settings from the stored document") },
         "payRunsOverlapping" to { JsonArray(listOf(figuresObj("startDayKey" to "2026-11-15", "endDayKey" to "2026-11-30"))) },

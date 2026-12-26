@@ -50,6 +50,7 @@ import us.projectplanner.android.rulebook.payRateChangeWrites
 import us.projectplanner.android.rulebook.payRateRequiredError
 import us.projectplanner.android.rulebook.personRateHistoryIds
 import us.projectplanner.android.rulebook.rateHistoryQueryPlan
+import us.projectplanner.android.rulebook.recordDatesOffCalendar
 import us.projectplanner.android.rulebook.resolveOrganizationCurrency
 import us.projectplanner.android.rulebook.roundPennies
 import us.projectplanner.android.rulebook.sharedDocumentPayWrite
@@ -181,7 +182,10 @@ private suspend fun personHistory(engine: RulebookEngine, session: Session, plan
         doc.data.text("userId")?.trim()?.lowercase() in users || doc.data.text("operativeId")?.trim()?.lowercase() in rows
     }
     val parsed = engine.parsePayRateHistoryDocuments(own, session.timeZone) ?: return RateHistory.NotRead
-    return RateHistory(parsed.takeIf { !read.fromCache && read.failedSources == 0 }, parsed)
+    // A rate whose day no calendar has could be the one that counts: the history was not read, and the rest is still listed (1.190.0).
+    val collection = plan.queries.first().collection
+    val odd = engine.recordDatesOffCalendar(collection, own) ?: return RateHistory.NotRead
+    return RateHistory(parsed.takeIf { !read.fromCache && read.failedSources == 0 && !odd }, parsed)
 }
 
 /**

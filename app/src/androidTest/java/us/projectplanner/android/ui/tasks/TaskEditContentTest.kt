@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -22,11 +23,14 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextLayoutResult
@@ -126,8 +130,10 @@ class TaskEditContentTest {
         }
         rule.onNodeWithText("New task").assertExists()
         rule.onNodeWithTag("taskForm.save").assertIsEnabled().performClick()
-        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.operative.0"))
+        openThePeople()
+        rule.onNodeWithTag("taskPeople.page").performScrollToNode(hasTestTag("taskForm.operative.0"))
         rule.onNodeWithTag("taskForm.operative.0").performClick()
+        rule.onNodeWithTag("taskPeople.done").performClick()
         // Under the people, so below the edge of a short phone.
         rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.due"))
         rule.onNodeWithTag("taskForm.due.value", useUnmergedTree = true).assertTextEquals("12 Dec")
@@ -228,22 +234,61 @@ class TaskEditContentTest {
         val opened = draft.copy(title = "", managerIds = listOf("m1"), operativeIds = emptyList(), items = emptyList())
         val toggled = mutableListOf<String>()
         rule.setContent { TaskFormContent(form().copy(draft = opened, opened = opened), {}, {}, {}, { m, id -> toggled += "$m:$id" }, {}, { _, _ -> }, {}, {}) }
-        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.operative.0"))
+        openThePeople()
+        rule.onNodeWithTag("taskPeople.page").performScrollToNode(hasTestTag("taskForm.operative.0"))
         rule.onNodeWithTag("taskForm.operative.0").assertIsOff()
-        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.manager.0"))
+        rule.onNodeWithTag("taskPeople.page").performScrollToNode(hasTestTag("taskForm.manager.0"))
         rule.onNodeWithTag("taskForm.manager.0").assertIsOn().performClick()
         assertEquals(listOf("true:m1"), toggled)
+    }
+
+    /** The line under "Assign to" that opens the list (iOS `assigneePickerRow`). */
+    private fun openThePeople() {
+        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.assignees"))
+        rule.onNodeWithTag("taskForm.people.open").performClick()
+    }
+
+    /** iOS `assigneePickerRow`: the form names who is on the task and opens the list of people; Done and back both return to the form. */
+    @Test fun peopleAreChosenFromAListTheFormOpens() {
+        val toggled = mutableListOf<String>()
+        rule.setContent { TaskFormContent(form(), {}, {}, {}, { m, id -> toggled += "$m:$id" }, {}, { _, _ -> }, {}, {}) }
+        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.assignees"))
+        rule.onNodeWithTag("taskForm.people.open").assertTextEquals("Managers & operatives", "0 manager(s), 1 operative(s)")
+        rule.onNodeWithTag("taskForm.manager.0").assertDoesNotExist()
+        rule.onNodeWithTag("taskForm.picked.operative.0.remove").assertIsDisplayed().performClick()
+        rule.onNodeWithTag("taskForm.people.open").performClick()
+        rule.onNodeWithTag("taskForm.page").assertDoesNotExist()
+        rule.onNodeWithTag("taskPeople.chosen.operative.0").performClick()
+        rule.onNodeWithTag("taskForm.manager.0").performScrollTo().performClick()
+        assertEquals(listOf("false:op1", "false:op1", "true:m1"), toggled)
+        rule.onNodeWithTag("taskPeople.done").performClick()
+        // The form is where it was left.
+        rule.onNodeWithTag("taskForm.people.open").assertIsDisplayed().performClick()
+        rule.onNodeWithTag("taskPeople.done").assertExists()
+        rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.onNodeWithTag("taskForm.people.open").assertIsDisplayed()
+    }
+
+    /** iOS `selectedChipsSection` and `assigneePickerSubtitle` with nobody chosen. */
+    @Test fun withNobodyChosenTheLineAndTheListSayWhatToDo() {
+        rule.setContent { TaskFormContent(form().copy(draft = draft.copy(operativeIds = emptyList())), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) }
+        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.assignees"))
+        rule.onNodeWithTag("taskForm.people.open").assertTextEquals("Managers & operatives", "Tap to choose people — search and trade filters inside")
+        rule.onNodeWithTag("taskForm.people.open").performClick()
+        rule.onNodeWithTag("taskPeople.hint").assertTextEquals("Tick people below — selected names appear here and you can remove them.")
     }
 
     /** iOS `TaskPeoplePickerSheet`: the search box and the Trade menu narrow the people; whoever is on the task stays. */
     @Test fun peopleAreFoundBySearchAndByTrade() {
         rule.setContent { TaskFormContent(form(), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) }
-        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.people.search"))
+        openThePeople()
+        // The rows only: Olu's name is also on the chip at the top.
+        fun inList(name: String) = rule.onAllNodes(hasText(name) and isToggleable())
         rule.onNodeWithTag("taskForm.people.search").performTextInput("max")
-        rule.onNodeWithText("Max Field").assertExists()
-        rule.onNodeWithText("Sam Long-Surname-Holder").assertDoesNotExist()
+        inList("Max Field").assertCountEquals(1)
+        inList("Sam Long-Surname-Holder").assertCountEquals(0)
         // Olu is on the task already: always there to be taken off.
-        rule.onNodeWithText("Olu Ade").assertExists()
+        inList("Olu Ade").assertCountEquals(1)
         rule.onNodeWithTag("taskForm.people.search.clear").performClick()
         rule.onNodeWithTag("taskForm.people.search").performTextInput("nobody at all")
         rule.onNodeWithTag("taskForm.people.none").assertTextEquals("No one matches.")
@@ -251,12 +296,12 @@ class TaskEditContentTest {
         rule.onNodeWithTag("taskForm.people.none").assertDoesNotExist()
         rule.onNodeWithTag("taskForm.people.trade").performClick()
         rule.onNodeWithTag("taskForm.people.trade.2").performClick()
-        rule.onNodeWithText("Sam Long-Surname-Holder").assertExists()
-        rule.onNodeWithText("Max Field").assertDoesNotExist()
-        rule.onNodeWithText("Olu Ade").assertExists()
+        inList("Sam Long-Surname-Holder").assertCountEquals(1)
+        inList("Max Field").assertCountEquals(0)
+        inList("Olu Ade").assertCountEquals(1)
         rule.onNodeWithTag("taskForm.people.trade").performClick()
         rule.onNodeWithTag("taskForm.people.trade.0").performClick()
-        rule.onNodeWithText("Max Field").assertExists()
+        inList("Max Field").assertCountEquals(1)
     }
 
     /** iOS `managerRow` / `operativeRow`: A to Z, each ticked or not, with "trade · email" under the name. */
@@ -267,7 +312,8 @@ class TaskEditContentTest {
             PersonChoice("op3", "Sam Hill", "sam.two@example.com", "Electrician"),
         )
         rule.setContent { TaskFormContent(form().copy(operatives = people), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) }
-        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.operative.2"))
+        openThePeople()
+        rule.onNodeWithTag("taskPeople.page").performScrollToNode(hasTestTag("taskForm.operative.2"))
         rule.onNodeWithTag("taskForm.operative.0").assertTextEquals("olu ade", "olu@example.com").assertIsOff()
         rule.onNodeWithTag("taskForm.operative.1").assertTextEquals("Sam Hill", "Plumber · sam.h@example.com").assertIsOn()
         rule.onNodeWithTag("taskForm.operative.2").assertTextEquals("Sam Hill", "Electrician · sam.two@example.com").assertIsOff()
@@ -614,10 +660,21 @@ class TaskEditContentTest {
                 rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).assertUsable()
             }
-            // The search box is empty, so what it draws is its hint.
-            listOf("taskForm.error.title", "taskForm.location", "taskForm.people.search", "taskForm.people.trade", "taskForm.manager.0", "taskForm.operative.1",
+            listOf("taskForm.error.title", "taskForm.location", "taskForm.people.open", "taskForm.picked.operative.0",
                 "taskForm.due", "taskForm.priority.Urgent", "taskForm.addItem", "taskForm.status.In Progress", "taskForm.delete").forEach { tag ->
                 rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
+        }
+    }
+
+    @Test fun theListOfPeopleStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = { TaskPeopleContent(form(), { _, _ -> }, {}) }) { _ ->
+            rule.onNodeWithTag("taskPeople.done").assertUsable().assertTextNotCut()
+            // The search box is empty, so what it draws is its hint.
+            listOf("taskPeople.chosen.operative.0", "taskForm.people.search", "taskForm.people.trade", "taskForm.manager.heading", "taskForm.manager.0", "taskForm.operative.1").forEach { tag ->
+                rule.onNodeWithTag("taskPeople.page").performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).assertUsable()
                 rule.assertTextsNotCut(tag)
             }

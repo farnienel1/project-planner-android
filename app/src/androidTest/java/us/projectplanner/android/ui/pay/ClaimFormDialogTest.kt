@@ -89,6 +89,7 @@ class ClaimFormDialogTest {
         val removed = mutableListOf<String>()
         override fun removeKept(entry: JsonObject) { removed += "kept" }
         override fun removePending(piece: PendingClaimEvidence) { removed += "pending" }
+        override fun stopWaiting() { ui = ui.copy(addingEvidence = 0) }
         var saves = 0
         override fun save() { saves++ }
     }
@@ -369,8 +370,12 @@ class ClaimFormDialogTest {
         rule.onNodeWithTag("pay.claims.form.save").assertIsNotEnabled().performClick()
         rule.waitForIdle()
         assertEquals(0, fake.saves)
-        fake.ui = fake.ui.copy(addingEvidence = 0)
-        rule.waitForIdle()
+        // Known issue #1131: a photo out of the cloud may never come, so the form can go on without it.
+        scrollTo("pay.claims.form.coming.stop")
+        rule.onNodeWithTag("pay.claims.form.coming").assertTextEquals("Preparing\u2026")
+        rule.onNodeWithTag("pay.claims.form.coming.stop").performClick()
+        rule.onNodeWithTag("pay.claims.form.coming").assertDoesNotExist()
+        scrollTo("pay.claims.form.save")
         rule.onNodeWithTag("pay.claims.form.save").assertIsEnabled()
     }
 

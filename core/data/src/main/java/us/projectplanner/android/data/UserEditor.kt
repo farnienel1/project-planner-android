@@ -21,7 +21,6 @@ import us.projectplanner.android.rulebook.JobManagerRemoval
 import us.projectplanner.android.rulebook.AccountTypeChange
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.rulebook.SensitiveProfileWrite
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.AccountsOnEmail
 import us.projectplanner.android.rulebook.SyncWriteTrigger
@@ -41,7 +40,6 @@ import us.projectplanner.android.rulebook.orgLineManagerEditTarget
 import us.projectplanner.android.rulebook.permissionsWriteMap
 import us.projectplanner.android.rulebook.personAccessChange
 import us.projectplanner.android.rulebook.sensitiveProfileDocPath
-import us.projectplanner.android.rulebook.sensitiveProfileWriteFields
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.userActiveWrites
@@ -103,8 +101,8 @@ data class UserEdit(
     val toggles: Map<String, Boolean>? = null,
     val annualLeaveEnabled: Boolean? = null,
     val active: Boolean? = null,
-    /** VAT, then UTR, as typed, when either changed. */
-    val sensitive: Pair<String, String>? = null,
+    /** VAT, then UTR, as typed, when either changed; null for the one that was not touched. */
+    val sensitive: Pair<String?, String?>? = null,
     /** The trade, when it was changed (only where `editUserAccess(...).sections.trade`, 1.146.0 P303). */
     val trade: TradePick? = null,
     /** The person's own leave figures that changed (parity A64; only where `editUserAccess(...).sections.allowance`). */
@@ -191,7 +189,7 @@ interface UserEditing {
  *    stops what follows; the save ends [UserEditSave.SavedRowNotUpdated], or a later failure says the row was left.
  * 4c. A deactivated person comes off their jobs (`jobManagerRemovalWrites`), after the row copy, and the admins are told
  *    ([ManagerRemovedNotices]).
- * 5. VAT and UTR: `sensitiveProfileWriteFields` written whole to `sensitiveProfileDocPath`, then the old copies on the
+ * 5. VAT and UTR: only the typed number, `sensitiveProfileChangeFields` over the stored `sensitiveProfileDocPath`, then the old copies on the
  *    person's `users/{uid}` removed ([TaxIdsSave]).
  *
  * Each later step runs only once the one before it is confirmed, as web `sequenceProfileSave`.
@@ -387,18 +385,16 @@ class UserEditor(
         }
     }
 
-    /** VAT and UTR (`sensitiveProfileWriteFields` to `sensitiveProfileDocPath`), then the old copies off. Null: saved. */
-    private suspend fun sensitiveStep(session: Session, loaded: EditUserState.Ready, vat: String, utr: String, partly: Boolean): UserEditSave? {
+    /** The VAT or UTR number that was typed ([TaxIdsSave.change], `sensitiveProfileChangeFields`), then the old copies off. Null: saved. */
+    private suspend fun sensitiveStep(session: Session, loaded: EditUserState.Ready, vat: String?, utr: String?, partly: Boolean): UserEditSave? {
         val personId = loaded.stored.text("id").orEmpty()
         val path = engine.sensitiveProfileDocPath(personId) ?: return failedRules(partly)
-        val fields = when (val built = engine.sensitiveProfileWriteFields(utr, vat, session.uid)) {
-            null -> return failedRules(partly)
-            is SensitiveProfileWrite.Refused -> return UserEditSave.Failed(built.error, partly)
-            is SensitiveProfileWrite.Fields -> built.fields
-        }
-        return when (val out = outcome(taxIds.save(personId, path, fields, session.uid), partly)) {
-            is UserEditSave.Saved, UserEditSave.PendingSync -> null
-            else -> out
+        return when (val change = taxIds.change(personId, path, vat, utr, session.uid, SyncWriteTrigger.USER_ACTION)) {
+            TaxIdsChange.Saved -> null
+            is TaxIdsChange.Refused -> UserEditSave.Failed(change.error, partly)
+            TaxIdsChange.RulesUnavailable -> failedRules(partly)
+            is TaxIdsChange.Failed -> UserEditSave.Failed(change.message, partly)
+            TaxIdsChange.NotAllowed, is TaxIdsChange.Overtaken -> UserEditSave.Failed(NOT_CONFIRMED, partly)
         }
     }
 

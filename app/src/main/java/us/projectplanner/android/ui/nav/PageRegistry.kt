@@ -371,9 +371,9 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         }
         Routes.WARNINGS -> WarningsScreen(session, shared, sayingWhatFailed(page, shared, session, hiltViewModel()) { it.route == Routes.WARNINGS }, onClose = nav::back)
         Routes.WEEKLY_REPORT -> WeeklyReportScreen(session, shared, hiltViewModel(), onClose = nav::back, onPayrun = { nav.open(Routes.PAYRUN_SNAPSHOT) })
-        // A cell opens the existing read-only pay pages (Timesheet, Overtime lines, PAYE claims), as iOS `destination`.
+        // A cell opens the existing pay pages (Timesheet over User Timesheets, Overtime lines, PAYE claims), as iOS `destination`.
         Routes.PAYRUN_SNAPSHOT -> PayrunSnapshotScreen(session, shared, listModel(page, shared), onClose = nav::back) { target ->
-            nav.open(target.route, *target.args.toTypedArray())
+            target.openOn(nav)
         }
         Routes.MY_PROFILE -> MyProfileScreen(session, shared, sayingWhatFailed(page, shared, session, hiltViewModel(key = page.encode())), onBack = nav::back)
         Routes.HOME_PROFILE -> MyProfileScreen(

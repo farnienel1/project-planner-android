@@ -18,6 +18,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canViewPersonPay
@@ -100,6 +101,7 @@ class TimesheetExportReads(
     private val zone = session.timeZone
     private val orgId = session.organizationId
     private val historyRead = Mutex()
+    private val figures = FigureReads(engine)
 
     private data class Lists(val base: PayData.Base, val operatives: List<JsonObject>, val jobs: List<JsonObject>)
 
@@ -196,7 +198,10 @@ class TimesheetExportReads(
             OwnPayProfile(engine, listener, orgId).read(person, profiles).firstOrNull { read -> if (read == null) { noRule = true; true } else read.loaded }
         }
         if (noRule) return none
+        // A change of employment type with no day any calendar has: which pay counts is not known (RULEBOOK §8, 1.190.0).
+        val payType = own != null && engine.payTypeUnread(listOf(person to own.profile), zone)?.single() ?: return none
         val pay = when {
+            payType -> ExportPayStatus.FAILED
             // The viewer may not see this person's pay, so it cannot be known here.
             !mayPrice -> ExportPayStatus.FAILED
             own != null -> ExportPayStatus.READY
@@ -226,15 +231,18 @@ class TimesheetExportReads(
         val ids = engine.overtimePersonIds(person, b.users, b.operatives) ?: return none
         val plan = engine.rateHistoryQueryPlan(viewer, listOf(subject), roster, privatePay = !profiles.offFor(id)) ?: return none
         val history = engine.textConstant("PAY_RATE_HISTORY_COLLECTION") ?: return none
+        // One with a stored date no calendar has did not come: nothing is worked out without it, and the export says so.
+        suspend fun PlannedRows?.dated(collection: String): Answered<PlannedRows>? =
+            if (this == null) Answered(null) else figures.of(collection to this)?.let { (rows) -> Answered(rows.takeIf { it.failedSources == 0 }) }
         val rates = if (!plan.asksHistoryOf(id)) null else when (plan.text("kind")) {
             "all" -> whole(history, wholeHistory)
             "people" -> server(
                 this.pay.live(history, "userId", plan.texts("userIds")) + this.pay.live(history, "operativeId", plan.texts("operativeIds")),
             )
             else -> return none
-        }
-        val booked = server(this.pay.live("bookings", "operativeId", ids))
-        val site = server(this.pay.live("managerSiteBookings", "userId", ids))
+        }.let { (it.dated(history) ?: return none).value }
+        val booked = (server(this.pay.live("bookings", "operativeId", ids)).dated("bookings") ?: return none).value
+        val site = (server(this.pay.live("managerSiteBookings", "userId", ids)).dated("managerSiteBookings") ?: return none).value
         val loaded = booked != null && site != null
         return PersonRead.Read(ExportPerson(
             id, name, owners,

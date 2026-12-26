@@ -17,6 +17,9 @@ import kotlinx.serialization.json.JsonObject
  * @property handedOver a leave request a pass has started to send ([OutboxStore.claim], saved before anything is sent):
  *   the server may hold it although this phone never heard back (the app was closed in between). While false, nothing of
  *   it ever left the phone. False for every other operation, whose replay reads the server first.
+ * @property keptSinceMs when the app put it aside because its person was signed out without choosing to (RULEBOOK §2
+ *   "Signed out by the app", 1.190.0, point 46); null once `waitingChangesPlan` sends it again.
+ * @property kept it was put aside like that at least once: it is sent only when `keptChangeDecision` says it still may be.
  */
 @Serializable
 data class OutboxEntry(
@@ -31,6 +34,8 @@ data class OutboxEntry(
     val attemptCount: Int = 0,
     val lastError: String? = null,
     val handedOver: Boolean = false,
+    val keptSinceMs: Long? = null,
+    val kept: Boolean = false,
 )
 
 /** How an entry is replayed. */
@@ -77,6 +82,11 @@ object OutboxOperation {
  *   `myWorksPicksWriteFields`, action `works.my_list`), which iOS and web write with `setData(merge: true)`. A set-merge
  *   never edits a missing document, so a refused replay is read as a create's (`replayRefusedIsFinal({ code,
  *   isCreate: true })`).
+ * @property taxNumbersOnly true when [set] is only the VAT or UTR number that was typed (1.190.0, point 43): the change is
+ *   made over the stored document in a transaction ([us.projectplanner.android.data.TaxIdsSave.change]). One queued by an
+ *   older build is false and written whole.
+ * @property before the stored values the phone had of the fields it changes (a field that was not there is null), for
+ *   `keptChangeDecision` when the change was kept through a sign-out; null: not known.
  */
 @Serializable
 data class PartialUpdatePayload(
@@ -87,4 +97,6 @@ data class PartialUpdatePayload(
     val replacesDocument: Boolean = false,
     val serverTimeFields: List<String> = emptyList(),
     val mergesDocument: Boolean = false,
+    val taxNumbersOnly: Boolean = false,
+    val before: JsonObject? = null,
 )

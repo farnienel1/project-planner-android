@@ -94,6 +94,11 @@ class ManagerBookingEditorTest {
             "parseTimesheetStatusFields" to { a -> a[0] },
             "isTimesheetExported" to { _ -> JsonPrimitive(false) },
             "isTimesheetManagerSigned" to { a -> JsonPrimitive("managerSignedAt" in a[0].jsonObject) },
+            // As the rule: from the line manager's signature until the export, unless the person must sign again first.
+            "timesheetLateExtrasDecidable" to { a ->
+                val o = a[1].jsonObject
+                JsonPrimitive(o["viewerIsReviewer"] == JsonPrimitive(true) && "managerSignedAt" in a[0].jsonObject && o["waitingFor"] != JsonPrimitive("person"))
+            },
             "isTimesheetFullySigned" to { a -> JsonPrimitive("managerSignedAt" in a[0].jsonObject) },
             "isTimesheetAwaitingSignOff" to { a -> JsonPrimitive("managerSignedAt" !in a[0].jsonObject) },
             "timesheetLineReviewActionsAllowed" to { _ -> JsonPrimitive(true) },

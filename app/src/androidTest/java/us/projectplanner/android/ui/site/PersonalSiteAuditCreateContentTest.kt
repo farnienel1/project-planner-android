@@ -87,6 +87,8 @@ class PersonalSiteAuditCreateContentTest {
             scrollTo(coming)
             rule.onNodeWithTag(coming).assertTextEquals("Preparing\u2026")
             rule.assertTextsNotCut(coming)
+            rule.onNodeWithTag("$coming.stop").assertUsable()
+            rule.assertTextsNotCut("$coming.stop")
             if (condition.dark) rule.textOf(coming).assertStandsOutInDark()
             scrollTo("personalAuditCreate.save")
             rule.onNodeWithTag("personalAuditCreate.save").assertIsNotEnabled()
@@ -176,7 +178,25 @@ class PersonalSiteAuditCreateContentTest {
         rule.onNodeWithTag("personalAuditCreate.takePhoto").assertIsNotEnabled()
     }
 
-    /** `offlineAvailability("personal_site_audits.save")` is online only: the rulebook's line, and Save is off. */
+    /** 1.190.0, point 64: kept on the phone until there is a signal. The form says so, and only Done is left. */
+    @Test fun anAuditKeptOnThePhoneSaysSo() {
+        var closed = 0
+        rule.showUnderEachCondition(content = {
+            PersonalSiteAuditCreateContent(ready.copy(kept = true), onClose = { closed++ }, onEdit = {}, onEditPhoto = { _, _ -> }, onRemovePhoto = {}, onTakePhoto = {}, onChoosePhoto = {}, onSave = {})
+        }) { condition ->
+            scrollTo("personalAuditCreate.kept")
+            rule.onNodeWithTag("personalAuditCreate.kept").assertTextEquals("It is kept on this phone until it uploads, even if you close the app.")
+            rule.assertTextsNotCut("personalAuditCreate.kept")
+            if (condition.dark) rule.textOf("personalAuditCreate.kept").assertStandsOutInDark()
+            scrollTo("personalAuditCreate.done")
+            rule.onNodeWithTag("personalAuditCreate.save").assertDoesNotExist()
+            val before = closed
+            rule.onNodeWithTag("personalAuditCreate.done").performClick()
+            assertEquals(before + 1, closed)
+        }
+    }
+
+    /** While `offlineAvailability("site_audit.submit")` refuses it: the rulebook's line, and Save is off. */
     @Test fun offlineBlocksSaveWithTheRulebooksLine() {
         show(ready.copy(offlineMessage = "You're offline. This needs a connection."))
         // At the top too, before anything is typed.

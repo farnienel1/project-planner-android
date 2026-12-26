@@ -28,9 +28,6 @@ import java.io.File
 import us.projectplanner.android.data.AttachmentOutcome
 import us.projectplanner.android.data.AttachmentPlace
 import us.projectplanner.android.data.AttachmentUploads
-import us.projectplanner.android.data.MaterialSuggestion
-import us.projectplanner.android.data.MaterialSuggestionPool
-import us.projectplanner.android.data.MaterialSuggestions
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteJob
 import us.projectplanner.android.data.StoredFileRemover
@@ -105,7 +102,7 @@ class VariationEditorControllerTest {
                     "customTotal" to JsonPrimitive(100), "subcontractorTotal" to JsonPrimitive(200),
                 )
                 "variationLineTotal" -> JsonPrimitive(7)
-                "formatOverviewHours" -> text((first as JsonPrimitive).content.removeSuffix(".0") + " written")
+                "variationHoursText" -> text((first as JsonPrimitive).content.removeSuffix(".0") + " written")
                 "formatMoney" -> text("£" + num(first).toInt())
                 "variationMaterialQuantityError" -> if (first == text("0") || first == text("")) text("Too small.") else JsonNull
                 "variationTradeOptions" -> JsonArray((listOf("Electrician", "Plumber").map(::text) + first as JsonArray).distinctBy { (it as JsonPrimitive).content.lowercase() })
@@ -114,11 +111,10 @@ class VariationEditorControllerTest {
                 "variationLabourMergedLine" -> ((num(o["hours"]) + num((args[1] as JsonObject)["operatives"]) * num((args[1] as JsonObject)["hoursEach"]))).let { hours ->
                     JsonObject(o + mapOf("operatives" to JsonPrimitive(1), "hoursEach" to JsonPrimitive(hours), "hours" to JsonPrimitive(hours)))
                 }
-                "variationMaterialQuantityTyped" -> text((first as JsonPrimitive).content.trim().ifEmpty { "1" })
-                "variationMaterialUnitFor" -> text(if (first == text("Box")) "box" else "no")
-                "rankMaterialRecords" -> JsonArray(listOf(0, 1).map { row("index" to JsonPrimitive(it), "score" to JsonPrimitive(1)) })
+                "variationMaterialQuantityTyped" -> text((first as JsonPrimitive).content.trim().ifEmpty { if (args.size > 1) "" else "1" })
+                "variationMaterialSuggestions" -> JsonArray((o["catalogue"] as JsonArray).map { row("name" to ((it as JsonObject)["name"] ?: JsonNull), "unit" to text("unit of " + it.text("defaultUnit"))) })
                 "variationMaterialLineFields" -> JsonObject(o + ("quantity" to text(o.text("quantity") + o.text("unit"))))
-                "variationMaterialQuantity" -> row("quantity" to (o["quantity"] ?: JsonNull), "quantityValue" to JsonPrimitive(3), "unit" to text("box"))
+                "variationMaterialQuantity" -> row("quantity" to (o["quantity"] ?: JsonNull), "quantityValue" to if (o.text("quantity").orEmpty().any(Char::isDigit)) JsonPrimitive(3) else JsonNull, "unit" to text("box"))
                 "variationCustomLineError", "variationSubcontractorLineError" -> when {
                     // `typedMoney`: a typed text has pennies at most; a number is one that was stored before.
                     (o["cost"] as JsonPrimitive).isString && o.text("cost").orEmpty().substringAfter('.', "").length > 2 -> text("Type the amount like 1250.")
@@ -197,7 +193,7 @@ class VariationEditorControllerTest {
     private fun TestScope.controller(page: VariationsPage = this@VariationEditorControllerTest.page, scope: CoroutineScope = backgroundScope, session: Session = this@VariationEditorControllerTest.session): VariationEditorController {
         var id = 0
         val intake = AttachmentIntake(files, "variation_evidence", redraw, "This photo could not be read.", UnconfinedTestDispatcher(testScheduler), jpegOnly = true)
-        return VariationEditorController(rules, saving, MaterialSuggestions(rules), scope, session, VariationEvidenceTools(files, files, files, intake), newId = { "N${++id}" }).apply { setPage(page) }
+        return VariationEditorController(rules, saving, scope, session, VariationEvidenceTools(files, files, files, intake), newId = { "N${++id}" }).apply { setPage(page) }
     }
 
     /** Uploads and evidence saves that answer as told: a file goes up at "up/{name}" and onto the variation. */
@@ -384,9 +380,11 @@ class VariationEditorControllerTest {
             c.setHours(numberInput(button.hours))
             assertEquals(button.label, typed, c.ui.labourComposer.hours)
         }
-        c.setPage(page.copy(fullDayHours = null, hourShortcuts = emptyList()))
+        c.setPage(page.copy(fullDayHours = 0.0, hourShortcuts = emptyList()))
         assertEquals(emptyList<VariationHourShortcut>(), c.ui.hourShortcuts)
         assertEquals("what was typed stays", "11", c.ui.labourComposer.hours)
+        c.openLabour()
+        assertEquals("no full day known: an empty box, never 0 (`variationNewLabourHours`)", "", c.ui.labourComposer.hours)
     }
 
     @Test fun theStepsOfTheHours() = test {
@@ -509,7 +507,7 @@ class VariationEditorControllerTest {
         assertEquals(24.0, c.ui.figures.labourHours!!, 0.0)
     }
 
-    /** A quarter hour is written by the rulebook (`formatOverviewHours`), never rounded to one decimal on this phone. */
+    /** A quarter hour is written by the rulebook (`variationHoursText`), never rounded to one decimal on this phone. */
     @Test fun everyHoursFigureIsWrittenByTheRulebook() = test {
         val c = controller()
         c.openNew()
@@ -522,7 +520,7 @@ class VariationEditorControllerTest {
         assertEquals("the total and the line", "21.75 written", c.ui.figures.hoursTexts[c.ui.figures.labourHours])
         assertEquals("21.75 written", c.ui.figures.hoursTexts[line.number("hours")])
         assertEquals("each, as the question about the same trade says it", "7.25 written", c.ui.figures.hoursTexts[line.number("hoursEach")])
-        rules.silent = setOf("formatOverviewHours")
+        rules.silent = setOf("variationHoursText")
         c.setHours("7.5")
         assertTrue("no answer is a dash, never a figure of its own", c.ui.figures.hoursTexts.isEmpty())
     }
@@ -807,23 +805,52 @@ class VariationEditorControllerTest {
         assertEquals("its composer closes with it", MaterialComposer(unit = "box"), c.ui.materialComposer)
     }
 
-    /** iOS `materialSuggestions`: each with the unit it starts with; without an answer the unit stays, and the form says so. */
+    /** An old line whose quantity is a text and no number: a blank box is refused, never saved as 1 (rulebook 1.190.0, point 27). */
+    @Test fun anOldQuantityInWordsNeedsANumber() = test {
+        val c = controller()
+        c.openNew()
+        c.setMaterial(MaterialComposer("Cable", "as needed", ""))
+        c.commitMaterial()
+        c.editMaterial("N1")
+        assertEquals(MaterialComposer("Cable", "as needed", "box", "N1", storedText = "as needed"), c.ui.materialComposer)
+        c.setMaterial(c.ui.materialComposer.copy(quantity = " "))
+        c.commitMaterial()
+        assertEquals(VariationEditorError.Words("Too small."), c.ui.error)
+        assertEquals("as needed", c.ui.materials.single().text("quantity"))
+        c.setMaterial(c.ui.materialComposer.copy(quantity = "2"))
+        c.commitMaterial()
+        assertEquals("2box", c.ui.materials.single().text("quantity"))
+        assertNull(c.ui.error)
+        c.setMaterial(MaterialComposer("Clips", " ", "no"))
+        c.commitMaterial()
+        assertEquals("a new line left blank is still 1", "1no", c.ui.materials.last().text("quantity"))
+    }
+
+    /** `variationMaterialSuggestions`: each with the unit it starts with; without an answer that is said, until Try again, and the name can still be typed. */
     @Test fun aPickedMaterialBringsItsUnit() = test {
         val c = controller()
         c.openNew()
-        fun item(name: String, unit: String) = MaterialSuggestion(name, true, name, "", "N/A", null, "Box", "", null, "", null, "Box", "", null, name, defaultUnit = unit)
-        val pool = MaterialSuggestionPool(listOf(item("Clips", "Box"), item("Cable", "Drum")), List(2) { JsonObject(emptyMap()) })
-        c.setPool(pool)
+        c.setCatalogue(listOf(json("""{"name":"Clips","defaultUnit":"Box"}"""), json("""{"name":"Cable","defaultUnit":"Drum"}""")))
         c.setMaterial(MaterialComposer("C", "", "m"))
-        assertEquals(listOf(VariationMaterialHit("Clips", "box"), VariationMaterialHit("Cable", "no")), c.ui.suggestions)
+        assertEquals(listOf(VariationMaterialHit("Clips", "unit of Box"), VariationMaterialHit("Cable", "unit of Drum")), c.ui.suggestions)
         c.pickMaterial(c.ui.suggestions.first())
-        assertEquals(MaterialComposer("Clips", "", "box"), c.ui.materialComposer)
-        assertNull(c.ui.error)
-        rules.silent = setOf("variationMaterialUnitFor")
+        assertEquals(MaterialComposer("Clips", "", "unit of Box"), c.ui.materialComposer)
+        assertFalse(c.ui.suggestionsUnavailable)
+        rules.silent = setOf("variationMaterialSuggestions")
         c.setMaterial(MaterialComposer("Ca", "", "m"))
-        c.pickMaterial(c.ui.suggestions.last())
-        assertEquals(MaterialComposer("Cable", "", "m"), c.ui.materialComposer)
-        assertEquals(VariationEditorError.Rules, c.ui.error)
+        assertEquals(emptyList<VariationMaterialHit>(), c.ui.suggestions)
+        assertTrue("never told as no suggestions", c.ui.suggestionsUnavailable)
+        rules.silent = emptySet()
+        c.retry()
+        assertFalse(c.ui.suggestionsUnavailable)
+        assertEquals("the typed name stays", "Ca", c.ui.materialComposer.name)
+        assertTrue(c.ui.suggestions.isNotEmpty())
+        rules.silent = setOf("variationMaterialSuggestions")
+        c.setMaterial(MaterialComposer("Cab", "", "m"))
+        assertTrue(c.ui.suggestionsUnavailable)
+        c.commitMaterial()
+        assertEquals("a typed one is still added", "Cab", c.ui.materials.last().text("name"))
+        assertFalse(c.ui.suggestionsUnavailable)
     }
 
     @Test fun aCostLineIsCheckedThenAdded() = test {
@@ -1120,6 +1147,24 @@ class VariationEditorControllerTest {
         c.save()
         assertNull(c.editor.value)
         assertEquals(sent, files.sent.size)
+    }
+
+    /** "Stop waiting" (known issue #1131): Save is there again without the photo, which is not added when it comes after all. */
+    @Test fun aPhotoOnItsWayCanBeLetGo() = test {
+        val c = controller()
+        c.openNew()
+        c.setHeading("Extra lighting")
+        val slow = CompletableDeferred<Unit>()
+        var wanted: Boolean? = null
+        c.bringEvidence { stillWanted -> slow.await(); wanted = stillWanted() }
+        assertFalse(c.ui.canSave)
+        c.stopWaiting()
+        assertFalse(c.ui.checkingFiles)
+        slow.complete(Unit)
+        assertEquals(false, wanted)
+        assertTrue(c.ui.evidence.isEmpty())
+        c.pickEvidence(photo("roof.jpg"))
+        assertEquals(listOf("roof.jpg" to true), c.names)
     }
 
     @Test fun noMoreThanTheRulebooksLimit() = test {

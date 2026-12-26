@@ -68,6 +68,7 @@ class TimesheetExportRunner @Inject constructor(
                 is ExportDownload.Ready -> TimesheetExportUi.downloaded(
                     withContext(Dispatchers.IO) { TimesheetExportFiles.writeOrNull(context.cacheDir, done.fileName, done.bytes) },
                     notKept = context.getString(R.string.timesheet_export_download_failed, sheet.personName),
+                    note = done.note,
                 )
                 is ExportDownload.ConfirmRebuild -> TimesheetExportUi(rebuild = sheet to done.message)
                 is ExportDownload.Stopped -> TimesheetExportUi(message = done.message, failed = true)
@@ -118,7 +119,6 @@ class TimesheetExportRunner @Inject constructor(
         return TimesheetExportWords(
             rules = text(R.string.engine_failed),
             readFailed = text(R.string.timesheet_export_read_failed),
-            notSignedOff = text(R.string.timesheet_export_not_signed_off),
             payUnknown = text(R.string.timesheet_export_pay_unknown),
             payUnread = { name -> context.getString(R.string.timesheet_export_pay_unread, name) },
             stampFailed = { name, reason -> context.getString(R.string.timesheet_export_stamp_failed, name, reason) },

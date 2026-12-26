@@ -19,6 +19,7 @@ import us.projectplanner.android.rulebook.canOpenWeeklyReport
 import us.projectplanner.android.rulebook.catalogueOperativeSubjects
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.memberNamesCollection
+import us.projectplanner.android.rulebook.employmentTypeChangeUnread
 import us.projectplanner.android.rulebook.parseFormerPeople
 import us.projectplanner.android.rulebook.parseMemberNames
 import us.projectplanner.android.rulebook.parsePayProfileDocument
@@ -27,6 +28,7 @@ import us.projectplanner.android.rulebook.payProfilePath
 import us.projectplanner.android.rulebook.payProfileReadPlan
 import us.projectplanner.android.rulebook.payRunsOverlapping
 import us.projectplanner.android.rulebook.personPayProfileIdsEach
+import us.projectplanner.android.rulebook.recordDatesOffCalendar
 import us.projectplanner.android.rulebook.reportReadsCheck
 import us.projectplanner.android.rulebook.securitySwitchOn
 import us.projectplanner.android.rulebook.text
@@ -139,12 +141,12 @@ class WeeklyReportGenerator(
         needDays(listOf(from, range.endDayKey).distinct())
 
         // Everything held by the app, each whole and from the server, at once.
-        val bookings = async { covering(wait, lists.bookings, from) }
-        val managerBookings = async { covering(wait, lists.managerBookings, from) }
-        val subcontractorBookings = async { covering(wait, lists.subcontractorBookings, from) }
+        val bookings = async { covering(wait, lists.bookings, from).forFigures("bookings") }
+        val managerBookings = async { covering(wait, lists.managerBookings, from).forFigures("managerSiteBookings") }
+        val subcontractorBookings = async { covering(wait, lists.subcontractorBookings, from).forFigures("subcontractorBookings") }
         val subcontractors = async { wholeOrNull(wait, lists.subcontractors) }
         val jobs = async { wholeOrNull(wait, lists.jobs) }
-        val leave = async { wholeOrNull(wait, lists.leave) }
+        val leave = async { wholeOrNull(wait, lists.leave).forFigures("holidayBookings") }
         val operatives = async { wholeOrNull(wait, lists.operatives) }
         val users = async { stored(wait, lists.users) }
         val bankHolidays = async { bankHolidays(wait, document, range) }
@@ -160,8 +162,11 @@ class WeeklyReportGenerator(
             "invoicing" to invoicing,
             "timeZone" to JsonPrimitive(zone),
         ))) ?: rules()
-        val timesheets = async { readTimesheetsOf(reads, orgId, wanted) }
-        val history = async { reads.collection(orgId, engine.textConstant("PAY_RATE_HISTORY_COLLECTION") ?: rules()) }
+        val timesheets = async { readTimesheetsOf(engine, reads, orgId, wanted) ?: rules() }
+        val history = async {
+            val collection = engine.textConstant("PAY_RATE_HISTORY_COLLECTION") ?: rules()
+            reads.collection(orgId, collection)?.takeUnless { engine.recordDatesOffCalendar(collection, it) ?: rules() }
+        }
         val formerPeople = async { reads.collection(orgId, engine.textConstant("DELETED_PEOPLE_COLLECTION") ?: rules()) }
         val approvals = async { readClashApprovals(engine, reads, orgId, zone) }
 
@@ -180,6 +185,8 @@ class WeeklyReportGenerator(
         val firmNames = subcontractors.await()
         val holidays = bankHolidays.await()
         val missing = unread.await().takeIf { it.isNotEmpty() }?.let { unreadInput(it, people, memberNames.await(), formerPeople.await(), labour, site, off, range) }
+        // Whose change of employment type has no day: which pay counts is not known (web `employmentTypeUnreadNames`).
+        val noPayType = engine.employmentTypeChangeUnread(people.users) ?: rules()
         val check = engine.reportReadsCheck(
             timesheetsFailedNames = sheets.failedPersonIds.map { engine.weeklyReportPersonName(usersById[it], null) ?: rules() },
             payRateHistoryFailed = history.await() == null,
@@ -189,7 +196,8 @@ class WeeklyReportGenerator(
             subcontractorsFailed = firmNames == null,
             leaveFailed = off == null,
             bankHolidaysFailed = holidays == null,
-            payFailedNames = missing?.let { engine.weeklyReportUnreadNames(it) ?: rules() }.orEmpty(),
+            payFailedNames = missing?.let { engine.weeklyReportUnreadNames(it) ?: rules() }.orEmpty() +
+                people.users.filterIndexed { i, _ -> noPayType[i] }.map { engine.weeklyReportPersonName(it, null) ?: rules() },
         ) ?: rules()
         if (!check.ready) throw Stop(check.message?.let(WeeklyReportResult::Stopped) ?: WeeklyReportResult.RulesUnavailable)
         if (labour == null || site == null || firms == null || work == null || catalogue == null || firmNames == null || off == null || holidays == null) notRead()
@@ -230,6 +238,10 @@ class WeeklyReportGenerator(
             null -> null
         }
     }
+
+    /** Not read when one of its records has a stored date no calendar has: it may be in the period or not (RULEBOOK §7, 1.190.0). */
+    private suspend fun Live.Rows?.forFigures(collection: String): Live.Rows? =
+        this?.takeUnless { engine.recordDatesOffCalendar(collection, it.stored) ?: rules() }
 
     /** A booking list whose download holds every day from [from] on, or null when the server does not give it in time. */
     private suspend fun covering(wait: Long, list: Flow<Live?>, from: String): Live.Rows? {

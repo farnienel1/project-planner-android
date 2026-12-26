@@ -1,6 +1,10 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.transform
 import java.util.concurrent.atomic.AtomicReference
 
@@ -25,6 +29,22 @@ internal fun <T : Any> Flow<T>.answerStands(waiting: T, isAnswer: (T) -> Boolean
         if (next == before || (next == waiting && before != null && isAnswer(before))) return@transform
         emit(next)
         // Only once it was passed on: a start stopped halfway has not said it.
+        said.set(next)
+    }
+}
+
+/**
+ * [answerStands] for what is read for a question that can change (whose records: the ids they go by): what [read] last answered
+ * stands only while the same question is asked. Another question starts from [waiting] at once, never from the answer to the one
+ * before. It too goes right before a `shareIn`.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun <Q, T : Any> Flow<Q>.answerStandsFor(waiting: T, isAnswer: (T) -> Boolean, read: (Q) -> Flow<T>): Flow<T> {
+    val said = AtomicReference<Pair<Q, T>?>(null)
+    return flatMapLatest { question -> read(question).onStart { emit(waiting) }.map { question to it } }.transform { next ->
+        val before = said.get()
+        if (next == before || (before != null && next.first == before.first && next.second == waiting && isAnswer(before.second))) return@transform
+        emit(next.second)
         said.set(next)
     }
 }

@@ -64,7 +64,6 @@ import us.projectplanner.android.ui.feedback.FeedbackDecision
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.schedulewizard.WizardConflictRow
 import us.projectplanner.android.ui.schedulewizard.planRows
-import us.projectplanner.android.R
 
 /**
  * One slot chip of Quick Add (iOS `ScheduleQuickAddSheet.slotChip`).
@@ -103,7 +102,7 @@ data class QuickAddCheck(
 )
 
 /** How Quick Add closed after a save: the rulebook's outcome words to show on the grid (none when confirmed), and a Replace's warning. */
-data class QuickAddClosed(val words: BookingSaveOutcomeText?, val replaceWarning: String?)
+data class QuickAddClosed(val words: BookingSaveOutcomeText?)
 
 sealed interface QuickAddUi {
     data object Loading : QuickAddUi
@@ -435,10 +434,8 @@ class QuickAddController(
             }
             Feedback.play(FeedbackDecision.bookingSave(report))
             if (!left && !closed && isActive && pageOpen()) return@launch finished(report)
-            // The sheet was cancelled or its page left: what was not saved is said over the app, with the reason, and so is a
-            // Replace's signed-timesheet warning.
+            // The sheet was cancelled or its page left: what was not saved is said over the app, with the reason.
             (if (left) LateReason.Booking else report.outcome.lateReason())?.let(refusedAfterLeaving)
-            report.replaceWarning?.let { refusedAfterLeaving(LateReason.Warning(R.string.booking_deleted, it)) }
             close(null)
         }
     }
@@ -453,7 +450,7 @@ class QuickAddController(
                 if (confirmed || text.closesScreen || text.kind == BookingSaveOutcomeText.PENDING_SYNC) {
                     // iOS closes the sheet and only buzzes on a confirmed save; any other outcome shows its words on
                     // the grid (the rulebook's `bookingSaveOutcome`).
-                    close(QuickAddClosed(if (confirmed) null else text, report.replaceWarning))
+                    close(QuickAddClosed(if (confirmed) null else text))
                 } else {
                     val shown = if (outcome.rulesUnavailable) QuickAddMessage.RulesUnavailable else QuickAddMessage.Text(text.message)
                     draft.update { it.copy(saving = false, message = shown) }

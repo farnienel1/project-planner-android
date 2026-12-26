@@ -30,6 +30,8 @@ import us.projectplanner.android.data.write.TransactionScope
 import us.projectplanner.android.data.write.WriteSink
 import us.projectplanner.android.data.write.cannedWriteRules
 import us.projectplanner.android.rulebook.DeadlineCopy
+import us.projectplanner.android.rulebook.DeadlineFormKept
+import us.projectplanner.android.rulebook.DeadlinePersonRow
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.text
 
@@ -48,6 +50,19 @@ class DeadlineEditorTest {
         // The signed-in person's own document, with their id. The answer is the contract's for that level.
         assertEquals(JsonPrimitive("u-mia"), args.single().jsonObject["id"])
         JsonPrimitive(args.single().jsonObject["role"] != JsonPrimitive("operative"))
+    }) + ("deadlineFormKept" to { args: JsonArray ->
+        // A stand-in (the real one: `KeepingWorkRulesTest`): who and which audit is on the stored deadline and not on this form.
+        val input = args.single().jsonObject
+        val item = input.getValue("item").jsonObject
+        fun texts(name: String) = (item[name] as? JsonArray).orEmpty().map { it.jsonPrimitive.content }
+        fun has(list: String, id: String) = input.getValue(list).jsonArray.any { it.jsonObject.getValue("id").jsonPrimitive.content.equals(id, ignoreCase = true) }
+        val audit = (item["siteAuditId"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeUnless { has("audits", it) }
+        JsonObject(mapOf(
+            "people" to JsonArray(texts("assigneeUserIds").zip(texts("assignees")).filterNot { (id, _) -> has("people", id) }.map { (id, name) ->
+                JsonObject(mapOf("id" to JsonPrimitive(id), "name" to JsonPrimitive(name), "subtitle" to JsonPrimitive("Already on this deadline"), "isLive" to JsonPrimitive(false)))
+            }),
+            "audit" to (audit?.let { JsonObject(mapOf("id" to JsonPrimitive(it), "title" to (item["siteAuditTitle"] ?: JsonPrimitive("")))) } ?: JsonNull),
+        ))
     })
     private fun said(name: String) = canned.getValue("said").jsonObject.getValue(name).jsonPrimitive.content
     private fun list(name: String) = canned.getValue("stored").jsonObject.getValue(name).jsonArray
@@ -331,9 +346,7 @@ class DeadlineEditorTest {
         val values = edit.copy(floors = listOf(" 1st Floor", "Lift 2 ", ""), startDayKey = null, dueDayKey = null, siteAudit = null).values()
         assertEquals(JsonArray(listOf(JsonPrimitive("1st Floor"), JsonPrimitive("Lift 2"))), values["locations"])
         assertEquals(listOf(JsonNull, JsonPrimitive(""), JsonPrimitive("")), listOf("start", "due", "auditId").map { values[it] })
-        val stored = JsonObject(mapOf(
-            "assigneeUserIds" to JsonArray(listOf(JsonPrimitive("u-new"))), "assignees" to JsonArray(listOf(JsonPrimitive("New Person"))), "siteAuditTitle" to JsonPrimitive("Handover"),
-        ))
+        val stored = DeadlineFormKept(listOf(DeadlinePersonRow("u-new", "New Person", "Already on this deadline", isLive = false)), "A-2", "Handover")
         val laid = edit.with(JsonObject(values + mapOf("people" to JsonArray(listOf(JsonPrimitive("u-max"), JsonPrimitive("u-new"))), "auditId" to JsonPrimitive("A-2"))), stored)
         assertEquals(listOf(DeadlinePerson("u-max", "Max Manager"), DeadlinePerson("u-new", "New Person")), laid.people)
         assertEquals(DeadlineAudit("A-2", "Handover"), laid.siteAudit)

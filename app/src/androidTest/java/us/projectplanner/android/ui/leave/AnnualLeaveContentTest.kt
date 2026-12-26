@@ -145,6 +145,17 @@ class AnnualLeaveContentTest {
         }
     }
 
+    /** Known issue #1163 (1), iOS `leave.retry`: Retry stands under the wheel while the leave first loads, on both tabs' page. */
+    @Test fun retryStandsUnderTheFirstLoad() {
+        var retries = 0
+        rule.showUnderEachCondition(content = { AnnualLeaveContent(LeaveUi.Loading, onPage = {}, onMonth = {}, onRetry = { retries++ }) }) {
+            val before = retries
+            rule.onNodeWithTag("leave.retry").assertUsable().performClick()
+            rule.assertTextsNotCut("leave.retry")
+            assertEquals(before + 1, retries)
+        }
+    }
+
     /** Parity A61, iOS `ownRequestsSection`: what waits and what was declined, in the rulebook's words, with no buttons. */
     @Test fun yourRequestsShowsWhatWaitsAndWhatWasDeclined() {
         show(ready())
@@ -274,6 +285,16 @@ class AnnualLeaveContentTest {
         rule.onNodeWithTag("leave.teamDaySummary").assertIsDisplayed()
         rule.onNodeWithText("Fri 11 Dec").assertExists()
         rule.onNodeWithText("Full day").assertExists()
+    }
+
+    /** iOS `AnnualLeaveDayFace`: a day is 44 tall with corners of 13, and 3 from the next, across and down. */
+    @Test fun aTeamDayIsTheIPhonesSize() {
+        show(ready(page = LeavePage.Team))
+        scrollTo("leave.teamDay.2026-12-16")
+        fun day(key: String) = rule.onNodeWithTag("leave.teamDay.2026-12-$key").getUnclippedBoundsInRoot()
+        assertEquals(44f, (day("15").bottom - day("15").top).value, 0.6f)
+        assertEquals(3f, (day("16").left - day("15").right).value, 0.6f)
+        assertEquals(3f, (day("15").top - day("08").bottom).value, 0.6f)
     }
 
     /** The colour is the one the rulebook gave the day (`leaveCalendarDayColour`), and the legend names every one. */

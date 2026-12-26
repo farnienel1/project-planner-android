@@ -69,7 +69,7 @@ class SubcontractorFirmEmulatorTest {
         val firmId = "firm-${rig.run}"
         val path = "organizations/${rig.org}/subcontractors/$firmId"
         var next = firmId
-        val editor = SubcontractorFirmEditor(engine, rig.writer(admin.db), MutableStateFlow(true), newId = { next })
+        val editor = SubcontractorFirmEditor(engine, rig.writer(admin.db), FirestoreDocumentReader(admin.db), MutableStateFlow(true), newId = { next })
         val session = rig.session(admin)
         assertEquals(SubcontractorFirmSave.Saved, editor.save(session, null, SubcontractorFirmInput("Bolt Ltd", "Electrical", "", "1 High Street")))
         val opened = engine.parseSubcontractors(listOf(StoredDocument(firmId, rig.stored(admin.db, path)!!)))!!.single()
@@ -101,7 +101,7 @@ class SubcontractorFirmEmulatorTest {
         val path = "organizations/${rig.org}/settings/tradeTypeInventory"
         val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
         suspend fun add(who: WriterRulesRig.Person, session: Session, trade: String) {
-            val editor = SubcontractorFirmEditor(TestEngine.engine, rig.writer(who.db), MutableStateFlow(true), scope = scope)
+            val editor = SubcontractorFirmEditor(TestEngine.engine, rig.writer(who.db), FirestoreDocumentReader(who.db), MutableStateFlow(true), scope = scope)
             assertEquals(SubcontractorFirmSave.Saved, editor.save(session, null, SubcontractorFirmInput("Firm of $trade", trade)))
             scope.coroutineContext.job.children.toList().joinAll()
         }
@@ -113,5 +113,8 @@ class SubcontractorFirmEmulatorTest {
         add(manager, rig.session(manager).copy(userDocument = mayManage), "THATCHING")
         assertEquals(listOf("Glazing", "Thatching"), trades().filter { it.lowercase() in setOf("glazing", "thatching") }.sorted())
         assertEquals(manager.uid, rig.stored(admin.db, path)!!.text("updatedBy"))
+        // The manager reads the admin's trade back, to be suggested.
+        val editor = SubcontractorFirmEditor(TestEngine.engine, rig.writer(manager.db), FirestoreDocumentReader(manager.db), MutableStateFlow(true))
+        assertTrue("Thatching" in editor.companyTrades(rig.session(manager))!!)
     }
 }

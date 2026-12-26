@@ -204,6 +204,8 @@ data class AddUserUi(
     val online: Boolean,
     /** Adding by email is on ([UserAdder.INVITES_ON]); while off the Ghost account toggle stays on. */
     val invitesOn: Boolean = true,
+    /** The company added to, whose trades the "Other" box offers. */
+    val organizationId: String = "",
 ) {
     val step: Int get() = form.step
 
@@ -452,6 +454,7 @@ class AddUserController(
             disabledTitle = disabledTitle,
             online = online,
             invitesOn = invitesOn,
+            organizationId = session.organizationId,
         )
     }
 

@@ -11,11 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import us.projectplanner.android.ui.components.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimeInput
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +33,8 @@ import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.TimeWheels
+import us.projectplanner.android.ui.components.rememberTimeWheels
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 
 /**
@@ -44,13 +43,12 @@ import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
  *
  * Everything shown is the rulebook's ([DeliveryUi]): the day and time on the buttons, the line, and the new delivery
  * when a day or time is picked (`materialDeliveryInstant`, in [MaterialSendListController]). The day picker is the
- * app's organisation calendar; the time is typed as hours and minutes (iOS's wheel picks to the minute too). Without an
+ * app's organisation calendar; the time is turned on a wheel, to the minute, as iOS's. Without an
  * answer: "Couldn't load the rules — try again".
  *
  * Shown on every Send list, as iOS (under the project card); the delivery goes on orders only
  * (`materialOrderIncludesDeliveryRequired`), and on a WhatsApp order.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MaterialDeliveryEditor(delivery: DeliveryUi, onDay: (String) -> Unit, onTime: (Int) -> Unit, onRetry: () -> Unit) {
     var pickingDay by rememberSaveable { mutableStateOf(false) }
@@ -89,13 +87,13 @@ internal fun MaterialDeliveryEditor(delivery: DeliveryUi, onDay: (String) -> Uni
         // Hours and minutes of the organisation's day, as the rulebook read them (`clockMinutesFromDeliveryInstant`);
         // the picked pair goes back as minutes after midnight to `materialDeliveryInstant`. 24-hour, as the rulebook's
         // times ("08:00").
-        val state = rememberTimePickerState(initialHour = minutes / 60 % 24, initialMinute = minutes % 60, is24Hour = true)
+        val wheels = rememberTimeWheels(minutes)
         AlertDialog(
             onDismissRequest = { pickingTime = false },
             title = { Text(stringResource(R.string.materials_delivery_time)) },
-            text = { TimeInput(state, modifier = Modifier.testTag("$TAG.time.input")) },
+            text = { TimeWheels(wheels, "$TAG.time.wheel") },
             confirmButton = {
-                TextButton(onClick = { pickingTime = false; onTime(state.hour * 60 + state.minute) }, modifier = Modifier.testTag("$TAG.time.ok")) {
+                TextButton(onClick = { pickingTime = false; onTime(wheels.minutes) }, modifier = Modifier.testTag("$TAG.time.ok")) {
                     Text(stringResource(R.string.materials_delivery_ok))
                 }
             },

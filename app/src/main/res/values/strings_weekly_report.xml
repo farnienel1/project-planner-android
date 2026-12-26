@@ -17,4 +17,7 @@
     <string name="report_file_share">Share</string>
     <string name="report_file_share_excel">Share the Excel file</string>
     <string name="report_file_share_pdf">Share the PDF</string>
+    <string name="report_file_open">Open</string>
+    <string name="report_file_open_excel">Open the Excel file</string>
+    <string name="report_file_open_pdf">Open the PDF</string>
 </resources>

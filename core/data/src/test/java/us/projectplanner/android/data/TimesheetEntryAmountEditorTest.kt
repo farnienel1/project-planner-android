@@ -1,12 +1,14 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -78,19 +80,20 @@ class TimesheetEntryAmountEditorTest {
         "isTimesheetAwaitingSignOff" to { _ -> JsonPrimitive(true) },
         // The stored sheet as it is read now: its entries as stored.
         "timesheetLoadedSheet" to { a -> a[0].jsonObject },
-        cannedTypedMoney,
+        cannedReviewAmountTyped,
         "timesheetReviewAmountEdit" to { a -> editInput = a[0].jsonObject; edit },
         "timesheetSavePlan" to { a -> planInput = a[0].jsonObject; plan },
     )
 
-    private class Rig(val editor: TimesheetEntryAmountEditor, val sink: FakeSink)
+    private class Rig(val editor: TimesheetEntryAmountEditor, val sink: FakeSink, val notSaved: TimesheetNotSaved)
 
     private fun rig(online: Boolean = true, stored: JsonObject? = sheet, rules: Map<String, (JsonArray) -> JsonElement> = answers()): Rig {
         val engine = CannedEngine(rules)
         val sink = FakeSink()
         stored?.let { sink.docs[path] = it }
         val writer = FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000)
-        return Rig(TimesheetEntryAmountEditor(engine, writer, OfflineGate(engine), MutableStateFlow(online), nowMs = { 1796119200000L }), sink)
+        val notSaved = TimesheetNotSaved(engine)
+        return Rig(TimesheetEntryAmountEditor(engine, writer, OfflineGate(engine), MutableStateFlow(online), nowMs = { 1796119200000L }, notSaved = notSaved), sink, notSaved)
     }
 
     private val request = EntryReviewRequest(docId, "u1", listOf("u1", "u1-old"), "2026-11-16", "2026-11-30", reviewer, shown)
@@ -159,22 +162,44 @@ class TimesheetEntryAmountEditorTest {
         }
     }
 
+    /** Rulebook 1.190.0 (point 6): the box's own rule answers an empty one, and the sheet is not even read. */
     @Test
-    fun anEmptyBoxIsAnsweredByTheEditsOwnRule() = runTest {
-        edit = json("""{"refusal":"badAmount","message":"Enter an amount of 0 or more.","entry":null,"sheet":{},"reviewWrite":{},"entryReviews":null,
-            "follows":{"reapplySignedCopy":false,"signOffAgain":false}}""")
+    fun anEmptyBoxIsRefusedInTheRulesWords() = runTest {
         val r = rig()
-        assertEquals(AmountEditOutcome.Refused("Enter an amount of 0 or more."), r.save(""))
-        assertEquals(JsonPrimitive(""), editInput!!["newAmount"])
+        assertEquals(AmountEditOutcome.Refused(AMOUNT_NEEDED), r.save(""))
+        assertEquals(null, editInput)
         assertEquals(null, planInput)
+        assertEquals(0, r.sink.transactionRuns)
         assertTrue(r.sink.committedUpdates.isEmpty())
     }
 
     @Test
     fun noReadingOfTheTypedTextSavesNothing() = runTest {
-        val r = rig(rules = answers() - "typedMoney")
+        val r = rig(rules = answers() - "timesheetReviewAmountTyped")
         assertEquals(AmountEditOutcome.RulesUnavailable, r.save())
         assertEquals(0, r.sink.transactionRuns)
+    }
+
+    /** Rulebook 1.190.0 (point 41): what a save could not keep is held for the page, given to the next save, and stands until that one's answer. */
+    @Test
+    fun whatASaveCouldNotKeepIsShownAndGivenToTheNextSave() = runTest {
+        val list = Json.parseToJsonElement("""[{"kind":"priceWork","title":"Boxing in","what":"decision"}]""")
+        plan = JsonObject(planAnswer + ("notSaved" to list))
+        val r = rig(rules = answers() + mapOf<String, (JsonArray) -> JsonElement>("timesheetNotSavedMessage" to { a -> JsonPrimitive("Not saved: ${a[0].jsonArray.size}") }))
+        assertEquals(AmountEditOutcome.Saved, r.save())
+        assertEquals("nothing is shown yet, so nothing is given", null, planInput!!["notSavedShown"])
+        assertEquals("Not saved: 1", r.notSaved.notice(session, docId).first()?.message)
+        assertTrue("so it is not told as saved", r.notSaved.lastSaveLost(session, docId))
+        // A refused save leaves it as it is; one with nothing left out ends it.
+        plan = JsonObject(planAnswer + mapOf("action" to JsonPrimitive("refused"), "refusal" to JsonPrimitive("This timesheet changed after you opened it.")))
+        // The stand-in keeps no lists of what it was given: the sheet is there again as it was.
+        r.sink.docs[path] = sheet
+        assertEquals(AmountEditOutcome.Changed("This timesheet changed after you opened it."), r.save())
+        assertEquals(list, planInput!!["notSavedShown"])
+        assertEquals("Not saved: 1", r.notSaved.notice(session, docId).first()?.message)
+        plan = planAnswer
+        assertEquals(AmountEditOutcome.Saved, r.save())
+        assertEquals(null, r.notSaved.notice(session, docId).first())
     }
 
     @Test

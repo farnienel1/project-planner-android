@@ -256,6 +256,8 @@ class OvertimeWorkTest {
         assertEquals(NotRead.WAITING, unread(PlannedRows(none, fromCache = true, failedSources = 0)))
         assertEquals(NotRead.FAILED, unread(PlannedRows(none, fromCache = true, failedSources = 1)))
         assertEquals("their site days", NotRead.WAITING, unread(rows(), PlannedRows(none, fromCache = true, failedSources = 0)))
+        // 1.190.0: a booking on a day no calendar has may be in the range or not.
+        assertEquals(NotRead.FAILED, unread(rows(), rows(StoredDocument("odd", figuresObj("userId" to "sam", "date" to ODD_DATE)))))
     }
 
     /** Which requests wait, and in what order, is the rulebook's answer for the page's own days. */

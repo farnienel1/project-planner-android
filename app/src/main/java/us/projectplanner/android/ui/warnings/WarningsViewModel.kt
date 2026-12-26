@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.BookingEditor
+import us.projectplanner.android.data.ClashApprovalResult
 import us.projectplanner.android.data.ClashApprovals
 import us.projectplanner.android.data.ClashCard
 import us.projectplanner.android.data.clash
@@ -47,6 +48,7 @@ import us.projectplanner.android.data.WarningLinkRules
 import us.projectplanner.android.data.WarningLinks
 import us.projectplanner.android.data.WarningRow
 import us.projectplanner.android.data.WarningsData
+import us.projectplanner.android.data.WarningsNotChecked
 import us.projectplanner.android.data.WarningsState
 import us.projectplanner.android.data.WarningsWords
 import us.projectplanner.android.rulebook.WarningSeverityCounts
@@ -121,6 +123,8 @@ sealed interface WarningsUi {
         val dismissing: Set<String> = emptySet(),
         /** What the cards' other buttons may open or delete ([WarningLinkRules]). */
         val links: WarningLinks = WarningLinks(),
+        /** No scan could be made, and why ([WarningsState.Ready.notChecked]): the reason stands alone. */
+        val notChecked: WarningsNotChecked? = null,
     ) : WarningsUi {
         /** The hero's and the All chip's figure: the rulebook's total, else the rows listed. */
         val activeCount: Int get() = counts?.total ?: active.size
@@ -354,8 +358,13 @@ class WarningsViewModel @Inject constructor(
     internal fun approve(session: Session, card: ClashCard, remaining: Int) {
         sends.launch {
             try {
-                val result = approvals.approve(session, card)
-                Feedback.play(FeedbackOutcomes.clashApproval(result, remaining))
+                // At once, as the iPhone (`approveClash`): the card is already under Approved clashes. A refusal is said when it comes.
+                var answered = false
+                val result = approvals.approve(session, card) {
+                    answered = true
+                    Feedback.play(FeedbackOutcomes.clashApproval(ClashApprovalResult.Saved, remaining))
+                }
+                if (!answered || !result.stands) Feedback.play(FeedbackOutcomes.clashApproval(result, remaining))
                 say(WarningsActions.approveMessage(result), card)
             } finally {
                 approving.update { it - card.cardId }
@@ -496,6 +505,10 @@ class WarningsViewModel @Inject constructor(
                 dismissGate = gates.second,
                 dismissing = busy.third,
                 links = links,
+                notChecked = state.notChecked,
             )
         }
+
+    /** The approval stands: the server has it, or Firestore keeps it until the server does. */
+    private val ClashApprovalResult.stands: Boolean get() = this == ClashApprovalResult.Saved || this == ClashApprovalResult.PendingSync
 }

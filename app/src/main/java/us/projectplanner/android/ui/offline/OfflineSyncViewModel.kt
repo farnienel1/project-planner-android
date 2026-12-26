@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.LateRefusals
+import us.projectplanner.android.data.ReplaceQuestions
 import us.projectplanner.android.data.OwnAccountWriter
 import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.offline.ActionGate
@@ -175,6 +176,7 @@ class OfflineSyncViewModel @Inject constructor(
     private val engine: RulebookEngine,
     private val opener: NotSyncedOpener,
     lateRefusals: LateRefusals,
+    replaceQuestions: ReplaceQuestions,
     private val retries: ReadRetries,
     lastSynced: LastSynced,
     oneSignOut: OneSignOut,
@@ -188,6 +190,7 @@ class OfflineSyncViewModel @Inject constructor(
                 account.value = null
                 opener.opened()
                 lateRefusals.shown()
+                replaceQuestions.giveUp()
             }
         }
     }

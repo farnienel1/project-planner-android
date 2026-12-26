@@ -179,6 +179,9 @@ class TaskFilesController(
     /** Moves or copies a picked file here, with the form: turning the phone does not lose it. */
     fun bring(work: suspend (wanted: () -> Boolean) -> Unit) = coming.bring(work)
 
+    /** "Stop waiting": the form goes on without the photos and files on their way. */
+    fun stopWaiting() = coming.stopWaiting()
+
     /** Something was picked, a file still on its way included, or taken off. */
     val changed: Boolean get() = open.let { it != null && (it.picks.isNotEmpty() || it.kept != it.opened || _ui.value?.coming == true) }
 

@@ -15,6 +15,7 @@ import us.projectplanner.android.rulebook.siteAuditPdfPhotoSpec
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import java.io.File
+import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 import us.projectplanner.android.ui.site.SiteAuditPdfFiles
 
@@ -31,6 +32,8 @@ class AuditCopyPdf(
     private val fetcher: StoredFileFetcher,
     private val timeZone: String,
     private val folder: () -> File,
+    /** The copy's own new file in [folder]: a claim's by default, [personalAuditPdfFile] for one that is shared. */
+    private val copyFile: (dir: File, audit: JsonObject) -> File = { dir, audit -> auditCopyFile(dir, audit.text("id")) },
     private val sheet: (footer: String, maxLongEdge: Int) -> AuditCopySheet = ::PdfAuditCopySheet,
 ) {
     suspend fun make(audit: JsonObject): File? = (makeChecked(audit) as? AuditCopyMade.Made)?.file
@@ -65,7 +68,7 @@ class AuditCopyPdf(
         return try {
             val page = sheet(rows.text("title").orEmpty(), maxLongEdge)
             draw(page, rows, photos, unreadable)
-            auditCopyFile(folder(), audit.text("id")).also { file = it; page.write(it) }
+            copyFile(folder(), audit).also { file = it; page.write(it) }
         } catch (e: CancellationException) {
             file?.delete()
             throw e
@@ -172,9 +175,22 @@ sealed interface AuditCopyMade {
  */
 internal fun auditCopyFile(dir: File, auditId: String?): File {
     dir.mkdirs()
-    val id = auditId.orEmpty().filter { it.isLetterOrDigit() || it == '-' || it == '_' }.ifEmpty { "copy" }
-    return File.createTempFile("site-audit-$id-", ".pdf", dir)
+    return File.createTempFile("site-audit-${fileNamePart(auditId, "copy")}-", ".pdf", dir)
 }
+
+/**
+ * A new file in [dir] for a personal site audit's shared PDF, named as the iPhone (`PersonalSiteAuditDetailView.share`) and
+ * the website (`PersonalSiteAudits`) name it: `personal-site-audit-{date}.pdf`, "audit" for one with no date. Each is in a
+ * folder of its own, which goes when its person signs out (`SignedOutFiles`) or after an hour.
+ */
+internal fun personalAuditPdfFile(dir: File, audit: JsonObject): File {
+    val own = File(dir, "site-audit-${UUID.randomUUID()}").apply { mkdirs() }
+    return File(own, "personal-site-audit-${fileNamePart(audit.text("date"), "audit")}.pdf")
+}
+
+/** [value]'s letters, digits, "-" and "_"; [without] when it has none. */
+private fun fileNamePart(value: String?, without: String): String =
+    value.orEmpty().filter { it.isLetterOrDigit() || it == '-' || it == '_' }.ifEmpty { without }
 
 /**
  * One personal site audit photo (its stored `imagePath`), read from the owner's private folder into the viewer folder:

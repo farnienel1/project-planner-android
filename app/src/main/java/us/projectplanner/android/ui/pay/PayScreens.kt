@@ -6,6 +6,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.flow.first
 import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.spokenByItsRow
@@ -55,6 +59,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -102,6 +108,7 @@ import androidx.lifecycle.viewModelScope
 import us.projectplanner.android.R
 import us.projectplanner.android.data.ManagerAction
 import us.projectplanner.android.data.MyTimesheets
+import us.projectplanner.android.data.NotSavedNotice
 import us.projectplanner.android.data.OvertimeHub
 import us.projectplanner.android.data.OvertimeLines
 import us.projectplanner.android.data.OwnPayWait
@@ -245,8 +252,11 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             // The document is the person's own: a reviewer's page has no use for it.
             val document = if (person == session.uid) rememberOwnDocument(session, doc, shared.openPages) else OwnDocumentActions()
             OwnEntryFormRoute(vm, doc, read)
+            val notSaved by remember(vm, doc) { vm.notSaved(doc) }.collectAsStateWithLifecycle(null)
             SheetContent(
                 state,
+                notSaved = notSaved,
+                onCloseNotSaved = { vm.closeNotSaved(doc) },
                 onBack = nav::back,
                 someoneElses = person != session.uid,
                 refresh = PageRefresh(asking) { refresher.refresh() },
@@ -409,19 +419,6 @@ private fun bucketLook(bucket: String): BucketLook = when (bucket) {
     "signed" -> BucketLook(stringResource(R.string.pay_signed_off), PPInk.Green, PPInk.GreenTint, Icons.Rounded.CheckCircle)
     "awaiting" -> BucketLook(stringResource(R.string.pay_pill_pending), PPInk.Amber, PPInk.AmberTint, Icons.Rounded.WatchLater)
     else -> BucketLook(stringResource(R.string.pay_pill_not_signed), PPInk.Ink2, PPInk.SlateTint, Icons.Rounded.RadioButtonUnchecked)
-}
-
-/** The status pill of a `timesheetListBucket` answer on the timesheet page header (Android's: follow-up 3). */
-@Composable
-private fun BucketPill(bucket: String, tag: String, modifier: Modifier = Modifier) {
-    val look = bucketLook(bucket)
-    // One line (`lineLimit(1)`, as iOS's list pill, InvoicingView.swift:5549), then "…", with no `fixedSize()`: in a
-    // row it gives up width down to its dot and "…", as SwiftUI's one-line text never goes below its "…"
-    // ([iosShrinksTo]; the pill's padding 11 + 11, dot 7 and gap 6 are [StatusPill]'s).
-    val style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-    val measurer = rememberTextMeasurer()
-    val ellipsis = with(LocalDensity.current) { measurer.measure("…", style).size.width.toDp() }
-    StatusPill(look.text, look.colour, look.tint, modifier.iosShrinksTo(35.dp + ellipsis).testTag(tag), maxLines = 1)
 }
 
 /**
@@ -845,8 +842,8 @@ internal fun UserTimesheetsContent(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag("pay.users.section.${tab.name.lowercase()}"),
                 )
             }
-            // `timesheetExportSection` draws the button under Signed off once it knows whether it may be pressed.
-            timesheetExportMessage(export, buttonSaysSo = tab == UserTimesheetsTab.Signed && rows.isNotEmpty() && export?.options != null)
+            // `timesheetExportSection` draws the button under Signed off whenever a sheet is there.
+            timesheetExportMessage(export, buttonSaysSo = tab == UserTimesheetsTab.Signed && rows.isNotEmpty())
             if (tab == UserTimesheetsTab.Exported) {
                 exportedList(users, exportedUi, timeZone, export) { UserSheetRow(it, timeZone, users.todayKey, onOpen) }
             } else if (rows.isEmpty()) item {
@@ -940,9 +937,10 @@ internal fun SheetContent(
     manager: ManagerReviewActions = ManagerReviewActions(),
     entries: OwnEntriesActions = OwnEntriesActions(), correct: SheetCorrectionActions = SheetCorrectionActions(),
     document: OwnDocumentActions = OwnDocumentActions(), note: OwnNoteActions = OwnNoteActions(),
-    someoneElses: Boolean = false,
+    someoneElses: Boolean = false, notSaved: NotSavedNotice? = null, onCloseNotSaved: () -> Unit = {},
 ) {
     var ask by rememberSaveable(stateSaver = EntryAsk.Saver) { mutableStateOf(null) }
+    var asking by rememberSaveable { mutableStateOf<String?>(null) }
     var viewing by rememberFileViewerRequest()
     viewing?.let { FileViewerDialog(it) { viewing = null } }
     val ready = (state as? PageState.Ready)?.value
@@ -953,10 +951,14 @@ internal fun SheetContent(
     keptWhileLoading("pay.sheet.amount", held != null, ready)?.let { ReviewAmountEdit(it, review, held) }
     SignTimesheetSheet(state, sign)
     ManagerReviewSheets(state, review.ui, manager)
+    ReviewQuestion(state, asking, review.ui, manager, onClose = { asking = null })
     OwnDocumentDialogs(ready?.ownDocument, document)
     ready?.ownEntries?.let { own -> ask?.let { asked -> OwnEntryQuestion(own, asked, entries, onClose = { ask = null }) } }
+    val list = rememberLazyListState()
+    BringsTheCardIntoSight(notSaved.takeIf { ready?.unread == false }, list)
     PPPage(
         systemBar = true,
+        listState = list,
         title = stringResource(if (ready?.review != null || someoneElses && ready?.signElsewhere != true) R.string.pay_review_title else R.string.pay_timesheet_title),
         tag = "pay.sheet",
         onBack = onBack,
@@ -968,16 +970,14 @@ internal fun SheetContent(
                     Text(PayFormat.compactRun(ready.startDayKey, ready.endDayKey), color = PPInk.Ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("pay.sheet.period"))
                     RevisionBadge(ready.revisionLabel, "pay.sheet.rev", onCard = false)
                 }
-                // iOS `statusLine` (InvoicingView.swift:8304–8320) shows the signature pill alone (the bucket pill beside
-                // it is Android's: follow-up 3). The two share the width as an iOS `HStack` would ([IosHStack]).
-                IosHStack(Modifier.padding(top = 10.dp), spacing = 8.dp) {
+                // iOS `statusLine` (InvoicingView.swift:8933): the signature pill alone; whose turn it is, is the card under it.
+                Box(Modifier.padding(top = 10.dp)) {
                     if (ready.operativeSigned) SignaturePill(stringResource(R.string.pay_operative_signed), PPSystem.Green, "pay.sheet.operativeSigned")
                     else SignaturePill(stringResource(R.string.pay_awaiting_operative_signature), PPSystem.Orange, "pay.sheet.awaitingOperative")
-                    if (ready.signAgain == null) BucketPill(ready.bucket, "pay.sheet.status")
                 }
-                // Signed, and changed since: never "Pending", which says it waits for the line manager (iOS
-                // `statusPillCore`, InvoicingView.swift:5575). On its own line, so the words are whole.
-                ready.signAgain?.let { RowStatusPill(ready.bucket, "pay.sheet.status", Modifier.padding(top = 6.dp), changed = it) }
+                // Signed, and changed since: whose turn it is says it on the card under this. Only where there is no such card does
+                // the list's own pill say it here, on its own line so the words are whole.
+                ready.signAgain?.takeIf { ready.cards?.status == null && ready.manager?.cards?.status == null }?.let { RowStatusPill(ready.bucket, "pay.sheet.status", Modifier.padding(top = 6.dp), changed = it) }
             }
         },
     ) {
@@ -986,8 +986,9 @@ internal fun SheetContent(
                 item { SheetUnread(refresh) }
                 return@stateItems
             }
+            if (notSaved != null) item(key = NOT_SAVED_KEY) { NotSavedCard(notSaved, onCloseNotSaved) }
             sheet.manager?.let { managed ->
-                managerReviewItems(sheet, managed, reviewing, manager, refresh)
+                managerReviewItems(sheet, managed, reviewing, manager.copy(onAsk = { asking = it }), refresh)
                 return@stateItems
             }
             if (sheet.review?.canDecide == true) item { Note(stringResource(R.string.pay_review_help), "pay.review.help") }
@@ -1068,6 +1069,47 @@ internal fun SheetContent(
                     }
                 }
             }
+        }
+    }
+}
+
+private const val NOT_SAVED_KEY = "notSaved"
+
+/** The card's place in the list: under the bar ([PPPage]) and "Last updated" ([stateItems]), which always has its row. */
+private const val NOT_SAVED_ROW = 2
+
+/**
+ * The save was pressed anywhere down the sheet, and what it could not keep is said at the top ([NotSavedCard]): the page goes
+ * there, once for each such save ([NotSavedNotice.loss]), and not again when the phone is turned.
+ */
+@Composable
+private fun BringsTheCardIntoSight(notice: NotSavedNotice?, list: LazyListState) {
+    var told by rememberSaveable { mutableLongStateOf(0) }
+    LaunchedEffect(notice?.loss) {
+        val loss = notice?.loss ?: return@LaunchedEffect
+        if (loss == told) return@LaunchedEffect
+        told = loss
+        // Once the card has been laid out: it may stand in sight already.
+        withFrameNanos {}
+        val shown = snapshotFlow { list.layoutInfo }.first { it.totalItemsCount > NOT_SAVED_ROW }
+        val whole = shown.visibleItemsInfo.any { it.key == NOT_SAVED_KEY && it.offset >= 0 && it.offset + it.size <= shown.viewportEndOffset }
+        if (!whole) list.animateScrollToItem(NOT_SAVED_ROW)
+    }
+}
+
+/** Something a save could not keep because somebody else changed it at the same time (rulebook 1.190.0, point 41): amber, until "Close". */
+@Composable
+internal fun NotSavedCard(notice: NotSavedNotice, onClose: () -> Unit) {
+    SheetPartCard(radius = 12.dp, tag = "pay.sheet.notSaved") {
+        Column(Modifier.fillMaxWidth().padding(start = 12.dp, top = 10.dp, end = 12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.padding(top = 5.dp).size(8.dp).clip(CircleShape).background(PPSystem.Orange))
+                Text(
+                    notice.message ?: stringResource(R.string.engine_failed), color = PPInk.Ink, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f).testTag("pay.sheet.notSaved.message"),
+                )
+            }
+            TextButton(onClick = onClose, modifier = Modifier.align(Alignment.End).testTag("pay.sheet.notSaved.close")) { Text(stringResource(R.string.close)) }
         }
     }
 }
@@ -1414,7 +1456,8 @@ internal fun OvertimePeopleContent(state: PageState<List<PersonRow>>, title: Str
                 val person = people[i]
                 OvertimeTile(
                     person.name, "pay.overtimePeople.row.${person.id}", { onOpen(person.id) },
-                    subtitle = person.typeNotSet ?: person.paye?.let { stringResource(if (it) R.string.ot_filter_paye else R.string.ot_filter_self_employed) },
+                    subtitle = if (person.payUnread) stringResource(R.string.person_pay_not_loaded)
+                    else person.typeNotSet ?: person.paye?.let { stringResource(if (it) R.string.ot_filter_paye else R.string.ot_filter_self_employed) },
                 )
             }
         }

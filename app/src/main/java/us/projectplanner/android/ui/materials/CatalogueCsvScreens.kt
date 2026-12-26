@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -483,7 +485,7 @@ private fun UploadResult(outcome: CatalogueUploadOutcome, onClose: () -> Unit, o
 private fun Summary(counts: CatalogueUploadCounts, onDone: () -> Unit) {
     Dialog(onDismissRequest = onDone) {
         Column(
-            Modifier.clip(RoundedCornerShape(18.dp)).background(PPInk.Card).padding(20.dp).testTag("catalogueCsv.summary"),
+            Modifier.clip(RoundedCornerShape(18.dp)).background(PPInk.Card).verticalScroll(rememberScrollState()).padding(20.dp).testTag("catalogueCsv.summary"),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

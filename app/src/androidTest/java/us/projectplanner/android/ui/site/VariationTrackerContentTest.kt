@@ -4,6 +4,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertContentDescriptionEquals
@@ -14,6 +17,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -22,6 +26,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -37,8 +43,11 @@ import us.projectplanner.android.data.VariationTrackerLabels
 import us.projectplanner.android.data.VariationTrackerRow
 import us.projectplanner.android.data.VariationsPage
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.ui.OnPhone
 import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.SmallPhoneSize
 import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
@@ -64,7 +73,7 @@ class VariationTrackerContentTest {
             VariationTrackerRow("v2", "VO-002", pinned = false, status = "open", heading = "", pinnedText = null),
             VariationTrackerRow("v4", "VO-004", pinned = true, status = "closed", heading = "Skip", pinnedText = "VO-004 is closed and locked."),
         ),
-        count = 3, hours = 7.5, materials = 2, evidence = 1,
+        count = 3, hours = "7.5", materials = 2, evidence = 1,
         lockedMessage = lockedMessage, unlockLabel = "Unlock order", numberNote = note,
         base = VariationTrackerBase(VariationJob("p1", "projects", "P1 · High Street"), emptyList(), JsonObject(emptyMap()), managesJob = true),
         labels = VariationTrackerLabels("Reopen", "Change number", "Use it again"),
@@ -165,13 +174,13 @@ class VariationTrackerContentTest {
     }
 
     @Test fun oneMaterialIsNotOneMaterials() {
-        rule.setContent(content(state = page(movable.copy(hours = 2.25, materials = 1))))
+        rule.setContent(content(state = page(movable.copy(hours = "2.25", materials = 1))))
         rule.onNodeWithText("2.25 hrs · 1 material · 1 evidence").assertExists()
     }
 
     /** iOS's three lines before a row that can be dragged, and its `%g` hours. */
     @Test fun onlyARowThatCanMoveHasTheHandle() {
-        rule.setContent(content(state = page(movable.copy(hours = 2.25))))
+        rule.setContent(content(state = page(movable.copy(hours = "2.25"))))
         rule.onNodeWithText("2.25 hrs · 2 materials · 1 evidence").assertExists()
         rule.onNodeWithTag("variationTracker.page").performScrollToNode(hasTestTag("variationTracker.row.v2"))
         rule.onNodeWithTag("variationTracker.handle.v2", useUnmergedTree = true).assertExists()
@@ -244,12 +253,33 @@ class VariationTrackerContentTest {
         assertEquals(listOf("n3" to 1), dropped)
     }
 
-    @Test fun tappingAnOpenVariationChangesItsNumber() {
+    /** Known issue #901 (1), iOS `.contextMenu`: a long press offers Change number; a tap does nothing on an open row. */
+    @Test fun aLongPressOffersChangeNumber() {
         rule.setContent(content(page(movable)))
         reach("variationTracker.row.v3").performTouchInput { click(Offset(width / 4f, height / 2f)) }
+        rule.onNodeWithTag("variationTracker.changeNumber.v3").assertDoesNotExist()
+        assertTrue(numbers.isEmpty())
+        reach("variationTracker.row.v3").performTouchInput { longClick(Offset(width / 4f, height / 2f)) }
+        rule.onNodeWithTag("variationTracker.changeNumber.v3").assertTextEquals("Change number").performClick()
+        rule.onNodeWithTag("variationTracker.changeNumber.v3").assertDoesNotExist()
+        assertTrue("nothing was dropped", dropped.isEmpty())
         reach("variationTracker.row.v1").performClick()
         assertEquals(listOf("v3"), numbers)
         assertEquals("Reopen may be offered", listOf("v1" to true), pinned)
+    }
+
+    /** iOS's row: the number, the heading and the status beside each other; under each other where the text or the phone needs it. */
+    @Test fun aRowIsOneLineOnAnOrdinaryPhone() {
+        var small by mutableStateOf(false)
+        rule.setContent { OnPhone(1f, dark = false, size = if (small) SmallPhoneSize else DpSize(411.dp, 800.dp), content(page(movable))) }
+        fun middle(part: String) = rule.onNodeWithTag("variationTracker.$part.v5", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        reach("variationTracker.row.v5")
+        assertEquals(middle("number").center.y, middle("heading").center.y, 3f)
+        assertTrue(middle("heading").right <= middle("status").left)
+        rule.onNodeWithTag("variationTracker.heading.v5", useUnmergedTree = true).assertTextMatchesIosLimit(lines = 1, ellipsis = true)
+        small = true
+        reach("variationTracker.row.v5")
+        assertTrue(middle("heading").top >= middle("number").bottom)
     }
 
     @Test fun whileAChangeSavesItsOrderShowsAndNothingElseStarts() {

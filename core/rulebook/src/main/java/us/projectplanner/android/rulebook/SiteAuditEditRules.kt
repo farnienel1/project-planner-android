@@ -91,9 +91,10 @@ data class SiteAuditEditPhotoItem(val words: SiteAuditEditItem, val imageUrl: St
 
 /**
  * `siteAuditEditFields`' answer: the changed [fields], the day to write as `date` when that was changed, and the items this
- * person changed that somebody else took off meanwhile, for [siteAuditDroppedItemsText].
+ * person changed that somebody else took off meanwhile, for [siteAuditDroppedItemsText]. [error]: why nothing may be written:
+ * together with what others took off meanwhile, the audit would be left without a photo (1.190.0).
  */
-data class SiteAuditEditFields(val fields: JsonObject, val dateKey: String?, val droppedItemIds: List<String> = emptyList())
+data class SiteAuditEditFields(val fields: JsonObject, val dateKey: String?, val droppedItemIds: List<String> = emptyList(), val error: String? = null)
 
 /**
  * `siteAuditEditFields({ auditId, stored, opened, next, user, itemsOpened, itemsNow })`: only what this person changed since
@@ -124,6 +125,7 @@ suspend fun RulebookEngine.siteAuditEditFields(
         fields = answer["fields"] as? JsonObject ?: return null,
         dateKey = if (day == JsonNull) null else day.asText() ?: return null,
         droppedItemIds = (answer["droppedItemIds"] as? JsonArray)?.map { it.asText() ?: return null }.orEmpty(),
+        error = answer["error"]?.let { it.asText() ?: return null },
     )
 }
 

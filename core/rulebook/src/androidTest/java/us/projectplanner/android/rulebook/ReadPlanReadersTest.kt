@@ -2,10 +2,10 @@ package us.projectplanner.android.rulebook
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -280,25 +280,30 @@ class ReadPlanReadersTest {
     }
 
     /**
-     * Known issues #824 and #827: a date stored in nanoseconds is one no calendar has, so the packed readers fail on that
-     * record ("Invalid time value"; web proposal P786). The rest of the tasks stay; the job, leave, booking and pay-rate
-     * lists are not read, because one record short would give a wrong warning, balance or pay. (The iPhone keeps such a booking
-     * without its times and Warnings says bookings could not be read; it reads leave and pay rates one record at a time.)
-     * Once the readers read it as no date, all of them are listed and this test says so.
+     * Known issues #824 and #827, answered by the rulebook (1.190.0, P786): a date stored in nanoseconds is one no calendar
+     * has, and every reader takes it as no date, so a list is read past it. A task or a job stays without that date; leave, a
+     * booking and a pay rate, which are nothing without their day, are left out. Then no figure may be worked out from them:
+     * `recordDatesOffCalendar` says so of the same stored records.
      */
-    @Test fun aRecordTheReaderFailsOnLeavesTheRestOfTheTasksAndStopsAListAFigureNeeds() = runTest {
+    @Test fun aDateNoCalendarHasNeverStopsAListAndIsNeverAFigure() = runTest {
         fun rows(fields: (String) -> String) =
             listOf("r1" to "1796601600000", "r2" to "1796601600000000000").map { (id, date) -> StoredDocument(id, objOf(fields(date))) }
-        val tasks = rows { """{"title":"Task","projectId":"p","dueDate":$it}""" }
-        assertEquals(listOf("r1"), answered(engine.parseTasks(tasks, zone)).map { (it["id"] as JsonPrimitive).content })
-        assertNull("no task was read", engine.parseTasks(tasks.drop(1), zone))
-        val jobs = rows { """{"siteName":"Site","startDate":$it}""" }
-        assertEquals(1, answered(engine.parseJobs(jobs.take(1), "projects", zone)).size)
-        assertNull("jobs", engine.parseJobs(jobs, "projects", zone))
-        val leave = rows { """{"userId":"sam","startDate":$it,"endDate":$it,"status":"approved"}""" }
-        assertEquals(1, answered(engine.parseHolidays(leave.take(1), zone)).size)
-        assertNull("leave", engine.parseHolidays(leave, zone))
-        val rates = rows { """{"userId":"sam","effectiveAt":$it,"dayRate":200}""" }
-        assertNull("pay-rate history", engine.parsePayRateHistoryDocuments(rates, zone))
+        fun List<JsonObject>?.ids() = answered(this).map { (it["id"] as JsonPrimitive).content }
+        val tasks = engine.parseTasks(rows { """{"title":"Task","projectId":"p","dueDate":$it}""" }, zone)
+        assertEquals(listOf("r1", "r2"), tasks.ids())
+        assertEquals(listOf(false, true), tasks!!.map { it["dueDateMs"] == null || it["dueDateMs"] == JsonNull })
+        assertEquals(listOf("r1", "r2"), engine.parseJobs(rows { """{"siteName":"Site","startDate":$it}""" }, "projects", zone).ids())
+        val figures = mapOf(
+            "bookings" to rows { """{"operativeId":"sam","projectId":"p","date":$it,"status":"Confirmed","timeSlot":"FULL DAY"}""" },
+            "holidayBookings" to rows { """{"userId":"sam","startDate":$it,"endDate":$it,"status":"approved"}""" },
+            "operativeDayRateHistory" to rows { """{"userId":"sam","effectiveAt":$it,"dayRate":200}""" },
+        )
+        assertEquals(listOf("r1"), engine.parseBookings(figures.getValue("bookings"), zone).ids())
+        assertEquals(listOf("r1"), engine.parseHolidays(figures.getValue("holidayBookings"), zone).ids())
+        assertEquals(listOf("r1"), engine.parsePayRateHistoryDocuments(figures.getValue("operativeDayRateHistory"), zone).ids())
+        for ((collection, records) in figures) {
+            assertEquals(collection, listOf(false, true), engine.recordDatesOffCalendarEach(collection, records))
+            assertEquals(collection, true, engine.recordDatesOffCalendar(collection, records))
+        }
     }
 }

@@ -20,6 +20,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.write.FakeSink
+import us.projectplanner.android.data.write.cannedTaxNumberChange
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.SinkOp
@@ -115,7 +116,7 @@ class UserEditorTradeTest {
         "changeRemovesJobManager" to { _ -> JsonPrimitive(false) },
         // VAT / UTR, written whole to the private document.
         "sensitiveProfileDocPath" to { _ -> JsonPrimitive("users/U1/private/taxIds") },
-        "sensitiveProfileWriteFields" to { _ -> json("""{"ok":true,"fields":{"vatNumber":"GB123","utrNumber":"999"}}""") },
+        cannedTaxNumberChange,
     )
 
     private val stored = json("""{"id":"U1","firstName":"Rae","surname":"One","email":"rae@x.test","isActive":true,"role":"operative","organizationId":"org1","permissions":{"operativeMode":true},"tradeTypePreset":"Electrician"}""")
@@ -292,7 +293,8 @@ class UserEditorTradeTest {
         reads.row = StoredRowRead.Failed("Missing or insufficient permissions.")
         val out = editor().save(session, UserEdit(loaded(), trade = TradePick("Other", "Estimator"), sensitive = "GB123" to "999"))
         assertEquals(UserEditSave.SavedRowNotUpdated("Missing or insufficient permissions."), out)
-        assertEquals(listOf("users/U1", "users/U1/private/taxIds"), sink.written.map { it.first })
+        assertEquals(listOf("users/U1"), sink.written.map { it.first })
+        assertEquals("GB123", sink.committed.single().single().also { assertEquals("users/U1/private/taxIds", it.first) }.second!!["vatNumber"])
     }
 
     @Test fun aSecondSaveCopiesTheRowAgain() = runTest {
@@ -326,7 +328,7 @@ class UserEditorTradeTest {
 
     @Test fun aRefusedVatSaveAfterAFailedCopySaysTheRowWasLeft() = runTest {
         reads.row = StoredRowRead.Failed("Missing or insufficient permissions.")
-        val refuses = RecordingEngine(answers + ("sensitiveProfileWriteFields" to { _ -> json("""{"ok":false,"error":"Enter a valid UTR."}""") }))
+        val refuses = RecordingEngine(answers + ("sensitiveProfileChangeFields" to { _ -> json("""{"ok":false,"error":"Enter a valid UTR."}""") }))
         val out = editor(engine = refuses).save(session, UserEdit(loaded(), trade = TradePick("Other", "Estimator"), sensitive = "GB123" to "x"))
         assertEquals(UserEditSave.Failed("Enter a valid UTR.", partly = true, rowNotUpdated = true), out)
     }

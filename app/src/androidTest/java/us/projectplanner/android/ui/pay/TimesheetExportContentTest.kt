@@ -76,17 +76,32 @@ class TimesheetExportContentTest {
         none("pay.users.export.held")
     }
 
-    @Test fun whoeverMayNotSeeTaxIdsHasNoSwitchAndNothingShowsBeforeItIsKnown() {
-        var export by mutableStateOf<TimesheetExportActions?>(TimesheetExportActions(options = open.copy(taxIdsLabel = null, ownSheetNotice = null)))
-        show({ export })
+    @Test fun whoeverMayNotSeeTaxIdsHasNoSwitch() {
+        show({ TimesheetExportActions(options = open.copy(taxIdsLabel = null, ownSheetNotice = null)) })
         to("pay.users.export.button").assertIsDisplayed()
         none("pay.users.export.taxIds")
         none("pay.users.export.ownSheet")
-        for (loading in listOf(TimesheetExportActions(), null)) {
-            export = loading
-            rule.waitForIdle()
-            none("pay.users.export.button")
+    }
+
+    /** iOS draws "Email and export" with the list. Until it is known whether it may be pressed it is grey, and nothing else is there. */
+    @Test fun theButtonIsThereAtOnceAndGreyUntilItIsKnownWhetherItMayBePressed() {
+        var pressed = 0
+        var export by mutableStateOf<TimesheetExportActions?>(TimesheetExportActions(onExport = { pressed++ }))
+        rule.showUnderEachCondition(content = {
+            UserTimesheetsContent(PageState.Ready(lists), UserTimesheetsTab.Signed, "Europe/London", {}, {}, {}, export = export)
+        }) {
+            to("pay.users.export.button").assertUsable().assertIsNotEnabled().assertTextContains("Email and export 2 timesheets").performClick()
+            rule.assertTextsNotCut("pay.users.export.button")
+            for (unknown in listOf("taxIds", "held", "ownSheet")) none("pay.users.export.$unknown")
         }
+        assertEquals(0, pressed)
+        export = TimesheetExportActions(options = open, onExport = { pressed++ })
+        rule.waitForIdle()
+        to("pay.users.export.button").assertIsEnabled().performClick()
+        assertEquals(1, pressed)
+        export = null
+        rule.waitForIdle()
+        none("pay.users.export.button")
     }
 
     @Test fun noSignedOffSheetHasNoButton() {

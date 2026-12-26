@@ -45,7 +45,7 @@ import us.projectplanner.android.ui.components.spokenAsHeading
  */
 
 /**
- * iOS `HSSectionHeader(title:trailing:trailingAction:)`: a section title with an optional blue action on the right
+ * iOS `HSSectionHeader(title:trailing:trailingAction:)`: a section title in small capitals with an optional blue action on the right
  * ([trailing]), or a plain count ([detail], iOS's trailing with no action: the tracking page's "Signed 3").
  */
 @Composable
@@ -55,11 +55,12 @@ internal fun HsSectionHeader(title: String, tag: String, trailing: String? = nul
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            title,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            color = PPInk.Ink,
-            modifier = Modifier.weight(1f).spokenAsHeading(),
+            title.uppercase(),
+            // iOS `HSFont.sectionLabel`: small, semibold, letters 0.9 apart.
+            style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.9.sp),
+            fontWeight = FontWeight.SemiBold,
+            color = PPInk.Ink2,
+            modifier = Modifier.weight(1f).padding(start = 4.dp).spokenAsHeading(),
         )
         detail?.let {
             Spacer(Modifier.width(8.dp))
@@ -72,7 +73,7 @@ internal fun HsSectionHeader(title: String, tag: String, trailing: String? = nul
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = PPInk.textFor(HS.Blue),
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onTrailing)
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = hsTap(onTrailing))
                     .heightIn(min = 40.dp).padding(horizontal = 6.dp, vertical = 10.dp).testTag("$tag.trailing"),
             )
         }
@@ -82,7 +83,7 @@ internal fun HsSectionHeader(title: String, tag: String, trailing: String? = nul
 /** iOS `HSActionRow`: an icon tile, a title and a line under it, an optional count ([badge]); the whole row is a button. */
 @Composable
 internal fun HsActionRow(icon: ImageVector, tint: Color, tile: Color, title: String, detail: String, tag: String, badge: Int = 0, onClick: () -> Unit) {
-    PPCard(radius = HS.CardRadius, tag = tag, onClick = onClick) {
+    PPCard(radius = HS.CardRadius, tag = tag, onClick = hsTap(onClick)) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             IconTile(icon, tint, tile, size = 40.dp)
             Spacer(Modifier.width(12.dp))
@@ -189,7 +190,7 @@ internal fun HsBadge(text: String, icon: ImageVector?, colour: Color, tint: Colo
 /** iOS `HSPillButton` with an [icon]: a small filled button inside a card's row, white on [fill]. */
 @Composable
 internal fun HsPillButton(label: String, icon: ImageVector, fill: Color, tag: String, onClick: () -> Unit) = Row(
-    Modifier.clip(CircleShape).background(fill).clickable(role = Role.Button, onClick = onClick).heightIn(min = 40.dp)
+    Modifier.clip(CircleShape).background(fill).clickable(role = Role.Button, onClick = hsTap(onClick)).heightIn(min = 40.dp)
         .padding(horizontal = 14.dp, vertical = 9.dp).testTag(tag),
     verticalAlignment = Alignment.CenterVertically,
 ) {
