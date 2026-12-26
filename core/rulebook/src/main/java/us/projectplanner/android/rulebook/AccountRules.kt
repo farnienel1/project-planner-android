@@ -181,6 +181,27 @@ suspend fun RulebookEngine.canViewSensitiveProfile(viewerUserId: String, subject
         "viewerRole" to viewerRole,
     ))).asBool()
 
+/**
+ * `sensitiveProfileBoxesShown({ viewerUserId, subjectUserId, viewerRole, organizationId, homeOrganizationId })` (1.187.0, #91):
+ * whether a person's page and Edit user show the UTR and VAT number boxes: as [canViewSensitiveProfile], and for somebody
+ * whose own company ([homeOrganizationId], as stored) is not the open one only to that person. Only those two boxes:
+ * timesheets, invoices and exports ask [canViewSensitiveProfile]. Null: no answer. iOS: `CanonicalBusinessEngine.sensitiveProfileBoxesShown`.
+ */
+suspend fun RulebookEngine.sensitiveProfileBoxesShown(
+    viewerUserId: String,
+    subjectUserId: String,
+    viewerRole: JsonObject,
+    organizationId: String,
+    homeOrganizationId: JsonElement?,
+): Boolean? =
+    answer("sensitiveProfileBoxesShown", JsonObject(mapOf(
+        "viewerUserId" to JsonPrimitive(viewerUserId),
+        "subjectUserId" to JsonPrimitive(subjectUserId),
+        "viewerRole" to viewerRole,
+        "organizationId" to JsonPrimitive(organizationId),
+        "homeOrganizationId" to (homeOrganizationId ?: JsonNull),
+    ))).asBool()
+
 /** `sensitiveProfileDocPath(userId)`: `users/{uid}/private/taxIds`. iOS: `CanonicalBusinessEngine.sensitiveProfileDocPath`. */
 suspend fun RulebookEngine.sensitiveProfileDocPath(userId: String): String? =
     answer("sensitiveProfileDocPath", JsonPrimitive(userId)).asText()

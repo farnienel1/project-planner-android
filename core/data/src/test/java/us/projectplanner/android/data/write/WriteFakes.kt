@@ -234,7 +234,7 @@ internal val cannedWriteRules: Map<String, (JsonArray) -> JsonElement> = mapOf(
     },
     "EDIT_OF_MISSING_DOCUMENT_MESSAGE" to { _ -> JsonPrimitive("This was deleted on another device.") },
     // RULEBOOK §11 (1.174.0, 1.179.0), as the contract's samples: for the settings the tests save, the pay unless `privatePay`
-    // is on, the mobile and photo unless they are the person's own, and null for everything else.
+    // is on, the mobile, photo and (1.187.0) email unless they are the person's own, and null for everything else.
     "homeCompanyEditRefusal" to { a ->
         val input = a[0].jsonObject
         val home = (input["homeOrganizationId"] as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -242,7 +242,7 @@ internal val cannedWriteRules: Map<String, (JsonArray) -> JsonElement> = mapOf(
         val theirs = buildSet<String> {
             addAll(HOME_COMPANY_FIELDS)
             if (input["privatePay"] != JsonPrimitive(true)) addAll(HOME_COMPANY_PAY_FIELDS)
-            if (input["isSelf"] != JsonPrimitive(true)) addAll(listOf("mobileNumber", "profilePhotoURL"))
+            if (input["isSelf"] != JsonPrimitive(true)) addAll(listOf("mobileNumber", "profilePhotoURL", "email"))
         }
         if (home == null || home == input.getValue("organizationId").jsonPrimitive.content || changed.none { it in theirs }) JsonNull
         else JsonPrimitive("Change this in ${input.getValue("firstName").jsonPrimitive.content.trim()}'s own company.")

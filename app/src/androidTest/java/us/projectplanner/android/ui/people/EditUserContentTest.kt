@@ -684,6 +684,18 @@ class EditUserContentTest {
         }
     }
 
+    /** 1.187.0: somebody else's email that is another company's to change is to read, with the rulebook's words under it, whole and readable. */
+    @Test fun whoseEmailItIsToChangeIsSaidUnderIt() {
+        val words = "Change this in Olly's own company."
+        rule.showUnderEachCondition(content = { EditUserContent(PageState.Ready(ui(loaded().copy(emailElsewhereMessage = words))), NoEditUserActions, onCancel = {}) }) { condition ->
+            rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.emailElsewhere"))
+            rule.onNodeWithTag("editUser.emailElsewhere").assertTextEquals(words).assertTextNotCut()
+            rule.onNodeWithTag("editUser.detail.email").assertExists()
+            rule.onNodeWithTag("editUser.email").assertDoesNotExist()
+            if (condition.dark) rule.textOf("editUser.emailElsewhere").assertStandsOutInDark()
+        }
+    }
+
     /** A viewer who may not read whether the person is active here is not told either way. */
     @Test fun whetherSomebodyIsActiveHereIsLeftOutWhereItIsNotKnown() {
         var shown by mutableStateOf(loaded(canEdit = false).copy(sensitive = SensitiveFields.OtherCompanys))

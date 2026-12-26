@@ -189,6 +189,33 @@ data class BookingRefusalWords(
     val personUnresolved: String,
 )
 
+/**
+ * `onlineReplaceFailureMessage({ code, mayWrite, changesBookings })` (1.187.0, #152): what an online Replace that was not saved
+ * says. [code] is the server's (null: no answer in time). [mayWrite] is `canWriteBooking` asked again after a refusal and
+ * [changesBookings] whether the account's role changes bookings at all ([changesBookings]); both null when that cannot be
+ * asked. iOS: `CanonicalBusinessEngine.onlineReplaceFailureMessage`.
+ */
+suspend fun RulebookEngine.onlineReplaceFailureMessage(code: String?, mayWrite: Boolean? = null, changesBookings: Boolean? = null): String? =
+    call("onlineReplaceFailureMessage", args(JsonObject(buildMap {
+        if (code != null) put("code", JsonPrimitive(code))
+        if (mayWrite != null) put("mayWrite", JsonPrimitive(mayWrite))
+        if (changesBookings != null) put("changesBookings", JsonPrimitive(changesBookings))
+    }))).valueOrNull().str()
+
+/** Whether [viewer]'s role (`JobAccessViewer`) is one that changes bookings: a manager, admin or Super Admin account, not an operative's. */
+fun changesBookings(viewer: JsonObject): Boolean {
+    val role = viewer["role"] as? JsonObject ?: return false
+    fun on(name: String) = role[name].bool() == true
+    return !on("isOperativeMode") && (on("isManager") || on("isAdmin") || on("isSuperAdmin"))
+}
+
+/**
+ * Why [viewer] may not change a booking (`canWriteBooking` said no): `BOOKING_JOB_NOT_MANAGED_MESSAGE` to an account that
+ * changes bookings, else `BOOKING_ADMINS_AND_MANAGERS_ONLY_MESSAGE` (1.187.0, #152). iOS: `JobAccessContext.bookingWriteRefusal`.
+ */
+suspend fun RulebookEngine.bookingNotAllowedMessage(viewer: JsonObject): String? =
+    textConstant(if (changesBookings(viewer)) "BOOKING_JOB_NOT_MANAGED_MESSAGE" else "BOOKING_ADMINS_AND_MANAGERS_ONLY_MESSAGE")
+
 /** The words of [BookingRefusalWords]; null when any is missing. */
 suspend fun RulebookEngine.bookingRefusalWords(): BookingRefusalWords? {
     val names = listOf(

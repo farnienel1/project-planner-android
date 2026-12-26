@@ -123,3 +123,7 @@ suspend fun RulebookEngine.orgComplianceShareCreatedCard(): ComplianceShareCard?
 /** `ORG_COMPLIANCE_SHARE_LINK_DAYS`: how long a link works. */
 suspend fun RulebookEngine.orgComplianceShareLinkDays(): Int? =
     (constant("ORG_COMPLIANCE_SHARE_LINK_DAYS").valueOrNull() as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
+
+/** `orgComplianceShareLinksHeading(active)` (1.187.0, #159): "Active share links · 2". iOS: `CanonicalBusinessEngine.orgComplianceShareLinksHeading`. */
+suspend fun RulebookEngine.orgComplianceShareLinksHeading(active: Int): String? =
+    answer("orgComplianceShareLinksHeading", JsonPrimitive(active)).textOrNull()

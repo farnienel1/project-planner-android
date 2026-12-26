@@ -10,15 +10,17 @@ import us.projectplanner.android.data.FetchOutcome
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.personalSiteAuditPdfRows
+import us.projectplanner.android.rulebook.siteAuditPdfPhotoSpec
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.site.SiteAuditPdfFiles
 import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * The frozen PDF copy of a personal site audit attached as claim evidence (iOS `PersonalSiteAuditPDF`): every word is
  * `personalSiteAuditPdfRows(audit, { timeZone })` (title, lines, each item's heading, lines and photo). Photos are read
- * from the owner's private folder and drawn at most 1600 px on their longer side (iOS redraws them as JPEG; Android
- * draws them into the page). A copy over the evidence cap is refused by `uploadAllowed` when it is checked, with the
+ * from the owner's private folder; one larger than `SITE_AUDIT_PDF_PHOTO_SPEC` (1.187.0) is drawn again at that size (iOS redraws
+ * them as JPEG; Android draws them into the page). A copy over the evidence cap is refused by `uploadAllowed` when it is checked, with the
  * rulebook's words (iOS has its own Swift sentence: known issue #71). Null when it could not be drawn.
  */
 class AuditCopyPdf(
@@ -36,10 +38,11 @@ class AuditCopyPdf(
      */
     suspend fun makeChecked(audit: JsonObject): AuditCopyMade {
         val rows = engine.personalSiteAuditPdfRows(audit, timeZone) ?: return AuditCopyMade.RulesUnavailable
-        return draw(audit, rows)?.let(AuditCopyMade::Made) ?: AuditCopyMade.Failed
+        val spec = engine.siteAuditPdfPhotoSpec() ?: return AuditCopyMade.RulesUnavailable
+        return draw(audit, rows, spec.maxLongEdge)?.let(AuditCopyMade::Made) ?: AuditCopyMade.Failed
     }
 
-    private suspend fun draw(audit: JsonObject, rows: JsonObject): File? {
+    private suspend fun draw(audit: JsonObject, rows: JsonObject, maxLongEdge: Int): File? {
         val items = (rows["items"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
         val photos = items.map { item ->
             item.text("imagePath")?.takeIf(String::isNotBlank)?.let { path ->
@@ -57,7 +60,7 @@ class AuditCopyPdf(
                     pdf.y += 12f
                     pdf.paragraph(item.text("heading").orEmpty(), 12f, PdfPages.NAVY, bold = true)
                     lines(item).forEach { pdf.paragraph(it, 10f, PdfPages.SLATE) }
-                    photos[i]?.let { PdfPages.decode(it) }?.let { bitmap ->
+                    photos[i]?.let { SiteAuditPdfFiles.decodeForReport(it, maxLongEdge) }?.let { bitmap ->
                         if (pdf.room < 200f) pdf.newPage()
                         pdf.y += 6f
                         pdf.image(bitmap)
@@ -90,7 +93,7 @@ class AuditCopyPdf(
 sealed interface AuditCopyMade {
     data class Made(val file: File) : AuditCopyMade
 
-    /** `personalSiteAuditPdfRows` had no answer. */
+    /** `personalSiteAuditPdfRows` or `SITE_AUDIT_PDF_PHOTO_SPEC` had no answer. */
     data object RulesUnavailable : AuditCopyMade
 
     /** The PDF could not be drawn or written. */

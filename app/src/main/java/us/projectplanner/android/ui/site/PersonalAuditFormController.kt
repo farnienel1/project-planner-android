@@ -1,9 +1,8 @@
 package us.projectplanner.android.ui.site
 
-import us.projectplanner.android.ui.components.ServerWaitState
-import us.projectplanner.android.ui.components.followServerAnswer
-import us.projectplanner.android.ui.feedback.Feedback
-import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+import java.io.File
+import java.time.Instant
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,6 +24,7 @@ import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.personalAuditTakenTexts
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SiteAuditFieldCounter
+import us.projectplanner.android.rulebook.SiteAuditPhotoSpec
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.dayKeyTextEach
 import us.projectplanner.android.rulebook.personSignatureName
@@ -32,16 +32,18 @@ import us.projectplanner.android.rulebook.personalSiteAuditCreateLabel
 import us.projectplanner.android.rulebook.personalSiteAuditPrivateNote
 import us.projectplanner.android.rulebook.siteAuditFieldCounters
 import us.projectplanner.android.rulebook.siteAuditFieldLabels
+import us.projectplanner.android.rulebook.siteAuditPhotoSpec
+import us.projectplanner.android.rulebook.siteAuditPhotoStampText
 import us.projectplanner.android.rulebook.siteAuditTypeChips
 import us.projectplanner.android.rulebook.siteAuditTypes
+import us.projectplanner.android.ui.components.ServerWaitState
+import us.projectplanner.android.ui.components.followServerAnswer
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.files.FilledFile
 import us.projectplanner.android.ui.files.PickedFacts
 import us.projectplanner.android.ui.files.asFilled
 import us.projectplanner.android.ui.files.readFilled
-import us.projectplanner.android.ui.pay.claims.LocationStrip
-import java.io.File
-import java.time.Instant
-import java.util.UUID
 
 /** The rulebook's words of the form: its title, privacy note, field labels (`SITE_AUDIT_FIELD_LABELS`) and `SITE_AUDIT_TYPES`. */
 data class PersonalAuditWords(val title: String, val note: String, val labels: Map<String, String>, val types: List<String> = emptyList()) {
@@ -105,20 +107,21 @@ data class PersonalAuditFormUi(
  *
  * - The date starts on the organisation's today (`dayKeyInOrganizationZone(now)`) and the author is the person's
  *   `personSignatureName` (first name and surname, else their email; iOS `fullName`, else email, in Swift).
- * - Every photo is checked (`photoPrepareRefusal`, `uploadAllowed` for `personal_site_audit`) and has its location
- *   removed by [stripLocation]; a JPEG, PNG or WebP whose location could not be removed is refused with
- *   [locationRefused] and never uploaded. HEIC / HEIF keep theirs (owner Q92, known issue #78). Never shrunk (P92).
- * - Each photo's `takenAtMs` is the phone clock's UTC moment when it was added ([nowMs]), as iOS (owner Q97).
+ * - Every photo is checked as it was picked (`photoPrepareRefusal`, `uploadAllowed` for `personal_site_audit`), then drawn
+ *   again by [redraw] as a job audit's is (1.187.0, §29): a JPEG of `SITE_AUDIT_PHOTO_SPEC`, never enlarged, with its date
+ *   (`siteAuditPhotoStampText`) printed on it, and so with no location. One the phone cannot draw is refused with [unreadable].
+ * - Each photo's `takenAtMs` is the phone clock's UTC moment when it was added ([nowMs]), as iOS (owner Q97); the date on
+ *   the photo is that moment, in the organisation's zone.
  */
 class PersonalAuditFormController(
     private val engine: RulebookEngine,
     private val editor: PersonalSiteAuditEditor,
     private val session: Session,
     private val scope: CoroutineScope,
-    /** [us.projectplanner.android.ui.pay.claims.stripPhotoLocation] off the main thread in the app; a fake in tests. */
-    private val stripLocation: suspend (file: File, contentType: String) -> LocationStrip,
-    /** Android's words for a photo whose location could not be removed (no rulebook words yet: P126). */
-    private val locationRefused: String,
+    /** [redrawSiteAuditPhoto] off the main thread in the app; a fake in tests. */
+    private val redraw: suspend (file: File, spec: SiteAuditPhotoSpec, stamp: String) -> Boolean,
+    /** What a photo the phone cannot draw says. */
+    private val unreadable: String,
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString() },
 ) {
@@ -272,7 +275,7 @@ class PersonalAuditFormController(
 
     /**
      * A photo picked from the library: [facts] is what the picker says of it, null when it cannot be read; one over the cap is
-     * refused before [copy] copies it by its name (never shrunk: P92, Q92). [unreadable] says it could not be read or copied.
+     * refused before [copy] copies it by its name. [unreadable] says it could not be read or copied.
      * Here and not on the page, for the reasons of [cameraPhoto].
      */
     internal fun libraryPhoto(unreadable: String, facts: suspend () -> PickedFacts?, copy: suspend (name: String) -> File?) {
@@ -328,8 +331,17 @@ class PersonalAuditFormController(
 
     private suspend fun place(source: UploadSource, asked: Int, forGone: Boolean) {
         if (asked == generation) unplaced += source.file
-        val checked = editor.checkPhoto(source)
-        val stripped = (checked as? UploadCheckResult.Allowed)?.let { stripLocation(source.file, it.contentType) }
+        val takenAtMs = nowMs()
+        val checked = when (val answer = editor.checkPhoto(source)) {
+            is UploadCheckResult.Allowed -> {
+                val spec = engine.siteAuditPhotoSpec()
+                val stamp = engine.siteAuditPhotoStampText(takenAtMs, session.timeZone)
+                if (spec == null || stamp == null) UploadCheckResult.RulesUnavailable
+                else if (redraw(source.file, spec, stamp)) answer
+                else UploadCheckResult.Refused(unreadable)
+            }
+            else -> answer
+        }
         // The form closed (or closed and opened again) meanwhile: this copy belongs to no form now.
         if (asked != generation || _ui.value == null) {
             unplaced -= source.file
@@ -339,14 +351,10 @@ class PersonalAuditFormController(
         when (checked) {
             is UploadCheckResult.Allowed -> {
                 unplaced -= source.file
-                if (stripped == LocationStrip.Failed) {
-                    deleteFile(source.file)
-                    _ui.update { it?.copy(photoError = locationRefused) }
-                } else {
-                    val photo = PersonalAuditPhoto(id = newId(), source = source, takenAtMs = nowMs())
-                    _ui.update { it?.copy(draft = it.draft.copy(photos = it.draft.photos + photo), photoError = null, photosGone = if (forGone) (it.photosGone - 1).coerceAtLeast(0) else it.photosGone) }
-                    refresh()
-                }
+                val drawn = source.copy(fileName = source.fileName.substringBeforeLast('.').ifBlank { "photo" } + ".jpg", declaredType = "image/jpeg")
+                val photo = PersonalAuditPhoto(id = newId(), source = drawn, takenAtMs = takenAtMs)
+                _ui.update { it?.copy(draft = it.draft.copy(photos = it.draft.photos + photo), photoError = null, photosGone = if (forGone) (it.photosGone - 1).coerceAtLeast(0) else it.photosGone) }
+                refresh()
             }
             is UploadCheckResult.Refused -> {
                 unplaced -= source.file
