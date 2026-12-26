@@ -60,12 +60,17 @@ class MyScheduleBookingsCoverTest {
         var namedJobs = false
         /** The pay rule's answers given to each `dayOvertimeIncludedText` call, one call a day. */
         val overtimeAsked = mutableListOf<List<JsonElement>>()
+        /** Every trip to the engine: the functions it carried. */
+        val trips = mutableListOf<List<String>>()
+        /** What one test needs beside the answers below, or in their place. */
+        val extra = mutableMapOf<String, (JsonArray) -> JsonElement>()
+        fun tripsWith(function: String) = trips.count { function in it }
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = batch(listOf(RuleCall(function, args))).single()
-        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { c ->
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.also { trips += it.map(RuleCall::function) }.map { c ->
             if (c.function in missing) RuleAnswer.NoAnswer("turned off: ${c.function}")
-            else answer(c.function, c.args)?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer("not canned: ${c.function}").also { println(it) }
+            else (extra[c.function]?.invoke(c.args) ?: answer(c.function, c.args))?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer("not canned: ${c.function}").also { println(it) }
         }
 
         private fun day(e: JsonElement) = LocalDate.parse((e as JsonPrimitive).content)
@@ -457,6 +462,58 @@ class MyScheduleBookingsCoverTest {
         assertNull("nothing booked, no line", lines["2026-12-26"])
         val asked = rig.engine.overtimeAsked.first { it.size == 3 }
         assertEquals("each answer whole, as the pay rule gave it", listOf(setOf("totalPaidHours", "from")), asked.map { it.jsonObject.keys }.distinct())
+    }
+
+    // MARK: - Each booking's job is asked for all at once
+
+    /** As the packed rule compares ids: trimmed, whatever the case. */
+    private fun Rig.idsWithoutCase() {
+        engine.extra["normalizeDocumentId"] = { a -> JsonPrimitive((a[0] as JsonPrimitive).content.trim().lowercase()) }
+    }
+
+    /** 60 jobs, five bookings on the last five: one trip for the bookings' jobs, one for the ids, and none for the jobs again. */
+    @Test fun theWeeksJobsAreFoundInOneTrip() = runTest {
+        val rig = Rig(this)
+        rig.idsWithoutCase()
+        rig.listener.jobs.value = mapOf("projects" to (1..60).map { job("job-$it", "$it") })
+        val week = (56..60).map { labour("b$it", "job-$it", "projects") }.toTypedArray()
+        rig.listener.labour.value = mapOf("2026-12-24" to server(*week))
+        rig.show("2026-12-24")
+        assertEquals((56..60).associate { "b$it" to "Kept by $it" }, rig.ready.places)
+
+        rig.engine.trips.clear()
+        rig.listener.labour.value = mapOf("2026-12-24" to server(*week, labour("more", "JOB-1 ", "projects")))
+        runCurrent()
+        assertEquals("Kept by 1", rig.ready.places["more"])
+        assertEquals("the bookings' jobs", 1, rig.engine.tripsWith("bookingJobId"))
+        // The new booking's own way of writing its job: once for its place, once for who may change it.
+        assertEquals("the ids", 2, rig.engine.tripsWith("normalizeDocumentId"))
+    }
+
+    /** Two jobs whose ids differ in case only: a booking is on the first of them, however it writes the id. */
+    @Test fun ofTwoJobsWithOneIdTheFirstIsTheBookings() = runTest {
+        val rig = Rig(this)
+        rig.idsWithoutCase()
+        // `workDocuments` would leave the second out; the page takes the first even if it did not.
+        rig.engine.extra["workDocuments"] = { a -> JsonArray(a.flatMap { it.jsonArray }) }
+        rig.listener.jobs.value = mapOf("projects" to listOf(job("other", "other"), job("Job-7", "first"), job("job-7", "second")))
+        rig.listener.labour.value = mapOf("2026-12-24" to server(labour("a", "job-7", "projects"), labour("b", "JOB-7", null), labour("gone", "job-8", null)))
+        rig.listener.managers.value = mapOf("2026-12-24" to server(schedule("c", "job-7", "project", "projects")))
+        rig.show("2026-12-24")
+        assertEquals("Kept by first", rig.ready.places["a"])
+        assertEquals("Kept by first", rig.ready.places["b"])
+        assertEquals("Kept by first", rig.ready.places["c"])
+        assertEquals(MyScheduleData.PROJECT_BOOKING, rig.ready.places["gone"])
+    }
+
+    @Test fun withoutAnAnswerForTheJobsThePageSaysTheRulesDidNotLoad() = runTest {
+        for (rule in listOf("bookingJobId", "normalizeDocumentId", "bookingOccupiesDay")) {
+            val rig = Rig(this)
+            rig.listener.jobs.value = mapOf("projects" to listOf(job("job-1", "project")))
+            rig.engine.missing += rule
+            rig.show("2026-12-24")
+            assertEquals(rule, MyScheduleState.RulesUnavailable, rig.shown)
+        }
     }
 
     @Test fun withoutTheOvertimeRuleThePageSaysTheRulesDidNotLoad() = runTest {

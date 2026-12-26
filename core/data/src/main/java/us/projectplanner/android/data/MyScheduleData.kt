@@ -24,7 +24,6 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.DayTotalHours
 import us.projectplanner.android.rulebook.ScheduleDayHoursInput
 import us.projectplanner.android.rulebook.addCalendarDayKeys
-import us.projectplanner.android.rulebook.bookingOccupiesDay
 import us.projectplanner.android.rulebook.canViewStaffWarnings
 import us.projectplanner.android.rulebook.clashManagerIds
 import us.projectplanner.android.rulebook.clashScanDays
@@ -286,18 +285,20 @@ class MyScheduleData(
         val labourDocuments = storedOf(shownBookings, shown.labour)
         val managerDocuments = storedOf(shownManagerBookings, shown.schedule)
         val bookingJobs = HashMap<String, JsonObject>()
-        for (b in mineLabour) {
+        // Every booking's job is asked for at once: a job list of hundreds asked about one by one kept the page waiting.
+        val labourJobIds = (sources.jobIdsOf(mineLabour, "bookings") ?: return unavailable).map { it.value }
+        val scheduleJobIds = (sources.jobIdsOf(mineSchedule, "managerSiteBookings") ?: return unavailable).map { it.value }
+        val jobsById = sources.rowsWithIds(jobs.items, (labourJobIds + scheduleJobIds).filterNotNull()) ?: return unavailable
+        for ((b, jobId) in mineLabour.zip(labourJobIds)) {
             val id = b.text("id").orEmpty()
-            val jobId = (sources.jobIdOf(b, "bookings") ?: return unavailable).value
-            val job = jobId?.let { jobs.items.firstOrNull { sources.sameId(it.text("id"), jobId) ?: return unavailable } }
+            val job = jobId?.let(jobsById::get)
             places[id] = job?.let(::jobLabel) ?: PROJECT_BOOKING
             val stored = labourDocuments[id]
             if (job != null && stored != null) (engine.jobOfBooking(stored, jobId, jobs.items, jobs.twinSmallWorks) ?: return unavailable).value?.let { bookingJobs[id] = it }
         }
-        for (b in mineSchedule) {
+        for ((b, jobId) in mineSchedule.zip(scheduleJobIds)) {
             val id = b.text("id").orEmpty()
-            val jobId = (sources.jobIdOf(b, "managerSiteBookings") ?: return unavailable).value
-            val job = jobId?.let { jobs.items.firstOrNull { sources.sameId(it.text("id"), jobId) ?: return unavailable } }
+            val job = jobId?.let(jobsById::get)
             places[id] = job?.let(::jobLabel) ?: locationLabel(b)
             val stored = managerDocuments[id]
             if (job != null && stored != null) (engine.jobOfBooking(stored, jobId, jobs.items, jobs.twinSmallWorks) ?: return unavailable).value?.let { bookingJobs[id] = it }
@@ -385,12 +386,9 @@ class MyScheduleData(
     private suspend fun ownRows(
         labour: List<JsonObject>, schedule: List<JsonObject>, days: ClosedRange<String>, read: ReadViewer, viewerIds: List<String>, policyOn: (String) -> JsonElement,
     ): OwnRows? {
-        val mineLabour = (sources.onDays(labour, days.start, days.endInclusive) ?: return null).filter { row ->
-            val occupies = engine.bookingOccupiesDay(row["status"]) ?: return null
-            occupies && (sources.idIn(row.text("operativeId"), read.allOwnBookingIds) ?: return null)
-        }
-        val mineSchedule = (sources.onDays(schedule, days.start, days.endInclusive) ?: return null)
-            .filter { row -> sources.idIn(row.text("userId"), viewerIds) ?: return null }
+        val occupying = sources.occupying(sources.onDays(labour, days.start, days.endInclusive) ?: return null) ?: return null
+        val mineLabour = sources.rowsOf(occupying, "operativeId", read.allOwnBookingIds) ?: return null
+        val mineSchedule = sources.rowsOf(sources.onDays(schedule, days.start, days.endInclusive) ?: return null, "userId", viewerIds) ?: return null
         return OwnRows(
             mineLabour, mineSchedule,
             mineLabour.map { sources.price(it, it.text("dayKey")!!, policyOn(it.text("dayKey")!!)) ?: return null },
@@ -479,8 +477,7 @@ class MyScheduleData(
                     "projectId" to (b["projectId"] ?: JsonNull),
                 ))
             }),
-            "managerBookings" to JsonArray(schedule.map { b ->
-                val jobId = sources.jobIdOf(b, "managerSiteBookings") ?: return null
+            "managerBookings" to JsonArray(schedule.zip(sources.jobIdsOf(schedule, "managerSiteBookings") ?: return null) { b, jobId ->
                 JsonObject(mapOf(
                     "id" to (b["id"] ?: JsonNull),
                     "userId" to (b["userId"] ?: JsonNull),
