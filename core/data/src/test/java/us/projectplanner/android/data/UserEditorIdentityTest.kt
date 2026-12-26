@@ -235,7 +235,7 @@ class UserEditorIdentityTest {
             assertEquals(failing, UserEditSave.Refused(EMAIL_UNREAD), save(UserEdit(loaded(), email = "Sam.Lee@x.test"), reads = unread))
             assertEquals(failing, JsonPrimitive(true) to null, asked!!["emailUnread"] to asked!!["emailClaimUserId"])
         }
-        for (edit in listOf(UserEdit(loaded(), mobile = "07700 900002"), UserEdit(loaded(), firstName = "Samuel"))) {
+        for (edit in listOf(UserEdit(loaded(), mobile = "07700 900002"), UserEdit(loaded(), name = NameEdit("Samuel", "Lee")))) {
             assertEquals(UserEditSave.Failed(UserEditor.ADDRESS_UNREAD), save(edit, reads = AddressReads(failing = setOf("users"))))
         }
         assertTrue(sink.written.isEmpty() && sink.batches.isEmpty())
