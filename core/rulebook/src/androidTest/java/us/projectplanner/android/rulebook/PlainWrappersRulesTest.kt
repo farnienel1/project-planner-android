@@ -150,7 +150,7 @@ class PlainWrappersRulesTest {
         suspend fun fields(more: String) = answered(engine.materialLineFields(objOf("""{"id":"L1","projectId":"P1","quantity":2,"orderUnit":"Box","material":"Cable",$more}"""), "Europe/London"))
         val opened = fields(""""dayKey":""""")
         assertEquals(objOf("""{"set":{"notes":"Level 3"},"remove":[]}"""), engine.materialLineWriteFields(opened, fields(""""dayKey":"","notes":"Level 3"""")))
-        assertEquals(setOf("dayKey", "date"), answered(engine.materialLineWriteFields(opened, fields(""""dayKey":"2026-12-22""""))).getValue("set").jsonObject.keys)
+        assertEquals(setOf("dayKey", "date"), answered(engine.materialLineWriteFields(opened, fields(""""dayKey":"2026-12-22""""))).jsonObject.getValue("set").jsonObject.keys)
     }
 
     /** `materialIdentityKey`: the same name and code whatever the case and the spaces. */
