@@ -61,6 +61,7 @@ import java.io.File
 import java.time.Instant
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
+import us.projectplanner.android.rulebook.qualificationLibraryDelete
 
 /** The offline action ids of a person's qualifications and of the company's library (RULEBOOK §2: both online only). */
 const val QUALIFICATIONS_SAVE_ACTION = "qualifications.save"
