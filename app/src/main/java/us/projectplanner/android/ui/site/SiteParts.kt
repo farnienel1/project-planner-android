@@ -28,7 +28,6 @@ import us.projectplanner.android.ui.components.NavyStats
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.statTint
-import us.projectplanner.android.ui.components.swiftDecimals
 import us.projectplanner.android.ui.theme.PPColor
 import java.time.Instant
 import java.time.ZoneId
@@ -54,11 +53,6 @@ object SiteText {
     fun moment(ms: Long?, timeZone: String): String = ms?.let {
         runCatching { Instant.ofEpochMilli(it).atZone(ZoneId.of(timeZone)).format(moment) }.getOrNull()
     }.orEmpty()
-
-    /** Hours as the iPhone writes them (`formatHours`): "8", "7.5". A quarter hour is "7.2" and "7.8" ([swiftDecimals]). */
-    fun hours(value: Double): String =
-        if (kotlin.math.abs(value - Math.rint(value)) < 0.05) String.format(Locale.UK, "%.0f", value)
-        else swiftDecimals(value, 1)
 }
 
 /** The keyboard of a variation's and an audit's fields: words start with a capital letter, as the iPhone's; a number has none. */

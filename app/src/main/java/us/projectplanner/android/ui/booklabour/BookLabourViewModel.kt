@@ -91,7 +91,7 @@ class BookLabourViewModel @Inject constructor(
             online = connectivity.isOnline,
             scope = scope,
             selfBooking = selfBooking,
-            refusedAfterLeaving = { why -> lateRefusals.refusedFor(session.uid, why) },
+            refusedAfterLeaving = { why -> lateRefusals.refusedFor(session, why) },
             pageOpen = { stillOpen.value },
             onClose = { booked -> _closed.value = booked },
         )

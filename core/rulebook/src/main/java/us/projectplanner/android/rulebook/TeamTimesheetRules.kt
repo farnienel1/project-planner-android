@@ -28,6 +28,14 @@ suspend fun RulebookEngine.timesheetPayrollLinesEach(inputs: List<JsonObject>): 
         ?.map { it as? JsonObject ?: return null }
 }
 
+/**
+ * `paymentRunPeriodText(startDayKey, endDayKey)` for each of [periods] (first and last day): "16 – 30 November 2026", '' for a
+ * day that is not one. Web `formatPaymentPeriodLine`; iOS has no wrapper yet.
+ */
+suspend fun RulebookEngine.paymentRunPeriodTexts(periods: List<Pair<String, String>>): List<String>? =
+    answersOf("paymentRunPeriodText", periods.map { (start, end) -> JsonArray(listOf(JsonPrimitive(start), JsonPrimitive(end))) })
+        ?.map { answer -> (answer as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null }
+
 /** [timesheetTotals] for each input. iOS: `TimesheetTotalsSource.totals`. */
 suspend fun RulebookEngine.timesheetTotalsEach(inputs: List<JsonObject>): List<JsonObject>? =
     answersOf("timesheetTotals", inputs.map { JsonArray(listOf(it)) })?.map { it as? JsonObject ?: return null }

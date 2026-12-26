@@ -5,6 +5,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -44,6 +45,23 @@ class DailyOverviewContractTest {
             }
         }
         assertEquals("Daily Overview contract failures:\n${failures.joinToString("\n")}", 0, failures.size)
+    }
+
+    /** Every contract sample of `dailyOverviewMayPublish` (1.185.0) through its wrapper. */
+    @Test fun unbookedPeopleMayBeNamedWhenTheContractSays() = runTest {
+        val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it["function"] == JsonPrimitive("dailyOverviewMayPublish") }
+        assertTrue("samples: ${samples.size}", samples.size >= 4)
+        for (sample in samples) {
+            val input = sample.getValue("args").jsonArray.single().jsonObject
+            fun flag(key: String) = (input.getValue(key) as JsonPrimitive).content.toBooleanStrict()
+            fun count(key: String) = (input.getValue(key) as JsonPrimitive).content.toInt()
+            assertEquals(
+                sample["name"].toString(),
+                (sample.getValue("expected") as JsonPrimitive).content.toBooleanStrict(),
+                engine.dailyOverviewMayPublish(flag("bookingsLoading"), count("bookingCount"), flag("managerLoading"), count("managerBookingCount")),
+            )
+        }
     }
 
     /**

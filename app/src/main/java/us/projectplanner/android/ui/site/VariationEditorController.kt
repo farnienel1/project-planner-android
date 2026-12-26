@@ -36,11 +36,14 @@ import us.projectplanner.android.rulebook.VariationCostInput
 import us.projectplanner.android.rulebook.VariationHourShortcut
 import us.projectplanner.android.rulebook.currencySymbol
 import us.projectplanner.android.rulebook.formatMoneyEach
+import us.projectplanner.android.rulebook.formatOverviewHours
+import us.projectplanner.android.rulebook.formatOverviewHoursEach
 import us.projectplanner.android.rulebook.nextVariationNumber
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.variationCostLineError
 import us.projectplanner.android.rulebook.variationCostLineFields
+import us.projectplanner.android.rulebook.variationCostValue
 import us.projectplanner.android.rulebook.variationEvidenceMaxFiles
 import us.projectplanner.android.rulebook.variationLabourLineFields
 import us.projectplanner.android.rulebook.variationLabourMergedLine
@@ -105,6 +108,8 @@ data class VariationFigures(
     val crewTexts: Map<String, String> = emptyMap(),
     /** `variationLabourLineFields.hours` of the labour item being typed. */
     val composerHours: Double? = null,
+    /** These hours and those of every labour line, as the rulebook writes them (`formatOverviewHours`): "8", "7.25". */
+    val hoursTexts: Map<Double, String> = emptyMap(),
     /** `variationTotals.customTotal` and `.subcontractorTotal`, in money. */
     val customTotal: String? = null,
     val subcontractorTotal: String? = null,
@@ -141,7 +146,7 @@ sealed interface VariationEditorError {
     /** iOS "Could not remove this file.", and why. */
     data class FileNotRemoved(val why: VariationEditorError) : VariationEditorError
 
-    /** iOS "“X” was not saved to your trade list. … It is still used on this line.", and why. */
+    /** The variation is saved, but the [trade] typed on it is not on the organisation's list, and why. */
     data class TradeNotSaved(val trade: String, val why: VariationEditorError) : VariationEditorError
 }
 
@@ -155,8 +160,8 @@ sealed interface VariationToast {
     data class Removed(val name: String) : VariationToast
     data class Updated(val name: String) : VariationToast
 
-    /** "Merge": the line that was there, with both lines' [hours]. */
-    data class Merged(val trade: String, val hours: Double?) : VariationToast
+    /** "Merge": the line that was there, with both lines' [hours] (`formatOverviewHours`). */
+    data class Merged(val trade: String, val hours: String?) : VariationToast
 
     /** No room for another file. */
     data class EvidenceFull(val limit: Int) : VariationToast
@@ -251,6 +256,10 @@ internal fun typedNumber(text: String): Double? = text.trim().replace(',', '.').
 /** iOS `variationNumberText`: a number as an input's text ("8", "2.5", "0.125"). */
 internal fun numberInput(value: Double): String =
     swiftDecimals(value, 3).trimEnd('0').trimEnd('.')
+
+/** iOS `variationCostText`: a stored cost as its box opens, in full when it has more decimals than [numberInput] shows. */
+internal fun costText(value: Double): String =
+    numberInput(value).let { if (it.toDoubleOrNull() == value) it else JsonPrimitive(value).content }
 
 /**
  * The variation form and the status control of one job (iOS `VariationEditorSheet`, `VariationDetailView.applyStatus`). It
@@ -574,14 +583,18 @@ class VariationEditorController(
         val crews = ui.labour.filter { (it.number("operatives") ?: 1.0) > 1 }
         val crewTexts = if (crews.isEmpty()) emptyList() else engine.variationLabourTextEach(crews)
         val composer = ui.labourComposer
+        val labourHours = totals?.number("labourHours")
+        val composerHours = composer.crew?.takeIf { composer.open }?.let { engine.variationLabourLineFields("", composer.trade, it, composer.hoursEach) }?.number("hours")
+        val hours = (listOf(labourHours, composerHours) + ui.labour.flatMap { listOf(it.number("hours"), it.number("hoursEach")) }).filterNotNull().distinct()
         val base = VariationFigures(
-            labourHours = totals?.number("labourHours"),
+            labourHours = labourHours,
             crewTexts = crewTexts?.let { texts -> crews.mapIndexed { i, line -> line.id to texts[i] }.toMap() }.orEmpty(),
-            composerHours = composer.crew?.takeIf { composer.open }?.let { engine.variationLabourLineFields("", composer.trade, it, composer.hoursEach) }?.number("hours"),
+            composerHours = composerHours,
+            hoursTexts = engine.formatOverviewHoursEach(hours)?.let { hours.zip(it).toMap() }.orEmpty(),
         )
         if (!ui.canSeeCosts || totals == null) return base
         val lines = ui.customLines + ui.subcontractorLines
-        val typed = listOf(ui.customComposer, ui.subcontractorComposer).map { JsonObject(mapOf("quantity" to JsonPrimitive(it.quantity), "cost" to JsonPrimitive(it.cost))) }
+        val typed = listOf(ui.customComposer, ui.subcontractorComposer).map { JsonObject(mapOf("quantity" to JsonPrimitive(it.quantity), "cost" to (engine.variationCostValue(it) ?: return base))) }
         val each = engine.variationLineTotalEach(lines + typed) ?: return base
         val amounts = listOf(totals.number("customTotal") ?: return base, totals.number("subcontractorTotal") ?: return base) + each + lines.map { it.number("cost") ?: 0.0 }
         val money = engine.formatMoneyEach(amounts, currency) ?: return base
@@ -635,43 +648,41 @@ class VariationEditorController(
     override fun focused() = _editor.update { it?.copy(focus = null) }
 
     /**
-     * "+ Custom trade" (iOS `commitCustomTrade`): used on this line at once, and saved to the organisation's list unless it
-     * is there already. A save that fails is said; the trade stays on the line.
+     * "+ Custom trade": used on this line at once and offered on this form. It goes to the organisation's list with the
+     * variation, never before it (web `VariationsWorkspace.saveEdit`; [saveTypedTrades]): a form given up saves nothing.
      */
     override fun addTrade(typed: String) {
         val name = typed.trim()
         if (name.isEmpty()) return
         chooseTrade(name)
-        val mine = sheet
-        scope.launch {
-            // To its end even when the form or the page is left, before the rulebook has answered too (iOS).
-            withContext(NonCancellable) {
-                // In the list already, whatever its capitals: the rulebook's list is no longer with it added.
-                val known = extraTrades + savedTrades
-                val before = engine.variationTradeOptions(known)
-                val withIt = engine.variationTradeOptions(known + name)
-                if (before == null || withIt == null) {
-                    if (sheet == mine) fail(VariationEditorError.TradeNotSaved(name, VariationEditorError.Rules))
-                    return@withContext
-                }
-                if (withIt.size == before.size) return@withContext
-                // Never on the form opened after this one.
-                if (sheet == mine) {
-                    extraTrades = (listOf(name) + extraTrades).distinct()
-                    showTrades()
-                }
-                val result = saving.saveTrade(session, name)
-                Feedback.saved(FeedbackOutcomes.variation(result))
-                error(result)?.let { why -> if (sheet == mine) fail(VariationEditorError.TradeNotSaved(name, why)) }
-            }
-        }
+        extraTrades = (listOf(name) + extraTrades).distinct()
+        scope.launch { showTrades() }
     }
 
-    /** iOS `filteredTrades`: the trades typed here first, then the rest of the list, each once (`variationTradeOptions`). */
+    /** The trades typed on this form that [labour] uses. One that is in the list already changes nothing there ([VariationSaving.saveTrade]). */
+    private fun typedTrades(labour: List<JsonObject>): List<String> {
+        val used = labour.mapNotNull { it.text("trade")?.trim() }.toSet()
+        return extraTrades.filter { it in used && it !in savedTrades }
+    }
+
+    /** [trades] added to the organisation's list, once the variation is saved. The first that is not is said; the variation stays. */
+    private suspend fun saveTypedTrades(trades: List<String>) {
+        var failure: VariationEditorError? = null
+        for (trade in trades) {
+            val why = error(saving.saveTrade(session, trade))
+            if (why == null) savedTrades = savedTrades + trade else if (failure == null) failure = VariationEditorError.TradeNotSaved(trade, why)
+        }
+        failure?.let { show(VariationAlert.About.SAVE, it) }
+    }
+
+    /**
+     * iOS `filteredTrades`: the trades typed here first, then the rest of the list, each once whatever its capitals
+     * (`variationTradeOptions`, which keeps the one it is given first: the organisation's, then the one typed earlier).
+     */
     private suspend fun showTrades() {
         val mine = sheet
         val typed = extraTrades
-        val options = engine.variationTradeOptions(typed + savedTrades)
+        val options = engine.variationTradeOptions(savedTrades + typed.reversed())
         if (sheet != mine) return
         val first = typed.filter { it in options.orEmpty() }
         _editor.update { it?.copy(trades = first + options.orEmpty().minus(first.toSet()), typedTrades = first.size, tradesUnavailable = options == null) }
@@ -736,7 +747,7 @@ class VariationEditorController(
             // Removed while the rulebook answered: nothing to merge into, and what was typed stays.
             if (_editor.value?.labour.orEmpty().none { it.id == existing.id }) return@onSheet
             change { now -> now.copy(labour = now.labour.map { if (it.id == existing.id) merged else it }, labourComposer = freshLabour(open = false), error = null) }
-            toast(VariationToast.Merged(merged.text("trade").orEmpty(), merged.number("hours")))
+            toast(VariationToast.Merged(merged.text("trade").orEmpty(), merged.number("hours")?.let { engine.formatOverviewHours(it) }))
         }
     }
 
@@ -896,7 +907,7 @@ class VariationEditorController(
     private fun costInput(line: JsonObject) = VariationCostInput(
         id = line.id, name = line.text("name").orEmpty(), description = line.text("description").orEmpty(),
         subcontractorId = line.text("subcontractorId").orEmpty(), quoteNumber = line.text("quoteNumber").orEmpty(),
-        quantity = numberInput(line.number("quantity") ?: 1.0), cost = numberInput(line.number("cost") ?: 0.0),
+        quantity = numberInput(line.number("quantity") ?: 1.0), cost = costText(line.number("cost") ?: 0.0), storedCost = line.number("cost"),
     )
 
     override fun removeCustom(id: String) = remove(id, { it.customLines }, { ui, lines -> ui.copy(customLines = lines) }, "name") { ui ->
@@ -1068,6 +1079,7 @@ class VariationEditorController(
         val id = addingId
         val form = VariationFormInput(ui.number.orEmpty(), ui.heading, ui.description, ui.labour, ui.materials, ui.customLines, ui.subcontractorLines)
         val files = queued
+        val trades = typedTrades(ui.labour)
         scope.launch {
             // To its end even when the page is left (iOS).
             val result = withContext(NonCancellable) {
@@ -1088,6 +1100,8 @@ class VariationEditorController(
                 else -> savedWithoutFiles(saved, sent, error)
             }
             if (sheet != mine) sender.forget(scope, files)
+            // Last, as on web: a list that cannot be saved holds up neither the variation nor its files.
+            if (error(result) == null) withContext(NonCancellable) { saveTypedTrades(trades) }
         }
     }
 

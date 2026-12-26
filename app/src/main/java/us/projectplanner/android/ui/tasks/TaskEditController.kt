@@ -28,6 +28,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.TaskCompleteStep
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.jobTaskLimitError
+import us.projectplanner.android.rulebook.NewTaskAssignees
 import us.projectplanner.android.rulebook.newTaskAssignees
 import us.projectplanner.android.rulebook.taskAccess
 import us.projectplanner.android.rulebook.taskActionLabels
@@ -117,8 +118,16 @@ data class TaskFormUi(
     val deleteLabel: String? = null,
     /** Edit only: the lines whose box is ticked, `taskItemTicked` for each with [ticks]. */
     val ticked: Set<String> = emptySet(),
+    /** New task only: the server had answered for the managers and the operatives when these were put here ([TaskBoardState.Ready.listsLoaded]). */
+    val peopleRead: Boolean = false,
 ) {
     val changed: Boolean get() = draft != opened
+
+    /** A new task whose people lists may still change ([TaskEditController.peopleCame]). */
+    val waitsForPeople: Boolean get() = editingId == null && !peopleRead
+
+    /** The person has not changed who is ticked. */
+    internal val ticksAsOpened: Boolean get() = draft.managerIds == opened.managerIds && draft.operativeIds == opened.operativeIds
 
     /** The ticked lines' ids: this person's, else as the task was opened. */
     val ticks: List<String> get() = draft.ticks ?: task?.let { TaskEditController.ticksOf(it) }.orEmpty()
@@ -345,13 +354,51 @@ class TaskEditController(
             val retry = { openNew(board, jobId) }
             val priority = engine.taskDefaultPriority() ?: return@launch rulesUnavailable(retry = retry)
             val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(nowMs()), session.timeZone) ?: return@launch rulesUnavailable(retry = retry)
-            val email = session.user.text("email")?.ifBlank { null } ?: session.email
-            val maker = engine.newTaskAssignees(email, board.managerRows, board.operativeRows) ?: return@launch rulesUnavailable(retry = retry)
+            val maker = engine.newTaskAssignees(makerEmail(), board.managerRows, board.operativeRows) ?: return@launch rulesUnavailable(retry = retry)
             val draft = TaskDraft(locationId = jobId, managerIds = maker.managerIds, operativeIds = maker.operativeIds, priority = priority, dueDayKey = today)
             limitTasks = board.allTasks
             open(board, null, draft, jobId)
         }
     }
+
+    /**
+     * The people lists as [board] has them now, into a New task that opened before they were all read (first use on a weak signal;
+     * managers and operatives come one after the other): the form offers them, and whoever makes the task is on it
+     * (`newTaskAssignees`), as when they were there from the start. What was typed stays, and so does who is ticked once the
+     * person has changed that.
+     */
+    suspend fun peopleCame(board: TaskBoardState.Ready) {
+        peopleBoard = board
+        val open = _form.value?.takeIf { it.waitsForPeople } ?: return
+        val read = board.listsLoaded
+        val maker = engine.newTaskAssignees(makerEmail(), board.managerRows, board.operativeRows)
+        val found = maker?.let { people(board, if (open.ticksAsOpened) open.draft.withMaker(it, read) else open.draft) }
+        if (maker == null || found == null) {
+            // Nobody to offer and no answer: said, not left as an empty list. With somebody there the next board asks again.
+            if (open.managers.isEmpty() && open.operatives.isEmpty()) rulesUnavailable { scope.launch { peopleCame(peopleBoard ?: board) } }
+            return
+        }
+        _form.update { ui ->
+            if (ui == null || !ui.waitsForPeople || ui.busy) return@update ui
+            ui.copy(
+                draft = if (ui.ticksAsOpened) ui.draft.withMaker(maker, read) else ui.draft,
+                opened = if (ui.ticksAsOpened) ui.opened.withMaker(maker, read) else ui.opened,
+                managers = found.first,
+                operatives = found.second,
+                peopleRead = read,
+            )
+        }
+    }
+
+    /** The newest board [peopleCame] was given: what its Try again asks about. */
+    private var peopleBoard: TaskBoardState.Ready? = null
+
+    /** Nobody named while the lists are still coming: who is on it stays. Once they are all [read], the rulebook's answer is the answer. */
+    private fun TaskDraft.withMaker(maker: NewTaskAssignees, read: Boolean): TaskDraft =
+        if (!read && maker.managerIds.isEmpty() && maker.operativeIds.isEmpty()) this else copy(managerIds = maker.managerIds, operativeIds = maker.operativeIds)
+
+    /** The email of the person's own document first, as elsewhere. */
+    private fun makerEmail(): String? = session.user.text("email")?.ifBlank { null } ?: session.email
 
     /** Every task of the organisation when New task opened: counted only when [latestTasks] has none. */
     private var limitTasks: List<JsonObject> = emptyList()
@@ -400,6 +447,8 @@ class TaskEditController(
             task = openedTask,
             deleteLabel = deleteLabel,
             ticked = ticked,
+            // One brought back is asked about once more: it may have waited when Android closed the app.
+            peopleRead = before == null && board.listsLoaded,
         )
     }
 

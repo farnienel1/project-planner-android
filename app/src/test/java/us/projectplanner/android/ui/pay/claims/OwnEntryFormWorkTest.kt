@@ -158,6 +158,24 @@ class OwnEntryFormWorkTest {
         assertFalse(form.ui.value!!.canSave)
     }
 
+    /** An amount from before with parts of a penny is kept while its box still shows it (`moneyFieldValue`), and read as typed once it is changed. */
+    @Test fun anAmountWithPartsOfAPennyIsKeptUntilItIsChanged() = runTest {
+        val full = engine()
+        val engine = Engine(full.answers + mapOf("moneyFieldValue" to { a ->
+            val stored = a[1] as JsonPrimitive
+            if ((a[0] as JsonPrimitive).content.trim() == stored.content) stored else a[0]
+        }))
+        val start = OwnEntryStart(OwnEntryInput("Parking", "", "", "18.375", "2026-12-04", storedAmount = 18.375), listOf(json("""{"path":"a.jpg"}""")))
+        val form = form(engine, OwnEntryRef("expense", "E1"), start)
+        form.open(JsonObject(emptyMap()))
+        form.edit { it.copy(details = "Level 2") }
+        advanceUntilIdle()
+        assertEquals("the stored number, not a typed text", JsonPrimitive(18.375), engine.last("timesheetEntryDraft")[0].jsonObject["amount"])
+        form.edit { it.copy(amount = "18.38") }
+        advanceUntilIdle()
+        assertEquals(JsonPrimitive("18.38"), engine.last("timesheetEntryDraft")[0].jsonObject["amount"])
+    }
+
     @Test fun offlineTheFormSaysSoAndSaveIsOff() = runTest {
         val form = form(engine(), OwnEntryRef("priceWork", "P1"), online = false)
         form.open(null)

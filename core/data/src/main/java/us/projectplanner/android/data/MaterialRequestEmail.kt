@@ -1,6 +1,5 @@
 package us.projectplanner.android.data
 
-import com.google.android.gms.tasks.Task
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -81,7 +80,6 @@ fun interface MaterialEmailTransport {
 object MaterialRequestEmailPayload {
     const val TEMPLATE = "material_request"
     const val FUNCTION = "sendEmail"
-    const val APP_CHECK_HEADER = "X-Firebase-AppCheck"
 
     /** iOS `MaterialRequestEmailPayload.requestTimeout` (20 s). */
     const val TIMEOUT_MS = 20_000
@@ -163,7 +161,8 @@ object MaterialRequestEmailPayload {
 class FirebaseMaterialEmailTransport(
     private val auth: FirebaseAuth,
     private val projectId: () -> String?,
-    private val appCheckToken: () -> Task<String>? = { null },
+    /** [PhoneAppCheck.header]. */
+    private val appCheck: suspend (route: String) -> AppCheckHeader? = { null },
 ) : MaterialEmailTransport {
     override suspend fun send(request: MaterialEmailRequest): MaterialEmailAnswer {
         val project = projectId()?.trim().orEmpty()
@@ -180,7 +179,7 @@ class FirebaseMaterialEmailTransport(
         } ?: return MaterialEmailAnswer.NotSignedIn
         // Not enforced by the function yet; an unavailable token is left out rather than blocking the send (iOS).
         val appCheck = try {
-            withTimeoutOrNull(MaterialRequestEmailPayload.TIMEOUT_MS.toLong()) { appCheckToken()?.await() }?.takeIf { it.isNotBlank() }
+            withTimeoutOrNull(MaterialRequestEmailPayload.TIMEOUT_MS.toLong()) { appCheck(MaterialRequestEmailPayload.FUNCTION) }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -202,7 +201,7 @@ class FirebaseMaterialEmailTransport(
         return answer
     }
 
-    private fun exchange(connection: HttpURLConnection, token: String, appCheck: String?, body: String): MaterialEmailAnswer {
+    private fun exchange(connection: HttpURLConnection, token: String, appCheck: AppCheckHeader?, body: String): MaterialEmailAnswer {
         var sending = false
         return try {
             connection.requestMethod = "POST"
@@ -213,7 +212,7 @@ class FirebaseMaterialEmailTransport(
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
             connection.setRequestProperty("Authorization", "Bearer $token")
-            if (appCheck != null) connection.setRequestProperty(MaterialRequestEmailPayload.APP_CHECK_HEADER, appCheck)
+            if (appCheck != null) connection.setRequestProperty(appCheck.name, appCheck.token)
             connection.outputStream.use {
                 sending = true
                 it.write(body.toByteArray(Charsets.UTF_8))

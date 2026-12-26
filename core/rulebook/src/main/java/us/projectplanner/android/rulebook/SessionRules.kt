@@ -230,6 +230,27 @@ suspend fun RulebookEngine.appUpdateRequired(runningBuild: Int, config: JsonObje
     return call("appUpdateRequired", args(running, config ?: JsonNull)).valueOrNull().asBool() ?: false
 }
 
+/** The update screen's own words: [title] `APP_UPDATE_REQUIRED_TITLE`, [message] `APP_UPDATE_REQUIRED_MESSAGE`. */
+data class AppUpdateWords(val title: String, val message: String)
+
+/** [AppUpdateWords] (§18, 1.185.0, P148); null without an answer for both. iOS: `ForcedUpdateView` has the same words in Swift. */
+suspend fun RulebookEngine.appUpdateRequiredWords(): AppUpdateWords? {
+    val (title, message) = batch(listOf("APP_UPDATE_REQUIRED_TITLE", "APP_UPDATE_REQUIRED_MESSAGE").map { RuleCall(it, args(), constant = true) })
+        .map { it.valueOrNull().asText() }
+    return AppUpdateWords(title ?: return null, message ?: return null)
+}
+
+/**
+ * `APP_CHECK_HEADER` when [route] is one of `APP_CHECK_PHONE_ROUTES` ("sendEmail", "/api/account/delete"), the requests a
+ * phone puts its App Check token on (1.185.0, P149); null for another route or without an answer. iOS: `AppEmailClient`
+ * has the name in Swift.
+ */
+suspend fun RulebookEngine.appCheckPhoneHeader(route: String): String? {
+    val (header, routes) = batch(listOf("APP_CHECK_HEADER", "APP_CHECK_PHONE_ROUTES").map { RuleCall(it, args(), constant = true) })
+        .map { it.valueOrNull() }
+    return header.asText()?.takeIf { (routes as? JsonArray)?.contains(JsonPrimitive(route)) == true }
+}
+
 /** `subscriptionAccess(...)` (§19): "open", "adminBillingOnly" or "blocked". iOS: `CanonicalBusinessEngine.subscriptionAccess`. */
 suspend fun RulebookEngine.subscriptionAccess(
     billing: JsonObject?,

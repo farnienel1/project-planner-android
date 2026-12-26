@@ -436,7 +436,7 @@ private fun VariationsListPage(
                 HeaderStats(
                     listOfNotNull(
                         Triple(figure(page.variations.size.toString(), unread), stringResource(R.string.variations_stat_count), false),
-                        Triple(figure(SiteText.hours(page.hours), unread), stringResource(R.string.variations_stat_hours), false),
+                        Triple(figure(page.hours, unread), stringResource(R.string.variations_stat_hours), false),
                         page.cost?.let { Triple(it, stringResource(R.string.variations_stat_cost), false) },
                     ),
                     tag = "variations.stats",
@@ -606,7 +606,7 @@ private fun VariationCard(variation: VariationView, onClick: () -> Unit) {
             }
             // On to a second line where they do not fit beside each other (large text, a small phone): the cost and the files are not cut.
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                SiteChip(stringResource(R.string.variations_hrs_chip, SiteText.hours(variation.hours)))
+                SiteChip(stringResource(R.string.variations_hrs_chip, variation.hours))
                 SiteChip(pluralStringResource(R.plurals.variation_editor_materials, variation.materialsCount, variation.materialsCount))
                 variation.cost?.let { SiteChip(it) }
                 val files = pluralStringResource(R.plurals.variation_editor_evidence_files, variation.evidenceCount, variation.evidenceCount)
@@ -710,7 +710,7 @@ internal fun VariationDetailContent(
                 }
                 Text(statusDefinition(shown.status), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
             }
-            item { SectionTitle(stringResource(R.string.variation_labour, SiteText.hours(shown.hours))) }
+            item { SectionTitle(stringResource(R.string.variation_labour, shown.hours)) }
             item {
                 PPCard(tag = "variation.labour") {
                     if (shown.labour.isEmpty()) EmptyLine(stringResource(R.string.variation_no_labour))
@@ -853,7 +853,7 @@ private fun DetailHeader(variation: VariationView) {
     }
     HeaderStats(
         listOfNotNull(
-            Triple(SiteText.hours(variation.hours), stringResource(R.string.variation_stat_hours), false),
+            Triple(variation.hours, stringResource(R.string.variation_stat_hours), false),
             Triple(variation.materialsCount.toString(), stringResource(R.string.variation_stat_materials), false),
             Triple(variation.evidenceCount.toString(), stringResource(R.string.variation_stat_evidence), variation.evidenceCount == 0),
             variation.cost?.let { Triple(it, stringResource(R.string.variations_stat_cost), false) },

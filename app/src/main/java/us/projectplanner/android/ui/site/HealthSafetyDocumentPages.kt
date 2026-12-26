@@ -95,7 +95,7 @@ internal fun RamsDocumentContent(doc: HsRamsView, actions: HsDocumentActions, ma
     val status = doc.status
     DocumentPage(
         title = stringResource(R.string.hs_rams), icon = Icons.Rounded.Description, tint = HS.Blue, tile = HS.BlueBg,
-        name = doc.title, fileName = doc.fileName, noFileName = stringResource(R.string.hsd_rams_document), badge = status,
+        name = doc.title, fileName = doc.fileName, noFileName = stringResource(R.string.hsd_rams_document), badge = status, badgeActive = doc.active,
         details = listOfNotNull(
             stringResource(R.string.hsd_trade_area) to doc.trade,
             stringResource(R.string.hsd_version) to stringResource(R.string.hsd_version_number, doc.version),
@@ -135,6 +135,7 @@ private fun DocumentPage(
     fileName: String?,
     noFileName: String,
     badge: String?,
+    badgeActive: Boolean = true,
     details: List<Pair<String, String>>,
     url: String?,
     documentId: String,
@@ -162,7 +163,7 @@ private fun DocumentPage(
     ) {
         item {
             val stacked = LocalDensity.current.fontScale > 1.3f
-            val status = @Composable { if (badge != null) HsBadge(badge, Icons.Rounded.CheckCircle, HS.Green, HS.GreenBg, tag = "hsDocument.status") }
+            val status = @Composable { if (badge != null) HsBadge(badge, Icons.Rounded.CheckCircle.takeIf { badgeActive }, if (badgeActive) HS.Green else HS.Amber, if (badgeActive) HS.GreenBg else HS.AmberBg, tag = "hsDocument.status") }
             PPCard(radius = HS.CardRadius, tag = "hsDocument.header") {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
                     IconTile(icon, tint, tile, size = 44.dp)

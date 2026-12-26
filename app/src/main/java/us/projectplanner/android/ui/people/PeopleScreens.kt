@@ -951,7 +951,8 @@ private fun ManageUserRow(row: PersonRowUi, tab: RoleTab, tag: String, rowDelete
                 // iOS `ManageUserBadgeFlow` (ManageUsersView.swift:936, `FlowLayout` :956–957): the badges wrap to a new line.
                 FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     when (tab) {
-                        RoleTab.Admins -> RowBadge(stringResource(R.string.people_badge_administrator), PPInkLight.RedText, PeopleColors.RoseTint)
+                        RoleTab.Admins -> if (row.superAdmin) RowBadge(stringResource(R.string.people_badge_super_admin), PPInkLight.AmberText, PeopleColors.OrangeTint)
+                        else RowBadge(stringResource(R.string.people_badge_administrator), PPInkLight.RedText, PeopleColors.RoseTint)
                         RoleTab.Managers -> RowBadge(stringResource(R.string.people_badge_manager), PPInk.Blue, PPInk.BlueTint)
                         RoleTab.Operatives -> RowBadge(stringResource(R.string.people_badge_operative), PPInkLight.GreenText, PeopleColors.GreenTint)
                     }

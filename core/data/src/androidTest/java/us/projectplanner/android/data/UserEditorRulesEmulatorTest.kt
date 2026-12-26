@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.auth.FirebaseAuth
+import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
@@ -390,6 +391,17 @@ class UserEditorRulesEmulatorTest {
             assertNull("the claim on the old one is gone", r.stored(admin.db, "$claims/$before"))
             assertTrue("done", asked.isEmpty())
         }
+    }
+
+    /** As the website: a password that starts or ends with a space is sent as typed; the email may still have spaces round it. */
+    @Test fun aPasswordWithASpaceAtTheEndSignsIn() = runBlocking<Unit> {
+        val who = rig().person("spaces", "operative")
+        val auth = FirebaseAuth.getInstance(who.db.app)
+        val password = " ${UUID.randomUUID()} "
+        auth.currentUser!!.updatePassword(password).await()
+        auth.signOut()
+        assertEquals(AuthResult.Done, AuthRepository(auth).signIn(" ${who.email} ", password))
+        assertEquals(who.uid, auth.currentUser?.uid)
     }
 
     @Test fun aManagerWithoutOperativesMayNotChangeAMobile() = runBlocking<Unit> {

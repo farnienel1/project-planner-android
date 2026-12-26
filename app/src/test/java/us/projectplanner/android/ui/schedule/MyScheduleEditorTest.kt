@@ -28,7 +28,6 @@ import us.projectplanner.android.data.BookingAccess
 import us.projectplanner.android.data.EditableBooking
 import us.projectplanner.android.data.MyScheduleData
 import us.projectplanner.android.rulebook.BookingCollection
-import us.projectplanner.android.rulebook.EditSlotChip
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
@@ -158,7 +157,7 @@ class MyScheduleEditorTest {
         assertEquals("J100 High St", t.subtitle)
         assertEquals("Ollie Op", t.personName)
         assertEquals("OO", t.initials)
-        assertFalse(t.options.showsSlotChips)
+        assertTrue("as the website's My Schedule (RULEBOOK §4.3)", t.options.showsSlotChips)
         assertTrue(t.options.showsRate)
     }
 
@@ -170,7 +169,7 @@ class MyScheduleEditorTest {
         val t = target("custom", collection = BookingCollection.MANAGER_SCHEDULE, name = "Mia Man", place = "Office")
         assertEquals("Wed 9 Dec · Office", t.subtitle)
         assertEquals("MM", t.initials)
-        assertFalse(t.options.showsSlotChips)
+        assertTrue(t.options.showsSlotChips)
         assertFalse(t.options.showsRate)
     }
 
@@ -192,20 +191,22 @@ class MyScheduleEditorTest {
 
     // MARK: - The editor with those options
 
-    /** `editSlotChoices` on a Wednesday offers Full day; My Schedule still shows no chip row, as iOS. */
-    @Test fun noChipsAndAPickedSlotIsIgnored() = runTest {
+    /** RULEBOOK §4.3 (1.160.0): a morning made a whole day with its chip is saved as Full day, never as custom hours. */
+    @Test fun aMorningMadeAWholeDayIsSavedAsFullDay() = runTest {
         val c = editor(target("am"))
         advanceUntilIdle()
-        val before = c.ui.value
-        assertEquals(emptyList<EditSlotChip>(), before.slotChips)
+        assertTrue(c.ui.value.slotChips.map { it.value }.containsAll(listOf("AM", "FULL DAY", "CUSTOM")))
         c.selectSlot("FULL DAY")
         advanceUntilIdle()
-        assertEquals(before.selectedSlot, c.ui.value.selectedSlot)
-        assertEquals(before.startText to before.endText, c.ui.value.startText to c.ui.value.endText)
+        assertEquals("FULL DAY", c.ui.value.selectedSlot)
+        assertEquals("07:30" to "16:00", c.ui.value.startText to c.ui.value.endText)
+        c.save()
+        advanceUntilIdle()
+        assertEquals("FULL DAY", ((requests.single() as BookingEditRequest.Save).next["timeSlot"] as JsonPrimitive).content)
     }
 
     /**
-     * Chips off (`BookingEditOptions.showsSlotChips` false): a stored AM booking opens on the rulebook's times for it
+     * A stored AM booking opens on the rulebook's times for it
      * (`editSlotChoices`, 07:30–12:00), and an untouched Save sends nothing (the stored slot stays AM).
      */
     @Test fun aStoredAmOpensOnItsTimesAndAnUntouchedSaveSendsNothing() = runTest {

@@ -66,8 +66,8 @@ class HealthSafetySearchTest {
         return JsonArray(sample["expected"]!!.jsonArray.map { given[ids.indexOf(it)].jsonObject["id"]!! })
     }
 
-    private val hot = HsRamsView("R-1", "Hot works", "Plumbing", "1", "active", null, null, "weld.pdf", null)
-    private val height = HsRamsView("R-2", "Working at height", "General", "2", "superseded", null, null, null, null)
+    private val hot = HsRamsView("R-1", "Hot works", "Plumbing", "1", "active", null, null, "weld.pdf", null, active = true)
+    private val height = HsRamsView("R-2", "Working at height", "General", "2", "superseded", null, null, null, null, active = false)
     private val sheet = HsOtherView("O-1", "COSHH sheet", null, "site_wide", null, null, "Glue.PDF", null)
     private val permit = HsOtherView("O-2", "Permit", "Electrical", "trade", null, null, null, null)
     private val page = MutableStateFlow(HealthSafetyPage(SiteJob("p1", "projects", "P1", "High Street"), false, emptyList(), listOf(hot, height), listOf(sheet, permit)))

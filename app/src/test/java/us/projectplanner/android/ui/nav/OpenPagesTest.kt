@@ -154,6 +154,33 @@ class OpenPagesTest {
         assertEquals("the next one too", 2, said.size)
     }
 
+    /** An alert that stays until its OK: a notification opened over it closes its page, and it was read by nobody. */
+    @Test fun anAlertLeftUnreadWhenItsPageClosesIsSaidOverTheApp() = runTest {
+        val page = Page(Routes.WARNINGS)
+        val refused = LateReason.Words("You don't have permission")
+        val alerts = MutableStateFlow<LateReason?>(null)
+        val model = object : SaysWhatFailed {
+            override val failed = alerts
+            override val unread = alerts
+            override fun failedTold() { alerts.value = null }
+        }
+        val said = mutableListOf<LateReason>()
+        step { nav.open(Routes.WARNINGS) }
+        pages.sayWhatFailed(model, backgroundScope, page) { said += it }
+        step { alerts.value = refused }
+        step { nav.open(Routes.DEADLINES) }
+        assertTrue("covered: still its page's to say", said.isEmpty())
+        step { alerts.value = null }
+        step { nav.back() }
+        step { nav.back() }
+        assertTrue("read, so not said again", said.isEmpty())
+        step { nav.open(Routes.WARNINGS) }
+        step { alerts.value = refused }
+        step { nav.back() }
+        assertEquals(listOf<LateReason>(refused), said)
+        assertNull("and not again on the page", alerts.value)
+    }
+
     @Test fun aModelIsWatchedOnce() = runTest {
         val list = watched()
         pages.startAgainAfter(list, backgroundScope) { it == Page(Routes.WHOLESALERS) }

@@ -74,6 +74,29 @@ class OverviewViewTest {
         assertTrue(OverviewView.from(state, label, words, pendingRowIds = setOf("b1"), pendingLabel = null)!!.pendingRowIds.isEmpty())
     }
 
+    /** RULEBOOK §6: until the rulebook lets it, or while the bank holidays are coming, nobody is named unbooked and the leave cover waits. */
+    @Test fun nobodyIsUnbookedUntilItMayBeSaid() {
+        val day = Json.parseToJsonElement(
+            """{"labourHoursText":"8","standardWorkedHoursText":"8","overtimeWorkedHoursText":"0","bookedPeopleCount":1,"unbookedCount":2,
+            "unbookedNames":["Una Booked","Uma Two"],"leaveCoverRows":[{"id":"lc","personName":"Bea Bee","leaveLabel":"AM","message":"m"}],"empty":false,
+            "jobCards":[{"key":"job-1","jobId":"job-1","jobNumber":"J100","siteName":"High St","people":[]}]}""",
+        ).jsonObject
+        fun state(mayPublish: Boolean, holidays: HolidayStatus) =
+            DailyOverviewState.Ready("2026-12-08", day, JsonObject(emptyMap()), emptyList(), emptyList(), emptyList(), bankHolidayDayKeys = emptyList(), bankHolidayStatus = holidays, fromCache = true, failedSources = 0, mayPublish = mayPublish)
+        fun view(mayPublish: Boolean, holidays: HolidayStatus) = OverviewView.from(state(mayPublish, holidays), JsonObject(emptyMap()), words)!!
+        assertEquals("Home's card shows nothing until the bookings have come", DailyOverviewState.Loading, state(false, HolidayStatus.Loaded).onHome())
+        state(true, HolidayStatus.Loaded).let { assertEquals(it, it.onHome()) }
+        for (waiting in listOf(view(false, HolidayStatus.Loaded), view(true, HolidayStatus.Loading))) {
+            assertEquals(false, waiting.unbookedKnown)
+            assertEquals(Triple(0, emptyList<String>(), 0), Triple(waiting.unbookedCount, waiting.unbookedNames, waiting.leaveCover.size))
+            assertEquals("the bookings that have come still show", 1, waiting.jobs.size)
+        }
+        for (known in listOf(HolidayStatus.Loaded, HolidayStatus.Missing).map { view(true, it) }) {
+            assertTrue(known.unbookedKnown)
+            assertEquals(Triple(2, listOf("Una Booked", "Uma Two"), 1), Triple(known.unbookedCount, known.unbookedNames, known.leaveCover.size))
+        }
+    }
+
     /** An answer without the hours texts gives no view: the screen says "Couldn't load the rules — try again". */
     @Test fun noHoursTextsMeansNoView() {
         val day = Json.parseToJsonElement(

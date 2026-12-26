@@ -50,6 +50,14 @@ class LateRefusalAlertTest {
         assertEquals(1, read)
     }
 
+    /** A Replace, or a delete, that worked: "Booking deleted" and the warning, not "Change not saved". */
+    @Test fun aWarningAboutAChangeThatWasMadeStandsUnderItsOwnTitle() {
+        rule.setContent { LateRefusalAlert(LateRefusalUi(title, null, LateReason.Warning(R.string.booking_deleted, "This day is on a signed timesheet."))) {} }
+        rule.onNodeWithText(rule.activity.getString(R.string.booking_deleted)).assertExists()
+        rule.onNodeWithText(title).assertDoesNotExist()
+        rule.onNodeWithTag("lateRefusal.message").assertTextEquals("This day is on a signed timesheet.")
+    }
+
     @Test fun itReadsUnderEachPhoneCondition() = rule.showUnderEachCondition(
         content = { LateRefusalAlert(LateRefusalUi(title, null, LateReason.Words("Missing or insufficient permissions.", about = "Some bookings not saved")), onOk = {}) },
     ) {

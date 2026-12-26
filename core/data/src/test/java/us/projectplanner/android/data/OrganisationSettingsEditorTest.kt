@@ -489,6 +489,7 @@ class OrganisationSettingsEditorTest {
             "bankHolidayRegionsForCountry" to { _ -> Json.parseToJsonElement("""[{"id":"IE","title":"Ireland"}]""") },
             "companyDetailsRegionPrompt" to { _ -> json(if (required) prompt else """{"required":false}""") },
             "normalizeBankHolidayRegionId" to { a -> a[0] },
+            "companyMapDefaultText" to { a -> JsonPrimitive("Map default for ${a[0].jsonPrimitive.content}") },
             "companyDetailsValidationError" to { a ->
                 val input = a[0].jsonObject
                 assertEquals(JsonPrimitive(false), input["hasOfficeAddress"])
@@ -504,6 +505,9 @@ class OrganisationSettingsEditorTest {
         val same = editor(CannedEngine(rules(required = false))).companyChoices(saved, company)!!
         assertNull(same.regionPrompt)
         assertFalse(same.regionBlocksSave)
+        // Rulebook 1.185.0 `companyMapDefaultText` (P837): the country chosen, not the saved one.
+        assertEquals("Map default for IE" to "Map default for GB", blocked.mapDefault to same.mapDefault)
+        assertNull(editor(CannedEngine(rules(required = false) - "companyMapDefaultText")).companyChoices(saved, company))
         assertNull("no answer is never a free Save", editor(CannedEngine(rules(required = true) - "companyDetailsValidationError")).companyChoices(saved, ireland))
     }
 

@@ -120,6 +120,7 @@
     <string name="notice_job_title">Notification</string>
     <string name="inbox_empty_title">No Notifications</string>
     <string name="inbox_empty_body">You\'re all caught up!</string>
+    <string name="inbox_mark_all_read">Mark all read</string>
     <string name="inbox_show_more">Show more</string>
     <string name="inbox_show_less">Show less</string>
 

@@ -15,6 +15,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.R
+import us.projectplanner.android.rulebook.AppUpdateWords
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
@@ -87,10 +88,18 @@ class GateScreensTest {
     }
 
     @Test fun forcedUpdateHasTheIphoneWords() {
-        rule.setContent { ForcedUpdateScreen() }
+        rule.setContent { ForcedUpdateScreen(null) }
         rule.onNodeWithTag("forcedUpdate.title").assertIsDisplayed()
         rule.onNodeWithText(text(R.string.update_body)).assertIsDisplayed()
         rule.onNodeWithTag("forcedUpdate.playStore").assertIsDisplayed()
+    }
+
+    /** Rulebook 1.185.0 (P148): its words, not the app's own copy. */
+    @Test fun forcedUpdateShowsTheRulebooksWords() {
+        rule.setContent { ForcedUpdateScreen(AppUpdateWords("Rulebook title", "Rulebook message")) }
+        rule.onNodeWithText("Rulebook title").assertIsDisplayed()
+        rule.onNodeWithText("Rulebook message").assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.update_body)).assertDoesNotExist()
     }
 
     /** Largest text, dark mode, a small phone: the words read and every button can be reached and pressed. */
@@ -104,7 +113,7 @@ class GateScreensTest {
                 "lapsed" -> SubscriptionLapsedGate("The organisation's Project Planner subscription has lapsed.", onSwitch = press, onSignOut = {}, onDelete = press)
                 "none" -> NoOrganisationGate(onSwitch = press, onSignOut = {}, onDelete = press)
                 "deleted" -> OrganizationDeletedGate("Acme Build", "This organisation has been deleted.", hasOther = true, onSwitch = press, onSignOut = {})
-                else -> ForcedUpdateScreen()
+                else -> ForcedUpdateScreen(null)
             }
         }) { condition ->
             for ((name, tag, title) in listOf(

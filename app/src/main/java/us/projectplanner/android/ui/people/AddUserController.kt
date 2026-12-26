@@ -88,8 +88,9 @@ data class AddUserForm(
     val hasNoLineManager: Boolean = false,
     val operativeRate: String = "",
     val managerRate: String = "",
-    val ghostBasis: String = DAY,
-    val ghostHourly: String = "",
+    /** Which rate is asked for, whoever is added ([DAY] or [HOURLY]). The hourly one has its own text, so changing back loses nothing. */
+    val payBasis: String = DAY,
+    val hourlyRate: String = "",
     val leaveEnabled: Boolean = true,
     val leaveDays: String = "",
     val leaveStart: Int = 1,
@@ -332,7 +333,7 @@ class AddUserController(
         val summary = (engine.permissionToggleRows(f.level, draft, SUMMARY) ?: return null).filter { it.visible }.map { AccessChip(it.label, it.value) }
         val operative = f.level == AddUserData.OPERATIVE || operativeOnly(c)
         val maySetPay = if (operative) c.canSetOperativePay else c.canSetOtherPay
-        val rateRequired = maySetPay && (engine.payRateRequiredError(f.employmentType, DAY, null) ?: return null).value != null
+        val rateRequired = maySetPay && (engine.payRateRequiredError(f.employmentType, f.payBasis, null) ?: return null).value != null
         val copy = engine.annualLeaveAllowanceCopy() ?: return null
         // The trade picker (1.128.0, P227): the list, and whether the choice needs its own words ("Other").
         val tradeTypes = engine.staffTradeTypes() ?: return null
@@ -454,8 +455,8 @@ class AddUserController(
             var new = change(old)
             // A name change clears a pending warning (iOS `duplicateNameConfirmed`); a rate or employment change the rate error.
             if (new.firstName != old.firstName || new.surname != old.surname) new = new.copy(sameName = null, errorMessage = null)
-            if (new.operativeRate != old.operativeRate || new.managerRate != old.managerRate || new.ghostHourly != old.ghostHourly ||
-                new.ghostBasis != old.ghostBasis || new.employmentType != old.employmentType
+            if (new.operativeRate != old.operativeRate || new.managerRate != old.managerRate || new.hourlyRate != old.hourlyRate ||
+                new.payBasis != old.payBasis || new.employmentType != old.employmentType
             ) {
                 new = new.copy(rateFieldError = null)
             }
@@ -582,12 +583,15 @@ class AddUserController(
 
     /** The rate box that shows, read by the rulebook (`typedMoney`); nothing typed where the adder may not set pay and sees no box. */
     private suspend fun typedRate(f: AddUserForm, c: AddUserContext, ghost: Boolean): TypedAmount? {
-        val text = when {
-            ghost -> if (f.ghostBasis == AddUserForm.HOURLY) f.ghostHourly else f.operativeRate
-            f.level == AddUserData.OPERATIVE || operativeOnly(c) -> f.operativeRate.takeIf { c.canSetOperativePay }
-            else -> f.managerRate.takeIf { c.canSetOtherPay }
-        }
-        return if (text == null) TypedAmount.Nothing else engine.typedMoney(text)
+        val operative = f.level == AddUserData.OPERATIVE || operativeOnly(c)
+        if (!ghost && !(if (operative) c.canSetOperativePay else c.canSetOtherPay)) return TypedAmount.Nothing
+        return engine.typedMoney(
+            when {
+                f.payBasis == AddUserForm.HOURLY -> f.hourlyRate
+                ghost || operative -> f.operativeRate
+                else -> f.managerRate
+            },
+        )
     }
 
     /**
@@ -605,7 +609,8 @@ class AddUserController(
             toggles = f.toggles,
             lineManagerIds = if (f.hasNoLineManager) emptyList() else f.lineManagerIds.sorted(),
             hasNoLineManager = f.hasNoLineManager,
-            dayRate = (rate as? TypedAmount.Amount)?.value,
+            payBasis = f.payBasis,
+            rate = (rate as? TypedAmount.Amount)?.value,
             leave = leaveOf(f, c) ?: return null,
             vatNumber = if (c.canEnterTaxIds) f.vat else "",
             utrNumber = if (c.canEnterTaxIds) f.utr else "",
@@ -617,7 +622,7 @@ class AddUserController(
     private suspend fun ghostOf(f: AddUserForm, rate: TypedAmount): NewGhost? = NewGhost(
         firstName = f.firstName.trim(),
         surname = f.surname.trim(),
-        payBasis = f.ghostBasis,
+        payBasis = f.payBasis,
         rate = (rate as? TypedAmount.Amount)?.value,
         lineManagerIds = f.lineManagerIds,
         leave = leaveOf(f, context ?: return null) ?: return null,

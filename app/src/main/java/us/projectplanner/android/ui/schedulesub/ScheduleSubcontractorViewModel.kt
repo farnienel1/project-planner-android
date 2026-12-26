@@ -69,7 +69,7 @@ class ScheduleSubcontractorViewModel @Inject constructor(
             scope = scope,
             gate = gate,
             asked = shared.listener.retryAsks,
-            refusedAfterLeaving = { why -> lateRefusals.refusedFor(session.uid, why) },
+            refusedAfterLeaving = { why -> lateRefusals.refusedFor(session, why) },
             pageOpen = { stillOpen.value },
             onClose = { days -> _closed.value = days },
         )

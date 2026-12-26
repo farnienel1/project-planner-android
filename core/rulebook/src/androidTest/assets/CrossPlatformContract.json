@@ -173050,6 +173050,106 @@
       "expected": false
     },
     {
+      "function": "companyMapDefaultText",
+      "name": "GB",
+      "args": [
+        "GB"
+      ],
+      "expected": "Map default: London, UK"
+    },
+    {
+      "function": "companyMapDefaultText",
+      "name": "uk",
+      "args": [
+        "uk"
+      ],
+      "expected": "Map default: London, UK"
+    },
+    {
+      "function": "companyMapDefaultText",
+      "name": "IE",
+      "args": [
+        "IE"
+      ],
+      "expected": "Map default: Dublin, Ireland"
+    },
+    {
+      "function": "companyMapDefaultText",
+      "name": "AU",
+      "args": [
+        "AU"
+      ],
+      "expected": "Map default: Canberra, Australia"
+    },
+    {
+      "function": "companyMapDefaultText",
+      "name": "ZA",
+      "args": [
+        "ZA"
+      ],
+      "expected": "Map default: country capital"
+    },
+    {
+      "function": "companyMapDefaultText",
+      "name": "no country",
+      "args": [
+        ""
+      ],
+      "expected": "Map default: country capital"
+    },
+    {
+      "function": "dailyOverviewMayPublish",
+      "name": "both still loading, both empty",
+      "args": [
+        {
+          "bookingsLoading": true,
+          "bookingCount": 0,
+          "managerLoading": true,
+          "managerBookingCount": 0
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "dailyOverviewMayPublish",
+      "name": "one has come, the other is loading and empty",
+      "args": [
+        {
+          "bookingsLoading": false,
+          "bookingCount": 4,
+          "managerLoading": true,
+          "managerBookingCount": 0
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "dailyOverviewMayPublish",
+      "name": "both loading, rows of both on screen",
+      "args": [
+        {
+          "bookingsLoading": true,
+          "bookingCount": 2,
+          "managerLoading": true,
+          "managerBookingCount": 1
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "dailyOverviewMayPublish",
+      "name": "both have come and are empty",
+      "args": [
+        {
+          "bookingsLoading": false,
+          "bookingCount": 0,
+          "managerLoading": false,
+          "managerBookingCount": 0
+        }
+      ],
+      "expected": true
+    },
+    {
       "function": "nextRamsVersion",
       "name": "ROOF rams",
       "args": [
