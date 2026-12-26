@@ -34,7 +34,8 @@ data class ExportedVersion(
     val signedAtMs: Double?,
     /**
      * Its total, or `TIMESHEET_REVISION_TOTAL_UNKNOWN` when it was exported without a signed copy (`timesheetExportedTotal`'s
-     * null). Null, for every version of the pay run, when a date of one of them or the person's pay could not be read: "—".
+     * null). Null, for every version of the pay run, when a date of one of them could not be read: "—". What is known of the
+     * person's pay now makes no difference: it is what was signed.
      */
     val total: String?,
     /** `timesheetRevisionCopy.differenceText`: "+£44.12" from the version before; null for the original, and without a [total]. */

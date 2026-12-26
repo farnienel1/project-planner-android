@@ -1241,7 +1241,7 @@ class OperativeSheetReadsTest {
     /**
      * The versions of an exported pay run have what each was signed at (`timesheetExportedTotal`), whatever is known of the
      * person's pay: it is still coming, the read of it failed or was refused, their change of employment type has no day any
-     * calendar has, or they have left and it never comes. Failed before: a leaver's versions said "—" for good.
+     * calendar has. Failed before: they said "—" until it was here. Whose pay this viewer may not see has no versions at all.
      */
     @Test fun anExportedPayRunsVersionsHaveTheirTotalsWithoutThePay() = runTest(UnconfinedTestDispatcher()) {
         val sheets = listOf("sam", "pia").flatMap { person ->
@@ -1277,8 +1277,14 @@ class OperativeSheetReadsTest {
         val seen = mutableListOf<Map<String, List<Pair<String?, String?>>>>()
         val slow = SlowServer(PayByPerson(Rules("mia", true), mapOf("sam" to json("{}")), emptySet(), sheets), setOf("payProfiles"))
         backgroundScope.launch { pages("mia", slow, true, answers, privatePay = true, level = "manager").pay.userTimesheets.collect { page -> (page as? PayLoad.Ready)?.let { seen += it.value.totals() } } }
+        advanceTimeBy(400)
+        assertEquals("while it is coming", mapOf("sam" to known, "pia" to known), seen.lastOrNull())
         advanceTimeBy(60_000)
-        assertEquals("while it is coming, and once it is here", listOf(mapOf("sam" to known, "pia" to known)), seen.distinct())
+        assertEquals("and once it is here", listOf(mapOf("sam" to known, "pia" to known)), seen.distinct())
+
+        val notHis = answers + mapOf<String, (JsonArray) -> JsonElement>("canViewPersonPay" to { a -> JsonPrimitive(a[1].jsonObject["id"] != JsonPrimitive("sam")) })
+        val page = onceRead(pages("mia", PayByPerson(Rules("mia", true), mapOf("sam" to json("{}")), emptySet(), sheets, emptySet()), true, notHis, privatePay = true, level = "manager").pay.userTimesheets).value
+        assertEquals("whose pay she may not see", mapOf("sam" to emptyList(), "pia" to known), page.totals())
     }
 
     /**
