@@ -121,17 +121,18 @@ class AccountDeleterTest {
     @Test fun theHandoverComesWithWhoMayTakeOver() = runTest {
         val ann = obj("id" to s("u1"), "displayName" to s("Ann"), "email" to s("ann@x.test"))
         val bea = obj("id" to s("u2"), "displayName" to s("Bea Boss"), "email" to s("bea@x.test"))
-        assertEquals(
-            DeletionStart.Handover(handover, SuperAdminChange(listOf(SuperAdminSuccessor("u2", "Bea Boss", "bea@x.test", SuperAdminQuestion("TITLE", "MESSAGE", "NO", "YES"))), "NOBODY", "SUBTITLE")),
-            deleter("handover_required").startHere(listOf(ann, bea)),
+        val offered = DeletionStart.Handover(
+            handover,
+            SuperAdminChange(listOf(SuperAdminSuccessor("u2", "Bea Boss", "bea@x.test", SuperAdminQuestion("TITLE", "MESSAGE", "NO", "YES"))), "NOBODY", "SUBTITLE"),
         )
-        // Their own record is another company's, so it is not passed on from this one: the sentence stands alone, as on Edit user.
-        assertEquals(DeletionStart.Handover(handover), deleter("handover_required").startHere(listOf(ann, bea), home = "o2"))
+        assertEquals(offered, deleter("handover_required").startHere(listOf(ann, bea)))
+        // A second company they made themselves is passed on the same way, as on Edit user and the website.
+        assertEquals(offered, deleter("handover_required").startHere(listOf(ann, bea), home = "o2"))
     }
 
     /** Who may take over is not known: neither a list nor an empty one is shown. */
     @Test fun noAnswerForWhoMayTakeOverIsRulesUnavailable() = runTest {
-        for (missing in listOf("ownCompanyIsAnother", "canChangeSuperAdmin", "rosterPeople", "superAdminSuccessors", "superAdminPromotable", "SUPER_ADMIN_SUCCESSOR_EMPTY")) {
+        for (missing in listOf("canChangeSuperAdmin", "rosterPeople", "superAdminSuccessors", "superAdminPromotable", "SUPER_ADMIN_SUCCESSOR_EMPTY")) {
             assertEquals(missing, DeletionStart.RulesUnavailable, deleter("handover_required", drop = setOf(missing)).startHere())
         }
     }

@@ -163,7 +163,6 @@ class AccountDeleter(
     ): DeletionStart.Handover? {
         val message = engine.accountHandoverRequiredMessage() ?: return null
         val me = JsonObject(viewerDocument + ("id" to JsonPrimitive(uid)))
-        if (engine.ownCompanyIsAnother(organizationId, homeOrganizationOf(me)) ?: return null) return DeletionStart.Handover(message)
         val offer = superAdminOffer(engine, me, me, organization?.text("creatorUserId"), roster, organizationId, withMembers = true) ?: return null
         return DeletionStart.Handover(message, offer.change)
     }

@@ -83,12 +83,14 @@ class AccountDeletionHandover(
         val org = session.organizationId
         val company = (reads.document("organizations/$org") as? ServerRead.Found)?.value ?: return null
         val listed = (reads.query("users", equals = listOf("organizationId" to org)) as? ServerRead.Found)?.value ?: return null
-        val own = listed.firstOrNull { it.id == session.uid } ?: return null
+        // The server's list has nobody whose own company is another one: their account is read by itself, and still names that company.
+        val own = listed.firstOrNull { it.id == session.uid }?.data
+            ?: (reads.document("users/${session.uid}") as? ServerRead.Found)?.value ?: return null
         val roster = engine.parseAccounts(companyPeople(listed, storedRoster, org, session.uid), session.timeZone) ?: return null
         return deleter.start(
             uid = session.uid,
             viewer = roster.firstOrNull { it.text("id") == session.uid } ?: return null,
-            viewerDocument = JsonObject(own.data + ("id" to JsonPrimitive(own.id))),
+            viewerDocument = JsonObject(own + ("id" to JsonPrimitive(session.uid))),
             roster = roster,
             organizationId = org,
             organizationName = session.organizationName,

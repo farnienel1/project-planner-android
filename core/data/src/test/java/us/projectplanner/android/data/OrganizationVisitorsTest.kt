@@ -375,6 +375,19 @@ class OrganizationVisitorsTest {
         assertEquals(Live.RulesUnavailable, seen.last())
     }
 
+    /** Warnings opens the person behind a card from this list: somebody whose own company is another one is on it too. */
+    @Test fun theWarningsPageKnowsAVisitorsAccount() = runTest {
+        val sources = ScheduleSources(CannedEngine(answers), organization(), listener, session, backgroundScope, { 1_800_000_000_000 })
+        val seen = mutableListOf<List<String>>()
+        backgroundScope.launch { WarningsData(CannedEngine(answers), sources, { _, _ -> emptyFlow() }).storedUsers.collect { list -> seen += list.map { it.id } } }
+        listener.users.value = rows(ann)
+        listener.lineManagers.value = rows()
+        listener.organization.value = company("ann" to "admin", "sam" to "operative")
+        listener.person("sam").value = rows(sam)
+        runCurrent()
+        assertEquals(listOf("ann", "sam"), seen.last())
+    }
+
     /**
      * Owner, 26 Dec 2026: what another company pays somebody is never used here. The one list every page reads has none of
      * it for a visitor, and the pay of somebody at home here, or whose document names no company, is as stored.
