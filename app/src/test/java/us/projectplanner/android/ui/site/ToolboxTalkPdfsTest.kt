@@ -18,6 +18,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -27,6 +28,7 @@ import us.projectplanner.android.data.HsScheduledTalk
 import us.projectplanner.android.data.HsScheduledTalks
 import us.projectplanner.android.data.HsSignerView
 import us.projectplanner.android.data.HsTalkPdf
+import us.projectplanner.android.data.SignaturePictureRead
 import us.projectplanner.android.data.SiteJob
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.HealthSafetySignaturePicture
@@ -107,6 +109,23 @@ class ToolboxTalkPdfsTest {
             silent = function
             assertNull("$function without an answer: no page", engine.toolboxTalkPlan(talk.pdf, listOf(40 to 10, null), "Europe/London"))
         }
+    }
+
+    /** Rulebook 1.198.0: a picture that is a document of its own is read once and printed; one that cannot be read, and there is no file. */
+    @Test fun everySignaturesPictureIsReadBeforeTheFileIsMade() = runTest {
+        val path = "settings/healthSafety_projects_P1_signature_i1__u1"
+        val elsewhere = talk.copy(
+            pdf = talk.pdf.copy(signatures = talk.pdf.signatures.map { if (it.imageBase64 == null) it else it.copy(imageBase64 = null, imagePath = path) }),
+            signers = talk.signers.map { if (it.signed) it.copy(imageBase64 = null, imagePath = path) else it },
+        )
+        val asked = mutableListOf<String>()
+        val whole = withPictures(elsewhere) { asked += it; SignaturePictureRead.Read("ink") }
+        assertEquals(listOf("ink", null), whole.pdf.signatures.map { it.imageBase64 })
+        assertEquals(talk.signers.map { if (it.signed) "ink" else null }, whole.signers.map { it.imageBase64 })
+        assertEquals(listOf(path), asked)
+        assertEquals("signed without a picture", listOf(null, null), withPictures(elsewhere) { SignaturePictureRead.Read(null) }.pdf.signatures.map { it.imageBase64 })
+        assertTrue(runCatching { withPictures(elsewhere) { SignaturePictureRead.NotLoaded } }.exceptionOrNull() is java.io.IOException)
+        assertEquals("one in the row is printed as before", talk, withPictures(talk) { error("not asked") })
     }
 
     /** The iPhone's page of a talk still scheduled has no "View signed toolbox talk". */

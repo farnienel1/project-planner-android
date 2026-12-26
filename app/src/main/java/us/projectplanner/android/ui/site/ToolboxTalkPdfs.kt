@@ -166,7 +166,7 @@ class ToolboxTalkPdfFiles(
     private val folder: () -> File,
 ) {
     suspend fun write(asked: ToolboxTalkDocument, safeTitle: String): TalkPdfFile? = withContext(Dispatchers.IO) {
-        val document = withPictures(asked)
+        val document = withPictures(asked, picture)
         StoredFileFetcher.sweepStale(folder(), nowMs())
         val made = File(folder(), "$PREFIX${UUID.randomUUID()}").apply { mkdirs() }
         val file = File(made, fileName(document.custom, safeTitle, nowMs()))
@@ -183,22 +183,6 @@ class ToolboxTalkPdfFiles(
             if (pages == null) made.deleteRecursively()
         }
         pages?.let { TalkPdfFile(file, it) }
-    }
-
-    /**
-     * [document] with every signature's picture read (RULEBOOK §1): the file is not made when one cannot be, or it would print
-     * somebody as signed without the signature they gave.
-     */
-    private suspend fun withPictures(document: ToolboxTalkDocument): ToolboxTalkDocument {
-        val read = HashMap<String, String?>()
-        suspend fun at(path: String): String? = if (path in read) read[path] else when (val one = picture(path)) {
-            is SignaturePictureRead.Read -> one.base64.also { read[path] = it }
-            SignaturePictureRead.NotLoaded -> throw IOException("a signature's picture was not loaded")
-        }
-        return document.copy(
-            pdf = document.pdf.copy(signatures = document.pdf.signatures.map { one -> one.imagePath?.let { one.copy(imageBase64 = at(it), imagePath = null) } ?: one }),
-            signers = document.signers.map { one -> one.imagePath?.let { one.copy(imageBase64 = at(it), imagePath = null) } ?: one },
-        )
     }
 
     /** Draws the rulebook's pages into [file] and says how many; [pictures] holds the signatures while they are drawn. */
@@ -304,3 +288,19 @@ internal fun BlueGhostButton(
 }
 
 private const val TALK_PDF_TYPE = "application/pdf"
+
+/**
+ * [document] with every signature's picture that is a document of its own read by [picture], each once (RULEBOOK §1). Throws
+ * when one cannot be read: the file would print somebody as signed without the signature they gave.
+ */
+internal suspend fun withPictures(document: ToolboxTalkDocument, picture: suspend (path: String) -> SignaturePictureRead): ToolboxTalkDocument {
+    val read = HashMap<String, String?>()
+    suspend fun at(path: String): String? = if (path in read) read[path] else when (val one = picture(path)) {
+        is SignaturePictureRead.Read -> one.base64.also { read[path] = it }
+        SignaturePictureRead.NotLoaded -> throw IOException("a signature's picture was not loaded")
+    }
+    return document.copy(
+        pdf = document.pdf.copy(signatures = document.pdf.signatures.map { one -> one.imagePath?.let { one.copy(imageBase64 = at(it), imagePath = null) } ?: one }),
+        signers = document.signers.map { one -> one.imagePath?.let { one.copy(imageBase64 = at(it), imagePath = null) } ?: one },
+    )
+}
