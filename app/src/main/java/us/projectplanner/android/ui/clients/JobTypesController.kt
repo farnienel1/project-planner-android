@@ -41,6 +41,8 @@ data class JobTypesEditUi(
     /** What is typed in "Add New Job Type"; null while it is closed. */
     val adding: String? = null,
     val addProblem: JobTypeProblem? = null,
+    /** The name "Delete?" is being asked about; null while nothing is asked. */
+    val removing: String? = null,
     val removeProblem: JobTypeProblem? = null,
     /** Why a name was not added once its form had closed (Done during the save): an alert over the list. */
     val lateAddProblem: JobTypeNotAdded? = null,
@@ -121,10 +123,15 @@ class JobTypesController(
         }
     }
 
-    /** iOS: a row's swipe and Delete, with no question. */
+    /** A row's Delete asks first, as the website's `JobTypesScreen`; the iPhone's swipe deletes at once. */
+    fun askRemove(name: String) = _ui.update { if (it.canChange) it.copy(removing = name) else it }
+
+    fun cancelRemove() = _ui.update { it.copy(removing = null) }
+
+    /** "Delete" in the question. */
     fun remove(name: String) {
         if (!_ui.value.canChange) return
-        _ui.update { it.copy(busy = true, removeProblem = null) }
+        _ui.update { it.copy(busy = true, removing = null, removeProblem = null) }
         scope.launch {
             val result = editing.remove(session, name)
             Feedback.saved(FeedbackOutcomes.jobType(result, adding = false))

@@ -69,6 +69,7 @@ import us.projectplanner.android.rulebook.companyDetailsWriteFields
 import us.projectplanner.android.rulebook.companyMapCentre
 import us.projectplanner.android.rulebook.companyMapCentreQuery
 import us.projectplanner.android.rulebook.companyMapCentreStays
+import us.projectplanner.android.rulebook.companyMapDefaultText
 import us.projectplanner.android.rulebook.COMPANY_LOGO_UPLOAD_KIND
 import us.projectplanner.android.rulebook.companyLogoStoragePath
 import us.projectplanner.android.rulebook.companyLogoWriteFields
@@ -469,6 +470,8 @@ data class CompanyChoices(
     val regionPrompt: String?,
     /** `companyDetailsValidationError` refuses the draft's region, so Save is off and [regionPrompt] red (iOS `regionBlocksSave`). */
     val regionBlocksSave: Boolean = false,
+    /** `companyMapDefaultText(draft country)`: the line under Country while there is no office address. */
+    val mapDefault: String? = null,
 )
 
 /** The company abbreviation as `normalizeDocumentAbbreviation` keeps it; [cutShort]: more letters or digits were typed than it keeps. */
@@ -731,11 +734,12 @@ class OrganisationSettingsEditor(
             JsonObject(mapOf("countryCode" to (saved["countryCode"] ?: JsonNull), "bankHolidayRegionId" to (saved["bankHolidayRegionId"] ?: JsonNull))),
             JsonObject(mapOf("countryCode" to JsonPrimitive(draft.countryCode))),
         ) ?: return null
-        val message = prompt.text("message")?.takeIf { prompt.flag("required") == true } ?: return CompanyChoices(countries, regions, null)
+        val mapDefault = engine.companyMapDefaultText(draft.countryCode) ?: return null
+        val message = prompt.text("message")?.takeIf { prompt.flag("required") == true } ?: return CompanyChoices(countries, regions, null, mapDefault = mapDefault)
         // Save's own check with nothing but the region to refuse.
         val regionOnly = companyInput(draft.copy(name = countries.first().title, hasOfficeAddress = false), saved) ?: return null
         val refused = engine.companyDetailsValidationError(regionOnly) ?: return null
-        return CompanyChoices(countries, regions, message, regionBlocksSave = refused.value != null)
+        return CompanyChoices(countries, regions, message, regionBlocksSave = refused.value != null, mapDefault = mapDefault)
     }
 
     private fun JsonObject.choice(idKey: String): OrgChoice? = OrgChoice(text(idKey) ?: return null, text("title") ?: return null)

@@ -159,11 +159,11 @@ fun AppRoot(startup: StartupViewModel = hiltViewModel()) {
 
 @Composable
 private fun ForcedUpdateOverlay(viewModel: ForcedUpdateViewModel = hiltViewModel()) {
-    val required by viewModel.updateRequired.collectAsStateWithLifecycle()
-    if (required) {
+    val update by viewModel.update.collectAsStateWithLifecycle()
+    update?.let {
         // Back must not reach the screens underneath either.
         BackHandler {}
-        ForcedUpdateScreen()
+        ForcedUpdateScreen(it.words)
     }
 }
 
