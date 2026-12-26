@@ -158,7 +158,7 @@ class HealthSafetyUploadRulesEmulatorTest {
         assertTrue(outside.toString(), outside is IssueRemoveOutcome.Failed)
 
         val late = ToolboxRecipientRemover(engine, rig().writer(mia.db), nowMs = { 1_797_900_000_001 })
-        assertEquals("the talk has gone out", IssueRemoveOutcome.TooLate, late.remove(rig().session(mia), jobId, false, "ISSUE-1", sam.uid))
+        assertEquals("the talk has gone out", IssueRemoveOutcome.Refused("This talk has been sent, so nobody can be taken off it."), late.remove(rig().session(mia), jobId, false, "ISSUE-1", sam.uid))
 
         val remover = ToolboxRecipientRemover(engine, rig().writer(mia.db), nowMs = { 1_797_800_000_000 })
         assertEquals(IssueRemoveOutcome.Saved, remover.remove(rig().session(mia), jobId, false, "ISSUE-1", sam.uid))

@@ -29,6 +29,7 @@ import us.projectplanner.android.data.HsSignerView
 import us.projectplanner.android.data.HsTalkPdf
 import us.projectplanner.android.data.SiteJob
 import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.HealthSafetySignaturePicture
 import us.projectplanner.android.rulebook.LayoutOp
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
@@ -47,8 +48,8 @@ class ToolboxTalkPdfsTest {
         json("""{"id":"TBT-GEN-001","title":"Ladders","isGeneral":true,"trades":[],"purpose":"Why","keyPoints":["One"],"status":"approved","version":2,"source":"library","fileURL":"private"}"""),
         json("""{"id":"I1","talkId":"TBT-GEN-001","weekCommencingMs":1797811200000}"""),
         listOf(
-            json("""{"id":"s1","issueId":"I1","userId":"u1","status":"signed","signedAtMs":1796133900000,"signatureImageBase64":"ink"}"""),
-            json("""{"id":"s2","issueId":"I1","userId":"u2","status":"pending","signedAtMs":null}"""),
+            json("""{"id":"s1","issueId":"I1","userId":"u1","status":"signed","signedAtMs":1796133900000,"signatureImageBase64":"ink"}""") to HealthSafetySignaturePicture("ink"),
+            json("""{"id":"s2","issueId":"I1","userId":"u2","status":"pending","signedAtMs":null}""") to HealthSafetySignaturePicture(),
         ),
     )
     private val people = listOf(json("""{"id":"U1","firstName":"Sam","surname":"Site"}"""))

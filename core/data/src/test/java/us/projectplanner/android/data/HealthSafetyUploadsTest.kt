@@ -87,7 +87,7 @@ class HealthSafetyUploadsTest {
         return obj("row" to row, "timestampFields" to instants.filter { it in row })
     }
 
-    private fun answers(): Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf<String, (JsonArray) -> JsonElement>(
+    private fun answers(): Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + cannedTakeBack + mapOf<String, (JsonArray) -> JsonElement>(
         "offlineAvailability" to { _ -> JsonPrimitive("onlineOnly") },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
         "healthSafetyDocumentIds" to { _ -> element(listOf("healthSafety_projects_P1", "healthSafety_P1")) },
@@ -317,6 +317,13 @@ class HealthSafetyUploadsTest {
     @Test fun aRefusedRowDeletesItsFileAndSaysWhy() = runTest {
         sink.transactionErrors += Refusal("permission-denied")
         assertEquals(HsUploadOutcome.Failed("refused: permission-denied"), save())
+        assertEquals(listOf(ramsFile), store.deletes)
+    }
+
+    /** RULEBOOK §1 (1.198.0): the rulebook's words, never Firestore's, and the file goes. */
+    @Test fun aFullPageIsSaidInTheRulebooksWords() = runTest {
+        sink.transactionErrors += Refusal("invalid-argument", OVER_THE_LIMIT)
+        assertEquals(HsUploadOutcome.Refused("PAGE FULL"), save())
         assertEquals(listOf(ramsFile), store.deletes)
     }
 

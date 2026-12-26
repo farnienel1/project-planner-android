@@ -38,7 +38,9 @@ import us.projectplanner.android.data.HsSignerView
 import us.projectplanner.android.data.HsUploadOutcome
 import us.projectplanner.android.data.SiteJob
 import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.rulebook.HealthSafetySignatureImageSpec
 import us.projectplanner.android.rulebook.StaffTradeType
+import us.projectplanner.android.rulebook.ToolboxTakeBackCopy
 import us.projectplanner.android.rulebook.ToolboxTalkPicker
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
@@ -251,12 +253,26 @@ class HealthSafetyUploadContentTest {
 
     private val waiting get() = HsScheduledTalk(talk, "Ladders", "Scheduled for 21 Dec 2026, 08:00", "2 recipients")
 
+    private val takeBack = ToolboxTakeBackCopy(
+        remove = "Remove", cancelTalk = "Cancel it", cancelQuestion = "Cancel this toolbox talk?", cancelText = "It does not go out.",
+        personQuestion = "Remove from this talk?", personText = "will not be asked to sign it.", keep = "Keep",
+    )
+
     @Test fun aScheduledTalkLosesOnePersonAtATime() {
         val off = mutableListOf<String>()
         var taking by mutableStateOf(emptySet<String>())
-        rule.setContent { ScheduledTalkContent(waiting, onClose = {}, onTakeOff = { off += it.userId; taking = taking + it.userId }, takingOff = taking) }
+        rule.setContent { ScheduledTalkContent(waiting, onClose = {}, onTakeOff = { off += it.userId; taking = taking + it.userId }, takingOff = taking, words = takeBack) }
         rule.onNodeWithTag("hsScheduledTalk.page").performScrollToNode(hasTestTag("hsScheduledTalk.recipients"))
-        rule.onNodeWithContentDescription("Take Jo Bloggs off this talk").performClick().assertIsNotEnabled()
+        // Asked first, in the rulebook's words (1.198.0): Keep changes nothing.
+        rule.onNodeWithContentDescription("Take Jo Bloggs off this talk").performClick()
+        rule.onNodeWithText("Remove from this talk?").assertIsDisplayed()
+        rule.onNodeWithText("Jo Bloggs will not be asked to sign it.").assertIsDisplayed()
+        rule.onNodeWithText("Keep").performClick()
+        assertEquals(emptyList<String>(), off)
+        rule.onNodeWithContentDescription("Take Jo Bloggs off this talk").performClick()
+        rule.onNodeWithText("Remove").performClick()
+        rule.onNodeWithTag("hsTakeBack.title").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Take Jo Bloggs off this talk").assertIsNotEnabled()
         rule.onNodeWithContentDescription("Take Sam Site off this talk").assertIsEnabled()
         assertEquals(listOf("u2"), off)
     }
@@ -264,7 +280,7 @@ class HealthSafetyUploadContentTest {
     /** Known issue #931 (2): a scheduled talk has iOS's own page (`HSScheduledTalkDetailView`), with Cancel Toolbox Talk on it. */
     @Test fun aScheduledTalkHasItsOwnPage() {
         val pressed = mutableListOf<String>()
-        rule.setContent { ScheduledTalkContent(waiting, onClose = { pressed += "close" }, onCancelTalk = { pressed += "cancel" }, onAddRecipients = { pressed += "add" }) }
+        rule.setContent { ScheduledTalkContent(waiting, onClose = { pressed += "close" }, onCancelTalk = { pressed += "cancel" }, onAddRecipients = { pressed += "add" }, words = takeBack) }
         rule.onNodeWithText("Scheduled Talk").assertIsDisplayed()
         rule.onNodeWithText("Use ladders safely on every site.").assertIsDisplayed()
         rule.onNodeWithTag("hsScheduledTalk.when").assertTextEquals("Scheduled for 21 Dec 2026, 08:00")
@@ -272,7 +288,12 @@ class HealthSafetyUploadContentTest {
             rule.onNodeWithTag("hsScheduledTalk.page").performScrollToNode(hasTestTag(tag))
             rule.onNodeWithTag(tag).performClick()
         }
-        rule.onNodeWithText("Cancel Toolbox Talk").assertIsDisplayed()
+        rule.onNodeWithText("Cancel this toolbox talk?").assertIsDisplayed()
+        rule.onNodeWithTag("hsTakeBack.keep").performClick()
+        assertEquals("kept", listOf("add"), pressed)
+        rule.onNodeWithText("Cancel Toolbox Talk").assertIsDisplayed().performClick()
+        rule.onNodeWithTag("hsTakeBack.confirm").assertTextEquals("Cancel it").performClick()
+        rule.onNodeWithTag("hsTakeBack.title").assertDoesNotExist()
         assertEquals(listOf("add", "cancel"), pressed)
     }
 
@@ -284,7 +305,7 @@ class HealthSafetyUploadContentTest {
     }
 
     @Test fun aLibraryTalkIsReadAsAPageBeforeSigningIt() {
-        rule.setContent { SignTalkDialog(talk, onOpenFile = {}, onReportFile = {}, onSubmit = {}, onClose = {}) }
+        rule.setContent { SignTalkDialog(talk, HealthSafetySignatureImageSpec(280, 90, 4, 6000), onOpenFile = {}, onReportFile = {}, onSubmit = {}, onClose = {}) }
         rule.onNodeWithTag("hsSignTalk.page").performScrollToNode(hasTestTag("hsSignTalk.previewTalk"))
         rule.onNodeWithTag("hsSignTalk.previewTalk").performClick()
         rule.onNodeWithTag("hsTalkPage.header").assertIsDisplayed()
