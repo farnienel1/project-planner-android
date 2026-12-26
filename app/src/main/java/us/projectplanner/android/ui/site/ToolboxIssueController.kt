@@ -426,7 +426,7 @@ class ToolboxIssueController(
         val form = _form.value ?: return
         val ready = (built.value as? PageState.Ready)?.value?.takeIf { it.issueId == form.issueId } ?: return
         if (!_sending.compareAndSet(expect = false, update = true)) return
-        val rams = form.signing != null
+        val rams = form.signing != null || form.adding?.rams == true
         scope.launch {
             val end = try {
                 loadWords(form.chosen.size)?.let { words -> submit(form, ready).let { ToolboxIssueEnd(it, words.of(it, rams), rams) } }
