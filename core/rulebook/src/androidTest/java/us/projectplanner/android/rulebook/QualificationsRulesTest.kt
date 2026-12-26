@@ -231,7 +231,8 @@ class QualificationsRulesTest {
         assertEquals(QualificationRowPlan("existing", "OP-1", true, null), plan("u-ann", "ann@site.test "))
         assertEquals(QualificationRowPlan("existing", "u-ben", true, null), plan("u-ben", "ben@site.test", "manager"))
         assertEquals(QualificationRowPlan("create", "u-cal", true, null), plan("u-cal", "cal@site.test"))
-        assertEquals(QualificationRowPlan("create", "u-cal", false, null), plan("u-cal", "cal@site.test", "operative"))
+        // 1.188.0 (point 139): an operative with no entry is told whom to ask.
+        assertEquals(QualificationRowPlan("create", "u-cal", false, engine.textConstant("QUALIFICATION_ROW_ASK_ADMIN_MESSAGE")!!), plan("u-cal", "cal@site.test", "operative"))
         assertEquals(QualificationRowPlan("wait", null, true, engine.textConstant("OPERATIVE_ROWS_NOT_LOADED_MESSAGE")!!), plan("u-cal", "cal@site.test", loaded = false, list = emptyList()))
         assertEquals(QualificationRowPlan("none", null, true, engine.textConstant("QUALIFICATION_ROW_NOT_LINKED_MESSAGE")!!), plan("u-cal", ""))
         // Two rows on the email: the newer of two alike, by the reader's `updatedAtMs`.

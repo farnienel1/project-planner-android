@@ -254,6 +254,8 @@ data class TimesheetTotalsShown(
     val extrasWas: Double?,
     /** "Includes line manager adjustments", or null. */
     val note: String?,
+    /** Whether the extras are listed at all (1.188.0, point 146); the pages take it over in their own change. */
+    val extrasShown: Boolean? = null,
 )
 
 /**
@@ -272,6 +274,7 @@ suspend fun RulebookEngine.timesheetTotalsShown(input: JsonObject, managerHasSig
         extras = row["extras"].asNumber() ?: return null,
         extrasWas = was,
         note = (row["note"].optionalText() ?: return null).value,
+        extrasShown = row["extrasShown"].asFlag(),
     )
 }
 

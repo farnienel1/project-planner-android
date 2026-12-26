@@ -90,10 +90,11 @@ suspend fun RulebookEngine.usersMissingLineManager(roster: List<JsonObject>): Li
     call("usersMissingLineManager", args(JsonArray(roster))).valueOrNull().texts()
 
 /**
- * `organizationUsersMissingPayRate({ organizationId, privatePay, roster, payProfiles })` (1.184.0, P811; RULEBOOK §8, §11):
+ * `organizationUsersMissingPayRate({ organizationId, privatePay, roster, payProfiles, otherCompanyPayRead })` (1.184.0, 1.189.0,
+ * P811; RULEBOOK §8, §11):
  * ids of active self-employed people with no rate above 0 in the open company (a missing employment type reads as
  * self-employed; one person's same-id rows count together). A rate somebody has at another company is none here, and while
- * [privatePay] is off they are not listed: it is changed there. [roster]: the users rows, each with the company its account
+ * [privatePay] is off they are listed only with [otherCompanyPayRead] (1.189.0): their pay here was really read. [roster]: the users rows, each with the company its account
  * names in `organizationId`; [payProfiles]: this company's `parsePayProfileDocument` answers, none while [privatePay] is off.
  * iOS: `CanonicalBusinessEngine.usersMissingPayRate(roster:)` (`PayRateRequiredRulebook`), until its hand-off v1.184.0.
  */
@@ -102,11 +103,12 @@ suspend fun RulebookEngine.organizationUsersMissingPayRate(
     privatePay: Boolean,
     roster: List<JsonObject>,
     payProfiles: List<JsonObject>,
+    otherCompanyPayRead: Boolean = false,
 ): List<String>? = call(
     "organizationUsersMissingPayRate",
     args(JsonObject(mapOf(
         "organizationId" to JsonPrimitive(organizationId), "privatePay" to JsonPrimitive(privatePay),
-        "roster" to JsonArray(roster), "payProfiles" to JsonArray(payProfiles),
+        "roster" to JsonArray(roster), "payProfiles" to JsonArray(payProfiles), "otherCompanyPayRead" to JsonPrimitive(otherCompanyPayRead),
     ))),
 ).valueOrNull().texts()
 
