@@ -4,7 +4,6 @@ import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -29,6 +28,8 @@ import kotlin.coroutines.cancellation.CancellationException
  */
 data class MaterialEmailRequest(
     val organizationId: String,
+    /** The signed-in person who pressed Quote or Order; nobody else's sign-in sends it, also not when it is tried again. Never in the call. */
+    val senderUid: String,
     val requestType: String,
     val jobId: String,
     val jobNumber: String,
@@ -57,7 +58,7 @@ sealed interface MaterialEmailAnswer {
     /** The connection failed before an answer that could have sent it (nothing went). */
     data object NoConnection : MaterialEmailAnswer
 
-    /** No signed-in user or no ID token. */
+    /** No signed-in user or no ID token, or somebody else is signed in now: nothing went. */
     data object NotSignedIn : MaterialEmailAnswer
 
     /** No Firebase project to call. */
@@ -158,20 +159,25 @@ object MaterialRequestEmailPayload {
  * with the signed-in person's ID token and, when one is to hand, the App Check token. The same function and transport
  * as the invitation email ([FirebaseInviteEmailSender]); nothing about the function changes here.
  */
-class FirebaseMaterialEmailTransport(
-    private val auth: FirebaseAuth,
+class FirebaseMaterialEmailTransport internal constructor(
+    private val signedIn: () -> PhoneSignIn?,
     private val projectId: () -> String?,
     /** [PhoneAppCheck.header]. */
     private val appCheck: suspend (route: String) -> AppCheckHeader? = { null },
+    /** The phone's own HTTP client; a fake in the tests. */
+    private val open: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
 ) : MaterialEmailTransport {
+    constructor(auth: FirebaseAuth, projectId: () -> String?, appCheck: suspend (route: String) -> AppCheckHeader? = { null }) :
+        this(PhoneSignIn.of(auth), projectId, appCheck)
+
     override suspend fun send(request: MaterialEmailRequest): MaterialEmailAnswer {
         val project = projectId()?.trim().orEmpty()
         if (project.isEmpty()) return MaterialEmailAnswer.NotConfigured
-        val user = auth.currentUser ?: return MaterialEmailAnswer.NotSignedIn
+        val user = signedIn()?.takeIf { it.uid == request.senderUid } ?: return MaterialEmailAnswer.NotSignedIn
         // Each token wait has its own limit: the send runs where nothing can cancel it (MaterialRequestSender).
         // Nothing has been sent yet, so a token that does not come is "not signed in", as iOS's failed `getIDToken`.
         val token = try {
-            withTimeoutOrNull(MaterialRequestEmailPayload.TIMEOUT_MS.toLong()) { user.getIdToken(false).await().token }
+            withTimeoutOrNull(MaterialRequestEmailPayload.TIMEOUT_MS.toLong()) { user.idToken() }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -187,7 +193,7 @@ class FirebaseMaterialEmailTransport(
         }
         val body = MaterialRequestEmailPayload.body(request).toString()
         val connection = try {
-            URL("https://us-central1-$project.cloudfunctions.net/${MaterialRequestEmailPayload.FUNCTION}").openConnection() as HttpURLConnection
+            open(URL("https://us-central1-$project.cloudfunctions.net/${MaterialRequestEmailPayload.FUNCTION}"))
         } catch (_: IOException) {
             return MaterialEmailAnswer.NoConnection
         }
@@ -213,9 +219,13 @@ class FirebaseMaterialEmailTransport(
             connection.setRequestProperty("Content-Type", "application/json")
             connection.setRequestProperty("Authorization", "Bearer $token")
             if (appCheck != null) connection.setRequestProperty(appCheck.name, appCheck.token)
+            // Not kept for a second try: the phone's own client would post it again by itself when a connection breaks. When
+            // it is tried again is the rulebook's answer (`materialSendRetryStep`).
+            val bytes = body.toByteArray(Charsets.UTF_8)
+            connection.setFixedLengthStreamingMode(bytes.size)
             connection.outputStream.use {
                 sending = true
-                it.write(body.toByteArray(Charsets.UTF_8))
+                it.write(bytes)
             }
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream

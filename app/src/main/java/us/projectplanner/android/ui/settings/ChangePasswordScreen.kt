@@ -211,6 +211,7 @@ fun ChangePasswordScreen(session: Session, shared: SessionDataViewModel, viewMod
     ChangePasswordContent(
         title, form, blocked, leave,
         PasswordActions(viewModel::currentChanged, viewModel::newChanged, viewModel::confirmChanged, viewModel::save),
+        stillUnsaved = { viewModel.form.value.dirty },
     )
 }
 
@@ -222,6 +223,7 @@ internal fun ChangePasswordContent(
     blocked: String?,
     onBack: () -> Unit,
     actions: PasswordActions = PasswordActions(),
+    stillUnsaved: () -> Boolean = { true },
 ) {
     val problem = when (val p = form.problem) {
         is PasswordProblem.Policy -> p.message
@@ -230,7 +232,7 @@ internal fun ChangePasswordContent(
         null -> form.failure
     }
     // iOS `.settingsUnsavedLeave(isDirty:)`: Back asks first while any field is typed in.
-    UnsavedLeaveGuard(dirty = form.dirty, onLeave = onBack) { back ->
+    UnsavedLeaveGuard(dirty = form.dirty, onLeave = onBack, stillUnsaved = stillUnsaved) { back ->
         WithSaveBar(
             bar = { StickySaveBar(dirty = form.dirty, saving = form.saving, onSave = actions.onSave, tag = "changePassword.save", blockedMessage = blocked) },
         ) {

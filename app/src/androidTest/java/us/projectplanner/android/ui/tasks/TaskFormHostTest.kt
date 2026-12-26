@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.tasks
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.Text
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +46,11 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.nav.LocalNavigator
+import us.projectplanner.android.ui.nav.Navigator
+import us.projectplanner.android.ui.nav.Page
+import us.projectplanner.android.ui.nav.PageHost
+import us.projectplanner.android.ui.nav.Routes
 
 /**
  * Edit task wired to its controller ([TaskFormHost]): a box tapped and saved, and Delete task asked and confirmed. The rulebook's
@@ -134,6 +140,50 @@ class TaskFormHostTest {
         rule.onNodeWithTag("page").assertDoesNotExist()
         rule.runOnIdle { c.cancelForm() }
         rule.onNodeWithTag("page").assertTextEquals("Opened")
+    }
+
+    private lateinit var nav: Navigator
+
+    /** The task's page, open over the tabs with Edit on it, [typed] as its new title (null: nothing changed). */
+    private fun editing(typed: String?): TaskEditController {
+        val c = TaskEditController(Canned(), Saves(), MainScope(), session)
+        rule.setContent {
+            PageHost(
+                selectTab = {},
+                tabs = { LocalNavigator.current.let { SideEffect { nav = it } }; Text("Tabs", Modifier.testTag("tabs")) },
+                page = { if (it.route == Routes.TASK) TaskPageHost(c, hero = null) { Text("The task", Modifier.testTag("page")) } else Text("Pushed page", Modifier.testTag("pushed")) },
+            )
+        }
+        rule.runOnIdle { nav.open(Routes.TASK, "id" to "T1") }
+        rule.runOnIdle { c.openEdit(board, task) }
+        rule.waitForIdle()
+        if (typed != null) rule.runOnIdle { c.change(c.form.value!!.draft.copy(title = typed)) }
+        rule.waitForIdle()
+        return c
+    }
+
+    /** Known issue #1552: a tapped notice closed a half-typed task without a word, though Cancel asks "Discard changes?". */
+    @Test fun aTappedNoticeOpensOnTopOfAHalfTypedTask() {
+        val c = editing("Fix the back gate")
+        rule.runOnIdle { nav.openPush(Page(Routes.WARNINGS)) }
+        rule.onNodeWithTag("pushed").assertIsDisplayed()
+        rule.runOnIdle { nav.back() }
+        rule.onNodeWithTag("taskForm.page").assertIsDisplayed()
+        rule.runOnIdle { assertEquals("Fix the back gate", c.form.value!!.draft.title) }
+        // Leaving for a tab asks, and Discard throws it away.
+        rule.runOnIdle { nav.showTab("Home") }
+        rule.onNodeWithTag("mainTab.discard.confirm").performClick()
+        rule.onNodeWithTag("tabs").assertIsDisplayed()
+        rule.runOnIdle { assertNull(c.form.value) }
+    }
+
+    /** A form with nothing changed is closed by the notice, as Cancel closes it: without a question. */
+    @Test fun aTappedNoticeClosesAnUntouchedForm() {
+        editing(typed = null)
+        rule.runOnIdle { nav.openPush(Page(Routes.WARNINGS)) }
+        rule.onNodeWithTag("pushed").assertIsDisplayed()
+        rule.runOnIdle { nav.back() }
+        rule.onNodeWithTag("tabs").assertIsDisplayed()
     }
 
     @Test fun aBoxIsTickedAndSavedAndDeleteTaskAsksFirst() {

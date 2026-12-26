@@ -125,6 +125,37 @@ class NavigatorDraftsTest {
         assertEquals(0, discarded)
     }
 
+    /**
+     * Known issue #1554: the draft's save ends while the notice's page covers it. That page is not drawn, so nothing reports it
+     * clean: it is asked. Nothing is left to ask about, and there is nothing to discard.
+     */
+    @Test fun aDraftSavedWhileANoticeCoversItIsNotAskedAbout() {
+        var unsaved = true
+        var discarded = 0
+        nav.open(Routes.HOME_PROFILE)
+        DraftSlot(nav.drafts, key(nav.depth, nav.top!!)).report(dirty = true, stillUnsaved = { unsaved }) { discarded++ }
+        nav.openPush(Page(Routes.WARNINGS))
+        assertTrue(nav.drafts.any)
+        unsaved = false
+        assertFalse(nav.drafts.any)
+        nav.showTab("Projects")
+        assertNull("no question", nav.pendingTab)
+        assertEquals(listOf("Projects"), tabs)
+        assertTrue(stack.isEmpty())
+        assertEquals(0, discarded)
+    }
+
+    /** Known issue #1554, the next notice: a page with nothing unsaved any more is closed by it, as any other page. */
+    @Test fun aNoticeClosesAPageWhoseDraftHasBeenSaved() {
+        var unsaved = true
+        nav.open(Routes.HOME_PROFILE)
+        DraftSlot(nav.drafts, key(nav.depth, nav.top!!)).report(dirty = true, stillUnsaved = { unsaved }) {}
+        nav.openPush(Page(Routes.WARNINGS))
+        unsaved = false
+        nav.openPush(Page(Routes.TIMESHEETS))
+        assertEquals(listOf(Page(Routes.TIMESHEETS)), stack)
+    }
+
     /** Pages above the top draft page close first (as every page closes without a draft); the draft's page stays. */
     @Test fun aPushClosesOnlyThePagesAboveTheDraft() {
         val draftKey = openProfileWithDraft()

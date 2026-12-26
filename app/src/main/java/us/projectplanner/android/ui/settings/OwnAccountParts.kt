@@ -134,12 +134,18 @@ fun UnsavedLeaveGuard(
      * view model that outlives the page). A draft kept with the page's visit needs nothing: it goes with the page.
      */
     onDiscard: () -> Unit = {},
+    /**
+     * [dirty] asked again later, of the page's view model: the page is not drawn while a notice's page covers it, and a save
+     * that ends then leaves nothing unsaved.
+     */
+    stillUnsaved: () -> Boolean = { true },
     content: @Composable (onBack: () -> Unit) -> Unit,
 ) {
     // iOS `SettingsSwipeBackGuard.apply` → `SettingsUnsavedDrafts.set`: the navigator asks before it closes this page.
     val slot = LocalDraftSlot.current
     val discard by rememberUpdatedState(onDiscard)
-    SideEffect { slot?.report(dirty) { discard() } }
+    val still by rememberUpdatedState(stillUnsaved)
+    SideEffect { slot?.report(dirty, stillUnsaved = { still() }) { discard() } }
     var asking by rememberSaveable { mutableStateOf(false) }
     // A page that became clean forgets the question, so the next keystroke does not bring the alert back unasked.
     LaunchedEffect(dirty) { if (!dirty) asking = false }

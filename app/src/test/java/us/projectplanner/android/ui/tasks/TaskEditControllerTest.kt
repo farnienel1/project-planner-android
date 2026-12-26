@@ -822,6 +822,32 @@ class TaskEditControllerTest {
         assertNull(c.form.value)
     }
 
+    /**
+     * Known issue #1552: a tapped notice leaves the form where it is while Cancel would ask about it, and only then. Once the task
+     * itself is on its way the page may go, as Cancel then closes at once.
+     */
+    @Test fun aFormIsUnsavedWhileCancelWouldAsk() = runTest {
+        val editing = FakeEditing()
+        val server = CompletableDeferred<TaskSave>()
+        editing.slow = server
+        val c = withFiles(editing)
+        assertFalse("no form", c.unsaved)
+        c.openEdit(board(), task)
+        runCurrent()
+        assertFalse("nothing changed", c.unsaved)
+        pick(c, "one.jpg")
+        assertTrue("a file alone", c.unsaved)
+        c.saveForm()
+        runCurrent()
+        assertTrue(c.form.value!!.busy)
+        assertFalse("on its way", c.unsaved)
+        server.complete(TaskSave.Failed("Not saved."))
+        runCurrent()
+        assertTrue("not saved after all", c.unsaved)
+        c.discard()
+        assertFalse(c.unsaved)
+    }
+
     /** A task whose job was deleted: the form has no job line (the page says "Unknown job"), never the job's id. */
     @Test fun editOfATaskWhoseJobIsGoneHasNoJobLine() = runTest {
         val c = TaskEditController(engine(), FakeEditing(), this, session, nowMs = { clock })

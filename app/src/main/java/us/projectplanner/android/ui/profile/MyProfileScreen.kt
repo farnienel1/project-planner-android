@@ -164,6 +164,9 @@ class MyProfileViewModel internal constructor(
     private val editState = MutableStateFlow(ProfileEdit())
     val edit: StateFlow<ProfileEdit> = editState.asStateFlow()
 
+    /** The number or a billing field typed and not saved, as it is now, the page drawn or not. */
+    val hasDraft: Boolean get() = (profile.value as? AccountLoad.Ready)?.value?.let(editState.value::dirty) == true
+
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
         open(session, shared.engine, account(session, shared, viewModelScope).profile)
@@ -457,6 +460,7 @@ fun MyProfileScreen(
         ),
         figures,
         photo,
+        stillUnsaved = { viewModel.hasDraft },
     )
     ProfilePhotoCropping(photo, viewModel.photoChange)
 }
@@ -476,10 +480,11 @@ internal fun MyProfileContent(
     actions: ProfileActions = ProfileActions(),
     figures: MyProfileFiguresState = MyProfileFiguresState.Loading,
     photo: ProfilePhotoUi = ProfilePhotoUi(),
+    stillUnsaved: () -> Boolean = { true },
 ) {
     val ready = (profile as? AccountLoad.Ready)?.value
     // iOS `ProfileLeaveGuard`: Back asks first while the mobile number or a billing field is unsaved.
-    UnsavedLeaveGuard(dirty = ready != null && edit.dirty(ready), onLeave = onBack) { back ->
+    UnsavedLeaveGuard(dirty = ready != null && edit.dirty(ready), onLeave = onBack, stillUnsaved = stillUnsaved) { back ->
         WithSaveBar(
             bar = {
                 if (ready != null) StickySaveBar(dirty = edit.dirty(ready), saving = edit.saving, onSave = actions.onSave, tag = "settingsProfileDetail.save")

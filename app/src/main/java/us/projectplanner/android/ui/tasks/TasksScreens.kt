@@ -143,6 +143,7 @@ import us.projectplanner.android.ui.filereport.rememberFileReportMenu
 import us.projectplanner.android.ui.filereport.rememberFileReportTarget
 import us.projectplanner.android.ui.filereport.rememberFileReports
 import us.projectplanner.android.ui.filereport.reportableClickable
+import us.projectplanner.android.ui.nav.ReportUnsaved
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
@@ -613,6 +614,7 @@ fun TasksHubScreen(
     // (`TaskStoreAnswers.retry`): the live reads that failed are asked for again and what is waiting is sent (online only).
     // The ones that work are kept (known issue #85), so the list stays.
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
+    ReportTaskForm(c)
     c?.let { TaskAlertHost(it) }
     if (c != null && completing != null) {
         BackHandler(onBack = c::closeComplete)
@@ -785,6 +787,7 @@ fun JobTasksScreen(
     LaunchedEffect(ui is JobTasksUi.Ready) { if (ui is JobTasksUi.Ready) filled.take()?.let(viewModel::reopen) }
     val c = controller
     val form = c?.form?.collectAsStateWithLifecycle()?.value
+    ReportTaskForm(c)
     // As the hub: the list keeps its place while the form covers it.
     val list = rememberSaveableStateHolder()
     if (c != null && form != null) {
@@ -933,6 +936,10 @@ fun TaskDetailScreen(session: Session, shared: SessionDataViewModel, viewModel: 
     }
 }
 
+/** A form of [c] filled in and not saved stays under a tapped notice's page, and a tab asks first ([ReportUnsaved]). */
+@Composable
+private fun ReportTaskForm(c: TaskEditController?) = ReportUnsaved({ c?.unsaved == true }, onDiscard = { c?.discard() })
+
 /**
  * [c]'s form or complete step ([hero]: its card's title and job line), else the task's [page], which comes back where it
  * was left, as from under the iPhone's sheets.
@@ -941,6 +948,7 @@ fun TaskDetailScreen(session: Session, shared: SessionDataViewModel, viewModel: 
 internal fun TaskPageHost(c: TaskEditController?, hero: Pair<String, String?>?, page: @Composable () -> Unit) {
     val form = c?.form?.collectAsStateWithLifecycle()?.value
     val completing = c?.complete?.collectAsStateWithLifecycle()?.value
+    ReportTaskForm(c)
     PageUnderSheet(covered = form != null || completing != null, page)
     if (c != null && form != null) {
         BackHandler(onBack = c::cancelForm)

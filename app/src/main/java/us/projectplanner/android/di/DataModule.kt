@@ -1039,6 +1039,7 @@ object DataModule {
         connectivity: Connectivity,
         notices: BookingLeaveNotices,
         reads: UserDeleteReads,
+        records: NewRecordSaver,
     ): UserAdder = UserAdder(
         engine, writer, listener, connectivity.isOnline,
         FirebaseInviteEmailSender(
@@ -1048,6 +1049,7 @@ object DataModule {
             appCheck = phoneAppCheck(engine) { Firebase.appCheck.getAppCheckToken(false).continueWith { it.result.token } }::header,
         ),
         reads = reads,
+        records = records,
         newId = { java.util.UUID.randomUUID().toString() },
         notices = notices,
     )

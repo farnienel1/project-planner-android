@@ -224,6 +224,7 @@ class MaterialRequestSender(
         val freshId = newId()
         val draft = MaterialEmailRequest(
             organizationId = session.organizationId,
+            senderUid = session.uid,
             requestType = input.requestType,
             jobId = input.jobId,
             jobNumber = input.jobNumber,
