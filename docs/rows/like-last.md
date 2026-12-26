@@ -1,0 +1,5 @@
+# Rows from branch like-last
+
+## docs/ANDROID_KNOWN_ISSUES.md
+
+| 1391 | ~~**A site audit submitted without a signal waited until its own company was open again**~~ **Fixed** (A8, A53, site audits, branch `like-last`; iOS `SiteAuditOfflineStore.syncPending`, `SmartCacheService`). [Certain, from the code] `SiteAuditSender` now sends and counts every submitted audit of the person signed in, whichever of their companies is open. One of another company goes with its own company: that company's access is read from the server first (`CompanyAccessReader`, the same rulebook answers a session opens with), and its path, day, time zone and who may hide it are that company's. Still one at a time, written once, and kept on the phone until the server has it. A company that does not open for them any more: the audit stays on the phone and is counted with their drafts in the sign-out question, as before; it is tried again when a company opens or the signal returns. | None now | Try on a phone with two companies: submit an audit without a signal in one, switch to the other, turn the signal on, look at the audit in the first |
