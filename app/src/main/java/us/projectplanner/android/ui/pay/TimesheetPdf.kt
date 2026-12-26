@@ -251,12 +251,14 @@ object TimesheetPdf {
             rightAligned(page.totalText, totalRight, y + 28, paint(14f, true, WHITE), totalRight - (MARGIN + 16 + totalLabel.measureText(page.totalLabel) + 16))
             y += 58
             if (page.notes.isNotEmpty()) {
-                ensure(24f)
+                val notePaint = paint(10f, false, MUTED)
+                val notes = page.notes.map { wrap("• $it", notePaint, tableWidth.toInt()) }
+                // The heading and the first note stay together (iOS `drawRateNotes`); a note longer than a page still carries on.
+                ensure(20f + 14 * notes.first().size + 2)
                 text(page.notesTitle, MARGIN, y + 14, paint(12f, true, 0xFF000000.toInt()))
                 y += 20
-                val notePaint = paint(10f, false, MUTED)
-                for (note in page.notes) {
-                    for (line in wrap("• $note", notePaint, tableWidth.toInt())) {
+                for (note in notes) {
+                    for (line in note) {
                         ensure(16f)
                         text(line, MARGIN, y + 12, notePaint)
                         y += 14
