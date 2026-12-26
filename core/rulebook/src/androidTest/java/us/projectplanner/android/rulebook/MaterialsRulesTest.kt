@@ -39,6 +39,16 @@ class MaterialsRulesTest {
         assertEquals(emptyList<String>(), engine.jobIdQueryValues(emptyList()))
     }
 
+    /** 1.188.0 (point 138): the contract's rows of a job whose id is not a UUID, each job asked for on its own. */
+    @Test fun aJobsOwnRowsAmongSeveralJobs() = runTest {
+        val sample = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .single { it.getValue("function").jsonPrimitive.content == "jobRecordRows" }
+        val (rows, job) = sample.getValue("args").jsonArray.let { a -> a[0].jsonArray.map { it.jsonObject } to a[1].jsonPrimitive.content }
+        val mine = sample.getValue("expected").jsonArray.map { it.jsonObject }
+        assertEquals(listOf(mine, listOf(rows[2]), emptyList()), engine.jobRecordRowsOfEach(rows, listOf(job, "job_43", "job_44")))
+        assertEquals(emptyList<List<JsonObject>>(), engine.jobRecordRowsOfEach(rows, emptyList()))
+    }
+
     /** 1.188.0 (point 138): every `jobRecordIds` entry of the contract, also a job whose id is not a UUID and a blank one. */
     @Test fun aJobsMaterialsAreAskedForUnderEveryIdTheyMayBeFiledUnder() = runTest {
         val entries = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }

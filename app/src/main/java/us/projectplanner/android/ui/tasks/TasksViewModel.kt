@@ -348,11 +348,19 @@ class TasksHubViewModel @Inject constructor(
     }
 
     companion object {
-        /** `newTaskJobs` over the jobs the page has: a job stored in both collections as both. */
+        /**
+         * `newTaskJobs` over the jobs the page has: a job stored in both collections as both. Nothing offered while more jobs may
+         * come, or when they were not read, is not "no jobs".
+         */
         private suspend fun jobsOffered(hub: TaskHubState, engine: RulebookEngine?): PageState<List<NewTaskJob>> {
             if (hub !is TaskHubState.Ready || engine == null) return if (hub == TaskHubState.RulesUnavailable) PageState.RulesUnavailable else PageState.Loading
             val (smallWorks, projects) = hub.board.everyJob.partition { it.text("collection") == "smallWorks" }
-            return engine.newTaskJobs(projects, smallWorks)?.let { PageState.Ready(it) } ?: PageState.RulesUnavailable
+            val jobs = engine.newTaskJobs(projects, smallWorks) ?: return PageState.RulesUnavailable
+            return when {
+                jobs.isNotEmpty() -> PageState.Ready(jobs)
+                hub.board.moreJobsToCome -> PageState.Loading
+                else -> PageState.Ready(jobs, unread = hub.board.jobsUnread)
+            }
         }
 
         /** The cards' buttons for each list of tasks and [retries] value: a "Try again" asks the rulebook again when nothing else changed. */

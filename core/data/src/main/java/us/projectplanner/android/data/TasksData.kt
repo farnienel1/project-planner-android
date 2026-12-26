@@ -194,6 +194,8 @@ sealed interface TaskBoardState {
         val everyJob: List<JsonObject> = jobs.values.toList(),
         /** [Live.Rows.moreToCome] of the jobs: one that is not loaded may still be on its way. */
         val moreJobsToCome: Boolean = false,
+        /** What a list of the jobs with nothing in it means: a read of them failed, or the server has not answered; null: there is none. */
+        val jobsUnread: NotRead? = null,
         /**
          * The server answered for the tasks, the jobs, the users, the Operatives and the Managers rows, and no job and nobody
          * visiting is still to come ([Live.Rows.moreToCome]): only then may a remembered filter be dropped (`pruneTaskFilters`'
@@ -367,6 +369,7 @@ class TasksData(
             jobs = jobs.items.associateBy { it.text("id").orEmpty() },
             everyJob = jobs.everyJob,
             moreJobsToCome = jobs.moreToCome,
+            jobsUnread = jobs.copy(items = emptyList()).notRead(),
             listsLoaded = rows.all { it.serverAnswered && it.failedSources == 0 } && rows.none { it.moreToCome },
             nowMs = now,
             fromCache = rows.any { it.fromCache },
