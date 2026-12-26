@@ -101,8 +101,15 @@ class AnchoredPeople(private val engine: RulebookEngine, private val reads: User
     }
 }
 
-/** A person on the company's roster whom its own list does not give, as this company has them; [visiting]: their home is another company. */
-internal data class PersonHere(val document: StoredDocument, val visiting: Boolean)
+/**
+ * A person on the company's roster whom its own list does not give, as this company has them; [visiting]: their home is another
+ * company. [accountEmployment]: the employment type on their account as stored, which [document] no longer has, for their annual
+ * leave alone ([LeaveBalanceInputs.leaveEmploymentOf]; 1.189.0, web `accountEmployment`).
+ */
+internal data class PersonHere(val document: StoredDocument, val visiting: Boolean, val accountEmployment: JsonObject? = null)
+
+/** The stored fields of an employment type and a dated change of it. */
+private val EMPLOYMENT_FIELDS = listOf("employmentType", "employmentTypeTransitionFrom", "employmentTypeEffectiveAt")
 
 /**
  * [person] at `organizationLevelFor`'s level in [organizationId], as web's `withOrganizationLevel`: the role, the Super Admin
@@ -115,7 +122,8 @@ internal data class PersonHere(val document: StoredDocument, val visiting: Boole
  * Everybody else's pay basis, rates and employment type are their other company's and never this one's (RULEBOOK "Somebody in
  * two companies"; owner, 26 Dec 2026), so `organizationPayPerson` takes them off here, before any reader sees them: this is
  * the one way another company's document comes into the app. A page that reads pay profiles lays this company's own over the
- * result (`overlayPayProfile`), which is what the function answers when it is given the profile itself.
+ * result (`overlayPayProfile`), which is what the function answers when it is given the profile itself. Only annual leave still
+ * follows the type on their account, kept beside them ([PersonHere.accountEmployment]).
  *
  * @param membersRole the company's `members[id]` as stored.
  */
@@ -129,13 +137,15 @@ internal suspend fun RulebookEngine.personHere(
     val own = ownDocumentCountsIn(organizationId, home) ?: return null
     val level = organizationLevelFor(organizationId, person.id, JsonObject(mapOf("organizationId" to (home ?: JsonNull))), membersRole, creatorUserId) ?: return null
     val here = if (own) person.data else organizationPayPeople(organizationId, listOf(person.data to null))?.single() ?: return null
-    if (level.source == "users") return PersonHere(StoredDocument(person.id, here), visiting = !own)
+    val account = if (own) null else JsonObject(person.data.filterKeys(EMPLOYMENT_FIELDS::contains))
+    if (level.source == "users") return PersonHere(StoredDocument(person.id, here), visiting = !own, account)
     val role = JsonObject(mapOf("role" to JsonPrimitive(level.level), "isSuperAdmin" to JsonPrimitive(level.isSuperAdmin)))
     val toggles = effectivePermissions(role) ?: return null
     val stored = here["permissions"] as? JsonObject ?: JsonObject(emptyMap())
     return PersonHere(
         StoredDocument(person.id, JsonObject(here + role + toggles + ("permissions" to JsonObject(stored + toggles)))),
         visiting = !own,
+        account,
     )
 }
 

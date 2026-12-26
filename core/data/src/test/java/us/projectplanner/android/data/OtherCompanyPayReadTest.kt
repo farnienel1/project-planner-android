@@ -93,6 +93,44 @@ class OtherCompanyPayReadTest {
         listener.answer.value = PlannedRows(listOf(record), fromCache = false, failedSources = 0, sources = listOf(SourceAnswer.Server, SourceAnswer.Refused))
         runCurrent()
         assertEquals(VisitorsPay.Known(parsed, read = false), seen.last())
+        // Her own profile refused or failed: the copy the phone still holds of it is not her pay.
+        for (gone in listOf(SourceAnswer.Refused, SourceAnswer.Failed)) {
+            listener.answer.value = PlannedRows(listOf(record), fromCache = false, failedSources = 0, sources = listOf(gone, SourceAnswer.Server))
+            runCurrent()
+            assertEquals("$gone", VisitorsPay.Known(emptyMap(), read = false), seen.last())
+        }
+    }
+
+    /**
+     * Edit user and My Profile: the rules refused this company's profile of Vi. Each time the read is tried again the phone first
+     * hands over the copy it still holds. Failed before: the old pay showed until the server said no again.
+     */
+    @Test fun aRefusedProfileStaysRefusedUntilTheServerAnswers() = runTest {
+        val engine = CannedEngine(rules + ("payProfilePath" to { a -> JsonPrimitive("payProfiles/" + (a[1] as JsonPrimitive).content) }))
+        val own = MutableStateFlow(PlannedRows(emptyList(), fromCache = true, failedSources = 1, serverAnswered = true, refused = true))
+        val documents = object : PlannedListener by listener {
+            override fun listenDocument(path: String): Flow<PlannedRows> = own
+        }
+        fun read(visitor: Boolean) = mutableListOf<PayProfileRead>().also { seen ->
+            backgroundScope.launch { payProfileRead(engine, documents, "org-1", listOf("vi"), visitor, waitMs = 1_000).collect { seen += it } }
+        }
+        val seen = read(visitor = true)
+        val refused = PayProfileRead.NotLoaded(offline = false, refused = true)
+        val phonesCopy = PlannedRows(listOf(record), fromCache = true, failedSources = 0)
+        val answer = PayProfileRead.Read(figuresObj("subjectId" to "vi", "fields" to record.data))
+        runCurrent()
+        for (again in listOf(phonesCopy, phonesCopy.copy(failedSources = 1, serverAnswered = true), phonesCopy, phonesCopy.copy(failedSources = 1, serverAnswered = true, refused = true))) {
+            own.value = again
+            runCurrent()
+        }
+        assertEquals("never the old pay", setOf(PayProfileRead.Loading, refused), seen.toSet())
+        own.value = PlannedRows(listOf(record), fromCache = false, failedSources = 0)
+        runCurrent()
+        assertEquals("the server gives it", answer, seen.last())
+        own.value = phonesCopy
+        runCurrent()
+        assertEquals("the signal goes after that: the phone's copy is that answer", answer, seen.last())
+        assertEquals("nobody was refused: the phone's copy shows, as before", answer, read(visitor = false).also { runCurrent() }.last())
     }
 
     @Test fun noAnswerFromTheRulesIsNeverGuessed() = runTest {

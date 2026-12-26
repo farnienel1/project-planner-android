@@ -155,10 +155,11 @@ internal class PeopleFinder(private val engine: RulebookEngine, private val orga
      * see ([payShown]): their [stored] users document with the pay profile that counts for them over it while private pay is
      * on (`personPayProfile`, `overlayPayProfile`), as this company pays them (`organizationPayPerson`). Pay only the phone's
      * cache could give is used as it is held; somebody whose pay could not be read has no rate here, never an older one.
-     * [visitors]: this company's profiles of the people whose own company is another one, while private pay is off (1.189.0).
+     * [visitors]: this company's profiles of the people whose own company is another one, while private pay is off (1.189.0);
+     * when they were not all read the answer is offline, as it is when nobody's was: one of them may be missing from it.
      */
     suspend fun rates(
-        people: List<JsonObject>, stored: List<StoredDocument>, profiles: RosterPayProfiles, visitors: VisitorsPay = VisitorsPay.Known(emptyMap(), read = false),
+        people: List<JsonObject>, stored: List<StoredDocument>, profiles: RosterPayProfiles, visitors: VisitorsPay = VisitorsPay.Known(emptyMap(), read = true),
     ): FilterFacts {
         val bySubject = when (profiles) {
             RosterPayProfiles.Loading, RosterPayProfiles.SwitchLoading -> return FilterFacts.Loading
@@ -186,7 +187,7 @@ internal class PeopleFinder(private val engine: RulebookEngine, private val orga
             known.indices.associate { i ->
                 documents[known[i]].id to JsonObject(mapOf("dayRate" to (rates[i]["dayRate"] ?: JsonNull), "hourlyRate" to (rates[i]["hourlyRate"] ?: JsonNull)))
             },
-            offline = profiles is RosterPayProfiles.Unavailable,
+            offline = profiles is RosterPayProfiles.Unavailable || (profiles == RosterPayProfiles.Off && (visitors as? VisitorsPay.Known)?.read == false),
         )
     }
 

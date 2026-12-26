@@ -54,7 +54,10 @@ internal sealed interface VisitorsPay {
     data class Known(val bySubject: Map<String, JsonObject>, val read: Boolean) : VisitorsPay
 }
 
-/** [VisitorsPay] of the visitors among [people], live; no read at all when there are none. After [waitMs] with no server answer, what the phone holds. */
+/**
+ * [VisitorsPay] of the visitors among [people], live; no read at all when there are none. After [waitMs] with no server answer,
+ * what the phone holds; of a read that was refused or failed, nothing, though the phone may still hold an old copy.
+ */
 internal fun visitorsPay(engine: RulebookEngine, listener: PlannedListener, session: Session, people: List<JsonObject>, waitMs: Long): Flow<VisitorsPay> = flow {
     val visitors = engine.visitorsAmong(session, people)
     val collection = engine.textConstant("PAY_PROFILES_COLLECTION")
@@ -69,7 +72,8 @@ internal fun visitorsPay(engine: RulebookEngine, listener: PlannedListener, sess
             .map { (rows, over) ->
                 val answered = rows.failedSources == 0 && !rows.fromCache
                 if (!answered && rows.failedSources == 0 && !over) return@map VisitorsPay.Loading
-                val found = engine.parsePayProfiles(rows.documents) ?: return@map VisitorsPay.RulesUnavailable
+                val unread = ids.filterIndexedTo(HashSet()) { i, _ -> rows.source(i) == SourceAnswer.Failed || rows.source(i) == SourceAnswer.Refused }
+                val found = engine.parsePayProfiles(rows.documents.filterNot { it.id in unread }) ?: return@map VisitorsPay.RulesUnavailable
                 VisitorsPay.Known(found.associateBy { it.text("subjectId").orEmpty() }, read = answered && ids.indices.all { rows.source(it) == SourceAnswer.Server })
             },
     )

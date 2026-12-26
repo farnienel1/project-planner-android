@@ -262,6 +262,27 @@ class AccountDataTest {
         assertTrue("a rate from the pay profile", profile.rate != null)
     }
 
+    /**
+     * 1.189.0: Ollie's own company is another one, which pays him 999 a day as PAYE. Here, private pay on or off, My Profile has
+     * what this company pays him, and "Not set" and "Rate not set" while it has said nothing.
+     */
+    @Test fun myProfileOfSomebodyOfAnotherCompanyHasThisCompanysPayOrNone() = runTest(timeout = 120.seconds) {
+        val away = doc("ollie", "organizationId" to "orgA", "homeOrganizationId" to "orgB", "email" to "ollie@example.test", "role" to "operative",
+            "firstName" to "Ollie", "surname" to "Op", "passwordSet" to true, "payBasis" to "day", "dayRate" to 999, "employmentType" to "paye")
+        val docs = stored() + ("users" to stored().getValue("users").filter { it.id != "ollie" } + away)
+        val here = docs + (engine.payProfilePath("orgA", "ollie")!! to listOf(doc("ollie", "payBasis" to "day", "dayRate" to 150, "employmentType" to "self_employed")))
+        suspend fun page(documents: Map<String, List<StoredDocument>>, privatePay: Boolean) =
+            ready(account("ollie", documents, JsonObject(mapOf("privatePay" to JsonPrimitive(privatePay)))).first.profile
+                .first { (it as? AccountLoad.Ready)?.value?.employment != null || it is AccountLoad.RulesUnavailable })
+        for (privatePay in listOf(false, true)) {
+            val unset = page(docs, privatePay)
+            assertEquals("$privatePay", listOf(null, "Rate not set", "Not set", null), listOf(unset.rate, unset.rateNotSet, unset.employment, unset.payNotRead))
+            val paid = page(here, privatePay)
+            assertEquals("$privatePay", listOf("day", null, engine.employmentLabels()!!.text("selfEmployed")), listOf(paid.rateBasis, paid.rateNotSet, paid.employment))
+            assertTrue("this company's rate, not the other's: ${paid.rate}", "150" in paid.rate!!)
+        }
+    }
+
     /** Known issue #792: the working hours history (A72) that had no answer is asked for again on a Try again. */
     @Test fun tryAgainAsksForTheHoursHistoryAgain() = runTest(timeout = 120.seconds) {
         val (data, session) = account("ada")

@@ -10,13 +10,6 @@ import us.projectplanner.android.rulebook.payKeptInCompanyProfiles
 import us.projectplanner.android.rulebook.text
 
 /**
- * The company the account of [person], a row of the open company's roster, names. The signed-in person's own row names the open
- * company there ([homeOrganizationOf]), so theirs is read from their account document.
- */
-internal fun ownCompanyOf(session: Session, person: JsonObject): JsonElement? =
-    homeOrganizationOf(if (person.text("id") == session.uid) session.userDocument else person)
-
-/**
  * The ids of those of [people] (rows of [organizationId]'s roster, [ownCompany] of each) whose pay that company keeps on its own pay
  * profile (`payKeptInCompanyProfile`): with [privatePay] off, only of people whose own company is another one. Null: no answer.
  */

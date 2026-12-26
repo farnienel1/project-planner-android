@@ -37,10 +37,8 @@ import us.projectplanner.android.rulebook.normalizeEmploymentType
 import us.projectplanner.android.rulebook.number
 import us.projectplanner.android.rulebook.operativeRowsForPerson
 import us.projectplanner.android.rulebook.ownCompanyIsAnother
-import us.projectplanner.android.rulebook.parsePayProfileDocument
 import us.projectplanner.android.rulebook.payEditorStartingValues
 import us.projectplanner.android.rulebook.payKeptInCompanyProfile
-import us.projectplanner.android.rulebook.payProfilePath
 import us.projectplanner.android.rulebook.peopleFilterSheet
 import us.projectplanner.android.rulebook.personQualifications
 import us.projectplanner.android.rulebook.qualificationExpiryRows
@@ -523,7 +521,7 @@ class PeopleData(
                 PayKey.None -> flowOf(PayProfileRead.NotRead)
                 PayKey.Waiting -> flowOf(PayProfileRead.Loading)
                 PayKey.RulesUnavailable -> flowOf(PayProfileRead.RulesUnavailable)
-                is PayKey.Read -> payProfile(key.ids, key.visitor)
+                is PayKey.Read -> payProfileRead(engine, listener, session.organizationId, key.ids, key.visitor, waitMs)
             }
         }
         val sources: List<Flow<Any?>> = listOf(org.users, org.operatives, organizationDocument, privatePay, profile, waited())
@@ -558,51 +556,6 @@ class PeopleData(
                     .filter { it.isNotBlank() }.distinct(),
                 visitor = engine.ownCompanyIsAnother(session.organizationId, own) ?: return PayKey.RulesUnavailable,
             )
-        }
-    }
-
-    private sealed interface PayProfileRead {
-        data object NotRead : PayProfileRead
-        data object Loading : PayProfileRead
-        data object RulesUnavailable : PayProfileRead
-
-        /**
-         * The server refused it or could not be reached; [offline]: it had not answered when the wait ran out; [refused]: of
-         * somebody whose own company is another one, the security rules refused this company's profile of them.
-         */
-        data class NotLoaded(val offline: Boolean, val refused: Boolean = false) : PayProfileRead
-
-        /** [profile] the parsed pay profile, null when the server has none: the stored document then shows. */
-        data class Read(val profile: JsonObject?) : PayProfileRead
-    }
-
-    /**
-     * `payProfiles/{id}`, else of a `formerUserIds` id (iOS `payEditorRecord`), live ([listenPayProfiles]: a refusal
-     * under an old login means none is stored there); read only when the viewer may see the pay. In order, the first
-     * document found, the phone's copy of it included. An id with no document that failed, or that the server has not
-     * answered for within [waitMs], is [PayProfileRead.NotLoaded]: an older profile never stands in for it (as
-     * [payProfileAnswer]). The listener stays open, so the pay shows once the server answers.
-     *
-     * [visitor]: their own company is another one. Refused under their current login is then that this viewer may not see their
-     * pay here, a copy the phone still holds included, and not a read that failed (1.189.0).
-     */
-    private fun payProfile(ids: List<String>, visitor: Boolean): Flow<PayProfileRead> = flow {
-        val paths = ids.map { pid -> engine.payProfilePath(session.organizationId, pid) ?: run { emit(PayProfileRead.RulesUnavailable); return@flow } }
-        if (paths.isEmpty()) { emit(PayProfileRead.Read(null)); return@flow }
-        emit(PayProfileRead.Loading)
-        combine(listener.listenPayProfiles(paths), waited()) { answers, waited -> answers to waited }.collect { (answers, waited) ->
-            for ((index, rows) in answers.withIndex()) {
-                if (visitor && index == 0 && rows.refused) { emit(PayProfileRead.NotLoaded(offline = false, refused = true)); return@collect }
-                val doc = rows.documents.firstOrNull()
-                if (doc != null) {
-                    emit(engine.parsePayProfileDocument(ids[index], doc.data)?.let { PayProfileRead.Read(it) } ?: PayProfileRead.RulesUnavailable)
-                    return@collect
-                }
-                // A failure is asked first: the listener reports it as "from the phone's copy" too.
-                if (rows.failedSources > 0) { emit(PayProfileRead.NotLoaded(offline = false)); return@collect }
-                if (rows.fromCache) { emit(if (waited) PayProfileRead.NotLoaded(offline = true) else PayProfileRead.Loading); return@collect }
-            }
-            emit(PayProfileRead.Read(null))
         }
     }
 
