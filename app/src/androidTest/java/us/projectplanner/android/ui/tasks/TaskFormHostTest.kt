@@ -16,6 +16,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -46,6 +47,7 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.files.rememberFilledForm
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Navigator
 import us.projectplanner.android.ui.nav.Page
@@ -129,7 +131,7 @@ class TaskFormHostTest {
     @Test fun theTasksPageComesBackAsItWasLeft() {
         val c = TaskEditController(Canned(), Saves(), MainScope(), session)
         rule.setContent {
-            TaskPageHost(c, hero = null) {
+            TaskPageHost(c, hero = null, rememberFilledForm { c.filled() }) {
                 var opened by rememberSaveable { mutableStateOf(false) }
                 Text(if (opened) "Opened" else "Closed", Modifier.testTag("page").clickable { opened = true })
             }
@@ -151,7 +153,7 @@ class TaskFormHostTest {
             PageHost(
                 selectTab = {},
                 tabs = { LocalNavigator.current.let { SideEffect { nav = it } }; Text("Tabs", Modifier.testTag("tabs")) },
-                page = { if (it.route == Routes.TASK) TaskPageHost(c, hero = null) { Text("The task", Modifier.testTag("page")) } else Text("Pushed page", Modifier.testTag("pushed")) },
+                page = { if (it.route == Routes.TASK) TaskPageHost(c, hero = null, rememberFilledForm { c.filled() }) { Text("The task", Modifier.testTag("page")) } else Text("Pushed page", Modifier.testTag("pushed")) },
             )
         }
         rule.runOnIdle { nav.open(Routes.TASK, "id" to "T1") }
@@ -175,6 +177,38 @@ class TaskFormHostTest {
         rule.onNodeWithTag("mainTab.discard.confirm").performClick()
         rule.onNodeWithTag("tabs").assertIsDisplayed()
         rule.runOnIdle { assertNull(c.form.value) }
+    }
+
+    /**
+     * Known issue #1552: Android closed the app over the form. Until the task is read again the page has it only as text, and a
+     * notice tapped meanwhile closed the page with it.
+     */
+    @Test fun aTappedNoticeLeavesAFormThatIsNotOpenAgainYet() {
+        var c = TaskEditController(Canned(), Saves(), MainScope(), session)
+        val restore = StateRestorationTester(rule)
+        restore.setContent {
+            PageHost(
+                selectTab = {},
+                tabs = { LocalNavigator.current.let { SideEffect { nav = it } } },
+                page = {
+                    LocalNavigator.current.let { SideEffect { nav = it } }
+                    if (it.route == Routes.TASK) TaskPageHost(c, hero = null, rememberFilledForm { c.filled() }) { Text("The task", Modifier.testTag("page")) }
+                    else Text("Pushed page", Modifier.testTag("pushed"))
+                },
+            )
+        }
+        rule.runOnIdle { nav.open(Routes.TASK, "id" to "T1") }
+        rule.runOnIdle { c.openEdit(board, task) }
+        rule.waitForIdle()
+        rule.runOnIdle { c.change(c.form.value!!.draft.copy(title = "Fix the back gate")) }
+        rule.waitForIdle()
+        c = TaskEditController(Canned(), Saves(), MainScope(), session)
+        restore.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("page").assertIsDisplayed()
+        rule.runOnIdle { nav.openPush(Page(Routes.WARNINGS)) }
+        rule.onNodeWithTag("pushed").assertIsDisplayed()
+        rule.runOnIdle { nav.back() }
+        rule.onNodeWithTag("page").assertIsDisplayed()
     }
 
     /** A form with nothing changed is closed by the notice, as Cancel closes it: without a question. */

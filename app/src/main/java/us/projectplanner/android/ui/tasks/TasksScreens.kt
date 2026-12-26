@@ -128,6 +128,7 @@ import us.projectplanner.android.ui.components.spokenHint
 import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.statTint
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.files.FilledForm
 import us.projectplanner.android.ui.leave.LeaveApprovalsUi
 import us.projectplanner.android.ui.leave.LeaveDecisionDialogs
 import us.projectplanner.android.ui.leave.LeaveDecisionsBinding
@@ -614,7 +615,7 @@ fun TasksHubScreen(
     // (`TaskStoreAnswers.retry`): the live reads that failed are asked for again and what is waiting is sent (online only).
     // The ones that work are kept (known issue #85), so the list stays.
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
-    ReportTaskForm(c)
+    ReportTaskForm(c, filled)
     c?.let { TaskAlertHost(it) }
     if (c != null && completing != null) {
         BackHandler(onBack = c::closeComplete)
@@ -787,7 +788,7 @@ fun JobTasksScreen(
     LaunchedEffect(ui is JobTasksUi.Ready) { if (ui is JobTasksUi.Ready) filled.take()?.let(viewModel::reopen) }
     val c = controller
     val form = c?.form?.collectAsStateWithLifecycle()?.value
-    ReportTaskForm(c)
+    ReportTaskForm(c, filled)
     // As the hub: the list keeps its place while the form covers it.
     val list = rememberSaveableStateHolder()
     if (c != null && form != null) {
@@ -907,7 +908,7 @@ fun TaskDetailScreen(session: Session, shared: SessionDataViewModel, viewModel: 
     val busy = c?.busy?.collectAsStateWithLifecycle()?.value == true
     LaunchedEffect(deleted) { if (deleted) onBack() }
     if (c != null) TaskAlertHost(c)
-    TaskPageHost(c, hero = (ui as? TaskDetailUi.Ready)?.card?.let { it.title to it.jobLine }) {
+    TaskPageHost(c, hero = (ui as? TaskDetailUi.Ready)?.card?.let { it.title to it.jobLine }, filled) {
         if (c != null) {
             val confirm by c.deleteConfirm.collectAsStateWithLifecycle()
             confirm?.let { open -> TaskDeleteDialog(open, onDelete = { c.delete(open.taskId) }, onCancel = c::cancelDelete) }
@@ -936,19 +937,19 @@ fun TaskDetailScreen(session: Session, shared: SessionDataViewModel, viewModel: 
     }
 }
 
-/** A form of [c] filled in and not saved stays under a tapped notice's page, and a tab asks first ([ReportUnsaved]). */
+/** A form of [c] filled in and not saved, or still [filled] and not open again, stays under a tapped notice's page, and a tab asks first ([ReportUnsaved]). */
 @Composable
-private fun ReportTaskForm(c: TaskEditController?) = ReportUnsaved({ c?.unsaved == true }, onDiscard = { c?.discard() })
+private fun ReportTaskForm(c: TaskEditController?, filled: FilledForm) = ReportUnsaved({ filled.waiting || c?.unsaved == true }, onDiscard = { c?.discard() })
 
 /**
  * [c]'s form or complete step ([hero]: its card's title and job line), else the task's [page], which comes back where it
  * was left, as from under the iPhone's sheets.
  */
 @Composable
-internal fun TaskPageHost(c: TaskEditController?, hero: Pair<String, String?>?, page: @Composable () -> Unit) {
+internal fun TaskPageHost(c: TaskEditController?, hero: Pair<String, String?>?, filled: FilledForm, page: @Composable () -> Unit) {
     val form = c?.form?.collectAsStateWithLifecycle()?.value
     val completing = c?.complete?.collectAsStateWithLifecycle()?.value
-    ReportTaskForm(c)
+    ReportTaskForm(c, filled)
     PageUnderSheet(covered = form != null || completing != null, page)
     if (c != null && form != null) {
         BackHandler(onBack = c::cancelForm)

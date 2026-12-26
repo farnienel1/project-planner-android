@@ -19,6 +19,8 @@ class AppEmailCallTest {
 
     private val orders = FirebaseMaterialEmailTransport({ signedIn }, { "test-project" }, open = { url -> FakeHttpConnection(url, 200, """{"sentCount":1}""").also { asked += it } })
 
+    private val invite = UnsentInvite("org1", "New@Person.test", "invite-1", senderUid = "u1")
+
     private val order = MaterialEmailRequest(
         organizationId = "org1", senderUid = "u1", requestType = "order", jobId = "j1", jobNumber = "P-1", siteName = "Site", siteAddress = "1 High Street",
         lines = listOf(JsonObject(emptyMap())), to = listOf("sam@supplies.test"), sendAsPlainText = false, deliveryRequiredAt = null, senderPhone = null, requestId = "r1-of-the-order",
@@ -26,7 +28,7 @@ class AppEmailCallTest {
 
     /** A body kept for a second try is posted again by the phone's own client when a connection breaks: a second email. */
     @Test fun noEmailIsPostedTwiceByThePhonesOwnClient() = runBlocking {
-        assertNull(invitations.send("org1", "New@Person.test", "invite-1"))
+        assertNull(invitations.send(invite))
         assertEquals(MaterialEmailAnswer.Sent(1, emptyList(), deduped = false), orders.send(order))
         assertEquals(2, asked.size)
         for (call in asked) {
@@ -37,10 +39,14 @@ class AppEmailCallTest {
         }
     }
 
-    /** The second try of an order comes by itself, seconds later: a colleague who signed in on this phone meanwhile does not send it. */
-    @Test fun anOrderIsNeverSentUnderAnotherPersonsSignIn() = runBlocking {
+    /**
+     * The second try of an order comes by itself, seconds later, and an invitation's email only once the person was looked up and
+     * saved: a colleague who signed in on this phone meanwhile sends neither.
+     */
+    @Test fun noEmailIsSentUnderAnotherPersonsSignIn() = runBlocking {
         signedIn = PhoneSignIn("u2") { "token-2" }
         assertEquals(MaterialEmailAnswer.NotSignedIn, orders.send(order))
+        assertEquals(FirebaseInviteEmailSender.SIGN_IN_AGAIN, invitations.send(invite))
         signedIn = null
         assertEquals(MaterialEmailAnswer.NotSignedIn, orders.send(order))
         assertTrue(asked.isEmpty())

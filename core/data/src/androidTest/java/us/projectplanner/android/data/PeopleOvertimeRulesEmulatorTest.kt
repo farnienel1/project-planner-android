@@ -193,7 +193,7 @@ class PeopleOvertimeRulesEmulatorTest {
     private fun App.adder(vararg ids: String, saver: NewRecordSaver = records()): UserAdder {
         val next = ids.iterator()
         return UserAdder(
-            engine, writer, listener, MutableStateFlow(true), { org, email, invitation -> emails += Triple(org, email, invitation); null },
+            engine, writer, listener, MutableStateFlow(true), { invite -> emails += Triple(invite.organizationId, invite.email, invite.invitationId); null },
             FirestoreUserDeleteReads(engine, who.db), saver, newId = { next.next() }, notices = { rows, actor -> notices.companyActivity(rows, actor).also { told += it } },
         )
     }
@@ -307,7 +307,7 @@ class PeopleOvertimeRulesEmulatorTest {
             val invitation = id("invitation")
             val email = "$ghost@example.test"
             val given = adder(invitation).giveAppAccess(session, ghostDocument(ghost), " ${email.uppercase()} ")
-            assertEquals(AppAccessResult.Given(email, null, UnsentInvite(session.organizationId, email, invitation)), given)
+            assertEquals(AppAccessResult.Given(email, null, UnsentInvite(session.organizationId, email, invitation, session.uid)), given)
             assertEquals(email, stored("users/$ghost")!!.text("email"))
             assertEquals(who.uid, stored("users/$ghost")!!.text("updatedBy"))
             assertEquals(ghost, stored("organizations/${session.organizationId}/userEmails/$email")!!.text("userId"))

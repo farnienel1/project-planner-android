@@ -1037,7 +1037,7 @@ class EditUserContentTest {
         }
         val shown = AccountActionsUi(
             passwordReset = true, appAccess = appAccess, leaveReport = true, note = "App access was given, but the set-up email was not sent: 500. Use Resend on their profile.",
-            unsent = UnsentInvite("org1", "gus@x.test", "i1"),
+            unsent = UnsentInvite("org1", "gus@x.test", "i1", "a1"),
         )
         rule.setContent { EditUserContent(PageState.Ready(ui()), NoEditUserActions, onCancel = {}, account = shown, accountActions = account, onLeaveReport = { calls += "report" }) }
         listOf("passwordReset", "leaveReport", "giveAppAccess", "sendEmailAgain").forEach { row ->
@@ -1051,7 +1051,7 @@ class EditUserContentTest {
     /** A set-up email that failed once the page was left: the alert over any page says whose invitation. */
     @Test fun aLateInvitationAlertNamesThePerson() {
         val why = "App access was given, but the set-up email was not sent: 500. Use Resend on their profile."
-        val failed = LateInvitations.Failed(1, "a1", "org1", "Gus Ghost", why, UnsentInvite("org1", "gus@x.test", "i1"))
+        val failed = LateInvitations.Failed(1, "a1", "org1", "Gus Ghost", why, UnsentInvite("org1", "gus@x.test", "i1", "a1"))
         val pressed = mutableListOf<String>()
         rule.showUnderEachCondition(content = { LateInvitationAlert(failed, online = true, onSendAgain = { pressed += "again" }, onOk = { pressed += "ok" }) }) { _ ->
             rule.onNodeWithTag("lateInvitation.title").assertTextEquals("Invitation: Gus Ghost").assertTextNotCut()
@@ -1066,7 +1066,7 @@ class EditUserContentTest {
 
     /** "Send the email again" is there only while there is an email to send, and greyed out offline and on its way; OK never is. */
     @Test fun aLateInvitationIsSentAgainOnlyWhileItCanBe() {
-        val unsent = LateInvitations.Failed(1, "a1", "org1", "Gus Ghost", "WHY", UnsentInvite("org1", "gus@x.test", "i1"))
+        val unsent = LateInvitations.Failed(1, "a1", "org1", "Gus Ghost", "WHY", UnsentInvite("org1", "gus@x.test", "i1", "a1"))
         var failed by mutableStateOf(unsent)
         var online by mutableStateOf(false)
         rule.setContent { LateInvitationAlert(failed, online, onSendAgain = {}, onOk = {}) }

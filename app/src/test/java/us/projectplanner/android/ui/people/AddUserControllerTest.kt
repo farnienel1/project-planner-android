@@ -356,7 +356,7 @@ class AddUserControllerTest {
         s.controller.create()
         runCurrent()
         assertEquals(listOf("Mia Manager · m1@x.test"), s.ui().sameNameLines)
-        val unsent = UnsentInvite("org1", "mia2@x.test", "inv1")
+        val unsent = UnsentInvite("org1", "mia2@x.test", "inv1", "a1")
         s.adding.result = AddUserResult.Created("the email service answered 500", unsent = unsent)
         s.controller.create(nameConfirmed = true)
         runCurrent()

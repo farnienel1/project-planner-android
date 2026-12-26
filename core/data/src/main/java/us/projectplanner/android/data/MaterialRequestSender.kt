@@ -282,16 +282,19 @@ class MaterialRequestSender(
     /** The call, and the call again while `materialSendRetryStep` says so; each one within [SEND_LIMIT_MS]. */
     private suspend fun sendWithRetries(request: MaterialEmailRequest): MaterialEmailAnswer {
         var retries = 0
+        // Signed out, or no connection, at the second try: the first may have gone all the same, so it is not "not sent".
+        var maybeSent = false
         while (true) {
             val answer = withTimeoutOrNull(SEND_LIMIT_MS) { transport.send(request) } ?: MaterialEmailAnswer.Unconfirmed
             val failure = when (answer) {
                 MaterialEmailAnswer.NoConnection -> "connection"
-                MaterialEmailAnswer.Unconfirmed -> "unconfirmed"
+                MaterialEmailAnswer.Unconfirmed -> "unconfirmed".also { maybeSent = true }
+                MaterialEmailAnswer.NotSignedIn -> return if (maybeSent) MaterialEmailAnswer.Unconfirmed else answer
                 else -> return answer
             }
             when (val step = engine.materialSendRetryStep(failure, online.value, retries, hasRequestId = true)) {
                 is MaterialSendRetryStep.Retry -> delay(step.afterMillis)
-                is MaterialSendRetryStep.Stop, null -> return answer
+                is MaterialSendRetryStep.Stop, null -> return if (maybeSent) MaterialEmailAnswer.Unconfirmed else answer
             }
             retries++
         }

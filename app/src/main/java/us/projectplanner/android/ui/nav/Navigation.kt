@@ -46,9 +46,9 @@ data class Page(val route: String, val args: Map<String, String> = emptyMap()) {
     fun arg(name: String): String? = args[name]
 
     /** This page as it goes on the stack: a new visit. */
-    internal fun opened(): Page {
+    internal fun opened(ownState: Boolean = route in PAGES_NEW_EACH_VISIT): Page {
         val id = UUID.randomUUID().toString()
-        return (if (route in PAGES_NEW_EACH_VISIT) copy(args = args + (VISIT to id)) else copy()).also { it.visit = id }
+        return (if (ownState) copy(args = args + (VISIT to id)) else copy()).also { it.visit = id }
     }
 
     /** The page and its visit, for the saved stack: the visit's line, then [encode]'s. */
@@ -91,7 +91,7 @@ internal val PAGES_NEW_EACH_VISIT: Set<String> = setOf(
     Routes.PERSONAL_SITE_AUDIT_CREATE,
 )
 
-/** The argument that names one visit of a page in [PAGES_NEW_EACH_VISIT]. */
+/** The argument that names one visit of a page in [PAGES_NEW_EACH_VISIT], and of a page opened over its own unsaved draft. */
 internal const val VISIT = "visit"
 
 /** Opens and closes pages. Screens get it from [LocalNavigator]. */
@@ -127,8 +127,14 @@ class Navigator internal constructor(
     /** The tab waiting on "Discard unsaved changes?", or null when nothing is asked. */
     val pendingTab: TabRequest? get() = asking.value
 
+    /**
+     * Two visits to one list share its view model, but not while the one below holds an unsaved draft (a tapped notice about
+     * tasks over a half-typed New task): the second would show that form, and its Cancel throw the draft away (known issue #1552).
+     */
     fun open(page: Page) {
-        stack.add(page.opened())
+        val held = drafts.keys().toSet()
+        val overItsDraft = stack.indices.any { stack[it] == page && key(it + 1, stack[it]) in held }
+        stack.add(if (overItsDraft) page.opened(ownState = true) else page.opened())
     }
 
     fun open(route: String, vararg args: Pair<String, String?>) =

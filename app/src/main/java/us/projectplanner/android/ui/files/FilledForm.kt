@@ -22,6 +22,9 @@ import us.projectplanner.android.data.UploadSource
  * is lost there. Android opens the app again on the same page, and the page gives this back to its form.
  */
 class FilledForm internal constructor(private var before: String? = null) {
+    /** Android closed the app over the form, and it is not open again yet: what was typed is here alone. */
+    val waiting: Boolean get() = before != null
+
     /** What the form held, once; null when Android did not close the app. */
     fun take(): String? = before.also { before = null }
 

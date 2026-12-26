@@ -122,13 +122,20 @@ interface QualificationsFormActions {
 /** My Qualifications (iOS `OperativeQualificationsEditorView`, `.myQualifications`). */
 @Composable
 fun MyQualificationsScreen(session: Session, shared: SessionDataViewModel, viewModel: QualificationsEditorViewModel, onBack: () -> Unit) {
-    ReportPresses(viewModel)
+    KeepPresses(viewModel)
     EditorScreen(session, shared, viewModel, personId = null, onBack)
 }
 
-/** Presses not saved stay under a tapped notice's page, and a tab asks first ([ReportUnsaved]). For the page as a whole, whichever tab of it shows. */
+/**
+ * Presses not saved stay under a tapped notice's page, a tab asks first ([ReportUnsaved]), and they come back after Android
+ * closed the app. For the page as a whole: also while its list is still read, and whichever tab of it shows.
+ */
 @Composable
-private fun ReportPresses(viewModel: QualificationsEditorViewModel) = ReportUnsaved({ viewModel.unsaved }, onDiscard = viewModel::cancel)
+private fun KeepPresses(viewModel: QualificationsEditorViewModel, personId: String? = null) {
+    // Before the file picked behind them (known issue #810): above the editor's picker.
+    KeepFilledForm(personId, now = viewModel::filled, reopen = viewModel::reopen)
+    ReportUnsaved({ viewModel.unsaved }, onDiscard = viewModel::cancel)
+}
 
 /**
  * The Qualifications page (iOS `QualificationsManagementView`): whoever keeps the library
@@ -138,7 +145,7 @@ private fun ReportPresses(viewModel: QualificationsEditorViewModel) = ReportUnsa
 @Composable
 fun QualificationsHubScreen(session: Session, shared: SessionDataViewModel, library: QualificationLibraryViewModel, mine: QualificationsEditorViewModel, onBack: () -> Unit) {
     LaunchedEffect(session) { library.open(session, shared) }
-    ReportPresses(mine)
+    KeepPresses(mine)
     val hub by library.hub.collectAsStateWithLifecycle()
     var organisation by rememberSaveable { mutableStateOf(true) }
     when (val keeps = hub) {
@@ -178,7 +185,7 @@ internal fun QualificationsHubSwitch(organisation: Boolean, onSelect: (organisat
 /** Someone else's qualifications, from Edit user (iOS `.manageQualifications`): it closes once saved. */
 @Composable
 fun PersonQualificationsScreen(session: Session, shared: SessionDataViewModel, viewModel: QualificationsEditorViewModel, personId: String, onBack: () -> Unit) {
-    ReportPresses(viewModel)
+    KeepPresses(viewModel, personId)
     EditorScreen(session, shared, viewModel, personId, onBack)
 }
 
@@ -197,8 +204,6 @@ private fun EditorScreen(
     OnceSaved(saves) { if (personId != null) onBack() }
     var picking by rememberSaveable { mutableStateOf(false) }
     var viewing by rememberFileViewerRequest()
-    // The unsaved changes come back before the file picked behind them (known issue #810).
-    KeepFilledForm(personId, now = viewModel::filled, reopen = viewModel::reopen)
     // The qualification the file picker is open for, kept while the activity may be recreated.
     var uploadingFor by rememberSaveable { mutableStateOf<String?>(null) }
     val files = rememberPhonePicker(ActivityResultContracts.OpenDocument()) { uri ->

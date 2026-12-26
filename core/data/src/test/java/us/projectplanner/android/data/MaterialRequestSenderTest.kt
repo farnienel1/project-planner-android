@@ -374,6 +374,18 @@ class MaterialRequestSenderTest {
         assertNotEquals(transport.sent[2].requestId, transport.sent[3].requestId)
     }
 
+    /** Somebody else signed in before the second try, or there was no connection for it: the first may have gone, so it is not "not sent". */
+    @Test fun anUnconfirmedEmailStaysSoWhenTheSecondTryDoesNotGo() = runTest {
+        // Without a connection the rulebook has it tried once more (`materialSendRetryStep`).
+        for ((second, tries) in listOf(MaterialEmailAnswer.NotSignedIn to 2, MaterialEmailAnswer.NoConnection to 3)) {
+            val transport = FakeTransport(MaterialEmailAnswer.Unconfirmed, second)
+            val s = sender(engine(more = listOf(unconfirmedWords)), FakeSink(), transport)
+            assertEquals("$second", MaterialSendResult.Unconfirmed("It may already have been sent."), s.send(session, input()))
+            assertEquals("$second", tries, transport.sent.size)
+        }
+        assertEquals("nothing went before it", MaterialSendResult.NotSignedIn, sender(engine(), FakeSink(), FakeTransport(MaterialEmailAnswer.NotSignedIn)).send(session, input()))
+    }
+
     /** Holds every send until [presses] of them are on their way; then each one is sent. */
     private inner class HeldTransport(private val presses: Int) : MaterialEmailTransport {
         private val all = CompletableDeferred<Unit>()
