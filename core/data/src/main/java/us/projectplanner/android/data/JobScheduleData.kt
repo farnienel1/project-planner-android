@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -32,6 +33,8 @@ import us.projectplanner.android.rulebook.scheduleRowPerson
 import us.projectplanner.android.rulebook.subcontractorScheduleCell
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /** One person-day tile of the job's week grid. */
 data class GridCell(
@@ -153,6 +156,8 @@ class JobScheduleData(
     private val engine: RulebookEngine,
     private val sources: ScheduleSources,
     bankHolidays: BankHolidays,
+    /** Where the page is worked out: away from the main thread in the app, where it is collected in the tests. */
+    private val buildsOn: CoroutineContext = EmptyCoroutineContext,
 ) {
     private val org = sources.org
     private val zone get() = sources.zone
@@ -174,6 +179,7 @@ class JobScheduleData(
             .mapLatest { values -> build(jobId, dayKey, collection, values) }
             .startedAgain(org.asked) { it == JobScheduleState.RulesUnavailable }
             .distinctUntilChanged()
+            .flowOn(buildsOn)
     }
 
     private suspend fun build(jobId: String, dayKey: String, collection: String?, values: List<Any?>): JobScheduleState {

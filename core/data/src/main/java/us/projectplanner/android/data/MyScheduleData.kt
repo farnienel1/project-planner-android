@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -40,6 +41,8 @@ import us.projectplanner.android.rulebook.parseInvoicing
 import us.projectplanner.android.rulebook.scheduleDayHours
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.warningScopeFor
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /** The person's leave on one day: `leaveDayKind`'s record and its slot (`leaveHalfDayLabel`). */
 data class ScheduleLeave(
@@ -185,6 +188,8 @@ class MyScheduleData(
     private val engine: RulebookEngine,
     private val sources: ScheduleSources,
     bankHolidays: BankHolidays,
+    /** Where the page is worked out: away from the main thread in the app, where it is collected in the tests. */
+    private val buildsOn: CoroutineContext = EmptyCoroutineContext,
 ) : MyScheduleWeeks {
     private val org = sources.org
     private val session = sources.session
@@ -222,6 +227,7 @@ class MyScheduleData(
             .mapLatest { values -> build(dayKey, values) }
             .startedAgain(org.asked) { it == MyScheduleState.RulesUnavailable }
             .distinctUntilChanged()
+            .flowOn(buildsOn)
         val waited = flow {
             emit(false)
             delay(WarningsData.WAIT_FOR_SERVER_MS)

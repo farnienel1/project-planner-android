@@ -265,7 +265,7 @@ class DailyOverviewViewModel @Inject constructor(
                 moveJobs = BookingMoveJobs(engine, session.organizationId, session.timeZone) {
                     BookingMovePeople.of(org.storedRoster.first().rows.documents, org.operatives.first())
                 }
-                data.value = session to DailyOverviewData(engine, org, shared.listener, session, shared.bankHolidays, viewModelScope)
+                data.value = session to DailyOverviewData(engine, org, shared.listener, session, shared.bankHolidays, viewModelScope, buildsOn = Dispatchers.Default)
                 showDayNow(pendingDay)
                 pendingDay = null
             }

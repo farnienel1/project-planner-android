@@ -1,6 +1,7 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -8,6 +9,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -35,6 +37,9 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.temporal.TemporalAdjusters
+import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /**
  * My Schedule while the booking download is still moving back to the week shown (reviews of #398): the download starts at
@@ -65,10 +70,16 @@ class MyScheduleBookingsCoverTest {
         /** What one test needs beside the answers below, or in their place. */
         val extra = mutableMapOf<String, (JsonArray) -> JsonElement>()
         fun tripsWith(function: String) = trips.count { function in it }
+        /** Where each function was asked from: the dispatcher of whoever asked. */
+        val askedOn = mutableMapOf<String, MutableSet<ContinuationInterceptor?>>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = batch(listOf(RuleCall(function, args))).single()
-        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.also { trips += it.map(RuleCall::function) }.map { c ->
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.also { asked ->
+            trips += asked.map(RuleCall::function)
+            val on = currentCoroutineContext()[ContinuationInterceptor]
+            asked.forEach { askedOn.getOrPut(it.function) { mutableSetOf() } += on }
+        }.map { c ->
             if (c.function in missing) RuleAnswer.NoAnswer("turned off: ${c.function}")
             else (extra[c.function]?.invoke(c.args) ?: answer(c.function, c.args))?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer("not canned: ${c.function}").also { println(it) }
         }
@@ -198,15 +209,16 @@ class MyScheduleBookingsCoverTest {
             if (path.endsWith("/deadlineAssignments")) deadlines.filterNotNull() else flowOf(PlannedRows(emptyList(), false, 0))
     }
 
-    private inner class Rig(private val test: TestScope) {
+    private inner class Rig(private val test: TestScope, buildsOn: CoroutineContext = EmptyCoroutineContext) {
         val engine = Engine()
         val listener = Listener()
         val needed = MutableStateFlow<List<String>>(emptyList())
         private val org = OrganizationData(engine, listener, session, flowOf(null), needed, test.backgroundScope, nowMs = { now })
         private val sources = ScheduleSources(engine, org, listener, session, test.backgroundScope, nowMs = { now })
-        val schedule = MyScheduleData(engine, sources, BankHolidays(engine, NoHolidays))
+        val schedule = MyScheduleData(engine, sources, BankHolidays(engine, NoHolidays), buildsOn)
         /** A job's Scheduling page. */
-        val jobSchedule = JobScheduleData(engine, sources, BankHolidays(engine, NoHolidays))
+        val jobSchedule = JobScheduleData(engine, sources, BankHolidays(engine, NoHolidays), buildsOn)
+        val home = HomeOverviewData(engine, org, listener, session, test.backgroundScope, { now }, watchHolidays = { _, _ -> flowOf(BankHolidayYears()) }, online = flowOf(true), buildsOn = buildsOn)
         var shown: MyScheduleState = MyScheduleState.Loading
 
         val online = MutableStateFlow(true)
@@ -462,6 +474,38 @@ class MyScheduleBookingsCoverTest {
         assertNull("nothing booked, no line", lines["2026-12-26"])
         val asked = rig.engine.overtimeAsked.first { it.size == 3 }
         assertEquals("each answer whole, as the pay rule gave it", listOf(setOf("totalPaidHours", "from")), asked.map { it.jsonObject.keys }.distinct())
+    }
+
+    // MARK: - Where the pages are worked out
+
+    /**
+     * My Schedule, a job's Scheduling and Home are worked out where the app says (away from the main thread) and shown where
+     * they are collected. The rules named are asked by nothing but the page itself.
+     */
+    @Test fun thePagesAreWorkedOutWhereTheAppSays() = runTest {
+        val elsewhere = StandardTestDispatcher(testScheduler, name = "pages")
+        val rig = Rig(this, buildsOn = elsewhere)
+        rig.listener.jobs.value = mapOf("projects" to listOf(job("job-1", "project")))
+        rig.show("2026-12-24")
+        assertEquals(listOf("fri"), rig.bookings)
+        assertEquals("My Schedule", setOf<ContinuationInterceptor?>(elsewhere), rig.engine.askedOn["organizationWeekDayKeys"])
+
+        rig.engine.askedOn.clear()
+        var shownOn: ContinuationInterceptor? = null
+        backgroundScope.launch { rig.jobSchedule.week("job-1", "2026-12-24", "projects").collect { shownOn = currentCoroutineContext()[ContinuationInterceptor] } }
+        runCurrent()
+        assertEquals("a job's Scheduling", setOf<ContinuationInterceptor?>(elsewhere), rig.engine.askedOn["organizationWeekDayKeys"])
+        assertEquals("shown where it is collected", coroutineContext[ContinuationInterceptor], shownOn)
+
+        rig.engine.askedOn.clear()
+        backgroundScope.launch { rig.home.state.collect { } }
+        runCurrent()
+        assertEquals("Home's Up next", setOf<ContinuationInterceptor?>(elsewhere), rig.engine.askedOn["dailyOverviewSettings"])
+        rig.engine.askedOn.clear()
+        rig.listener.tasks.value = server()
+        backgroundScope.launch { rig.home.figures.collect { } }
+        runCurrent()
+        assertEquals("Home's figures", setOf<ContinuationInterceptor?>(elsewhere), rig.engine.askedOn["rosterPeople"])
     }
 
     // MARK: - Each booking's job is asked for all at once
