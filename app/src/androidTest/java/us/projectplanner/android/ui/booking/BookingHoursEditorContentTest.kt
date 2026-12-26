@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assert
+import us.projectplanner.android.ui.AppEnded
 import us.projectplanner.android.ui.assertFamilyTile
 import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.theme.PPFamily
@@ -250,6 +251,18 @@ class BookingHoursEditorContentTest {
         rule.onNodeWithTag("bookingEditor.jobs.smallWorks").performClick()
         rule.onNodeWithTag("bookingEditor.jobs.row.s1").performClick()
         assertEquals(listOf("job:projects/p2", "job:smallWorks/s1"), presses)
+    }
+
+    /** Known issue #1544: Android ended the app over one booking's list of jobs; the next booking opens on its hours. */
+    @Test fun anotherBookingOpensOnItsHoursAfterAndroidEndedTheApp() {
+        val app = AppEnded<String>(rule) { booking -> booking?.let { BookingHoursEditorContent(withJob, actions, it) } }
+        app.open("b1")
+        rule.onNodeWithTag("bookingEditor.changeJob").performScrollTo().performClick()
+        rule.onNodeWithTag("bookingEditor.jobs.row.p1").assertExists()
+        app.end()
+        app.open("b2")
+        rule.onNodeWithTag("bookingEditor.jobs.row.p1").assertDoesNotExist()
+        rule.onNodeWithTag("bookingEditor.save").assertIsDisplayed()
     }
 
     @Test fun leavingThePickerChangesNothing() {
