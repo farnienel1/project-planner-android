@@ -165,6 +165,9 @@ class MaterialRequestSender(
     /** One email's request id, and the presses of it in the order they were made: the last one's answer says whether the id is still wanted. */
     private class Kept(val requestId: String) {
         val presses = mutableListOf<Any>()
+
+        /** One of the presses was not confirmed: the email may have gone. */
+        var unconfirmed = false
     }
 
     /** Emails not confirmed and recorded yet, by their lines' ids and content signature (iOS `MaterialRequestRetryIds`). */
@@ -267,17 +270,22 @@ class MaterialRequestSender(
                 )
             }
             MaterialEmailAnswer.StillSending -> {
-                // The press that is sending it says how it ended, not this one.
-                synchronized(retryIds) { kept.presses -= press }
-                MaterialSendResult.StillSending
+                // The press that is sending it says how it ended, not this one. After a press that was not confirmed there may be
+                // none: the function answers this for some minutes more, so it is still not confirmed.
+                if (synchronized(retryIds) { kept.unconfirmed.also { kept.presses -= press } }) unconfirmed() else MaterialSendResult.StillSending
             }
-            MaterialEmailAnswer.Unconfirmed -> MaterialSendResult.Unconfirmed(engine.textConstant("MATERIAL_SEND_UNCONFIRMED_SAFE_MESSAGE"))
+            MaterialEmailAnswer.Unconfirmed -> {
+                synchronized(retryIds) { kept.unconfirmed = true }
+                unconfirmed()
+            }
             MaterialEmailAnswer.NoConnection -> engine.offlineOnlineOnlyMessage()?.let { MaterialSendResult.OnlineOnly(it) } ?: unavailable
             MaterialEmailAnswer.NotSignedIn -> MaterialSendResult.NotSignedIn
             MaterialEmailAnswer.NotConfigured -> MaterialSendResult.NotConfigured
             is MaterialEmailAnswer.Refused -> MaterialSendResult.EmailRefused(answer.reason)
         } }
     }
+
+    private suspend fun unconfirmed() = MaterialSendResult.Unconfirmed(engine.textConstant("MATERIAL_SEND_UNCONFIRMED_SAFE_MESSAGE"))
 
     /** The call, and the call again while `materialSendRetryStep` says so; each one within [SEND_LIMIT_MS]. */
     private suspend fun sendWithRetries(request: MaterialEmailRequest): MaterialEmailAnswer {

@@ -608,6 +608,18 @@ class MaterialRequestSenderTest {
         }
     }
 
+    /**
+     * Send again a moment after a press that was not confirmed: the function still answers "already being sent", with nobody sending
+     * it. Failed before: "It will be checked again shortly". The same email, until it is sent.
+     */
+    @Test fun sendAgainAfterAnUnconfirmedPressIsStillNotConfirmed() = runTest {
+        val transport = FakeTransport(MaterialEmailAnswer.Unconfirmed, MaterialEmailAnswer.StillSending, MaterialEmailAnswer.StillSending, sentAnswer)
+        val s = sender(engine(more = listOf(unconfirmedWords)), FakeSink(), transport)
+        repeat(2) { assertTrue("press ${it + 1}", s.send(session, input()) is MaterialSendResult.Unconfirmed) }
+        assertEquals(MaterialSendResult.Sent(2, 2), s.send(session, input()))
+        assertEquals(List(4) { "r1" }, transport.sent.map { it.requestId })
+    }
+
     /** `materialSendLineQuantityFields`: "50 m" goes in the email and the record, for m and mm only. */
     @Test fun whatIsInOneIsSentAsItsLengthToo() = runTest {
         val engine = engine()
