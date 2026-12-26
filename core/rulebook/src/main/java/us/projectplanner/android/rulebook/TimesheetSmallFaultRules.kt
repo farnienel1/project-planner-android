@@ -103,6 +103,9 @@ suspend fun RulebookEngine.payRunListStartDayKey(createdAt: JsonElement?, stored
 suspend fun RulebookEngine.timesheetLateExtrasDecidable(sheet: JsonObject, viewerIsReviewer: Boolean, waitingFor: String?): Boolean? =
     ask("timesheetLateExtrasDecidable", sheet, JsonObject(mapOf("viewerIsReviewer" to JsonPrimitive(viewerIsReviewer), "waitingFor" to JsonPrimitive(waitingFor)))).bool()
 
+/** `timesheetIsEmpty(sheet)`: nobody wrote, signed or exported anything on it, and it is no revision. [sheet] holds its `revision`. */
+suspend fun RulebookEngine.timesheetIsEmpty(sheet: JsonObject): Boolean? = ask("timesheetIsEmpty", sheet).bool()
+
 // MARK: - What a save could not keep (point 41)
 
 /** `timesheetNotSavedMessage(notSaved)`: the sentence over what `timesheetSavePlan(...).notSaved` holds; [Answered.value] null for nothing. */

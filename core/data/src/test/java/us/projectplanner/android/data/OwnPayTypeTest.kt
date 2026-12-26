@@ -144,6 +144,7 @@ class OwnPayTypeTest {
         "timesheetVersionsForPeriod" to { empty },
         "timesheetDocumentId" to { JsonPrimitive("timesheet_1") },
         "selectableTimesheetPaymentRunPeriods" to { empty },
+        "payRunListStartDayKey" to { JsonNull },
         "parsePayeClaimReportDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
         "payeClaimReportRows" to { json("""{"period":"26 Oct – 25 Nov","totalAmount":"£120.00","itemCount":1,"generated":"11 Dec 2026, 12:00 by Pia"}""") },
         "parseOvertimeReportDocument" to { a -> JsonObject(mapOf("id" to a[0], "start" to JsonPrimitive("2026-10-26"), "end" to JsonPrimitive("2026-11-25"))) },

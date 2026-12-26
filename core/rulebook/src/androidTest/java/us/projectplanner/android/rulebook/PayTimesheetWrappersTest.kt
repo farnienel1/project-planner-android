@@ -45,7 +45,7 @@ class PayTimesheetWrappersTest {
     @Test fun ofTwoSheetsForOnePayRunTheOneUnderThePresentLoginIsTheOneToList() = runTest {
         val entries = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
             .filter { it.getValue("function").jsonPrimitive.content == "ownTimesheetPerPeriod" }
-        assertTrue("entries: ${entries.size}", entries.size >= 3)
+        assertTrue("entries: ${entries.size}", entries.size >= 5)
         for (entry in entries) {
             val (sheets, login) = entry.getValue("args").jsonArray
             assertEquals(

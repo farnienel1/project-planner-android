@@ -117,6 +117,7 @@ import us.projectplanner.android.rulebook.TimesheetPeriodRow
 import us.projectplanner.android.rulebook.timesheetEntriesDeclinedWaiting
 import us.projectplanner.android.rulebook.timesheetEntryEffectiveAmount
 import us.projectplanner.android.rulebook.timesheetEntryListTitles
+import us.projectplanner.android.rulebook.timesheetIsEmpty
 import us.projectplanner.android.rulebook.timesheetLineAmountsShown
 import us.projectplanner.android.rulebook.priceWorkJobNumberText
 import us.projectplanner.android.rulebook.parseTimesheetRevisionDocId
@@ -1514,12 +1515,15 @@ class PayData(
                 "documentId" to JsonPrimitive(sheet.documentId), "userId" to JsonPrimitive(storedUnder(sheet)),
                 "weekStart" to JsonPrimitive(stored[i].value ?: engine.organizationDayStartMs(sheet.start, zone) ?: return null),
                 "startDayKey" to JsonPrimitive(sheet.start), "endDayKey" to JsonPrimitive(sheet.end),
-                "sheet" to JsonObject(sheet.data + ("revision" to JsonPrimitive(sheet.revision))),
+                "sheet" to asRead(sheet),
             ))
         }
         val byId = sheets.associateBy { it.documentId }
         return engine.ownTimesheetPerPeriod(rows, session.uid)?.map { byId[it.text("documentId")] ?: return null }
     }
+
+    /** [sheet] as the rulebook's reader has it for `timesheetIsEmpty`: which version it is comes from its id. */
+    private fun asRead(sheet: Sheet) = JsonObject(sheet.data + ("revision" to JsonPrimitive(sheet.revision)))
 
     /**
      * The person's stored sheets, one for each run, as rows in their stored state; [documents] are all of them. [signed]: the
@@ -1545,12 +1549,14 @@ class PayData(
         val all = sheets(documents, b) ?: return null
         val sheets = onePerRun(all) ?: return null
         val own = all.filter { storedUnder(it).equals(session.uid, ignoreCase = true) }
-        // A run with a sheet under an older login only keeps that one (iOS `aliasSheetIds`, by the run's first and last day), and so
-        // does one that lists it: the one listed is the one that opens (point 22).
+        // A run with a sheet under an older login only keeps that one (iOS `aliasSheetIds`, by the run's first and last day). So does
+        // one that lists it in place of an empty one (1.190.0, point 22; web `loadOwnTimesheetDraft`): the one listed opens.
         val older = sheets.filterNot { storedUnder(it).equals(session.uid, ignoreCase = true) }.map { it.start to it.end }.toSet()
-        val runs = own.map { it.start to it.end }.distinct() - older
-        val opens = runs.zip(engine.timesheetDocumentIds(session.uid, runs.map { it.first }, zone) ?: return null)
-            .mapNotNull { (run, id) -> (ownSheet(run.first, id, all, own) ?: return null).value?.let { run to it.documentId } }.toMap()
+        val runs = own.map { it.start to it.end }.distinct()
+        val opens = runs.zip(engine.timesheetDocumentIds(session.uid, runs.map { it.first }, zone) ?: return null).mapNotNull { (run, id) ->
+            val sheet = (ownSheet(run.first, id, all, own) ?: return null).value ?: return@mapNotNull null
+            if (run in older && engine.timesheetIsEmpty(asRead(sheet)) ?: return null) null else run to sheet.documentId
+        }.toMap()
         val rows = sheets.map { storedRow(it, selfSigned) ?: return null }
         // iOS `SignedTimesheetChanges.isSigned`: a signature or the signed copy.
         val signed = sheets.filterIndexed { i, sheet -> rows[i].bucket != "unsigned" || sheet.data["weeklyReportOverride"] is JsonObject }

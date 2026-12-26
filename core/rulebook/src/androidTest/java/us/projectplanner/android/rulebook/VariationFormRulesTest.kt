@@ -31,13 +31,15 @@ class VariationFormRulesTest {
             val buttons = case.input.jsonArray.map { VariationHourShortcut(it.jsonObject.getValue("label").jsonPrimitive.content, it.jsonObject.getValue("hours").jsonPrimitive.double) }
             assertEquals(case.name, case.expected.jsonPrimitive.double, engine.variationNewLabourHours(buttons))
         }
-        // The real buttons of a day with a known pattern, not a name kept here.
+        // Working hours not known: no buttons, so the hours are typed.
         val buttons = engine.variationHourShortcuts(null, "2026-12-01")!!
-        assertEquals("no pattern, no buttons, an empty box", 0.0, engine.variationNewLabourHours(buttons))
+        assertEquals("no buttons, an empty box", 0.0, engine.variationNewLabourHours(buttons))
     }
 
     @Test fun hoursAreWrittenInOneWay() = runTest {
         val cases = contract("variationHoursText", 4)
+        // 1.190.0 (point 25): never rounded to one figure.
+        assertEquals("7.25", engine.variationHoursText(7.25))
         for (case in cases) assertEquals(case.name, case.expected.jsonPrimitive.content, engine.variationHoursText(case.input.jsonPrimitive.double))
         assertEquals(cases.map { it.expected.jsonPrimitive.content }, engine.variationHoursTextEach(cases.map { it.input.jsonPrimitive.double }))
         assertEquals(emptyList<String>(), engine.variationHoursTextEach(emptyList()))
@@ -51,7 +53,7 @@ class VariationFormRulesTest {
         }
         // The rows the app holds are the catalogue reader's.
         val item = JsonObject(mapOf("name" to JsonPrimitive("Cable clips"), "defaultUnit" to JsonPrimitive("Box")))
-        val row = engine.parseMaterialCatalogueDocuments(listOf("c1" to item))?.single()!!
+        val row = engine.parseMaterialCatalogue(listOf(StoredDocument("c1", item)))!!.single()
         assertEquals(listOf(VariationMaterialSuggestion("Cable clips", "box")), engine.variationMaterialSuggestions("clips", listOf(row)))
     }
 }
