@@ -2,9 +2,11 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
@@ -14,6 +16,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.serialization.json.JsonArray
@@ -49,6 +52,7 @@ import us.projectplanner.android.rulebook.warningsEmptyPriorityText
 import us.projectplanner.android.rulebook.warningsEmptyTitle
 import us.projectplanner.android.rulebook.warningsPriorityLegendText
 import us.projectplanner.android.rulebook.warningsWeakSignalSeconds
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** One booking on a clash card, in the rulebook's words (`WarningCard.entries`). */
 data class ClashBooking(
@@ -474,14 +478,20 @@ class WarningsData(
      * the server has not answered within `WARNINGS_WEAK_SIGNAL_SECONDS` (iOS shows its saved list and "Weak signal" then).
      * [online] has no default: a caller that left it out would be treated as always online.
      * [cards]: also build the page's cards and their Dismiss ([WarningCards]); Home only counts, so it does not ask.
+     *
+     * Once a whole list is out, changes that come together are scanned once ([changesTogether]): every row that lands in a
+     * list would otherwise start the scan again. An approval or a dismissal is answered at once, as before.
      */
-    fun clashes(direction: String, online: Flow<Boolean>, cards: Boolean = false): Flow<WarningsState> {
+    fun clashes(direction: String, online: Flow<Boolean>, cards: Boolean = false): Flow<WarningsState> = flow {
         val inputs: List<Flow<Any?>> = listOf(
             org.viewer, sources.organizationDocument, org.users, org.operatives, org.managers, org.bookings,
             org.managerBookings, org.jobs, sources.decisions, sources.midnight, sources.dismissedWarnings, materials,
             org.leave, bankHolidays,
         )
+        // For this collection: written where the list is shown, read where the scan runs.
+        val listed = AtomicBoolean(false)
         val scan = combine(inputs) { it.toList() }
+            .changesTogether(listed::get) { before, now -> before[DECISIONS] !== now[DECISIONS] || before[DISMISSED] !== now[DISMISSED] }
             .mapLatest { values -> build(direction, values, cards) }
             // A large organisation's scan (hundreds of people over a payment run) stays off the main thread.
             .flowOn(Dispatchers.Default)
@@ -492,7 +502,7 @@ class WarningsData(
             .let { if (cards) WarningCards.with(engine, it, listener.retryAsks) else it }
             .distinctUntilChanged()
         val seconds = flow { emit(engine.warningsWeakSignalSeconds()) }.startedAgain(listener.retryAsks) { it == null }
-        return waitForServer(scan, online, seconds)
+        emitAll(waitForServer(scan, online, seconds).onEach { if (wholeList(it)) listed.set(true) })
     }
 
     /** What [build] made, and `materialCutOffWarningRows`' input without `now` (null: nothing to ask). */
@@ -544,9 +554,9 @@ class WarningsData(
     private suspend fun build(direction: String, values: List<Any?>, cards: Boolean): Built {
         val viewer = values[0] as ViewerState
         val lists = values.subList(1, 8).map { it as Live? }
-        val decisions = values[8] as DecisionsState
+        val decisions = values[DECISIONS] as DecisionsState
         val now = values[9] as Long
-        val dismissed = values[10] as PlannedRows
+        val dismissed = values[DISMISSED] as PlannedRows
         val materialReads = values[11] as MaterialReads
         val leave = values[12] as Live?
         val holidays = values[13] as BankHolidayYears
@@ -882,6 +892,32 @@ class WarningsData(
     }
 
     companion object {
+        /** Where [clashes]' inputs have the approvals and the dismissals. */
+        private const val DECISIONS = 8
+        private const val DISMISSED = 10
+
+        /** How close together changes count as one. Timing only: what the scan says is the rulebook's. */
+        internal const val CHANGES_TOGETHER_MS = 300L
+
+        /**
+         * This flow, with values less than [CHANGES_TOGETHER_MS] apart passed on as one, the last. Until [after] says so every
+         * value goes on at once, so a first list is never held back; so does one that is [atOnce] beside the value before it.
+         */
+        @OptIn(FlowPreview::class)
+        internal fun <T : Any> Flow<T>.changesTogether(after: () -> Boolean, atOnce: (before: T, now: T) -> Boolean): Flow<T> = flow {
+            var before: T? = null
+            emitAll(
+                debounce { now ->
+                    val last = before
+                    before = now
+                    if (last == null || !after() || atOnce(last, now)) 0L else CHANGES_TOGETHER_MS
+                },
+            )
+        }
+
+        /** Whether [state] is a first whole list: no check still waits for its own inputs, and it is not only this phone's copy. */
+        internal fun wholeList(state: WarningsState): Boolean = state is WarningsState.Ready && state.waiting.isEmpty() && !state.cacheOnly
+
         /** A guard on the download list only; the window itself is `clashScanDays`'. */
         private const val MAX_SCAN_DAYS = 400
 
