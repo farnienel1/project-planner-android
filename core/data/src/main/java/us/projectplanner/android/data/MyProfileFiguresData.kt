@@ -22,6 +22,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.MemberDetailsRead
 import us.projectplanner.android.rulebook.MyProfileSummary
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -93,9 +94,10 @@ sealed interface LeaveEmploymentRead {
 
     /**
      * `privatePay` is on. [profile]: `parsePayProfileDocument`'s answer, null when none is stored; [read] false when every
-     * read failed or did not answer in time (iOS `payProfileRead` false).
+     * read failed or did not answer in time (iOS `payProfileRead` false). [privatePay]: false only for somebody whose own
+     * company is another one: their type is on this company's profile with the switch off too (1.195.0).
      */
-    data class PayRecord(val profile: JsonObject?, val read: Boolean) : LeaveEmploymentRead
+    data class PayRecord(val profile: JsonObject?, val read: Boolean, val privatePay: Boolean = true) : LeaveEmploymentRead
 }
 
 /** The person's own leave adjustments (iOS `AnnualLeaveAdjustmentsModel`). */
@@ -152,6 +154,11 @@ class MyProfileFiguresInputs(
     val mondayAsked: Boolean = true,
     /** [MyProfileFiguresState.Unread] of the lists above. */
     val unread: MyProfileFiguresState.Unread = MyProfileFiguresState.Unread(),
+    /**
+     * How far the read of what the open company keeps of the person is, their leave settings in it, when it is not their own
+     * company (RULEBOOK §4.4, §11, 1.195.0); null: those are on [storedUser]. No figures before it is loaded.
+     */
+    val details: MemberDetailsRead? = null,
 )
 
 /**
@@ -180,7 +187,8 @@ class MyProfileFiguresBuilder(
         // `FirebaseBackend` (`data["annualLeaveDefaults"]`) and web `useMyProfileSummary` read it.
         val defaultsData = organizationAnnualLeaveDefaultsMap(inputs.organization)
         val defaults = engine.parseAnnualLeaveDefaults(defaultsData) ?: return unavailable
-        val person = engine.parseUserDocument(session.uid, inputs.storedUser, defaultsData, zone) ?: return unavailable
+        val read = withDetailsRead(engine.parseUserDocument(session.uid, inputs.storedUser, defaultsData, zone) ?: return unavailable, inputs.details)
+        val person = (LeaveBalanceInputs.withCarryOver(engine, read, defaults) ?: return unavailable).value ?: read
         val roster = engine.rosterPeople(inputs.users)?.people ?: return unavailable
         val stored = storedEmployment(person)
         val user = userRow(person, roster.firstOrNull { it.text("id") == session.uid }, stored)
@@ -194,6 +202,12 @@ class MyProfileFiguresBuilder(
         ))) ?: return unavailable
         val years = range.years
         fun built(state: MyProfileFiguresState) = Built(state, years)
+        when (inputs.details) {
+            // As the website: nothing of the card until this company's leave settings of them are read.
+            MemberDetailsRead.Loading -> return Built(MyProfileFiguresState.Loading)
+            MemberDetailsRead.Failed -> return Built(MyProfileFiguresState.NotShown)
+            MemberDetailsRead.Loaded, null -> Unit
+        }
 
         if (inputs.holidays.rulesUnavailable) return built(MyProfileFiguresState.RulesUnavailable)
         // iOS review r306 #2: the employment type from the pay record while `privatePay` is on.
@@ -201,12 +215,9 @@ class MyProfileFiguresBuilder(
             LeaveEmploymentRead.Waiting -> return built(MyProfileFiguresState.Loading)
             LeaveEmploymentRead.RulesUnavailable -> return built(MyProfileFiguresState.RulesUnavailable)
             LeaveEmploymentRead.Off -> stored
-            is LeaveEmploymentRead.PayRecord -> (engine.annualLeaveEmploymentInput(JsonObject(mapOf(
-                "person" to stored,
-                "payProfile" to (read.profile ?: JsonNull),
-                "privatePay" to JsonPrimitive(true),
-                "payProfileRead" to JsonPrimitive(read.read),
-            ))) ?: return built(MyProfileFiguresState.RulesUnavailable)).value ?: JsonNull
+            is LeaveEmploymentRead.PayRecord -> (engine.annualLeaveEmploymentInput(
+                LeaveBalanceInputs.employmentInput(LeavePayRecord.On(read.profile, read.read, read.privatePay), stored, leaveCompanies(session, person)),
+            ) ?: return built(MyProfileFiguresState.RulesUnavailable)).value ?: JsonNull
         }
         val adjustments = when (val read = inputs.adjustments) {
             AdjustmentsRead.Waiting -> return built(MyProfileFiguresState.Loading)
@@ -428,12 +439,10 @@ class MyProfileFiguresData(
 
     /**
      * The person's own `users/{uid}`, live (as `AccountData.storedUser`); the session's copy until it answers. In
-     * another company each snapshot is read as that company sees it ([sessionUserDocument], review M2).
+     * another company each snapshot is read as that company sees it ([sessionUserDocument], review M2), with its own details
+     * of them ([ownDocument]).
      */
-    private val storedUser: Flow<JsonObject> = listener.listenDocument("users/${session.uid}")
-        .map { rows -> rows.documents.firstOrNull()?.data?.let { engine.sessionUserDocument(session, it) } ?: session.userDocument }
-        .onStart { emit(session.userDocument) }
-        .distinctUntilChanged()
+    private val storedUser: Flow<OwnDocument> = ownDocument(engine, listener, session)
 
     private val organizationDocument: Flow<Live> = listener.listenOrganization(session.organizationId)
         .distinctUntilChanged()
@@ -477,7 +486,9 @@ class MyProfileFiguresData(
             when (switch) {
                 Switch.Waiting -> flowOf(LeaveEmploymentRead.Waiting)
                 Switch.RulesUnavailable -> flowOf(LeaveEmploymentRead.RulesUnavailable)
-                Switch.Off -> flowOf(LeaveEmploymentRead.Off)
+                Switch.Off ->
+                    if (session.otherCompany?.details == null) flowOf(LeaveEmploymentRead.Off)
+                    else payRecord().map { if (it is LeaveEmploymentRead.PayRecord) it.copy(privatePay = false) else it }
                 Switch.On -> payRecord()
             }
         }
@@ -576,13 +587,14 @@ class MyProfileFiguresData(
     }
 
     private suspend fun build(values: List<Any?>): MyProfileFiguresState {
-        val storedUser = values[0] as JsonObject
+        val own = values[0] as OwnDocument
         val lists = values.subList(1, 9).map { it as Live? }
         if (lists.any { it is Live.RulesUnavailable }) return MyProfileFiguresState.RulesUnavailable
         if (lists.any { it == null }) return MyProfileFiguresState.Loading
         val rows = lists.map { it as Live.Rows }
         val built = builder.build(MyProfileFiguresInputs(
-            storedUser = storedUser,
+            storedUser = own.user,
+            details = own.details,
             organization = rows[0].items.firstOrNull(),
             users = rows[1].items,
             operatives = rows[2].items,

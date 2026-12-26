@@ -25,6 +25,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.FakeSink
+import us.projectplanner.android.data.write.cannedMemberDetails
 import us.projectplanner.android.data.write.cannedTaxNumberChange
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
@@ -75,7 +76,7 @@ class UserEditorTest {
             // The numbers are read in the save's own transaction (1.190.0, point 43).
             if (hit == null && function == cannedTaxNumberChange.first) return RuleAnswer.Value(cannedTaxNumberChange.second(args))
             // RULEBOOK §11 (1.174.0, 1.191.0): every write asks whose account it is (`UserEditorHomeCompanyTest`).
-            if (hit == null && function in setOf("homeCompanyEditRefusal", "isHomeOrganization", "ownCompanyIsAnother")) return RuleAnswer.Value(cannedWriteRules.getValue(function)(args))
+            if (hit == null && function in setOf("homeCompanyEditRefusal", "isHomeOrganization", "ownCompanyIsAnother") + cannedMemberDetails.keys) return RuleAnswer.Value(cannedWriteRules.getValue(function)(args))
             if (hit == null) {
                 missed += "$function $args"
                 return RuleAnswer.NoAnswer("not canned: $function")
@@ -123,6 +124,7 @@ class UserEditorTest {
         jobs: Map<String, List<StoredDocument>> = emptyMap(),
         tellScope: CoroutineScope? = null,
         told: MutableList<Pair<JsonObject, Int>> = mutableListOf(),
+        reads: UserDeleteReads? = null,
     ): Setup {
         val engine = Canned(canned.map { it.jsonObject })
         val sink = FakeSink()
@@ -133,6 +135,7 @@ class UserEditorTest {
             engine, writer, listener, online, readWaitMillis = 1_000, rowCopier = LinkedRowCopier(engine, writer, NoClaims),
             lateScope = tellScope ?: CoroutineScope(Dispatchers.Default),
             removed = tellScope?.let { ManagerRemovedTelling { _, person, jobCount -> told += person to jobCount } },
+            reads = reads,
         )
         return Setup(engine, sink, listener, editor, online)
     }
@@ -392,7 +395,8 @@ class UserEditorTest {
 
     @Test
     fun anotherCompanysPersonGetsThisCompanysLineManagerRecord() = runTest {
-        val s = setup()
+        // Whose entry is theirs is asked with the emails this company gave them (1.195.0).
+        val s = setup(reads = AddressReads())
         val visitor = JsonObject(operative + ("organizationId" to JsonPrimitive("org2")))
         val roster = listOf(admin, lineManager, otherManager, visitor)
         val edit = UserEdit(loaded(s.engine, visitor, roster = roster), lineManagers = LineManagerPick(listOf("m2"), none = false))

@@ -73,6 +73,21 @@ class MyProfileEditContentTest {
         assertEquals(52f, (save.bottom - save.top).value, 0.6f)
     }
 
+    /** 1.195.0: in a company that is not their own, its number of them, or why there is none; one that was not read is not typed over. */
+    @Test fun theNumberThisCompanyHasOrWhyThereIsNone() {
+        val states = listOf("…" to false, "Not loaded" to false, "Not set" to true)
+        var state by mutableStateOf(states.first())
+        val none = profile().copy(mobile = null, mobileSaved = "")
+        rule.showUnderEachCondition(content = { MyProfileContent(AccountLoad.Ready(none.copy(mobileNoneText = state.first, detailsRead = state.second)), onBack = {}) }) {
+            for (shown in states) {
+                rule.runOnIdle { state = shown }
+                rule.onNodeWithTag("settingsProfileDetail.page").performScrollToNode(hasTestTag("settingsProfileDetail.mobileNumber"))
+                rule.onNodeWithText(shown.first).assertTextNotCut()
+                rule.onNodeWithTag("settingsProfileDetail.mobileNumber").apply { if (shown.second) assertIsEnabled() else assertIsNotEnabled() }
+            }
+        }
+    }
+
     /** iOS `SettingsStickySaveBar`: what Save does, until something is changed; then that it would be lost. */
     @Test fun theBarSaysWhatSaveDoesAsIos() {
         var edit by mutableStateOf(ProfileEdit())

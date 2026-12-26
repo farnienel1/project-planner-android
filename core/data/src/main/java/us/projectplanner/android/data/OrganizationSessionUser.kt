@@ -4,14 +4,19 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.rulebook.MemberDetailsHere
+import us.projectplanner.android.rulebook.MemberDetailsRead
 import us.projectplanner.android.rulebook.OrganizationSessionProfile
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.detailsKeptHere
+import us.projectplanner.android.rulebook.memberDetailsPath
 import us.projectplanner.android.rulebook.memberLineManagerPathAnswer
 import us.projectplanner.android.rulebook.memberNamePath
 import us.projectplanner.android.rulebook.organizationOpenDecision
@@ -36,13 +41,18 @@ data class OrganizationSessionInputs(
     val lineManagerRecord: JsonObject?,
     /** `organizations/{org}/memberNames/{uid}` as read, or none: the name this company has for them (RULEBOOK §11). */
     val memberName: JsonObject? = null,
+    /**
+     * `organizations/{org}/memberDetails/{uid}` as read: what this company keeps of them (RULEBOOK §11, 1.195.0). Null: their
+     * details are on their account (`detailsKeptHere` says no: it names no company).
+     */
+    val details: MemberDetailsHere? = null,
 )
 
 /**
  * The person as a company that is not their home one sees them (P46, P264, P265; RULEBOOK §14 "Opening a company that
  * is not the home company"; iOS `loadDeviceSessionProfile`). Reads, as iOS does, `users/{uid}/orgMemberships/{org}`
- * and `organizations/{org}/memberLineManagers/{uid}`, and `organizations/{org}/memberNames/{uid}`, whose name is what the
- * person signs and sends with here (server, then this phone's copy). Whether the company opens is the
+ * and `organizations/{org}/memberLineManagers/{uid}`, `organizations/{org}/memberNames/{uid}`, whose name is what the
+ * person signs and sends with here, and `organizations/{org}/memberDetails/{uid}`, their details here (server, then this phone's copy). Whether the company opens is the
  * rulebook's `organizationOpenDecision`; the users document the app reads there is the rulebook's
  * `organizationSessionUser`. Nothing is written (iOS: "Does not write `users/{uid}`").
  */
@@ -101,13 +111,19 @@ class OrganizationSessionUser(private val engine: RulebookEngine, private val re
         }
         val recordPath = engine.memberLineManagerPathAnswer(organizationId, uid) ?: return Result.RulesUnavailable
         val namePath = engine.memberNamePath(organizationId, uid) ?: return Result.RulesUnavailable
-        // Both at once: on a weak signal each can take the server's whole limit.
+        val detailsPath = if (engine.detailsKeptHere(organizationId, homeOrganizationOf(user)) ?: return Result.RulesUnavailable) {
+            engine.memberDetailsPath(organizationId, uid) ?: return Result.RulesUnavailable
+        } else {
+            null
+        }
+        // All at once: on a weak signal each can take the server's whole limit.
         val inputs = coroutineScope {
             // iOS `readMemberLineManagerRecord`: a failed read is no record (the rulebook then gives none here).
             val record = async { recordPath.value?.let { stored(it) } }
             // No entry, or a failed read: the name on their account, as everywhere the company's names are laid over the roster.
             val name = async { stored(namePath) }
-            OrganizationSessionInputs(membership, membersRole, creatorUserId, record.await(), name.await())
+            val details = async { detailsPath?.let { at -> at.value?.let { details(it) } ?: MemberDetailsHere.Failed } }
+            OrganizationSessionInputs(membership, membersRole, creatorUserId, record.await(), name.await(), details.await())
         }
         val answer = engine.organizationSessionUser(
             organizationId = organizationId,
@@ -125,7 +141,16 @@ class OrganizationSessionUser(private val engine: RulebookEngine, private val re
         // `isSuperAdmin` also counts a membership's flag, which the document does not (1.130.1).
         val level = engine.permissionLevelOf(answer.user) ?: return Result.RulesUnavailable
         if (level != answer.profile.level) return Result.RulesUnavailable
-        return Result.Ready(answer.profile, answer.user, inputs)
+        // What this company keeps of them, never what their account says (`organizationDetailsPerson`, 1.195.0).
+        val here = inputs.details?.let { engine.withDetailsHere(organizationId, answer.user, it) ?: return Result.RulesUnavailable } ?: answer.user
+        return Result.Ready(answer.profile, here, inputs)
+    }
+
+    /** The record at [path]: "none" is an answer, a read that failed is not. */
+    private suspend fun details(path: String): MemberDetailsHere = when (val read = reader.serverThenCache(path)) {
+        is DocumentRead.Found -> MemberDetailsHere(FirestoreJson.document(read.data), MemberDetailsRead.Loaded)
+        DocumentRead.Missing -> MemberDetailsHere(null, MemberDetailsRead.Loaded)
+        is DocumentRead.Failed -> MemberDetailsHere.Failed
     }
 
     /** The document at [path]; null when there is none or the read failed. */
@@ -137,11 +162,16 @@ class OrganizationSessionUser(private val engine: RulebookEngine, private val re
  * [stored], a copy of `users/{uid}` read after the session opened (a live listener's snapshot), as the session's
  * company sees it: as stored in the home company; in another company the rulebook's `organizationSessionUser` over it
  * with the inputs the session read ([Session.otherCompany]), so a snapshot never puts the home company's document
- * back in its place (review M2). Null when the engine had no answer.
+ * back in its place (review M2). [details]: this company's record of them; of the account's own there nothing is left
+ * (1.195.0). Null when the engine had no answer.
  */
-suspend fun RulebookEngine.sessionUserDocument(session: Session, stored: JsonObject): JsonObject? {
+suspend fun RulebookEngine.sessionUserDocument(
+    session: Session,
+    stored: JsonObject,
+    details: MemberDetailsHere? = session.otherCompany?.details,
+): JsonObject? {
     val inputs = session.otherCompany ?: return stored
-    return organizationSessionUser(
+    val user = organizationSessionUser(
         organizationId = session.organizationId,
         userId = session.uid,
         user = stored,
@@ -150,7 +180,8 @@ suspend fun RulebookEngine.sessionUserDocument(session: Session, stored: JsonObj
         creatorUserId = inputs.creatorUserId,
         lineManagerRecord = inputs.lineManagerRecord,
         memberName = inputs.memberName,
-    )?.user
+    )?.user ?: return null
+    return if (details == null) user else withDetailsHere(session.organizationId, user, details)
 }
 
 /** The signed-in person's own name and photo, as `parseUserDocument` reads them. Display only. */
@@ -169,11 +200,14 @@ data class SignedInPerson(val firstName: String?, val surname: String?, val disp
  */
 fun signedInPerson(engine: RulebookEngine, listener: PlannedListener, session: Session): Flow<SignedInPerson> {
     val last = MutableStateFlow(SignedInPerson.of(session.user))
-    return listener.listenDocument("users/${session.uid}")
-        .mapNotNull { it.documents.firstOrNull()?.data }
+    // In a company that is not their own the photo is this company's (1.195.0); in their own nothing more is read.
+    return combine(listener.listenDocument("users/${session.uid}"), ownDetails(engine, listener, session)) { rows, here -> rows.documents.firstOrNull()?.data?.let { it to here } }
+        .filterNotNull()
+        // Until the record is read the last one shown stays, not a person without a photo.
+        .filter { (_, here) -> here?.read != MemberDetailsRead.Loading }
         .distinctUntilChanged()
-        .mapLatestAgain(listener.retryAsks, { it == null }) { stored ->
-            engine.sessionUserDocument(session, stored)
+        .mapLatestAgain(listener.retryAsks, { it == null }) { (stored, here) ->
+            engine.sessionUserDocument(session, stored, here)
                 ?.let { engine.parseUserDocument(session.uid, it, session.annualLeaveDefaults, session.timeZone) }
                 ?.let { SignedInPerson.of(it) }
         }

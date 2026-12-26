@@ -15,6 +15,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.rulebook.MemberDetailsHere
+import us.projectplanner.android.rulebook.MemberDetailsRead
 
 /**
  * Opening a company that is not the person's home one (P46, P264, P265) with a stand-in engine. The stand-in answers
@@ -57,7 +59,7 @@ class OrganizationSessionUserTest {
         "message" to (message?.let(::JsonPrimitive) ?: JsonNull),
     ))
 
-    private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
+    private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf<String, (JsonArray) -> JsonElement>(
         "memberLineManagerPath" to { a ->
             JsonPrimitive("organizations/${(a[0] as JsonPrimitive).content}/memberLineManagers/${(a[1] as JsonPrimitive).content}")
         },
@@ -69,7 +71,7 @@ class OrganizationSessionUserTest {
         },
         // Web `permissionLevelOf` for the `role` field only.
         "permissionLevelOf" to { a -> JsonPrimitive((a[0].jsonObject["role"] as? JsonPrimitive)?.content ?: "operative") },
-    )
+    ) + cannedMemberDetails
 
     private val docs = mutableMapOf<String, DocumentRead>()
     private val reader = object : DocumentReader {
@@ -112,8 +114,9 @@ class OrganizationSessionUserTest {
 
     @Test fun theSessionDocumentIsTheRulebooksAsGiven() = runTest {
         val ready = user().load("u1", "orgB", home, orgB) as OrganizationSessionUser.Result.Ready
-        // Review M1: no Kotlin shaping; the home company's `employmentType` is not added back.
-        assertSame(sessionDocument, ready.userDocument)
+        // Review M1: no Kotlin shaping; the home company's `employmentType` is not added back. Of the details of the person,
+        // which the document here has none of, nothing is added either (`organizationDetailsPerson`, 1.195.0).
+        assertEquals(sessionDocument, ready.userDocument)
         assertNull(ready.userDocument["employmentType"])
     }
 
@@ -152,6 +155,37 @@ class OrganizationSessionUserTest {
         }
     }
 
+    /**
+     * 1.195.0: a second company keeps its own mobile number, photo, trade and leave settings of them; none of the account's is
+     * left, also in a later copy of their document. Failed before: the other company's number was theirs here too.
+     */
+    @Test fun theirDetailsHereAreThisCompanys() = runTest {
+        val account = JsonObject(mapOf("mobileNumber" to JsonPrimitive("07700 900001"), "annualLeaveDaysPerYear" to JsonPrimitive(30)))
+        // As the rulebook's copy: the company their account names is beside the open one.
+        val plain = JsonObject(sessionDocument + ("homeOrganizationId" to JsonPrimitive("orgA")))
+        sessionDocument = JsonObject(plain + account)
+        suspend fun ready() = user().load("u1", "orgB", home, orgB) as OrganizationSessionUser.Result.Ready
+        val at = "organizations/orgB/memberDetails/u1"
+        docs[at] = DocumentRead.Found(mapOf("mobileNumber" to "07700 900222"), fromCache = false)
+        val here = JsonObject(plain + ("mobileNumber" to JsonPrimitive("07700 900222")))
+        val opened = ready()
+        assertEquals(here to MemberDetailsRead.Loaded, opened.userDocument to opened.inputs.details!!.read)
+        assertEquals(here, CannedEngine(rules).sessionUserDocument(session(opened.inputs), home))
+        // None there is an answer; one that could not be read is not, and still nothing of the account shows.
+        docs[at] = DocumentRead.Missing
+        assertEquals(plain to MemberDetailsHere(null, MemberDetailsRead.Loaded), ready().let { it.userDocument to it.inputs.details })
+        docs[at] = DocumentRead.Failed(IllegalStateException("offline"))
+        assertEquals(plain to MemberDetailsHere.Failed, ready().let { it.userDocument to it.inputs.details })
+    }
+
+    /** An account that names no company has its details itself: nothing is read, and the document stays the rulebook's own. */
+    @Test fun anAccountThatNamesNoCompanyKeepsItsDetails() = runTest {
+        docs["organizations/orgB/memberDetails/u1"] = DocumentRead.Found(mapOf("mobileNumber" to "07700 900222"), fromCache = false)
+        val ready = user().load("u1", "orgB", JsonObject(home - "organizationId"), orgB) as OrganizationSessionUser.Result.Ready
+        assertNull(ready.inputs.details)
+        assertSame(sessionDocument, ready.userDocument)
+    }
+
     /** On a weak signal every read takes the server's whole limit: the membership, then the other two at once. Failed before: 24 seconds. */
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test fun theLineManagerAndTheNameAreReadTogether() = runTest {
@@ -187,7 +221,7 @@ class OrganizationSessionUserTest {
     }
 
     @Test fun withoutARulebookAnswerNothingOpens() = runTest {
-        for (missing in listOf("organizationOpenDecision", "organizationSessionUser", "memberLineManagerPath", "memberNamePath", "permissionLevelOf")) {
+        for (missing in listOf("organizationOpenDecision", "organizationSessionUser", "memberLineManagerPath", "memberNamePath", "permissionLevelOf", "detailsKeptHere", "memberDetailsPath", "organizationDetailsPerson")) {
             assertEquals(missing, OrganizationSessionUser.Result.RulesUnavailable, user(CannedEngine(rules - missing)).load("u1", "orgB", home, orgB))
         }
         // "wait" is never asked for; with no words it is no answer.

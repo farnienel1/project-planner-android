@@ -576,6 +576,7 @@ internal fun LeaveReportContent(ui: PageState<LeaveReportPage>, onBack: () -> Un
         stateItems(ui, "leaveReport") { page ->
             when (page) {
                 LeaveReportPage.NotOnTeam -> item { EmptyCard(stringResource(R.string.leave_report_not_on_team), "leaveReport.notOnTeam") }
+                is LeaveReportPage.DetailsNotRead -> item { EmptyCard(page.message, "leaveReport.detailsNotRead") }
                 is LeaveReportPage.Shown -> {
                     val yearTitle = page.selected?.title
                     item { GroupTitle(stringResource(R.string.leave_report_summary)) }

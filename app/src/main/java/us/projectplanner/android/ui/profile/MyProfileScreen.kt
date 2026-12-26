@@ -291,11 +291,11 @@ class MyProfileViewModel internal constructor(
                 val p = (profile.value as? AccountLoad.Ready)?.value ?: shown
                 if (start.mobileDirty(p)) {
                     val next = start.mobileShown(p).trim()
-                    val result = writer.saveMobileNumber(s, p.storedUser, next, queuedMobile = start.queued.mobile) {
+                    val result = writer.saveMobileNumber(s, p.storedUser, next, queuedMobile = start.queued.mobile, shownMobile = p.mobileSaved) {
                         // Pending sync, and the server confirms it later: the same copy then (known issue #47).
                         val row = p.linkedRow ?: return@saveMobileNumber
                         lateCopies.launch {
-                            val note = rowCopier.copyOwnMobile(s, row, next).rowCopyNote() ?: return@launch
+                            val note = rowCopier.copyOwnMobile(s, row, next, previousMobile = p.mobileSaved).rowCopyNote() ?: return@launch
                             if (generation == discards) editState.update { it.copy(mobileNote = note) }
                         }
                     }
@@ -308,7 +308,7 @@ class MyProfileViewModel internal constructor(
                         // A Ready profile has always read the organisation's users (`AccountData.profile` waits for
                         // them), so `linkedRow` is null only when the rulebook could not parse them: no copy is made and
                         // the line says the rules could not be read. "No row of theirs" is the copier's own outcome.
-                        val copy = p.linkedRow?.let { rowCopier.copyOwnMobile(s, it, next) } ?: LinkedRowCopyResult.RulesUnavailable
+                        val copy = p.linkedRow?.let { rowCopier.copyOwnMobile(s, it, next, previousMobile = p.mobileSaved) } ?: LinkedRowCopyResult.RulesUnavailable
                         copy.rowCopyNote()?.let { mobileNote = it }
                     }
                     if (result.kept()) {
@@ -562,7 +562,8 @@ private fun ProfilePage(
                         ValueRow(stringResource(R.string.profile_email), it, "settingsProfileDetail.email")
                     }
                     CardDivider()
-                    MobileRow(edit.mobileShown(p), enabled = !edit.saving, onChange = actions.onMobile)
+                    // In a company that is not their own, its number of them (1.195.0): nothing is typed over one not read.
+                    MobileRow(edit.mobileShown(p), enabled = !edit.saving && p.detailsRead, none = p.mobileNoneText, onChange = actions.onMobile)
                     edit.mobileNote?.let { NoteLine(it, mobile = true, tag = "settingsProfileDetail.mobileNumberMessage") }
                     CardDivider()
                     if (p.organizationName != null) {
@@ -661,13 +662,13 @@ private fun PayNotRead(message: String, onRetry: () -> Unit) {
 
 /** iOS `mobileRow`: "Mobile number" with the number editable at the end of the row. */
 @Composable
-private fun MobileRow(value: String, enabled: Boolean, onChange: (String) -> Unit) {
+private fun MobileRow(value: String, enabled: Boolean, none: String?, onChange: (String) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = SettingsCardInset, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.profile_mobile), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
         Spacer(Modifier.width(12.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
             if (value.isEmpty()) {
-                Text(stringResource(R.string.profile_mobile_hint), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.End)
+                Text(none ?: stringResource(R.string.profile_mobile_hint), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.End)
             }
             BasicTextField(
                 value = value,

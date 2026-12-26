@@ -20,6 +20,7 @@ import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.SinkOp
 import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.data.write.cannedWriteRules
 import java.io.File
@@ -142,12 +143,42 @@ class ProfilePhotoSaverTest {
         assertEquals("u1", fields["updatedBy"])
     }
 
-    /** 1.179.0 (P796): the one photo of somebody of another company is changed there; asked before anything is uploaded. */
-    @Test fun thePhotoOfAnotherCompanysPersonIsRefusedBeforeItsUpload() = runTest {
-        val sam = PhotoOwner("o1", JsonPrimitive("org2"), "Sam")
+    private val sam = PhotoOwner("o1", JsonPrimitive("org2"), "Sam")
+    private val onTheRecord = mapOf(
+        "profilePhotoURL" to url, "profilePhotoUpdatedAt" to "SERVER_TIME", "updatedAt" to "SERVER_TIME", "updatedBy" to "u1", "updatedFrom" to "android",
+    )
+
+    /** 1.195.0: an admin's photo of somebody of another company is this company's own of them; their account is not written. */
+    @Test fun thePhotoOfAnotherCompanysPersonGoesOnThisCompanysRecord() = runTest {
+        assertEquals(ProfilePhotoOutcome.Saved, saver().save(session.copy(permissionLevel = "admin"), jpeg(), sam))
+        assertEquals(listOf("organizations/org1/userProfiles/o1/profile.jpg" to "image/jpeg"), store.puts)
+        val op = sink.batches.single().single() as SinkOp.SetDoc
+        assertEquals("organizations/org1/memberDetails/o1" to true, op.path to op.merge)
+        assertEquals(onTheRecord, op.fields)
+    }
+
+    /** Edit user says who saves as an administrator (the company's creator too, whatever the session's level), as its own Save asks. */
+    @Test fun editUsersOwnAnswerDecidesWhoSavesAsAnAdministrator() = runTest {
+        assertEquals(ProfilePhotoOutcome.Saved, saver().save(session, jpeg(), sam.copy(byAdministrator = true)))
+        assertEquals("organizations/org1/memberDetails/o1", (sink.batches.single().single() as SinkOp.SetDoc).path)
+        assertEquals(
+            ProfilePhotoOutcome.Refused("Change this in Sam's own company."),
+            saver().save(session.copy(permissionLevel = "admin"), jpeg(), sam.copy(byAdministrator = false)),
+        )
+    }
+
+    /** One who may not write that record: said before anything is uploaded. No answer: nothing either. */
+    @Test fun whoMayNotChangeItHereIsRefusedBeforeItsUpload() = runTest {
         assertEquals(ProfilePhotoOutcome.Refused("Change this in Sam's own company."), saver().save(session, jpeg(), sam))
-        assertEquals(ProfilePhotoOutcome.RulesUnavailable, saver(CannedEngine(answers() - "homeCompanyEditRefusal")).save(session, jpeg(), sam))
+        for (missing in listOf("detailsKeptHere", "memberDetailsWrites", "homeCompanyEditRefusal")) {
+            assertEquals(missing, ProfilePhotoOutcome.RulesUnavailable, saver(CannedEngine(answers() - missing)).save(session, jpeg(), sam))
+        }
         assertTrue(store.puts.isEmpty() && sink.written.isEmpty())
+    }
+
+    @Test fun aRefusedRecordIsNotSaved() = runTest {
+        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        assertTrue(saver().save(session.copy(permissionLevel = "admin"), jpeg(), sam) is ProfilePhotoOutcome.Failed)
     }
 
     /** Their own photo, in any company: the session's copy names their own beside the open one. */
@@ -158,7 +189,8 @@ class ProfilePhotoSaverTest {
         )
         assertEquals(PhotoOwner("u1", JsonPrimitive("org2"), "Ann"), PhotoOwner.self(second))
         assertEquals(ProfilePhotoOutcome.Saved, saver().save(second, jpeg()))
-        assertEquals("users/u1", sink.written.single().first)
+        // That company's own of them (1.195.0).
+        assertEquals("organizations/org1/memberDetails/u1" to onTheRecord, sink.written.single())
     }
 
     /** Who may: §24's answer for that person's own photo path, asked as the viewer. No answer is never a yes. */

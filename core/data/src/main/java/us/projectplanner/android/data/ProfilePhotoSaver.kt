@@ -5,13 +5,16 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.rulebook.ProfilePhotoWrite
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.detailsKeptHere
 import us.projectplanner.android.rulebook.fileDeletePermission
 import us.projectplanner.android.rulebook.homeCompanyEditRefusal
 import us.projectplanner.android.rulebook.profilePhotoStoragePath
@@ -50,15 +53,18 @@ sealed interface ProfilePhotoOutcome {
     data class Failed(val message: String?) : ProfilePhotoOutcome
 }
 
-/** Whose photo is changed: their id, the company their account names ([homeOrganizationOf]) and their first name as shown. */
-data class PhotoOwner(val id: String, val homeOrganizationId: JsonElement?, val firstName: String?) {
+/**
+ * Whose photo is changed: their id, the company their account names ([homeOrganizationOf]) and their first name as shown.
+ * [byAdministrator]: whether the page saves as an administrator, the company's creator included; null asks the session's level.
+ */
+data class PhotoOwner(val id: String, val homeOrganizationId: JsonElement?, val firstName: String?, val byAdministrator: Boolean? = null) {
     companion object {
         /** The signed-in person, on My Profile. */
         fun self(session: Session) = PhotoOwner(session.uid, homeOrganizationOf(session.userDocument), session.user.text("firstName"))
 
         /** The person on Edit user. */
         fun of(loaded: EditUserState.Ready) =
-            PhotoOwner(loaded.stored.text("id").orEmpty(), homeOrganizationOf(loaded.stored), loaded.person.text("firstName"))
+            PhotoOwner(loaded.stored.text("id").orEmpty(), homeOrganizationOf(loaded.stored), loaded.person.text("firstName"), loaded.sections.adminMembershipWrite)
     }
 }
 
@@ -91,8 +97,8 @@ internal suspend fun mayReplaceProfilePhoto(engine: RulebookEngine, session: Ses
  * `FirebaseBackend.uploadUserProfilePhoto`, `updateUserProfilePhotoURL`):
  *
  * 1. online only: `offlineAvailability` ([PROFILE_PHOTO_ACTION]) and `OFFLINE_ONLINE_ONLY_MESSAGE`; then
- *    `homeCompanyEditRefusal` on `profilePhotoURL`: the one photo of somebody whose own company is another one is changed
- *    there, or by themselves (1.179.0, P796), so nothing of it is uploaded;
+ *    `homeCompanyEditRefusal` on what a new photo writes on the account and on what this person may not write here: of somebody
+ *    whose own company is another one the photo is this company's own of them (1.195.0), an admin's or their own to change;
  * 2. the photo, already redrawn as JPEG on the phone, goes through the shared [StorageUploader] (`photoPrepareRefusal`,
  *    `uploadAllowed('profile_photo')` on its bytes, the detected type) to `profilePhotoStoragePath(orgId, personId)`, which
  *    replaces the old photo (a fixed name);
@@ -100,6 +106,8 @@ internal suspend fun mayReplaceProfilePhoto(engine: RulebookEngine, session: Ses
  * 4. `users/{personId}` gets `profilePhotoWriteFields(url)` as a partial update: its `set` / `remove`, its `serverTimeFields`
  *    as the server time, and `writeMetadataFields(uid, 'android')` when it says so. The write waits for the server's
  *    own answer, as iOS awaits `updateData` (at most [FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS], then Pending sync).
+ *    Of somebody whose details this company keeps (`detailsKeptHere`) they go on its own record of them instead
+ *    (`memberDetailsWrites`, [memberDetailsSplit]; web `ownDetailsSave.ts`), and their account is not written.
  *
  * A failed upload writes nothing; a failed link or write after a good upload leaves the new file in Storage and the
  * stored URL as it was, as iOS (no clean-up: the next photo replaces the same object). Once the bytes are in Storage the
@@ -134,10 +142,19 @@ class ProfilePhotoSaver(
             is ActionGate.Disabled -> return ProfilePhotoOutcome.Offline(g.message)
             ActionGate.RulesUnavailable -> return ProfilePhotoOutcome.RulesUnavailable
         }
-        val refusal = engine.homeCompanyEditRefusal(
-            session.organizationId, owner.homeOrganizationId, listOf(PROFILE_PHOTO_URL), owner.firstName, privatePay = null, isSelf = personId == session.uid,
-        ) ?: return ProfilePhotoOutcome.RulesUnavailable
-        refusal.value?.let { return ProfilePhotoOutcome.Refused(it) }
+        val kept = engine.detailsKeptHere(session.organizationId, owner.homeOrganizationId) ?: return ProfilePhotoOutcome.RulesUnavailable
+        val changed = if (!kept) listOf(PROFILE_PHOTO_URL) else {
+            val asked = ProfilePhotoWrite(JsonObject(mapOf(PROFILE_PHOTO_URL to JsonPrimitive(""))), emptyList(), emptyList(), withWriteMetadata = true)
+            val split = split(session, owner, asked) ?: return ProfilePhotoOutcome.RulesUnavailable
+            split.account.set.keys + split.account.remove + split.refused
+        }
+        if (changed.isNotEmpty()) {
+            val refusal = engine.homeCompanyEditRefusal(
+                session.organizationId, owner.homeOrganizationId, changed, owner.firstName, privatePay = null, isSelf = personId == session.uid,
+            ) ?: return ProfilePhotoOutcome.RulesUnavailable
+            refusal.value?.let { return ProfilePhotoOutcome.Refused(it) }
+            if (kept) return ProfilePhotoOutcome.Failed(null)
+        }
         val path = engine.profilePhotoStoragePath(session.organizationId, personId) ?: return ProfilePhotoOutcome.RulesUnavailable
         // The object's own name (`PROFILE_PHOTO_OBJECT_NAME`, "profile.jpg") is the file name `uploadAllowed` checks.
         val source = UploadSource(jpeg, path.substringAfterLast('/'), JPEG, photo = true)
@@ -147,10 +164,16 @@ class ProfilePhotoSaver(
             UploadOutcome.RulesUnavailable -> return ProfilePhotoOutcome.RulesUnavailable
             is UploadOutcome.Failed -> return ProfilePhotoOutcome.Failed(uploaded.message)
         }
-        return withContext(NonCancellable) { storeLink(session, personId, path) }
+        return withContext(NonCancellable) { storeLink(session, owner, kept, path) }
     }
 
-    private suspend fun storeLink(session: Session, personId: String, path: String): ProfilePhotoOutcome {
+    /** [fields] split between the account and this company's record of [owner], whose own company is another one. */
+    private suspend fun split(session: Session, owner: PhotoOwner, fields: ProfilePhotoWrite): MemberDetailsSplit? = memberDetailsSplit(
+        engine, writer, session.organizationId, owner.homeOrganizationId, owner.id, fields.set, fields.remove, fields.serverTimeFields,
+        writerUserId = session.uid, writerIsAdmin = owner.byAdministrator ?: (session.permissionLevel == ADMIN),
+    )
+
+    private suspend fun storeLink(session: Session, owner: PhotoOwner, kept: Boolean, path: String): ProfilePhotoOutcome {
         val url = try {
             links.downloadUrl(path)
         } catch (e: CancellationException) {
@@ -159,8 +182,12 @@ class ProfilePhotoSaver(
             return ProfilePhotoOutcome.Failed(e.message)
         }
         val fields = engine.profilePhotoWriteFields(url) ?: return ProfilePhotoOutcome.RulesUnavailable
-        val result = writer.update(
-            path = "users/$personId",
+        val result = if (kept) {
+            val split = split(session, owner, fields) ?: return ProfilePhotoOutcome.RulesUnavailable
+            if (split.refused.isNotEmpty()) return ProfilePhotoOutcome.Failed(null)
+            writer.batch(split.ops(owner.id), session.uid, SyncWriteTrigger.USER_ACTION, wait = null)
+        } else writer.update(
+            path = "users/${owner.id}",
             write = RulebookWrite(fields.set, fields.remove),
             uid = session.uid,
             trigger = SyncWriteTrigger.USER_ACTION,
@@ -185,5 +212,6 @@ class ProfilePhotoSaver(
 
         /** The field of `users/{uid}` a photo change writes (`profilePhotoWriteFields`). */
         const val PROFILE_PHOTO_URL = "profilePhotoURL"
+        const val ADMIN = "admin"
     }
 }

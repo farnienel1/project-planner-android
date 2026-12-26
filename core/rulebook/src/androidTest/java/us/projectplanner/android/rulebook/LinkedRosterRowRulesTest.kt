@@ -253,6 +253,7 @@ class LinkedRosterRowRulesTest {
                 input.getValue("user").jsonObject, input.getValue("row").jsonObject, LinkedRowActor.entries.single { it.token == input.text("actor") },
                 privatePay = input["privatePay"] == JsonPrimitive(true), organizationId = input.text("organizationId").orEmpty(),
                 homeOrganizationId = input["homeOrganizationId"], activeHere = input["activeHere"]?.jsonPrimitive?.booleanOrNull,
+                previousMobile = input.text("previousMobile"),
             )
             assertEquals("${sample["name"]}", sample["expected"], answer)
         }

@@ -306,6 +306,9 @@ sealed interface BalanceUi {
     /** The leave was not read: nothing here, the page's own card says why. */
     data object LeaveNotRead : BalanceUi
 
+    /** The person's leave settings in this company, which is not their own, could not be read: the rulebook's [message], no figure. */
+    data class DetailsNotRead(val message: String) : BalanceUi
+
     /** Waiting for the pay record, the adjustments or the bank holidays (the rest of the page is already shown). */
     data object Loading : BalanceUi
 
@@ -872,6 +875,7 @@ class AnnualLeaveViewModel @Inject constructor(
             LeaveBalance.HolidaysMissing -> BalanceUi.HolidaysMissing
             LeaveBalance.AdjustmentsFailed -> BalanceUi.AdjustmentsFailed
             LeaveBalance.LeaveNotRead -> BalanceUi.LeaveNotRead
+            is LeaveBalance.DetailsNotRead -> BalanceUi.DetailsNotRead(balance.message)
             LeaveBalance.Loading -> BalanceUi.Loading
             is LeaveBalance.Shown -> hero(balance) ?: BalanceUi.RulesUnavailable
         }

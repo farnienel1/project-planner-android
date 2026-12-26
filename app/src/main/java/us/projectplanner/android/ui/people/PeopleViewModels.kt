@@ -500,7 +500,7 @@ class PersonViewModel @Inject constructor(private val config: PlatformConfigRepo
             segment = segmentOf(state.segment),
             ghost = (p["ghost"] as? JsonPrimitive)?.content == "true",
             email = p.text("email").orEmpty(),
-            mobile = p.text("mobileNumber")?.trim().orEmpty(),
+            mobile = state.mobileText ?: p.text("mobileNumber")?.trim().orEmpty(),
             lastActive = (p["lastSeenAtMs"] as? JsonPrimitive)?.content?.toDoubleOrNull()?.let { lastActive(it.toLong(), zone) },
             trade = state.trade,
             pay = state.pay,

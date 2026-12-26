@@ -76,9 +76,9 @@ private fun turned(ask: JsonObject): JsonObject {
 /**
  * What the rules on the level and the status in a second company answer (RULEBOOK §11, 1.191.0), for what the tests have.
  * [StatusHereFakesTest] holds them against every sample of the contract; the real ones answer on the emulator
- * (`OrganizationRosterRulesTest`, `LinkedRosterRowRulesTest`).
+ * (`OrganizationRosterRulesTest`, `LinkedRosterRowRulesTest`). With them this company's own details of a person ([cannedMemberDetails]).
  */
-internal val cannedStatusHere: Map<String, (JsonArray) -> JsonElement> = mapOf(
+internal val cannedStatusHere: Map<String, (JsonArray) -> JsonElement> = mapOf<String, (JsonArray) -> JsonElement>(
     "isActiveHere" to { a ->
         val ask = a[0].jsonObject
         val person = ask.getValue("person").jsonObject
@@ -98,4 +98,4 @@ internal val cannedStatusHere: Map<String, (JsonArray) -> JsonElement> = mapOf(
     "parseUserEmailClaim" to { a -> (a.single() as? JsonObject)?.get("userId") ?: JsonNull },
     "ownStaffRows" to { a -> JsonArray(ownRows(a[0].jsonObject)) },
     "staffRowsActiveWrites" to { a -> turned(a[0].jsonObject) },
-)
+) + cannedMemberDetails
