@@ -36,7 +36,7 @@ class LayoutOpRendererTest {
          ]}
     """.trimIndent()
 
-    private class Recorder(val pictures: Set<String>) : LayoutCanvas {
+    private class Recorder(val pictures: Set<String>, val tooLarge: Set<String> = emptySet()) : LayoutCanvas {
         val calls = mutableListOf<String>()
         override fun startPage(number: Int, width: Double, height: Double) { calls += "start $number ${width}x$height" }
         override fun finishPage() { calls += "finish" }
@@ -44,7 +44,10 @@ class LayoutOpRendererTest {
         override fun line(op: LayoutOp.Line) { calls += "line ${op.width} ${op.dash}" }
         override fun circle(op: LayoutOp.Circle) { calls += "circle ${op.fill}" }
         override fun text(op: LayoutOp.Text, width: Double) { calls += "text ${op.text} ${op.bold} $width" }
-        override fun image(op: LayoutOp.Image): Boolean = (op.ref in pictures).also { if (it) calls += "image ${op.ref}" }
+        override fun image(op: LayoutOp.Image): Boolean {
+            if (op.ref in tooLarge) throw OutOfMemoryError("no room for ${op.ref}")
+            return (op.ref in pictures).also { if (it) calls += "image ${op.ref}" }
+        }
         override fun missingImage(op: LayoutOp.Image) { calls += "grey ${op.ref} ${op.w}x${op.h}" }
     }
 
@@ -85,6 +88,17 @@ class LayoutOpRendererTest {
         assertTrue("grey logo 40.0x30.0" in canvas.calls)
         assertTrue("grey i1 200.0x150.0" in canvas.calls)
         assertTrue("grey i2 200.0x150.0" in canvas.calls)
+    }
+
+    /** A photo there is no memory for is a grey box like one that could not be read, and the rest is drawn. */
+    @Test fun aPhotoThereIsNoMemoryForIsAGreyBoxAndCounted() {
+        val canvas = Recorder(setOf("logo", "i2"), tooLarge = setOf("i1"))
+        val drawn = LayoutOpRenderer.render(layout(), listOf(1.0, 1.0), canvas)
+        assertTrue("grey i1 200.0x150.0" in canvas.calls)
+        assertTrue("image i2" in canvas.calls)
+        assertEquals("finish", canvas.calls.last())
+        assertEquals(listOf("i1"), drawn.mapNotNull { it.greyBox })
+        assertEquals(listOf("logo", "i1", "i2"), LayoutOpRenderer.render(layout(), listOf(1.0, 1.0), Recorder(emptySet())).mapNotNull { it.greyBox })
     }
 
     @Test fun anAnswerThatIsNotALayoutIsNoLayout() {
