@@ -151,7 +151,7 @@ internal fun PersonLeaveContent(
     done: LeaveDecisionAlert.Done? = null,
     onDoneShown: () -> Unit = {},
     adjust: AdjustActions = AdjustActions(),
-    /** An adjustment was saved: "Success" / "Annual leave adjusted for {name}." or the pending-sync words. */
+    /** An adjustment was saved: "Success" / "Annual leave adjusted for {name}." or that an earlier one was. */
     adjustDone: AdjustDone? = null,
     onAdjustDoneShown: () -> Unit = {},
     /** The reason as typed (Compose state held by the view model, never a flow). */
@@ -329,15 +329,15 @@ private fun LazyListScope.leaveList(list: LeaveListUi, tag: String, emptyTag: St
 
 /**
  * iOS `.alert("Success")` with "Annual leave adjusted for {name}." and OK, both the rulebook's
- * (`ANNUAL_LEAVE_ADJUSTMENT_COPY.successTitle`, `annualLeaveAdjustmentSuccessMessage`). A save held for sync shows the
- * rulebook's `PENDING_SYNC_MESSAGE` in place of "Success" (no answer: "Couldn't load the rules — try again").
+ * (`ANNUAL_LEAVE_ADJUSTMENT_COPY.successTitle`, `annualLeaveAdjustmentSuccessMessage`; no answer: "Couldn't load the
+ * rules — try again"). When an earlier Save was the one saved, `annualLeaveAdjustmentSaveMessage`'s words and no title.
  */
 @Composable
 private fun AdjustDoneAlert(done: AdjustDone, onShown: () -> Unit) {
     if (LocalAppLockCovering.current) return
     val words = when (done) {
         is AdjustDone.Adjusted -> done.message ?: stringResource(R.string.engine_failed)
-        is AdjustDone.PendingSync -> done.message ?: stringResource(R.string.engine_failed)
+        is AdjustDone.EarlierSaved -> done.message
     }
     val title = (done as? AdjustDone.Adjusted)?.title
     AlertDialog(
@@ -454,6 +454,9 @@ private fun AdjustForm(form: AdjustFormUi, reason: String, actions: AdjustAction
             Text(error, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.spokenWhenItAppears().testTag("personLeave.adjust.error"))
         } else if (rulesMissing) {
             RulesUnavailableRow("personLeave.adjust", modifier = Modifier, color = PPInk.RedText, style = MaterialTheme.typography.bodySmall, wordsTag = "personLeave.adjust.error")
+        }
+        form.told?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.AmberText, modifier = Modifier.spokenWhenItAppears().testTag("personLeave.adjust.told"))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(onClick = actions.onCancel, modifier = Modifier.testTag("personLeave.adjust.cancel")) {

@@ -15,6 +15,7 @@ import us.projectplanner.android.rulebook.ServerCopy
 import us.projectplanner.android.rulebook.ServerCopyState
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.newRecordSaveOutcome
+import us.projectplanner.android.rulebook.text
 
 /**
  * A new document of one form ([NewRecordSaver.save]).
@@ -130,6 +131,18 @@ class NewRecordSaver(
         val late = suspend { (answerOf(running.await(), key, mine) as? NewRecordSave.Answer)?.takeIf { it.outcome != NewRecordOutcome.UNKNOWN } }
         return NewRecordSave.Answer(NewRecordOutcome.UNKNOWN, mine.id, running = late.takeIf { settled == null })
     }
+
+    /**
+     * Saves somebody's own report, the frozen copy that is written once (`payeClaimReports`, `overtimeReports`): the same
+     * [snapshot] is the same report. Looked for by its `userId`.
+     */
+    suspend fun saveOwnReport(folder: String, snapshot: JsonObject, uid: String): NewRecordSave =
+        save(
+            NewRecord(
+                form = snapshot.toString(), folder = folder, fields = snapshot, uid = uid, withMetadata = true,
+                serverTimeFields = listOf("generatedAt"), lookBy = LookBy("userId", snapshot.text("userId").orEmpty()),
+            ),
+        )
 
     /** The answer to an earlier press that nobody has seen: compared with what this press asks for. Null: there is none. */
     private suspend fun keptAnswer(key: String, mine: OpenForm, record: NewRecord): NewRecordSave? {

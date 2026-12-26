@@ -1,6 +1,5 @@
 package us.projectplanner.android.ui.filereport
 
-import us.projectplanner.android.ui.components.ServerWaitNote
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -293,7 +292,7 @@ fun FileReportContent(phase: FileReportPhase, actions: FileReportActions) {
 
 @Composable
 private fun FormBody(form: FileReportPhase.Form, actions: FileReportActions) {
-    val enabled = !form.sending && form.serverWait == null
+    val enabled = !form.sending
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp)) {
         Text(
             stringResource(R.string.file_report_header),
@@ -333,10 +332,17 @@ private fun FormBody(form: FileReportPhase.Form, actions: FileReportActions) {
             maxLines = 8,
             modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().spokenField(stringResource(R.string.file_report_details), form.details).testTag("fileReport.details"),
         )
-        form.serverWait?.let { ServerWaitNote(it, "fileReport", Modifier.padding(horizontal = 32.dp, vertical = 14.dp)) }
+        if (form.unknown) {
+            Text(
+                form.form.unknownMessage,
+                style = MaterialTheme.typography.bodyMedium,
+                color = PPInk.AmberText,
+                modifier = Modifier.padding(horizontal = 32.dp, vertical = 14.dp).spokenWhenItAppears().testTag("fileReport.unknown"),
+            )
+        }
         if (form.failed) {
             Text(
-                stringResource(R.string.file_report_failed),
+                form.form.notSentMessage,
                 style = MaterialTheme.typography.bodyMedium,
                 color = PPInk.RedText,
                 modifier = Modifier.padding(horizontal = 32.dp, vertical = 14.dp).spokenWhenItAppears().testTag("fileReport.failed"),
