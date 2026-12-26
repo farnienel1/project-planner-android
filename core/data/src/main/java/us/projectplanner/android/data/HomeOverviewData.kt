@@ -338,7 +338,7 @@ class HomeOverviewData(
             val direction = engine.parseWarningsSortDirection(null) ?: return@flatMapLatest flowOf(HomeWarningsCount.Unavailable)
             val scan = WarningsData(engine, sources, watchHolidays)
             merge(
-                scan.clashes(direction, online).map(::homeWarningsCountOf),
+                WarningsKept().over(scan.clashes(direction, online)).map(::homeWarningsCountOf),
                 scan.scanWindow().transform<List<String>?, HomeWarningsCount> { days -> days?.let(need) },
             )
         }
@@ -463,6 +463,7 @@ class HomeOverviewData(
  * family still loads its own inputs ([WarningsState.Ready.waiting]) it is "Scanning…", no figure. With rows active
  * and a check that could not run, the figure counts the rows that did load and leaves that family out (known issue
  * #465).
+ * When bookings can't be read or a rule has no answer, the count of the last whole list stays, as on the iPhone ([WarningsKept]).
  * With rows active, the count is `warningSeverityCounts`' total ([WarningsState.Ready.counts]: a repeated key once, as
  * iOS `WarningsService.warningCount` over `uniqueActive`), the same figure as the page's hero.
  */
@@ -472,7 +473,7 @@ internal fun homeWarningsCountOf(state: WarningsState): HomeWarningsCount = when
     is WarningsState.Ready -> {
         val total = state.counts?.total ?: state.active.size
         if (state.waiting.isNotEmpty()) HomeWarningsCount.Scanning
-        else if (total == 0 && (state.skipped.isNotEmpty() || state.cacheOnly || state.failedSources > 0)) HomeWarningsCount.Unavailable
+        else if (total == 0 && (state.skipped.isNotEmpty() || state.cacheOnly || state.failedSources > 0 || state.notChecked != null)) HomeWarningsCount.Unavailable
         else HomeWarningsCount.Count(total)
     }
 }

@@ -111,6 +111,17 @@ class ClashApprovalsTest {
         ), batch)
     }
 
+    /** Known issue #67 (4): said as sent before the server is asked, as the iPhone's approve; never when nothing may be written. */
+    @Test fun anApprovalSaysItIsSentBeforeTheServerAnswers() = runTest {
+        val seen = mutableListOf<Int>()
+        approvals().approve(session("manager"), cluster) { seen += sink.batches.size }
+        assertEquals(listOf(0), seen)
+        approvals().approve(session("operative"), cluster) { seen += -1 }
+        online.value = false
+        approvals().approve(session("manager"), cluster) { seen += -2 }
+        assertEquals(listOf(0), seen)
+    }
+
     @Test fun aManagerClashIsApprovedUnderItsOwnKey() = runTest {
         assertEquals(ClashApprovalResult.Saved, approvals().approve(session("admin"), managerClash))
         assertEquals(

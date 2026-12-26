@@ -17,7 +17,6 @@ import androidx.compose.foundation.text.TextAutoSize
 import us.projectplanner.android.ui.components.IosLineLimitShrink
 import androidx.compose.ui.platform.LocalView
 import us.projectplanner.android.ui.components.RulesUnavailableRow
-import us.projectplanner.android.ui.components.BelowStatusBarNavy
 import us.projectplanner.android.ui.components.spokenByItsRow
 import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.feedback.AndroidHaptics
@@ -122,6 +121,7 @@ import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.components.ppNavyHeader
+import us.projectplanner.android.ui.components.ppNavyPlainBar
 
 /** The two job lists (iOS `WorksDashboardListStyle`): title, subtitle and accent. */
 enum class WorksKind(
@@ -281,14 +281,15 @@ internal fun WorksListContent(
     val bare = ui == WorksUi.Loading && !operativeMode
     // One spinner: the page's own while it shows its loading state.
     PPRefreshBox(if (ui == WorksUi.Loading) refresh?.copy(refreshing = false) else refresh, kind.tag, Modifier.fillMaxSize()) {
-        BelowStatusBarNavy(Modifier.fillMaxSize()) { LazyColumn(
+        // iOS's toolbar stays over the list: the back circle and "+" are in sight however far it is scrolled.
+        Column(Modifier.fillMaxSize()) { WorksBar(kind, ui, onCreate, onBack); LazyColumn(
             Modifier
-                .fillMaxSize()
+                .weight(1f).fillMaxWidth()
                 .background(PPInk.Page)
                 .testTag("${kind.tag}.list"),
             state = listState,
         ) {
-            item { Header(kind, ui, bare, onChoose, query, onSearch, onOpenPicker, onCreate, onBack) }
+            if (!bare) item { Header(kind, ui, onChoose, query, onSearch, onOpenPicker) }
             // iOS: 10 above the first card (each card adds its own half of the 13 between two).
             if (!bare) item { Spacer(Modifier.height(4.dp)) }
             when (ui) {
@@ -369,60 +370,38 @@ internal fun WorksListContent(
     }
 }
 
+/** iOS's toolbar on its flat navy (ProjectsView.swift:218–240): the back circle at the start, "+" at the end, 44 tall. */
 @Composable
-private fun Header(
-    kind: WorksKind,
-    ui: WorksUi,
-    /** The bar alone: the list is loading with nothing to show yet. */
-    bare: Boolean,
-    onChoose: (String) -> Unit,
-    query: String,
-    onSearch: (String) -> Unit,
-    onOpenPicker: () -> Unit,
-    onCreate: () -> Unit,
-    onBack: (() -> Unit)?,
-) {
-    // iOS `ppNavyHeader()` with `ppContentSheet()` (ProjectsView.swift:355): the page's rounded top over the navy.
-    Column(Modifier.fillMaxWidth().ppNavyHeader(if (bare) 0.dp else CONTENT_SHEET_CORNER_OVERHANG)) {
-        HeaderContent(kind, ui, bare, onChoose, query, onSearch, onOpenPicker, onCreate, onBack)
-        if (!bare) PPContentSheetTop(kind.tag)
+private fun WorksBar(kind: WorksKind, ui: WorksUi, onCreate: () -> Unit, onBack: (() -> Unit)?) {
+    Row(
+        Modifier.fillMaxWidth().ppNavyPlainBar().statusBarsPadding().padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 6.dp).heightIn(min = 44.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (onBack != null) OnNavyCircleButton(36.dp, "${kind.tag}.back", onBack)
+        Spacer(Modifier.weight(1f))
+        // iOS `projects.add` / `smallWorks.add`: the "+" circle, only when `canCreateJob` says so (A40).
+        if ((ui as? WorksUi.Ready)?.canCreate == true) {
+            OnNavyCircleButton(
+                36.dp, "${kind.tag}.add", onCreate,
+                label = stringResource(if (kind == WorksKind.Projects) R.string.works_add_project else R.string.works_add_small_work),
+                glyph = Icons.Rounded.Add, glyphSize = 20.dp,
+            )
+        }
     }
 }
 
 @Composable
-private fun HeaderContent(
-    kind: WorksKind,
-    ui: WorksUi,
-    /** The bar alone: the list is loading with nothing to show yet. */
-    bare: Boolean,
-    onChoose: (String) -> Unit,
-    query: String,
-    onSearch: (String) -> Unit,
-    onOpenPicker: () -> Unit,
-    onCreate: () -> Unit,
-    onBack: (() -> Unit)?,
-) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(horizontal = 16.dp)
-            .padding(top = 6.dp, bottom = if (bare) 6.dp else 20.dp),
-    ) {
-        // iOS's toolbar (ProjectsView.swift:218–240): the back circle at the start, "+" at the end, 44 tall.
-        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (onBack != null) OnNavyCircleButton(36.dp, "${kind.tag}.back", onBack)
-            Spacer(Modifier.weight(1f))
-            // iOS `projects.add` / `smallWorks.add`: the "+" circle, only when `canCreateJob` says so (A40).
-            if ((ui as? WorksUi.Ready)?.canCreate == true) {
-                OnNavyCircleButton(
-                    36.dp, "${kind.tag}.add", onCreate,
-                    label = stringResource(if (kind == WorksKind.Projects) R.string.works_add_project else R.string.works_add_small_work),
-                    glyph = Icons.Rounded.Add, glyphSize = 20.dp,
-                )
-            }
-        }
-        if (bare) return@Column
+private fun Header(kind: WorksKind, ui: WorksUi, onChoose: (String) -> Unit, query: String, onSearch: (String) -> Unit, onOpenPicker: () -> Unit) {
+    // iOS `ppNavyHeader()` with `ppContentSheet()` (ProjectsView.swift:355): the page's rounded top over the navy.
+    Column(Modifier.fillMaxWidth().ppNavyHeader(CONTENT_SHEET_CORNER_OVERHANG)) {
+        HeaderContent(kind, ui, onChoose, query, onSearch, onOpenPicker)
+        PPContentSheetTop(kind.tag)
+    }
+}
+
+@Composable
+private fun HeaderContent(kind: WorksKind, ui: WorksUi, onChoose: (String) -> Unit, query: String, onSearch: (String) -> Unit, onOpenPicker: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 20.dp)) {
         // iOS `PPNavyPageTitle` (ProjectsView.swift:368, SmallWorksView.swift:386): `.largeTitle` rounded bold.
         Text(
             stringResource(kind.title),
