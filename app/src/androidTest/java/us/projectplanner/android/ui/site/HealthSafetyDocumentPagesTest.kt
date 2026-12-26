@@ -97,7 +97,7 @@ class HealthSafetyDocumentPagesTest {
     @Test fun aRamsThatIsNotInUseHasAnAmberStatus() {
         var doc by mutableStateOf(rams)
         rule.setContent { Reporting { RamsDocumentContent(doc, actions) } }
-        fun edge() = rule.onNodeWithTag("hsDocument.status", useUnmergedTree = true).captureToImage().toPixelMap().let { it[2, it.height / 2] }
+        fun edge() = rule.onNodeWithTag("hsDocument.status", useUnmergedTree = true).captureToImage().toPixelMap().let { it[0, 0] }
         assertEquals(HS.GreenBg.toArgb(), edge().toArgb())
         doc = rams.copy(status = "Superseded", active = false)
         rule.waitForIdle()
