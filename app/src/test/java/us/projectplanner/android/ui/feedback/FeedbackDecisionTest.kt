@@ -5,6 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import us.projectplanner.android.data.BookingEditResult
 import us.projectplanner.android.data.BookingSaveReport
+import us.projectplanner.android.data.SubcontractorSaveReport
 import us.projectplanner.android.data.HsUploadOutcome
 import us.projectplanner.android.data.IssueRemoveOutcome
 import us.projectplanner.android.data.BookingSaveOutcome
@@ -357,5 +358,8 @@ class FeedbackDecisionTest {
         val stopped = BookingSaveReport(finished(BookingSaveOutcomeText.NOT_SAVED))
         assertEquals(FeedbackEvent.ACTION_REFUSED, FeedbackDecision.bookingSave(stopped))
         assertNull("the account that asked is gone", FeedbackDecision.bookingSave(stopped.copy(accountChanged = true)))
+        val firm = SubcontractorSaveReport(finished(BookingSaveOutcomeText.NOT_SAVED))
+        assertEquals(FeedbackEvent.ACTION_REFUSED, FeedbackDecision.bookingSave(firm))
+        assertNull("a sub contractor's booking too", FeedbackDecision.bookingSave(firm.copy(accountChanged = true)))
     }
 }

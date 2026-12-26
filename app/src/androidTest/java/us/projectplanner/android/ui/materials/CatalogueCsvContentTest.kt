@@ -227,7 +227,7 @@ class CatalogueCsvContentTest {
     }
 
     @Test fun theProgressOverlayAsIosAndBackLeavesThePageWhileTheRunGoesOn() {
-        show(upload = CatalogueUploadRunner.Run.Running("org1", CatalogueUploadMode.Replace, CatalogueUploadProgress(CatalogueUploadPhase.Saving, 500, 1_201)))
+        show(upload = CatalogueUploadRunner.Run.Running("org1", "u1", CatalogueUploadMode.Replace, CatalogueUploadProgress(CatalogueUploadPhase.Saving, 500, 1_201)))
         rule.onNodeWithTag("catalogueCsv.progress.phase").assertTextEquals("Saving materials…")
         rule.onNodeWithTag("catalogueCsv.progress.count").assertTextEquals("500 of 1201")
         rule.onNodeWithTag("catalogueCsv.progress.percent").assertTextEquals("42%")
@@ -239,14 +239,14 @@ class CatalogueCsvContentTest {
     }
 
     @Test fun preparingAndUploadingUseTheIosLines() {
-        show(upload = CatalogueUploadRunner.Run.Running("org1", CatalogueUploadMode.Replace, CatalogueUploadProgress(CatalogueUploadPhase.Uploading, 0, 40)))
+        show(upload = CatalogueUploadRunner.Run.Running("org1", "u1", CatalogueUploadMode.Replace, CatalogueUploadProgress(CatalogueUploadPhase.Uploading, 0, 40)))
         rule.onNodeWithTag("catalogueCsv.progress.phase").assertTextEquals("Uploading materials…")
         rule.onNodeWithTag("catalogueCsv.progress.count").assertTextEquals("0 of 40")
         rule.onNodeWithTag("catalogueCsv.progress.percent").assertTextEquals("0%")
     }
 
     @Test fun theResultCountsAndDoneClosesThePage() {
-        show(upload = CatalogueUploadRunner.Run.Finished("org1", CatalogueUploadMode.Update, CatalogueUploadOutcome.Done(CatalogueUploadCounts(2, 1, 1, 1))))
+        show(upload = CatalogueUploadRunner.Run.Finished("org1", "u1", CatalogueUploadMode.Update, CatalogueUploadOutcome.Done(CatalogueUploadCounts(2, 1, 1, 1))))
         rule.onNodeWithTag("catalogueCsv.summary.title").assertTextEquals("Catalogue updated")
         rule.onNodeWithTag("catalogueCsv.summary.added").assertTextEquals("2")
         rule.onNodeWithTag("catalogueCsv.summary.updated").assertTextEquals("1")
@@ -258,12 +258,12 @@ class CatalogueCsvContentTest {
     }
 
     @Test fun nothingToChange() {
-        show(upload = CatalogueUploadRunner.Run.Finished("org1", CatalogueUploadMode.Update, CatalogueUploadOutcome.Done(CatalogueUploadCounts(0, 0, 0, 3))))
+        show(upload = CatalogueUploadRunner.Run.Finished("org1", "u1", CatalogueUploadMode.Update, CatalogueUploadOutcome.Done(CatalogueUploadCounts(0, 0, 0, 3))))
         rule.onNodeWithTag("catalogueCsv.summary.title").assertTextEquals("No changes needed")
     }
 
     @Test fun aRunStoppedPartWaySaysHowManyWereSavedAndThatTheRestWereNot() {
-        show(upload = CatalogueUploadRunner.Run.Finished("org1", CatalogueUploadMode.Replace, CatalogueUploadOutcome.Stopped(500, 1_201, "Missing or insufficient permissions.")))
+        show(upload = CatalogueUploadRunner.Run.Finished("org1", "u1", CatalogueUploadMode.Replace, CatalogueUploadOutcome.Stopped(500, 1_201, "Missing or insufficient permissions.")))
         rule.onNodeWithText("Import error").assertIsDisplayed()
         rule.onNodeWithTag("catalogueCsv.importError").assertTextEquals(
             "Missing or insufficient permissions.\n\n500 of 1201 changes (items added, updated or removed) were made. The other 701 were not. " +
@@ -290,12 +290,12 @@ class CatalogueCsvContentTest {
 
     @Test fun aCatalogueThatCouldNotBeReadFromTheServerSavesNothing() {
         val notLoaded = "Your catalogue could not be read, so nothing was changed. Check your connection and try again."
-        show(upload = CatalogueUploadRunner.Run.Finished("org1", CatalogueUploadMode.Replace, CatalogueUploadOutcome.NothingWritten(notLoaded)))
+        show(upload = CatalogueUploadRunner.Run.Finished("org1", "u1", CatalogueUploadMode.Replace, CatalogueUploadOutcome.NothingWritten(notLoaded)))
         rule.onNodeWithTag("catalogueCsv.importError").assertTextEquals(notLoaded)
     }
 
     @Test fun withoutTheRulesTheUploadTriesAgain() {
-        show(upload = CatalogueUploadRunner.Run.Finished("org1", CatalogueUploadMode.Update, CatalogueUploadOutcome.RulesUnavailable))
+        show(upload = CatalogueUploadRunner.Run.Finished("org1", "u1", CatalogueUploadMode.Update, CatalogueUploadOutcome.RulesUnavailable))
         rule.onNodeWithTag("catalogueCsv.rulesUnavailable").assertTextEquals("Couldn't load the rules — try again")
         rule.onNodeWithTag("catalogueCsv.retry").performClick()
         assertEquals(listOf("retryUpload"), taps)

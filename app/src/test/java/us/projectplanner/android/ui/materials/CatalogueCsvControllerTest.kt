@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -252,7 +253,7 @@ class CatalogueCsvControllerTest {
         assertEquals(listOf(Triple(4, 1, CatalogueUploadMode.Update)), fake.calls)
         assertNull(c.alert.value)
         assertEquals(
-            CatalogueUploadRunner.Run.Finished("org1", CatalogueUploadMode.Update, CatalogueUploadOutcome.Done(CatalogueUploadCounts(4, 0, 0, 1))),
+            CatalogueUploadRunner.Run.Finished("org1", "u1", CatalogueUploadMode.Update, CatalogueUploadOutcome.Done(CatalogueUploadCounts(4, 0, 0, 1))),
             c.upload.value,
         )
         c.closeResult()
@@ -407,14 +408,14 @@ class CatalogueCsvControllerTest {
         c.picked(Source("catalogue.csv", cleanText.toByteArray(Charsets.UTF_8)))
         settle()
         assertEquals(
-            CatalogueUploadRunner.Run.Running("org1", CatalogueUploadMode.Replace, CatalogueUploadProgress(CatalogueUploadPhase.Saving, 500, 1_201)),
+            CatalogueUploadRunner.Run.Running("org1", "u1", CatalogueUploadMode.Replace, CatalogueUploadProgress(CatalogueUploadPhase.Saving, 500, 1_201)),
             c.upload.value,
         )
         assertTrue(c.running())
         fake.gate!!.complete(Unit)
         settle()
         assertEquals(
-            CatalogueUploadRunner.Run.Finished("org1", CatalogueUploadMode.Replace, CatalogueUploadOutcome.Stopped(500, 1_201, "Missing or insufficient permissions.")),
+            CatalogueUploadRunner.Run.Finished("org1", "u1", CatalogueUploadMode.Replace, CatalogueUploadOutcome.Stopped(500, 1_201, "Missing or insufficient permissions.")),
             c.upload.value,
         )
         assertFalse(c.running())
@@ -518,7 +519,7 @@ class CatalogueCsvControllerTest {
         c.picked(Source("catalogue.csv", cleanText.toByteArray(Charsets.UTF_8)))
         settle()
         assertEquals(
-            CatalogueUploadRunner.Run.Finished("org1", CatalogueUploadMode.Replace, CatalogueUploadOutcome.NothingWritten(
+            CatalogueUploadRunner.Run.Finished("org1", "u1", CatalogueUploadMode.Replace, CatalogueUploadOutcome.NothingWritten(
                 "Your catalogue could not be read, so nothing was changed. Check your connection and try again.",
             )),
             c.upload.value,
@@ -566,10 +567,28 @@ class CatalogueCsvControllerTest {
         fun said(outcome: CatalogueUploadOutcome) = outcome.lateReason("Catalogue CSV") { id, args -> "$id" + args.joinToString("") { " $it" } }
         assertNull(said(CatalogueUploadOutcome.Done(CatalogueUploadCounts(1, 0, 0, 0))))
         assertEquals(
-            LateReason.Words("Missing or insufficient permissions.\n\n${R.string.catalogue_csv_stopped_detail} 500 1201 701", "Catalogue CSV"),
+            "part of it was saved, so not \"Change not saved\"",
+            LateReason.Warning(R.string.catalogue_csv_import_error, "Missing or insufficient permissions.\n\n${R.string.catalogue_csv_stopped_detail} 500 1201 701"),
             said(CatalogueUploadOutcome.Stopped(500, 1_201, "Missing or insufficient permissions.")),
         )
-        assertEquals(LateReason.Words("Nothing was changed.", "Catalogue CSV"), said(CatalogueUploadOutcome.NothingWritten("Nothing was changed.")))
+        assertEquals(LateReason.Warning(R.string.catalogue_csv_import_error, "Nothing was changed."), said(CatalogueUploadOutcome.NothingWritten("Nothing was changed.")))
         assertEquals(LateReason.NoRules("Catalogue CSV"), said(CatalogueUploadOutcome.RulesUnavailable))
+    }
+
+    /** Another admin of the same company signs in on this phone: the first one's upload is not told, or shown, to them. */
+    @Test fun anUploadIsToldOnlyToWhoStartedIt() = runTest {
+        val refused = CatalogueUploadOutcome.NothingWritten("Nothing was changed.")
+        val runner = CatalogueUploadRunner({ _, _, _, _, _, _ -> refused }, backgroundScope)
+        assertTrue(runner.start(session, emptyList(), 0, 0, CatalogueUploadMode.Update))
+        settle()
+        val here = MutableStateFlow<Session?>(session)
+        val told = outcomeFor(here, runner.run)
+        assertEquals(refused, told.first())
+        here.value = session.copy(uid = "u2")
+        assertNull("another account", told.first())
+        here.value = session.copy(organizationId = "org2")
+        assertNull("another company", told.first())
+        here.value = null
+        assertNull(told.first())
     }
 }

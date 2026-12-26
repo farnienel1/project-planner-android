@@ -5,6 +5,7 @@ import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.data.BookingEditResult
 import us.projectplanner.android.data.BookingSaveReport
 import us.projectplanner.android.data.LeaveRequestResult
+import us.projectplanner.android.data.SubcontractorSaveReport
 import us.projectplanner.android.data.write.WriteResult
 
 /*
@@ -125,6 +126,8 @@ object FeedbackDecision {
 
     /** The same for a whole save: nothing once the account that asked for it is gone. */
     fun bookingSave(report: BookingSaveReport): FeedbackEvent? = if (report.accountChanged) null else bookingSave(report.outcome)
+
+    fun bookingSave(report: SubcontractorSaveReport): FeedbackEvent? = if (report.accountChanged) null else bookingSave(report.outcome)
 
     /** iOS `warningResolved(remainingActiveCount:)`: the person's own list now empty → `ALL_WARNINGS_CLEAR`. */
     fun warningResolved(remainingActiveCount: Int): FeedbackEvent =

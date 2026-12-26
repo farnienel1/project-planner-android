@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -64,6 +65,8 @@ class SubcontractorDocumentsControllerTest {
     /** Transactions read the firm and commit its update. */
     private class Sink : WriteSink {
         val updates = mutableListOf<Pair<String, Map<String, Any?>>>()
+        /** A slow server: when set, a transaction's answer is handed to it instead of given at once. */
+        var hold: ((() -> Unit) -> Unit)? = null
         override val serverTimestamp: Any = "SERVER_TIME"
         override val deleteField: Any = "DELETE"
         override fun timestamp(epochMs: Long): Any = "TIMESTAMP($epochMs)"
@@ -85,7 +88,7 @@ class SubcontractorDocumentsControllerTest {
                 return
             }
             updates += staged
-            onComplete(null)
+            hold?.invoke { onComplete(null) } ?: onComplete(null)
         }
         override fun commitBatch(ops: List<SinkOp>, onComplete: (Throwable?) -> Unit) = onComplete(null)
         override fun errorCode(error: Throwable): String? = null
@@ -166,7 +169,7 @@ class SubcontractorDocumentsControllerTest {
     private val session = Session("u1", null, "org1", "Acme", "Europe/London", "manager", obj("id" to "u1"), obj())
     private val document = SubcontractorDocument("d1", "organizations/org1/subcontractors/s1/documents/u9_5.pdf", "Old.pdf", "application/pdf", 5, "u9", null)
 
-    private class Rig(val controller: SubcontractorDocumentsController, val sink: Sink, val store: Store, val online: MutableStateFlow<Boolean>, val discarded: MutableList<String>)
+    private class Rig(val page: CoroutineScope, val controller: SubcontractorDocumentsController, val sink: Sink, val store: Store, val online: MutableStateFlow<Boolean>, val discarded: MutableList<String>)
 
     private fun kotlinx.coroutines.test.TestScope.rig(withoutKeptWords: Boolean = false, withoutUploadCheck: Boolean = false): Rig {
         var canned = answers()
@@ -191,7 +194,7 @@ class SubcontractorDocumentsControllerTest {
         }
         val controller = SubcontractorDocumentsController(editor, scope, words, strip) { discarded += it.name }
         controller.open(session, "s1")
-        return Rig(controller, sink, store, online, discarded)
+        return Rig(scope, controller, sink, store, online, discarded)
     }
 
     /** Each cache copy's picked name, so the fake strip can answer by name. */
@@ -507,5 +510,21 @@ class SubcontractorDocumentsControllerTest {
         runCurrent()
         page.leave()
         assertEquals("the page has said it", emptyList<LateReason>(), page.said)
+    }
+
+    /** A changed access or another company takes the page while a document is removed: its file is still deleted after the list. */
+    @Test
+    fun aRemoveFinishesWhenThePageGoesMeanwhile() = runTest {
+        val r = rig()
+        var answer: () -> Unit = {}
+        r.sink.hold = { answer = it }
+        r.controller.remove("rams", document)
+        runCurrent()
+        r.page.cancel()
+        runCurrent()
+        assertTrue(r.store.deletes.isEmpty())
+        answer()
+        advanceUntilIdle()
+        assertEquals(listOf(document.path), r.store.deletes)
     }
 }

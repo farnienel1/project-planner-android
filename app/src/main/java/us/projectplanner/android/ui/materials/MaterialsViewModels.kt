@@ -660,10 +660,9 @@ class CatalogueCsvViewModel @Inject constructor(
         csv, viewModelScope, Dispatchers.IO, CatalogueFiles(app), runner, session = { session.value }, items = { catalogue.value },
     )
 
-    /** An upload of this company's that stopped, said over the app when that comes, or was not read, once this page has closed ([SaysWhatFailed]). */
+    /** An upload of theirs that stopped, said over the app when that comes, or was not read, once this page has closed ([SaysWhatFailed]). */
     override val failed: Flow<LateReason?>
-        get() = combine(controller.upload, session) { run, s -> (run as? CatalogueUploadRunner.Run.Finished)?.takeIf { it.organizationId == s?.organizationId }?.outcome }
-            .map { outcome -> outcome?.lateReason(app.getString(R.string.catalogue_csv_title)) { id, args -> app.getString(id, *args) } }
+        get() = outcomeFor(session, controller.upload).map { outcome -> outcome?.lateReason(app.getString(R.string.catalogue_csv_title)) { id, args -> app.getString(id, *args) } }
 
     override val unread: Flow<LateReason?> get() = failed
 
