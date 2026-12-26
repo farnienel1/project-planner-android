@@ -422,8 +422,8 @@ class SiteAuditSender(
      */
     private suspend fun madeJpeg(session: Session, file: File, item: SiteAuditDraftItem): Boolean? {
         val type = (uploader.detectedType(file) ?: return null).value
-        // One that is gone or empty has no type: the upload's own check says so.
-        if (type == null || type == JPEG) return true
+        // One that is gone or empty: the upload's own check says so. One of a type the rulebook can't tell is drawn again too.
+        if (type == JPEG || file.length() == 0L) return true
         val spec = engine.siteAuditPhotoSpec() ?: return null
         val stamp = engine.siteAuditPhotoStampText(item.takenAtMs, session.timeZone) ?: return null
         // On a copy, so an app stopped half way still has the photo.
