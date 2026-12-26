@@ -810,6 +810,44 @@ class OperativeSheetReadsTest {
     }
 
     /**
+     * Sam's line manager signed this sheet; now nobody is over him and his own signature completes it. Fails without the fix: the
+     * old signature still named his lists "(after review)", his extras "Approved extras" and put the note under his total.
+     */
+    @Test fun aSelfSignedSheetSaysNothingOfAnEarlierLineManagersSignature() = runTest(UnconfinedTestDispatcher()) {
+        val signedOff = json("""{"userId":"sam","operativeSignedAt":"2026-12-14","managerSignedAt":"2026-12-13","managerNote":"Two sites"}""")
+        var approvedOf: JsonArray? = null
+        val totalsAsked = mutableListOf<JsonElement?>()
+        fun answers(selfSigned: Boolean) = rules + mapOf<String, (JsonArray) -> JsonElement>(
+            "timesheetSelfSigned" to { JsonPrimitive(selfSigned) },
+            // As the packed rule for a sheet its person has signed.
+            "timesheetSelfApproved" to { a -> approvedOf = a; JsonObject(a[0].jsonObject + ("managerSignedAt" to JsonNull)) },
+            "parseTimesheetStatusFields" to { a -> a[0] },
+            "isTimesheetOperativeSigned" to { JsonPrimitive(true) },
+            "isTimesheetManagerSigned" to { a -> JsonPrimitive(a[0].jsonObject["managerSignedAt"] !is JsonNull) },
+            "signedTimesheetChangeForPeriod" to { JsonNull },
+            "timesheetLoadedSheet" to { a -> a[0] },
+            "timesheetEntryListTitles" to { a -> if (a[0] == JsonPrimitive(true)) json("""{"priceWork":"Price work (after review)","expenses":"Expenses (after review)"}""") else json("""{"priceWork":"Price Work","expenses":"Expenses"}""") },
+            "timesheetTotalsShown" to { a -> totalsAsked += a[0].jsonObject["managerHasSigned"]; rules.getValue("timesheetTotalsShown")(a) },
+        )
+        suspend fun shown(selfSigned: Boolean) = ownSheet(pages("sam", HasSheet(Rules("sam", true), "timesheet_sam_1", signedOff), true, answers(selfSigned)), "sam").value
+        val theirs = shown(selfSigned = false)
+        assertEquals("their line manager's: as it is stored", "Price work (after review)", theirs.entryTitles?.priceWork)
+        assertTrue(theirs.managerSigned)
+        assertNull("not asked", approvedOf)
+        assertEquals(JsonPrimitive(true), totalsAsked.last())
+
+        val own = shown(selfSigned = true)
+        assertEquals("Price Work" to "Expenses", own.entryTitles?.priceWork to own.entryTitles?.expenses)
+        assertEquals(JsonArray(listOf(signedOff, json("""{"selfSigned":true}"""))), approvedOf)
+        assertFalse(own.managerSigned)
+        assertEquals(JsonPrimitive(false), totalsAsked.last())
+        assertEquals("the cards read the same sheet", JsonNull, own.cardsInput!!.data["managerSignedAt"])
+        assertEquals("a save is compared with what is stored", signedOff, own.ownEntries!!.request.shown)
+        val none = pages("sam", HasSheet(Rules("sam", true), "timesheet_sam_1", signedOff), true, answers(selfSigned = true) - "timesheetSelfApproved")
+        assertEquals("no answer: never a guess", PayLoad.RulesUnavailable, none.pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13").first { it !is PayLoad.Loading })
+    }
+
+    /**
      * The note to the line manager is read only where the security rules take none: an exported sheet as they read it, and a
      * draft update. Fails without the fix: an export time that an invoice left (`exportedAtStored`) closed it too.
      */

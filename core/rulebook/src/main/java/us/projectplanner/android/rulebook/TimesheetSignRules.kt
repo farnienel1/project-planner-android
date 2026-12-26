@@ -182,6 +182,15 @@ suspend fun RulebookEngine.timesheetOwnerSignNext(
         )),
     ).valueOrNull() as? JsonObject
 
+/**
+ * `timesheetSelfApproved(sheet, { selfSigned })` (P490): the sheet as it is read by everybody: once somebody whose own signature
+ * completes it has signed, a line manager's signature left from when they had one is not on it. Anyone else's sheet, and one they
+ * have not signed, is given back as it is. Web asks it of the sheet it has loaded (`TimesheetPeriodPage`); iOS:
+ * `TimesheetApprovalPolicy.applySelfApprovalIfNoLineManager`. Only to show: a save is compared with what is stored.
+ */
+suspend fun RulebookEngine.timesheetSelfApproved(sheet: JsonObject, selfSigned: Boolean): JsonObject? =
+    call("timesheetSelfApproved", args(sheet, options("selfSigned" to JsonPrimitive(selfSigned)))).valueOrNull() as? JsonObject
+
 /** What a save does with the signed copy (`timesheetSnapshotStep`). */
 data class TimesheetSnapshotStep(val collectLines: Boolean, val rebuildSnapshot: Boolean, val refreshSignedMoney: Boolean)
 
