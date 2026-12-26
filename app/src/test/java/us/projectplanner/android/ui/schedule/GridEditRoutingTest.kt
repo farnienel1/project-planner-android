@@ -82,15 +82,15 @@ class GridEditRoutingTest {
             GridEditRouting.deleteOutcome(BookingEditResult.OnlineOnly("Connect to the internet to change this"), BookingCollection.SUBCONTRACTOR),
         )
         assertEquals(
-            GridEditRouting.Outcome.Deleted(Outcome.NotDeleted(null)),
-            GridEditRouting.deleteOutcome(BookingEditResult.NotAllowed, BookingCollection.LABOUR),
+            GridEditRouting.Outcome.Deleted(Outcome.NotDeleted("Not yours.")),
+            GridEditRouting.deleteOutcome(BookingEditResult.NotAllowed("Not yours."), BookingCollection.LABOUR),
         )
     }
 
     @Test fun aManagerDeleteRefusalIsAMessage() {
         assertEquals(
-            GridEditRouting.Outcome.Deleted(Outcome.Message(MessageKind.NOT_ALLOWED)),
-            GridEditRouting.deleteOutcome(BookingEditResult.NotAllowed, BookingCollection.MANAGER_SCHEDULE),
+            GridEditRouting.Outcome.Deleted(Outcome.Message(MessageKind.TEXT, "Not yours.")),
+            GridEditRouting.deleteOutcome(BookingEditResult.NotAllowed("Not yours."), BookingCollection.MANAGER_SCHEDULE),
         )
         assertEquals(
             GridEditRouting.Outcome.Deleted(Outcome.Message(MessageKind.DELETED)),

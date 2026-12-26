@@ -43,6 +43,7 @@ import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.feedback.FeedbackHaptic
@@ -60,7 +61,12 @@ class AccountActionsControllerTest {
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
-            if (function == "canUpgradeGhost" && upgradable != null) RuleAnswer.Value(JsonPrimitive(upgradable)) else RuleAnswer.NoAnswer(function)
+            when {
+                function == "canUpgradeGhost" && upgradable != null -> RuleAnswer.Value(JsonPrimitive(upgradable))
+                // As the rulebook: the name, else the email.
+                function == "superAdminChangedText" -> (args[0] as JsonObject).let { p -> RuleAnswer.Value(JsonPrimitive("passed on to " + listOf("firstName", "email").firstNotNullOf { p.text(it)?.ifEmpty { null } })) }
+                else -> RuleAnswer.NoAnswer(function)
+            }
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map {
             if (it.constant) RuleAnswer.Value(JsonPrimitive(it.function)) else call(it.function, it.args, false)
         }
@@ -93,7 +99,6 @@ class AccountActionsControllerTest {
         override val signUpUnconfirmed = "MAY HAVE GONE"
         override fun invited(email: String) = "invited $email"
         override fun emailNotSent(why: String) = "email not sent: $why"
-        override fun superAdminPassedOn(name: String) = "passed on to $name"
         override fun superAdminNotPassedOn(why: String) = "not passed on: $why"
         override val superAdminUnconfirmed = "UNCONFIRMED"
         override val onlyTheSuperAdmin = "ONLY THE SUPER ADMIN"
@@ -510,7 +515,7 @@ class AccountActionsControllerTest {
 
     // MARK: - Change Super Admin (iOS `changeSuperAdminPicker`, `transferSuperAdmin`)
 
-    private val change = SuperAdminChange(listOf(bea, nameless), "NOBODY")
+    private val change = SuperAdminChange(listOf(bea, nameless), "NOBODY", "SUBTITLE")
 
     private fun TestScope.passOn(run: Run, to: SuperAdminSuccessor = bea) {
         run.controller.openSuperAdminPicker()

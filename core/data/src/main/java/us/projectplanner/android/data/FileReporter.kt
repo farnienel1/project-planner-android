@@ -119,7 +119,7 @@ class FileReporter(
 ) : FileReports {
     /**
      * The link's words for [target], or null when no link shows: the rulebook has no label, this person may not report
-     * this file (`fileReportAllowed`: not their own evidence or certificate, not a place it does not list), or the
+     * this file (`fileReportAllowed`: not their own evidence, not a place it does not list; their own certificate they may), or the
      * reference names no Storage object (iOS `FileReportMenuButton`: hidden "when the rulebook has no label or the file
      * reference is not a Storage file"). With no rulebook answer there is no link either, as on iOS.
      */

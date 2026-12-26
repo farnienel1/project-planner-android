@@ -363,7 +363,7 @@ class AccountActionsController(
             Feedback.saved(result == SuperAdminTransferResult.Changed)
             val said = when (result) {
                 // The page closes on it; without the rulebook's words nothing is said.
-                SuperAdminTransferResult.Changed -> engine.superAdminChangedText(page.storedRoster.firstOrNull { row -> row.text("id") == next.id } ?: JsonObject(emptyMap()))
+                SuperAdminTransferResult.Changed -> engine.superAdminChangedText(JsonObject(mapOf("firstName" to JsonPrimitive(next.name), "email" to JsonPrimitive(next.email))))
                 SuperAdminTransferResult.Offline -> offlineWords
                 SuperAdminTransferResult.RulesUnavailable -> words.rules
                 SuperAdminTransferResult.NoLongerSuperAdmin -> words.onlyTheSuperAdmin

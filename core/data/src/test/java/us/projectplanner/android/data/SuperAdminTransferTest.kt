@@ -62,6 +62,7 @@ class SuperAdminTransferTest {
             JsonArray(a[0].jsonArray.filter { it.jsonObject["id"] != a[1] && it.jsonObject["organizationId"] == a[2].jsonObject["organizationId"] })
         },
         "SUPER_ADMIN_SUCCESSOR_EMPTY" to { _ -> JsonPrimitive("NOBODY") },
+        "SUPER_ADMIN_CHANGE_SUBTITLE" to { _ -> JsonPrimitive("SUBTITLE") },
         "superAdminTransferWrites" to { _ -> writes },
         "syncWriteAllowed" to { _ -> JsonPrimitive(true) },
         "writeMetadataFields" to { _ -> json("""{"updatedBy":"a1","updatedFrom":"android"}""") },
@@ -220,13 +221,13 @@ class SuperAdminTransferTest {
     @Test fun offeredOnlyWhereTheRuleSays() = runTest {
         val engine = CannedEngine(rules)
         assertEquals(
-            SuperAdminChange(listOf(SuperAdminSuccessor("b1", "Bea Boss", "b@x.test")), "NOBODY"),
+            SuperAdminChange(listOf(SuperAdminSuccessor("b1", "Bea Boss", "b@x.test")), "NOBODY", "SUBTITLE"),
             superAdminOffer(engine, ada, ada, "a1", listOf(ada, bea), "org1")!!.change,
         )
         assertEquals(null, superAdminOffer(engine, ada, ada, "b1", listOf(ada, bea), "org1")!!.change)
         assertEquals("no answer", null, superAdminOffer(CannedEngine(rules - "canChangeSuperAdmin"), ada, ada, "a1", listOf(ada, bea), "org1"))
         // An administrator here whose account is another company's is not among them (1.179.0, P796).
         val visitor = JsonObject(bea + ("organizationId" to JsonPrimitive("org2")))
-        assertEquals(SuperAdminChange(emptyList(), "NOBODY"), superAdminOffer(engine, ada, ada, "a1", listOf(ada, visitor), "org1")!!.change)
+        assertEquals(SuperAdminChange(emptyList(), "NOBODY", "SUBTITLE"), superAdminOffer(engine, ada, ada, "a1", listOf(ada, visitor), "org1")!!.change)
     }
 }

@@ -1027,6 +1027,7 @@ class EditUserContentTest {
 
     private val successors = SuperAdminChange(
         listOf(SuperAdminSuccessor("b1", "Bea Boss", "bea@x.test"), SuperAdminSuccessor("c1", "", "cal@x.test")), "You need another administrator first.",
+        subtitle = "The rulebook's line.",
     )
 
     /** iOS "Change Super Admin": the row, the list (name, then email), "Change Super Admin?". */
@@ -1041,7 +1042,7 @@ class EditUserContentTest {
         }
         rule.setContent { EditUserContent(PageState.Ready(ui()), NoEditUserActions, onCancel = {}, account = shown, accountActions = account) }
         rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.changeSuperAdminRow"))
-        rule.onNodeWithTag("editUser.changeSuperAdminRow").assertTextEquals("Change Super Admin", "Pick another administrator to take over.").assertUsable().performClick()
+        rule.onNodeWithTag("editUser.changeSuperAdminRow").assertTextEquals("Change Super Admin", "The rulebook's line.").assertUsable().performClick()
         rule.onNodeWithTag("editUser.superAdminPicker.person.c1").assertTextEquals("cal@x.test")
         rule.onNodeWithTag("editUser.superAdminPicker.person.b1").assertTextEquals("Bea Boss", "bea@x.test").assertUsable().performClick()
         rule.onNodeWithTag("editUser.superAdminPicker.page").assertDoesNotExist()

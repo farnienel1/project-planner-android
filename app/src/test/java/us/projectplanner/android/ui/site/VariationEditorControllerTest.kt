@@ -56,6 +56,7 @@ import us.projectplanner.android.rulebook.VariationCostInput
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.files.AttachmentIntake
 import us.projectplanner.android.ui.pay.claims.LocationStrip
+import us.projectplanner.android.rulebook.VariationTwinWarning
 
 /**
  * The variation form and the status control (parity A52, iOS `VariationEditorSheet`). [Rules] stands in for the rulebook
@@ -106,6 +107,7 @@ class VariationEditorControllerTest {
                 "variationMaterialQuantityError" -> if (first == text("0") || first == text("")) text("Too small.") else JsonNull
                 "variationTradeOptions" -> JsonArray((listOf("Electrician", "Plumber").map(::text) + first as JsonArray).distinctBy { (it as JsonPrimitive).content.lowercase() })
                 "variationLabourTwin" -> (first as JsonArray).firstOrNull { (it as JsonObject)["trade"] == args[1] }?.let { (it as JsonObject)["id"] } ?: JsonNull
+                "variationLabourTwinWarning" -> row("bold" to text("${args[0].jsonPrimitive.content} is there"), "rest" to text(" at ${args[1].jsonPrimitive.content}."))
                 "variationLabourMergedLine" -> ((num(o["hours"]) + num((args[1] as JsonObject)["operatives"]) * num((args[1] as JsonObject)["hoursEach"]))).let { hours ->
                     JsonObject(o + mapOf("operatives" to JsonPrimitive(1), "hoursEach" to JsonPrimitive(hours), "hours" to JsonPrimitive(hours)))
                 }
@@ -465,12 +467,15 @@ class VariationEditorControllerTest {
         assertEquals("N1", c.ui.labourComposer.duplicateOf)
         assertEquals("N1", c.ui.sameTradeLine!!.id)
         assertEquals("nothing is added until one is chosen", 1, c.ui.labour.size)
+        assertEquals("`variationLabourTwinWarning`", VariationTwinWarning("Electrician is there", " at 8.0."), c.ui.figures.twinWarning)
         c.commitLabour()
         assertEquals("nor by Done on the keyboard", 1, c.ui.labour.size)
         // The hours can still be changed, as on the iPhone and the website: the question stays.
         c.setHours("3")
         assertEquals("N1", c.ui.labourComposer.duplicateOf)
+        assertEquals("the line that is there, not the hours being typed", VariationTwinWarning("Electrician is there", " at 8.0."), c.ui.figures.twinWarning)
         c.addSeparateLabour()
+        assertNull(c.ui.figures.twinWarning)
         assertEquals(listOf("Electrician" to 8.0, "Electrician" to 3.0), c.ui.labour.map { it.text("trade") to it.number("hours") })
         assertEquals("ready for the next one", LabourComposer(open = true, hours = "8"), c.ui.labourComposer)
         c.removeLabour("N1")
@@ -572,6 +577,11 @@ class VariationEditorControllerTest {
         c.commitLabour()
         assertNull("said no longer", c.ui.error)
         c.chooseTrade("Electrician")
+        rules.silent = setOf("variationLabourTwinWarning")
+        c.commitLabour()
+        assertEquals("no question without its words", VariationEditorError.Rules, c.ui.error)
+        assertNull(c.ui.sameTradeLine)
+        rules.silent = setOf("variationLabourMergedLine")
         c.commitLabour()
         c.mergeLabour()
         assertEquals(VariationEditorError.Rules, c.ui.error)
