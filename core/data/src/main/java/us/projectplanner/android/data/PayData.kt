@@ -1091,7 +1091,7 @@ class PayData(
         change?.let { put("bookingsChange", it) }
     })
 
-    private val teamFacts = TeamTimesheetFacts(engine, org, session)
+    private val teamFacts = TeamTimesheetFacts(engine, org, session, listener)
 
     /**
      * User Timesheets: `userTimesheetQueue` over the stored sheets of everyone `exportedTimesheetHistorySubjects` lists
@@ -1757,6 +1757,7 @@ class PayData(
         val reviewing = subject !== viewer
         val plan = engine.rateHistoryQueryPlan(viewer, listOf(subject), people, privatePay) ?: return flowOf(OwnLabourRead.RulesUnavailable)
         val history = engine.textConstant("PAY_RATE_HISTORY_COLLECTION") ?: return flowOf(OwnLabourRead.RulesUnavailable)
+        val historyAsked = plan.asksHistoryOf(subject.text("id"))
         val historyQueries = when (plan.text("kind")) {
             "all" -> listOf(PlannedQuery.All(history))
             // On the own sheet their users ids only: its subject is the viewer, never a catalogue operative row.
@@ -1814,8 +1815,8 @@ class PayData(
                     bookingsFailed = failed,
                     bookingsFromServer = fromServer,
                     payProfileLoaded = pay.loaded,
-                    rateHistoryLoaded = !rates.fromCache && rates.failedSources == 0,
-                    payFailed = if (rates.failedSources > 0) PayInputFailed.HISTORY else if (pay.refused) PayInputFailed.PROFILE else null,
+                    rateHistoryLoaded = historyAsked && !rates.fromCache && rates.failedSources == 0,
+                    payFailed = if (!historyAsked || rates.failedSources > 0) PayInputFailed.HISTORY else if (pay.refused) PayInputFailed.PROFILE else null,
                     ownManagerDays = managerDaysOn,
                 ),
                 // The jobs and the pay inputs count as well: with the bookings in and the signal gone, the page said

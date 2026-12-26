@@ -41,7 +41,13 @@ sealed interface RosterPayProfiles {
      * [phoneOnly]: the server gave no answer at all (the phone is offline), rather than an error or a refusal.
      */
     data class Unavailable(val offline: Boolean, val cached: Map<String, JsonObject> = emptyMap(), val phoneOnly: Boolean = false) : RosterPayProfiles
-    data class Read(val bySubject: Map<String, JsonObject>) : RosterPayProfiles
+
+    /**
+     * [answered] null: every profile of the company was read, so somebody who is not in [bySubject] has none. Else this viewer
+     * may see only some people's pay and each was asked for alone: these are the ids the server answered for. Nobody else's pay
+     * is known, whether it was refused, did not arrive or was never asked for, and none of that is "no profile".
+     */
+    data class Read(val bySubject: Map<String, JsonObject>, val answered: Set<String>? = null) : RosterPayProfiles
 }
 
 /**
@@ -122,20 +128,24 @@ class RosterPayOverlay(
             ?: return flowOf(RosterPayProfiles.RulesUnavailable)
         val plan = engine.payProfileReadPlan(viewer, if (only == null) people else people.filter { it.text("id") in only }, people) ?: return flowOf(RosterPayProfiles.RulesUnavailable)
         val collection = engine.textConstant("PAY_PROFILES_COLLECTION") ?: return flowOf(RosterPayProfiles.RulesUnavailable)
-        val rows: Flow<PlannedRows> = when (plan.text("kind")) {
-            "all" -> listener.listen(orgId, listOf(PlannedQuery.All(collection)))
-            "documents" -> {
-                val ids = (plan["ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
-                if (ids.isEmpty()) flowOf(PlannedRows(emptyList(), false, 0))
-                else listener.listen(orgId, listOf(PlannedQuery.Documents(collection, ids)))
-            }
+        // One document each, in the order [PlannedRows.sources] answers for them; null: the whole collection.
+        val ids = when (plan.text("kind")) {
+            "all" -> null
+            "documents" -> (plan["ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty().filter { it.isNotEmpty() && '/' !in it }
             else -> return flowOf(RosterPayProfiles.RulesUnavailable)
+        }
+        val rows: Flow<PlannedRows> = when {
+            ids == null -> listener.listen(orgId, listOf(PlannedQuery.All(collection)))
+            ids.isEmpty() -> flowOf(PlannedRows(emptyList(), false, 0))
+            else -> listener.listen(orgId, listOf(PlannedQuery.Documents(collection, ids)))
         }
         return combine(rows.distinctUntilChanged(), waited()) { r, waited -> r to waited }.map { (r, waited) ->
             suspend fun parsed() = engine.parsePayProfiles(r.documents)?.associateBy { it.text("subjectId").orEmpty() }
             when {
                 r.failedSources > 0 -> RosterPayProfiles.Unavailable(offline = true)
-                !r.fromCache -> parsed()?.let(RosterPayProfiles::Read) ?: RosterPayProfiles.RulesUnavailable
+                !r.fromCache -> parsed()?.let { found ->
+                    RosterPayProfiles.Read(found, answered = ids?.filterIndexed { i, _ -> r.source(i) == SourceAnswer.Server }?.toSet())
+                } ?: RosterPayProfiles.RulesUnavailable
                 !waited -> RosterPayProfiles.Loading
                 else -> parsed()?.let { RosterPayProfiles.Unavailable(offline = true, cached = it, phoneOnly = true) } ?: RosterPayProfiles.RulesUnavailable
             }

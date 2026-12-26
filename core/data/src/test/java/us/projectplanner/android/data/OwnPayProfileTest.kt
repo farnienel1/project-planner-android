@@ -87,6 +87,19 @@ class OwnPayProfileTest {
         assertEquals(listOf("U-1", "INVITE-1", "INVITE-2"), listener.read)
     }
 
+    /**
+     * Mia manages this person, so their pay was asked for among other people's ([RosterPayProfiles.Read.answered]). The server
+     * answered that nothing is stored under the id they have now: only the ids from before are looked at. Not answered for,
+     * refused or never asked for, it is asked for alone, and a refusal is never "no pay".
+     */
+    @Test fun whatTheRostersReadDidNotAnswerForIsNeverNoPay() = runTest {
+        val here = Profiles(mapOf("INVITE-1" to rate200))
+        assertEquals(listOf(waiting, OwnPay(profile("INVITE-1", 200), loaded = true)), pay(here, RosterPayProfiles.Read(emptyMap(), answered = setOf("M-1", "U-1"))))
+        assertEquals("answered already", listOf("INVITE-1", "INVITE-2"), here.read)
+        for (answered in listOf(setOf("M-1"), emptySet()))
+            assertEquals(listOf(waiting, OwnPay(null, loaded = false, refused = true)), pay(Profiles(refused = setOf("U-1")), RosterPayProfiles.Read(emptyMap(), answered)))
+    }
+
     /** As web's `payStripReady.test.ts`: a former id the security rules refuse has no profile, and the next one counts. */
     @Test fun aRefusedFormerIdHasNoProfile() = runTest {
         assertEquals(listOf(waiting, OwnPay(null, loaded = true)), pay(Profiles(refused = setOf("INVITE-1")), read()))

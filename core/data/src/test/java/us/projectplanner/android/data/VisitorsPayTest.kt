@@ -153,4 +153,34 @@ class VisitorsPayTest {
             assertEquals("exported: as it was", Triple(false, false, "£999.00"), shown(exported))
         }
     }
+
+    /**
+     * Vi's timesheet was signed at £0, before this company had a rate for her. The rule says what that means once there is one: it
+     * is given the signed line as it is stored, the £0 and the "no rate" on it, and this company's rate and rate changes as read.
+     */
+    @Test fun aLineSignedWithNoRateAndTheRateSinceReachTheRuleAsTheyAre() = runTest {
+        val line = figuresObj("bookingId" to "B-1", "dayKey" to "2026-11-02", "amount" to 0, "dayRate" to 0, "hasRate" to false)
+        val sheet = figuresObj("operativeSignedAt" to 1, "managerSignedAt" to 2, "weeklyReportOverride" to figuresObj("lines" to listOf(line)), "operativeSignedLines" to listOf(line))
+        val rates = listOf(figuresObj("id" to "h-1", "userId" to "vi", "effectiveFromDayKey" to "2026-11-01", "dayRate" to 150))
+        val inputs = OwnLabourInputs(
+            person = vi(), payProfile = paidHere, aliasUserIds = null, roster = emptyList(), bookings = listOf(figuresObj("id" to "B-1", "operativeId" to "vi")),
+            managerSiteBookings = emptyList(), operatives = emptyList(), jobs = emptyList(), payRateHistory = rates, organization = JsonObject(emptyMap()),
+            bookingsLoaded = true, bookingsFailed = false, bookingsFromServer = true, payProfileLoaded = true, rateHistoryLoaded = true,
+        )
+        val asked = mutableListOf<JsonObject>()
+        val rule = sheetRules.getValue("signedTimesheetChangeForPeriod")
+        val labour = OwnTimesheetLabour(CannedEngine(sheetRules + ("signedTimesheetChangeForPeriod" to { a: JsonArray -> asked += a[0].jsonObject; rule(a) })), "Europe/London")
+        labour.build(
+            inputs, sheet, "2026-11-01", "2026-11-15", "GBP", managerSigned = true, operativeSigned = true, selfSigned = false,
+            decisions = TimesheetDecisionsApply(onLines = false, inTotals = false), documentId = "timesheet_vi_1",
+        )
+        // The line manager's page, their saves and an export add the stored sheet to the same input.
+        asked += ManagerSheetBuilder.changeInput(labour.linesInput(inputs, JsonObject(emptyMap()), "2026-11-01", "2026-11-15"), sheet, selfSigned = false)
+        assertEquals(2, asked.size)
+        for (input in asked) {
+            assertEquals(sheet, input["sheet"])
+            assertEquals(paidHere, input["payProfile"])
+            assertEquals(JsonArray(rates), input["payRateHistory"])
+        }
+    }
 }

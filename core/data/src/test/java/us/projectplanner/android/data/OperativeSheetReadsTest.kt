@@ -937,6 +937,101 @@ class OperativeSheetReadsTest {
         }
     }
 
+    // MARK: - What a line manager who is no admin was not given (owner, 26 Dec 2026: pay nobody read is never "no pay")
+
+    /**
+     * [reads] for a line manager: each pay profile is a document of its own. One in [refused] has answered, with nothing, as in
+     * [FirestorePlannedListener]: only [PlannedRows.sources] says it is not "none stored". Asked for alone it is a failed read.
+     */
+    private class PayByPerson(private val reads: PlannedListener, private val stored: Map<String, JsonObject>, private val refused: Set<String>) : PlannedListener by reads {
+        private fun held(ids: List<String>) = ids.filter { it !in refused }.mapNotNull { id -> stored[id]?.let { StoredDocument(id, it) } }
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
+            val ids = (queries.singleOrNull() as? PlannedQuery.Documents)?.takeIf { it.collection == "payProfiles" }?.ids ?: return reads.listen(organizationId, queries, dateFromMs)
+            return flowOf(PlannedRows(held(ids), fromCache = false, failedSources = 0, sources = ids.map { if (it in refused) SourceAnswer.Refused else SourceAnswer.Server }))
+        }
+        override fun listenDocument(path: String): Flow<PlannedRows> {
+            if ("/payProfiles/" !in path) return reads.listenDocument(path)
+            val id = path.substringAfterLast('/')
+            return flowOf(if (id in refused) PlannedRows(emptyList(), fromCache = true, failedSources = 1) else PlannedRows(held(listOf(id)), fromCache = false, failedSources = 0))
+        }
+        override fun listenOldLoginDocument(path: String): Flow<PlannedRows> =
+            if (path.substringAfterLast('/') in refused) flowOf(PlannedRows(emptyList(), fromCache = false, failedSources = 0)) else listenDocument(path)
+    }
+
+    /** Mia is no admin: the plans name the people whose pay she may see, [people] of them, and their older logins are tried after. */
+    private fun forALineManager(vararg people: String): Map<String, (JsonArray) -> JsonElement> = privatePayRules + visiting + mapOf<String, (JsonArray) -> JsonElement>(
+        "payProfileReadPlan" to { obj("kind" to JsonPrimitive("documents"), "ids" to list(listOf("mia") + people)) },
+        "rateHistoryQueryPlan" to { obj("kind" to JsonPrimitive("people"), "userIds" to list(listOf("mia") + people), "operativeIds" to empty) },
+        "personPayProfileIds" to { a -> list(ids(a[0].jsonObject, empty)) },
+        "personPayProfile" to { a -> ids(a[0].jsonObject, empty).firstNotNullOfOrNull { id -> a[1].jsonArray.firstOrNull { it.jsonObject["subjectId"] == JsonPrimitive(id) } } ?: JsonNull },
+    )
+
+    /**
+     * His line manager's page of Sam's timesheet (what is signed off is worked out from the same inputs) and an export of it, for
+     * Sam of this company and Sam visiting it. The server refuses Mia his pay, whether or not the plan asks for it: neither has
+     * his pay, so neither shows "Rate not set" or £0. The plan leaving him out, his rate changes are not "none" either (that
+     * failed before: they counted as read).
+     */
+    @Test fun aLineManagersPageAndExportWaitForPayTheyWereNotGiven() = runTest(UnconfinedTestDispatcher()) {
+        for (visits in listOf(false, true)) for (planned in listOf(true, false)) {
+            val rules = reviewing + if (planned) forALineManager("sam", "pia") else forALineManager("pia")
+            fun mia(refused: Set<String>) = Rules("mia", true).let { if (visits) SamVisits(it) else it }
+                .let { pages("mia", PayByPerson(it, mapOf("sam" to json("""{"dayRate":150}""")), refused), true, rules, privatePay = true) }
+            val case = "visits $visits, planned $planned"
+            val page = samsReviewed(mia(setOf("sam"))) { it.bookingsLoaded && it.payFailed != null }
+            assertFalse(case, page.payProfileLoaded)
+            assertEquals(case, planned, page.rateHistoryLoaded)
+            assertEquals(case, if (planned) PayInputFailed.PROFILE else PayInputFailed.HISTORY, page.payFailed)
+            suspend fun exported(refused: Set<String>) = (mia(refused).exports.read(listOf("sam"), labour = true) as ExportInputs.Ready).people.getValue("sam")
+            assertEquals(case, ExportPayStatus.FAILED, exported(setOf("sam")).pay)
+            // Given his pay all the same, the rate changes still count only when they were asked for.
+            assertEquals(case, listOf(true, planned), exported(emptySet()).inputs.let { listOf(it.payProfileLoaded, it.rateHistoryLoaded) })
+        }
+    }
+
+    /**
+     * User timesheets of a line manager who is no admin. Sam's pay is refused: his signed sheet keeps its place and has no
+     * figures, as before the pay is read, while Pia's says her bookings changed. Failed before: he counted as self-employed with
+     * no pay, so his sheet moved to the ones waiting for a signature. Pay stored under the login he had before is his.
+     */
+    @Test fun aLineManagersListSaysNothingOfPayTheyWereNotGiven() = runTest(UnconfinedTestDispatcher()) {
+        val moved = """"moved":{"reopened":true,"changed":true,"waitingFor":"lineManager"}"""
+        val sheets = listOf(sheet("sam", "2026-12-07", "2026-12-13", "signed", moved), sheet("pia", "2026-12-07", "2026-12-13", "signed", moved))
+        val typesAsked = mutableMapOf<String, JsonElement?>()
+        val answers = listed + forALineManager("sam", "pia") + mapOf<String, (JsonArray) -> JsonElement>(
+            "exportedTimesheetHistorySubjects" to { JsonArray(listOf("sam", "pia").map { obj("userId" to JsonPrimitive(it)) }) },
+            "userTimesheetQueue" to { a ->
+                JsonArray(a[0].jsonObject.getValue("sheets").jsonArray.mapIndexed { i, row ->
+                    val change = row.jsonObject["bookingsChange"] != null
+                    obj("sheetIndex" to JsonPrimitive(i), "personId" to row.jsonObject.getValue("userId"), "bucket" to JsonPrimitive(if (change) "awaiting" else "signed"))
+                })
+            },
+            "timesheetPayrollLines" to { a ->
+                val person = a[0].jsonObject.getValue("person").jsonObject
+                typesAsked[person.id()] = person["employmentType"]
+                json("""{"lines":[],"calculationFailed":false}""")
+            },
+            "timesheetRowFigures" to { json("""{"lineText":"Hrs 16"}""") },
+            "paymentRunPeriodText" to { JsonPrimitive("") },
+        )
+        val pia = "pia" to json("""{"employmentType":"self_employed"}""")
+        for (visits in listOf(false, true)) {
+            val rules = Rules("mia", true, data = stored + ("settings" to sheets))
+            fun list(profiles: Map<String, JsonObject>, refused: Set<String>): Map<String, Pair<String, String?>> {
+                typesAsked.clear()
+                val page = onceRead(pages("mia", PayByPerson(if (visits) SamVisits(rules) else rules, profiles, refused), true, answers, privatePay = true, level = "manager").pay.userTimesheets)
+                return (page.value.awaiting + page.value.signed).associate { it.personId to (it.bucket to it.figures) }
+            }
+            val changed = "awaiting" to "Hrs 16"
+            assertEquals("refused, visits $visits", mapOf("sam" to ("signed" to null), "pia" to changed), list(mapOf(pia), setOf("sam")))
+            assertEquals("nothing is worked out for him", setOf("pia"), typesAsked.keys)
+            assertEquals("none stored, visits $visits", mapOf("sam" to changed, "pia" to changed), list(mapOf(pia), emptySet()))
+            assertEquals(JsonPrimitive("self_employed"), typesAsked["sam"])
+            assertEquals("under his login from before, visits $visits", mapOf("sam" to changed, "pia" to changed), list(mapOf(pia, "sam-old" to json("""{"employmentType":"paye"}""")), emptySet()))
+            assertEquals(JsonPrimitive("paye"), typesAsked["sam"])
+        }
+    }
+
     /**
      * Known issue #152 (1): the person's leave beside the sheet, from the app's one leave list. Somebody at the operative level
      * may read only their own once `operativeOwnLeave` is on (`readsEveryLeave` false): their page shows none, as the iPhone.
