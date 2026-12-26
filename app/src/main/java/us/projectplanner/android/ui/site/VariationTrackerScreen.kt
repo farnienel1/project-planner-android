@@ -514,46 +514,46 @@ private fun TrackerRow(
     val colour = VariationColors.of(row.status)
     val pinnedHint = stringResource(R.string.variation_tracker_pinned_hint)
     BoxWithConstraints(modifier.fillMaxWidth()) {
-    val oneLine = maxWidth >= ONE_LINE_WIDTH * LocalDensity.current.fontScale
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 50.dp)
-            .then(if (onTap != null) Modifier.clickable(onClickLabel = pinnedHint, role = Role.Button, onClick = onTap) else Modifier)
-            .then(
-                if (onHold == null) Modifier
-                else Modifier.semantics(mergeDescendants = true) {
-                    onLongClick(holdLabel) {
-                        onHold()
-                        true
-                    }
-                },
-            )
-            .then(drag)
-            .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
-            .testTag("variationTracker.row.${row.id}"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (movable) {
-            // iOS `line.3.horizontal`, hidden from the screen reader: the two arrows say what moves.
-            Icon(Icons.Rounded.Menu, contentDescription = null, tint = PPInk.Ink2, modifier = Modifier.size(18.dp).testTag("variationTracker.handle.${row.id}"))
-            Spacer(Modifier.width(10.dp))
-        }
-        Box(Modifier.size(10.dp).clip(CircleShape).background(colour))
-        Spacer(Modifier.width(10.dp))
-        if (oneLine) {
-            TrackerNumber(row, Modifier.widthIn(min = 56.dp, max = 96.dp))
-            Spacer(Modifier.width(10.dp))
-            TrackerHeading(row, lines = 1, Modifier.weight(1f))
-            Spacer(Modifier.width(8.dp))
-            TrackerStatus(row, colour)
-        } else Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                TrackerNumber(row)
-                TrackerStatus(row, colour)
+        val oneLine = maxWidth >= ONE_LINE_WIDTH * LocalDensity.current.fontScale
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 50.dp)
+                .then(if (onTap != null) Modifier.clickable(onClickLabel = pinnedHint, role = Role.Button, onClick = onTap) else Modifier)
+                .then(
+                    if (onHold == null) Modifier
+                    else Modifier.semantics(mergeDescendants = true) {
+                        onLongClick(holdLabel) {
+                            onHold()
+                            true
+                        }
+                    },
+                )
+                .then(drag)
+                .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
+                .testTag("variationTracker.row.${row.id}"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (movable) {
+                // iOS `line.3.horizontal`, hidden from the screen reader: the two arrows say what moves.
+                Icon(Icons.Rounded.Menu, contentDescription = null, tint = PPInk.Ink2, modifier = Modifier.size(18.dp).testTag("variationTracker.handle.${row.id}"))
+                Spacer(Modifier.width(10.dp))
             }
-            TrackerHeading(row, lines = 2)
+            Box(Modifier.size(10.dp).clip(CircleShape).background(colour))
+            Spacer(Modifier.width(10.dp))
+            if (oneLine) {
+                TrackerNumber(row, Modifier.widthIn(min = 56.dp, max = 96.dp))
+                Spacer(Modifier.width(10.dp))
+                TrackerHeading(row, lines = 1, Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                TrackerStatus(row, colour)
+            } else Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    TrackerNumber(row)
+                    TrackerStatus(row, colour)
+                }
+                TrackerHeading(row, lines = 2)
+            }
+            controls()
         }
-        controls()
-    }
     }
 }
 

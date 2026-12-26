@@ -947,7 +947,7 @@ private fun PreviewPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: S
                         RowDivider(14.dp)
                         SummaryLine(
                             stringResource(R.string.site_audit_items), pluralStringResource(R.plurals.site_audit_photo_items, draft.items.size, draft.items.size),
-                            "siteAuditPreview.items", stringResource(R.string.site_audit_items_ready), PPColor.Green,
+                            "siteAuditPreview.items", stringResource(R.string.site_audit_items_ready), PPInk.GreenText,
                         )
                     }
                 }
