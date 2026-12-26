@@ -23,6 +23,8 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -38,6 +40,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.ui.applock.AppPrivacyCover
+import us.projectplanner.android.ui.booking.BookingEditorActions
+import us.projectplanner.android.ui.booking.BookingEditorUi
+import us.projectplanner.android.ui.booking.BookingHoursEditorContent
+import us.projectplanner.android.ui.booking.Breakdown
+import us.projectplanner.android.ui.booking.BreakdownRow
 import us.projectplanner.android.ui.gates.SigningOutScreen
 import us.projectplanner.android.ui.leave.AnnualLeaveContent
 import us.projectplanner.android.ui.leave.LeaveUi
@@ -129,6 +136,36 @@ class StatusBarContentTest {
         }
         rule.runOnIdle { page = "navy"; PPAppearance.choice = ThemeChoice.Light }
         assertNavyBehindWhiteIcons("the navy page after it")
+    }
+
+    private val editing = BookingEditorUi(
+        personName = "Ollie Op", initials = "OO", subtitle = "Wed 9 Dec · J-1", canDelete = true, startText = "07:30", endText = "16:00", startMinutes = 450, endMinutes = 960,
+        breakdown = Breakdown("Wed 9 Dec", List(30) { BreakdownRow("standard", "Row $it", listOf("07:30–16:00"), "8h") }),
+    )
+
+    /** iOS `BookingHoursEditSheet`'s navy bar, on Edit booking and the Hours sheets. */
+    @Test fun editBookingKeepsTheNavyWhileItScrolls() {
+        show { BookingHoursEditorContent(editing, BookingEditorActions()) }
+        assertNavyBehindWhiteIcons("at the top")
+        rule.onNodeWithText("Row 29", substring = true, useUnmergedTree = true).performScrollTo()
+        assertNavyBehindWhiteIcons("at the end")
+    }
+
+    /** Date Overview and Book yourself in are pale and stay drawn under Edit booking and the Hours sheet, which are navy. */
+    @Test fun aPalePageUnderANavyOneDoesNotAskForDarkIcons() {
+        var open by mutableStateOf(false)
+        show {
+            Box(Modifier.fillMaxSize()) {
+                UnderAnotherPage(covered = open) { PPPage(title = "Pale", tag = "pale", onBack = {}, systemBar = true) {} }
+                if (open) BookingHoursEditorContent(editing, BookingEditorActions())
+            }
+        }
+        assertEquals(true, rule.activity.window.darkIcons())
+        rule.runOnIdle { open = true }
+        assertNavyBehindWhiteIcons("under Edit booking")
+        rule.onNodeWithTag("pale.page").assertDoesNotExist()
+        rule.runOnIdle { open = false }
+        assertEquals("closed again", true, rule.activity.window.darkIcons())
     }
 
     /** A page in a window of its own (the file viewer, Not synced) asks for that window's icons, not the ones of the page under it. */

@@ -104,6 +104,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.UnavailableNotice
+import us.projectplanner.android.ui.components.UnderAnotherPage
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.nameInitials
 import us.projectplanner.android.ui.components.rememberTypedText
@@ -197,40 +198,42 @@ fun BookLabourScreen(
     val hoursAsk by m.hoursAsk.collectAsStateWithLifecycle()
     BackHandler(onBack = m::back)
     Box(Modifier.fillMaxSize()) {
-        BookLabourContent(
-            ui,
-            BookLabourActions(
-                onBack = m::back,
-                onPerson = m::tapPerson,
-                onMultiSelect = m::toggleMultiSelect,
-                onSelectAll = m::selectAll,
-                onUntick = m::untick,
-                onContinue = m::continueWithSelected,
-                onOther = m::openOther,
-                onJobs = m::openJobs,
-                onSearch = m::search,
-                onPlaceSearch = m::placeSearch,
-                onLocation = m::pickLocation,
-                onJob = m::pickJob,
-                onSlot = m::pickSlot,
-                onCustom = m::openCustom,
-                onManagedJob = m::pickManagedJob,
-                onClockQuick = m::clockQuick,
-                onClockField = m::clockField,
-                onClockStart = m::clockStart,
-                onClockEnd = m::clockEnd,
-                onClockBreak = m::clockBreak,
-                onClockSave = m::clockSave,
-                onClockAdvanced = m::clockAdvanced,
-                onHoursSlot = m::hoursSlot,
-                onHoursField = m::hoursField,
-                onHoursStart = m::hoursStart,
-                onHoursEnd = m::hoursEnd,
-                onHoursRate = m::hoursRate,
-                onHoursSave = m::hoursSave,
-            ),
-            selfBooking,
-        )
+        UnderAnotherPage(covered = sheet != null) {
+            BookLabourContent(
+                ui,
+                BookLabourActions(
+                    onBack = m::back,
+                    onPerson = m::tapPerson,
+                    onMultiSelect = m::toggleMultiSelect,
+                    onSelectAll = m::selectAll,
+                    onUntick = m::untick,
+                    onContinue = m::continueWithSelected,
+                    onOther = m::openOther,
+                    onJobs = m::openJobs,
+                    onSearch = m::search,
+                    onPlaceSearch = m::placeSearch,
+                    onLocation = m::pickLocation,
+                    onJob = m::pickJob,
+                    onSlot = m::pickSlot,
+                    onCustom = m::openCustom,
+                    onManagedJob = m::pickManagedJob,
+                    onClockQuick = m::clockQuick,
+                    onClockField = m::clockField,
+                    onClockStart = m::clockStart,
+                    onClockEnd = m::clockEnd,
+                    onClockBreak = m::clockBreak,
+                    onClockSave = m::clockSave,
+                    onClockAdvanced = m::clockAdvanced,
+                    onHoursSlot = m::hoursSlot,
+                    onHoursField = m::hoursField,
+                    onHoursStart = m::hoursStart,
+                    onHoursEnd = m::hoursEnd,
+                    onHoursRate = m::hoursRate,
+                    onHoursSave = m::hoursSave,
+                ),
+                selfBooking,
+            )
+        }
         // The Hours sheet over the screen (iOS `pickCustomManager`).
         sheet?.let { WizardHoursSheetHost(it) }
     }

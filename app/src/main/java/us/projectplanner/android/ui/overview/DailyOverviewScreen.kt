@@ -52,7 +52,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,6 +73,7 @@ import us.projectplanner.android.ui.components.PPContentSheetTop
 import us.projectplanner.android.ui.components.PageFoot
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.StatusBarNavy
+import us.projectplanner.android.ui.components.UnderAnotherPage
 import us.projectplanner.android.ui.components.ppNavyBackdrop
 import us.projectplanner.android.ui.components.ppNavyHeader
 import us.projectplanner.android.ui.dates.DateOverviewCalendar
@@ -136,7 +136,7 @@ private fun OpenDailyOverview(viewModel: DailyOverviewViewModel, onClose: () -> 
     Box(Modifier.fillMaxSize()) {
         // While Edit booking or Date Overview is open the day underneath is hidden from TalkBack (they take every touch).
         val covered = editor != null || dateOverview != null
-        Box(if (covered) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
+        UnderAnotherPage(covered) {
             DailyOverviewContent(
                 ui,
                 onClose = onClose,
@@ -155,7 +155,7 @@ private fun OpenDailyOverview(viewModel: DailyOverviewViewModel, onClose: () -> 
         }
         // Date Overview over the day (iOS presents `HistoricDailyOverviewView` as a sheet); Back or Done closes it.
         dateOverview?.let { bounds ->
-            Box(if (editor != null) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
+            UnderAnotherPage(covered = editor != null) {
                 DateOverviewContent(
                     bounds = bounds,
                     ui = historic,

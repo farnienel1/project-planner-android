@@ -1,5 +1,10 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -108,15 +113,34 @@ class PersonQualificationsRowTest {
         val existing = answer("""{"decision":"existing","rowId":"op1","viewerMayCreate":true,"message":null}""")!!
         val unread = users.copy(fromCache = true, serverAnswered = false)
         val wait = AccountsWait()
-        assertEquals(true, wait.holds(existing, unread, online = true))
-        assertEquals("read", false, wait.holds(existing, users, online = true))
-        assertEquals("open, it stays open", false, wait.holds(existing, unread, online = true))
+        assertEquals(true, wait.holds(existing, unread, mayWait = true))
+        assertEquals("read", false, wait.holds(existing, users, mayWait = true))
+        assertEquals("open, it stays open", false, wait.holds(existing, unread, mayWait = true))
         val offline = AccountsWait()
-        assertEquals("no signal", false, offline.holds(existing, unread, online = false))
-        assertEquals("back: the form is not taken away", false, offline.holds(existing, unread, online = true))
+        assertEquals("no signal", false, offline.holds(existing, unread, mayWait = false))
+        assertEquals("back: the form is not taken away", false, offline.holds(existing, unread, mayWait = true))
         val told = AccountsWait()
-        assertEquals("what is only said has nothing to wait for", false, told.holds(MyQualifications.NotLinked("No email."), unread, online = true))
-        assertEquals(true, told.holds(existing, unread, online = true))
+        assertEquals("what is only said has nothing to wait for", false, told.holds(MyQualifications.NotLinked("No email."), unread, mayWait = true))
+        assertEquals(true, told.holds(existing, unread, mayWait = true))
+    }
+
+    /** Wi-Fi without internet says there is a signal and brings no accounts: the page opens from the phone's copy after a while. */
+    @Test fun aSignalThatBringsNothingIsNotWaitedForEver() = runTest {
+        val existing = answer("""{"decision":"existing","rowId":"op1","viewerMayCreate":true,"message":null}""")!!
+        val unread = users.copy(fromCache = true, serverAnswered = false)
+        val wait = AccountsWait()
+        val held = mutableListOf<Boolean>()
+        backgroundScope.launch { wait.mayWait(flowOf(true)).collect { held += wait.holds(existing, unread, it) } }
+        advanceTimeBy(ComplianceData.OFFLINE_WAIT_MS)
+        assertEquals(listOf(true), held)
+        runCurrent()
+        assertEquals(listOf(true, false), held)
+        // Read again after a while in the background: the form is not taken away for it.
+        val again = mutableListOf<Boolean>()
+        backgroundScope.launch { wait.mayWait(flowOf(true)).collect { again += wait.holds(existing, unread, it) } }
+        runCurrent()
+        assertEquals(listOf(false), again)
+        assertEquals("no signal is not waited for", false, AccountsWait().mayWait(flowOf(false)).first())
     }
 
     @Test fun withoutAnAnswerNothingIsGuessed() = runTest {

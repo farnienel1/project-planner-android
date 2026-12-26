@@ -4,14 +4,19 @@ import android.app.Activity
 import android.view.View
 import android.view.Window
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import java.util.WeakHashMap
@@ -43,6 +48,7 @@ fun StatusBarNavy(modifier: Modifier = Modifier) =
 fun DarkStatusBarIconsWhile(active: Boolean) {
     val view = LocalView.current
     val dark = PPAppearance.isDark
+    val active = active && !LocalUnderAnotherPage.current
     DisposableEffect(view, active, dark) {
         val window = view.itsWindow() ?: return@DisposableEffect onDispose {}
         val controller = WindowCompat.getInsetsController(window, view)
@@ -55,6 +61,19 @@ fun DarkStatusBarIconsWhile(active: Boolean) {
         }
     }
 }
+
+/** Whether another page lies over this one in the same window: that page is then under the status bar ([UnderAnotherPage]). */
+private val LocalUnderAnotherPage = compositionLocalOf { false }
+
+/**
+ * [page], which stays drawn while another page, such as Edit booking, lies over it ([covered]): TalkBack then finds nothing of it,
+ * and a pale one no longer asks for dark status bar icons ([DarkStatusBarIconsWhile]), which would stand on the navy above it.
+ */
+@Composable
+fun UnderAnotherPage(covered: Boolean, page: @Composable () -> Unit) =
+    Box(if (covered) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalUnderAnotherPage provides covered, page)
+    }
 
 /** The dialog's window for what is drawn in one, else the activity's. */
 internal fun View.itsWindow(): Window? = (parent as? DialogWindowProvider)?.window ?: (context as? Activity)?.window
