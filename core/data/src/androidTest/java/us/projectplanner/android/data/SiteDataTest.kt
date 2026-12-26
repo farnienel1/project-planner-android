@@ -593,7 +593,11 @@ class SiteDataTest {
         // The signed talk's PDF: its day and time on the organisation's clock, the signature, the talk's version and status.
         val signed = page.issues.single().signers.single { it.userId == "a" }
         assertEquals(listOf("8 Dec 2026, 14:05", "aW5r", 1_796_738_700_000), listOf(signed.signedText, signed.imageBase64, signed.signedAtMs))
-        assertEquals("1", page.issues.single().talkPdf?.talk?.get("version")?.let { (it as JsonPrimitive).content })
+        val pdf = page.issues.single().talkPdf!!
+        assertEquals(listOf("T1", "Ladders", "approved"), listOf("id", "title", "status").map { pdf.talk.text(it) })
+        assertEquals(1L, pdf.talk.siteLong("version"))
+        assertEquals(mapOf("S1" to "aW5r", "S2" to null), pdf.signatures.associate { it.row.text("id") to it.imageBase64 })
+        assertEquals(1_796_738_700_000, pdf.signatures.single { it.row.text("id") == "S1" }.row.siteLong("signedAtMs"))
         assertEquals(listOf("R1"), page.rams.map { it.id })
         assertEquals("https://files.test/rams.pdf", page.rams.single().url)
         assertEquals(listOf("COSHH"), page.others.map { it.title })
