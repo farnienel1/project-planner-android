@@ -56,6 +56,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           # Each line below is explained in app-ui-tests.yml. A phone that doesn't know a setting goes on as before.
           script: |
+            scripts/ci-phone-memory.sh
             adb logcat -G 16M
             adb logcat -c
             adb shell settings put global hide_error_dialogs 1
