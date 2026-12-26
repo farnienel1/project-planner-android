@@ -37,7 +37,10 @@ data class EngineConfig(
     val loadTimeout: Duration = 60.seconds,
     /** For one trip of calls, from when its turn comes ([RuleTurns]): waiting for another page's trip never counts. */
     val callTimeout: Duration = 10.seconds,
-    val memoEntries: Int = 64,
+    /** How many pure answers are kept ([AnswerMemo]). A week's page asks for more than 64: with so few, each pushed out the next. */
+    val memoEntries: Int = 2_000,
+    /** How much of the memory they may take, in characters of JSON (questions and answers): a few MB at the very most. */
+    val memoChars: Int = 500_000,
 )
 
 /** How the engine came back after its last rebuild. For tests and error reports. */
@@ -70,7 +73,7 @@ class SandboxRulebookEngine(
     @Volatile private var isolate: JavaScriptIsolate? = null
     private var pack: VerifiedPack? = null
     private var generation = 0
-    private val memo = AnswerMemo(config.memoEntries)
+    private val memo = AnswerMemo(config.memoEntries, config.memoChars)
 
     /** Every rule call goes through here: one trip in the isolate at a time, each with its own time limit. */
     private val turns = RuleTurns<JavaScriptIsolate>(

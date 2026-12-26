@@ -36,9 +36,9 @@ suspend fun RulebookEngine.dailyOverviewMayPublish(bookingsLoading: Boolean, boo
         "managerBookingCount" to JsonPrimitive(managerBookingCount),
     )))).valueOrNull() as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
 
-/** `addCalendarDayKeys(dayKey, days)`: the day key [days] calendar days away (Daily Overview's previous / next day). */
+/** `addCalendarDayKeys(dayKey, days)`: the day key [days] calendar days away (Daily Overview's previous / next day; memoised). */
 suspend fun RulebookEngine.addCalendarDayKeys(dayKey: String, days: Int): String? =
-    (call("addCalendarDayKeys", args(JsonPrimitive(dayKey), JsonPrimitive(days))).valueOrNull() as? JsonPrimitive)
+    (call("addCalendarDayKeys", args(JsonPrimitive(dayKey), JsonPrimitive(days)), memo = true).valueOrNull() as? JsonPrimitive)
         ?.takeIf { it.isString }?.content
 
 /**
