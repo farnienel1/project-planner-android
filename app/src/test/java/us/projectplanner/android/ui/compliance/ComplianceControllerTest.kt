@@ -148,6 +148,7 @@ class ComplianceControllerTest {
         "orgComplianceDocTypeLabel" to { a -> a[1] },
         "subcontractorDocumentExpiryDateText" to { a -> JsonPrimitive("day ${a[0].jsonPrimitive.content}") },
         "UPLOAD_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
+        "detectUploadContentType" to { _ -> JsonNull },
         "uploadAllowed" to { a ->
             if (a[0].jsonObject["fileName"]!!.jsonPrimitive.content.endsWith(".exe")) obj("allowed" to false, "reason" to "type_not_allowed", "message" to "Use a photo or a PDF.")
             else obj("allowed" to true, "contentType" to when (a[0].jsonObject["fileName"]!!.jsonPrimitive.content.substringAfterLast('.')) { "heic" -> "image/heic"; "jpg" -> "image/jpeg"; else -> "application/pdf" })

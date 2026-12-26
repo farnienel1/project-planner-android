@@ -517,9 +517,10 @@ class TaskEditControllerTest {
     // MARK: - With files (parity A42)
 
     private val uploads = FakeTaskUploads()
+    private val redraw = FakeRedraw()
     private fun TestScope.withFiles(editing: FakeEditing, rules: RulebookEngine = TaskFilesEngine(engine())) = TaskEditController(
         rules, editing, CoroutineScope(backgroundScope.coroutineContext), session, newId = { "NEW" }, nowMs = { clock },
-        attaching = TaskAttaching(uploads, AttachmentIntake(uploads, "task_attachment", FakeRedraw(), "unreadable", UnconfinedTestDispatcher(testScheduler)), "not uploaded", { _, _, _ -> error("no camera here") }, null),
+        attaching = TaskAttaching(uploads, AttachmentIntake(uploads, "task_attachment", redraw, "unreadable", UnconfinedTestDispatcher(testScheduler)), "not uploaded", { _, _, _ -> error("no camera here") }, null),
     )
     private fun TestScope.pick(c: TaskEditController, name: String) {
         c.files!!.pick(UploadSource(File.createTempFile("pick", ".bin").apply { deleteOnExit(); writeBytes(ByteArray(10)) }, name, null, photo = false))
@@ -1351,16 +1352,18 @@ class TaskEditControllerTest {
         }
     }
 
-    /** New task with a title and "one.jpg", and the complete step of [task] with notes and "one.jpg", as the page keeps them: with the file. */
+    /** New task with a title and "one.jpg", and the complete step of [task] with notes and "one.jpg", as the page keeps them: with the file kept, the photo drawn again. */
     private fun TestScope.leftWithAFile(): List<Triple<JsonObject?, String, File>> = listOf(null, task).map { on ->
         val c = withFiles(FakeEditing())
         if (on == null) c.openNew(board(), "J1") else c.openComplete(on, isAssignee = true)
         runCurrent()
         if (on == null) c.change(c.form.value!!.draft.copy(title = "Fix gate")) else c.changeNotes("Lock fitted")
         val file = File.createTempFile("pick", ".bin").apply { deleteOnExit(); writeBytes(ByteArray(10)) }
-        c.files!!.pick(UploadSource(file, "one.jpg", null, photo = false))
+        val picked = UploadSource(file, "one.jpg", null, photo = false)
+        c.files!!.pick(picked)
         runCurrent()
-        Triple(on, c.filled()!!, file)
+        assertFalse("not kept as it was picked", file.exists())
+        Triple(on, c.filled()!!, redraw.of(picked))
     }
 
     /** Known issue #810: the files picked for a form wait with it, however often the app is closed, and go when Cancel gives it up. */

@@ -221,7 +221,8 @@ class VariationEditorControllerTest {
             assertEquals(60_000L, stallMs)
             hold?.await()
             sent += place to source.fileName
-            bytes += source.file.readText()
+            // One that went from the phone meanwhile has none.
+            if (source.file.exists()) bytes += source.file.readText()
             return goesUp(source.fileName)
         }
         override fun takeBack(session: Session, files: List<StoredUpload>) { back += files.map { it.path } }
