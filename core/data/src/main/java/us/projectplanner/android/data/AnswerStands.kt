@@ -43,7 +43,7 @@ internal fun <Q, T : Any> Flow<Q>.answerStandsFor(waiting: T, isAnswer: (T) -> B
     val said = AtomicReference<Pair<Q, T>?>(null)
     return flatMapLatest { question -> read(question).onStart { emit(waiting) }.map { question to it } }.transform { next ->
         val before = said.get()
-        if (next == before || (next.first == before?.first && next.second == waiting && isAnswer(before.second))) return@transform
+        if (next == before || (before != null && next.first == before.first && next.second == waiting && isAnswer(before.second))) return@transform
         emit(next.second)
         said.set(next)
     }

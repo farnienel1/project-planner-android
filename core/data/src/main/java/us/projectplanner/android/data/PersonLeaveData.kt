@@ -166,7 +166,7 @@ internal data class PersonBalanceAccess(
 /** The pay record of the person [access] opens (null: nobody yet): nothing is read for a person with no account (iOS `employment` self-employed; here no type). */
 internal fun LeavePayRecords.payRecordFor(access: Flow<PersonBalanceAccess?>): Flow<LeavePayRecord> =
     access.map { it?.payIds to (it != null) }.distinctUntilChanged()
-        .answerStandsFor(LeavePayRecord.Loading, { it != LeavePayRecord.RulesUnavailable }) { (ids, open) ->
+        .answerStandsFor<_, LeavePayRecord>(LeavePayRecord.Loading, { it != LeavePayRecord.RulesUnavailable }) { (ids, open) ->
             when {
                 !open -> flowOf(LeavePayRecord.Loading)
                 ids == null -> flowOf(LeavePayRecord.Off)
@@ -180,7 +180,7 @@ internal fun LeavePayRecords.payRecordFor(access: Flow<PersonBalanceAccess?>): F
  */
 internal fun LeavePayRecords.adjustmentsFor(access: Flow<PersonBalanceAccess?>): Flow<LeaveAdjustments> =
     access.map { it?.adjustmentIds to (it != null) }.distinctUntilChanged()
-        .answerStandsFor(LeaveAdjustments.Loading, { it is LeaveAdjustments.Rows }) { (ids, open) ->
+        .answerStandsFor<_, LeaveAdjustments>(LeaveAdjustments.Loading, { it is LeaveAdjustments.Rows }) { (ids, open) ->
             when {
                 !open -> flowOf(LeaveAdjustments.Loading)
                 ids == null -> flowOf(LeaveAdjustments.Rows(emptyList(), failed = false))
