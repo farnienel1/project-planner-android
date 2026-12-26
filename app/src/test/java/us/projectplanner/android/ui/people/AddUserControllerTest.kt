@@ -24,11 +24,9 @@ import us.projectplanner.android.data.AddUserContext
 import us.projectplanner.android.data.AddUserContextState
 import us.projectplanner.android.data.AddUserResult
 import us.projectplanner.android.data.LeaveDefaults
-import us.projectplanner.android.data.FormerLink
 import us.projectplanner.android.data.NewGhost
 import us.projectplanner.android.data.NewInvite
 import us.projectplanner.android.data.Session
-import us.projectplanner.android.data.UnlinkedRecords
 import us.projectplanner.android.data.UnsentInvite
 import us.projectplanner.android.data.UserAdder
 import us.projectplanner.android.data.UserAdding
@@ -36,7 +34,6 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.rulebook.FormerPersonOffer
 import us.projectplanner.android.rulebook.SameNamePerson
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.nav.Routes
@@ -81,14 +78,8 @@ class AddUserControllerTest {
         var running: CompletableDeferred<Unit>? = null
         val invites = mutableListOf<Pair<NewInvite, Boolean>>()
         val ghosts = mutableListOf<NewGhost>()
-        val formers = mutableListOf<FormerLink?>()
-        val linked = mutableListOf<UnlinkedRecords>()
-        /** What the next link comes to; null: saved. */
-        var stillUnlinked: UnlinkedRecords? = null
-        override suspend fun linkOldRecords(session: Session, unlinked: UnlinkedRecords): UnlinkedRecords? { linked += unlinked; return stillUnlinked }
-        override suspend fun invite(session: Session, context: AddUserContext, invite: NewInvite, nameConfirmed: Boolean, former: FormerLink?): AddUserResult {
+        override suspend fun invite(session: Session, context: AddUserContext, invite: NewInvite, nameConfirmed: Boolean): AddUserResult {
             invites += invite to nameConfirmed
-            formers += former
             return result
         }
         override suspend fun createGhost(session: Session, context: AddUserContext, ghost: NewGhost, nameConfirmed: Boolean): AddUserResult {
@@ -324,75 +315,6 @@ class AddUserControllerTest {
         runCurrent()
         assertEquals("sent: not again", 2, s.adding.resent.size)
         assertEquals(2, s.adding.invites.size)
-    }
-
-    /** A deleted person had the email (§11, 1.59.0): both answers save, Back does not, and a link that failed is tried again from the success page. */
-    @Test
-    fun aFormerPersonsEmailIsAskedAboutAndTheAnswerIsSent() = runTest {
-        val offer = FormerPersonOffer(listOf(json("""{"id":"old1"}""")), "TITLE", "MESSAGE", "LINK", "SEPARATE")
-        val s = setup()
-        s.controller.selectLevel("operative")
-        runCurrent()
-        s.controller.update { it.copy(firstName = "Nia", surname = "New", email = "nia@x.test", operativeRate = "150", lineManagerIds = listOf("m1")) }
-        repeat(3) { s.controller.next() }
-        runCurrent()
-        s.controller.answerFormer(link = true)
-        runCurrent()
-        assertTrue("nothing was asked yet", s.adding.invites.isEmpty())
-
-        s.adding.result = AddUserResult.FormerPerson(offer)
-        s.controller.create()
-        runCurrent()
-        assertEquals(offer, s.ui().form.former)
-        assertNull(s.ui().form.created)
-        s.controller.dismissFormer()
-        runCurrent()
-        assertNull(s.ui().form.former)
-        assertEquals("Back sends nothing", 1, s.adding.invites.size)
-
-        s.controller.create()
-        runCurrent()
-        val unlinked = UnlinkedRecords("n1", offer, "refused")
-        s.adding.result = AddUserResult.Created(null, notLinked = unlinked)
-        s.controller.answerFormer(link = true)
-        s.controller.answerFormer(link = false)
-        runCurrent()
-        assertEquals("the second tap is not another invitation", listOf(null, null, FormerLink.Link(offer)), s.adding.formers)
-        assertEquals("the name was checked before the question", true, s.adding.invites.last().second)
-        assertEquals(unlinked, s.ui().form.created?.notLinked)
-
-        s.adding.stillUnlinked = unlinked.copy(why = "not confirmed")
-        s.controller.linkAgain()
-        s.controller.linkAgain()
-        runCurrent()
-        assertEquals("one at a time", listOf(unlinked), s.adding.linked)
-        assertEquals("not confirmed", s.ui().form.created?.notLinked?.why)
-        s.adding.stillUnlinked = null
-        s.controller.linkAgain()
-        runCurrent()
-        assertEquals(AddUserResult.Created(null), s.ui().form.created)
-        s.controller.linkAgain()
-        runCurrent()
-        assertEquals("linked: not again", 2, s.adding.linked.size)
-        assertEquals(3, s.adding.invites.size)
-    }
-
-    @Test
-    fun keptSeparateIsSentAsThat() = runTest {
-        val s = setup()
-        s.controller.selectLevel("operative")
-        runCurrent()
-        s.controller.update { it.copy(firstName = "Nia", surname = "New", email = "nia@x.test", operativeRate = "150", lineManagerIds = listOf("m1")) }
-        repeat(3) { s.controller.next() }
-        runCurrent()
-        s.adding.result = AddUserResult.FormerPerson(FormerPersonOffer(emptyList(), "T", "M", "L", "S"))
-        s.controller.create()
-        runCurrent()
-        s.adding.result = AddUserResult.Created(null)
-        s.controller.answerFormer(link = false)
-        runCurrent()
-        assertEquals(listOf(null, FormerLink.KeepSeparate), s.adding.formers)
-        assertEquals(AddUserResult.Created(null), s.ui().form.created)
     }
 
     @Test

@@ -23,7 +23,6 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -36,14 +35,12 @@ import us.projectplanner.android.data.AddUserContext
 import us.projectplanner.android.data.AddUserData
 import us.projectplanner.android.data.AddUserResult
 import us.projectplanner.android.data.LeaveDefaults
-import us.projectplanner.android.data.UnlinkedRecords
 import us.projectplanner.android.data.UnsentInvite
 import us.projectplanner.android.rulebook.DuplicateNameWords
 import us.projectplanner.android.rulebook.GhostWords
 import us.projectplanner.android.rulebook.LineManagerCandidate
 import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.PermissionToggleRow
-import us.projectplanner.android.rulebook.FormerPersonOffer
 import us.projectplanner.android.rulebook.SameNamePerson
 import us.projectplanner.android.rulebook.StaffTradeType
 import us.projectplanner.android.ui.assertStandsOutInDark
@@ -124,8 +121,6 @@ class AddUserContentTest {
         override fun create(nameConfirmed: Boolean) { calls += "create $nameConfirmed" }
         override fun dismissSameName() { calls += "dismiss" }
         override fun sendEmailAgain() { calls += "send again" }
-        override fun answerFormer(link: Boolean) { calls += "link $link" }
-        override fun linkAgain() { calls += "link again" }
         val updates = mutableListOf<(AddUserForm) -> AddUserForm>()
         override fun update(change: (AddUserForm) -> AddUserForm) { updates += change }
     }
@@ -274,42 +269,6 @@ class AddUserContentTest {
         rule.onNodeWithTag("addUser.duplicateName.message").assertUsable()
         rule.onNodeWithTag("addUser.duplicateName.confirm").performClick()
         assertEquals(listOf("create true"), actions.calls)
-    }
-
-    private val offer = FormerPersonOffer(
-        listOf(JsonObject(emptyMap())), "This email belonged to a former person",
-        "Jane Smith used this email before they were deleted. Link their old bookings, leave and history to this person?", "Link their old records", "Keep separate",
-    )
-
-    /** A deleted person had this email (§11, 1.59.0): the rulebook's question and both answers. */
-    @Test fun aFormerPersonsEmailIsAskedAbout() {
-        val actions = Recorder()
-        var form by mutableStateOf(filled.copy(step = 4, former = offer))
-        rule.setContent { AddUserContent(PageState.Ready(ui(form)), actions, onClose = {}) }
-        rule.onNodeWithTag("addUser.formerPerson.message").assertUsable().assertTextEquals(offer.message)
-        rule.onNodeWithText("Link their old records").assertIsDisplayed()
-        rule.onNodeWithTag("addUser.formerPerson.link").performClick()
-        rule.onNodeWithTag("addUser.formerPerson.separate").performClick()
-        assertEquals(listOf("link true", "link false"), actions.calls)
-        form = form.copy(former = null)
-        rule.onNodeWithTag("addUser.formerPerson.message").assertDoesNotExist()
-    }
-
-    @Test fun oldRecordsThatWereNotLinkedAreSaidAndLinkedAgain() {
-        val actions = Recorder()
-        var form by mutableStateOf(filled.copy(step = 4, created = AddUserResult.Created(null, notLinked = UnlinkedRecords("n1", offer, "The server did not confirm the save."))))
-        rule.setContent { AddUserContent(PageState.Ready(ui(form)), actions, onClose = {}) }
-        rule.onNodeWithTag("addUser.success.notLinked").assertUsable().assertTextEquals(
-            "Olly Operative was added, but linking their old records did not finish. Try again here, or link them in Data health on the website. The server did not confirm the save.",
-        )
-        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.success.linkAgain"))
-        rule.onNodeWithTag("addUser.success.linkAgain").assertUsable().performClick()
-        assertEquals(listOf("link again"), actions.calls)
-        form = form.copy(linking = true)
-        rule.onNodeWithTag("addUser.success.linkAgain").assertIsNotEnabled()
-        form = form.copy(linking = false, created = AddUserResult.Created(null))
-        rule.onNodeWithTag("addUser.success.notLinked").assertDoesNotExist()
-        rule.onNodeWithTag("addUser.success.linkAgain").assertDoesNotExist()
     }
 
     @Test fun theSuccessPageSaysWhenTheEmailWasNotSent() {

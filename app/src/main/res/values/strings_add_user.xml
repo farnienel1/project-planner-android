@@ -129,8 +129,6 @@
     <string name="add_user_success_send_again">Send the email again</string>
     <string name="add_user_success_sending">Sending…</string>
     <string name="add_user_success_not_saved">%1$s was added, but: %2$s</string>
-    <string name="add_user_success_not_linked">%1$s was added, but linking their old records did not finish. Try again here, or link them in Data health on the website. %2$s</string>
-    <string name="add_user_success_linking">Linking…</string>
     <string name="add_user_done">Done</string>
     <string name="add_user_add">Add</string>
     <string name="add_user_add_operative">Add operative</string>
