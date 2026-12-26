@@ -274,6 +274,25 @@ class AnnualLeaveContentTest {
         assertTrue("chevron past the row", chevron.right <= row.right)
     }
 
+    /** iOS `teamSummaryDay`: a day tapped again closes, and one left open is gone on the next visit of the tab (known issue #1163). */
+    @Test fun aDayTappedOnTheTeamCalendarIsNotOpenOnTheNextVisit() {
+        val open = TeamDayPick()
+        rule.showUnderEachCondition(content = { AnnualLeaveContent(ready(page = LeavePage.Team), onPage = {}, onMonth = {}, teamDay = open) }) {
+            repeat(2) { again ->
+                scrollTo("leave.teamDay.2026-12-11")
+                rule.onNodeWithTag("leave.teamDay.2026-12-11").performClick()
+                scrollTo("leave.teamDaySummary")
+                rule.onNodeWithTag("leave.teamDaySummary").assertIsDisplayed()
+                if (again == 0) {
+                    scrollTo("leave.teamDay.2026-12-11")
+                    rule.onNodeWithTag("leave.teamDay.2026-12-11").performClick()
+                } else open.close()
+                rule.waitForIdle()
+                rule.onNodeWithTag("leave.teamDaySummary").assertDoesNotExist()
+            }
+        }
+    }
+
     @Test fun theTeamHeroAndCalendarShowWhoIsOff() {
         show(ready(page = LeavePage.Team))
         rule.onNodeWithTag("leave.awayToday").assertTextEquals("2")

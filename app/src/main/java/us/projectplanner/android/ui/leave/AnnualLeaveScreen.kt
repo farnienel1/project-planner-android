@@ -48,9 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -209,7 +207,7 @@ fun AnnualLeaveScreen(
     val message by viewModel.message.collectAsStateWithLifecycle()
     val changes by viewModel.changes.ui.collectAsStateWithLifecycle()
     AnnualLeaveContent(
-        ui.whileAsking(refreshing), onPage = viewModel::show, onMonth = viewModel::moveMonth, onTeamMonth = viewModel::moveTeamMonth,
+        ui.whileAsking(refreshing), onPage = viewModel::show, onMonth = viewModel::moveMonth, onTeamMonth = viewModel::moveTeamMonth, teamDay = viewModel.teamDay,
         onPerson = { nav.open(Routes.PERSON_LEAVE, "id" to it) },
         refresh = PageRefresh(refreshing) { refresher.refresh(viewModel::askAgain) },
         onRetry = { refresher.refresh(viewModel::askAgain) },
@@ -256,6 +254,7 @@ internal fun AnnualLeaveContent(
     onPage: (LeavePage) -> Unit,
     onMonth: (Int) -> Unit,
     onTeamMonth: (Int) -> Unit = {},
+    teamDay: TeamDayPick = remember { TeamDayPick() },
     onPerson: (String) -> Unit = {},
     refresh: PageRefresh? = null,
     onRetry: () -> Unit = {},
@@ -271,7 +270,7 @@ internal fun AnnualLeaveContent(
     teamList: TeamListActions = TeamListActions(),
     onBack: (() -> Unit)? = null,
 ) {
-    var teamDay by rememberSaveable { mutableStateOf<String?>(null) }
+    val openTeamDay by teamDay.day.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize()) {
         PPRefreshBox(refresh, "leave", Modifier.fillMaxSize()) {
             BelowStatusBarNavy(Modifier.fillMaxSize()) { LazyColumn(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("leave.screen")) {
@@ -295,7 +294,7 @@ internal fun AnnualLeaveContent(
                         else if (ui.offline) item {
                             LastUpdatedLabel(Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("leave.lastUpdated"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (ui.page == LeavePage.Team) team(ui, { teamDay = null; onTeamMonth(it) }, teamDay, onPerson, decisions, teamList) { teamDay = if (teamDay == it) null else it } else mine(ui, onMonth, book, changes.busy, changeActions)
+                        if (ui.page == LeavePage.Team) team(ui, { teamDay.close(); onTeamMonth(it) }, openTeamDay, onPerson, decisions, teamList, teamDay::tap) else mine(ui, onMonth, book, changes.busy, changeActions)
                         item { Spacer(Modifier.padding(bottom = 28.dp)) }
                     }
                 }

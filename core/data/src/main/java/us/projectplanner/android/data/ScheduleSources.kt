@@ -23,16 +23,20 @@ import us.projectplanner.android.data.offline.withPendingBookings
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.Maybe
 import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.READ_EACH_PER_TRIP
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.approvedWarningKeys
 import us.projectplanner.android.rulebook.bookingHoursLabel
 import us.projectplanner.android.rulebook.bookingJobId
+import us.projectplanner.android.rulebook.bookingJobIds
 import us.projectplanner.android.rulebook.bookingStandardDayOn
+import us.projectplanner.android.rulebook.bookingsOccupyDay
 import us.projectplanner.android.rulebook.dailyOverviewSettingsBatch
 import us.projectplanner.android.rulebook.dayKeysInOrganizationZone
 import us.projectplanner.android.rulebook.formatClockMinutes
 import us.projectplanner.android.rulebook.normalizeDocumentId
+import us.projectplanner.android.rulebook.normalizeDocumentIds
 import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.parseBookings
@@ -263,9 +267,71 @@ class ScheduleSources(
         return false
     }
 
+    /**
+     * `normalizeDocumentId` of each of [ids], in one batch. An id's answer depends on nothing but the id, so those asked for
+     * before are kept ([MAX_ID_KEYS]) and a page that is worked out again does not ask for its jobs' ids again. Null when any
+     * had no answer.
+     */
+    suspend fun idKeys(ids: Collection<String>): Map<String, String>? {
+        val keys = HashMap<String, String>()
+        val missing = synchronized(idKeysKept) {
+            ids.distinct().filter { id -> idKeysKept[id]?.let { keys[id] = it } == null }
+        }
+        val found = missing.zip(engine.normalizeDocumentIds(missing) ?: return null).toMap()
+        synchronized(idKeysKept) {
+            if (idKeysKept.size + found.size > MAX_ID_KEYS) idKeysKept.clear()
+            if (found.size <= MAX_ID_KEYS) idKeysKept.putAll(found)
+        }
+        return keys + found
+    }
+
+    private val idKeysKept = HashMap<String, String>()
+
+    /**
+     * For each of [ids], the first of [rows] whose `id` is the same document's, exactly as `rows.firstOrNull { sameId(it.id, id) }`
+     * finds it, but asked for all at once. An id no row has, and a blank one, is left out. The rows are asked about in trips of
+     * [READ_EACH_PER_TRIP], no further than the last row looked for. Null when the engine had no answer.
+     */
+    suspend fun rowsWithIds(rows: List<JsonObject>, ids: Collection<String>): Map<String, JsonObject>? {
+        val wanted = ids.filterTo(LinkedHashSet()) { it.isNotBlank() }
+        val named = rows.mapNotNull { row -> row.text("id")?.takeIf(String::isNotBlank)?.let { it to row } }
+        if (wanted.isEmpty() || named.isEmpty()) return emptyMap()
+        val found = HashMap<String, JsonObject>()
+        for (part in named.chunked(READ_EACH_PER_TRIP)) {
+            val keys = idKeys(wanted + part.map { (id, _) -> id }) ?: return null
+            val firsts = HashMap<String, JsonObject>()
+            for ((id, row) in part) keys.getValue(id).takeIf(String::isNotEmpty)?.let { firsts.putIfAbsent(it, row) }
+            for (id in wanted) if (id !in found) firsts[keys.getValue(id)]?.let { found[id] = it }
+            if (found.size == wanted.size) break
+        }
+        return found
+    }
+
+    /** The [rows] whose [field] is one of [ids], as [idIn] finds them one at a time. Null when the engine had no answer. */
+    suspend fun rowsOf(rows: List<JsonObject>, field: String, ids: Collection<String>): List<JsonObject>? {
+        val wanted = ids.filter(String::isNotBlank)
+        val named = rows.mapNotNull { row -> row.text(field)?.takeIf(String::isNotBlank)?.let { it to row } }
+        if (wanted.isEmpty() || named.isEmpty()) return emptyList()
+        val keys = idKeys(wanted + named.map { (id, _) -> id }) ?: return null
+        val mine = wanted.mapNotNullTo(HashSet()) { keys.getValue(it).takeIf(String::isNotEmpty) }
+        return named.mapNotNull { (id, row) -> row.takeIf { keys.getValue(id) in mine } }
+    }
+
+    /** The [rows] that occupy their day (`bookingOccupiesDay` of their `status`). Null when the engine had no answer. */
+    suspend fun occupying(rows: List<JsonObject>): List<JsonObject>? {
+        val occupies = engine.bookingsOccupyDay(rows.map { it["status"] }) ?: return null
+        return rows.filterIndexed { at, _ -> occupies[at] }
+    }
+
     /** `bookingJobId` of a labour (`bookings`) or manager schedule (`managerSiteBookings`) row. */
     suspend fun jobIdOf(booking: JsonObject, collection: String): Maybe<String>? =
-        engine.bookingJobId(JsonObject(booking + ("collection" to JsonPrimitive(collection))))
+        engine.bookingJobId(inCollection(booking, collection))
+
+    /** [jobIdOf] each of [bookings], in one batch and in their order. */
+    suspend fun jobIdsOf(bookings: List<JsonObject>, collection: String): List<Maybe<String>>? =
+        engine.bookingJobIds(bookings.map { inCollection(it, collection) })
+
+    private fun inCollection(booking: JsonObject, collection: String) = JsonObject(booking + ("collection" to JsonPrimitive(collection)))
 
     /**
      * The booking priced under [policy] (the working hours on its day): `payrollHoursResult`, `bookingHoursLabel`,
@@ -311,6 +377,9 @@ class ScheduleSources(
         engine.bookingPersonInput(users, operatives, managers)
 
     companion object {
+        /** How many ids [idKeys] keeps the answers for: about 1 MB. */
+        private const val MAX_ID_KEYS = 5_000
+
         /** The reader's stored instant (`dateMs`, UTC milliseconds). */
         fun dateMs(row: JsonObject): Long? = (row["dateMs"] as? JsonPrimitive)?.let { it.longOrNull ?: it.doubleOrNull?.toLong() }
 
