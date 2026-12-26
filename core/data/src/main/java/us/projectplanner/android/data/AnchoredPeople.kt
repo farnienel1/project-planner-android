@@ -11,12 +11,14 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.WeeklyReportWords
 import us.projectplanner.android.rulebook.effectivePermissions
+import us.projectplanner.android.rulebook.memberNamesCollection
 import us.projectplanner.android.rulebook.organizationLevelFor
 import us.projectplanner.android.rulebook.organizationPayPeople
 import us.projectplanner.android.rulebook.ownDocumentCountsIn
 import us.projectplanner.android.rulebook.rosterAnchors
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.weeklyReportWords
+import us.projectplanner.android.rulebook.withMemberNames
 
 /** What [AnchoredPeople.read] came to. */
 sealed interface AnchoredPeopleRead {
@@ -134,6 +136,16 @@ internal suspend fun RulebookEngine.personHere(
         StoredDocument(person.id, JsonObject(here + role + toggles + ("permissions" to JsonObject(stored + toggles)))),
         visiting = !own,
     )
+}
+
+/**
+ * [people] (`parseUserDocument` rows) as [organizationId] names them (RULEBOOK §11, `applyMemberNames`), as the roster's own
+ * rows are. Somebody with no entry, and everybody when the entries could not be read, keeps the name on their account. Null:
+ * no answer.
+ */
+internal suspend fun RulebookEngine.namedHere(reads: UserDeleteReads, organizationId: String, people: List<JsonObject>): List<JsonObject>? {
+    val entries = reads.collection(organizationId, memberNamesCollection() ?: return null)
+    return if (entries.isNullOrEmpty()) people else withMemberNames(people, entries)
 }
 
 /** The people on a company's roster whom its own list does not give: [roles] is their `members` entry by id. */

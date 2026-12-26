@@ -125,7 +125,7 @@ class PayrunSnapshotData(
 
     /**
      * [b] with the people who are always on the roster though their users document names another company
-     * ([AnchoredPeople]), read as the rest of the roster is. Null: no answer.
+     * ([AnchoredPeople]), read and named as the rest of the roster is ([namedHere]). Null: no answer.
      */
     private suspend fun withRoster(b: PayData.Base, anchored: AnchoredPeople): Roster? {
         val documents = when (val answer = anchored.read(b.users, b.organization, session.uid)) {
@@ -134,7 +134,8 @@ class PayrunSnapshotData(
             AnchoredPeopleRead.RulesUnavailable -> return null
         }
         if (documents.isEmpty()) return Roster.Whole(b)
-        val users = b.users + (engine.parseUsers(documents, organizationAnnualLeaveDefaultsMap(b.organization), zone) ?: return null)
+        val read = engine.parseUsers(documents, organizationAnnualLeaveDefaultsMap(b.organization), zone) ?: return null
+        val users = b.users + (engine.namedHere(reads, orgId, read) ?: return null)
         return Roster.Whole(b.copy(users = users, members = engine.payMembers(users, orgId, b.organization) ?: return null))
     }
 

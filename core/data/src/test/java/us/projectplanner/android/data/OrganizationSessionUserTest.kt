@@ -58,6 +58,7 @@ class OrganizationSessionUserTest {
         "memberLineManagerPath" to { a ->
             JsonPrimitive("organizations/${(a[0] as JsonPrimitive).content}/memberLineManagers/${(a[1] as JsonPrimitive).content}")
         },
+        "memberNamePath" to { a -> JsonPrimitive("organizations/${(a[0] as JsonPrimitive).content}/memberNames/${(a[1] as JsonPrimitive).content}") },
         "organizationOpenDecision" to { a -> openInputs += a[0].jsonObject; decision },
         "organizationSessionUser" to { a ->
             userInputs += a[0].jsonObject
@@ -132,6 +133,22 @@ class OrganizationSessionUserTest {
         assertEquals(JsonNull, input["creatorUserId"])
     }
 
+    /** Owner, 26 Dec 2026: the name somebody signs and sends with here is this company's (`memberName`), also in a later copy of their document. */
+    @Test fun theNameThisCompanyHasForThemIsPassed() = runTest {
+        val here = JsonObject(mapOf("firstName" to JsonPrimitive("Alicia"), "surname" to JsonPrimitive("Bell")))
+        docs["organizations/orgB/memberNames/u1"] = DocumentRead.Found(mapOf("firstName" to "Alicia", "surname" to "Bell"), fromCache = false)
+        val ready = user().load("u1", "orgB", home, orgB) as OrganizationSessionUser.Result.Ready
+        assertEquals(here, userInputs.single()["memberName"])
+        CannedEngine(rules).sessionUserDocument(session(ready.inputs), home)
+        assertEquals(here, userInputs.last()["memberName"])
+        // No entry, or one that could not be read: the name on their account.
+        for (none in listOf(DocumentRead.Missing, DocumentRead.Failed(IllegalStateException("offline")))) {
+            docs["organizations/orgB/memberNames/u1"] = none
+            assertNull((user().load("u1", "orgB", home, orgB) as OrganizationSessionUser.Result.Ready).inputs.memberName)
+            assertEquals(JsonNull, userInputs.last()["memberName"])
+        }
+    }
+
     @Test fun aRefusalShowsTheRulebooksWordsAndOpensNothing() = runTest {
         docs["users/u1/orgMemberships/orgB"] = DocumentRead.Failed(IllegalStateException("offline, nothing cached"))
         decision = decision("refuse", null, "Couldn't load your account in this company. Check the connection and try again.")
@@ -150,7 +167,7 @@ class OrganizationSessionUserTest {
     }
 
     @Test fun withoutARulebookAnswerNothingOpens() = runTest {
-        for (missing in listOf("organizationOpenDecision", "organizationSessionUser", "memberLineManagerPath", "permissionLevelOf")) {
+        for (missing in listOf("organizationOpenDecision", "organizationSessionUser", "memberLineManagerPath", "memberNamePath", "permissionLevelOf")) {
             assertEquals(missing, OrganizationSessionUser.Result.RulesUnavailable, user(CannedEngine(rules - missing)).load("u1", "orgB", home, orgB))
         }
         // "wait" is never asked for; with no words it is no answer.

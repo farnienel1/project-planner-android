@@ -252,6 +252,7 @@ class PayrunSnapshotDataTest {
             "organization" to listOf(StoredDocument(organization.id, JsonObject(organization.data + ("members" to members)))),
             "elsewhere" to listOf(vi),
             "payProfiles" to listOf(doc("vi", "userId" to s("vi"), "employmentType" to s("paye"))),
+            "memberNames" to listOf(doc("vi", "firstName" to s("Violet"), "surname" to s("Vane"))),
         )
         val privatePay = JsonObject(mapOf("privatePay" to JsonPrimitive(true)))
         val server = Server(docs)
@@ -260,6 +261,7 @@ class PayrunSnapshotDataTest {
         val row = rows.single { it.row.personId == "vi" }.row
         assertEquals("Operative", row.levelLabel)
         assertEquals("paye", row.employment)
+        assertEquals("as this company names them", "Violet Vane", row.name)
         assertTrue(rows.none { it.row.personId == "gone" })
         assertEquals(listOf("users/gone", "users/vi"), server.asked.filter { it.startsWith("users/") }.sorted())
         assertTrue("settings/vi" in server.asked)

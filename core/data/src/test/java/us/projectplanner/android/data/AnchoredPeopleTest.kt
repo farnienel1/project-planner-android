@@ -105,6 +105,21 @@ class AnchoredPeopleTest {
         assertEquals(setOf(UnreadPerson("wes", refused = true), UnreadPerson("xan", refused = false), UnreadPerson("yve", refused = false)), found.unread.toSet())
     }
 
+    /** The Payrun Snapshot's own additions to the roster: this company's names, and the account's when there are none to read. */
+    @Test fun theyHaveTheNameThisCompanyGaveThem() = runTest {
+        val rules = ReportWorld().engine
+        val people = listOf(figuresObj("id" to "vi", "firstName" to "Violet", "surname" to "Vale"), figuresObj("id" to "wes", "firstName" to "Wes", "surname" to "West"))
+        assertEquals("no entries", people, rules.namedHere(reads, "org-1", people))
+        reads.collections["organizations/org-1/memberNames"] = listOf(StoredDocument("VI", figuresObj("firstName" to "Vi", "surname" to "Vane")))
+        assertEquals(listOf(figuresObj("id" to "vi", "firstName" to "Vi", "surname" to "Vane"), people[1]), rules.namedHere(reads, "org-1", people))
+        reads.failing += "organizations/org-1/memberNames"
+        assertEquals("not read", people, rules.namedHere(reads, "org-1", people))
+        for (missing in listOf("MEMBER_NAMES_COLLECTION", "applyMemberNames")) {
+            reads.failing.clear()
+            assertEquals(missing, null, ReportWorld().engine.apply { answers -= missing }.namedHere(reads, "org-1", people))
+        }
+    }
+
     @Test fun noAnswerFromTheRulesIsNeverGuessed() = runTest {
         for (function in listOf("rosterMembersForOrganization", "organizationLineManagerFields", "organizationLevelFor", "effectivePermissions", "organizationPayPerson")) {
             val broken = ReportEngine(*rosterAnswers).apply { answers -= function }
