@@ -517,24 +517,27 @@ class OvertimeWorkTest {
         val writes = actions(w, engine = OvertimeCanned.engine(given = lostAnswerRules))
         val sink = writes.sink
         fun ids() = sink.sets.map { it.first.substringAfterLast('/') }
-        // Refused, and not there: not saved, and the next press is a new report.
-        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
-        assertEquals(OvertimeActions.GeneratedReport(OvertimeWriteResult.Failed("not saved"), null), writes.actions.generateReport(p))
-        assertEquals(LookBy("userId", "sam"), sink.looked.single().second)
         // Refused, and nobody can tell: no rows, so no PDF is made.
+        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
         sink.serverSays = ServerCopy(ServerCopyState.UNREACHED)
         assertEquals(OvertimeActions.GeneratedReport(OvertimeWriteResult.Unknown("not known"), null), writes.actions.generateReport(p))
+        assertEquals(LookBy("userId", "sam"), sink.looked.single().second)
         // Its late answer comes with nobody looking: the next press gets it and writes nothing.
         sink.answerAtOnce = null
         assertEquals(OvertimeWriteResult.Unknown("not known"), writes.actions.generateReport(p).result)
         sink.finish!!(null)
-        sink.answerAtOnce = Result.success(Unit)
         val late = writes.actions.generateReport(p, onScreen = { false })
-        assertEquals(OvertimeWriteResult.Saved(documentId = "new-2"), late.result)
+        assertEquals(OvertimeWriteResult.Saved(documentId = "new-1"), late.result)
         assertEquals("Overtime report", late.rows!!.text("documentTitle"))
-        assertEquals("the page had closed", OvertimeWriteResult.Saved(documentId = "new-2"), writes.actions.generateReport(p).result)
-        assertEquals(listOf("new-1", "new-2", "new-2"), ids())
-        assertEquals("seen now", OvertimeWriteResult.Saved(documentId = "new-3"), writes.actions.generateReport(p).result)
+        assertEquals("the page had closed", OvertimeWriteResult.Saved(documentId = "new-1"), writes.actions.generateReport(p).result)
+        assertEquals(listOf("new-1", "new-1"), ids())
+        // Seen: a new report. Refused, and not there: not saved, and the press after it starts anew.
+        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        sink.serverSays = null
+        assertEquals(OvertimeActions.GeneratedReport(OvertimeWriteResult.Failed("not saved"), null), writes.actions.generateReport(p))
+        sink.answerAtOnce = Result.success(Unit)
+        assertEquals(OvertimeWriteResult.Saved(documentId = "new-3"), writes.actions.generateReport(p).result)
+        assertEquals(listOf("new-1", "new-1", "new-2", "new-3"), ids())
     }
 
     private val lostAnswerRules: Map<String, (JsonArray) -> JsonElement> = mapOf(
