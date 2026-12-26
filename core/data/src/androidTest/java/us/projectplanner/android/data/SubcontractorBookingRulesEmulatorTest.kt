@@ -113,17 +113,37 @@ class SubcontractorBookingRulesEmulatorTest {
     @Test fun theSamePressAfterALostAnswerIsOneBooking() = runBlocking<Unit> {
         assumeTrue(WriterRulesRig.SKIPPED, rig != null)
         val rig = rig!!
-        val viewer = rig.viewer(admin)
+        val again = pressAgainAfterALostAnswer(rig, "2027-02-15", "LOST-${rig.run}", "SECOND-${rig.run}") { }
+        assertEquals(BookingSaveOutcomeText.CONFIRMED to null, again.outcome.kind to again.notKnown)
+        admin.db.waitForPendingWrites().await()
+        assertEquals(listOf("LOST-${rig.run}"), made(rig, "LOST", "SECOND"))
+    }
+
+    /** It did reach the server, and a colleague moved it to another week: the press still finds it, by its id, and does not put it back. */
+    @Test fun aBookingMovedAfterALostAnswerIsFoundByItsId() = runBlocking<Unit> {
+        assumeTrue(WriterRulesRig.SKIPPED, rig != null)
+        val rig = rig!!
+        val again = pressAgainAfterALostAnswer(rig, "2027-02-17", "MOVED-${rig.run}", "PUTBACK-${rig.run}") {
+            admin.db.waitForPendingWrites().await()
+            admin.db.document("organizations/${rig.org}/subcontractorBookings/MOVED-${rig.run}").update("date", Timestamp(Date(LATER_MS))).await()
+            val there = (FirestoreSubcontractorBookingReads(TestEngine.engine, admin.db).between(rig.org, LATER_MS, LATER_MS + 1, emptyList()) as ServerRead.Found).value
+            assertEquals("the move itself is seen", listOf("MOVED-${rig.run}"), there.map { it.document.id })
+        }
+        assertEquals(BookingSaveOutcomeText.CONFIRMED to null, again.outcome.kind to again.notKnown)
+        assertEquals(listOf("MOVED-${rig.run}"), made(rig, "MOVED", "PUTBACK"))
+    }
+
+    /** Presses for [dayKey] with the signal gone after the look at the server, lets [meanwhile] happen, and presses again. */
+    private suspend fun pressAgainAfterALostAnswer(rig: WriterRulesRig, dayKey: String, vararg ids: String, meanwhile: suspend () -> Unit): SubcontractorSaveReport {
         val session = rig.session(admin)
         val real = FirestoreSubcontractorBookingReads(TestEngine.engine, admin.db)
         var lost = true
-        val reads = SubcontractorBookingReads { organizationId, fromMs, beforeMs, ids ->
-            // The signal goes between the look at the server and the write.
-            if (lost) ServerRead.Found(emptyList<ServerFirmBooking>()).also { admin.db.disableNetwork().await() } else real.between(organizationId, fromMs, beforeMs, ids)
+        val reads = SubcontractorBookingReads { organizationId, fromMs, beforeMs, asked ->
+            if (lost) ServerRead.Found(emptyList<ServerFirmBooking>()).also { admin.db.disableNetwork().await() } else real.between(organizationId, fromMs, beforeMs, asked)
         }
-        val next = ArrayDeque(listOf("LOST-${rig.run}", "SECOND-${rig.run}"))
+        val next = ArrayDeque(ids.toList())
         val saver = SubcontractorBookingSaver(TestEngine.engine, rig.writer(admin.db), MutableStateFlow(true), reads, newId = { next.removeFirst() })
-        val request = SubcontractorBookingRequest("firm-1", job, "projects", listOf(SubcontractorBookingDay("2027-02-15", "FULL DAY")), viewer, emptyList())
+        val request = SubcontractorBookingRequest("firm-1", job, "projects", listOf(SubcontractorBookingDay(dayKey, "FULL DAY")), rig.viewer(admin), emptyList())
         val first = try {
             saver.save(session, request)
         } finally {
@@ -131,18 +151,14 @@ class SubcontractorBookingRulesEmulatorTest {
         }
         assertEquals(TestEngine.engine.subcontractorBookingUnknownMessage(), first.notKnown)
         lost = false
-        // It reaches the server, and a colleague moves it to another week: the press still finds it, by its id.
-        admin.db.waitForPendingWrites().await()
-        val folder = "organizations/${rig.org}/subcontractorBookings"
-        admin.db.document("$folder/LOST-${rig.run}").update("date", Timestamp(Date(LATER_MS))).await()
-        val moved = (real.between(rig.org, LATER_MS, LATER_MS + 1, emptyList()) as ServerRead.Found).value.map { it.document.id }
-        assertEquals("the move itself is seen", listOf("LOST-${rig.run}"), moved)
-        val again = saver.save(session, request)
-        assertEquals(BookingSaveOutcomeText.CONFIRMED to null, again.outcome.kind to again.notKnown)
-        admin.db.waitForPendingWrites().await()
-        val there = (real.between(rig.org, 0, 4_000_000_000_000, emptyList()) as ServerRead.Found).value.filter { it.document.id.endsWith(rig.run) }
-        assertEquals(listOf("LOST-${rig.run}"), there.map { it.document.id }.filter { it.startsWith("LOST") || it.startsWith("SECOND") })
+        meanwhile()
+        return saver.save(session, request)
     }
+
+    /** The ids of this run's bookings on the server that begin with one of [names]. */
+    private suspend fun made(rig: WriterRulesRig, vararg names: String): List<String> =
+        (FirestoreSubcontractorBookingReads(TestEngine.engine, admin.db).between(rig.org, 0, 4_000_000_000_000, emptyList()) as ServerRead.Found).value
+            .map { it.document.id }.filter { id -> id.endsWith(rig.run) && names.any(id::startsWith) }
 
     /** Times out of order write nothing, and an operative's phone that tries anyway is refused by the server. */
     @Test fun refusedTimesAndSomeoneWhoMayNotBookWriteNothing() = runBlocking<Unit> {

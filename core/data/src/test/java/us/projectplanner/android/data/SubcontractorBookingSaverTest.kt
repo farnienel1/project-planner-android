@@ -407,6 +407,28 @@ class SubcontractorBookingSaverTest {
         assertEquals(listOf("ID-1", "ID-1"), sink.sets.map { it.first.substringAfterLast('/') })
     }
 
+    /** Only the phone's own copy was seen, and the server refuses it during the look: it is not called saved. */
+    @Test fun aRefusalWhileThePhonesOwnCopyIsSeenIsSaid() = runTest {
+        sink.answerAtOnce = null
+        val saver = saver(engine(*pressed))
+        saver.save(session, request(fullDay))
+        onServer = ServerRead.Found(listOf(stored("ID-1", "2026-12-16", onItsWay = true)))
+        whileReading = { sink.finish!!(Refusal("permission-denied")) }
+        val again = saver.save(session, request(fullDay))
+        assertEquals(BookingSaveOutcomeText.NOT_SAVED to null, again.outcome.kind to again.notKnown)
+        assertEquals("said by the press, once", 0 to 1, lateRefusals to sink.sets.size)
+    }
+
+    /** "Saved" comes during a look that does not show it yet: saved, not deleted, and no second booking. */
+    @Test fun aSavedDuringALookThatDoesNotShowItIsSaved() = runTest {
+        sink.answerAtOnce = null
+        val saver = saver(engine(*pressed), newIds = listOf("ID-1", "ID-2"))
+        saver.save(session, request(fullDay))
+        whileReading = { sink.finish!!(null) }
+        val again = saver.save(session, request(fullDay))
+        assertEquals(BookingSaveOutcomeText.CONFIRMED to 1, again.outcome.kind to sink.sets.size)
+    }
+
     /** An earlier write may be saved, so a read the server refuses does not make it "not saved". */
     @Test fun aRefusedReadDoesNotMakeAnEarlierWriteNotSaved() = runTest {
         sink.answerAtOnce = null

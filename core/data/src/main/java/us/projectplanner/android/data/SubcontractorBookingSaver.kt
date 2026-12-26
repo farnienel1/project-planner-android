@@ -142,8 +142,6 @@ class SubcontractorBookingSaver(
         /** A press is looking at this day, and says what the server answers. */
         @Volatile var watched = false
 
-        val unanswered get() = answer?.isCompleted == false
-
         /** What the server said in the end. True: nobody is there to say a refusal. */
         fun settled(error: Throwable?, onRefused: () -> Unit): Boolean = synchronized(this) {
             saved = error == null
@@ -233,6 +231,7 @@ class SubcontractorBookingSaver(
     ): SubcontractorSaveReport {
         // What the server has on those days. A day either side: a booking stored at another zone's midnight still counts on its own day.
         val sent = press.filter { it.open.answer != null }
+        val saved = sent.filter { it.open.saved }
         val stored = when (val read = reads.between(session.organizationId, press.minOf { it.dateMs } - DAY_MS, press.maxOf { it.dateMs } + 2 * DAY_MS, sent.map { it.open.id })) {
             is ServerRead.Found -> read.value
             is ServerRead.Failed -> {
@@ -244,12 +243,14 @@ class SubcontractorBookingSaver(
         val there = stored.map { it.document.id }.toSet()
         val onItsWay = stored.filter { it.onItsWay }.map { it.document.id }.toSet()
         // Saved after an earlier press and gone from the server since, so deleted: this one is another booking.
-        press.filter { it.open.saved && it.open.id !in there }.forEach { day ->
+        val gone = saved.filter { it.open.id !in there }
+        gone.forEach { day ->
             openDays.remove(day.key, day.open)
             day.open = OpenDay(newId()).also { it.watched = true }
         }
-        // Sent and not answered yet: it may be there, whatever the server showed, and is never sent a second time.
-        val waiting = press.filter { it.open.unanswered && (it.open.id !in there || it.open.id in onItsWay) }
+        // Sent, and the look says nothing certain of it (not shown, or only this phone's own copy): what the server answers to the
+        // write says it, also when that came during the look. It is never sent a second time, unless it was refused.
+        val waiting = (sent - gone.toSet()).filter { it.open.id in onItsWay || (it.open.id !in there && !it.open.refused) }
 
         // Every document is built before anything is written: a missing answer stops the save with nothing written.
         val createdAtMs = now()
