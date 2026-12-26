@@ -120,7 +120,7 @@ class VariationEditorControllerTest {
                     else -> JsonNull
                 }
                 "moneyFieldValue" -> if ((first as JsonPrimitive).content.trim() == (args[1] as JsonPrimitive).content) args[1] else first
-                "variationCustomLineFields", "variationSubcontractorLineFields" -> JsonObject(o + ("quantity" to JsonPrimitive(num(o["quantity"]))) + ("cost" to JsonPrimitive(num(o["cost"]))))
+                "variationCustomLineFields", "variationSubcontractorLineFields" -> JsonObject(o + ("quantity" to JsonPrimitive(num(o["quantity"]))) + ("cost" to JsonPrimitive(Math.round(num(o["cost"]) * 100) / 100.0)))
                 else -> return RuleAnswer.NoAnswer("not expected: $function")
             }
             return RuleAnswer.Value(value)
@@ -798,8 +798,8 @@ class VariationEditorControllerTest {
         assertEquals(80.0, c.ui.subcontractorLines.single().number("cost"))
     }
 
-    /** A cost from before with parts of a penny stays as it is until somebody changes it (`moneyFieldValue`, iOS `costValue`). */
-    @Test fun anOldCostWithPartsOfAPennyIsKeptWhileItsDescriptionChanges() = test {
+    /** A cost from before with parts of a penny does not stop another change to its line (`moneyFieldValue`, iOS `costValue`); the rule stores whole pennies, as on the iPhone. */
+    @Test fun anOldCostWithPartsOfAPennyDoesNotStopItsDescriptionChanging() = test {
         assertEquals(listOf("8", "12.5", "18.375", "18.3755"), listOf(8.0, 12.5, 18.375, 18.3755).map(::costText))
         val old = JsonObject(mapOf("id" to JsonPrimitive("C1"), "name" to JsonPrimitive("Skip"), "quantity" to JsonPrimitive(1), "cost" to JsonPrimitive(18.375)))
         val kept = VariationCostInput(id = "C1", name = "Skip", cost = costText(18.375), storedCost = old.number("cost"))
@@ -808,9 +808,9 @@ class VariationEditorControllerTest {
         c.setCustom(kept.copy(description = "Eight yard"))
         c.commitCustom()
         assertEquals(null, c.ui.error)
-        assertEquals(18.375, c.ui.customLines.single().number("cost"))
+        assertEquals(18.38, c.ui.customLines.single().number("cost"))
         c.editCustom("C1")
-        assertEquals("the line opens with its stored cost beside its text", "18.375" to 18.375, c.ui.customComposer.let { it.cost to it.storedCost })
+        assertEquals("the line opens with its stored cost beside its text", "18.38" to 18.38, c.ui.customComposer.let { it.cost to it.storedCost })
         c.setCustom(c.ui.customComposer.copy(cost = "18.376"))
         c.commitCustom()
         assertEquals("once changed it is read as typed", VariationEditorError.Words("Type the amount like 1250."), c.ui.error)

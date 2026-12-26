@@ -70,12 +70,12 @@ class TypedAmountRulesTest {
         assertEquals("whole pounds, as Edit user's box opens", TypedAmount.Amount(200.0), engine.typedMoney("200.00", stored = 200.0))
     }
 
-    /** A variation's cost line from before keeps its parts of a penny while its box still shows them; typed anew they are refused. */
-    @Test fun aStoredCostLineKeepsItsCostUntilItIsChanged() = runTest {
+    /** A variation's cost line from before is taken while its box still shows its parts of a penny (the rule stores whole pennies); typed anew they are refused. */
+    @Test fun aStoredCostLineIsTakenUntilItsCostIsChanged() = runTest {
         for (subcontractor in listOf(false, true)) {
             val old = VariationCostInput(id = "C1", name = "Skip", description = "Eight yard", cost = "18.375", storedCost = 18.375)
             assertEquals(Answered<String>(null), engine.variationCostLineError(old, subcontractor))
-            assertEquals("18.375", engine.variationCostLineFields(old, subcontractor)!!["cost"].toString())
+            assertEquals("18.38", engine.variationCostLineFields(old, subcontractor)!!["cost"].toString())
             assertEquals(Answered(unclear.message), engine.variationCostLineError(old.copy(storedCost = null), subcontractor))
             assertEquals(Answered(unclear.message), engine.variationCostLineError(old.copy(cost = "18.376"), subcontractor))
         }

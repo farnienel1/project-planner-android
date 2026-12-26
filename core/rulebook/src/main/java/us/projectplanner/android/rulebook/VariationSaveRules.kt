@@ -371,7 +371,7 @@ data class VariationCostInput(
     val quoteNumber: String = "",
     val quantity: String = "1",
     val cost: String = "",
-    /** The cost a stored line opened with; null on a new line. While [cost] still shows it, it is kept as it is (`moneyFieldValue`). */
+    /** The cost a stored line opened with; null on a new line. While [cost] still shows it, it is this number and not a typed text (`moneyFieldValue`); a line saved again is stored in whole pennies, as on the iPhone. */
     val storedCost: Double? = null,
 ) {
     internal fun json(cost: JsonPrimitive): JsonObject = obj(

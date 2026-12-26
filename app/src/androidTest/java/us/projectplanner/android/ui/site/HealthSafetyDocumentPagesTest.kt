@@ -49,7 +49,7 @@ class HealthSafetyDocumentPagesTest {
 
     private val rams = HsRamsView(
         "R1", "Roof RAMS", "Roofing", "2", "Active", 1_000, "1 Dec 2026", "roof.pdf", "https://files.test/rams.pdf",
-        uploadedTimeText = "1 Dec 2026, 09:00", reviewText = "1 Dec 2027",
+        uploadedTimeText = "1 Dec 2026, 09:00", reviewText = "1 Dec 2027", active = true,
     )
     private val other = HsOtherView("O1", "COSHH", null, "site_wide", 1_000, "1 Dec 2026", null, null, uploadedTimeText = "1 Dec 2026, 09:00", issuableToClient = true)
     private val done = mutableListOf<String>()

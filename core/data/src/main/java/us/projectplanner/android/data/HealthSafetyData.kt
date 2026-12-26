@@ -169,7 +169,7 @@ data class HsRamsView(
     val id: String, val title: String, val trade: String, val version: String, val status: String, val uploadedAtMs: Long?, val uploadedText: String?, val fileName: String?, val url: String?,
     val uploadedTimeText: String? = null, val reviewText: String? = null,
     /** `ramsDocumentStatus(...).active`: green, else amber (iOS `shownStatus.active`). */
-    val active: Boolean = true,
+    val active: Boolean,
 )
 
 /** Another H&S document (safe isolation, COSHH, permits…). [uploadedText] and [uploadedTimeText] as on [HsRamsView]. */

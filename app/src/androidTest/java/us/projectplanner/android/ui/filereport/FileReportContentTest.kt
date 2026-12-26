@@ -329,7 +329,7 @@ class FileReportContentTest {
             job = SiteJob("p1", "projects", "P1", "High Street"),
             operativeMode = false,
             issues = emptyList(),
-            rams = listOf(HsRamsView("R1", "Roof RAMS", "Roofing", "2", "live", null, null, "roof.pdf", "https://files.test/rams.pdf")),
+            rams = listOf(HsRamsView("R1", "Roof RAMS", "Roofing", "2", "live", null, null, "roof.pdf", "https://files.test/rams.pdf", active = true)),
             others = emptyList(),
         )
         rule.setContent {
