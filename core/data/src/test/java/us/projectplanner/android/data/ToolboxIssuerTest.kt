@@ -75,7 +75,7 @@ class ToolboxIssuerTest {
         val issues = ArrayDeque(issued)
         val adds = ArrayDeque(added)
         fun next(from: ArrayDeque<JsonObject>) = if (from.size > 1) from.removeFirst() else from.first()
-        return cannedWriteRules + buildMap {
+        return cannedWriteRules + cannedTakeBack + buildMap {
             put("healthSafetyDocumentIds") { _ -> JsonArray(listOf("healthSafety_projects_p1", "healthSafety_p1").map(::JsonPrimitive)) }
             put("offlineAvailability") { _ -> JsonPrimitive("onlineOnly") }
             put("OFFLINE_ONLINE_ONLY_MESSAGE") { _ -> JsonPrimitive("You need a connection.") }
@@ -576,6 +576,13 @@ class ToolboxIssuerTest {
         assertEquals(ToolboxIssueOutcome.RulesUnavailable, issuer(rules()).issue(session, request()))
         assertEquals(ToolboxIssueOutcome.RulesUnavailable, issuer(rules()).addPeople(session, addRequest()))
         assertTrue(sink.committedMerges.isEmpty() && rowsWritten.isEmpty())
+    }
+
+    /** RULEBOOK §1 (1.198.0): the job's page is full, said in the rulebook's words. */
+    @Test fun aFullPageTellsNobodyAndSaysWhy() = runTest {
+        sink.transactionErrors.addLast(Refusal("invalid-argument", OVER_THE_LIMIT))
+        assertEquals(ToolboxIssueOutcome.Refused("PAGE FULL"), issuer(rules(listOf(issue("the job’s first talk")))).issue(session, request()))
+        assertTrue(rowsWritten.isEmpty() && sink.committedMerges.isEmpty())
     }
 
     @Test fun aServerRefusalTellsNobodyAndTheNextPressKeepsTheSameId() = runTest {

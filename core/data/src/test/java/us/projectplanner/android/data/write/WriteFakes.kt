@@ -65,7 +65,7 @@ internal val cannedTaxNumberChange: Pair<String, (JsonArray) -> JsonElement> = "
     }
 }
 
-internal class Refusal(val code: String) : Exception("refused: $code")
+internal class Refusal(val code: String, message: String = "refused: $code") : Exception(message)
 
 internal class FakeSink : WriteSink {
     val written = mutableListOf<Pair<String, Map<String, Any?>>>()

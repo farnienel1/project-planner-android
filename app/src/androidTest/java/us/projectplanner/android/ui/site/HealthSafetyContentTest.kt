@@ -16,6 +16,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
@@ -38,10 +39,14 @@ import us.projectplanner.android.data.HsSignatureView
 import us.projectplanner.android.data.HsSignerView
 import us.projectplanner.android.data.HsTalkPdf
 import us.projectplanner.android.data.IssueRemoveOutcome
+import us.projectplanner.android.data.SignaturePictureRead
+import us.projectplanner.android.data.ToolboxSignOutcome
 import us.projectplanner.android.rulebook.HealthSafetyHubStats
+import us.projectplanner.android.rulebook.HealthSafetySignatureImageSpec
 import us.projectplanner.android.rulebook.ToolboxPickerGroup
 import us.projectplanner.android.rulebook.ToolboxPickerTalk
 import us.projectplanner.android.rulebook.ToolboxSignerCopy
+import us.projectplanner.android.rulebook.ToolboxTakeBackCopy
 import us.projectplanner.android.rulebook.ToolboxTalkPicker
 import us.projectplanner.android.rulebook.ToolboxTalkRowFacts
 import us.projectplanner.android.ui.OnPhone
@@ -53,6 +58,7 @@ import us.projectplanner.android.ui.feedback.AndroidHaptics
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -130,6 +136,12 @@ class HealthSafetyContentTest {
         rule.onNodeWithTag("healthSafety.tab.other").performClick()
         assertEquals(listOf("other"), picked)
     }
+
+    /** `healthSafetySignatureImageSpec`'s answer. */
+    private val drawnAs = HealthSafetySignatureImageSpec(maxWidth = 280, maxHeight = 90, levels = 4, maxBase64Length = 6000)
+    private val takeBack = ToolboxTakeBackCopy(
+        remove = "Remove it", cancelTalk = "Cancel Toolbox Talk", removeQuestion = "Remove this toolbox talk?", removeText = "This cannot be undone.", keep = "Keep",
+    )
 
     private val mineAwaiting = HsSignatureView("S1", "u1", signed = false, signedAtMs = null, signedText = null, imageBase64 = null, pendingSync = false)
     private val mineSigned = HsSignatureView("S2", "u1", signed = true, signedAtMs = 1796115600000, signedText = "1 Dec 2026", imageBase64 = null, pendingSync = true)
@@ -363,10 +375,34 @@ class HealthSafetyContentTest {
         rule.onAllNodesWithText("Pending").assertCountEquals(2)
     }
 
-    @Test fun removeIsInTheBar() {
+    /** Rulebook 1.198.0 (§39): asked first, in the rulebook's words. */
+    @Test fun removeIsInTheBarAndAsksFirst() {
         var removed = 0
-        rule.setContent { TrackIssueContent(tracked, onClose = {}, onRemove = { removed++ }) }
+        rule.setContent { TrackIssueContent(tracked, onClose = {}, onRemove = { removed++ }, words = takeBack) }
         rule.onNodeWithTag("hsTrackIssue.remove").assertIsDisplayed().performClick()
+        rule.onNodeWithText("Remove this toolbox talk?").assertIsDisplayed()
+        rule.onNodeWithText("This cannot be undone.").assertIsDisplayed()
+        rule.onNodeWithText("Keep").performClick()
+        rule.onNodeWithTag("hsTakeBack.title").assertDoesNotExist()
+        assertEquals("kept", 0, removed)
+        rule.onNodeWithTag("hsTrackIssue.remove").performClick()
+        rule.onNodeWithText("Remove it").performClick()
+        rule.onNodeWithTag("hsTakeBack.title").assertDoesNotExist()
+        assertEquals(1, removed)
+    }
+
+    /** A talk somebody has signed stays; signed while the question is open, it is not asked any more. A RAMS has no rule: it goes at once. */
+    @Test fun aSignedTalkHasNoRemoveAndARamsGoesAtOnce() {
+        var removed = 0
+        var issue by mutableStateOf(tracked)
+        rule.setContent { TrackIssueContent(issue, onClose = {}, onRemove = { removed++ }, words = takeBack) }
+        rule.onNodeWithTag("hsTrackIssue.remove").performClick()
+        rule.runOnIdle { issue = tracked.copy(mayTakeBack = false) }
+        rule.onNodeWithTag("hsTakeBack.title").assertDoesNotExist()
+        rule.onNodeWithTag("hsTrackIssue.remove").assertDoesNotExist()
+        rule.runOnIdle { issue = tracked.copy(id = "I9", rams = true) }
+        rule.onNodeWithTag("hsTrackIssue.remove").performClick()
+        rule.onNodeWithTag("hsTakeBack.title").assertDoesNotExist()
         assertEquals(1, removed)
     }
 
@@ -416,6 +452,23 @@ class HealthSafetyContentTest {
     @Test fun aRemovalThatWasNotSavedIsSaid() {
         rule.setContent { RemoveOutcomeAlert(IssueRemoveOutcome.Failed("permission-denied"), onClose = {}) }
         rule.onNodeWithText("Your change was not saved. permission-denied Try again.").assertExists()
+    }
+
+    /** The rulebook's own sentence is said alone: nothing before it, and no "Try again". */
+    @Test fun theRulebooksOwnWordsAreSaidAlone() {
+        val words = "Somebody has signed this talk, so it stays."
+        var shown by mutableStateOf(0)
+        rule.setContent {
+            when (shown) {
+                0 -> RemoveOutcomeAlert(IssueRemoveOutcome.Refused(words), onClose = {})
+                1 -> SignOutcomeAlert(ToolboxSignOutcome.PageFull(words), onClose = {})
+                else -> RemindOutcomeAlert(ToolboxRemindOutcome.PageFull(words), onClose = {})
+            }
+        }
+        for ((index, tag) in listOf("removeOutcome", "signOutcome", "remindOutcome").withIndex()) {
+            rule.runOnIdle { shown = index }
+            rule.onNodeWithTag("healthSafety.$tag", useUnmergedTree = true).assertTextEquals(words)
+        }
     }
 
     @Test fun aRemovalThatRemovedNothingIsSaid() {
@@ -731,7 +784,7 @@ class HealthSafetyContentTest {
     @Test fun theSignPageNeedsTheDeclarationAndASignature() {
         val submitted = mutableListOf<String>()
         rule.setContent {
-            SignTalkDialog(operativePage.issues.first(), onOpenFile = {}, onReportFile = {}, onSubmit = { submitted += it }, onClose = {})
+            SignTalkDialog(operativePage.issues.first(), drawnAs, onOpenFile = {}, onReportFile = {}, onSubmit = { submitted += it }, onClose = {})
         }
         rule.onNodeWithText("Sign Toolbox Talk").assertExists()
         rule.onNodeWithText("Use ladders safely").assertExists()
@@ -746,6 +799,23 @@ class HealthSafetyContentTest {
         reach("hsSignTalk.submitSignature").assertIsEnabled().performClick()
         assertEquals(1, submitted.size)
         assertTrue("a base64 PNG", submitted.single().startsWith("iVBOR"))
+        // Rulebook 1.198.0: small, the ink alone on a clear background, in four even steps, and Android reads it back.
+        assertTrue("${submitted.single().length}", submitted.single().length <= drawnAs.maxBase64Length)
+        val picture = ToolboxTalkPdf.signature(submitted.single())!!
+        assertTrue("${picture.width}x${picture.height}", picture.width in 100..280 && picture.height in 1..90)
+        val pixels = IntArray(picture.width * picture.height).also { picture.getPixels(it, 0, picture.width, 0, 0, picture.width, picture.height) }
+        assertTrue("four even steps", pixels.map { it ushr 24 }.toSet().let { it.contains(255) && listOf(0, 85, 170, 255).containsAll(it) })
+        assertEquals("the app's ink", setOf(0x16202E), pixels.filter { it ushr 24 == 255 }.map { it and 0xFFFFFF }.toSet())
+    }
+
+    /** A signature drawn all over the pad still fits, by having fewer pixels. */
+    @Test fun aBusySignatureFitsToo() {
+        val strokes = List(12) { row -> List(120) { x -> Offset(x * 8f, (row * 37 + (x * 53) % 41).toFloat()) } }
+        val busy = TalkSignature.encode(strokes, 2f, drawnAs)!!
+        assertTrue("${busy.length}", busy.length <= drawnAs.maxBase64Length)
+        val picture = ToolboxTalkPdf.signature(busy)!!
+        assertTrue("${picture.width}x${picture.height}", picture.width in 1..280 && picture.height in 1..90)
+        assertEquals("never made larger", 8, ToolboxTalkPdf.signature(TalkSignature.encode(listOf(listOf(Offset(5f, 5f), Offset(7f, 5f))), 2f, drawnAs)!!)!!.width)
     }
 
     /** Turning the phone makes the page again: the tick and the drawing stay, as on the iPhone, and never come back on another talk. */
@@ -754,7 +824,7 @@ class HealthSafetyContentTest {
         var issue = operativePage.issues.first()
         val tester = StateRestorationTester(rule)
         tester.setContent {
-            SignTalkDialog(issue, onOpenFile = {}, onReportFile = {}, onSubmit = { submitted += it }, onClose = {})
+            SignTalkDialog(issue, drawnAs, onOpenFile = {}, onReportFile = {}, onSubmit = { submitted += it }, onClose = {})
         }
         reach("hsSignTalk.readConfirmed").performClick()
         reach("hsSignaturePad.canvas").performTouchInput { swipe(centerLeft, centerRight) }
@@ -797,7 +867,7 @@ class HealthSafetyContentTest {
         var open by mutableStateOf(true)
         val tester = StateRestorationTester(rule)
         tester.setContent {
-            if (open) SignTalkDialog(operativePage.issues.first(), onOpenFile = {}, onReportFile = {}, onSubmit = { open = false }, onClose = {})
+            if (open) SignTalkDialog(operativePage.issues.first(), drawnAs, onOpenFile = {}, onReportFile = {}, onSubmit = { open = false }, onClose = {})
         }
         reach("hsSignTalk.readConfirmed").performClick()
         reach("hsSignaturePad.canvas").performTouchInput { swipe(centerLeft, centerRight) }
@@ -833,7 +903,7 @@ class HealthSafetyContentTest {
 
     @Test fun clearEmptiesThePad() {
         rule.setContent {
-            SignTalkDialog(operativePage.issues.first(), onOpenFile = {}, onReportFile = {}, onSubmit = {}, onClose = {})
+            SignTalkDialog(operativePage.issues.first(), drawnAs, onOpenFile = {}, onReportFile = {}, onSubmit = {}, onClose = {})
         }
         reach("hsSignaturePad.clear").assertIsNotEnabled()
         reach("hsSignaturePad.canvas").performTouchInput { swipe(centerLeft, centerRight) }
@@ -844,7 +914,7 @@ class HealthSafetyContentTest {
     /** Launch checklist 6.7: signing, at the largest text and in dark mode (parity A54). The page is a window of its own, so the test's small phone does not make it smaller. */
     @Test fun theSignPageStaysUsableUnderEachCondition() {
         rule.showUnderEachCondition(content = {
-            SignTalkDialog(operativePage.issues.first(), onOpenFile = {}, onReportFile = {}, onSubmit = {}, onClose = {})
+            SignTalkDialog(operativePage.issues.first(), drawnAs, onOpenFile = {}, onReportFile = {}, onSubmit = {}, onClose = {})
         }) { _ ->
             for (tag in listOf("hsSignTalk.header", "hsSignTalk.readConfirmed", "hsSignTalk.submitSignature")) {
                 reach(tag).assertUsable()
@@ -857,7 +927,7 @@ class HealthSafetyContentTest {
     @Test fun aRamsSignPageOffersItsFile() {
         val opened = mutableListOf<String>()
         rule.setContent {
-            SignTalkDialog(operativePage.issues[1].copy(mine = mineAwaiting), onOpenFile = { opened += "${it.ref}|${it.noun}" }, onReportFile = {}, onSubmit = {}, onClose = {})
+            SignTalkDialog(operativePage.issues[1].copy(mine = mineAwaiting), drawnAs, onOpenFile = { opened += "${it.ref}|${it.noun}" }, onReportFile = {}, onSubmit = {}, onClose = {})
         }
         rule.onNodeWithText("I have read and understood this RAMS").assertExists()
         reach("hsSignTalk.preview").performClick()
@@ -871,6 +941,29 @@ class HealthSafetyContentTest {
         rule.onNodeWithText("Signed Talk").assertExists()
         rule.onNodeWithText("Signed — will sync when online").assertExists()
         rule.onNodeWithText("Signed by Sam Site at 1 Dec 2026").assertExists()
+    }
+
+    /** Rulebook 1.198.0: a picture that is a document of its own loads, or says that it did not; one in the row shows as before. */
+    @Test fun aSignatureKeptElsewhereLoadsOrSaysItDidNot() {
+        val ink = TalkSignature.encode(listOf(listOf(Offset(0f, 0f), Offset(60f, 20f))), 2f, drawnAs)!!
+        val answers = mutableMapOf<String, CompletableDeferred<SignaturePictureRead>>()
+        var mine by mutableStateOf(mineSigned.copy(imageBase64 = ink))
+        rule.setContent {
+            CompositionLocalProvider(LocalSignaturePictures provides { path -> answers.getOrPut(path) { CompletableDeferred() }.await() }) {
+                SignedTalkDialog(operativePage.issues[1].copy(mine = mine), "Sam Site", null, onClose = {})
+            }
+        }
+        rule.onNodeWithTag("hsSignedTalk.image").assertExists()
+        assertTrue("nothing is read for it", answers.isEmpty())
+        for ((path, answer) in listOf("a" to SignaturePictureRead.Read(ink), "b" to SignaturePictureRead.Read(null), "c" to SignaturePictureRead.NotLoaded)) {
+            rule.runOnIdle { mine = mineSigned.copy(imagePath = path) }
+            rule.onNodeWithText("Loading signature…").assertExists()
+            rule.onNodeWithText("Signed").assertExists()
+            rule.runOnIdle { answers.getValue(path).complete(answer) }
+            rule.onNodeWithText("Loading signature…").assertDoesNotExist()
+            rule.onAllNodesWithTag("hsSignedTalk.image").assertCountEquals(if (path == "a") 1 else 0)
+            rule.onAllNodesWithText("Signature not loaded").assertCountEquals(if (path == "c") 1 else 0)
+        }
     }
 
     @Test fun nothingSentYet() {

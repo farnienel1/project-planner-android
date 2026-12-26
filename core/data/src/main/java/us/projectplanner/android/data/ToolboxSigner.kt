@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.offline.ActionGate
@@ -23,6 +24,7 @@ import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.StoredRows
 import us.projectplanner.android.data.write.TransactionResult
+import us.projectplanner.android.data.write.TransactionWriter
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
@@ -35,6 +37,7 @@ import us.projectplanner.android.rulebook.normalizeDocumentIds
 import us.projectplanner.android.rulebook.healthSafetySignedOfflineLabel
 import us.projectplanner.android.rulebook.parseHealthSafetyDocument
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.toolboxTakeBackCopy
 
 /** One signature to save: what the sign page holds (iOS `HSSignTalkView`'s submit, `signTalk`'s arguments). */
 data class ToolboxSignRequest(
@@ -48,9 +51,14 @@ data class ToolboxSignRequest(
      */
     val signatureId: String,
     val userId: String,
-    /** The signature drawn on the pad, as base64 PNG (iOS `signatureImageData.base64EncodedString()`). */
+    /** The signature drawn on the pad, as base64 PNG (`healthSafetySignatureImageSpec`). */
     val signatureImageBase64: String,
+    /** The person's other rows on the issue: sent to them under an old and a new login. All are signed at once, or the talk never finishes. */
+    val others: List<OwnSignatureRow> = emptyList(),
 )
+
+/** One of a person's own signature rows on an issue: its id and its stored user id. */
+data class OwnSignatureRow(val signatureId: String, val userId: String)
 
 /** What removing an issued talk or RAMS came to (iOS `removeIssue`'s saved / not saved). */
 sealed interface IssueRemoveOutcome {
@@ -60,13 +68,16 @@ sealed interface IssueRemoveOutcome {
     /** The stored document no longer has the issue (removed elsewhere): nothing written. */
     data object NothingToRemove : IssueRemoveOutcome
 
-    /** Taking one person off ([ToolboxRecipientRemover]): the talk has gone out, or they have signed it. Nothing written. */
-    data object TooLate : IssueRemoveOutcome
+    /**
+     * Nothing written, said with the rulebook's [message] alone: somebody has signed the talk, or it has gone out
+     * (`toolboxTalkTakeBackRefusal`), or there is no connection (`TOOLBOX_TAKE_BACK_COPY`).
+     */
+    data class Refused(val message: String) : IssueRemoveOutcome
 
     /** No rulebook answer: "Couldn't load the rules — try again". Nothing written. */
     data object RulesUnavailable : IssueRemoveOutcome
 
-    /** The server refused it, or it could not run (offline: a transaction is never held); [message] is the reason. */
+    /** The server refused it, or it could not run; [message] is the reason. */
     data class Failed(val message: String) : IssueRemoveOutcome
 }
 
@@ -96,6 +107,9 @@ sealed interface ToolboxSignOutcome {
     /** The server refused it, or it could not be sent; [message] is the reason. */
     data class Failed(val message: String) : ToolboxSignOutcome
 
+    /** The job's Health & Safety page is full, now or when a signature kept to sync was sent: [message] is the rulebook's, said alone. */
+    data class PageFull(val message: String) : ToolboxSignOutcome
+
     /**
      * A signature kept to sync ([PendingSync]) that the server refused later (iOS `queueOfflineSignature`'s "Your
      * signature made offline was not saved. … Please sign again."); [message] is Firestore's, null when it gave none.
@@ -115,8 +129,9 @@ sealed interface ToolboxSignOutcome {
  * 1. `offlineAvailability('health_safety.sign_toolbox_talk')` (RULEBOOK §2, 1.96.0: allowed offline);
  * 2. `healthSafetySignatureWriteFields({ issueId, userId, signatureId, status: 'signed', readConfirmed: true,
  *    signatureImageBase64, signedAt })` → one partial update of the job's shared H&S document
- *    (`healthSafetyDocumentIds(jobId, isSmallWorks)`, first id): the entry at its field path plus an `arrayUnion` of the
- *    row onto `signatures`, with the write metadata; `signedAt` written as a Timestamp, as iOS
+ *    (`healthSafetyDocumentIds(jobId, isSmallWorks)`, first id): each of the person's rows on the issue as its entry at its
+ *    field path, the picture in it, plus one `arrayUnion` of their rows onto `signatures`, which the rulebook gives without
+ *    the picture (1.198.0), with the write metadata; `signedAt` written as a Timestamp, as iOS
  *    `healthSafetySignatureUpdate`. A job whose H&S document is missing is refused with the rulebook's
  *    `EDIT_OF_MISSING_DOCUMENT_MESSAGE` (`editOfMissingDocumentIsRefused`, the writer's rule for every edit); iOS
  *    creates the document there instead (known issue #260);
@@ -143,16 +158,17 @@ class ToolboxSigner(
     private val signing = ConcurrentHashMap.newKeySet<ToolboxSignRequest>()
 
     /** A late refusal of a signature on [jobId]'s talk or RAMS that [uid] has not been told of yet. */
-    private class Untold(val uid: String, val jobId: String, val failure: ToolboxSignOutcome.LateFailed, val kept: KeptSignature? = null)
+    private class Untold(val uid: String, val jobId: String, val failure: ToolboxSignOutcome, val kept: KeptSignature? = null)
 
     private val untold = MutableStateFlow<List<Untold>>(emptyList())
 
     /**
      * [uid]'s signatures on [jobId] kept to sync that the server refused later ([ToolboxSignOutcome.LateFailed]), each told
      * once: on that job's Health & Safety page if it is open, else when it is next opened (iOS
-     * `PendingToolboxSignatureStore.entries(organizationId:jobId:)`). One refused with the app closed: [checkKept].
+     * `PendingToolboxSignatureStore.entries(organizationId:jobId:)`), or [ToolboxSignOutcome.PageFull]. One refused with the app
+     * closed: [checkKept].
      */
-    fun lateFailures(uid: String, jobId: String): Flow<ToolboxSignOutcome.LateFailed> = untold.transform { waiting ->
+    fun lateFailures(uid: String, jobId: String): Flow<ToolboxSignOutcome> = untold.transform { waiting ->
         for (one in waiting) if (one.uid == uid && one.jobId == jobId && one in untold.getAndUpdate { it - one }) {
             one.kept?.let { kept.remove(setOf(it)) }
             emit(one.failure)
@@ -189,7 +205,7 @@ class ToolboxSigner(
     }
 
     suspend fun sign(session: Session, request: ToolboxSignRequest): ToolboxSignOutcome {
-        val row = request.copy(signatureImageBase64 = "")
+        val row = request.copy(signatureImageBase64 = "", others = emptyList())
         if (!signing.add(row)) return ToolboxSignOutcome.AlreadySigning
         return try {
             signOnce(session, request)
@@ -214,25 +230,29 @@ class ToolboxSigner(
         val path = siteDocumentPath(session.organizationId, "settings", documentId)
 
         val signedAt = nowMs()
-        val input = JsonObject(buildMap {
-            put("issueId", JsonPrimitive(request.issueId))
-            put("userId", JsonPrimitive(request.userId))
-            if (request.signatureId.isNotBlank()) put("signatureId", JsonPrimitive(request.signatureId))
-            put("status", JsonPrimitive("signed"))
-            put("readConfirmed", JsonPrimitive(true))
-            put("signatureImageBase64", JsonPrimitive(request.signatureImageBase64))
-            put("signedAt", JsonPrimitive(signedAt))
-        })
-        val write = engine.healthSafetySignatureWriteFields(input) ?: return ToolboxSignOutcome.RulesUnavailable
+        val own = (listOf(OwnSignatureRow(request.signatureId, request.userId)) + request.others.filter { it.userId.isNotBlank() }).distinct()
+        val writes = own.map { mine ->
+            engine.healthSafetySignatureWriteFields(JsonObject(buildMap {
+                put("issueId", JsonPrimitive(request.issueId))
+                put("userId", JsonPrimitive(mine.userId))
+                if (mine.signatureId.isNotBlank()) put("signatureId", JsonPrimitive(mine.signatureId))
+                put("status", JsonPrimitive("signed"))
+                put("readConfirmed", JsonPrimitive(true))
+                put("signatureImageBase64", JsonPrimitive(request.signatureImageBase64))
+                put("signedAt", JsonPrimitive(signedAt))
+            })) ?: return ToolboxSignOutcome.RulesUnavailable
+        }
 
         // The instants the builder passed through as epoch ms are written as Timestamps (iOS `native(_:)`), and the
-        // array row is unioned onto `signatures` (iOS `FieldValue.arrayUnion`). Plumbing: the fields are the rulebook's.
+        // array rows are unioned onto `signatures` (iOS `FieldValue.arrayUnion`). Plumbing: the fields are the rulebook's.
         val tokens = LinkedHashMap<String, Any?>()
-        val value = instantsTokenized(write.value, tokens)
-        val row = instantsTokenized(write.arrayRow, tokens)
-        val union = writer.arrayUnion(listOf(FirestoreValues.convert(row, tokens)))
+        val fields = LinkedHashMap<String, JsonElement>()
+        for (write in writes) fields[write.fieldPath.joinToString(".")] = instantsTokenized(write.value, tokens)
+        val union = writer.arrayUnion(writes.map { FirestoreValues.convert(instantsTokenized(it.arrayRow, tokens), tokens) })
         tokens[ARRAY_UNION_TOKEN] = union
+        fields[SIGNATURES_FIELD] = JsonPrimitive(ARRAY_UNION_TOKEN)
 
+        // One save, so one mark: the row the page shows stands for all of them.
         val sent = PendingSignature(request.issueId, request.signatureId)
         val keep = KeptSignature(session.organizationId, session.uid, request.jobId, request.issueId, request.signatureId)
         val afterConfirmed: (Throwable?) -> Unit = { error ->
@@ -243,14 +263,14 @@ class ToolboxSigner(
             else scope.launch {
                 // Read as the writer reads any refusal (`editOfMissingDocumentIsRefused`), so a deleted document is
                 // worded by the rulebook; otherwise Firestore's own words (iOS `error.localizedDescription`).
-                val words = (writer.outcomeOf(error) as? WriteResult.Refused)?.message ?: error.localizedMessage
-                val failure = ToolboxSignOutcome.LateFailed(words?.trim()?.ifEmpty { null })
+                val refusal = writer.outcomeOf(error)
+                val words = (refusal as? WriteResult.Refused)?.message ?: error.localizedMessage
+                val full = (refusal as? WriteResult.Failed)?.let { healthSafetyPageFull(engine, it.code, it.message) }
+                val failure = full?.let(ToolboxSignOutcome::PageFull) ?: ToolboxSignOutcome.LateFailed(words?.trim()?.ifEmpty { null })
                 untold.update { it + Untold(session.uid, request.jobId, failure, keep) }
             }
         }
-        val update = RulebookWrite(
-            JsonObject(mapOf(write.fieldPath.joinToString(".") to value, SIGNATURES_FIELD to JsonPrimitive(ARRAY_UNION_TOKEN))),
-        )
+        val update = RulebookWrite(JsonObject(fields))
         // Marked before the write is handed over, so a late answer that comes at once still clears it.
         _unconfirmed.update { it + sent }
         kept.add(keep)
@@ -279,7 +299,7 @@ class ToolboxSigner(
             // `syncWriteAllowed` refused the trigger: it has no words of its own, so the page says it was not saved.
             WriteResult.NotAllowed -> ToolboxSignOutcome.Invalid
             is WriteResult.Refused -> ToolboxSignOutcome.Failed(result.message)
-            is WriteResult.Failed -> ToolboxSignOutcome.Failed(result.message)
+            is WriteResult.Failed -> healthSafetyPageFull(engine, result.code, result.message)?.let(ToolboxSignOutcome::PageFull) ?: ToolboxSignOutcome.Failed(result.message)
         }
     }
 
@@ -324,53 +344,48 @@ class ToolboxSigner(
     /**
      * iOS `ProjectHealthSafetyViewModel.removeIssue` (the tracking page's "Remove", and a scheduled talk's Cancel) →
      * `persist(removedIds: ["issues": [issueId]], signatureRemovals: [(issueId, nil)])` → `saveHealthSafetyData`: one
-     * transaction on the job's shared H&S document (`healthSafetyDocumentIds`, first id) that reads it, writes `issues`
+     * transaction that reads every copy of the job's H&S document (`healthSafetyDocumentIds`) and, when
+     * `toolboxTalkTakeBackRefusal` lets the talk go ([takeBack]; the iPhone does not ask it), writes each copy's `issues`
      * without the issue through `healthSafetyDocumentWriteFields` with `removedIds` (so removing the last issue writes the
-     * empty list, RULEBOOK 1.9.0), deletes its `signatureRecords` entries and writes the `signatures` array without its
-     * rows (`healthSafetySignatureRemovalWrites`), with `writeMetadataFields(uid, 'android')`. Every other row and every
-     * other signature is written back exactly as read ([StoredRows]). Which stored row is the issue is
-     * `normalizeDocumentId` on both ids. iOS also writes the other issues' recalculated statuses in the same save; Android
-     * leaves them as stored (the page reads each status from the rulebook, and signing saves them). Runs to the end once
-     * started ([NonCancellable]): leaving the page never cuts it half way.
+     * empty list, RULEBOOK 1.9.0), deletes its `signatureRecords` entries, writes the `signatures` array without its rows and
+     * deletes each picture kept as a document of its own (`healthSafetySignatureRemovalWrites`), with
+     * `writeMetadataFields(uid, 'android')`. Every other row and every other signature is written back exactly as read
+     * ([StoredRows]). Which stored row is the issue is `normalizeDocumentId` on both ids. iOS also writes the other issues'
+     * recalculated statuses in the same save; Android leaves them as stored (the page reads each status from the rulebook,
+     * and signing saves them). Runs to the end once started ([NonCancellable]): leaving the page never cuts it half way.
      */
     suspend fun removeIssue(session: Session, jobId: String, isSmallWorks: Boolean, issueId: String): IssueRemoveOutcome = withContext(NonCancellable) {
         if (issueId.isBlank() || session.organizationId.isBlank()) return@withContext IssueRemoveOutcome.NothingToRemove
-        val documentId = engine.healthSafetyDocumentIds(jobId, isSmallWorks)?.firstOrNull()
-            ?: return@withContext IssueRemoveOutcome.RulesUnavailable
-        if ('/' in documentId) return@withContext IssueRemoveOutcome.NothingToRemove
-        val path = siteDocumentPath(session.organizationId, "settings", documentId)
+        val paths = healthSafetyPaths(engine, session.organizationId, jobId, isSmallWorks) ?: return@withContext IssueRemoveOutcome.RulesUnavailable
+        val copy = engine.toolboxTakeBackCopy() ?: return@withContext IssueRemoveOutcome.RulesUnavailable
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
-            val stored = read(path) ?: return@transaction false
-            val rows = (stored[ISSUES_FIELD] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
-            val keys = engine.normalizeDocumentIds(rows.map { it.text("id").orEmpty() } + issueId) ?: noAnswer()
-            val target = keys.last()
-            val kept = rows.filterIndexed { index, _ -> keys[index] != target }
-            if (target.isEmpty() || kept.size == rows.size) return@transaction false
-            val removal = engine.healthSafetySignatureRemovalWrites(stored, listOf(issueId to null)) ?: noAnswer()
-            // One tokenizing pass over both lists, so their stored Timestamps never share a token.
-            val (tokenized, tokens) = StoredRows.tokenized(
-                JsonObject(mapOf(ISSUES_FIELD to JsonArray(kept), SIGNATURES_FIELD to (removal.signatures ?: JsonArray(emptyList())))),
-            ) { seconds, nanos -> timestamp(seconds, nanos) }
-            tokenized as JsonObject
+            takeBack(engine, session, jobId, hsStoredCopies(paths), issueId, userId = null, nowMs(), copy) { withoutIssue(it, issueId) }
+        }
+        takeBackOutcome(engine, copy, result)
+    }
+
+    /** What [stored] loses with the issue; null when it holds nothing of it. */
+    private suspend fun TransactionWriter.withoutIssue(stored: JsonObject, issueId: String): HsTakenOut? {
+        val rows = storedHsRows(stored, ISSUES_FIELD)
+        val keys = engine.normalizeDocumentIds(rows.map { it.text("id").orEmpty() } + issueId) ?: noAnswer()
+        val kept = rows.filterIndexed { index, _ -> keys[index] != keys.last() }
+        val removal = engine.healthSafetySignatureRemovalWrites(stored, listOf(issueId to null)) ?: noAnswer()
+        val held = kept.size < rows.size
+        if (!held && removal.isEmpty) return null
+        // One tokenizing pass over both lists, so their stored Timestamps never share a token.
+        val (tokenized, tokens) = StoredRows.tokenized(
+            JsonObject(mapOf(ISSUES_FIELD to JsonArray(kept), SIGNATURES_FIELD to (removal.signatures ?: JsonArray(emptyList())))),
+        ) { seconds, nanos -> timestamp(seconds, nanos) }
+        tokenized as JsonObject
+        val issuesWrite = if (!held) RulebookWrite(JsonObject(emptyMap())) else {
             val removedIds = JsonObject(mapOf(ISSUES_FIELD to JsonArray(listOf(JsonPrimitive(issueId)))))
-            val answer = engine.healthSafetyDocumentWriteFields(stored, JsonObject(mapOf(ISSUES_FIELD to tokenized[ISSUES_FIELD]!!)), removedIds)
-                ?: noAnswer()
-            val issuesWrite = RulebookWrite.fromAnswer(answer) ?: noAnswer()
-            val set = issuesWrite.set.toMutableMap()
-            // iOS: the array without the removed rows, unless the builder already wrote `signatures`.
-            if (removal.signatures != null && SIGNATURES_FIELD !in set) set[SIGNATURES_FIELD] = tokenized[SIGNATURES_FIELD]!!
-            val write = RulebookWrite(JsonObject(set), issuesWrite.remove + removal.removeFieldPaths.map { it.joinToString(".") })
-            if (write.isEmpty) return@transaction false
-            update(path, write, withMetadata = true, tokens = tokens)
-            true
+            val answer = engine.healthSafetyDocumentWriteFields(stored, JsonObject(mapOf(ISSUES_FIELD to tokenized.getValue(ISSUES_FIELD))), removedIds) ?: noAnswer()
+            RulebookWrite.fromAnswer(answer) ?: noAnswer()
         }
-        when (result) {
-            is TransactionResult.Committed -> if (result.value) IssueRemoveOutcome.Saved else IssueRemoveOutcome.NothingToRemove
-            TransactionResult.RulesUnavailable -> IssueRemoveOutcome.RulesUnavailable
-            // `syncWriteAllowed` refused the trigger: it has no words of its own, so the page says it was not saved.
-            TransactionResult.NotAllowed -> IssueRemoveOutcome.Failed("")
-            is TransactionResult.Failed -> IssueRemoveOutcome.Failed(result.message)
-        }
+        val set = issuesWrite.set.toMutableMap()
+        // iOS: the array without the removed rows, unless the builder already wrote `signatures`.
+        if (removal.signatures != null && SIGNATURES_FIELD !in set) set[SIGNATURES_FIELD] = tokenized.getValue(SIGNATURES_FIELD)
+        return HsTakenOut(RulebookWrite(JsonObject(set), issuesWrite.remove + removal.fields), tokens, removal.deletePaths)
     }
 
     /** [row] with each instant field the builder passed through as epoch ms swapped for a token of its Timestamp. */

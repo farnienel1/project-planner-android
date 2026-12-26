@@ -30,8 +30,16 @@ import us.projectplanner.android.data.write.cannedWriteRules
 class ToolboxIssueRemoveTest {
     private val documentCalls = mutableListOf<JsonArray>()
 
-    private val rules: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf(
-        "healthSafetyDocumentIds" to { _ -> JsonArray(listOf(JsonPrimitive("healthSafety_projects_p1"))) },
+    private var ids = listOf("healthSafety_projects_p1")
+
+    private val rules: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + cannedTakeBack + mapOf(
+        "healthSafetyDocumentIds" to { _ -> JsonArray(ids.map(::JsonPrimitive)) },
+        "parseHealthSafetyDocument" to { a -> a[0] },
+        // As the pack for these inputs: the first copy's rows, and the second's that it does not have.
+        "mergeHealthSafetyRowCopies" to { a ->
+            val held = a[0].jsonArray.map { it.jsonObject["id"] }
+            JsonArray(a[0].jsonArray + a[1].jsonArray.filter { it.jsonObject["id"] !in held })
+        },
         "normalizeDocumentId" to { a -> JsonPrimitive(a[0].jsonPrimitive.content.trim().lowercase()) },
         // As the pack: an empty list is written only when every stored row is named in `removedIds`.
         "healthSafetyDocumentWriteFields" to { a ->
@@ -48,10 +56,12 @@ class ToolboxIssueRemoveTest {
             val records = (stored["signatureRecords"] as? JsonObject).orEmpty().keys.filter { it.startsWith("${issue}__") }
             val rows = (stored["signatures"] as? JsonArray).orEmpty()
             val kept = rows.filter { it.jsonObject["issueId"]!!.jsonPrimitive.content.lowercase() != issue }
+            val pictures = (rows - kept.toSet()).mapNotNull { it.jsonObject["signatureImageId"]?.jsonPrimitive?.content }
             if (records.isEmpty() && kept.size == rows.size) JsonNull
             else JsonObject(mapOf(
                 "removeFieldPaths" to JsonArray(records.map { JsonArray(listOf(JsonPrimitive("signatureRecords"), JsonPrimitive(it))) }),
                 "signatures" to if (kept.size == rows.size) JsonNull else JsonArray(kept),
+                "deletePaths" to JsonArray(pictures.map { JsonPrimitive("settings/$it") }),
             ))
         },
     )
@@ -114,11 +124,55 @@ class ToolboxIssueRemoveTest {
         assertTrue(sink.committedUpdates.isEmpty())
     }
 
+    /** Rulebook 1.198.0 (§39 `toolboxTalkTakeBackRefusal`): a talk somebody has signed stays, asked of what is stored. */
+    @Test fun aSignedTalkStays() = runTest {
+        sink.docs[path] = stored
+        assertEquals(IssueRemoveOutcome.Refused("SIGNED"), signer().removeIssue(session, "p1", false, "I2"))
+        assertTrue(sink.committedUpdates.isEmpty())
+    }
+
+    /** A RAMS has no such rule: it goes as before, with the picture of its signature that is a document of its own. */
+    @Test fun aSignedRamsGoesWithItsPictures() = runTest {
+        val picture = "healthSafety_projects_p1_signature_i3__u3"
+        sink.docs[path] = JsonObject(stored + mapOf(
+            "issues" to JsonArray(stored["issues"]!!.jsonArray + row("id" to text("I3"), "ramsDocumentId" to text("R1"))),
+            "signatures" to JsonArray(stored["signatures"]!!.jsonArray + row("issueId" to text("I3"), "userId" to text("u3"), "status" to text("signed"), "signatureImageId" to text(picture))),
+        ))
+        sink.docs["organizations/o1/settings/$picture"] = row("signatureImageBase64" to text("aW5r"))
+        assertEquals(IssueRemoveOutcome.Saved, signer().removeIssue(session, "p1", false, "I3"))
+        assertEquals("in the same transaction, in the open company", listOf("organizations/o1/settings/$picture" to null), sink.committed.single())
+        assertEquals(1, sink.committedUpdates.size)
+    }
+
+    /** RULEBOOK §39: every copy that holds the talk loses it, or the next reader would bring it back. */
+    @Test fun everyCopyOfTheDocumentLosesTheTalk() = runTest {
+        ids = listOf("healthSafety_projects_P1", "healthSafety_projects_p1")
+        val shared = "organizations/o1/settings/healthSafety_projects_P1"
+        sink.docs[path] = stored
+        sink.docs[shared] = row("signatures" to JsonArray(listOf(row("issueId" to text("I1"), "userId" to text("u1"), "status" to text("pending")))))
+        assertEquals(IssueRemoveOutcome.Saved, signer().removeIssue(session, "p1", false, "I1"))
+        assertEquals(listOf(shared, path), sink.committedUpdates.map { it.first })
+        assertEquals("only what that copy holds", setOf("signatures", "updatedBy", "updatedFrom", "updatedAt"), sink.committedUpdates[0].second.keys)
+        // Signed on one copy alone: it stays on both.
+        sink.docs[shared] = row("signatures" to JsonArray(listOf(row("issueId" to text("I1"), "userId" to text("u1"), "status" to text("signed")))))
+        sink.docs[path] = stored
+        assertEquals(IssueRemoveOutcome.Refused("SIGNED"), signer().removeIssue(session, "p1", false, "I1"))
+        assertEquals(2, sink.committedUpdates.size)
+    }
+
     @Test fun noRulesNoWrite() = runTest {
         sink.docs[path] = stored
-        val bare = CannedEngine(cannedWriteRules + mapOf("healthSafetyDocumentIds" to rules.getValue("healthSafetyDocumentIds")))
-        assertEquals(IssueRemoveOutcome.RulesUnavailable, signer(bare).removeIssue(session, "p1", false, "I1"))
+        for (silent in listOf("healthSafetyDocumentIds", "TOOLBOX_TAKE_BACK_COPY", "toolboxTalkTakeBackRefusal", "healthSafetySignatureRemovalWrites", "healthSafetyDocumentWriteFields")) {
+            assertEquals(silent, IssueRemoveOutcome.RulesUnavailable, signer(CannedEngine(rules - silent)).removeIssue(session, "p1", false, "I1"))
+        }
         assertTrue(sink.committedUpdates.isEmpty())
+    }
+
+    /** RULEBOOK §39: without a connection nothing is removed and the person is told, in the rulebook's words. */
+    @Test fun withoutAConnectionItSaysSo() = runTest {
+        sink.docs[path] = stored
+        sink.transactionErrors.addLast(Refusal("unavailable"))
+        assertEquals(IssueRemoveOutcome.Refused("NOT SAVED"), signer().removeIssue(session, "p1", false, "I1"))
     }
 
     @Test fun aRefusalIsShown() = runTest {

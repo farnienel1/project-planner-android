@@ -33,15 +33,14 @@ class ToolboxRecipientRemoverTest {
     private val asked = mutableListOf<JsonArray>()
     private var status = "scheduled"
 
-    private val rules: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf(
+    private val rules: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + cannedTakeBack + mapOf(
         "healthSafetyDocumentIds" to { _ -> JsonArray(listOf(JsonPrimitive("healthSafety_projects_p1"))) },
         "normalizeDocumentId" to { a -> JsonPrimitive(a[0].key()) },
-        "parseHealthSafetyDocument" to { a -> a[0] },
-        "toolboxScheduledTalks" to { a ->
-            val rows = a[0].jsonObject["issues"]!!.jsonArray.filter { it.jsonObject["status"]!!.jsonPrimitive.content == "scheduled" }.map {
-                """{"issueId":"${it.jsonObject["id"]!!.jsonPrimitive.content}","title":"","whenText":"","recipientsText":""}"""
-            }
-            json("""{"title":"Scheduled","emptyText":"None","rows":[${rows.joinToString(",")}]}""")
+        "parseHealthSafetyDocument" to { a ->
+            JsonObject(a[0].jsonObject + ("issues" to JsonArray((a[0].jsonObject["issues"] as? JsonArray).orEmpty().map { row ->
+                val publishAt = row.jsonObject["publishAt"]?.jsonObject?.get("seconds")?.jsonPrimitive?.content?.toLong()
+                JsonObject(row.jsonObject + ("publishAtMs" to JsonPrimitive(publishAt?.let { it * 1_000 })))
+            })))
         },
         "healthSafetyIssueStatus" to { a ->
             asked += a
@@ -60,10 +59,12 @@ class ToolboxRecipientRemoverTest {
             val records = (stored["signatureRecords"] as? JsonObject).orEmpty().filterValues(::matches).keys
             val rows = (stored["signatures"] as? JsonArray).orEmpty()
             val kept = rows.filterNot(::matches)
+            val pictures = rows.filter(::matches).mapNotNull { it.jsonObject["signatureImageId"]?.jsonPrimitive?.content }
             if (records.isEmpty() && kept.size == rows.size) JsonNull
             else JsonObject(mapOf(
                 "removeFieldPaths" to JsonArray(records.map { JsonArray(listOf(JsonPrimitive("signatureRecords"), JsonPrimitive(it))) }),
                 "signatures" to if (kept.size == rows.size) JsonNull else JsonArray(kept),
+                "deletePaths" to JsonArray(pictures.map { JsonPrimitive("settings/$it") }),
             ))
         },
     )
@@ -88,7 +89,7 @@ class ToolboxRecipientRemoverTest {
 
     private fun remover(answers: Map<String, (JsonArray) -> JsonElement> = rules): ToolboxRecipientRemover {
         val engine = CannedEngine(answers)
-        return ToolboxRecipientRemover(engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000))
+        return ToolboxRecipientRemover(engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), nowMs = { 1_797_850_000_000 })
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -134,23 +135,33 @@ class ToolboxRecipientRemoverTest {
 
     @Test fun aTalkThatHasGoneOutKeepsItsPeople() = runTest {
         sink.docs[path] = stored
-        assertEquals(IssueRemoveOutcome.TooLate, remover().remove(session, "p1", false, "I0", "Uma"))
+        assertEquals(IssueRemoveOutcome.Refused("SENT"), remover().remove(session, "p1", false, "I0", "Uma"))
         assertTrue(sink.committedUpdates.isEmpty())
     }
 
-    @Test fun somebodyWhoHasSignedStaysOnTheTalk() = runTest {
+    /** The picture of what they signed before the talk was put back goes in the same save, in the open company. */
+    @Test fun theirPictureGoesWithThem() = runTest {
+        val picture = "healthSafety_projects_p1_signature_i1__uma"
+        sink.docs[path] = JsonObject(stored + ("signatures" to JsonArray(stored["signatures"]!!.jsonArray.map { row ->
+            if (row.jsonObject["id"]!!.key() == "s1") JsonObject(row.jsonObject + ("signatureImageId" to JsonPrimitive(picture))) else row
+        })))
+        assertEquals(IssueRemoveOutcome.Saved, remover().remove(session, "p1", false, "I1", "Uma"))
+        assertEquals(listOf("organizations/o1/settings/$picture" to null), sink.committed.single())
+    }
+
+    /** Rulebook 1.198.0 (§39): once somebody has signed it the record stays whole, so nobody else comes off it either. */
+    @Test fun nobodyComesOffATalkSomebodyHasSigned() = runTest {
         val signatures = stored["signatures"]!!.jsonArray.map { row ->
             if (row.jsonObject["id"]!!.key() == "s1") JsonObject(row.jsonObject + ("status" to JsonPrimitive("signed"))) else row
         }
         sink.docs[path] = JsonObject(stored + ("signatures" to JsonArray(signatures)))
-        assertEquals(IssueRemoveOutcome.TooLate, remover().remove(session, "p1", false, "I1", "uma"))
+        for (person in listOf("uma", "Vic")) assertEquals(person, IssueRemoveOutcome.Refused("SIGNED"), remover().remove(session, "p1", false, "I1", person))
         assertTrue(sink.committedUpdates.isEmpty())
-        assertEquals("the others can still be taken off", IssueRemoveOutcome.Saved, remover().remove(session, "p1", false, "I1", "Vic"))
     }
 
     @Test fun noRulesNoWriteAndARefusalSaysWhy() = runTest {
         sink.docs[path] = stored
-        for (silent in listOf("healthSafetyDocumentIds", "healthSafetySignatureRemovalWrites", "healthSafetyIssueStatus", "toolboxScheduledTalks", "healthSafetyDocumentWriteFields")) {
+        for (silent in listOf("healthSafetyDocumentIds", "healthSafetySignatureRemovalWrites", "healthSafetyIssueStatus", "toolboxTalkTakeBackRefusal", "TOOLBOX_TAKE_BACK_COPY", "healthSafetyDocumentWriteFields")) {
             assertEquals(silent, IssueRemoveOutcome.RulesUnavailable, remover(rules - silent).remove(session, "p1", false, "I1", "Uma"))
         }
         assertTrue(sink.committedUpdates.isEmpty())

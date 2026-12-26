@@ -16,16 +16,19 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.ProjectPlannerApp
 import us.projectplanner.android.data.HsSignerView
 import us.projectplanner.android.data.HsTalkPdf
+import us.projectplanner.android.data.SignaturePictureRead
 import us.projectplanner.android.rulebook.LayoutOp
 import us.projectplanner.android.rulebook.RulebookEngine
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 
 /**
  * A toolbox talk's PDF (parity A54): the rulebook's own page (`toolboxTalkPdfLayout`, point 151 of 1.188.0) drawn whole with each
@@ -90,9 +93,11 @@ class ToolboxTalkPdfTest {
     }
 
     /** The app's own writer: the file and every page of it, drawn. */
-    private fun <T> written(document: ToolboxTalkDocument, check: (TalkPdfFile, List<Bitmap>) -> T): T = runBlocking {
+    private fun <T> written(
+        document: ToolboxTalkDocument, picture: suspend (String) -> SignaturePictureRead = { error("nothing to read") }, check: (TalkPdfFile, List<Bitmap>) -> T,
+    ): T = runBlocking {
         folder.deleteRecursively()
-        val made = ToolboxTalkPdfFiles(words, engine, "Europe/London", nowMs = { 1_798_104_600_000 }) { folder }.write(document, "Ladders")!!
+        val made = ToolboxTalkPdfFiles(words, engine, "Europe/London", nowMs = { 1_798_104_600_000 }, picture = picture) { folder }.write(document, "Ladders")!!
         val pages = ParcelFileDescriptor.open(made.file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
             PdfRenderer(fd).use { pdf ->
                 (0 until pdf.pageCount).map { number ->
@@ -103,6 +108,23 @@ class ToolboxTalkPdfTest {
             }
         }
         check(made, pages).also { folder.deleteRecursively() }
+    }
+
+    /** Rulebook 1.198.0: a picture that is a document of its own is read first; one that cannot be read, and there is no PDF. */
+    @Test fun aSignatureKeptElsewhereIsPrintedOrThereIsNoPdf() {
+        val path = "settings/healthSafety_projects_P1_signature_i1__u1"
+        val elsewhere = talk.copy(
+            pdf = pdf.copy(signatures = pdf.signatures.map { if (it.imageBase64 == null) it else it.copy(imageBase64 = null, imagePath = path) }),
+            signers = listOf(sam.copy(imageBase64 = null, imagePath = path), jo),
+        )
+        for (custom in listOf(false, true)) {
+            val asked = mutableListOf<String>()
+            val here = written(talk.copy(custom = custom)) { _, pages -> pages.sumOf(::darkOf) }
+            assertEquals("$custom", here, written(elsewhere.copy(custom = custom), { asked += it; SignaturePictureRead.Read(ink) }) { _, pages -> pages.sumOf(::darkOf) })
+            assertEquals("once, however often it is on the page", listOf(path), asked)
+            assertTrue("signed without a picture", written(elsewhere.copy(custom = custom), { SignaturePictureRead.Read(null) }) { _, pages -> pages.sumOf(::darkOf) } < here)
+            assertThrows(IOException::class.java) { written(elsewhere.copy(custom = custom), { SignaturePictureRead.NotLoaded }) { _, _ -> } }
+        }
     }
 
     /** Rulebook 1.193.0: a name is printed as it was typed, whole, whatever letters it has, and every one is drawn. */

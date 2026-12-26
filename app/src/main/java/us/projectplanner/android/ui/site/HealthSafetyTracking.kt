@@ -27,6 +27,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +47,7 @@ import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsSignerView
 import us.projectplanner.android.data.IssueRemoveOutcome
 import us.projectplanner.android.data.ToolboxRemindOutcome
+import us.projectplanner.android.rulebook.ToolboxTakeBackCopy
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -57,8 +62,10 @@ import java.util.Locale
 
 /**
  * iOS `HSTrackIssueView`: the hero with the talk's title and its signed / total, "Signed" (each with "Signed {day}") or
- * "No signatures yet.", then "Awaiting" with a Pending badge on each, and **Remove** in the bar ([onRemove]: iOS removes at
- * once, with no question, and closes the page). Under "Actions", **Send to further operatives** ([onSendFurther], which
+ * "No signatures yet.", then "Awaiting" with a Pending badge on each, and **Remove** in the bar ([onRemove], which closes the
+ * page). A toolbox talk is asked about first in the rulebook's words ([words], `TOOLBOX_TAKE_BACK_COPY`) and one somebody has
+ * signed has no Remove ([HsIssueView.mayTakeBack]); the iPhone asks nothing and removes both. A RAMS goes at once, as on the
+ * iPhone: the rulebook has no words or rule for one. Under "Actions", **Send to further operatives** ([onSendFurther], which
  * closes this page and opens the people list, as iOS) and **Remind pending** ([onRemind]: the page stays open, as iOS;
  * [reminding] while one is being sent), after **View signed toolbox talk** ([onViewSigned]; null for RAMS, whose row does
  * nothing on the iPhone). A talk still waiting for its time has its own page ([ScheduledTalkContent]).
@@ -72,9 +79,10 @@ internal fun TrackIssueDialog(
     reminding: Boolean = false,
     onRemind: () -> Unit = {},
     onViewSigned: (() -> Unit)? = null,
+    words: ToolboxTakeBackCopy,
 ) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        TrackIssueContent(issue, onClose, onRemove, onSendFurther, reminding, onRemind, onViewSigned)
+        TrackIssueContent(issue, onClose, onRemove, onSendFurther, reminding, onRemind, onViewSigned, words)
     }
 }
 
@@ -88,8 +96,10 @@ internal fun TrackIssueContent(
     reminding: Boolean = false,
     onRemind: () -> Unit = {},
     onViewSigned: (() -> Unit)? = null,
+    words: ToolboxTakeBackCopy = ToolboxTakeBackCopy(),
 ) {
     val (signed, awaiting) = signerGroups(issue)
+    var asking by rememberSaveable(issue.id) { mutableStateOf(false) }
     PPPage(
         title = stringResource(R.string.hs_track_title),
         tag = "hsTrackIssue",
@@ -98,7 +108,7 @@ internal fun TrackIssueContent(
         plainBar = true,
         actions = {
             // iOS `ToolbarItem(placement: .navigationBarTrailing) { Button("Remove", role: .destructive) }`.
-            TextButton(onClick = onRemove, modifier = Modifier.testTag("hsTrackIssue.remove")) {
+            if (issue.mayTakeBack) TextButton(onClick = { if (issue.rams) onRemove() else asking = true }, modifier = Modifier.testTag("hsTrackIssue.remove")) {
                 Text(stringResource(R.string.hs_remove), fontWeight = FontWeight.SemiBold, color = RemoveRed)
             }
         },
@@ -153,21 +163,37 @@ internal fun TrackIssueContent(
             )
         }
     }
+    // Somebody signed it while the question was open: it is not asked any more.
+    if (asking && issue.mayTakeBack) TakeBackQuestion(words.removeQuestion, words.removeText, words.remove, words.keep, onConfirm = {
+        asking = false
+        onRemove()
+    }, onKeep = { asking = false })
 }
+
+/** The rulebook's question before a talk is taken back, or a person taken off it (`TOOLBOX_TAKE_BACK_COPY`). */
+@Composable
+private fun TakeBackQuestion(title: String, text: String, confirm: String, keep: String, onConfirm: () -> Unit, onKeep: () -> Unit) = AlertDialog(
+    onDismissRequest = onKeep,
+    title = { Text(title, modifier = Modifier.testTag("hsTakeBack.title")) },
+    text = { Text(text, modifier = Modifier.testTag("hsTakeBack.text")) },
+    confirmButton = { TextButton(onClick = onConfirm, modifier = Modifier.testTag("hsTakeBack.confirm")) { Text(confirm, color = PPInk.RedText) } },
+    dismissButton = { TextButton(onClick = onKeep, modifier = Modifier.testTag("hsTakeBack.keep")) { Text(keep) } },
+)
 
 /**
  * iOS `HSScheduledTalkDetailView`: the page of a talk waiting for its time. "Summary" (its title, purpose and when it goes
- * out), "Recipients" (a red cross takes a person off at once, [onTakeOff]; [takingOff] are those whose cross was pressed),
+ * out), "Recipients" (a red cross takes a person off, [onTakeOff]; [takingOff] are those whose cross was pressed),
  * "Add Recipients", which opens the app's one list of people ([onAddRecipients]), and **Cancel Toolbox Talk**
- * ([onCancelTalk]: at once and with no question, as iOS). Nobody is asked to sign it yet, so it has no progress and no
- * reminder.
+ * ([onCancelTalk]). The cross and the cancel are asked about first in the rulebook's words ([words]); the iPhone asks nothing.
+ * Nobody is asked to sign it yet, so it has no progress and no reminder.
  */
 @Composable
 internal fun ScheduledTalkDialog(
     talk: HsScheduledTalk, onClose: () -> Unit, onCancelTalk: () -> Unit, onAddRecipients: () -> Unit, onTakeOff: (HsSignerView) -> Unit, takingOff: Set<String>,
+    words: ToolboxTakeBackCopy,
 ) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        ScheduledTalkContent(talk, onClose, onCancelTalk, onAddRecipients, onTakeOff, takingOff)
+        ScheduledTalkContent(talk, onClose, onCancelTalk, onAddRecipients, onTakeOff, takingOff, words)
     }
 }
 
@@ -179,7 +205,10 @@ internal fun ScheduledTalkContent(
     onAddRecipients: () -> Unit = {},
     onTakeOff: (HsSignerView) -> Unit = {},
     takingOff: Set<String> = emptySet(),
+    words: ToolboxTakeBackCopy = ToolboxTakeBackCopy(),
 ) {
+    var cancelling by rememberSaveable(talk.issue.id) { mutableStateOf(false) }
+    var leaving by rememberSaveable(talk.issue.id) { mutableStateOf<String?>(null) }
     PPPage(title = stringResource(R.string.hs_scheduled_talk), tag = "hsScheduledTalk", onBack = onClose, inlineTitle = true, plainBar = true) {
         item { HsSectionHeader(stringResource(R.string.hs_summary), "hsScheduledTalk.summary.title") }
         item {
@@ -193,7 +222,7 @@ internal fun ScheduledTalkContent(
         }
         val people = talk.issue.signers.filter { it.userId in talk.issue.recipientUserIds }
         item { HsSectionHeader(stringResource(R.string.hs_scheduled_recipients), "hsScheduledTalk.recipients.title") }
-        if (people.isNotEmpty()) item { SignerGroup(people, "hsScheduledTalk.recipients", onTakeOff, takingOff) }
+        if (people.isNotEmpty()) item { SignerGroup(people, "hsScheduledTalk.recipients", { leaving = it.userId }, takingOff) }
         item {
             HsActionRow(
                 Icons.Rounded.PersonAdd, HS.Teal, HS.GreenBg, stringResource(R.string.hs_add_recipients), stringResource(R.string.tbi_send_further_detail),
@@ -202,13 +231,23 @@ internal fun ScheduledTalkContent(
         }
         item { HsSectionHeader(stringResource(R.string.tbi_actions), "hsScheduledTalk.actions") }
         item {
-            PPCard(radius = HS.CardRadius, tag = "hsScheduledTalk.cancel", onClick = hsTap(onCancelTalk)) {
+            PPCard(radius = HS.CardRadius, tag = "hsScheduledTalk.cancel", onClick = hsTap { cancelling = true }) {
                 Text(
                     stringResource(R.string.hs_cancel_talk), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.RedText,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
                 )
             }
         }
+    }
+    if (cancelling) TakeBackQuestion(words.cancelQuestion, words.cancelText, words.cancelTalk, words.keep, onConfirm = {
+        cancelling = false
+        onCancelTalk()
+    }, onKeep = { cancelling = false })
+    talk.issue.signers.firstOrNull { it.userId == leaving }?.let { person ->
+        TakeBackQuestion(words.personQuestion, "${person.name} ${words.personText}", words.remove, words.keep, onConfirm = {
+            leaving = null
+            onTakeOff(person)
+        }, onKeep = { leaving = null })
     }
 }
 
@@ -268,7 +307,8 @@ private fun SignerRow(signer: HsSignerView, tag: String, onTakeOff: (() -> Unit)
 /**
  * iOS's alert for a removal that was not saved (`vm.errorMessage`: "Your change was not saved. {reason} Try again."), or
  * "Couldn't load the rules — try again". Nothing removed (the issue is on a legacy second document the removal does not
- * write, so it stays listed) says "Your change was not saved. Try again." rather than nothing. Saved shows nothing.
+ * write, so it stays listed) says "Your change was not saved. Try again." rather than nothing. A refusal in the rulebook's
+ * words is said alone. Saved shows nothing.
  */
 @Composable
 internal fun RemoveOutcomeAlert(outcome: IssueRemoveOutcome, onClose: () -> Unit) {
@@ -278,7 +318,7 @@ internal fun RemoveOutcomeAlert(outcome: IssueRemoveOutcome, onClose: () -> Unit
         is IssueRemoveOutcome.Failed -> outcome.message.trim().takeIf { it.isNotEmpty() }?.let { stringResource(R.string.hs_change_failed, it) }
             ?: stringResource(R.string.hs_change_not_saved)
         IssueRemoveOutcome.NothingToRemove -> stringResource(R.string.hs_change_not_saved)
-        IssueRemoveOutcome.TooLate -> stringResource(R.string.hsu_too_late)
+        is IssueRemoveOutcome.Refused -> outcome.message
         IssueRemoveOutcome.Saved -> return
     }
     AlertDialog(
@@ -306,6 +346,7 @@ internal fun RemindOutcomeAlert(outcome: ToolboxRemindOutcome, onClose: () -> Un
         ToolboxRemindOutcome.NobodyPending -> stringResource(R.string.tbs_nobody_pending)
         ToolboxRemindOutcome.Gone -> stringResource(R.string.tbs_remind_gone)
         is ToolboxRemindOutcome.Offline -> outcome.message
+        is ToolboxRemindOutcome.PageFull -> outcome.message
         ToolboxRemindOutcome.RulesUnavailable -> stringResource(R.string.engine_failed)
         is ToolboxRemindOutcome.Failed -> outcome.message.trim().takeIf { it.isNotEmpty() }?.let { stringResource(R.string.tbs_not_sent_reason, it) }
             ?: stringResource(R.string.tbs_not_sent)

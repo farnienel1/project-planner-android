@@ -79,7 +79,7 @@ sealed interface HsUploadOutcome {
     /** No rulebook answer: "Couldn't load the rules — try again". Nothing written. */
     data object RulesUnavailable : HsUploadOutcome
 
-    /** The rulebook refused the file with [message] (`uploadAllowed`). Nothing written. */
+    /** The rulebook refused the file with [message] (`uploadAllowed`), or the job's page is full. Nothing written. */
     data class Refused(val message: String) : HsUploadOutcome
 
     /** A toolbox talk needs its PDF (iOS picks `.pdf` only): none was picked, or it is not one. */
@@ -281,7 +281,10 @@ class HealthSafetyUploads(
             TransactionResult.RulesUnavailable -> notSaved(session, uploaded, ms, HsUploadOutcome.RulesUnavailable)
             TransactionResult.NotAllowed -> notSaved(session, uploaded, ms, HsUploadOutcome.Failed(null))
             is TransactionResult.Failed ->
-                if (result.code in REFUSED) notSaved(session, uploaded, ms, HsUploadOutcome.Failed(result.message))
+                if (result.code in REFUSED) notSaved(
+                    session, uploaded, ms,
+                    healthSafetyPageFull(engine, result.code, result.message)?.let(HsUploadOutcome::Refused) ?: HsUploadOutcome.Failed(result.message),
+                )
                 else when (storedRow(path, document, sent?.url)) {
                     StoredRow.There -> HsUploadOutcome.Saved
                     // An earlier press saved it with its own file: this one's is the extra.

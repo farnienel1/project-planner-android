@@ -98,7 +98,7 @@ sealed interface ToolboxIssueOutcome {
     /** Everybody picked already had the talk: nothing written. */
     data object NobodyNew : ToolboxIssueOutcome
 
-    /** The rulebook refused it, in its own [message]. */
+    /** The rulebook refused it, or the job's Health & Safety page is full, in the rulebook's own [message]. */
     data class Refused(val message: String) : ToolboxIssueOutcome
 
     /** Offline: issuing is online only; [message] is `OFFLINE_ONLINE_ONLY_MESSAGE`. This press handed nothing over. */
@@ -444,7 +444,9 @@ class ToolboxIssuer(
                 is TransactionResult.Failed -> {
                     val open = if (result.code in REFUSED_BY_SERVER) press.before else press.open
                     keep(talk, open)
-                    if (open.isEmpty() && result.code == UNAVAILABLE) engine.offlineOnlineOnlyMessage()?.let(ToolboxIssueOutcome::Offline) ?: ToolboxIssueOutcome.RulesUnavailable
+                    val full = healthSafetyPageFull(engine, result.code, result.message)
+                    if (open.isEmpty() && full != null) ToolboxIssueOutcome.Refused(full)
+                    else if (open.isEmpty() && result.code == UNAVAILABLE) engine.offlineOnlineOnlyMessage()?.let(ToolboxIssueOutcome::Offline) ?: ToolboxIssueOutcome.RulesUnavailable
                     else notSent(open, result.message)
                 }
             }

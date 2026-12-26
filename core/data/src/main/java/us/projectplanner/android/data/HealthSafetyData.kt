@@ -16,8 +16,11 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import us.projectplanner.android.rulebook.HealthSafetyHubStats
+import us.projectplanner.android.rulebook.HealthSafetySignatureImageSpec
+import us.projectplanner.android.rulebook.HealthSafetySignaturePicture
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.ToolboxSignerCopy
+import us.projectplanner.android.rulebook.ToolboxTakeBackCopy
 import us.projectplanner.android.rulebook.dayAndTimeTextEach
 import us.projectplanner.android.rulebook.dayKeyTextEach
 import us.projectplanner.android.rulebook.flag
@@ -26,6 +29,8 @@ import us.projectplanner.android.rulebook.healthSafetyDocumentIds
 import us.projectplanner.android.rulebook.healthSafetyHubStats
 import us.projectplanner.android.rulebook.healthSafetyIssuableText
 import us.projectplanner.android.rulebook.healthSafetyIssueStatuses
+import us.projectplanner.android.rulebook.healthSafetySignatureImageSpec
+import us.projectplanner.android.rulebook.healthSafetySignaturePictures
 import us.projectplanner.android.rulebook.healthSafetySignedOfflineLabel
 import us.projectplanner.android.rulebook.normalizeDocumentIds
 import us.projectplanner.android.rulebook.rosterPersonName
@@ -41,6 +46,8 @@ import us.projectplanner.android.rulebook.toolboxIssuesOverdue
 import us.projectplanner.android.rulebook.toolboxLibraryTalks
 import us.projectplanner.android.rulebook.toolboxOverdueLabel
 import us.projectplanner.android.rulebook.toolboxSignerCopy
+import us.projectplanner.android.rulebook.toolboxTakeBackCopy
+import us.projectplanner.android.rulebook.toolboxTalkTakeBackRefusals
 import us.projectplanner.android.rulebook.toolboxTalkTradeTexts
 import us.projectplanner.android.rulebook.toolboxTalksToSign
 import us.projectplanner.android.rulebook.toolboxTalksToSignInWeeks
@@ -95,6 +102,8 @@ data class HsIssueView(
     val overdueText: String? = null,
     /** The talk as its PDF is laid out from, with its week and signatures; null for RAMS and for a talk that is no longer found. */
     val talkPdf: HsTalkPdf? = null,
+    /** Whether "Remove" is offered: a toolbox talk nobody has signed (`toolboxTalkTakeBackRefusal`), and any RAMS, which has no rule for it. */
+    val mayTakeBack: Boolean = true,
 )
 
 /**
@@ -109,16 +118,17 @@ data class HsTalkPdf(
     val users: List<JsonObject> = emptyList(),
     val projectLabel: String? = null,
 ) {
-    data class Signature(val row: JsonObject, val imageBase64: String?)
+    /** The picture is [imageBase64], or a document of its own at [imagePath] ([SignaturePictures]); neither when there is none. */
+    data class Signature(val row: JsonObject, val imageBase64: String?, val imagePath: String? = null)
 
     companion object {
         /** The talk alone: from the library, or read before signing it. */
         fun of(talk: JsonObject) = HsTalkPdf(slim(talk, PDF_TALK_FIELDS))
 
-        /** The talk as [issue] sent it, with the [signatures] of that issue. */
-        fun sent(talk: JsonObject, issue: JsonObject, signatures: List<JsonObject>) = of(talk).copy(
+        /** The talk as [issue] sent it, with the [signatures] of that issue and where each one's picture is. */
+        fun sent(talk: JsonObject, issue: JsonObject, signatures: List<Pair<JsonObject, HealthSafetySignaturePicture>>) = of(talk).copy(
             issue = slim(issue, setOf("weekCommencingMs")),
-            signatures = signatures.map { Signature(slim(it, PDF_SIGNATURE_FIELDS), it.text("signatureImageBase64")) },
+            signatures = signatures.map { (row, picture) -> Signature(slim(row, PDF_SIGNATURE_FIELDS), picture.base64, picture.path) },
         )
     }
 }
@@ -127,8 +137,9 @@ data class HsTalkPdf(
  * One signer on the sign-off tracking page (iOS `HSOperativeRow` in `HSTrackIssueView`). [name] is `rosterPersonName`
  * of the organisation's users document with that id, else its email, else the stored id (iOS `fullName`, `email`,
  * `signature.userId`). [trade] is `staffTradeLabel` of that document ("" when the person is not on the roster).
- * [signedText] is `savedReportTimeText` of [signedAtMs]: "1 Dec 2026, 14:05" in the organisation zone. [imageBase64] is the
- * stored signature (PNG), for the signed talk's PDF.
+ * [signedText] is `savedReportTimeText` of [signedAtMs]: "1 Dec 2026, 14:05" in the organisation zone. The signature (PNG)
+ * is [imageBase64], or a document of its own at [imagePath] (`healthSafetySignaturePicture`); neither when they signed without
+ * one. [signed] never depends on it.
  */
 data class HsSignerView(
     val userId: String,
@@ -138,13 +149,14 @@ data class HsSignerView(
     val signedText: String?,
     val signedAtMs: Long? = null,
     val imageBase64: String? = null,
+    val imagePath: String? = null,
 )
 
 /**
  * The signed-in person's signature row on an issue: the one `toolboxTalksToSign` names (iOS `myIdKeys`). [signed] is the reader's `signed`
  * status. [signedText] is `savedReportTimeText` of [signedAtMs] in the organisation zone. [pendingSync]: signed, and the
  * health & safety document still holds this phone's unconfirmed write; the page keeps it only for the signatures
- * `ToolboxSigner.unconfirmed` holds (shown with `HEALTH_SAFETY_SIGNED_OFFLINE_LABEL`).
+ * `ToolboxSigner.unconfirmed` holds (shown with `HEALTH_SAFETY_SIGNED_OFFLINE_LABEL`). The picture is as [HsSignerView]'s.
  */
 data class HsSignatureView(
     val id: String,
@@ -156,6 +168,9 @@ data class HsSignatureView(
     val pendingSync: Boolean,
     /** "Overdue" while they have not signed it and its week is over (`toolboxTalksToSign`'s state); null otherwise. */
     val overdueText: String? = null,
+    val imagePath: String? = null,
+    /** Their other rows on the issue, under another id they go by: signed with this one ([ToolboxSignRequest.others]). */
+    val others: List<OwnSignatureRow> = emptyList(),
 )
 
 /** One chip of [HsYourTalks] ("7 Dec 2026") and the talks of that week, in order. */
@@ -237,6 +252,10 @@ data class HealthSafetyPage(
     val yourTalks: HsYourTalks = HsYourTalks(),
     /** The organisation's people as a talk's PDF names them ([HsTalkPdf.users]). */
     val pdfPeople: List<JsonObject> = emptyList(),
+    /** How a signature is drawn to be stored (`healthSafetySignatureImageSpec`); null only before the page is read. */
+    val signatureImage: HealthSafetySignatureImageSpec? = null,
+    /** The questions and words of taking a talk back (`TOOLBOX_TAKE_BACK_COPY`). */
+    val takeBack: ToolboxTakeBackCopy = ToolboxTakeBackCopy(),
     /** These are the server's rows, with nothing of this phone's waiting to be sent ([ToolboxSigner.checkKept]). */
     val serverCopy: Boolean = false,
 )
@@ -341,6 +360,13 @@ class HealthSafetyData(
             ?: return Built(SiteState.RulesUnavailable)
         val yourTalks = yourTalks(lists, issues, signerRows, ownIds, at) ?: return Built(SiteState.RulesUnavailable)
         val assigned = lists.assigned.associateBy { it.issueId }
+        val ownRows = ownRows(signatures, ownIds) ?: return Built(SiteState.RulesUnavailable)
+        val pictures = engine.healthSafetySignaturePictures(signatures) ?: return Built(SiteState.RulesUnavailable)
+        val talkIssues = issues.filter { it.text("ramsDocumentId") == null }
+        val refusals = engine.toolboxTalkTakeBackRefusals(talkIssues, signerRows, at) ?: return Built(SiteState.RulesUnavailable)
+        val refused = talkIssues.zip(refusals).filter { it.second != null }.map { it.first.text("id").orEmpty() }.toSet()
+        val signatureImage = engine.healthSafetySignatureImageSpec() ?: return Built(SiteState.RulesUnavailable)
+        val takeBack = engine.toolboxTakeBackCopy() ?: return Built(SiteState.RulesUnavailable)
         // The stored row behind each of the person's: it holds the signature's image and time.
         val mine = issues.map { issue ->
             assigned[issue.text("id").orEmpty()]?.let { row ->
@@ -364,8 +390,8 @@ class HealthSafetyData(
         val stats = engine.healthSafetyHubStats(issues, signerRows, ramsRows.map { slim(it, RAMS_FIELDS) }, users.items, at) ?: return Built(SiteState.RulesUnavailable)
         val signerCopy = engine.toolboxSignerCopy() ?: return Built(SiteState.RulesUnavailable)
         val counts = HsSignatureCounts.perIssue(issues.map { it.text("id").orEmpty() }, signatures)
-        val signerViews = signers(signatures, users.items) ?: return Built(SiteState.RulesUnavailable)
-        val rowsByIssue = signatures.groupBy { it.text("issueId").orEmpty() }
+        val signerViews = signers(signatures, pictures, users.items) ?: return Built(SiteState.RulesUnavailable)
+        val rowsByIssue = signatures.zip(pictures).groupBy { it.first.text("issueId").orEmpty() }
         val signersByIssue = signatures.indices.groupBy({ signatures[it].text("issueId").orEmpty() }, { signerViews[it] })
         val allIssues = issues.mapIndexed { index, issue ->
             val ramsId = issue.text("ramsDocumentId")
@@ -392,13 +418,17 @@ class HealthSafetyData(
                 fileName = rams?.text("fileName"),
                 fileParentId = if (rams != null) ramsId else talk?.text("id"),
                 mine = own?.let {
+                    val picture = pictures[signatures.indexOfFirst { row -> row === it }]
                     HsSignatureView(
                         id = it.text("id").orEmpty(),
                         userId = it.text("userId").orEmpty(),
                         signed = signed,
                         signedAtMs = it.siteLong("signedAtMs"),
                         signedText = signedTexts[index].ifEmpty { null },
-                        imageBase64 = it.text("signatureImageBase64"),
+                        imageBase64 = picture.base64,
+                        imagePath = picture.path,
+                        others = ownRows.filter { row -> row !== it && row.text("issueId") == issue.text("id") }
+                            .map { row -> OwnSignatureRow(row.text("id").orEmpty(), row.text("userId").orEmpty()) },
                         pendingSync = signed && docs.pendingWrites,
                         overdueText = assigned[issue.text("id").orEmpty()]?.takeIf { row -> row.state == ToolboxSignState.OVERDUE }?.stateText,
                     )
@@ -409,6 +439,7 @@ class HealthSafetyData(
                 recipientUserIds = (issue["recipientUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty(),
                 overdueText = overdueLabel.takeIf { overdue[index] },
                 talkPdf = talk?.takeIf { ramsId == null }?.let { HsTalkPdf.sent(it, issue, rowsByIssue[issue.text("id").orEmpty()].orEmpty()) },
+                mayTakeBack = issue.text("id").orEmpty() !in refused,
             )
         }
         val ramsStatuses = engine.ramsDocumentStatuses(ramsRows.map { it.text("status").orEmpty() }) ?: return Built(SiteState.RulesUnavailable)
@@ -463,6 +494,8 @@ class HealthSafetyData(
                 storedTalks = objectsOf(merged["talks"]),
                 yourTalks = yourTalks,
                 pdfPeople = users.items.map { slim(it, PDF_USER_FIELDS) },
+                signatureImage = signatureImage,
+                takeBack = takeBack,
                 serverCopy = docs.serverAnswered && !docs.pendingWrites && !docs.failed,
             ),
             offline = docs.failed || jobs.failedSources > 0,
@@ -474,6 +507,13 @@ class HealthSafetyData(
     /** Every id this person goes by: the viewer's `personIdSet` answer plus the sign-in uid (iOS `myIdKeys`). */
     private fun ownIds(viewer: JsonObject): List<String> =
         (viewer["ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty() + session.uid
+
+    /** The signature rows that are this person's, under any id they go by (`normalizeDocumentId` both sides). Null without an answer. */
+    private suspend fun ownRows(signatures: List<JsonObject>, ownIds: List<String>): List<JsonObject>? {
+        val keys = engine.normalizeDocumentIds(ownIds + signatures.map { it.text("userId").orEmpty() }) ?: return null
+        val own = keys.take(ownIds.size).filter { it.isNotEmpty() }.toSet()
+        return signatures.filterIndexed { index, _ -> keys[ownIds.size + index] in own }
+    }
 
     /** The built-in talks behind [talkIds], each asked for once: the library is inside the packed script and never changes. */
     private suspend fun libraryTalks(talkIds: List<String>): List<JsonObject>? {
@@ -512,7 +552,7 @@ class HealthSafetyData(
      * roster by id (`normalizeDocumentId` both sides; iOS compares the stored ids), named and traded by the rulebook,
      * and the signed day in the organisation zone. Null when the engine had no answer.
      */
-    private suspend fun signers(signatures: List<JsonObject>, roster: List<JsonObject>): List<HsSignerView>? {
+    private suspend fun signers(signatures: List<JsonObject>, pictures: List<HealthSafetySignaturePicture>, roster: List<JsonObject>): List<HsSignerView>? {
         if (signatures.isEmpty()) return emptyList()
         val userIds = signatures.map { it.text("userId").orEmpty() }
         val keys = engine.normalizeDocumentIds(userIds + roster.map { it.text("id").orEmpty() }) ?: return null
@@ -537,7 +577,8 @@ class HealthSafetyData(
                 signed = signed,
                 signedText = if (signed) signedTexts[index].ifEmpty { null } else null,
                 signedAtMs = if (signed) row.siteLong("signedAtMs") else null,
-                imageBase64 = if (signed) row.text("signatureImageBase64") else null,
+                imageBase64 = pictures[index].base64,
+                imagePath = pictures[index].path,
             )
         }
     }
