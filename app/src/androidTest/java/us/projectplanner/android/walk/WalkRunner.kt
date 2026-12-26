@@ -10,6 +10,7 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
@@ -38,6 +39,7 @@ class WalkRunner : AndroidJUnitRunner() {
         ProxySelector.setDefault(OnlyTheEmulators)
         URL.setURLStreamHandlerFactory(OnlyTheEmulatorsAnswer(URL("https://$STORAGE/")))
         requireStorageOfTheEmulators()
+        saveTheBankHolidays(context.cacheDir)
         val app = super.newApplication(cl, className, context)
         check(PROJECT.startsWith("demo-"))
         FirebaseApp.initializeApp(
@@ -131,7 +133,7 @@ class WalkRunner : AndroidJUnitRunner() {
         /** Where a stored file's link points; see [OnlyTheEmulatorsAnswer]. */
         const val STORAGE = "firebasestorage.googleapis.com"
 
-        /** The emulators. Bank holidays and map pictures are the outside world too: here the app has to do without. */
+        /** The emulators. Map pictures are the outside world: here the app has to do without. For the bank holidays see [saveTheBankHolidays]. */
         private val ALLOWED_HOSTS = setOf(HOST, "localhost", "127.0.0.1")
 
         /**
@@ -150,6 +152,28 @@ class WalkRunner : AndroidJUnitRunner() {
             }
             check(answer == null) { "The phone reached an address outside the walk (it answered $answer). Nothing was run." }
         }
+
+        /**
+         * The public bank holidays of Great Britain, saved where the app keeps them for 30 days (`HttpNagerDateSource`), as on a
+         * phone that asked for them last week: the service they come from is one of the addresses nothing here may reach.
+         * England and Wales only, which is where the invented company is; the days are the government's.
+         */
+        private fun saveTheBankHolidays(cache: File) {
+            val folder = File(cache, "bank-holidays").apply { mkdirs() }
+            for ((year, days) in HOLIDAYS) {
+                val rows = days.map { (day, name) ->
+                    """{"date":"$year-$day","localName":"$name","name":"$name","countryCode":"GB","fixed":false,"global":false,"counties":["GB-ENG","GB-WLS"],"launchYear":null,"types":["Public"]}"""
+                }
+                File(folder, "GB-$year.json").writeText(rows.joinToString(",", "[", "]"))
+            }
+        }
+
+        private val HOLIDAYS = mapOf(
+            2025 to listOf("01-01" to "New Year's Day", "04-18" to "Good Friday", "04-21" to "Easter Monday", "05-05" to "Early May Bank Holiday", "05-26" to "Spring Bank Holiday", "08-25" to "Summer Bank Holiday", "12-25" to "Christmas Day", "12-26" to "Boxing Day"),
+            2026 to listOf("01-01" to "New Year's Day", "04-03" to "Good Friday", "04-06" to "Easter Monday", "05-04" to "Early May Bank Holiday", "05-25" to "Spring Bank Holiday", "08-31" to "Summer Bank Holiday", "12-25" to "Christmas Day", "12-28" to "Boxing Day"),
+            2027 to listOf("01-01" to "New Year's Day", "03-26" to "Good Friday", "03-29" to "Easter Monday", "05-03" to "Early May Bank Holiday", "05-31" to "Spring Bank Holiday", "08-30" to "Summer Bank Holiday", "12-27" to "Christmas Day", "12-28" to "Boxing Day"),
+            2028 to listOf("01-03" to "New Year's Day", "04-14" to "Good Friday", "04-17" to "Easter Monday", "05-01" to "Early May Bank Holiday", "05-29" to "Spring Bank Holiday", "08-28" to "Summer Bank Holiday", "12-25" to "Christmas Day", "12-26" to "Boxing Day"),
+        )
 
         /** Stops the run unless a link to Google's file store opens the emulator's. Looks at where it would go; nothing is sent. */
         private fun requireStorageOfTheEmulators() {

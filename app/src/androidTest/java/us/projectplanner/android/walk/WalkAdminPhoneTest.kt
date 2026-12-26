@@ -1,0 +1,328 @@
+package us.projectplanner.android.walk
+
+import android.app.UiAutomation
+import android.os.SystemClock
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performTouchInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.After
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.temporal.TemporalAdjusters
+
+/**
+ * Part 5 of docs/release/PHONE_WALKTHROUGH.md (steps 49 to 56) and steps 61 and 63: aeroplane mode, large text, dark mode, another
+ * time zone, the menu bar, two people on one task. Steps 52 and 62 stop the app itself, so a script on the computer does them
+ * (scripts/whole-app-walk-hand.py).
+ */
+@RunWith(AndroidJUnit4::class)
+class WalkAdminPhoneTest : WalkHands() {
+    private val today = LocalDate.now(WalkStore.ZONE)
+    private val farDay = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).plusDays(28)
+
+    /** The phone as it was, whatever stopped a step. */
+    @After
+    fun putThePhoneBack() {
+        shell("cmd connectivity airplane-mode disable")
+        shell("settings put system font_scale 1.0")
+        shell("settings put secure font_weight_adjustment 0")
+        shell("cmd uimode night no")
+        instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_UNFREEZE)
+        if (zoneBefore.isNotEmpty()) shell("cmd alarm set-timezone $zoneBefore")
+    }
+
+    private var zoneBefore = ""
+
+    @Test fun steps() = part("part-5-admin-phone", WalkSeed.ADMIN) {
+        signIn(WalkSeed.ADMIN)
+        step("49", "View by date, aeroplane mode on, delete the booking there; today, change the END of the spare person's") {
+            // The bookings of steps 33 and 31, on this phone's own company.
+            WalkStore.book(FAR, WalkSeed.OPERATIVE, farDay)
+            WalkStore.book(SPARES, WalkSeed.SPARE, today)
+            home()
+            open("home.row.staff-daily")
+            await(30) { s -> s.tags.any { it.equals("dailyOverview.row.op-$SPARES", ignoreCase = true) } }
+            tap("dailyOverview.viewByDate")
+            for (month in 1..3) if (CALENDAR + farDay !in await(4) { CALENDAR + farDay in it.tags }.tags) tap("dateOverview.calendar.next")
+            tap(CALENDAR + farDay)
+            await(30) { "op-$FAR" in it.tags.joinToString() }
+            shot("view by date, before")
+            aeroplane(true)
+            tap("dailyOverview.row.op-$FAR")
+            tap("bookingEditor.delete")
+            tap("bookingEditor.deleteConfirm")
+            val deleted = answer(40, "bookingSaveAlert.ok", picture = "deleted while offline") { s -> s.tags.none { it.startsWith("bookingEditor") || it.startsWith("bookingSaveAlert") } }
+            val there = whole("view by date, offline")
+            if (there.tags.none { it.startsWith("dailyOverview.row.op-$FAR.pendingSync") }) fault("The deleted booking has no Pending sync on it")
+            tap("dateOverview.done")
+            tap("dailyOverview.row.op-$SPARES")
+            endAt(15)
+            tap("bookingEditor.save")
+            val changed = answer(40, "bookingEditor.keepBreak", "bookingSaveAlert.ok", picture = "changed while offline") { s -> s.tags.none { it.startsWith("bookingEditor") || it.startsWith("bookingSaveAlert") } }
+            val s = whole("daily overview, offline")
+            if (s.tags.none { it.startsWith("dailyOverview.row.op-$SPARES.pendingSync") }) fault("The changed booking has no Pending sync on it")
+            if ("working offline" !in s && "offlineBanner" !in s.tags) fault("No bar says you are working offline")
+            if ("Last updated" !in s) fault("Last updated is not on the page")
+            "$deleted. $changed. ${(there.texts + s.texts).filter { w -> OFFLINE.any { it in w.lowercase() } }.distinct().take(8)}"
+        }
+        step("50", "Tap the bar: Changes to sync, Undo delete") {
+            aeroplane(true)
+            home()
+            tap("offlineBanner")
+            await(10) { "offlineSyncQueue.list" in it.tags }
+            fun waiting() = seen().tags.filter { QUEUED.matches(it) }
+            shot("changes to sync")
+            val before = waiting()
+            val words = seen().texts
+            if (before.size != 2) fault("${before.size} changes wait, not two")
+            tap("offlineSyncQueue.undoDelete")
+            await(10) { waiting().size < before.size }
+            shot("changes to sync, after Undo delete")
+            val after = waiting()
+            if (after.size != before.size - 1) fault("${after.size} changes wait after Undo delete")
+            tap("offlineSyncQueue.done")
+            "${before.size} waiting, then ${after.size}: ${words.take(12)}"
+        }
+        step("51", "Still offline, open the task's photo; aeroplane mode off, Try again; the bar goes and the change is stored") {
+            aeroplane(true)
+            home()
+            open("home.tasks")
+            open("tasks.row.T-FILES")
+            tap("task.attachment.image.1")
+            val s = await(60) { "fileViewer.message" in it.tags || "fileViewer.image.picture" in it.tags }
+            shot("the photo, offline")
+            if ("This file can" !in s) fault("Offline, it says ${s.texts.takeLast(6)}")
+            shell("cmd connectivity airplane-mode disable")
+            SystemClock.sleep(15_000)
+            tap("fileViewer.retry")
+            var opened = await(40) { "fileViewer.image.picture" in it.tags }
+            if ("fileViewer.image.picture" !in opened.tags && "fileViewer.retry" in opened.tags) {
+                tap("fileViewer.retry")
+                opened = await(40) { "fileViewer.image.picture" in it.tags }
+            }
+            shot("the photo, online")
+            if ("fileViewer.image.picture" !in opened.tags) fault("Try again does not open the photo: ${opened.texts.takeLast(6)}")
+            back()
+            home()
+            val bar = await(90) { t -> t.tags.none { it.startsWith("offlineBanner") } }
+            if (bar.tags.any { it.startsWith("offlineBanner") }) fault("The bar at the top stays: ${bar.tags.filter { it.startsWith("offlineBanner") }}")
+            awaitStored("the spare person's new end 15:00", 60, { WalkStore.read("bookings/$SPARES") }) { it.said("workEndTime") == "15:00" }
+            if (WalkStore.read("bookings/$FAR") == null) fault("The booking is deleted although the deletion was undone")
+            shot("home, online again")
+            "\"${s.texts.firstOrNull { "This file can" in it }}\", then the photo. Stored: the end 15:00; the undone deletion did not happen"
+        }
+        step("53", "The largest text and bold text: Home, My Schedule, Warnings, Timesheets") {
+            shell("settings put system font_scale 2.0")
+            shell("settings put secure font_weight_adjustment 300")
+            pass(4_000)
+            val cut = fourPages("largest text")
+            shell("settings put system font_scale 1.0")
+            shell("settings put secure font_weight_adjustment 0")
+            pass(4_000)
+            home()
+            "Pictures of the four pages. Words that do not fit: ${cut.ifEmpty { listOf("none") }}"
+        }
+        step("54", "Appearance, Dark mode: the same four pages, once on its side; then System, with the phone dark") {
+            appearance(1)
+            val cut = fourPages("dark")
+            instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_FREEZE_90)
+            pass(3_000)
+            home()
+            var scrolls = 0
+            while (scrolls < 12 && pageDown()) scrolls++
+            launch() // At its top again.
+            await(30) { "tab.bar" in it.tags }
+            val sideways = whole("dark, on its side, home")
+            if (scrolls == 0) fault("On its side the page does not scroll")
+            instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_FREEZE_0)
+            pass(3_000)
+            instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_UNFREEZE)
+            appearance(2)
+            shell("cmd uimode night yes")
+            pass(3_000)
+            home()
+            whole("system, the phone dark, home")
+            shell("cmd uimode night no")
+            pass(3_000)
+            home()
+            shot("system, the phone light, home")
+            "Pictures of the four pages in dark mode and Home on its side (${sideways.texts.size} words, $scrolls screens). Words that do not fit: ${cut.ifEmpty { listOf("none") }}"
+        }
+        step("55", "The phone's time zone to New York, and to Auckland: Daily overview and My Schedule as before") {
+            zoneBefore = shell("getprop persist.sys.timezone")
+            shell("cmd time_zone_detector set_auto_detection_enabled false")
+            // What waited in step 51 is sent; the page may take a moment to say so.
+            launch()
+            home()
+            open("home.row.staff-daily")
+            val sent = await(30) { s -> !s.loading && s.tags.none { ".pendingSync" in it } }
+            if (sent.tags.any { ".pendingSync" in it }) fault("Pending sync still shows although the change was stored in step 51")
+            val before = dayPages("at home")
+            val said = mutableListOf<String>()
+            // Auckland is on the next day for half of London's: there a mistake in the day shows, whatever the hour.
+            for (zone in listOf("America/New_York", "Pacific/Auckland")) {
+                shell("cmd alarm set-timezone $zone")
+                pass(3_000)
+                if (java.util.TimeZone.getDefault().id != zone) fault("The app still sees ${java.util.TimeZone.getDefault().id}")
+                launch()
+                val there = dayPages(zone)
+                for ((page, words) in before) {
+                    val gone = words - there.getValue(page).toSet()
+                    val more = there.getValue(page) - words.toSet()
+                    if (gone.isNotEmpty() || more.isNotEmpty()) fault("$page in $zone: gone $gone, new $more")
+                }
+                said += "$zone (${LocalDate.now(java.time.ZoneId.of(zone))} there): the same"
+            }
+            shell("cmd alarm set-timezone $zoneBefore")
+            pass(2_000)
+            launch()
+            "$said; today is ${before.getValue("daily overview").firstOrNull { "${today.year}" in it }}"
+        }
+        step("56", "More, Edit main menu bar: drag one icon along the bar, Done") {
+            home()
+            val before = bar()
+            open("tab.more")
+            tap("menu.editTabBar")
+            await(10) { "tab.reorderHint" in it.tags }
+            shot("edit the menu bar")
+            drag("tab.projects", "tab.operatives")
+            shot("edit the menu bar, dragged")
+            tap("tab.edit")
+            await(10) { "tab.reorderHint" !in it.tags }
+            val after = bar()
+            if (after == before) fault("The order did not change: $before")
+            launch()
+            await(30) { "tab.bar" in it.tags }
+            shot("the new menu bar, the app opened again")
+            if (bar() != after) fault("Opened again, the order is ${bar()}, not $after")
+            "$before, then $after, and the same when the app is opened again"
+        }
+        step("61", "Edit a task while the website changes its priority; change Details, Save changes") {
+            home()
+            open("tab.projects")
+            tap("projects.filter.all")
+            listOf("projects.row.${WalkSeed.PROJECT}", "job.tile.Tasks", "jobTasks.row.T-FILES").forEach(::open)
+            tap("task.more")
+            tap("task.edit")
+            await(20) { "taskForm.details" in it.tags }
+            shot("edit task")
+            WalkStore.write("tasks/T-FILES", "priority" to "High", "updatedAt" to Instant.now(), "updatedByUserId" to WalkSeed.MANAGER.uid)
+            pass(4_000)
+            type("taskForm.details", "Second floor, by the lift")
+            tap("taskForm.save")
+            val s = await(40) { "Changes saved" in it }
+            shot("edit task, saved")
+            if ("Changes saved" !in s) fault("It does not say Changes saved: ${s.texts.takeLast(8)}")
+            val stored = awaitStored("the new details", read = { WalkStore.read("tasks/T-FILES") }) { it.said("details") == "Second floor, by the lift" }
+            if (stored.said("priority") != "High") fault("The website's priority is lost: it is ${stored.said("priority")}")
+            val page = whole("the task, both changes")
+            if ("Second floor, by the lift" !in page) fault("The new details are not on the task")
+            "Stored: priority ${stored.said("priority")}, details \"${stored.said("details")}\". On the phone: ${page.texts.take(8)}"
+        }
+        step("63", "Manage users, the operative, Edit profile: a new mobile number, Save") {
+            home()
+            listOf("tab.more", "menu.manageUsers").forEach(::open)
+            tap("manageUsers.tab.operatives")
+            listOf("manageUsers.row.${WalkSeed.OPERATIVE.uid}", "userProfile.edit").forEach(::open)
+            whole("edit profile")
+            type("editUser.mobile", "07700 900456")
+            shot("edit profile, a new number")
+            tap("editUser.save")
+            await(40) { "userProfile.detail.mobile" in it.tags && "900456" in it }
+            val page = whole("the operative's page")
+            if (page.texts.none { "900456" in it.replace(" ", "") }) fault("The new number is not under Mobile on their page")
+            val stored = awaitStored("the operative's number", read = { WalkStore.read("/users/${WalkSeed.OPERATIVE.uid}") }) { "900456" in it.said("mobileNumber").replace(" ", "") }
+            "On their page, and stored: ${stored.said("mobileNumber")}"
+        }
+    }
+
+    /** Home, My Schedule, Warnings and Timesheets, from top to bottom; the words that are cut on them. */
+    private fun fourPages(how: String): List<String> {
+        val cut = mutableListOf<String>()
+        fun page(name: String) {
+            whole("$how, $name")
+            cut += cutWords().map { "$name: $it" }
+        }
+        home()
+        page("home")
+        home()
+        open("home.row.staff-schedule")
+        page("my schedule")
+        home()
+        open("home.warnings")
+        page("warnings")
+        home()
+        listOf("tab.more", "menu.timesheets").forEach(::open)
+        page("timesheets")
+        home()
+        return cut
+    }
+
+    private fun appearance(row: Int) {
+        home()
+        listOf("tab.more", "menu.settings", "settings.circleLefthalfFilled").forEach(::open)
+        tap("appearanceSettings.row.$row")
+        pass(2_000)
+        shot("appearance ${listOf("light", "dark", "system")[row]}")
+    }
+
+    /** The words of the two pages that say which day it is and at what time. */
+    private fun dayPages(name: String): Map<String, List<String>> {
+        home()
+        open("home.row.staff-daily")
+        settled()
+        val daily = whole("$name, daily overview").texts
+        tap("dailyOverview.dayLabel")
+        await(8) { it.layers > 1 }
+        shot("$name, the calendar")
+        val calendar = seen().texts
+        home()
+        open("home.row.staff-schedule")
+        settled()
+        val mine = whole("$name, my schedule").texts
+        return mapOf("daily overview" to daily, "the calendar" to calendar, "my schedule" to mine).mapValues { (_, words) -> words.filter { "Last updated" !in it } }
+    }
+
+    /** Waits until the page has stopped changing: it shows what the phone holds first, then what the company has. */
+    private fun settled() {
+        var last = await(30) { !it.loading }
+        var same = 0
+        val end = SystemClock.elapsedRealtime() + 30_000
+        while (same < 4 && SystemClock.elapsedRealtime() < end) {
+            pass(700)
+            val now = seen()
+            if (now.texts == last.texts) same++ else same = 0
+            last = now
+        }
+    }
+
+    /** The menu bar's tabs, from left to right. */
+    private fun bar(): List<String> = nodes().mapNotNull { node ->
+        val tag = node.config.firstOrNull { it.key.name == "TestTag" }?.value as? String
+        if (tag != null && tag.startsWith("tab.") && tag != "tab.bar") tag to node.boundsInRoot.center.x else null
+    }.sortedBy { it.second }.map { it.first }
+
+    private fun drag(from: String, to: String) {
+        val bar = one("tab.bar").fetchSemanticsNode().boundsInRoot.topLeft
+        val start = one(from).fetchSemanticsNode().boundsInRoot.center - bar
+        val end = one(to).fetchSemanticsNode().boundsInRoot.center - bar
+        rule.onNode(hasTestTag("tab.bar"), useUnmergedTree = true).performTouchInput {
+            down(start)
+            for (i in 1..20) moveTo(Offset(start.x + (end.x - start.x) * i / 20, start.y + (end.y - start.y) * i / 20), delayMillis = 40)
+            up()
+        }
+        pass(1_000)
+    }
+
+    private companion object {
+        const val FAR = "WALK-FAR"
+        const val SPARES = "WALK-SPARE"
+        const val CALENDAR = "dateOverview.calendar.day."
+        val QUEUED = Regex("offlineSyncQueue\\.row\\.[^.]+")
+        val OFFLINE = listOf("pending sync", "offline", "last updated", "will ")
+    }
+}

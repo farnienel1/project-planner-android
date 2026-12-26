@@ -53,12 +53,13 @@ import java.io.File
 abstract class WalkRig {
     @get:Rule val rule: ComposeTestRule = createEmptyComposeRule()
 
-    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    internal val instrumentation = InstrumentationRegistry.getInstrumentation()
     internal val app get() = instrumentation.targetContext.applicationContext as ProjectPlannerApp
     internal val phone by lazy { WalkPhone(instrumentation) }
     private var scenario: ActivityScenario<MainActivity>? = null
-    private lateinit var book: WalkBook
-    private var person = ""
+    internal lateinit var book: WalkBook
+        private set
+    internal var person = ""
     private val found = mutableListOf<String>()
 
     @Before
@@ -93,10 +94,11 @@ abstract class WalkRig {
 
     /**
      * One step: [did] is what the hands do, the answer of [body] what the eyes saw. Tried once: a step that was already done
-     * (before a crash) is passed over. Whatever stops it, or it calls [fault] for, is its result.
+     * (before a crash) is passed over, and so is one that this run was not asked for ([ONLY]). Whatever stops it, or it calls
+     * [fault] for, is its result.
      */
     internal fun step(id: String, did: String, body: () -> String) {
-        if (book.isDone(id)) return
+        if (book.isDone(id) || (ONLY.isNotEmpty() && id !in ONLY)) return
         found.clear()
         book.start(id, person, did)
         var broken = false
@@ -107,6 +109,7 @@ abstract class WalkRig {
             found += (if (broken) "${e.javaClass.simpleName}: " else "") + (e.message ?: "").lineSequence().filter { it.isNotBlank() }.take(3).joinToString(" ") +
                 if (broken) e.stackTrace.take(4).joinToString("") { " at $it" } else ""
             runCatching { shot("$id-stopped") }
+            runCatching { seen().let { File(book.folder, "${fileName(id)}-stopped.txt").writeText("tags:\n${it.tags.sorted().joinToString("\n")}\n\nwords:\n${it.texts.joinToString("\n")}\n") } }
             runCatching { "on the page: ${seen().texts.take(12)}" }.getOrDefault("")
         }
         val result = when { found.isEmpty() -> WalkBook.OK; broken -> WalkBook.CRASH; else -> WalkBook.FAULT }
@@ -139,7 +142,7 @@ abstract class WalkRig {
 
     // MARK: - Signing in and out
 
-    private fun launch() {
+    internal fun launch() {
         scenario?.close()
         scenario = ActivityScenario.launch(MainActivity::class.java)
         await(60) { "signIn.email" in it.tags || "tab.bar" in it.tags }
@@ -179,7 +182,7 @@ abstract class WalkRig {
         operator fun plus(more: Seen) = Seen(tags + more.tags, (texts + more.texts).distinct(), more.turning, more.layers)
     }
 
-    private fun nodes(matcher: SemanticsMatcher = SemanticsMatcher("anything") { true }): List<SemanticsNode> =
+    internal fun nodes(matcher: SemanticsMatcher = SemanticsMatcher("anything") { true }): List<SemanticsNode> =
         rule.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes(atLeastOneRootRequired = false)
 
     internal fun seen(): Seen {
@@ -220,9 +223,10 @@ abstract class WalkRig {
 
     /**
      * The page, looked at as a person would: wait until it has loaded, a picture named [name], down to its end, another picture.
-     * Writes down a rules message, an error, an endless wait.
+     * Writes down a rules message, an error, an endless wait; not the words [cutOff], which are what the app rightly says on
+     * this page when the website does not answer (nothing here may reach it, scripts/whole-app-walk-lock.sh).
      */
-    internal fun whole(name: String?): Seen {
+    internal fun whole(name: String?, cutOff: String? = null): Seen {
         await { !it.loading }
         // A tab keeps the place it was scrolled to.
         toTheTop()
@@ -244,7 +248,7 @@ abstract class WalkRig {
                 val still = await(5) { !it.loading }
                 if (still.loading) fault("Still loading after 25 s: ${still.tags.filter { it.endsWith(".loading") }} ${still.texts.filter { it.startsWith("Loading") }}${if (still.turning) " a turning circle" else ""}")
             }
-            problems(all).forEach(::fault)
+            problems(all).filter { cutOff == null || it != "says \"$cutOff\"" }.forEach(::fault)
         }
         return all
     }
@@ -284,17 +288,17 @@ abstract class WalkRig {
         File(book.folder, "%03d-%s.jpg".format(book.pictures + 1, fileName(name))).outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 75, it) }
     }
 
-    private fun fileName(name: String) = name.replace(Regex("[^A-Za-z0-9]+"), "-").trim('-').take(80)
+    internal fun fileName(name: String) = name.replace(Regex("[^A-Za-z0-9]+"), "-").trim('-').take(80)
 
     // MARK: - Hands
 
     /** What the hands wanted is not on the page. */
     internal class NotThere(what: String) : Exception(what)
 
-    private fun one(tag: String): SemanticsNodeInteraction = rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).let { it[it.fetchSemanticsNodes().lastIndex] }
+    internal fun one(tag: String): SemanticsNodeInteraction = rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).let { it[it.fetchSemanticsNodes().lastIndex] }
 
     /** Until [matcher] is on the page, scrolling its lists for it now and then. */
-    private fun find(matcher: SemanticsMatcher, what: String, seconds: Int) {
+    internal fun find(matcher: SemanticsMatcher, what: String, seconds: Int) {
         val end = SystemClock.elapsedRealtime() + seconds * 1000L
         var look = 0
         while (nodes(matcher).isEmpty()) {
@@ -315,7 +319,7 @@ abstract class WalkRig {
         return false
     }
 
-    private fun press(node: SemanticsNodeInteraction) {
+    internal fun press(node: SemanticsNodeInteraction) {
         runCatching { node.performScrollTo() }
         runCatching { clearOfTheBars(node) }
         runCatching { node.performClick() }.onFailure { node.performSemanticsAction(SemanticsActions.OnClick) }
@@ -349,10 +353,22 @@ abstract class WalkRig {
         press(if (merged.isNotEmpty()) all[merged.lastIndex] else rule.onAllNodes(matcher, useUnmergedTree = true)[0])
     }
 
+    /**
+     * As a person does: the finger on the box, the keyboard comes up, then the words. (Put in while the keyboard was still
+     * coming, the first words of a page were sometimes gone again: the keyboard's first message to the box was from before
+     * them.) They must still be there a moment later.
+     */
     internal fun type(tag: String, words: String) {
         find(hasTestTag(tag), tag, 20)
+        runCatching { one(tag).performSemanticsAction(SemanticsActions.RequestFocus) }
+        pass(900)
         one(tag).performTextReplacement(words)
-        pass(300)
+        pass(600)
+        if (words.isNotBlank() && nodes(hasTestTag(tag)).lastOrNull()?.config?.getOrNull(SemanticsProperties.EditableText)?.text?.isBlank() == true) {
+            fault("\"$words\" was typed in $tag, and gone again")
+            one(tag).performTextReplacement(words)
+            pass(600)
+        }
     }
 
     /** Types in the first box inside what is tagged [tag] (a time, whose boxes have no names of their own). */
@@ -387,7 +403,7 @@ abstract class WalkRig {
     }
 
     /** One screen further down the page; false at its end, or when it does not scroll. */
-    private fun pageDown(): Boolean {
+    internal fun pageDown(): Boolean {
         val scrolls = SemanticsMatcher("scrolls down") {
             val range = it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
             range != null && range.value() < range.maxValue() && it.config.getOrNull(SemanticsActions.ScrollBy) != null
@@ -429,13 +445,27 @@ abstract class WalkRig {
         tap("tab.home")
     }
 
-    /** Taps [tag] and waits until something else is on the screen. */
+    /** Taps [tag], once its page has stopped moving, and waits until another page is on the screen. */
     internal fun open(tag: String) {
         find(hasTestTag(tag), tag, 20)
-        val before = seen()
+        var before = seen()
+        // Figures that arrive push the rows about: a finger waits for that.
+        for (look in 1..10) {
+            pass(400)
+            val now = seen()
+            if (now.tags == before.tags && now.texts == before.texts && !now.loading) break
+            before = now
+        }
+        fun pages(s: Seen) = s.tags.filter { it.endsWith(".page") }
+        fun stillThere(s: Seen) = tag in s.tags && s.layers == before.layers && pages(s) == pages(before)
         press(one(tag))
-        val after = await(8) { it.tags != before.tags || it.layers != before.layers }
-        if (after.tags == before.tags && after.texts == before.texts) throw NotThere("Tapping $tag opened nothing")
+        var after = await(8) { !stillThere(it) }
+        if (stillThere(after) && after.tags != before.tags) {
+            // The page got more of its own meanwhile, and the finger missed the row.
+            press(one(tag))
+            after = await(8) { !stillThere(it) }
+        }
+        if (stillThere(after) && after.tags == before.tags && after.texts == before.texts) throw NotThere("Tapping $tag opened nothing")
     }
 
     // MARK: - The phone's other apps
@@ -497,7 +527,10 @@ abstract class WalkRig {
     }
 
     private companion object {
+        /** Only these steps, when the run names any (`-e only "31;33"`); else all. */
+        val ONLY: Set<String> = InstrumentationRegistry.getArguments().getString("only").orEmpty().split(';').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
         val WRONG = Regex("couldn['’]t|could not|can['’]t be (shown|opened|read|loaded)|something went wrong|try again|may be offline|permission.denied|not opened|failed to|no answer", RegexOption.IGNORE_CASE)
+
         val BAD_ENDS = listOf(".notRead", ".notOpened", ".notFound", ".error", ".failed", ".unavailable", ".notVisible")
     }
 }
