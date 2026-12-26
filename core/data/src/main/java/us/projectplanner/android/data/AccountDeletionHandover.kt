@@ -8,8 +8,20 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.parseUsers
 import us.projectplanner.android.rulebook.text
 
-/** What passing Super Admin on from Delete my account came to, and what the page may offer now ([AccountHandingOver.check]). */
-data class HandoverAnswer(val result: SuperAdminTransferResult, val start: DeletionStart?)
+/** Whether the person picked was made an administrator on the way to Super Admin ([AccountHandingOver.handOver]'s `makeAdmin`). */
+enum class MadeAdministrator {
+    /** Not asked for, or it was not saved. */
+    NO,
+    YES,
+    /** It was sent and no answer came back; Super Admin was then not sent. */
+    NOT_KNOWN,
+}
+
+/**
+ * What passing Super Admin on from Delete my account came to, and what the page may offer now ([AccountHandingOver.check]).
+ * [administrator]: what the step before it left behind, whatever came of the rest.
+ */
+data class HandoverAnswer(val result: SuperAdminTransferResult, val start: DeletionStart?, val administrator: MadeAdministrator = MadeAdministrator.NO)
 
 /** Choosing the next Super Admin on Delete my account, so its controller is tested with a fake. */
 interface AccountHandingOver {
@@ -44,12 +56,24 @@ class AccountDeletionHandover(
         // Somebody made an administrator is one now, whatever came after it: the choices are looked up again.
         val nothingSent = made.let { it == null || it == UserEditSave.Offline } &&
             (result == SuperAdminTransferResult.Offline || result == SuperAdminTransferResult.RulesUnavailable)
-        HandoverAnswer(result, if (nothingSent) null else check(session, storedRoster))
+        val start = if (nothingSent) null else check(session, storedRoster)
+        HandoverAnswer(result, start, made.administrator(listedNow = (start as? DeletionStart.Handover)?.change?.successors.orEmpty().any { it.id == successorId }))
     }
 
-    /** Null: they are an administrator, or may be; the transfer reads them again on the server before it writes anything. */
+    /** What the first step left behind. A lost answer is settled by the server's own list, when that has them ([listedNow]). */
+    private fun UserEditSave?.administrator(listedNow: Boolean): MadeAdministrator = when {
+        this is UserEditSave.Saved || this is UserEditSave.SavedRowNotUpdated || this == UserEditSave.NothingToSave -> MadeAdministrator.YES
+        // The user type is the first write of its save: with a part confirmed, that one is.
+        this is UserEditSave.Failed && partly -> MadeAdministrator.YES
+        this == UserEditSave.PendingSync || (this is UserEditSave.Failed && message == UserEditor.NOT_CONFIRMED) ->
+            if (listedNow) MadeAdministrator.YES else MadeAdministrator.NOT_KNOWN
+        else -> MadeAdministrator.NO
+    }
+
+    /** Null: they are an administrator, and Super Admin may pass on. The transfer reads them again on the server before it writes anything. */
     private fun UserEditSave.stopsTheHandover(): SuperAdminTransferResult? = when (this) {
-        is UserEditSave.Saved, is UserEditSave.SavedRowNotUpdated, UserEditSave.NothingToSave, UserEditSave.PendingSync -> null
+        is UserEditSave.Saved, is UserEditSave.SavedRowNotUpdated, UserEditSave.NothingToSave -> null
+        UserEditSave.PendingSync -> SuperAdminTransferResult.Failed(UserEditor.NOT_CONFIRMED)
         UserEditSave.Offline -> SuperAdminTransferResult.Offline
         UserEditSave.RulesUnavailable -> SuperAdminTransferResult.RulesUnavailable
         is UserEditSave.Refused -> SuperAdminTransferResult.Failed(message)

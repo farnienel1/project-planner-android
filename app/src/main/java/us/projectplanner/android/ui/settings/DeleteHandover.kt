@@ -14,14 +14,23 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import us.projectplanner.android.R
 import us.projectplanner.android.data.DeletionStart
+import us.projectplanner.android.data.EditUserState
 import us.projectplanner.android.data.HandoverAnswer
+import us.projectplanner.android.data.MadeAdministrator
+import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SuperAdminSuccessor
 import us.projectplanner.android.data.SuperAdminTransferResult
+import us.projectplanner.android.data.UserEditSave
+import us.projectplanner.android.data.UserEditing
+import us.projectplanner.android.data.UserEditor
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.people.ActionButton
@@ -35,7 +44,7 @@ data class PassingOn(
     val next: SuperAdminSuccessor? = null,
     /** It is being sent, or looked up. */
     val busy: Boolean = false,
-    /** It may have been passed on, and the server could not be asked: no Delete and no second choice until it is known. */
+    /** What the server has now could not be asked, after something was sent: no Delete and no second choice until it is known. */
     val unsure: Boolean = false,
     val note: Note? = null,
 ) {
@@ -51,8 +60,27 @@ data class PassingOn(
         /** The rulebook refused it: nothing was changed. */
         data object Refused : Note
         data class NotPassedOn(val why: String) : Note
+        /** They were made an administrator, or may have been ([known] false), and Super Admin did not pass on; [then]: what is said after it. */
+        data class Administrator(val name: String, val known: Boolean, val then: Note? = null) : Note
     }
 }
+
+/**
+ * The member picked as the next Super Admin is made an administrator first, with Edit user's own change of user type and
+ * checks. [states]: Edit user's answers about them; without their profile nothing is sent, and it says so.
+ */
+internal suspend fun makeAdministrator(session: Session, states: Flow<EditUserState>, editing: UserEditing): UserEditSave {
+    val person = withTimeoutOrNull(PERSON_WAIT_MILLIS) { states.firstOrNull { it != EditUserState.Loading } }
+    return when (person) {
+        is EditUserState.Ready ->
+            if (person.sections.changeUserType) editing.changeType(session, person, "admin", emptyMap()) else UserEditSave.Failed(UserEditor.NOT_ALLOWED)
+        EditUserState.RulesUnavailable -> UserEditSave.RulesUnavailable
+        null, EditUserState.Loading, is EditUserState.NotFound -> UserEditSave.Failed(UserEditor.PROFILE_UNREAD)
+    }
+}
+
+/** How long the person's profile is waited for before nothing is sent. */
+internal const val PERSON_WAIT_MILLIS = 8_000L
 
 /**
  * The next Super Admin, chosen on Delete my account (A22, web's `HandoverSuperAdminDialog`). [passOn] is the transfer (after
@@ -105,8 +133,29 @@ class DeleteHandoverController(
     /** The page is left: what was open closes. One being sent goes on, and what is not known yet stays not known. */
     fun leave() = state.update { PassingOn(busy = it.busy, unsure = it.unsure, note = it.note.takeIf { _ -> it.unsure }) }
 
+    /**
+     * What a press came to. Somebody who was made an administrator on the way, or may have been, is named when Super Admin did
+     * not pass to them; and with no answer from the server about who may be chosen now, the old list, where they are still a
+     * member, stays away until there is one.
+     */
     private fun after(answer: HandoverAnswer, name: String): PassingOn {
-        val (result, start) = answer
+        val page = passed(answer, name)
+        val known = answer.administrator == MadeAdministrator.YES
+        return when {
+            answer.administrator == MadeAdministrator.NO || answer.result == SuperAdminTransferResult.Changed -> page
+            // Super Admin is not theirs to pass on any more: what the server has decides.
+            answer.start != null && answer.start !is DeletionStart.Handover -> page
+            else -> PassingOn(
+                unsure = page.unsure || answer.start == null,
+                // A lost answer is its own reason, and "the Super Admin did not change" is not said twice.
+                note = PassingOn.Note.Administrator(name, known, page.note.takeIf { known && it != PassingOn.Note.Refused && it != PassingOn.Note.StillSuperAdmin }),
+            )
+        }
+    }
+
+    private fun passed(answer: HandoverAnswer, name: String): PassingOn {
+        val result = answer.result
+        val start = answer.start
         val why = when (result) {
             SuperAdminTransferResult.RulesUnavailable -> PassingOn.Note.RulesUnavailable
             SuperAdminTransferResult.Refused -> PassingOn.Note.Refused
@@ -193,4 +242,13 @@ private fun noteText(note: PassingOn.Note): String = when (note) {
     PassingOn.Note.RulesUnavailable -> stringResource(R.string.engine_failed)
     PassingOn.Note.Refused -> stringResource(R.string.super_admin_refused)
     is PassingOn.Note.NotPassedOn -> stringResource(R.string.super_admin_not_passed_on, note.why)
+    is PassingOn.Note.Administrator -> stringResource(
+        when {
+            !note.known -> R.string.delete_account_maybe_administrator
+            // Whether Super Admin passed on isn't known either: only what is known is said before it.
+            note.then == PassingOn.Note.Unconfirmed || note.then == PassingOn.Note.CheckFailed -> R.string.delete_account_made_administrator
+            else -> R.string.delete_account_only_administrator
+        },
+        note.name,
+    ) + note.then?.let { " " + noteText(it) }.orEmpty()
 }

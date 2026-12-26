@@ -785,9 +785,11 @@ class UserEditor(
         private const val SMALL_WORKS = "smallWorks"
         private const val MANAGERS = "managers"
         internal const val RULES_UNAVAILABLE = "Couldn't load the rules — try again"
-        private const val NOT_ALLOWED = "This change can't be saved."
+        const val NOT_ALLOWED = "This change can't be saved."
         const val NOT_CONFIRMED = "The server did not confirm the save. Check your connection and try again."
         private val STAFF_LISTS = setOf(STAFF_OPERATIVES, STAFF_MANAGERS)
+        /** Nothing was sent: the person's account could not be read. */
+        const val PROFILE_UNREAD = "Their profile could not be read, so nothing was saved. Check your connection and try again."
         internal const val PAY_COPY_UNREAD = "Their pay could not be read, so nothing was saved. Check your connection and save again."
         internal const val ADDRESS_UNREAD = "The other records with this email could not be read, so nothing was saved. Check your connection and save again."
         internal const val JOBS_UNREAD = "Saved, but the jobs this person managed could not be read, so they are still named on them. Try again online."

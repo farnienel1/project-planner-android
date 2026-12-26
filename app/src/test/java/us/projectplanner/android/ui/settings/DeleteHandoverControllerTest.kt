@@ -13,6 +13,7 @@ import org.junit.Test
 import us.projectplanner.android.data.CompanyToDelete
 import us.projectplanner.android.data.DeletionStart
 import us.projectplanner.android.data.HandoverAnswer
+import us.projectplanner.android.data.MadeAdministrator
 import us.projectplanner.android.data.SuperAdminChange
 import us.projectplanner.android.data.SuperAdminSuccessor
 import us.projectplanner.android.data.SuperAdminTransferResult
@@ -79,6 +80,73 @@ class DeleteHandoverControllerTest {
         runCurrent()
         assertEquals(listOf("m1"), run.madeAdmin)
         assertEquals(listOf("m1", "b1"), run.passed)
+    }
+
+    private val mel = SuperAdminSuccessor("m1", "Mel Crew", "mel@x.test", makeAdmin = true)
+
+    /** They became an administrator and Super Admin did not pass on: both are said, whatever the reason, and the choices are the server's. */
+    @Test fun anAdministratorWhoDidNotBecomeSuperAdminIsNamed() = runTest {
+        fun said(then: PassingOn.Note? = null) = PassingOn.Note.Administrator("Mel Crew", known = true, then = then)
+        val denied = PassingOn.Note.NotPassedOn("denied")
+        val cases = listOf(
+            SuperAdminTransferResult.Refused to null,
+            SuperAdminTransferResult.Offline to null,
+            SuperAdminTransferResult.Unconfirmed to null,
+            SuperAdminTransferResult.RulesUnavailable to PassingOn.Note.RulesUnavailable,
+            SuperAdminTransferResult.NoLongerASuccessor to PassingOn.Note.ChooseAnAdministrator,
+            SuperAdminTransferResult.Failed("denied") to denied,
+        )
+        for ((result, then) in cases) {
+            val run = Run(this, HandoverAnswer(result, handOver, MadeAdministrator.YES))
+            run.choose(mel)
+            runCurrent()
+            assertEquals("$result", PassingOn(note = said(then)), run.state.value)
+            assertEquals("$result", listOf<DeletionStart>(handOver), run.started)
+            assertTrue("$result", run.page.offersSuperAdmin && !run.page.canPress)
+        }
+        // The server could not be asked who may be chosen now: the old list, with them as a member, does not come back until it is.
+        for ((result, then) in listOf(
+            SuperAdminTransferResult.Offline to null,
+            SuperAdminTransferResult.Refused to null,
+            SuperAdminTransferResult.Failed("denied") to denied,
+            SuperAdminTransferResult.Unconfirmed to PassingOn.Note.Unconfirmed,
+        )) {
+            val run = Run(this, HandoverAnswer(result, null, MadeAdministrator.YES), looked = handOver)
+            run.choose(mel)
+            runCurrent()
+            assertEquals("$result", PassingOn(unsure = true, note = said(then)), run.state.value)
+            run.controller.leave()
+            assertEquals("$result, on the next visit", said(then), run.state.value.note)
+            assertTrue("$result", !run.page.offersSuperAdmin && !run.page.canPress)
+            run.controller.checkAgain()
+            runCurrent()
+            assertEquals(PassingOn(note = PassingOn.Note.StillSuperAdmin), run.state.value)
+            assertTrue(run.page.offersSuperAdmin)
+        }
+    }
+
+    /** The first save's own answer was lost: it says that it isn't known, never that the save failed. */
+    @Test fun anAdministratorWhoMayHaveBeenMadeIsSaidToBeNotKnown() = runTest {
+        val lost = SuperAdminTransferResult.Failed("The server did not confirm the save.")
+        for ((start, unsure) in listOf(handOver to false, null to true)) {
+            val run = Run(this, HandoverAnswer(lost, start, MadeAdministrator.NOT_KNOWN))
+            run.choose(mel)
+            runCurrent()
+            assertEquals(PassingOn(unsure = unsure, note = PassingOn.Note.Administrator("Mel Crew", known = false)), run.state.value)
+        }
+    }
+
+    /** It passed on after all, as the server has it: nothing is said of the step before. */
+    @Test fun whatTheServerHasStandsBeforeTheStepOnTheWay() = runTest {
+        val run = Run(this, HandoverAnswer(SuperAdminTransferResult.Unconfirmed, DeletionStart.Delete, MadeAdministrator.YES))
+        run.choose(mel)
+        runCurrent()
+        assertEquals(PassingOn(note = PassingOn.Note.MayDelete), run.state.value)
+        run.answer = HandoverAnswer(SuperAdminTransferResult.Changed, null, MadeAdministrator.YES)
+        run.state.value = PassingOn()
+        run.choose(mel)
+        runCurrent()
+        assertEquals(PassingOn(unsure = true, note = PassingOn.Note.PassedOn("Mel Crew", checked = false)), run.state.value)
     }
 
     @Test fun aSecondPressWhileItIsSentDoesNothing() = runTest {

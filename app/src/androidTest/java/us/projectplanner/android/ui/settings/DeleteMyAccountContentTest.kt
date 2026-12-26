@@ -171,6 +171,19 @@ class DeleteMyAccountContentTest {
         rule.onNodeWithTag("$picker.empty").assertTextEquals(words)
         rule.onNodeWithText("OR MAKE A MEMBER AN ADMIN AND THE SUPER ADMIN").assertDoesNotExist()
 
+        // Made an administrator, and no more than that: said beside the choices.
+        fun administrator(known: Boolean, then: PassingOn.Note? = null) = PassingOn.Note.Administrator("Mel Crew", known, then)
+        for ((note, said) in listOf(
+            administrator(known = true) to "Mel Crew is now an administrator, but the Super Admin did not change.",
+            administrator(known = true, PassingOn.Note.NotPassedOn("denied")) to "Mel Crew is now an administrator, but the Super Admin did not change. Failed to transfer ownership: denied",
+            administrator(known = true, PassingOn.Note.Unconfirmed) to
+                "Mel Crew is now an administrator. The connection dropped while this was being sent, so the Super Admin may already be changed. Check again before you delete your account.",
+            administrator(known = false) to "The connection dropped while this was being sent, so Mel Crew may already be an administrator. The Super Admin did not change.",
+        )) {
+            rule.runOnIdle { form = form.copy(passing = PassingOn(note = note)) }
+            scrollTo("deleteMyAccount.handoverNote")
+            rule.onNodeWithTag("deleteMyAccount.handoverNote").assertTextEquals(said)
+        }
         // Refused by the rulebook: nothing was changed, and it says so.
         rule.runOnIdle { form = form.copy(passing = PassingOn(note = PassingOn.Note.Refused)) }
         scrollTo("deleteMyAccount.handoverNote")

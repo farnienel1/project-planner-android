@@ -65,7 +65,6 @@ import us.projectplanner.android.data.AccountHandingOver
 import us.projectplanner.android.data.DeletionOutcome
 import us.projectplanner.android.data.DeletionStart
 import us.projectplanner.android.data.EditUserData
-import us.projectplanner.android.data.EditUserState
 import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.PlatformConfigRepository
@@ -174,15 +173,9 @@ class DeleteMyAccountViewModel @Inject constructor(
         (withTimeoutOrNull(WHOLE_ROSTER_WAIT_MILLIS) { storedRoster.first { it.whole } } ?: storedRoster.first())
             .rows.documents.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
 
-    /** A member picked as the next Super Admin is made an administrator first, with Edit user's own change of user type and checks. */
     private suspend fun makeAdministrator(session: Session, shared: SessionDataViewModel, org: OrganizationData, id: String): UserEditSave {
         val data = EditUserData(shared.engine, shared.listener, session, peopleData(session, shared, config, this), org)
-        val person = withTimeoutOrNull(WHOLE_ROSTER_WAIT_MILLIS) { data.state(id, payHistory = false).first { it != EditUserState.Loading } }
-        return when {
-            person is EditUserState.Ready && person.sections.changeUserType -> editor.changeType(session, person, ADMIN_LEVEL, emptyMap())
-            person == EditUserState.RulesUnavailable -> UserEditSave.RulesUnavailable
-            else -> UserEditSave.Failed(UserEditor.NOT_CONFIRMED)
-        }
+        return makeAdministrator(session, data.state(id, payHistory = false), editor)
     }
 
     private suspend fun startOf(session: Session, shared: SessionDataViewModel, org: OrganizationData): DeletionStart {
@@ -292,7 +285,6 @@ class DeleteMyAccountViewModel @Inject constructor(
 
     private companion object {
         const val WHOLE_ROSTER_WAIT_MILLIS = 8_000L
-        const val ADMIN_LEVEL = "admin"
     }
 }
 
