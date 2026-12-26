@@ -54,6 +54,9 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.Button
@@ -844,10 +847,17 @@ private fun ItemCard(number: Int, item: SiteAuditDraftItem, photo: File?, onClic
                 if (loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val words = if (preview) stringResource(R.string.site_audit_preview_item_number, number, item.title.ifBlank { stringResource(R.string.site_audit_untitled) })
+                else stringResource(R.string.site_audit_item_number, number, item.title.ifBlank { stringResource(R.string.site_audit_untitled_item) })
                 Text(
-                    if (preview) stringResource(R.string.site_audit_preview_item_number, number, item.title.ifBlank { stringResource(R.string.site_audit_untitled) })
-                    else stringResource(R.string.site_audit_item_number, number, item.title.ifBlank { stringResource(R.string.site_audit_untitled_item) }),
+                    // iOS `SiteAuditDraftItemCard`: "#1" small and grey before the title, and one line; its preview's wraps.
+                    if (preview) AnnotatedString(words) else buildAnnotatedString {
+                        append(words)
+                        addStyle(SpanStyle(color = PPInk.Ink2, fontSize = 13.sp), 0, words.indexOf(' '))
+                    },
                     style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
+                    maxLines = if (preview) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("siteAuditItems.row.${item.id}.title"),
                 )
                 if (item.comments.isNotBlank()) Text(item.comments, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = if (preview) 3 else 2, overflow = TextOverflow.Ellipsis)
                 if (loading) SitePill(stringResource(R.string.site_audit_loading_photo), PPInk.Ink2, PPInk.Page, tag = "siteAuditItems.row.${item.id}.loading")

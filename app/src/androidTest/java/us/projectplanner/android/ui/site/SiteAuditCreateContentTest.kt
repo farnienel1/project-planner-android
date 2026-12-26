@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertTextContains
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertUsable
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
@@ -319,6 +320,14 @@ class SiteAuditCreateContentTest {
         scroll("siteAuditItems", "siteAuditItems.row.c2")
         rule.onNodeWithText("#3 Photo item").assertExists()
         assertEquals(listOf("remove c1", "open i1"), r.asked)
+    }
+
+    /** Known issue #900 (4), iOS `SiteAuditDraftItemCard` (SiteAuditRevampViews.swift:619): a long title is one line in the list of photos. */
+    @Test fun aLongTitleIsOneLineInTheListOfPhotos() {
+        val long = item.copy(title = "The rear stair door on the second floor does not close and its frame is cracked along the hinge side")
+        show(base.copy(step = SiteAuditStep.Items, draft = draft.copy(items = listOf(long))))
+        scroll("siteAuditItems", "siteAuditItems.row.i1")
+        rule.onNodeWithTag("siteAuditItems.row.i1.title", useUnmergedTree = true).assertTextEquals("#1 ${long.title}").assertTextMatchesIosLimit(lines = 1, ellipsis = true)
     }
 
     /** A photo that never comes, of one item and of a draft left while it was being added: each page has a way on. */
