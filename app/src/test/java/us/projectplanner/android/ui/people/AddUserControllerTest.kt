@@ -119,6 +119,8 @@ class AddUserControllerTest {
         json("""{"function":"typedMoney","args":["180"],"answer":{"amount":180,"error":null}}"""),
         json("""{"function":"typedMoney","args":["1,250"],"answer":{"amount":1250,"error":null}}"""),
         json("""{"function":"typedMoney","args":["1,25"],"answer":{"amount":null,"error":"$unclear"}}"""),
+        // By the hour the rulebook asks the same as by the day.
+        json(canned.first { "payRateRequiredError" in it.toString() }.toString().replace("\"payBasis\":\"day\"", "\"payBasis\":\"hourly\"").replace("\"dayRate\"", "\"hourlyRate\"")),
     )
 
     /** The canned `ghostCreateError` call with [has] in it, changed. */
@@ -465,8 +467,7 @@ class AddUserControllerTest {
     /** Day rate or Hourly rate for somebody invited too: the box that shows is the one sent, and the other keeps what was typed. */
     @Test
     fun anInvitationMayHaveAnHourlyRate() = runTest {
-        val hourly = canned.filter { "payRateRequiredError" in it.toString() }.map { json(it.toString().replace("\"payBasis\":\"day\"", "\"payBasis\":\"hourly\"").replace("\"dayRate\"", "\"hourlyRate\"")) }
-        val s = setup(extra = hourly)
+        val s = setup()
         s.controller.update { it.copy(managerRate = "180", payBasis = AddUserForm.HOURLY, hourlyRate = "150") }
         repeat(3) { s.controller.next() }
         runCurrent()

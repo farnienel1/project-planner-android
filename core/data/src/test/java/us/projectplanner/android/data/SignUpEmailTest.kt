@@ -173,15 +173,15 @@ class SignUpEmailTest {
     @Test
     fun withNoOpenInvitationANewOneIsMadeForThePersonWaitingHere() = runTest {
         assertEquals(SignUpEmailResult.Sent, resend(reads(), again))
-        val written = sink.written.single()
-        assertEquals("invitations/made", written.path)
-        assertEquals("SERVER_TIME", written.fields["createdAt"])
-        assertEquals(false, written.fields["isUsed"])
+        val (path, fields) = sink.written.single()
+        assertEquals("invitations/made", path)
+        assertEquals("SERVER_TIME", fields["createdAt"])
+        assertEquals(false, fields["isUsed"])
         assertEquals(
             json("""{"email":"sam@x.test","organizationId":"org1","invitedBy":"a1","firstName":"Sam","surname":"Lee","mobileNumber":"07700900123","employmentType":"self_employed","permissions":{"operativeMode":true},"assignedManagerUserIds":["m1"],"timesheetsEnabled":true,"role":"operative","createdAt":null}"""),
             given.single(),
         )
-        assertEquals("their pay is not on it", null, written.fields["dayRate"])
+        assertEquals("their pay is not on it", null, fields["dayRate"])
         assertEquals(listOf(UnsentInvite("org1", "sam@x.test", "made")), sent)
         // One that is open goes again, and nothing is written.
         assertEquals(SignUpEmailResult.Sent, resend(reads(), again + ("pickOpenInvitation" to { _ -> picked })))
