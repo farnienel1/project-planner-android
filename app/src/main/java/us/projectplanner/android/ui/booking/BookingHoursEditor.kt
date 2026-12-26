@@ -90,7 +90,7 @@ import us.projectplanner.android.ui.materials.PageUnderSheet
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSegmentedPillsSelected
 import us.projectplanner.android.ui.components.RulesUnavailableRow
-import us.projectplanner.android.ui.components.StatusBarNavy
+import us.projectplanner.android.ui.components.BelowStatusBarNavy
 import us.projectplanner.android.ui.components.spokenByItsRow
 import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.widestWord
@@ -193,13 +193,12 @@ private fun EditorPage(ui: BookingEditorUi, actions: BookingEditorActions, onCha
             .testTag("bookingEditor"),
     ) {
         Column(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f)) {
+            // iOS `.ppNavyNavigationBar()` (BookingHoursEditSheet.swift:978).
+            BelowStatusBarNavy(Modifier.weight(1f)) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                     NavyHeader(ui, actions)
                     SheetContent(ui, actions, onChangeJob)
                 }
-                // iOS `.ppNavyNavigationBar()` (BookingHoursEditSheet.swift:978).
-                StatusBarNavy()
             }
             if (!ui.rulesUnavailable && !ui.loading) {
                 Box(

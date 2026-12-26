@@ -72,7 +72,7 @@ import us.projectplanner.android.ui.components.NavyStats
 import us.projectplanner.android.ui.components.PPContentSheetTop
 import us.projectplanner.android.ui.components.PageFoot
 import us.projectplanner.android.ui.components.RulesUnavailableRow
-import us.projectplanner.android.ui.components.StatusBarNavy
+import us.projectplanner.android.ui.components.BelowStatusBarNavy
 import us.projectplanner.android.ui.components.UnderAnotherPage
 import us.projectplanner.android.ui.components.ppNavyBackdrop
 import us.projectplanner.android.ui.components.ppNavyHeader
@@ -198,7 +198,7 @@ internal fun DailyOverviewContent(
     dayKey: String? = null,
 ) {
     Box(Modifier.fillMaxSize()) {
-    Column(
+    BelowStatusBarNavy(Modifier.fillMaxSize()) { Column(
         Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
@@ -260,8 +260,7 @@ internal fun DailyOverviewContent(
             }
             PageFoot(28.dp)
         }
-    }
-    StatusBarNavy()
+    } }
     // The same outcome host as My Schedule (iOS shows the same words and alerts on both).
     BookingEditNotice(notice, onNoticeShown, tag = "dailyOverview.notice", modifier = Modifier.align(Alignment.BottomCenter))
     }
