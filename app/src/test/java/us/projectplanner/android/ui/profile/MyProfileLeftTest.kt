@@ -20,8 +20,10 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -86,7 +88,14 @@ class MyProfileLeftTest {
                 "writeMetadataFields" -> JsonObject(mapOf("updatedBy" to args[0], "updatedFrom" to args[1]))
                 "userProfileWriteFields" -> JsonObject(mapOf("set" to args[1], "remove" to JsonArray(emptyList())))
                 "sensitiveProfileDocPath" -> JsonPrimitive("users/u1/private/taxIds")
-                "sensitiveProfileWriteFields" -> JsonObject(mapOf("ok" to JsonPrimitive(true), "fields" to args[0]))
+                // The typed number over the stored one; no answer while [gone] has none either.
+                "sensitiveProfileChangeFields" -> args[0].jsonObject.let { ask ->
+                    if (gone == null) return RuleAnswer.NoAnswer(function)
+                    val stored = ask["privateDoc"] as? JsonObject ?: JsonObject(emptyMap())
+                    val changed = ask.getValue("changed").jsonObject.filterValues { it !is JsonNull }
+                    val numbers = listOf("vatNumber", "utrNumber").associateWith { changed[it] ?: stored[it] ?: JsonPrimitive("") }
+                    JsonObject(mapOf("ok" to JsonPrimitive(true), "fields" to JsonObject(numbers)))
+                }
                 "editOfMissingDocumentIsRefused" -> gone ?: return RuleAnswer.NoAnswer(function)
                 else -> return RuleAnswer.NoAnswer("not canned")
             }
@@ -97,12 +106,28 @@ class MyProfileLeftTest {
     /** Takes every write and answers when the test says so. */
     private class Sink : WriteSink {
         val written = mutableListOf<Triple<String, Map<String, Any?>, (Throwable?) -> Unit>>()
+
+        /** What a transaction has saved, once the test says so. */
+        private val docs = mutableMapOf<String, JsonObject>()
         override val serverTimestamp: Any = "SERVER_TIME"
         override val deleteField: Any = "DELETE"
         override fun timestamp(epochMs: Long): Any = epochMs
         override fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit) { written += Triple(path, fields, onComplete) }
         override fun update(path: String, fields: Map<String, Any?>, onComplete: (Throwable?) -> Unit) { written += Triple(path, fields, onComplete) }
-        override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) = error("no transaction here")
+        override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) = body(
+            object : TransactionScope {
+                override fun read(path: String): JsonObject? = docs[path]
+                override fun set(path: String, fields: Map<String, Any?>) {
+                    written += Triple(path, fields) { error ->
+                        if (error == null) docs[path] = JsonObject(fields.mapValues { JsonPrimitive(it.value.toString()) })
+                        onComplete(error)
+                    }
+                }
+                override fun update(path: String, fields: Map<String, Any?>) = error("no update in one here")
+                override fun setMerge(path: String, fields: Map<String, Any?>) = error("no merge in one here")
+                override fun delete(path: String) = error("no delete here")
+            },
+        )
         override fun commitBatch(ops: List<SinkOp>, onComplete: (Throwable?) -> Unit) = error("no batch here")
         override fun errorCode(error: Throwable): String? = null
     }
@@ -174,7 +199,7 @@ class MyProfileLeftTest {
 
     /**
      * Known issue #1450 (1): the VAT number saved in one company is still on its way when a UTR number is saved in the next. The
-     * second waits for the first, and sends the VAT number the first has stored, not the one it opened with.
+     * second waits for the first, and keeps the VAT number the first has stored, not the one it opened with.
      */
     @Test fun aSaveInTheNextCompanyWaitsForTheOneBefore() = runTest(UnconfinedTestDispatcher()) {
         val turns = OwnSaveTurns()
@@ -237,7 +262,8 @@ class MyProfileLeftTest {
         model.save()
         model.discard()
         page.leave()
-        repeat(2) { sink.written.last().third(IllegalStateException("no")) }
+        // The billing details stop at the rulebook, before anything is written.
+        sink.written.last().third(IllegalStateException("no"))
         runCurrent()
         assertEquals(listOf<LateReason>(LateReason.NoRules()), page.said)
         assertNull(model.failed.first())

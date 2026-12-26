@@ -16,6 +16,7 @@ import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.rulebook.OfflineSyncResultReason
 
 /**
  * RULEBOOK §2 "Signed out by the app" (1.190.0, point 46): what happens to changes waiting on a phone that several people sign
