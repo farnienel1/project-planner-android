@@ -512,7 +512,7 @@ class ToolboxIssuerTest {
 
     @Test fun morePeopleGoOnTheRequestARamsHas() = runTest {
         sink.docs[path] = ramsJob
-        val issuer = issuer(ramsRules(sign("one more person"), sign("nobody new")))
+        val issuer = issuer(ramsRules(sign("one more person, sent by somebody else"), sign("nobody new")))
         assertEquals(ToolboxIssueOutcome.Saved("issue-1"), issuer.askToSign(session, signRequest("rams-1", listOf("u-ann"))))
         assertEquals(ToolboxIssueOutcome.NobodyNew, issuer.askToSign(session, signRequest("rams-1", listOf("u-bob"))))
         assertEquals(1, sink.committedUpdates.size)
@@ -535,7 +535,7 @@ class ToolboxIssuerTest {
     @Test fun theCopyThatHoldsTheRequestIsAskedFirst() = runTest {
         sink.docs[path] = JsonObject(ramsJob - "issues" - "signatures")
         sink.docs[olderPath] = ramsJob
-        assertEquals(ToolboxIssueOutcome.Saved("issue-1"), issuer(ramsRules(sign("one more person"))).askToSign(session, signRequest("rams-1", listOf("u-ann"))))
+        assertEquals(ToolboxIssueOutcome.Saved("issue-1"), issuer(ramsRules(sign("one more person on"))).askToSign(session, signRequest("rams-1", listOf("u-ann"))))
         assertEquals(ramsJob, ramsInputs.single()["stored"])
         assertEquals(olderPath, sink.committedUpdates.single().first)
     }

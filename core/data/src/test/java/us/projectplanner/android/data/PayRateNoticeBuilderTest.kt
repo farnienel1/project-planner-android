@@ -64,6 +64,7 @@ class PayRateNoticeBuilderTest {
 
     private fun asked(privatePay: Boolean, roster: List<JsonObject>, profiles: List<JsonObject> = emptyList()) = JsonArray(listOf(obj(
         "organizationId" to s("org1"), "privatePay" to JsonPrimitive(privatePay), "roster" to JsonArray(roster), "payProfiles" to JsonArray(profiles),
+        "otherCompanyPayRead" to JsonPrimitive(false),
     )))
 
     @Test fun withPrivatePayOffTheListedRowsGoInAsRead() = runTest {
