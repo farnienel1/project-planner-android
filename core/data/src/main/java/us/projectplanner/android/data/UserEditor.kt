@@ -22,6 +22,7 @@ import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SensitiveProfileWrite
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.AccountsOnEmail
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.accountTypeChangeWrites
 import us.projectplanner.android.rulebook.changeRemovesJobManager
@@ -208,14 +209,14 @@ class UserEditor(
     private val newId: () -> String = { UUID.randomUUID().toString() },
     /** Tells the admins when a person came off their jobs, from [lateScope] (web does not wait for it either). */
     private val removed: ManagerRemovedTelling? = null,
-    /** The server's accounts and rows on an address ([identitySave]); null: a changed name, email or mobile is not saved. */
+    /** The server's accounts and rows ([identitySave]); null: a changed name, email or mobile is not saved. */
     private val reads: UserDeleteReads? = null,
 ) : UserEditing, ManagedJobsRemoval {
     private val taxIds = TaxIdsSave(engine, writer, lateScope)
 
     /** A deleted person's jobs ([UserDeleter] step 4): `jobManagerRemovalWrites`, as after a deactivation. */
-    override suspend fun remove(session: Session, loaded: EditUserState.Ready, change: JsonObject): UserEditSave =
-        removeFromJobs(session, loaded, change)
+    override suspend fun remove(session: Session, loaded: EditUserState.Ready, change: JsonObject, onEmail: AccountsOnEmail): UserEditSave =
+        removeFromJobs(session, loaded, change, onEmail)
 
     override suspend fun save(session: Session, edit: UserEdit): UserEditSave {
         if (!edit.hasChanges) return UserEditSave.NothingToSave
@@ -574,9 +575,10 @@ class UserEditor(
     /**
      * `jobManagerRemovalWrites` over every job of the organisation, read from the server (web `removeFromManagedJobs`,
      * iOS `UserStore.removeFromManagedJobs`), as one batch. [UserEditSave.NothingToSave] when the person manages none.
-     * Once the server has it, the admins get the `job_manager_removed` notice ([ManagerRemovedNotices]).
+     * Once the server has it, the admins get the `job_manager_removed` notice ([ManagerRemovedNotices]). [onEmail], after a
+     * delete: somebody else on the same email keeps their jobs.
      */
-    private suspend fun removeFromJobs(session: Session, loaded: EditUserState.Ready, change: JsonObject): UserEditSave {
+    private suspend fun removeFromJobs(session: Session, loaded: EditUserState.Ready, change: JsonObject, onEmail: AccountsOnEmail? = null): UserEditSave {
         val removes = engine.changeRemovesJobManager(loaded.stored, change) ?: return failedRules(true)
         if (!removes) return UserEditSave.NothingToSave
         val org = session.organizationId
@@ -589,8 +591,8 @@ class UserEditor(
         val managers = read(MANAGERS).orEmpty()
         val jobs = projects.map { job(it, PROJECTS) } + smallWorks.map { job(it, SMALL_WORKS) }
         val roster = loaded.storedRoster
-        val rows = managers.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "email" to (it.data["email"] ?: JsonNull))) }
-        val writes = engine.jobManagerRemovalWrites(org, loaded.stored, change, jobs, roster, rows) ?: return failedRules(true)
+        val rows = managers.map { deleteRow(engine, it) ?: return failedRules(true) }
+        val writes = engine.jobManagerRemovalWrites(org, loaded.stored, change, jobs, roster, rows, onEmail) ?: return failedRules(true)
         if (writes.isEmpty()) return UserEditSave.NothingToSave
         val ops = writes.map { BatchWrite.UpdateDocument(it.path, RulebookWrite(it.set, it.remove), withMetadata = true) }
         val out = outcome(writer.batchInChunks(ops, session.uid, SyncWriteTrigger.USER_ACTION).let { run ->

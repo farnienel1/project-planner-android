@@ -55,7 +55,7 @@ class UserEditorHomeCompanyTest {
     private fun accountOrMembership(home: JsonElement?, account: String, membership: String) =
         if (home == JsonPrimitive("org1")) account else membership
 
-    private val answers: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf(
+    private val answers: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + cannedAccountRules + mapOf(
         "homeCompanyEditRefusal" to { a ->
             asked += a[0].jsonObject
             cannedWriteRules.getValue("homeCompanyEditRefusal")(a)

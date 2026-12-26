@@ -56,6 +56,18 @@ class PersonIdentityRulesTest {
         }
     }
 
+    /** `newEmailRefusal` (1.186.0): what a new address is refused for, every contract sample through the wrapper. */
+    @Test fun aRefusedEmailIsTheContracts() = runTest {
+        val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it["function"] == JsonPrimitive("newEmailRefusal") }
+        assertTrue("${samples.size}", samples.size >= 20)
+        for (sample in samples) {
+            val expected = sample.getValue("expected") as JsonPrimitive
+            val answer = engine.newEmailRefusal(sample.getValue("args").jsonArray[0].jsonObject)
+            assertEquals("${sample["name"]}", Answered(if (expected == JsonNull) null else expected.content), answer)
+        }
+    }
+
     /** A new address as Android sends it: the claim, whoever is on it, and nothing on the old one. */
     @Test fun aNewEmailFromAndroid() = runTest {
         val input = objOf(

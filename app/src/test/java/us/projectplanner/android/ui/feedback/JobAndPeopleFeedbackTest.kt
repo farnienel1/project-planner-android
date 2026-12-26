@@ -32,7 +32,7 @@ class JobAndPeopleFeedbackTest {
         listOf(UserEditSave.Offline, UserEditSave.RulesUnavailable, UserEditSave.Refused("x"), UserEditSave.SavedRowNotUpdated(null))
             .forEach { assertEquals("$it", refused, FeedbackOutcomes.person(it)) }
         assertEquals(saved, FeedbackOutcomes.personDelete(UserDeleteResult.Deleted("kept without a record")))
-        listOf(UserDeleteResult.Offline, UserDeleteResult.RulesUnavailable, UserDeleteResult.Deleted("stopped part-way", complete = false))
+        listOf(UserDeleteResult.Offline, UserDeleteResult.RulesUnavailable, UserDeleteResult.Unknown("x"), UserDeleteResult.Deleted("stopped part-way", complete = false))
             .forEach { assertEquals("$it", refused, FeedbackOutcomes.personDelete(it)) }
     }
 

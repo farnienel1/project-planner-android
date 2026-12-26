@@ -61,6 +61,7 @@ import us.projectplanner.android.data.SessionNoticeRosters
 import us.projectplanner.android.data.ClashApprovals
 import us.projectplanner.android.data.WarningDismissals
 import us.projectplanner.android.ui.home.HomeMetricsStore
+import us.projectplanner.android.ui.people.UserDeleteNotices
 import us.projectplanner.android.ui.home.SharedPreferencesHomeMetricsStore
 import us.projectplanner.android.ui.home.HomeQuickActionStore
 import us.projectplanner.android.ui.home.SharedPreferencesHomeQuickActionStore
@@ -926,6 +927,7 @@ object DataModule {
         replayContext: ReplaySessionContext,
         auth: AuthRepository,
         notices: BookingLeaveNotices,
+        deleteNotices: UserDeleteNotices,
     ): UserDeleter = UserDeleter(
         engine, writer, reads, editor, connectivity.isOnline,
         deletedNotices = OperativeDeletedNotifier(
@@ -934,6 +936,8 @@ object DataModule {
             notices = notices,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         ),
+        afterwards = afterwardsScope { logAfterwards("The rest of a delete after a late answer failed", it) },
+        lateWords = deleteNotices::post,
     )
 
     /** "Resend sign-up email" (parity A55, A56): `pickOpenInvitation`, then Add user's set-up email for that invitation. Online only. */

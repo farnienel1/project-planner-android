@@ -43,11 +43,24 @@ sealed interface PersonIdentityPlan {
 }
 
 /**
- * `personIdentityWrites(input)`, without its second argument, so with the website's answers (`PERSON_IDENTITY_RULE`). [input]
- * is `{ organizationId, person: { id, formerUserIds, ghost }, homeOrganizationId, openedHomeOrganizationId, opened, next,
- * writer: { userId, isAdmin, managesOperative, platform }, sameEmailAccounts, staffRows, nowMs }`: the accounts and rows
- * are those on the address the person has after the save, never those on the old one. Null without an answer, or when a
- * write has a shape this app does not know.
+ * `newEmailRefusal(input)` (1.186.0, P776): why the address in `next` may not become the person's: empty, not an address,
+ * somebody else's in this company, or who has it could not be read. `Answered(null)`: it may, or it is the one they have.
+ * [input] is `{ person, before, next, sameEmailAccounts, emailClaimUserId, emailUnread }`, as for [personIdentityWrites], which
+ * asks it itself. Null without an answer.
+ */
+suspend fun RulebookEngine.newEmailRefusal(input: JsonObject): Answered<String>? =
+    when (val refusal = call("newEmailRefusal", JsonArray(listOf(input))).valueOrNull()) {
+        JsonNull -> Answered(null)
+        else -> refusal.piText()?.let { Answered(it) }
+    }
+
+/**
+ * `personIdentityWrites(input)`, without its second argument, so with the answers in force (`PERSON_IDENTITY_RULE`). [input]
+ * is `{ organizationId, person: { id, formerUserIds, ghost, accountName }, homeOrganizationId, openedHomeOrganizationId, opened,
+ * next, writer: { userId, isAdmin, managesOperative, platform }, sameEmailAccounts, emailClaimUserId, emailUnread, staffRows,
+ * nowMs }`: the accounts and rows are those on the address the person has after the save, never those on the old one, with
+ * their names and links, so that somebody else on it keeps their own (1.186.0). Null without an answer, or when a write has a
+ * shape this app does not know.
  */
 suspend fun RulebookEngine.personIdentityWrites(input: JsonObject): PersonIdentityPlan? {
     val plan = call("personIdentityWrites", JsonArray(listOf(input))).valueOrNull() as? JsonObject ?: return null

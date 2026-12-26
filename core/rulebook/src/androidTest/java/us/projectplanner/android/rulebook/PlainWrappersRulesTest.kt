@@ -70,6 +70,25 @@ class PlainWrappersRulesTest {
         assertEquals(3, writes("""{"kind":"deactivate"}""").size)
     }
 
+    /** 1.186.0 (P812): a manager is deleted; whoever shares their email keeps their jobs. The contract's samples through the wrapper. */
+    @Test fun aSharedEmailKeepsItsJobs() = runTest {
+        val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it["function"] == JsonPrimitive("jobManagerRemovalWrites") }
+        assertEquals("with the others on it, and without", setOf(true, false), samples.map { "accounts" in it.getValue("args").jsonArray[0].jsonObject }.toSet())
+        for (sample in samples) {
+            val input = sample.getValue("args").jsonArray[0].jsonObject
+            fun rows(key: String) = input.getValue(key).jsonArray.map { it.jsonObject }
+            val expected = sample.getValue("expected").jsonArray.map { it.jsonObject }.map { w ->
+                JobManagerRemoval(w.text("path")!!, w.getValue("set").jsonObject, w.getValue("remove").jsonArray.map { it.jsonPrimitive.content })
+            }
+            val answer = engine.jobManagerRemovalWrites(
+                input.text("organizationId")!!, input.getValue("person").jsonObject, input.getValue("change").jsonObject, rows("jobs"), rows("roster"), rows("managers"),
+                onEmail = if ("accounts" in input) AccountsOnEmail(rows("accounts"), input.text("emailClaimUserId")) else null,
+            )
+            assertEquals("${sample["name"]}", expected, answer)
+        }
+    }
+
     /** Web: `payProfileWriteFieldsFromProfileWrite('U1', …)` in the pay profile cases: only the pay fields, or nothing. */
     @Test fun onlyThePayFieldsGoToThePayProfile() = runTest {
         assertEquals(

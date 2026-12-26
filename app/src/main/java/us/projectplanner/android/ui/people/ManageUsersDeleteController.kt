@@ -74,8 +74,7 @@ class ManageUsersDeleteController(
         loaded = null
         _ui.value = _ui.value.copy(menuFor = null)
         asking = scope.launch {
-            val state = withTimeoutOrNull(LOAD_WAIT_MS) { load(id).first { it !is EditUserState.Loading } }
-            val ready = state as? EditUserState.Ready
+            val ready = stateOf(id) as? EditUserState.Ready
             if (ready == null || !ready.deleteAllowed || !online.value) {
                 // Refused, or no answer from the rules: the row offers nothing (never a guess).
                 return@launch
@@ -84,6 +83,9 @@ class ManageUsersDeleteController(
             _ui.value = _ui.value.copy(menuFor = id)
         }
     }
+
+    /** The person now; null when their reads do not come in time. */
+    private suspend fun stateOf(id: String): EditUserState? = withTimeoutOrNull(LOAD_WAIT_MS) { load(id).first { it !is EditUserState.Loading } }
 
     fun dismissMenu() {
         loaded = null
@@ -136,7 +138,8 @@ class ManageUsersDeleteController(
         if (_ui.value.busy || !online.value) return
         _ui.value = _ui.value.copy(busy = true)
         scope.launch {
-            val result = deleting.delete(session, person)
+            // Firestore leaves them out of the lists while the server has not answered: then there is no row to press again.
+            val result = deleting.delete(session, person) { stateOf(target.id) is EditUserState.Ready }
             Feedback.saved(FeedbackOutcomes.personDelete(result))
             confirming = null
             val error = when (result) {
@@ -146,6 +149,10 @@ class ManageUsersDeleteController(
                 }
                 is UserDeleteResult.Refused -> result.message
                 is UserDeleteResult.Failed -> result.message
+                is UserDeleteResult.Unknown -> {
+                    notices.post(session, result.message, unsure = true)
+                    null
+                }
                 UserDeleteResult.Offline -> person.onlineOnlyMessage
                 UserDeleteResult.RulesUnavailable -> EditUserController.RULES_UNAVAILABLE
             }

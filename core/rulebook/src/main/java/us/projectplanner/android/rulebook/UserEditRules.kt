@@ -403,7 +403,9 @@ data class JobManagerRemoval(val path: String, val set: JsonObject, val remove: 
  * `jobManagerRemovalWrites({ organizationId, person, change, jobs, roster, managers })`: when [change] takes the person
  * off the jobs they manage (made an operative, deactivated), every job naming any of their ids loses them. [jobs] are
  * `{ id, collection, managerId, managerIds, managerUserIds, assignedManagerUserIds }` as stored; [managers] the
- * `managers` rows (`id`, `email`). iOS: `CanonicalBusinessEngine.jobManagerRemovalWrites` (`UserStore.removeFromManagedJobs`).
+ * `managers` rows (`id`, `email`, the names, and in `userId` the account the row names, [personRosterRowLink]). [onEmail], after
+ * a delete: somebody else on the same email keeps their jobs (1.186.0). iOS: `CanonicalBusinessEngine.jobManagerRemovalWrites`
+ * (`UserStore.removeFromManagedJobs`).
  */
 suspend fun RulebookEngine.jobManagerRemovalWrites(
     organizationId: String,
@@ -412,6 +414,7 @@ suspend fun RulebookEngine.jobManagerRemovalWrites(
     jobs: List<JsonObject>,
     roster: List<JsonObject>,
     managers: List<JsonObject>,
+    onEmail: AccountsOnEmail? = null,
 ): List<JobManagerRemoval>? =
     answer(
         "jobManagerRemovalWrites",
@@ -422,7 +425,7 @@ suspend fun RulebookEngine.jobManagerRemovalWrites(
             "jobs" to JsonArray(jobs),
             "roster" to JsonArray(roster),
             "managers" to JsonArray(managers),
-        )),
+        ) + onEmail?.input().orEmpty()),
     ).asObjects()?.map { w ->
         JobManagerRemoval(w["path"].asText() ?: return null, w["set"] as? JsonObject ?: return null, w["remove"].asTexts() ?: return null)
     }
