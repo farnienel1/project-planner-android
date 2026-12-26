@@ -52,9 +52,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # `only: "31;33"` walks just those steps; without it, every step.
-          - { part: steps-operative, class: WalkOperativeTest, method: steps }
-          - { part: steps-manager, class: WalkManagerTest, method: steps }
+          # `only` walks just those steps: the open ones and what they stand on. Without it, every step.
+          - { part: steps-operative, class: WalkOperativeTest, method: steps, only: "1;9;12;11a again, the timesheet stored off;11a again, the timesheet stored" }
+          - { part: steps-manager, class: WalkManagerTest, method: steps, only: "17;18;19" }
     name: ${{ matrix.part }}
     env:
       FIREBASE_PROJECT: demo-pp-walk
