@@ -69,6 +69,7 @@
     <string name="people_empty_admin">There are no %1$s %2$s right now. Try another filter or add someone new.</string>
     <string name="people_empty_other">There are no %1$s %2$s right now. Ask an admin if someone is missing.</string>
     <string name="people_badge_administrator">Administrator</string>
+    <string name="people_badge_super_admin">Super Admin</string>
     <string name="people_badge_manager">Manager</string>
     <string name="people_badge_operative">Operative</string>
     <string name="people_badge_pending_invite">Pending invite</string>

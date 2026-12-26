@@ -931,10 +931,10 @@ object DataModule {
         ),
     )
 
-    /** "Resend sign-up email" (parity A55, A56): `pickOpenInvitation`, then Add user's set-up email for that invitation. Online only. */
+    /** "Resend sign-up email" (parity A55, A56): `pickOpenInvitation`, or a new one with none open, then Add user's set-up email for it. Online only. */
     @Provides @Singleton
-    fun provideSignUpEmailResender(engine: RulebookEngine, reads: UserDeleteReads, adder: UserAdder, connectivity: Connectivity): SignUpEmailResender =
-        SignUpEmailResender(engine, reads, adder::resendSetupEmail, connectivity.isOnline)
+    fun provideSignUpEmailResender(engine: RulebookEngine, reads: UserDeleteReads, writer: FirestoreWriter, adder: UserAdder, connectivity: Connectivity): SignUpEmailResender =
+        SignUpEmailResender(engine, reads, writer, adder::resendSetupEmail, connectivity.isOnline, newId = { java.util.UUID.randomUUID().toString() })
 
     /** Change Super Admin (parity A56): `canChangeSuperAdmin`, `superAdminSuccessors`, `superAdminTransferWrites`. Online only. */
     @Provides @Singleton

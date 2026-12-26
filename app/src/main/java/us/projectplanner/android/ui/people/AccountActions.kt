@@ -270,6 +270,7 @@ class AccountActionsController(
         SignUpEmailResult.Offline -> offlineWords
         SignUpEmailResult.RulesUnavailable -> words.rules
         is SignUpEmailResult.NoInvitation -> result.message
+        is SignUpEmailResult.NotInvited -> result.message
         is SignUpEmailResult.NotSent -> words.signUpNotSent(result.why)
         SignUpEmailResult.Unconfirmed -> words.signUpUnconfirmed
     }

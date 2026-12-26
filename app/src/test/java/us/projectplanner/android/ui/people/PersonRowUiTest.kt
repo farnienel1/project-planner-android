@@ -22,5 +22,6 @@ class PersonRowUiTest {
         assertEquals(listOf(true, false, false), shown.map { it.isActive })
         assertEquals(listOf(true, false, false), shown.map { it.passwordSet })
         assertEquals(RosterSegment.Pending, shown[2].segment)
+        assertEquals(listOf(false, true), listOf(row("""{"id":"a"}"""), row("""{"id":"s","isSuperAdmin":true}""")).map { it.superAdmin })
     }
 }

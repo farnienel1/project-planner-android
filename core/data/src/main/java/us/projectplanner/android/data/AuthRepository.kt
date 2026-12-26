@@ -68,9 +68,12 @@ class AuthRepository(
         awaitClose { auth.removeAuthStateListener(listener) }
     }.distinctUntilChanged()
 
-    /** iOS trims both the email and the password before signing in, then reloads the user. */
+    /**
+     * The password goes as it was typed, as web sends it (`completeEmailSignIn`): Change password and Delete my account do not
+     * trim it either, so a trimmed one can never be a password that starts or ends with a space. The user is then reloaded, as iOS.
+     */
     suspend fun signIn(email: String, password: String): AuthResult = guard(SIGN_IN_FAILED) {
-        auth.signInWithEmailAndPassword(email.trim(), password.trim()).await()
+        auth.signInWithEmailAndPassword(email.trim(), password).await()
         try {
             auth.currentUser?.reload()?.await()
         } catch (e: CancellationException) {

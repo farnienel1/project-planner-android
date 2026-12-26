@@ -225,6 +225,28 @@ class AddUserContentTest {
         rule.onNodeWithTag("addUser.tradeNote").assertUsable()
     }
 
+    /** Day rate or Hourly rate, for somebody with an email too. */
+    @Test fun anInvitationMayBeByTheHour() {
+        val actions = Recorder()
+        var form by mutableStateOf(filled)
+        rule.setContent { AddUserContent(PageState.Ready(ui(form, currency = "£")), actions, onClose = {}) }
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.payBasis.hourly"))
+        rule.onNodeWithTag("addUser.eG250").assertExists()
+        rule.onNodeWithTag("addUser.payBasis.hourly").assertUsable().performClick()
+        form = actions.updates.last()(form)
+        rule.waitForIdle()
+        rule.onNodeWithTag("addUser.eG250").assertDoesNotExist()
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.hourlyRate"))
+        rule.onNodeWithTag("addUser.hourlyRate").performTextInput("30")
+        rule.waitForIdle()
+        form = actions.updates.last()(form)
+        assertEquals(listOf("30", "180"), listOf(form.hourlyRate, form.operativeRate))
+        form = form.copy(step = 4)
+        rule.waitForIdle()
+        rule.onNodeWithText("Hourly rate").assertExists()
+        rule.onNodeWithText("Day rate").assertDoesNotExist()
+    }
+
     /** Said on the first step already, so nobody fills in the whole form to be refused at the end. */
     @Test fun withoutASignalTheFirstStepSaysSo() {
         rule.setContent { AddUserContent(PageState.Ready(ui(filled.copy(step = 1), online = false)), NoAddUserActions, onClose = {}) }
@@ -358,7 +380,7 @@ class AddUserContentTest {
 
     @Test fun aGhostsRateShowsTheOrganisationsCurrencySign() {
         rule.setContent {
-            AddUserContent(PageState.Ready(ui(filled.copy(ghost = true, email = "", ghostBasis = AddUserForm.HOURLY), ghost = true, currency = "$")), NoAddUserActions, onClose = {})
+            AddUserContent(PageState.Ready(ui(filled.copy(ghost = true, email = "", payBasis = AddUserForm.HOURLY), ghost = true, currency = "$")), NoAddUserActions, onClose = {})
         }
         rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.ghostHourlyRate"))
         rule.onNodeWithTag("addUser.ghostHourlyRate.currency").assertTextEquals("$")
@@ -426,7 +448,7 @@ class AddUserContentTest {
 
     private fun aGhostsUnclearRateIsRead(basis: String) {
         val why = "Type the amount like 1250, 1,250 or 1,250.50."
-        val form = filled.copy(ghost = true, email = "", ghostBasis = basis, operativeRate = "1,25", ghostHourly = "1,25")
+        val form = filled.copy(ghost = true, email = "", payBasis = basis, operativeRate = "1,25", hourlyRate = "1,25")
         rule.showUnderEachCondition(content = {
             AddUserContent(PageState.Ready(ui(form, ghost = true, canProceed = false).copy(rateUnclear = why, disabledTitle = why)), NoAddUserActions, onClose = {})
         }) { condition ->
