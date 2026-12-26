@@ -211,7 +211,7 @@ internal fun RosterContent(
     var filtering by rememberSaveable { mutableStateOf(false) }
     // Back on the page with the sheet open: not before the list, which brings its fields, or it would say the rules gave no answer.
     if (filtering && find != null && ready != null) {
-        PeopleFilterOptions(ready.find.sheet, managers, find.field, find.text, find::filterField, find::filterText) { filtering = false }
+        PeopleFilterOptions(ready.find.sheet, managers, find.field, find.text, find::filterField, find::filterText, pending = pressed?.segment == RosterSegment.Pending.key) { filtering = false }
     }
     val loading = stringResource(if (managers) R.string.people_managers_loading else R.string.people_operatives_loading)
     PPPage(

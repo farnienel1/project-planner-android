@@ -195,7 +195,7 @@ data class HealthSafetyPage(
     val others: List<HsOtherView>,
     /**
      * How many talks this person can sign now: the rulebook's `openCount` (iOS `operativeSegments` / `operativeContent`
-     * `pendingMine`, which also counts a talk still scheduled; here that one is left out, as in [issues]).
+     * `pendingMine`). One still scheduled is left out, as in [issues] (1.188.0, point 135: on every app).
      */
     val pendingMine: Int = 0,
     /** This person's name for "Signed by …": `rosterPersonName` of their profile, else their email (iOS `signerName`). */

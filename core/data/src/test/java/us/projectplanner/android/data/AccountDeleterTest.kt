@@ -14,6 +14,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.rulebook.SuperAdminQuestion
 
 /*
  * Delete my account's steps with a stand-in engine and backend. The canned answers copy web lib/canonical
@@ -51,6 +52,7 @@ class AccountDeleterTest {
         // "Change Super Admin" (`SuperAdminTransferTest`): everybody but the viewer may take over.
         put("ownCompanyIsAnother") { a -> a[0].jsonObject.let { JsonPrimitive(it["organizationId"] != it["homeOrganizationId"]) } }
         put("canChangeSuperAdmin") { a -> JsonPrimitive(a[2].jsonObject["creatorUserId"] == a[0].jsonObject["id"]) }
+        put("superAdminChangeQuestion") { _ -> obj("title" to s("TITLE"), "message" to s("MESSAGE"), "cancel" to s("NO"), "confirm" to s("YES")) }
         put("rosterPeople") { a -> JsonObject(mapOf("people" to a[0], "aliasToCanonicalId" to JsonObject(emptyMap()))) }
         put("superAdminSuccessors") { a -> JsonArray((a[0] as JsonArray).filter { it.jsonObject["id"] != a[1] }) }
         put("SUPER_ADMIN_SUCCESSOR_EMPTY") { _ -> s("NOBODY") }
@@ -118,7 +120,7 @@ class AccountDeleterTest {
         val ann = obj("id" to s("u1"), "displayName" to s("Ann"), "email" to s("ann@x.test"))
         val bea = obj("id" to s("u2"), "displayName" to s("Bea Boss"), "email" to s("bea@x.test"))
         assertEquals(
-            DeletionStart.Handover(handover, SuperAdminChange(listOf(SuperAdminSuccessor("u2", "Bea Boss", "bea@x.test")), "NOBODY")),
+            DeletionStart.Handover(handover, SuperAdminChange(listOf(SuperAdminSuccessor("u2", "Bea Boss", "bea@x.test", SuperAdminQuestion("TITLE", "MESSAGE", "NO", "YES"))), "NOBODY")),
             deleter("handover_required").startHere(listOf(ann, bea)),
         )
         // Their own record is another company's, so it is not passed on from this one: the sentence stands alone, as on Edit user.

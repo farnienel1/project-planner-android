@@ -880,6 +880,29 @@ class PeopleContentTest {
         assertEquals(listOf("dayRate") to 1, chosen to closed)
     }
 
+    /**
+     * The Pending tab offers no start date, qualifications or rate (`pendingFields`, 1.188.0, point 116). A rate typed on
+     * Active leaves everybody in there, so the sheet starts on its first field with nothing typed, and typing filters by that.
+     */
+    @Test fun pendingOffersOnlyWhatAnInvitationHolds() {
+        val find = PeopleFindState().apply { open("operatives", searches = true); filterField("dayRate"); filterText("150") }
+        val sheet = operativeSheet.copy(pendingFields = operativeSheet.fields.take(3))
+        rule.setContent { RosterContent(operatives(PeopleFindUi(sheet = sheet)), "operatives", {}, find::showSegment, {}, find = find) }
+        rule.onNodeWithTag("operatives.filter").performClick()
+        rule.onNodeWithTag("operativeFilterOptions.row.dayRate").performScrollTo().assertIsSelected()
+        rule.onNodeWithTag("operativeFilterOptions.filterBy").performScrollTo().assertTextEquals("150")
+        rule.onNodeWithTag("operativeFilterOptions.done").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("operatives.segment.pending").performClick()
+        rule.onNodeWithTag("operatives.filter").performClick()
+        listOf("startDate", "qualifications", "dayRate").forEach { rule.onNodeWithTag("operativeFilterOptions.row.$it").assertDoesNotExist() }
+        rule.onNodeWithTag("operativeFilterOptions.row.firstName").performScrollTo().assertIsSelected()
+        rule.onNodeWithTag("operativeFilterOptions.filterBy").performScrollTo().performTextInput("pa")
+        assertEquals("firstName" to "pa", find.field to find.text)
+        rule.onNodeWithTag("operativeFilterOptions.row.email").performScrollTo().performClick()
+        assertEquals("a field offered here keeps what was typed", "email" to "pa", find.field to find.text)
+    }
+
     /** iOS `ManagerFilterOptionsView`: the field is a picker, and choosing one leaves the sheet open. */
     @Test fun theManagersFilterIsAPickerAndStaysOpen() {
         var field by mutableStateOf<String?>(null)

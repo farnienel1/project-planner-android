@@ -172,7 +172,7 @@ class UserEditRulesTest {
         assertEquals(false, engine.canChangeSuperAdmin(flagged, manager, "a1"))
     }
 
-    /** By email: another administrator who has signed up and is active. */
+    /** By name since 1.188.0 (point 129): another administrator who has signed up and is active. */
     @Test fun whoMayTakeOverIsTheRulebooks() = runTest {
         suspend fun person(id: String, more: String) =
             parsed(objOf("""{"id":"$id","email":"$id@x.test","firstName":"$id","surname":"X","organizationId":"org1","role":"admin","permissions":{"adminAccess":true},$more}"""))
@@ -190,5 +190,33 @@ class UserEditRulesTest {
         val left = answered(engine.superAdminSuccessors(people.jsonArray.map { it.jsonObject }, me.jsonPrimitive.content, options.jsonObject.text("organizationId")!!))
         assertEquals(sample["expected"], JsonArray(left))
         assertEquals("You need another administrator first.", engine.superAdminSuccessorEmptyMessage())
+    }
+
+    /** 1.188.0, point 129: by name, somebody without one by email; 130: what is asked before it passes to them. */
+    @Test fun whoMayTakeOverIsByNameAndEachIsAskedAbout() = runTest {
+        val samples = contract("superAdminSuccessors").filter { "by email" in it.text("name")!! }
+        assertEquals(2, samples.size)
+        for (sample in samples) {
+            val args = sample.getValue("args").jsonArray
+            val given = answered(engine.superAdminSuccessors(args[0].jsonArray.map { it.jsonObject }, args[1].jsonPrimitive.content, args.getOrNull(2)?.jsonObject?.text("organizationId") ?: ""))
+            assertEquals("${sample["name"]}", sample["expected"], JsonArray(given))
+        }
+        // As the page asks: the rows its reader gives keep their names.
+        suspend fun person(id: String, first: String) =
+            parsed(objOf("""{"id":"$id","email":"$id@x.test","firstName":"$first","organizationId":"org1","role":"admin","permissions":{"adminAccess":true},"isActive":true,"passwordSet":true}"""))
+        val next = answered(engine.superAdminSuccessors(listOf(parsed(admin), person("b1", "Zoe"), person("z1", "Bea")), "a1", "org1"))
+        assertEquals(listOf("z1", "b1"), next.map { it.text("id") })
+
+        val questions = contract("superAdminChangeQuestion")
+        assertEquals(3, questions.size)
+        // The third is of somebody made an administrator by the same press, which Android does not do.
+        for (sample in questions.filter { "args" !in it }) {
+            val expected = sample.getValue("expected").jsonObject
+            val question = answered(engine.superAdminChangeQuestions(listOf(sample.getValue("input").jsonObject))).single()
+            assertEquals("${sample["name"]}", listOf("title", "message", "cancel", "confirm").map { expected.text(it) }, listOf(question.title, question.message, question.cancel, question.confirm))
+        }
+        val asked = answered(engine.superAdminChangeQuestions(next)).map { it.message.substringBefore(" will become") }
+        assertEquals(listOf("Bea", "Zoe"), asked)
+        assertEquals(emptyList<SuperAdminQuestion>(), engine.superAdminChangeQuestions(emptyList()))
     }
 }

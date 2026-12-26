@@ -54,6 +54,23 @@ suspend fun RulebookEngine.homeQuickActionTiles(): List<HomeQuickActionTile>? {
     }
 }
 
+/**
+ * `homeQuickActionTitle(id, user)` (1.188.0, point 83) for each of [ids]: the tile's words for this person ("\n" breaks the
+ * line), so that somebody who may add operatives only reads "Add\noperative". An id that is no tile is left out. [user] as
+ * [homeQuickActionEligible] takes it. Null: no answer. iOS has no wrapper yet (`HomeView.displayTitleForQuickAction`).
+ */
+suspend fun RulebookEngine.homeQuickActionTitles(ids: Collection<String>, user: JsonObject?): Map<String, String>? {
+    val asked = ids.distinct()
+    if (asked.isEmpty()) return emptyMap()
+    val answers = batch(asked.map { RuleCall("homeQuickActionTitle", qaArgs(JsonPrimitive(it), user ?: JsonNull)) })
+    return buildMap {
+        asked.zip(answers).forEach { (id, answer) ->
+            val title = answer.valueOrNull() ?: return null
+            if (title !is JsonNull) put(id, title.qaText() ?: return null)
+        }
+    }
+}
+
 /** `HOME_QUICK_ACTIONS_BARRED`: ids that are never a tile. iOS: `HomeQuickActionID.barredFromHome` (Swift). */
 suspend fun RulebookEngine.homeQuickActionsBarred(): List<String>? = constant("HOME_QUICK_ACTIONS_BARRED").valueOrNull().qaTexts()
 

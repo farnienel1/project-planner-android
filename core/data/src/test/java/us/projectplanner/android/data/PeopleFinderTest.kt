@@ -12,6 +12,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.rulebook.PeopleFilterField
+import us.projectplanner.android.rulebook.PeopleFilterSheet
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.text
 
@@ -68,6 +70,17 @@ class PeopleFinderTest {
         assertEquals(FoundPeople.Loading, finder(all).find(rows, filtered, null, FilterFacts.Loading))
         // Nobody has chosen a field, and the sheet, which names the first one, had no answer.
         assertEquals(FoundPeople.RulesUnavailable, finder(all).find(rows, search.copy(text = "a"), null, FilterFacts.NotNeeded))
+    }
+
+    /** Nobody has chosen a field: the first of those the tab offers (`pendingFields` on Pending, 1.188.0). */
+    @Test fun theSheetsFirstFieldIsTheTabsOwn() = runTest {
+        fun field(name: String) = PeopleFilterField(name, name, name)
+        val sheet = PeopleFilterSheet("Filter", null, "Search text", listOf(field("dayRate"), field("email")), pendingFields = listOf(field("email")))
+        val finder = finder(mapOf("peopleSearch" to answering(0, 1, 2), "peopleFilter" to answering(0), "peopleFilterLine" to { _: JsonArray -> s("line") }))
+        listOf("active" to "dayRate", "pending" to "email").forEach { (tab, first) ->
+            finder.find(rows, PeopleAsk("operatives", tab, search = "", text = "x"), sheet, FilterFacts.Read(emptyMap()))
+            assertEquals(first, asked.last().text("field"))
+        }
     }
 
     /** The staff records and the pay are read only for the field that looks at them, and never on Pending. */

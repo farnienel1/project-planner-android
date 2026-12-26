@@ -119,9 +119,11 @@ class NavigationAndWorksCardsContractTest {
         assertEquals(true, engine.isOrganizationSuperAdmin("u2", true, "organizations/org-1", "org-1", null))
     }
 
+    /** Every page since 1.188.0 (point 73): Managers and Sub contractors too. */
     @Test fun aCreatorWhoIsAManagerGetsOperatives() = runTest {
         val user = creatorUser(mapOf("role" to JsonPrimitive("manager")))
         assertTrue("operatives" in engine.navigationPages(user)!!)
+        assertEquals(engine.navigationPageKeys(), engine.navigationPages(user))
         // Without the answer the same document does not.
         assertTrue("operatives" !in engine.navigationPages(JsonObject(mapOf("role" to JsonPrimitive("manager"))))!!)
     }
@@ -130,6 +132,7 @@ class NavigationAndWorksCardsContractTest {
         val pages = engine.navigationPages(creatorUser(emptyMap()))!!
         assertTrue("operatives" in pages)
         assertTrue("wholesalers" in pages)
+        assertEquals(engine.navigationPageKeys(), pages)
         val stored = engine.navigationPages(JsonObject(emptyMap()))!!
         assertTrue("operatives" !in stored && "wholesalers" !in stored)
     }

@@ -18,6 +18,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -384,6 +385,20 @@ class AddUserContentTest {
         rule.onNodeWithText("Request materials for their jobs.").assertIsDisplayed()
         rule.onNodeWithTag("addUser.permission.materials").performClick()
         assertEquals(listOf("toggle materials ${!state.permissionRows[0].value}"), actions.calls)
+    }
+
+    /** 1.188.0 (point 136): more days than a year has are refused under the box, before Next can be pressed. */
+    @Test fun daysOfLeaveThatAreRefusedSayWhyUnderTheBox() {
+        val words = "Enter a valid annual leave allowance (a positive number of days, up to 365)."
+        var refused by mutableStateOf(true)
+        rule.setContent {
+            val state = ui(filled.copy(step = 3, leaveDays = if (refused) "400" else "0"), canProceed = !refused)
+            AddUserContent(PageState.Ready(state.copy(leaveDaysError = words.takeIf { refused })), NoAddUserActions, onClose = {})
+        }
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.leaveDaysError"))
+        rule.onNodeWithTag("addUser.leaveDaysError").performScrollTo().assertIsDisplayed().assertTextEquals(words)
+        refused = false
+        rule.onNodeWithTag("addUser.leaveDaysError").assertDoesNotExist()
     }
 
     /** iOS `stepReview`: an administrator has no Trade and no Annual leave row; the months are short. */

@@ -7,6 +7,10 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -61,6 +65,25 @@ class HomeQuickActionRulesTest {
         assertNull(tiles.single { it.id == "staff-weekly" }.labelKey)
         assertTrue(engine.homeQuickActionsBarred()!!.contains("staff-general-app"))
         assertTrue(tiles.none { it.id == "staff-general-app" })
+    }
+
+    /** 1.188.0, point 83: every sample of the contract; asked together, what is no tile is left out. */
+    @Test fun aTilesWordsAreThePersons() = runTest {
+        val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it["function"] == JsonPrimitive("homeQuickActionTitle") }
+        assertEquals(4, samples.size)
+        for (sample in samples) {
+            val (id, user) = sample.getValue("args").jsonArray
+            val expected = (sample.getValue("expected") as JsonPrimitive).contentOrNull
+            val key = id.jsonPrimitive.content
+            assertEquals("${sample["name"]}", expected?.let { mapOf(key to it) } ?: emptyMap<String, String>(), engine.homeQuickActionTitles(listOf(key), user as? JsonObject))
+        }
+        val addsOperatives = obj("role" to "manager", "manager" to true, "operatives" to true)
+        assertEquals(
+            mapOf("staff-map" to "Site\nmap", "staff-add-user" to "Add\noperative"),
+            engine.homeQuickActionTitles(listOf("staff-map", "staff-skills", "staff-add-user", "staff-map"), addsOperatives),
+        )
+        assertEquals("every tile has its own words", everyTile, engine.homeQuickActionTitles(everyTile, admin)!!.keys)
     }
 
     @Test fun anAdminStartsWithTheStaffTilesAndMayHaveEveryStaffTile() = runTest {

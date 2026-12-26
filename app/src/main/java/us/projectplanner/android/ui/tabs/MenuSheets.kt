@@ -237,8 +237,7 @@ private fun LazyListScope.menuRows(menu: MenuState.Ready, details: MenuDetails, 
                     // iOS `moreRow` / `catalogRowView`: the title and, on the right, the rulebook's detail
                     // (`subtitle ?? badge`); no subtitle under the title (only "Edit main menu bar" has one).
                     MenuRow(
-                        title = if (MenuCatalog.ADD_USER_TILE in entry.tiles && MenuCatalog.addsOperativesOnly(menu.tiles)) stringResource(R.string.add_user_add_operative)
-                        else menu.rowWords[entry.menuId] ?: stringResource(entry.title),
+                        title = menu.addUserWords?.takeIf { MenuCatalog.ADD_USER_TILE in entry.tiles } ?: menu.rowWords[entry.menuId] ?: stringResource(entry.title),
                         icon = entry.icon,
                         tag = entry.tag,
                         detail = entry.detailIn(details),

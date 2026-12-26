@@ -111,6 +111,7 @@ import us.projectplanner.android.ui.profile.ProfilePhotoUi
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 import kotlin.math.abs
+import us.projectplanner.android.rulebook.SuperAdminQuestion
 
 /**
  * Edit user, the line managers picker and Change user type (parity A56, A60) for fixed states: what shows, what is
@@ -1017,13 +1018,18 @@ class EditUserContentTest {
         listOf(SuperAdminSuccessor("b1", "Bea Boss", "bea@x.test"), SuperAdminSuccessor("c1", "", "cal@x.test")), "You need another administrator first.",
     )
 
+    /** `superAdminChangeQuestion` of Bea, which the page's data puts on each person ([SuperAdminSuccessor.question]). */
+    private val beasQuestion = SuperAdminQuestion(
+        "Change Super Admin?", "Bea Boss will become the Super Admin. You will stay an administrator. Other permission toggles stay as they are.", "Cancel", "Change Super Admin",
+    )
+
     /** iOS "Change Super Admin": the row, the list (name, then email), "Change Super Admin?". */
     @Test fun changeSuperAdminPicksAPersonThenAsks() {
         val calls = mutableListOf<String>()
         var shown by mutableStateOf(AccountActionsUi(superAdmin = successors))
         val account = object : AccountActions {
             override fun openSuperAdminPicker() { shown = shown.copy(pickingSuperAdmin = true) }
-            override fun pickSuperAdmin(successor: SuperAdminSuccessor) { shown = shown.copy(pickingSuperAdmin = false, nextSuperAdmin = successor) }
+            override fun pickSuperAdmin(successor: SuperAdminSuccessor) { shown = shown.copy(pickingSuperAdmin = false, nextSuperAdmin = successor.copy(question = beasQuestion)) }
             override fun changeSuperAdmin() { calls += shown.nextSuperAdmin!!.id }
             override fun cancelSuperAdminChange() { calls += "cancel" }
         }
@@ -1034,8 +1040,9 @@ class EditUserContentTest {
         rule.onNodeWithTag("editUser.superAdminPicker.person.b1").assertTextEquals("Bea Boss", "bea@x.test").assertUsable().performClick()
         rule.onNodeWithTag("editUser.superAdminPicker.page").assertDoesNotExist()
         rule.onNodeWithTag("editUser.changeSuperAdmin.message").assertTextEquals("Bea Boss will become the Super Admin. You will stay an administrator. Other permission toggles stay as they are.")
-        rule.onNodeWithTag("editUser.changeSuperAdmin").assertUsable().performClick()
-        rule.onNodeWithTag("editUser.changeSuperAdmin.cancel").assertUsable().performClick()
+        rule.onNodeWithText("Change Super Admin?").assertExists()
+        rule.onNodeWithTag("editUser.changeSuperAdmin").assertTextEquals("Change Super Admin").assertUsable().performClick()
+        rule.onNodeWithTag("editUser.changeSuperAdmin.cancel").assertTextEquals("Cancel").assertUsable().performClick()
         assertEquals(listOf("b1", "cancel"), calls)
     }
 

@@ -35,6 +35,7 @@ class MenuRulesTest {
         private val tiles: List<String>? = listOf("staff-audit", "staff-invoicing"),
         private val rowWords: Map<String, String>? = mapOf("dashboard_small_works" to "Small works"),
         private val pageWords: Map<String, String>? = mapOf("operatives" to "Operatives"),
+        private val addUserTitle: String? = null,
     ) : RulebookEngine {
         val asked = mutableListOf<Pair<String, JsonArray>>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
@@ -45,6 +46,7 @@ class MenuRulesTest {
                 "isOrganizationSuperAdmin" -> superAdmin?.let { RuleAnswer.Value(JsonPrimitive(it)) } ?: RuleAnswer.NoAnswer("none")
                 "navigationPages" -> pages?.let { p -> RuleAnswer.Value(JsonArray(p.map { JsonPrimitive(it) })) } ?: RuleAnswer.NoAnswer("none")
                 "homeQuickActionChoices" -> tiles?.let { t -> RuleAnswer.Value(JsonArray(t.map { JsonPrimitive(it) })) } ?: RuleAnswer.NoAnswer("none")
+                "homeQuickActionTitle" -> addUserTitle?.let { RuleAnswer.Value(JsonPrimitive(it)) } ?: RuleAnswer.NoAnswer("none")
                 "MENU_ITEM_LABELS" -> words(rowWords)
                 "NAVIGATION_PAGE_LABELS" -> words(pageWords)
                 else -> RuleAnswer.NoAnswer("not expected: $function")
@@ -127,6 +129,18 @@ class MenuRulesTest {
         assertEquals(pageArgs[0], tileArgs[0])
         assertEquals(JsonPrimitive("org1"), tileArgs[1].jsonObject["organizationId"])
         assertEquals(JsonPrimitive(false), tileArgs[1].jsonObject["profileLoading"])
+    }
+
+    /** Home's tile and the menu's row give one answer (`homeQuickActionTitle`, 1.188.0, point 83); nobody else is asked about. */
+    @Test fun whoAddsOperativesOnly() = runTest {
+        val tiles = listOf("staff-audit", "staff-add-user")
+        suspend fun words(title: String?) = menuStateFor(Fake(manager, tiles = tiles, addUserTitle = title), session(managerParsed), null)
+        assertEquals("Add operative", (words("Add\noperative") as MenuState.Ready).addUserWords)
+        assertEquals("Add user", (words("Add\nuser") as MenuState.Ready).addUserWords)
+        assertEquals(MenuState.RulesUnavailable, words(null))
+        val without = Fake(manager)
+        assertEquals(null, (menuStateFor(without, session(managerParsed), null) as MenuState.Ready).addUserWords)
+        assertEquals(emptyList<String>(), without.asked.map { it.first }.filter { it == "homeQuickActionTitle" })
     }
 
     @Test fun noTilesOrWordsAnswerIsRulesUnavailable() = runTest {

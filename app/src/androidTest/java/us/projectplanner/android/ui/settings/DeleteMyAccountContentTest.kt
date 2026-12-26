@@ -29,6 +29,7 @@ import us.projectplanner.android.data.DeletionOutcome
 import us.projectplanner.android.data.DeletionStart
 import us.projectplanner.android.data.SuperAdminChange
 import us.projectplanner.android.data.SuperAdminSuccessor
+import us.projectplanner.android.rulebook.SuperAdminQuestion
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
@@ -101,13 +102,18 @@ class DeleteMyAccountContentTest {
     private val bea = SuperAdminSuccessor("b1", "Bea Boss", "bea@x.test")
     private val choosing = DeleteAccountForm().withStart(DeletionStart.Handover(handover, SuperAdminChange(listOf(bea, SuperAdminSuccessor("c1", "", "cal@x.test")), "You need another administrator first.")))
 
+    /** `superAdminChangeQuestion` of Bea, which the page's data puts on each person ([SuperAdminSuccessor.question]). */
+    private val beasQuestion = SuperAdminQuestion(
+        "Change Super Admin?", "Bea Boss will become the Super Admin. You will stay an administrator. Other permission toggles stay as they are.", "Cancel", "Change Super Admin",
+    )
+
     /** A Super Admin chooses the next one here: the same list and question as Edit user, then the button comes. */
     @Test fun theNextSuperAdminIsChosenHere() {
         var form by mutableStateOf(choosing)
         val calls = mutableListOf<String>()
         val actions = object : SuperAdminChoosing {
             override fun openSuperAdminPicker() { form = form.copy(passing = PassingOn(picking = true)) }
-            override fun pickSuperAdmin(successor: SuperAdminSuccessor) { form = form.copy(passing = PassingOn(next = successor)) }
+            override fun pickSuperAdmin(successor: SuperAdminSuccessor) { form = form.copy(passing = PassingOn(next = successor.copy(question = beasQuestion))) }
             override fun changeSuperAdmin() { calls += form.passing.next!!.id }
         }
         rule.setContent { DeleteMyAccountContent(form, blocked = null, onBack = {}, actions = DeleteAccountActions(superAdmin = actions)) }

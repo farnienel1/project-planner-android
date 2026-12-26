@@ -319,7 +319,12 @@ class PeopleRulesTest {
         assertEquals(listOf("ann", "zoe"), found("mobileNumber", "7700"))
         assertEquals(listOf("ann"), found("startDate", "jan 2026"))
         assertEquals(listOf("ann"), found("qualifications", "gold"))
-        assertEquals(listOf("ann", "dan"), found("dayRate", "150"))
+        // 1.188.0 (point 116): exactly the rate typed, never one that only holds its figures.
+        assertEquals(emptyList<String>(), found("dayRate", "150"))
+        assertEquals(listOf("ann"), found("dayRate", "150.25"))
+        assertEquals(listOf("dan"), found("dayRate", "1500"))
+        assertEquals(listOf("dan"), found("dayRate", "£1,500"))
+        assertEquals("the hourly rate of somebody without a day rate", listOf("joann"), found("dayRate", "22.5"))
         assertEquals("nothing typed keeps everybody", searched.size, found("surname", "").size)
         // On Pending the last three leave everybody in; the others still count.
         listOf("startDate" to "jan 2026", "qualifications" to "gold", "dayRate" to "150").forEach { (field, text) ->
@@ -328,14 +333,17 @@ class PeopleRulesTest {
         assertEquals(listOf("dan"), found("email", "annex", pending = true))
         // Somebody whose pay the viewer may not see is sent with no rate, so no rate finds them.
         val hidden = searched.map { JsonObject(it - "dayRate" - "hourlyRate" + ("dayRate" to JsonNull) + ("hourlyRate" to JsonNull)) }
-        assertEquals(emptyList<String>(), ids(engine.peopleFilter(hidden, "dayRate", "150", false)))
+        assertEquals(emptyList<String>(), ids(engine.peopleFilter(hidden, "dayRate", "1500", false)))
     }
 
     @Test fun theFilterSheetsAndTheLineAreTheRulebooks() = runTest {
         val operatives = answered(engine.peopleFilterSheet("operatives"))
         assertEquals(listOf("Filter", null, "Search text"), listOf(operatives.title, operatives.fieldHeading, operatives.textHeading))
         assertEquals(listOf("firstName", "surname", "email", "startDate", "qualifications", "dayRate"), operatives.fields.map { it.field })
+        // 1.188.0 (point 116): Pending offers nothing an invitation does not hold.
+        assertEquals(operatives.fields.take(3), operatives.pendingFields)
         val managers = answered(engine.peopleFilterSheet("managers"))
+        assertEquals(managers.fields, managers.pendingFields)
         assertEquals(listOf("Filter Managers", "Filter By", "Search"), listOf(managers.title, managers.fieldHeading, managers.textHeading))
         assertEquals(listOf("firstName", "surname", "email", "mobileNumber"), managers.fields.map { it.field })
         assertEquals(setOf("Enter search term"), managers.fields.map { it.placeholder }.toSet())

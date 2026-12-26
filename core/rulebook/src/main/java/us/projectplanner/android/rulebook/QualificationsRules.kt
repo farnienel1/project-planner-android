@@ -277,10 +277,43 @@ private fun readLibraryWrite(json: JsonElement?): QualificationLibraryWrite? {
     )
 }
 
+/** The mark left in place of a ready-made entry somebody deleted; [name] is what it was called, null when not kept. */
+data class RemovedQualification(val id: String, val name: String?)
+
+/**
+ * `parseRemovedQualification(docId, data)` (1.188.0, point 131): the library document as the mark [qualificationLibraryDelete]
+ * leaves, an answered null for anything else (an entry, or no document's data). iOS has no wrapper yet. Null: no answer.
+ */
+suspend fun RulebookEngine.parseRemovedQualification(id: String, data: JsonObject): Answered<RemovedQualification>? =
+    when (val answer = call("parseRemovedQualification", args(JsonPrimitive(id), data)).valueOrNull()) {
+        JsonNull -> Answered(null)
+        is JsonObject -> answer["id"].textOrNull()?.let { Answered(RemovedQualification(it, answer["name"].textOrNull())) }
+        else -> null
+    }
+
+/**
+ * `qualificationLibraryDelete({ documentId, name, nowMs })` (1.188.0, point 131): what deleting a library entry writes. A
+ * ready-made one is replaced, the whole document, by a mark, so [starterQualificationWrites] does not make it again; an
+ * answered null: any other entry, deleted as before. [name] is the entry's name as stored. iOS has no wrapper yet. Null: no
+ * answer, so nothing is written.
+ */
+suspend fun RulebookEngine.qualificationLibraryDelete(documentId: String, name: String?, nowMs: Long): Answered<QualificationLibraryWrite>? {
+    val input = JsonObject(mapOf(
+        "documentId" to JsonPrimitive(documentId), "name" to (name?.let(::JsonPrimitive) ?: JsonNull), "nowMs" to JsonPrimitive(nowMs),
+    ))
+    val answer = call("qualificationLibraryDelete", args(input)).valueOrNull() as? JsonObject ?: return null
+    return when (val write = answer["write"]) {
+        JsonNull -> Answered(null)
+        is JsonObject -> readLibraryWrite(JsonObject(write + ("documentId" to (answer["documentId"] ?: return null))))?.let { Answered(it) }
+        else -> null
+    }
+}
+
 /**
  * `starterQualificationWrites({ existingDocumentIds, nowMs })` (1.178.0, P751): a new entry for each row of
  * `STARTER_QUALIFICATION_LIBRARY` the company does not have, the row's code as its id. [existingDocumentIds] is every document
- * of the library, so one the company renamed is left alone. Empty: nothing is missing. Null: no answer, or a row that cannot be
+ * of the library, marks included, so one the company renamed is left alone and one it deleted stays deleted
+ * ([qualificationLibraryDelete]). Empty: nothing is missing. Null: no answer, or a row that cannot be
  * read, so nothing is written. iOS: `FirebaseBackend.seedStarterQualificationLibraryIfEmpty` (`missingStarterQualificationCodes`).
  */
 suspend fun RulebookEngine.starterQualificationWrites(existingDocumentIds: Set<String>, nowMs: Long): List<QualificationLibraryWrite>? {
@@ -291,7 +324,10 @@ suspend fun RulebookEngine.starterQualificationWrites(existingDocumentIds: Set<S
 
 // MARK: The `operatives` row a person's qualifications are kept on (1.169.0, P674; §11 "A person's qualifications row")
 
-/** `qualificationRowPlan`'s answer. [rowId]: the row to use ([EXISTING]) or to make with the first save ([CREATE]). */
+/**
+ * `qualificationRowPlan`'s answer. [rowId]: the row to use ([EXISTING]) or to make with the first save ([CREATE]). [message]
+ * with [CREATE] (1.188.0, point 139) is said in place of the page: the viewer has no row and may not make one.
+ */
 data class QualificationRowPlan(val decision: String, val rowId: String?, val viewerMayCreate: Boolean, val message: String?) {
     companion object {
         const val EXISTING = "existing"

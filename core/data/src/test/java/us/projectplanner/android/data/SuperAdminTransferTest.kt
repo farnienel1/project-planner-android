@@ -19,6 +19,7 @@ import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.SuperAdminQuestion
 import us.projectplanner.android.rulebook.text
 
 /**
@@ -53,10 +54,14 @@ class SuperAdminTransferTest {
             {"path":"users/b1/orgMemberships/org1","kind":"membership","fields":{"role":"admin","isSuperAdmin":true,"permissions.adminAccess":true}}]""",
     )
 
+    /** A stand-in question about [name]. */
+    private fun asking(name: JsonElement) = JsonObject(mapOf("title" to JsonPrimitive("TITLE"), "message" to name, "cancel" to JsonPrimitive("NO"), "confirm" to JsonPrimitive("YES")))
+
     private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
         "parseUserDocument" to { a -> JsonObject(a[1].jsonObject + ("id" to a[0])) },
         "rosterPeople" to { a -> JsonObject(mapOf("people" to a[0], "aliasToCanonicalId" to JsonObject(emptyMap()))) },
         "canChangeSuperAdmin" to { a -> JsonPrimitive(a[2].jsonObject["creatorUserId"] == a[0].jsonObject["id"]) },
+        "superAdminChangeQuestion" to { a -> asking(a[0].jsonObject.getValue("displayName")) },
         // As the rulebook (1.179.0): nobody whose own company is another one than the one given.
         "superAdminSuccessors" to { a ->
             JsonArray(a[0].jsonArray.filter { it.jsonObject["id"] != a[1] && it.jsonObject["organizationId"] == a[2].jsonObject["organizationId"] })
@@ -220,11 +225,12 @@ class SuperAdminTransferTest {
     @Test fun offeredOnlyWhereTheRuleSays() = runTest {
         val engine = CannedEngine(rules)
         assertEquals(
-            SuperAdminChange(listOf(SuperAdminSuccessor("b1", "Bea Boss", "b@x.test")), "NOBODY"),
+            SuperAdminChange(listOf(SuperAdminSuccessor("b1", "Bea Boss", "b@x.test", SuperAdminQuestion("TITLE", "Bea Boss", "NO", "YES"))), "NOBODY"),
             superAdminOffer(engine, ada, ada, "a1", listOf(ada, bea), "org1")!!.change,
         )
         assertEquals(null, superAdminOffer(engine, ada, ada, "b1", listOf(ada, bea), "org1")!!.change)
         assertEquals("no answer", null, superAdminOffer(CannedEngine(rules - "canChangeSuperAdmin"), ada, ada, "a1", listOf(ada, bea), "org1"))
+        assertEquals("nobody is offered without the question", null, superAdminOffer(CannedEngine(rules - "superAdminChangeQuestion"), ada, ada, "a1", listOf(ada, bea), "org1"))
         // An administrator here whose account is another company's is not among them (1.179.0, P796).
         val visitor = JsonObject(bea + ("organizationId" to JsonPrimitive("org2")))
         assertEquals(SuperAdminChange(emptyList(), "NOBODY"), superAdminOffer(engine, ada, ada, "a1", listOf(ada, visitor), "org1")!!.change)

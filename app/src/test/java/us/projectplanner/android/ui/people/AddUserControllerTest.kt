@@ -52,7 +52,7 @@ import us.projectplanner.android.ui.nav.whileOpen
 /**
  * The Add user wizard's page (parity A57) against canned rulebook answers. `add-user-ui-canned.json` was produced by
  * running the packed `canonical-business.js` with node (1.124.0; the 1.128.0 entries — `addUserDefaultLineManagers`,
- * `addUserLeaveDays`, `inviteDetailsError`, `staffTradeComplete`, `STAFF_TRADE_TYPES` — with 1.128.0) for exactly the calls
+ * `addUserLeaveDaysCheck`, `inviteDetailsError`, `staffTradeComplete`, `STAFF_TRADE_TYPES` — with 1.128.0) for exactly the calls
  * these tests make (the fake engine answers only a call whose arguments match). Every entry was re-run against 1.132.0
  * with node: only an admin's two operative `addUserDefaultLineManagers` answers changed (`[]` to `["a1"]`), and the ghost
  * form's first `ghostCreateError` call with that pick was added. `leaveAllowanceDaysText`'s answer was read from web's
@@ -522,8 +522,49 @@ class AddUserControllerTest {
         runCurrent()
         s.controller.create()
         runCurrent()
-        // `addUserLeaveDays` (1.128.0, P231): blank is the organisation's figure.
+        // `addUserLeaveDaysCheck` (1.188.0): blank is the organisation's figure.
         assertEquals(25.0, s.adding.ghosts.single().leave.daysPerYear!!, 0.0)
+    }
+
+    /** `addUserLeaveDaysCheck` (1.188.0, point 136) of what is typed below; the real one is asked on the emulator (`LeaveEntitlementRulesTest`). */
+    private val tooMany = "Enter a valid annual leave allowance (a positive number of days, up to 365)."
+    private val typedDays = listOf(
+        json("""{"function":"addUserLeaveDaysCheck","args":["0",{"daysPerYear":25.0}],"answer":{"days":0,"message":null}}"""),
+        json("""{"function":"addUserLeaveDaysCheck","args":["400",{"daysPerYear":25.0}],"answer":{"days":null,"message":"$tooMany"}}"""),
+        json("""{"function":"leaveAllowanceDaysText","args":[0.0],"answer":"0"}"""),
+    )
+
+    /** Before, 0 became the organisation's days without a word. */
+    @Test
+    fun aPersonMayHaveNoDaysOfLeave() = runTest {
+        val s = setup(context = context(ghosts = true), invitesOn = false, extra = typedDays)
+        s.controller.update { it.copy(firstName = "Gus", surname = "Ghost", operativeRate = "180", lineManagerIds = listOf("m1"), leaveDays = "0") }
+        repeat(3) { s.controller.next() }
+        runCurrent()
+        assertEquals("0", s.ui().leaveDaysReview)
+        s.controller.create()
+        runCurrent()
+        assertEquals(0.0, s.adding.ghosts.single().leave.daysPerYear!!, 0.0)
+    }
+
+    /** Before, 400 was cut to 366 without a word. It is said while typing, Next stays off, and nothing is saved. */
+    @Test
+    fun moreDaysThanAYearHasAreRefusedAndNothingIsSaved() = runTest {
+        val s = setup(context = context(ghosts = true), invitesOn = false, extra = typedDays)
+        s.controller.update { it.copy(firstName = "Gus", surname = "Ghost", operativeRate = "180", lineManagerIds = listOf("m1"), leaveDays = "400") }
+        repeat(2) { s.controller.next() }
+        runCurrent()
+        assertEquals(listOf(tooMany, tooMany, false), s.ui().let { listOf(it.leaveDaysError, it.disabledTitle, it.canProceed) })
+        s.controller.next()
+        s.controller.create()
+        runCurrent()
+        assertTrue(s.adding.ghosts.isEmpty())
+        assertEquals(tooMany, s.ui().form.errorMessage)
+        // With the allowance off the box is not on the page, so what it holds stops nobody.
+        s.controller.update { it.copy(leaveEnabled = false) }
+        s.controller.create()
+        runCurrent()
+        assertEquals(false to 25.0, s.adding.ghosts.single().leave.let { it.enabled to it.daysPerYear })
     }
 
     /** The page takes a moment to show the person was added: a tap on Add in that moment adds nobody twice. */
