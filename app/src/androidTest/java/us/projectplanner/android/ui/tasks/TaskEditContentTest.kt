@@ -264,7 +264,8 @@ class TaskEditContentTest {
         rule.onNodeWithTag("taskPeople.done").performClick()
         // The form is where it was left.
         rule.onNodeWithTag("taskForm.people.open").assertIsDisplayed().performClick()
-        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.onNodeWithTag("taskPeople.done").assertExists()
+        rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.onNodeWithTag("taskForm.people.open").assertIsDisplayed()
     }
 
