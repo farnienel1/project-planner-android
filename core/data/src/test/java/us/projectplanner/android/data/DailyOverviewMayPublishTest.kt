@@ -67,7 +67,7 @@ class DailyOverviewMayPublishTest {
             "effectivePermissions" -> obj("projects" to true, "smallWorks" to true)
             "personIdSet", "bookingIdsForAccount", "ownReadIdsForAccount" -> json(listOf("u1"))
             "securitySwitchOn", "operativeOwnLeaveEnabled", "isLegacyPlaceholderDocumentId" -> JsonPrimitive(false)
-            "bookingQueryPlan" -> plan("bookings", "managerSiteBookings")
+            "bookingQueryPlan" -> plan("bookings", "managerSiteBookings", "subcontractorBookings")
             "jobQueryPlan" -> plan("projects", "smallWorks")
             "leaveQueryPlan" -> JsonObject(plan("holidayBookings") + ("readsEveryLeave" to JsonPrimitive(true)))
             "parseBookingDocument" -> {
