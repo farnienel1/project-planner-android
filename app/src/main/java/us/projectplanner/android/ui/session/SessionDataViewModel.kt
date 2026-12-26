@@ -118,6 +118,7 @@ class SessionDataViewModel @Inject constructor(
             },
         )
         replayContext.opened(reads)
+        lateRefusals.opened(session.organizationId)
         replayReads = reads
         // A site audit submitted here before and not sent goes now (RULEBOOK §29).
         siteAudits.sendWaiting(session)

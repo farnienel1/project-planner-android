@@ -363,11 +363,12 @@ class UserDeleter(
         if (sent !is Commit.Failed || !sent.denied && !sent.cutOff) return sent
         if (sent.cutOff) withTimeoutOrNull(RECONNECT_MILLIS) { connection.first { it } } ?: return sent
         // All or nothing, so the writes that must be there answer for the optional ones.
-        return when {
-            isDone(writes.filterNot { it.optional }.ifEmpty { writes }) -> Commit.Ok
-            sent.cutOff -> commit(session, writes)
-            else -> sent
-        }
+        val needed = writes.filterNot { it.optional }.ifEmpty { writes }
+        if (isDone(needed)) return Commit.Ok
+        if (!sent.cutOff) return sent
+        val again = commit(session, writes)
+        // Refused now because the first one did arrive, and only the look at it above had failed.
+        return if (again is Commit.Failed && again.denied && isDone(needed)) Commit.Ok else again
     }
 
     /**

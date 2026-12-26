@@ -27,6 +27,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -53,7 +54,8 @@ abstract class WalkRig {
     @get:Rule val rule: ComposeTestRule = createEmptyComposeRule()
 
     internal val instrumentation = InstrumentationRegistry.getInstrumentation()
-    private val app get() = instrumentation.targetContext.applicationContext as ProjectPlannerApp
+    internal val app get() = instrumentation.targetContext.applicationContext as ProjectPlannerApp
+    internal val phone by lazy { WalkPhone(instrumentation) }
     private var scenario: ActivityScenario<MainActivity>? = null
     internal lateinit var book: WalkBook
         private set
@@ -126,6 +128,15 @@ abstract class WalkRig {
 
     internal fun keep(id: String, tags: List<String>) = book.keep(id, tags)
     internal fun keptBy(id: String) = book.keptBy(id)
+    internal fun isDone(id: String) = book.isDone(id)
+
+    /**
+     * Closes the app as a swipe on the phone's list of open apps does: its process ends (scripts/whole-app-walk.sh), and the
+     * part goes on in a new one with the steps after the ones done. Only between two steps.
+     */
+    internal fun swipeAway(): Nothing = throw SwipedAway()
+
+    private class SwipedAway : Exception("Closed on purpose: the script opens the app again and goes on")
 
     // MARK: - Signing in and out
 
@@ -135,10 +146,13 @@ abstract class WalkRig {
         await(60) { "signIn.email" in it.tags || "tab.bar" in it.tags }
     }
 
-    /** Signed in as [who], by typing on the sign-in page, if nobody is yet. */
+    /** Signed in as [who], by typing on the sign-in page, if they are not yet. Somebody else is signed out first. */
     internal fun signIn(who: WalkSeed.Who) {
         person = who.key
-        if ("tab.bar" in await(60) { "signIn.email" in it.tags || "tab.bar" in it.tags }.tags) return
+        if ("tab.bar" in await(60) { "signIn.email" in it.tags || "tab.bar" in it.tags }.tags) {
+            if (FirebaseAuth.getInstance().currentUser?.uid == who.uid) return
+            signOut()
+        }
         type("signIn.email", who.email)
         type("signIn.password", WalkSeed.PASSWORD)
         shot("sign-in")
@@ -216,9 +230,11 @@ abstract class WalkRig {
         if (name != null) shot(name)
         var all = top
         var down = false
-        repeat(12) {
-            if (!pageDown()) return@repeat
-            down = true
+        var ends = 0
+        var looks = 0
+        // Looked at once more at its end: the last rows are drawn a moment after the page has come to rest.
+        while (ends < 2 && looks++ < 16) {
+            if (pageDown()) { down = true; ends = 0 } else { ends++; pass(500) }
             all += seen()
         }
         if (name != null) {
@@ -231,6 +247,26 @@ abstract class WalkRig {
             problems(all).forEach(::fault)
         }
         return all
+    }
+
+    /** Every word on what is tagged [tag], one after another; "" when it is not on the page. */
+    internal fun wordsOf(tag: String): String {
+        fun words(node: SemanticsNode): List<String> = node.config.getOrNull(SemanticsProperties.EditableText)?.let { listOf(it.text) }.orEmpty() +
+            node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } + node.children.flatMap(::words)
+        return nodes(hasTestTag(tag)).lastOrNull()?.let { words(it).filter(String::isNotBlank).distinct().joinToString(" ") }.orEmpty()
+    }
+
+    /** The first words on what is tagged [tag]: a card's title. */
+    internal fun titleOf(tag: String): String {
+        fun title(node: SemanticsNode): String? =
+            node.config.getOrNull(SemanticsProperties.Text)?.firstOrNull { it.text.isNotBlank() }?.text ?: node.children.firstNotNullOfOrNull { title(it) }
+        return nodes(hasTestTag(tag)).lastOrNull()?.let { title(it) }.orEmpty()
+    }
+
+    /** What stands in the box tagged [tag], scrolled to first. */
+    internal fun typedIn(tag: String): String {
+        find(hasTestTag(tag), tag, 20)
+        return nodes(hasTestTag(tag)).last().config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty()
     }
 
     /** The words and tags the app uses when something is wrong. */
@@ -258,7 +294,7 @@ abstract class WalkRig {
     internal fun one(tag: String): SemanticsNodeInteraction = rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).let { it[it.fetchSemanticsNodes().lastIndex] }
 
     /** Until [matcher] is on the page, scrolling its lists for it now and then. */
-    internal fun find(matcher: SemanticsMatcher, what: String, seconds: Int) {
+    private fun find(matcher: SemanticsMatcher, what: String, seconds: Int) {
         val end = SystemClock.elapsedRealtime() + seconds * 1000L
         var look = 0
         while (nodes(matcher).isEmpty()) {
@@ -271,13 +307,15 @@ abstract class WalkRig {
         }
     }
 
+    internal fun find(tag: String) = find(hasTestTag(tag), tag, 20)
+
     private fun scrollTo(matcher: SemanticsMatcher): Boolean {
         val lists = rule.onAllNodes(hasScrollToNodeAction(), useUnmergedTree = true)
         for (i in lists.fetchSemanticsNodes(atLeastOneRootRequired = false).indices) if (runCatching { lists[i].performScrollToNode(matcher) }.isSuccess) return true
         return false
     }
 
-    internal fun press(node: SemanticsNodeInteraction) {
+    private fun press(node: SemanticsNodeInteraction) {
         runCatching { node.performScrollTo() }
         runCatching { clearOfTheBars(node) }
         runCatching { node.performClick() }.onFailure { node.performSemanticsAction(SemanticsActions.OnClick) }
@@ -314,6 +352,14 @@ abstract class WalkRig {
     internal fun type(tag: String, words: String) {
         find(hasTestTag(tag), tag, 20)
         one(tag).performTextReplacement(words)
+        pass(300)
+    }
+
+    /** Types in the first box inside what is tagged [tag] (a time, whose boxes have no names of their own). */
+    internal fun typeInside(tag: String, words: String) {
+        val boxes = SemanticsMatcher.keyIsDefined(SemanticsActions.SetText) and hasAnyAncestor(hasTestTag(tag))
+        find(boxes, "a box in $tag", 20)
+        rule.onAllNodes(boxes, useUnmergedTree = true)[0].performTextReplacement(words)
         pass(300)
     }
 
@@ -390,6 +436,64 @@ abstract class WalkRig {
         press(one(tag))
         val after = await(8) { it.tags != before.tags || it.layers != before.layers }
         if (after.tags == before.tags && after.texts == before.texts) throw NotThere("Tapping $tag opened nothing")
+    }
+
+    // MARK: - The phone's other apps
+
+    /** A picture of the page on top, and its words: another app's, so not in the app's own tree. */
+    internal fun phonePage(name: String): List<WalkPhone.Thing> {
+        val things = phone.things()
+        shot(name)
+        File(book.folder, "phone-${fileName(name)}.txt").writeText("${phone.appOnTop()}\n\n${things.joinToString("\n") { "$it   ${it.id} at ${it.x},${it.y}" }}\n")
+        return things
+    }
+
+    /** Which app opened over ours, after a tap that asks the phone for its [what]. */
+    internal fun otherApp(what: String, seconds: Int = 20): String {
+        val end = SystemClock.elapsedRealtime() + seconds * 1000L
+        while (SystemClock.elapsedRealtime() < end) {
+            pass()
+            val top = phone.appOnTop()
+            if (top.isNotEmpty() && top != app.packageName) return top
+        }
+        throw NotThere("The phone's $what did not open; on the page: ${seen().texts.takeLast(12)}")
+    }
+
+    /**
+     * The phone's [what] (its camera, a picker), which a tap in the app has just asked for, used until the app is back: a
+     * finger on the first of [wanted] that is there, again and again. The answer says which app it was and what was tapped.
+     */
+    internal fun useThePhone(what: String, wanted: List<Regex>, seconds: Int = 90): String {
+        val other = otherApp(what)
+        Thread.sleep(1500)
+        phonePage(what)
+        val tapped = mutableListOf<String>()
+        val end = SystemClock.elapsedRealtime() + seconds * 1000L
+        while (SystemClock.elapsedRealtime() < end) {
+            if (phone.ourAppIsOnTop()) {
+                pass(500)
+                return "$other: ${tapped.distinct().joinToString(", ")}"
+            }
+            val things = phone.things()
+            val next = wanted.firstNotNullOfOrNull { name -> things.firstOrNull { it.works && it.isCalled(name) } }
+            if (next != null) {
+                phone.touch(next)
+                tapped += next.toString()
+            }
+            Thread.sleep(2500)
+        }
+        val left = phonePage("$what stopped")
+        backToTheApp()
+        throw NotThere("The phone's $what ($other) did not give anything back after $seconds s; tapped ${tapped.distinct()}, left on ${left.take(25)}")
+    }
+
+    /** The phone's Back until our app is on top again. */
+    internal fun backToTheApp() {
+        repeat(8) {
+            if (phone.ourAppIsOnTop()) return pass(500)
+            phone.back()
+        }
+        launch()
     }
 
     private companion object {

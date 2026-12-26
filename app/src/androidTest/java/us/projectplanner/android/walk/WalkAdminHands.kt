@@ -33,7 +33,7 @@ import java.util.zip.ZipFile
  * apps, so they are used as a person does, by what is on the screen), aeroplane mode, and the files the app made.
  */
 abstract class WalkHands : WalkRig() {
-    private val phone: UiAutomation
+    private val touch: UiAutomation
         get() = instrumentation.uiAutomation.also { ui ->
             val info = ui.serviceInfo
             val wanted = AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
@@ -55,7 +55,7 @@ abstract class WalkHands : WalkRig() {
     // MARK: - The phone around the app
 
     internal fun shell(command: String): String =
-        ParcelFileDescriptor.AutoCloseInputStream(phone.executeShellCommand(command)).use { it.readBytes().decodeToString() }.trim()
+        ParcelFileDescriptor.AutoCloseInputStream(touch.executeShellCommand(command)).use { it.readBytes().decodeToString() }.trim()
 
     /** Something on the screen that is not the app's: its app, its name, its words and its place. */
     internal class Thing(val app: String, val id: String, val words: String, val place: Rect, val isOn: Boolean)
@@ -70,13 +70,13 @@ abstract class WalkHands : WalkRig() {
             if (node.isVisibleToUser) all += Thing(node.packageName?.toString().orEmpty(), node.viewIdResourceName.orEmpty().substringAfter("id/"), words, place, node.isEnabled)
             for (i in 0 until node.childCount) add(node.getChild(i), deep + 1)
         }
-        runCatching { phone.windows.map { it.root } + phone.rootInActiveWindow }.getOrDefault(emptyList()).filterNotNull().distinctBy { it.windowId }
+        runCatching { touch.windows.map { it.root } + touch.rootInActiveWindow }.getOrDefault(emptyList()).filterNotNull().distinctBy { it.windowId }
             .filter { it.packageName != me && it.packageName != "com.android.systemui" }.forEach { runCatching { add(it, 0) } }
         return all
     }
 
     /** The app whose window has the finger now. */
-    internal fun inFront(): String = runCatching { phone.rootInActiveWindow?.packageName?.toString() }.getOrNull().orEmpty()
+    internal fun inFront(): String = runCatching { touch.rootInActiveWindow?.packageName?.toString() }.getOrNull().orEmpty()
 
     private fun press(thing: Thing) {
         shell("input tap ${thing.place.centerX()} ${thing.place.centerY()}")
@@ -86,7 +86,7 @@ abstract class WalkHands : WalkRig() {
     /** A picture of whatever is on the screen, the app's page or not. */
     internal fun look(name: String) {
         SystemClock.sleep(500)
-        val picture = phone.takeScreenshot() ?: return
+        val picture = touch.takeScreenshot() ?: return
         val small = Bitmap.createScaledBitmap(picture, picture.width / 2, picture.height / 2, true)
         File(book.folder, "%03d-%s.jpg".format(book.pictures + 1, fileName(name))).outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 75, it) }
     }
@@ -96,7 +96,7 @@ abstract class WalkHands : WalkRig() {
         val all = things()
         File(book.folder, "lost-${fileName(what)}.txt").writeText("in front: ${inFront()}\n" + all.joinToString("\n") { "${it.app} | ${it.id} | ${it.words} | ${it.place.toShortString()}" })
         repeat(3) {
-            if (inFront() != me) phone.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            if (inFront() != me) touch.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
             SystemClock.sleep(900)
         }
         throw NotThere("$what; on the screen: ${all.map { it.words }.filter { it.isNotBlank() }.distinct().take(15)}")
@@ -206,16 +206,6 @@ abstract class WalkHands : WalkRig() {
         val front = inFront()
         backToTheApp()
         return "$front: $words"
-    }
-
-    /** Back out of another app until ours is in front. */
-    internal fun backToTheApp() {
-        repeat(6) {
-            if (inFront() == me) return pass(500)
-            phone.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
-            SystemClock.sleep(1_200)
-        }
-        if (inFront() != me) throw NotThere("Back does not return from ${inFront()}")
     }
 
     /** Aeroplane mode, as the phone's own switch does it. */

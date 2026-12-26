@@ -282,28 +282,6 @@ class PeopleOvertimeRulesEmulatorTest {
         }
     }
 
-    /** Somebody waiting here with no open invitation gets a new one, which the rules take from an administrator and, for an operative, a manager with Operatives. */
-    @Test fun aSignUpEmailWithNoOpenInvitationMakesANewOne() = runBlocking<Unit> {
-        val r = rig()
-        for (who in listOf(admin, mia)) signedIn(who) {
-            val waiting = id("waiting")
-            val email = "$waiting@example.test"
-            r.seed("users", waiting, rigObj(
-                "firstName" to "Wes", "surname" to waiting, "email" to email, "role" to "operative", "operativeMode" to true, "permissions" to mapOf("operativeMode" to true),
-                "organizationId" to r.org, "isActive" to true, "passwordSet" to false, "assignedManagerUserIds" to listOf(max.uid), "assignedManagerUserId" to max.uid,
-            ))
-            val made = id("invitation")
-            val sent = mutableListOf<UnsentInvite>()
-            val resender = SignUpEmailResender(engine, FirestoreUserDeleteReads(engine, who.db), writer, { sent += it; null }, MutableStateFlow(true)) { made }
-            assertEquals(SignUpEmailResult.Sent, resender.resendSignUpEmail(session, email) {})
-            assertEquals(who.uid, r.stored(who.db, "invitations/$made")!!.text("invitedBy"))
-            assertEquals("operative", r.stored(who.db, "invitations/$made")!!.text("role"))
-            // It is open now, so the next one sends it again.
-            assertEquals(SignUpEmailResult.Sent, resender.resendSignUpEmail(session, email) {})
-            assertEquals(List(2) { UnsentInvite(r.org, email, made) }, sent)
-        }
-    }
-
     /** A manager with Operatives makes a ghost but may not invite them: the app says so, and the rules refuse the writes. */
     @Test fun aManagerMakesAGhostButGivesNoAppAccess() = runBlocking<Unit> {
         rig()

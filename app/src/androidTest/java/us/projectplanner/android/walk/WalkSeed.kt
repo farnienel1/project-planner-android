@@ -53,11 +53,30 @@ internal class WalkSeed(private val engine: RulebookEngine, private val legalPac
         val SPARE = Who("sam", "uid-sam", "Sam", "Spare", "operative")
         private const val STAMP = 1_790_000_000_000L
         private val ZONE = ZoneId.of("Europe/London")
+        private val today get() = LocalDate.now(ZONE)
+
+        /** The Monday of this week: the seed's bookings are counted from it. */
+        val monday: LocalDate get() = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+
+        /** The days of this week with a booking: the working days, and today if it is none of them. */
+        fun bookedDays() = ((0L..4L).map(monday::plusDays) + today).distinct()
+
+        /** The two invented files: stored with a task, and in the phone's own folders ([WalkPhone.putFilesToPick]). */
+        fun photo(): ByteArray {
+            val picture = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(0x3A, 0x7B, 0xD5)) }
+            return ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+        }
+
+        fun pdf(): ByteArray {
+            val document = PdfDocument()
+            val page = document.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
+            page.canvas.drawText("Walk test drawing", 72f, 72f, Paint().apply { textSize = 24f })
+            document.finishPage(page)
+            return ByteArrayOutputStream().also { document.writeTo(it); document.close() }.toByteArray()
+        }
     }
 
     private val org = "organizations/$ORG"
-    private val today = LocalDate.now(ZONE)
-    private val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
     private fun at(day: LocalDate, hour: Int = 0) = obj("__seconds" to day.atTime(hour, 0).atZone(ZONE).toEpochSecond())
     private val now = obj("__seconds" to Instant.now().epochSecond)
     private val weekBefore = at(today.minusDays(7), 9)
@@ -153,8 +172,7 @@ internal class WalkSeed(private val engine: RulebookEngine, private val legalPac
             "id" to id, "userId" to who.uid, "date" to at(day), "timeSlot" to "FULL DAY", "isBreakRemoved" to false, "bookedByUserId" to who.uid,
         ) + obj(*place.toList().toTypedArray()) + stamps))
         val harbour = mapOf("locationType" to "project", "locationId" to PROJECT, "jobCollection" to "projects")
-        val days = ((0L..4L).map(monday::plusDays) + today).distinct()
-        for (day in days) {
+        for (day in bookedDays()) {
             labour("B-$day", day, PROJECT, "projects")
             // E: the manager finishes an hour late today.
             own("MM-$day", MANAGER, day, if (day == today) harbour + mapOf("timeSlot" to "CUSTOM_HOURS", "workStartTime" to "07:30", "workEndTime" to "17:00") else harbour)
@@ -166,12 +184,14 @@ internal class WalkSeed(private val engine: RulebookEngine, private val legalPac
         labour("CLASH-2", clash, SMALL, "smallWorks")
     }
 
+    /** A day off and a morning off that wait for the manager: step 22 approves the one and declines the other. */
     private fun leave() {
-        val day = monday.plusDays(28)
-        put("$org/holidayBookings", "LEAVE-1", obj(
-            "id" to "LEAVE-1", "organizationId" to ORG, "userId" to OPERATIVE.uid, "operativeId" to null, "status" to "pending", "timeSlot" to "FULL DAY", "approvedByUserId" to null,
+        fun request(id: String, day: LocalDate, slot: String) = put("$org/holidayBookings", id, obj(
+            "id" to id, "organizationId" to ORG, "userId" to OPERATIVE.uid, "operativeId" to null, "status" to "pending", "timeSlot" to slot, "approvedByUserId" to null,
             "cancellationRequestedByUserId" to null, "decisionNote" to null, "startDate" to at(day), "endDate" to at(day), "cancellationRequestedAt" to null, "createdAt" to weekBefore, "updatedAt" to weekBefore,
         ))
+        request("LEAVE-1", monday.plusDays(28), "FULL DAY")
+        request("LEAVE-2", monday.plusDays(31), "AM")
     }
 
     private suspend fun siteWork() {
@@ -198,10 +218,12 @@ internal class WalkSeed(private val engine: RulebookEngine, private val legalPac
         val pick = checkNotNull(engine.toolboxTalkPicker(none, none, "", null)).groups.flatMap { it.talks }.first().id
         val talk = checkNotNull(checkNotNull(engine.toolboxTalkById(none, none, pick)).value)
         put("$org/settings", checkNotNull(engine.healthSafetyDocumentIds(PROJECT, false)).first(), obj(
-            "talks" to listOf(talk), "signatures" to emptyList<Any>(), "ramsDocuments" to emptyList<Any>(), "otherDocuments" to emptyList<Any>(),
+            "talks" to listOf(talk), "ramsDocuments" to emptyList<Any>(), "otherDocuments" to emptyList<Any>(),
             "issues" to listOf(mapOf(
                 "id" to "ISS-1", "projectId" to PROJECT, "talkId" to pick, "weekCommencing" to at(monday), "status" to "awaiting", "issuedByUserId" to ADMIN.uid, "issuedAt" to now, "recipientUserIds" to listOf(OPERATIVE.uid, MANAGER.uid, ADMIN.uid),
             )),
+            // Issuing a talk writes a row to sign for each person: only that puts it on their page (RULEBOOK, `toolboxTalksToSign`).
+            "signatures" to listOf(OPERATIVE, MANAGER, ADMIN).map { mapOf("id" to "SIG-${it.key}", "issueId" to "ISS-1", "userId" to it.uid, "status" to "pending") },
         ))
 
         put("$org/variations", "V-1", obj(
@@ -270,19 +292,6 @@ internal class WalkSeed(private val engine: RulebookEngine, private val legalPac
         check(code in 200..299) { "storage $path answered $code: ${connection.errorStream?.use { it.readBytes().decodeToString() }.orEmpty().take(500)}" }
         val token = (Json.parseToJsonElement(connection.inputStream.use { it.readBytes().decodeToString() }) as JsonObject)["downloadTokens"]
         return "$bucket/$name?alt=media&token=${(token as JsonPrimitive).content.substringBefore(',')}"
-    }
-
-    private fun photo(): ByteArray {
-        val picture = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(0x3A, 0x7B, 0xD5)) }
-        return ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
-    }
-
-    private fun pdf(): ByteArray {
-        val document = PdfDocument()
-        val page = document.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
-        page.canvas.drawText("Walk test drawing", 72f, 72f, Paint().apply { textSize = 24f })
-        document.finishPage(page)
-        return ByteArrayOutputStream().also { document.writeTo(it); document.close() }.toByteArray()
     }
 
     private fun auth(path: String, body: JsonObject) =

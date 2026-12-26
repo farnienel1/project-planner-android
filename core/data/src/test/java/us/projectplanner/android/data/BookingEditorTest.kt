@@ -251,6 +251,22 @@ class BookingEditorTest {
         assertTrue(store.entries.value.isEmpty())
     }
 
+    /** A change that runs on once its page is left: another account's now, so it is neither sent nor put in their queue. */
+    @Test fun aChangeIsNotSavedOrQueuedOnceAnotherAccountIsSignedIn() = runTest {
+        var signedIn: String? = "m1"
+        val e = BookingEditor(engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), store, online, now = { 7L }, signedInUid = { signedIn })
+        for (now in listOf("m2", null)) for (connected in listOf(true, false)) {
+            signedIn = now
+            online.value = connected
+            assertEquals(BookingEditResult.NotAllowed, e.saveEdit(session, mine, labour(), times))
+            assertEquals(BookingEditResult.NotAllowed, e.delete(session, mine, labour()))
+        }
+        assertTrue(sink.written.isEmpty() && sink.committed.isEmpty())
+        assertTrue(store.entries.value.isEmpty())
+        signedIn = "m1"
+        assertEquals("their own, still waiting offline", BookingEditResult.Queued, e.saveEdit(session, mine, labour(), times))
+    }
+
     @Test fun theRemoveControlIsTheRulebooks() = runTest {
         val e = editor()
         assertEquals("delete", e.removeAction(mine, labour(), "Europe/London"))
