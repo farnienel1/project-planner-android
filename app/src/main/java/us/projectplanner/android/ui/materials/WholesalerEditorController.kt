@@ -3,9 +3,11 @@ package us.projectplanner.android.ui.materials
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -13,6 +15,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WholesalerContactInput
 import us.projectplanner.android.data.WholesalerEditing
@@ -101,6 +104,20 @@ class WholesalerEditorController(
 
     private val _alert = MutableStateFlow<WholesalerAlert?>(null)
     val alert: StateFlow<WholesalerAlert?> = _alert
+
+    /** The wholesaler last saved or deleted: what an alert that does not name it is about. */
+    private var changing: String? = null
+
+    /** What was not saved or deleted, for the app to say once the page has closed ([us.projectplanner.android.ui.nav.SaysWhatFailed]). */
+    val failed: Flow<LateReason?> = _alert.map { alert ->
+        when (alert) {
+            is WholesalerAlert.SaveFailed -> LateReason.Words(alert.message, alert.firm ?: changing)
+            is WholesalerAlert.DeleteFailed -> LateReason.Words(alert.message, changing)
+            is WholesalerAlert.Incomplete -> LateReason.Words(alert.message, changing)
+            is WholesalerAlert.RulesUnavailable -> LateReason.NoRules(changing)
+            null -> null
+        }
+    }
 
     private val _confirmDelete = MutableStateFlow(false)
     /** iOS "Delete Wholesaler" alert (Cancel / Delete) is showing. */
@@ -277,6 +294,7 @@ class WholesalerEditorController(
 
     /** [mine] is the sheet that saved [firm]: a late answer changes only that sheet, never one opened since. */
     private suspend fun showSave(result: WholesalerSave, mine: Int, firm: String) {
+        changing = firm
         Feedback.saved(FeedbackOutcomes.wholesaler(result))
         when (result) {
             is WholesalerSave.WaitingForServer -> {
@@ -291,6 +309,7 @@ class WholesalerEditorController(
                     showSave(late, mine, firm)
                 } else if (late !is WholesalerSave.Saved && late !is WholesalerSave.NothingToSave && late !is WholesalerSave.PendingSync) {
                     // A late refusal for a sheet closed meanwhile still says so (as the catalogue editor).
+                    changing = firm
                     Feedback.saved(FeedbackOutcomes.wholesaler(late))
                     _alert.value = when (late) {
                         is WholesalerSave.Failed -> WholesalerAlert.SaveFailed(late.message, firm)
@@ -330,6 +349,7 @@ class WholesalerEditorController(
         _editor.value = ui.copy(busy = true, deleting = true)
         scope.launch {
             val result = editing.delete(session, id)
+            changing = ui.opened?.input?.name ?: ui.input.name
             _editor.update { it?.copy(busy = false, deleting = false) }
             Feedback.saved(FeedbackOutcomes.wholesaler(result))
             when (result) {

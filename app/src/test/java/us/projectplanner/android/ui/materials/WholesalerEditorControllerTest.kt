@@ -8,6 +8,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
@@ -19,6 +20,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WholesalerContactInput
 import us.projectplanner.android.data.WholesalerEditing
@@ -26,6 +28,7 @@ import us.projectplanner.android.data.WholesalerInput
 import us.projectplanner.android.data.WholesalerOpened
 import us.projectplanner.android.data.WholesalerSave
 import us.projectplanner.android.data.write.ServerConfirmation
+import us.projectplanner.android.ui.nav.LeftPage
 
 /**
  * The wholesaler editor sheet and Delete (parity A51). The writes are a fake [WholesalerEditing] answering each outcome
@@ -372,6 +375,40 @@ class WholesalerEditorControllerTest {
         assertTrue(sent.name.isNotBlank())
         assertEquals("it names the firm, as its sheet has closed", WholesalerAlert.SaveFailed("Missing or insufficient permissions.", sent.name), c.alert.value)
         assertNull(c.editor.value)
+    }
+
+    /** Known issue #1341: Save or Delete, then Back, and only then the answer. The alert of a page left before its OK is said too. */
+    @Test fun aFirmNotSavedOrDeletedAfterThePageWasLeftIsSaidOverTheApp() = runTest(UnconfinedTestDispatcher()) {
+        val editing = FakeEditing()
+        val c = controller(editing)
+        fun page() = LeftPage(this, c.failed, c.failed, c::dismissAlert)
+        for ((late, said) in listOf(
+            WholesalerSave.Failed("permission-denied") to LateReason.Words("permission-denied", "Bolt Trade"),
+            WholesalerSave.RulesUnavailable to LateReason.NoRules("Bolt Trade"),
+        )) {
+            val slow = CompletableDeferred<WholesalerSave>()
+            editing.hold = slow
+            val page = page()
+            c.openEdit(bolt)
+            c.change(c.ui().input.copy(trade = "Electrical"))
+            c.save()
+            page.leave()
+            c.cancel()
+            slow.complete(late)
+            runCurrent()
+            assertEquals(listOf<LateReason>(said), page.said)
+            assertNull("not a second time on the page", c.alert.value)
+        }
+        editing.hold = null
+        editing.answers += WholesalerSave.Failed("permission-denied")
+        val unread = page()
+        c.openEdit(bolt)
+        c.askDelete()
+        c.delete()
+        runCurrent()
+        assertEquals("the page's own while it is open", emptyList<LateReason>(), unread.said)
+        unread.leave()
+        assertEquals(listOf<LateReason>(LateReason.Words("permission-denied", "Bolt Trade")), unread.said)
     }
 
     @Test fun aLateNoRulesAnswerAfterCancelDuringASaveOffersNoRetry() = runTest(UnconfinedTestDispatcher()) {

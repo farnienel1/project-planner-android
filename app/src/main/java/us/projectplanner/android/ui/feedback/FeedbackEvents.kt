@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.feedback
 import us.projectplanner.android.data.BookingSaveOutcome
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.data.BookingEditResult
+import us.projectplanner.android.data.BookingSaveReport
 import us.projectplanner.android.data.LeaveRequestResult
 import us.projectplanner.android.data.write.WriteResult
 
@@ -81,14 +82,15 @@ sealed interface SaveFeedback {
 object FeedbackDecision {
     /**
      * A booking edit or delete ([BookingEditResult], iOS `event(for: BookingSaveResult, success:)`): done → [success];
-     * Pending sync or queued → `SAVED_OFFLINE`; nothing changed → nothing; anything that did not happen → `ACTION_REFUSED`.
+     * Pending sync or queued → `SAVED_OFFLINE`; nothing changed, or the account that asked is gone → nothing; anything else
+     * that did not happen → `ACTION_REFUSED`.
      * A booking created offline and deleted before it was sent ([BookingEditResult.DroppedLocal]) is a delete that went
      * ahead, so it plays [success].
      */
     fun booking(result: BookingEditResult, success: FeedbackEvent): FeedbackEvent? = when (result) {
         BookingEditResult.Confirmed, BookingEditResult.DroppedLocal -> success
         BookingEditResult.PendingSync, BookingEditResult.Queued -> FeedbackEvent.SAVED_OFFLINE
-        BookingEditResult.NothingToSave -> null
+        BookingEditResult.NothingToSave, BookingEditResult.AccountChanged -> null
         else -> FeedbackEvent.ACTION_REFUSED
     }
 
@@ -120,6 +122,9 @@ object FeedbackDecision {
         BookingSaveOutcome.RulesUnavailable -> FeedbackEvent.ACTION_REFUSED
         is BookingSaveOutcome.NotReady, BookingSaveOutcome.Unworded -> null
     }
+
+    /** The same for a whole save: nothing once the account that asked for it is gone. */
+    fun bookingSave(report: BookingSaveReport): FeedbackEvent? = if (report.accountChanged) null else bookingSave(report.outcome)
 
     /** iOS `warningResolved(remainingActiveCount:)`: the person's own list now empty → `ALL_WARNINGS_CLEAR`. */
     fun warningResolved(remainingActiveCount: Int): FeedbackEvent =

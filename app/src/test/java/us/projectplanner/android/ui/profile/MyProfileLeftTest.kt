@@ -13,6 +13,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeoutOrNull
@@ -22,10 +23,13 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import us.projectplanner.android.R
 import us.projectplanner.android.data.AccountLoad
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.LinkedRowClaims
 import us.projectplanner.android.data.LinkedRowCopier
 import us.projectplanner.android.data.LinkedRowReads
@@ -49,6 +53,7 @@ import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import java.io.File
+import us.projectplanner.android.ui.nav.LeftPage
 
 /**
  * My Profile while another company opens: the page and its view model go, and what was already started goes on to its end, as the
@@ -169,5 +174,29 @@ class MyProfileLeftTest {
         model.left()
         photos.looked.complete(Unit)
         assertEquals(PhotoAlert.Message("Looked at."), model.photoChange.ui.value.alert)
+    }
+
+    /** Known issue #1341: Save, then Back and Continue, and only then the answers: the number, the billing details and the photo. */
+    @Test fun whatWasNotSavedAfterThePageWasLeftIsSaidOverTheApp() = runTest(UnconfinedTestDispatcher()) {
+        val model = opened()
+        val page = LeftPage(this, model)
+        model.mobileChanged("07700 900123")
+        model.vatChanged("GB123")
+        model.save()
+        model.photoChange.send(File.createTempFile("picked", ".jpg").apply { deleteOnExit(); writeText("a picked photo") })
+        model.discard()
+        page.leave()
+        sink.written.single().third(IllegalStateException("no"))
+        sink.written.last().third(IllegalStateException("no"))
+        runCurrent()
+        assertEquals(2, page.said.size)
+        assertEquals(
+            listOf(R.string.profile_mobile_not_saved, R.string.profile_billing_not_saved),
+            page.said.map { (it as LateReason.Own).id },
+        )
+        photos.looked.complete(Unit)
+        runCurrent()
+        assertEquals(LateReason.Words("Looked at."), page.said.last())
+        assertNull(model.photoChange.ui.value.alert)
     }
 }

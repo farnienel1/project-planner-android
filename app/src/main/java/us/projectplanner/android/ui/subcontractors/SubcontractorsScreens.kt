@@ -67,6 +67,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -84,6 +85,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.CatalogueState
 import us.projectplanner.android.data.DailyOverviewInput
 import us.projectplanner.android.data.FirmDocuments
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SubcontractorDocumentEditor
 import us.projectplanner.android.data.SubcontractorFirmEditing
@@ -114,6 +116,7 @@ import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
 import us.projectplanner.android.ui.materials.NavyCircleAction
+import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -197,7 +200,7 @@ class SubcontractorsViewModel @Inject constructor(
     editor: SubcontractorDocumentEditor,
     private val firmEditing: SubcontractorFirmEditing,
     @ApplicationContext private val context: Context,
-) : ViewModel(), ExpiryDays, StartsAgain {
+) : ViewModel(), ExpiryDays, StartsAgain, SaysWhatFailed {
     private val data = MutableStateFlow<WorkCatalogueData?>(null)
     private val firmId = MutableStateFlow<String?>(null)
     private var engine: RulebookEngine? = null
@@ -288,6 +291,17 @@ class SubcontractorsViewModel @Inject constructor(
         ),
         stripLocation = { file, type -> withContext(Dispatchers.IO) { stripPhotoLocation(file, type) } },
     )
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]): a firm or an operative, else a document. */
+    override val failed: Flow<LateReason?> get() = combine(_controller.flatMapLatest { it?.failed ?: flowOf(null) }, docs.failed) { firm, document -> firm ?: document }
+
+    override fun failedTold() {
+        val firms = _controller.value
+        if (firms?.failed?.value != null) firms.dismissNotSaved() else docs.failedTold()
+    }
+
+    /** The firm's alert, until its OK; a document's line stays under its section. */
+    override val unread: Flow<LateReason?> get() = _controller.flatMapLatest { it?.failed ?: flowOf(null) }
 
     fun open(session: Session, shared: SessionDataViewModel, firm: String? = null) {
         firmId.value = firm

@@ -7,6 +7,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -22,6 +23,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.DocumentRead
 import us.projectplanner.android.data.DocumentReader
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.ObjectStore
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.StorageUploader
@@ -39,6 +41,7 @@ import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SubcontractorDocument
+import us.projectplanner.android.ui.nav.LeftPage
 import us.projectplanner.android.ui.pay.claims.LocationStrip
 import java.io.File
 
@@ -481,5 +484,29 @@ class SubcontractorDocumentsControllerTest {
         assertNull("they could be sent twice", r.controller.filled())
         advanceUntilIdle()
         assertEquals(1, r.store.puts.size)
+    }
+
+    /** Known issue #1341: Upload, then Back, and only then the answer. A line that stood on the page is not said again. */
+    @Test
+    fun aDocumentNotUploadedAfterThePageWasLeftIsSaidOverTheApp() = runTest {
+        val r = rig()
+        fun page() = LeftPage(this, r.controller.failed) { r.controller.failedTold() }
+        val left = page()
+        r.controller.picked("insurance", "Insurance", listOf(file("Empty.pdf", ByteArray(0)), file("full.pdf")))
+        r.controller.upload("2027-01-01")
+        left.leave()
+        r.controller.pageClosed()
+        advanceUntilIdle()
+        runCurrent()
+        assertEquals("only what was being saved", listOf<LateReason>(LateReason.Words("Not uploaded — full.pdf: Full.")), left.said)
+        assertNull("not a second time on the page", r.controller.state.value.message)
+
+        val open = page()
+        r.controller.picked("insurance", "Insurance", listOf(file("full.pdf")))
+        r.controller.upload("2027-01-01")
+        advanceUntilIdle()
+        runCurrent()
+        open.leave()
+        assertEquals("the page has said it", emptyList<LateReason>(), open.said)
     }
 }
