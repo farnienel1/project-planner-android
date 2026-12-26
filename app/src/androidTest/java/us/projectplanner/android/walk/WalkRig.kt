@@ -294,7 +294,7 @@ abstract class WalkRig {
     internal fun one(tag: String): SemanticsNodeInteraction = rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).let { it[it.fetchSemanticsNodes().lastIndex] }
 
     /** Until [matcher] is on the page, scrolling its lists for it now and then. */
-    private fun find(matcher: SemanticsMatcher, what: String, seconds: Int) {
+    internal fun find(matcher: SemanticsMatcher, what: String, seconds: Int) {
         val end = SystemClock.elapsedRealtime() + seconds * 1000L
         var look = 0
         while (nodes(matcher).isEmpty()) {
@@ -315,7 +315,7 @@ abstract class WalkRig {
         return false
     }
 
-    private fun press(node: SemanticsNodeInteraction) {
+    internal fun press(node: SemanticsNodeInteraction) {
         runCatching { node.performScrollTo() }
         runCatching { clearOfTheBars(node) }
         runCatching { node.performClick() }.onFailure { node.performSemanticsAction(SemanticsActions.OnClick) }
