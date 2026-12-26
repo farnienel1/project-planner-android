@@ -404,6 +404,10 @@ class WalkAdminPhoneTest : WalkHands() {
             // PPStat: the label under the figure.
             ("home" to "Tasks Due Today") to "PPHomeComponents.swift:208, lineLimit(2)",
             ("home" to "Tasks Due This Week") to "PPHomeComponents.swift:208, lineLimit(2)",
+            // PPQuickActionTile: two lines in 82 points, no smaller than 0.85.
+            ("home" to "Daily\noverview") to "PPHomeComponents.swift:360, lineLimit(2)",
+            ("home" to "My\nSchedule") to "PPHomeComponents.swift:360, lineLimit(2)",
+            ("home" to "Sub\ncontractors") to "PPHomeComponents.swift:360, lineLimit(2)",
             // paymentSummaryCard: the company's note.
             ("timesheets" to "If your timesheet displays 0 against your rate, then your day/hourly rate hasn't been set by your line manager") to "InvoicingView.swift:291, lineLimit(3)",
         )
