@@ -48,6 +48,12 @@ class AccountDeleterTest {
         put("ACCOUNT_DELETION_TIMEOUT_MESSAGE") { _ -> s(timeout) }
         put("accountDeletionOutcome") { a -> outcomeInput = a[0].jsonObject; outcome }
         if (path != null) put("accountDeletionPath") { _ -> JsonPrimitive(path) }
+        // "Change Super Admin" (`SuperAdminTransferTest`): everybody but the viewer may take over.
+        put("ownCompanyIsAnother") { a -> a[0].jsonObject.let { JsonPrimitive(it["organizationId"] != it["homeOrganizationId"]) } }
+        put("canChangeSuperAdmin") { a -> JsonPrimitive(a[2].jsonObject["creatorUserId"] == a[0].jsonObject["id"]) }
+        put("rosterPeople") { a -> JsonObject(mapOf("people" to a[0], "aliasToCanonicalId" to JsonObject(emptyMap()))) }
+        put("superAdminSuccessors") { a -> JsonArray((a[0] as JsonArray).filter { it.jsonObject["id"] != a[1] }) }
+        put("SUPER_ADMIN_SUCCESSOR_EMPTY") { _ -> s("NOBODY") }
         // Web: the name without case or surrounding spaces, then DELETE.
         put("organizationDeleteConfirmationError") { a ->
             val o = a[0].jsonObject
@@ -89,11 +95,11 @@ class AccountDeleterTest {
 
     // MARK: start (iOS loadDeletionPath)
 
-    private suspend fun AccountDeleter.startHere() = start(
+    private suspend fun AccountDeleter.startHere(roster: List<JsonObject> = emptyList(), home: String = "o1") = start(
         uid = "u1",
         viewer = JsonObject(mapOf("firstName" to JsonPrimitive("Ann"))),
-        viewerDocument = JsonObject(mapOf("organizationId" to JsonPrimitive("o1"))),
-        roster = emptyList(),
+        viewerDocument = JsonObject(mapOf("organizationId" to JsonPrimitive("o1"), "homeOrganizationId" to JsonPrimitive(home))),
+        roster = roster,
         organizationId = "o1",
         organizationName = "Acme Build",
         organization = JsonObject(mapOf("creatorUserId" to JsonPrimitive("u1"), "name" to JsonPrimitive("Acme Build"))),
@@ -104,7 +110,26 @@ class AccountDeleterTest {
     }
 
     @Test fun aSuperAdminWithOthersHandsOverFirst() = runTest {
-        assertEquals(DeletionStart.Handover(handover), deleter("handover_required").startHere())
+        assertEquals(DeletionStart.Handover(handover, SuperAdminChange(emptyList(), "NOBODY")), deleter("handover_required").startHere())
+    }
+
+    /** Edit user's own list and checks, asked about the same people. */
+    @Test fun theHandoverComesWithWhoMayTakeOver() = runTest {
+        val ann = obj("id" to s("u1"), "displayName" to s("Ann"), "email" to s("ann@x.test"))
+        val bea = obj("id" to s("u2"), "displayName" to s("Bea Boss"), "email" to s("bea@x.test"))
+        assertEquals(
+            DeletionStart.Handover(handover, SuperAdminChange(listOf(SuperAdminSuccessor("u2", "Bea Boss", "bea@x.test")), "NOBODY")),
+            deleter("handover_required").startHere(listOf(ann, bea)),
+        )
+        // Their own record is another company's, so it is not passed on from this one: the sentence stands alone, as on Edit user.
+        assertEquals(DeletionStart.Handover(handover), deleter("handover_required").startHere(listOf(ann, bea), home = "o2"))
+    }
+
+    /** Who may take over is not known: neither a list nor an empty one is shown. */
+    @Test fun noAnswerForWhoMayTakeOverIsRulesUnavailable() = runTest {
+        for (missing in listOf("ownCompanyIsAnother", "canChangeSuperAdmin", "rosterPeople", "superAdminSuccessors", "SUPER_ADMIN_SUCCESSOR_EMPTY")) {
+            assertEquals(missing, DeletionStart.RulesUnavailable, deleter("handover_required", drop = setOf(missing)).startHere())
+        }
     }
 
     @Test fun theOnlyMemberTypesTheCompanyName() = runTest {
@@ -190,7 +215,7 @@ class AccountDeleterTest {
     @Test fun theAnswerIsReadByTheRulebookAfterTheLocalPasswordCheck() = runTest {
         backend.answer = DeletionHttpAnswer.Response(409, """{"error":"Server words.","code":"handover_required","orgId":"o1"}""")
         outcome = obj("kind" to s("handoverRequired"), "message" to s("Server words."), "organizationId" to s("o1"), "organizationName" to JsonNull)
-        assertEquals(DeletionOutcome.Handover("Server words."), deleter().press())
+        assertEquals(DeletionOutcome.Handover("Server words.", "o1"), deleter().press())
         assertEquals(
             obj(
                 "status" to JsonPrimitive(409),
@@ -261,6 +286,13 @@ class AccountDeleterTest {
         assertEquals(4, backend.probes)
     }
 
+    /** Which of their companies must be handed over first is told by name. */
+    @Test fun theCompanyToHandOverIsNamed() = runTest {
+        backend.answer = DeletionHttpAnswer.Response(409, "")
+        outcome = obj("kind" to s("handoverRequired"), "message" to s(handover), "organizationId" to s("o2"), "organizationName" to s("Second Co"))
+        assertEquals(DeletionOutcome.Handover(handover, "o2", "Second Co"), deleter().press())
+    }
+
     /** A clear refusal is never turned into a deletion, whatever Firebase says; Firebase is not even asked. */
     @Test fun aClearRefusalIsNotProbed() = runTest {
         backend.gone = true
@@ -268,7 +300,7 @@ class AccountDeleterTest {
         outcome = obj("kind" to s("error"), "message" to s("Try again later."), "ambiguous" to JsonPrimitive(false))
         assertEquals(DeletionOutcome.Refused("Try again later."), deleter().press())
         outcome = obj("kind" to s("handoverRequired"), "message" to s(handover), "organizationId" to s("o1"), "organizationName" to JsonNull)
-        assertEquals(DeletionOutcome.Handover(handover), deleter().press())
+        assertEquals(DeletionOutcome.Handover(handover, "o1"), deleter().press())
         assertEquals(0, backend.probes)
     }
 
