@@ -90,7 +90,6 @@ import us.projectplanner.android.ui.schedulewizard.WizardHoursSheetInput
 import us.projectplanner.android.ui.schedulewizard.WizardSlot
 import us.projectplanner.android.ui.schedulewizard.WizardSlotUi
 import us.projectplanner.android.ui.schedulewizard.planRows
-import us.projectplanner.android.R
 
 /** Where Book labour is (iOS `BookLabourFlowView.Phase`); the custom-hours phases are the Hours sheet over [Slot]. */
 sealed interface BookLabourStep {
@@ -211,9 +210,6 @@ sealed interface BookLabourAlert {
 
     /** The save's outcome alert (iOS `errorBanner`; the shared outcome words). */
     data class Outcome(val report: BookingSaveReport) : BookLabourAlert
-
-    /** `bookingDeleteSignedTimesheetWarning` after a Replace. */
-    data class ReplaceWarning(val message: String) : BookLabourAlert
 
     /** No rulebook answer: "Couldn't load the rules — try again". */
     data object RulesUnavailable : BookLabourAlert
@@ -1212,11 +1208,10 @@ class BookLabourModel(
             }
         }
         Feedback.play(FeedbackDecision.bookingSave(report))
-        // Back meanwhile: what was not saved is said over the app, with the reason, and so is a Replace's signed-timesheet
-        // warning. A page opened since is another visit's, so it is left alone (it does not close).
+        // Back meanwhile: what was not saved is said over the app, with the reason. A page opened since is another visit's, so it
+        // is left alone (it does not close).
         if (!(page.isActive && pageOpen())) {
             (if (left) LateReason.Booking else report.outcome.lateReason())?.let(refusedAfterLeaving)
-            report.replaceWarning?.let { refusedAfterLeaving(LateReason.Warning(R.string.booking_deleted, it)) }
             return
         }
         val input = saved ?: run {
@@ -1225,7 +1220,7 @@ class BookLabourModel(
         }
         val outcome = report.outcome
         // Set before Save works again, so no tap falls between the two.
-        val closesNow = outcome.closesScreen && outcome.kind == BookingSaveOutcomeText.CONFIRMED && report.replaceWarning == null
+        val closesNow = outcome.closesScreen && outcome.kind == BookingSaveOutcomeText.CONFIRMED
         if (closesNow) finished = true
         draft.update { it.copy(saving = false) }
         if (outcome is BookingSaveOutcome.NotReady) {
@@ -1239,7 +1234,6 @@ class BookLabourModel(
         // sync, a refusal, nothing to save) shows its words first; OK closes the screen when `closesScreen` says so.
         if (closesNow) return onClose(true)
         post(BookLabourAlert.Outcome(report))
-        report.replaceWarning?.let { post(BookLabourAlert.ReplaceWarning(it)) }
     }
 
     /** The current alert was dismissed ([closes]: an outcome's OK closes the screen). */
@@ -1248,7 +1242,6 @@ class BookLabourModel(
         _alert.value = alerts.removeFirstOrNull()
         if (_alert.value != null) return
         if (done is BookLabourAlert.Outcome && closes) finish(booked)
-        if (done is BookLabourAlert.ReplaceWarning && booked) finish(true)
     }
 
     /** Closes the page after a save's message: from here on Save books nothing more, however long the page takes to go. */

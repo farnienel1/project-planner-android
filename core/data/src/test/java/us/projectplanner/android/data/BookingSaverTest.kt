@@ -119,11 +119,12 @@ class BookingSaverTest {
         store: OutboxStore = OutboxStore(engine, MemoryOutboxFile(), Dispatchers.Unconfined),
         sheets: BookedPersonSheets? = null,
         newIds: List<String> = listOf("G-NEW", "ID-2", "ID-3", "ID-4"),
+        ask: suspend (ReplaceSignedQuestion) -> Boolean = { error("nothing is asked here") },
     ): Pair<BookingSaver, OutboxStore> {
         val ids = ArrayDeque(newIds)
         return BookingSaver(
             engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 15_000), store, notices, online,
-            scope = backgroundScope, signedSheets = sheets, replaceFollowUps = followUps, openOrganizationId = { openOrganization },
+            scope = backgroundScope, signedSheets = sheets, askReplace = ask, replaceFollowUps = followUps, openOrganizationId = { openOrganization },
             now = { clock }, newId = { ids.removeFirst() }, signedInUid = { signedIn }, accessNow = { access },
         ) to store
     }
@@ -471,20 +472,70 @@ class BookingSaverTest {
         assertEquals("fp-B-9", payload.replaced.single().fingerprint)
     }
 
-    @Test fun aReplacedBookingOnASignedTimesheetGivesTheDeletesWarningAndStillReplaces() = runTest {
-        stored("B-9")
-        val asked = mutableListOf<String>()
-        val sheets = BookedPersonSheets { org, booking, _, _, zone ->
-            asked += "$org/${booking.collection}/${booking.id}/$zone"
-            listOf(saverInput("SIGNED_SHEET"))
+    /** `bookingReplaceSignedTimesheetQuestion` as the contract's "26 Dec: a day on a signed timesheet" has it. */
+    private val signedQuestion = """{"message":"This day is on a signed timesheet. If it has not been exported, it goes back to the person to review and sign again. An exported timesheet does not change.\n\nReplace the booking anyway?","confirmLabel":"OK","cancelLabel":"Cancel","nothingSavedMessage":"Not replaced — nothing was saved."}"""
+    private val noPeople = BookingSavePeople(emptyList(), emptyList())
+    private val refusedInItsOwnWords: Pair<String, (JsonArray) -> JsonElement> = "bookingSaveOutcome" to { a ->
+        val only = a[0].jsonObject.getValue("results").jsonArray.single().jsonObject
+        Json.parseToJsonElement("""{"kind":"notSaved","title":"Booking not saved","message":${only.getValue("message")},"clearsSelection":false,"closesScreen":false}""")
+    }
+
+    @Test fun aReplaceOfABookingOnASignedTimesheetAsksBeforeAnythingIsWritten() = runTest {
+        for (offline in listOf(false, true)) {
+            sink.committed.clear()
+            stored("B-9")
+            online.value = !offline
+            val read = mutableListOf<String>()
+            val questions = mutableListOf<JsonArray>()
+            val sheets = BookedPersonSheets { org, booking, _, _, zone ->
+                read += "$org/${booking.collection}/${booking.id}/$zone"
+                listOf(saverInput("SIGNED_SHEET"))
+            }
+            val said = mutableListOf<ReplaceSignedQuestion>()
+            lateinit var store: OutboxStore
+            val (saver, kept) = saver(engine("bookingReplaceSignedTimesheetQuestion" to { a -> questions += a; Json.parseToJsonElement(signedQuestion) }), sheets = sheets, ask = {
+                assertTrue(sink.committed.isEmpty() && store.entries.value.isEmpty())
+                said += it
+                true
+            })
+            store = kept
+            val report = saver.save(session, input("CLASH_REPLACE").copy(people = noPeople))
+            assertOutcome(if (offline) PENDING_SYNC else CONFIRMED, report.outcome)
+            assertEquals(listOf("o1/bookings/B-9/Europe/London"), read)
+            assertEquals(listOf(saverInput("SIGNED_SHEET")), questions.single()[0].jsonObject.getValue("sheets").jsonArray.toList())
+            assertEquals(listOf("OK", "Cancel"), said.single().let { listOf(it.confirmLabel, it.cancelLabel) })
+            assertEquals(if (offline) 0 else 1, sink.committed.size)
         }
-        val (saver, _) = saver(engine(), sheets = sheets)
-        val report = saver.save(session, input("CLASH_REPLACE").copy(people = BookingSavePeople(emptyList(), emptyList())))
-        assertOutcome(CONFIRMED, report.outcome)
-        val warning = SAVER_RULE_CALLS.first { it.first == "bookingDeleteSignedTimesheetWarning" }.third
-        assertEquals(Json.parseToJsonElement(warning).jsonPrimitive.content, report.replaceWarning)
-        assertEquals(listOf("o1/bookings/B-9/Europe/London"), asked)
-        assertEquals(1, sink.committed.size)
+    }
+
+    @Test fun cancelOnTheQuestionBeforeAReplaceSavesNothingAndSaysSo() = runTest {
+        stored("B-9")
+        val sheets = BookedPersonSheets { _, _, _, _, _ -> listOf(saverInput("SIGNED_SHEET")) }
+        val (saver, store) = saver(engine("bookingReplaceSignedTimesheetQuestion" to { _ -> Json.parseToJsonElement(signedQuestion) }, refusedInItsOwnWords), sheets = sheets, ask = { false })
+        val report = saver.save(session, input("CLASH_REPLACE").copy(people = noPeople))
+        assertOutcome(NOT_SAVED, report.outcome, "Not replaced — nothing was saved.")
+        assertTrue(sink.committed.isEmpty() && store.entries.value.isEmpty())
+        assertTrue(followedUp.isEmpty())
+    }
+
+    /** No signed timesheet holds the day, or none can be read: nothing is asked. No rulebook answer: nothing is saved. */
+    @Test fun aReplaceIsAskedAboutOnlyWhenTheRulebookSaysSo() = runTest {
+        stored("B-9")
+        val signed = BookedPersonSheets { _, _, _, _, _ -> listOf(saverInput("SIGNED_SHEET")) }
+        val never: suspend (ReplaceSignedQuestion) -> Boolean = { error("nothing to ask") }
+        val asked = input("CLASH_REPLACE").copy(people = noPeople)
+        val (free, _) = saver(engine("bookingReplaceSignedTimesheetQuestion" to { _ -> JsonNull }), sheets = signed, ask = never)
+        assertOutcome(CONFIRMED, free.save(session, asked).outcome)
+        stored("B-9")
+        val (unread, _) = saver(engine(), sheets = { _, _, _, _, _ -> emptyList() }, ask = never)
+        assertOutcome(CONFIRMED, unread.save(session, asked).outcome)
+        stored("B-9")
+        sink.committed.clear()
+        for (noAnswer in listOf(
+            saver(engine("bookingReplaceSignedTimesheetQuestion" to { _ -> JsonPrimitive("no") }), sheets = signed, ask = never),
+            saver(engine(), sheets = { _, _, _, _, _ -> null }, ask = never),
+        )) assertEquals(BookingSaveOutcome.RulesUnavailable, noAnswer.first.save(session, asked).outcome)
+        assertTrue(sink.committed.isEmpty())
     }
 
     // MARK: - Who it is filed under, which company

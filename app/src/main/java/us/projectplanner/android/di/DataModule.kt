@@ -188,6 +188,7 @@ import us.projectplanner.android.data.BookingSaver
 import us.projectplanner.android.data.replaceFollowUps
 import us.projectplanner.android.data.SubcontractorBookingSaver
 import us.projectplanner.android.data.LateRefusals
+import us.projectplanner.android.data.ReplaceQuestions
 import us.projectplanner.android.data.offline.OutboxSync
 import us.projectplanner.android.data.offline.ReplaySessionContext
 import kotlinx.coroutines.flow.map
@@ -592,6 +593,10 @@ object DataModule {
         queued = replayer,
     )
 
+    /** The question before a Replace of a booking on a signed timesheet: one for the whole app, over whichever page is open. */
+    @Provides @Singleton
+    fun provideReplaceQuestions(): ReplaceQuestions = ReplaceQuestions()
+
     /** Late refusals of booking writes, for the app-wide "Change not saved" alert (iOS `SDKPendingWrites.lateRefusal`). */
     @Provides @Singleton
     fun provideLateRefusals(replayContext: ReplaySessionContext): LateRefusals =
@@ -599,8 +604,8 @@ object DataModule {
 
     /**
      * A booking save (S4, wired by the Schedule booking wizard, S5; iOS `ScheduleOperativeView.proceedWithBooking`):
-     * the "You've Been Booked" notices ([BookingLeaveNotices]), the Replace's signed-timesheet warning
-     * ([SignedTimesheetSheets]), the company-switch check (the open session's organisation), the account check and a
+     * the "You've Been Booked" notices ([BookingLeaveNotices]), the question before a Replace on a signed
+     * timesheet ([SignedTimesheetSheets], [ReplaceQuestions]), the company-switch check (the open session's organisation), the account check and a
      * late refusal's alert. One for the whole app: its saves run one after the other.
      * What a Replace deletes is told as "Booking cancelled" and the overtime reopen notice. Notices run in the app's scope.
      */
@@ -616,6 +621,7 @@ object DataModule {
         lateRefusals: LateRefusals,
         cancelled: BookingCancelledNotifier,
         reopened: OvertimeReopenNotifier,
+        replaceQuestions: ReplaceQuestions,
     ): BookingSaver = BookingSaver(
         engine = engine,
         writer = writer,
@@ -624,6 +630,7 @@ object DataModule {
         online = connectivity.isOnline,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         signedSheets = sheets,
+        askReplace = replaceQuestions::ask,
         // For each booking a Replace deletes: "Booking cancelled" (RULEBOOK §13) and the overtime reopen notice (§25).
         replaceFollowUps = cancelled.replaceFollowUps().and(reopened.replaceFollowUps()),
         openOrganizationId = replayContext::openOrganizationId,

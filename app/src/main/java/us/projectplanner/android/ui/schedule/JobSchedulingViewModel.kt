@@ -640,7 +640,7 @@ class JobSchedulingViewModel @Inject constructor(
 
     /**
      * After a quick add saved: a confirmed save shows nothing (iOS buzzes only); any other outcome shows the rulebook's
-     * `bookingSaveOutcome` words on the grid, and a Replace's signed-timesheet warning follows.
+     * `bookingSaveOutcome` words on the grid.
      */
     private fun quickAddSaved(closed: QuickAddClosed) {
         closed.words?.let { words ->
@@ -650,10 +650,6 @@ class JobSchedulingViewModel @Inject constructor(
                 else -> GridEditRouting.Outcome.NotSaved(BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.NOT_SAVED))
             }
             post(outcome, words, GridEditRouting.lateReason(outcome, words, about = ""))
-        }
-        closed.replaceWarning?.let {
-            val warned = GridEditRouting.Outcome.Deleted(BookingEditRouting.Outcome.DeletedWithWarning(it))
-            post(warned, late = GridEditRouting.lateReason(warned, null, about = ""))
         }
     }
 
