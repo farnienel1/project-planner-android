@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -57,8 +58,13 @@ import us.projectplanner.android.ui.booking.BookingEditOptions
 import us.projectplanner.android.ui.booking.BookingEditorController
 import us.projectplanner.android.ui.booking.BookingLeaveGate
 import us.projectplanner.android.ui.booking.followDeleteGate
+import us.projectplanner.android.ui.booking.followMoveJobs
 import us.projectplanner.android.ui.booking.followPayeNote
+import us.projectplanner.android.data.BookedAlready
 import us.projectplanner.android.data.BookingLeaveCheck
+import us.projectplanner.android.data.BookingMoveJobs
+import us.projectplanner.android.data.BookingMovePeople
+import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.LeavePeople
 import us.projectplanner.android.data.DailyOverviewData
 import us.projectplanner.android.data.DailyOverviewState
@@ -70,6 +76,7 @@ import us.projectplanner.android.rulebook.dailyOverviewStandardHoursLabel
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.pageDayKey
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
+import us.projectplanner.android.ui.schedulewizard.ScheduleBookingModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.dates.DayPickerBounds
 import us.projectplanner.android.rulebook.overviewDayWords
@@ -176,6 +183,9 @@ class DailyOverviewViewModel @Inject constructor(
 
     private val leaveCheck = BookingLeaveCheck(engine)
 
+    /** The jobs Edit booking may move a booking to (web's Daily Overview booking sheet). */
+    private var moveJobs: BookingMoveJobs? = null
+
     private val notices = BookingNotices()
 
     /**
@@ -253,6 +263,9 @@ class DailyOverviewViewModel @Inject constructor(
             // Bank holidays: the region's, from Nager.Date through `bankHolidaysForRegion` (known issue #9).
             days.withLock {
                 // Inside the lock, so a page's day asked for meanwhile ([showDay]) is applied here, never overwritten.
+                moveJobs = BookingMoveJobs(engine, session.organizationId, session.timeZone) {
+                    BookingMovePeople(org.storedRoster.first().rows.documents, (org.operatives.first() as? Live.Rows)?.stored.orEmpty())
+                }
                 data.value = session to DailyOverviewData(engine, org, shared.listener, session, shared.bankHolidays, viewModelScope)
                 showDayNow(pendingDay)
                 pendingDay = null
@@ -552,6 +565,7 @@ class DailyOverviewViewModel @Inject constructor(
         // An online-only delete (a firm's booking) is greyed out while offline, with the rulebook's message.
         followDeleteGate(scope, engine, offlineGate, connectivity.isOnline, controller)
         followPayeNote(scope, engine, personPay, session, state.users, state.operatives, controller)
+        moveJobs?.let { moves -> followMoveJobs(scope, retryAsks, controller, state.jobsUnread) { moves.choices(state, edit.booking) } }
     }
 
     /**
@@ -621,7 +635,7 @@ class DailyOverviewViewModel @Inject constructor(
                 ) {
                     sends.launch {
                         say(session, BookingEditRouting.editOutcome(
-                            bookingEditor.saveEdit(session, target.access, target.booking, request.next, request.rate, request.summary)
+                            bookingEditor.saveEdit(session, target.access.copy(movedToJob = request.movedTo), target.booking, request.next, request.rate, request.summary)
                                 .withFeedback(FeedbackEvent.BOOKING_EDITED),
                             target,
                         ), target.about)
@@ -654,7 +668,10 @@ class DailyOverviewViewModel @Inject constructor(
     private fun leavePeople(session: Session, historic: Boolean): LeavePeople? {
         val (shownSession, state) = (if (historic) shownHistoric else shown) ?: return null
         if (shownSession != session) return null
-        return LeavePeople(leave = state.holidays, users = state.users, operatives = state.operatives)
+        return LeavePeople(
+            leave = state.holidays, users = state.users, operatives = state.operatives,
+            booked = ScheduleBookingModel.workingHours(state.settings)?.let { hours -> BookedAlready(state.labourRows, state.managerRows, state.jobs, state.twinSmallWorks, hours) },
+        )
     }
 
     /** The screen has shown the notice [id] (a newer one stays). */

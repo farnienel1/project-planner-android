@@ -674,28 +674,29 @@ private fun kindName(kind: String) = if (kind == "smallWorks") R.string.site_aud
 // MARK: - The job (iOS SiteAuditProjectPickerView)
 
 @Composable
-private fun JobPickerPage(
+internal fun JobPickerPage(
     projects: PageState<SiteAuditJobChoice>,
     smallWorks: PageState<SiteAuditJobChoice>,
     tab: String,
     onTab: (String) -> Unit,
     onClose: () -> Unit,
+    pageTag: String = "siteAuditJob",
     onPick: (SiteAuditJob) -> Unit,
 ) {
     var small by rememberSaveable { mutableStateOf(false) }
-    PPPage(title = stringResource(if (small) R.string.site_audit_small_works else R.string.site_audit_projects), tag = "siteAuditJob", onBack = onClose) {
+    PPPage(title = stringResource(if (small) R.string.site_audit_small_works else R.string.site_audit_projects), tag = pageTag, onBack = onClose) {
         item {
             Chips {
-                Chip(stringResource(R.string.site_audit_projects), !small, "siteAuditJob.projects") { small = false }
-                Chip(stringResource(R.string.site_audit_small_works), small, "siteAuditJob.smallWorks") { small = true }
+                Chip(stringResource(R.string.site_audit_projects), !small, "$pageTag.projects") { small = false }
+                Chip(stringResource(R.string.site_audit_small_works), small, "$pageTag.smallWorks") { small = true }
             }
         }
-        item { Chips { JOB_TABS.forEach { (id, name) -> Chip(stringResource(name), tab == id, "siteAuditJob.tab.$id") { onTab(id) } } } }
-        stateItems(if (small) smallWorks else projects, "siteAuditJob") { choice ->
+        item { Chips { JOB_TABS.forEach { (id, name) -> Chip(stringResource(name), tab == id, "$pageTag.tab.$id") { onTab(id) } } } }
+        stateItems(if (small) smallWorks else projects, pageTag) { choice ->
             val jobs = if (tab == ALL_JOBS) choice.jobs else choice.jobs.filter { it.id in choice.tabs[tab].orEmpty() }
             if (jobs.isEmpty()) item {
                 UnavailableNotice(
-                    Icons.Rounded.FolderOpen, stringResource(if (small) R.string.site_audit_no_small_works else R.string.site_audit_no_projects), "siteAuditJob.empty",
+                    Icons.Rounded.FolderOpen, stringResource(if (small) R.string.site_audit_no_small_works else R.string.site_audit_no_projects), "$pageTag.empty",
                     // iOS names the chosen filter: "Nothing is upcoming in this list. Try another filter."
                     detail = stringResource(R.string.site_audit_no_jobs_in_filter, stringResource(JOB_TABS.first { it.first == tab }.second).lowercase()),
                 )
@@ -703,7 +704,7 @@ private fun JobPickerPage(
             else itemsIndexed(jobs, key = { index, job -> "$index-${job.id}" }) { _, job ->
                 PPCard {
                     MenuRow(
-                        jobLine(job.jobNumber, job.siteName), if (small) Icons.Rounded.Construction else Icons.Rounded.Folder, "siteAuditJob.row.${job.id}",
+                        jobLine(job.jobNumber, job.siteName), if (small) Icons.Rounded.Construction else Icons.Rounded.Folder, "$pageTag.row.${job.id}",
                         onClick = { onPick(job) }, subtitle = job.address, family = if (small) PPFamily.Trade else PPFamily.Sites, titleWeight = FontWeight.Medium,
                     )
                 }

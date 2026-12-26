@@ -59,12 +59,13 @@ object BookingEditRouting {
 
     /**
      * Whether Save asks the leave clash gate first (known issue #56): a labour or manager schedule booking whose slot or
-     * times change, as iOS's five edit saves do, or one the editor says to ask about anyway ([BookingEditRequest.Save.asksLeave]).
+     * times change, as iOS's five edit saves do, one the editor says to ask about anyway ([BookingEditRequest.Save.asksLeave]),
+     * or one moved to another job (web asks before every move).
      * A subcontractor booking never (iOS `SubcontractorBookingEditSheet` has no gate).
      */
     fun leaveGateRuns(collection: String, request: BookingEditRequest.Save): Boolean =
         (collection == BookingCollection.LABOUR || collection == BookingCollection.MANAGER_SCHEDULE) &&
-            (timesChanged(request.next) || request.asksLeave)
+            (timesChanged(request.next) || request.asksLeave || request.movedTo != null)
 
     private val SLOT_FIELDS = listOf("timeSlot", "workStartTime", "workEndTime")
 

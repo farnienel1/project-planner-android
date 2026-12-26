@@ -118,7 +118,7 @@ sealed interface BookingEditResult {
 
     /**
      * Android cannot write this edit correctly yet and wrote nothing: a date-like field as an instant (web P51,
-     * known issue #49), or a manager schedule booking field outside times and break (web P52).
+     * known issue #49), or a manager schedule booking field outside times, break and a move's place.
      */
     data class WaitsForUpdate(val message: String) : BookingEditResult
 
@@ -136,8 +136,7 @@ sealed interface BookingEditResult {
 }
 
 /**
- * Edits and deletes existing labour (`bookings`), manager schedule (`managerSiteBookings`, times and break only until
- * web P52) and subcontractor (`subcontractorBookings`) bookings (wave 3 slice 3B; parity A26 edit sheets, A29 cell
+ * Edits and deletes existing labour (`bookings`), manager schedule (`managerSiteBookings`: times, break and the job) and subcontractor (`subcontractorBookings`) bookings (wave 3 slice 3B; parity A26 edit sheets, A29 cell
  * edit, A32, A33 edit). The data layer the part C screens call; no screen here.
  *
  * Every decision is the rulebook's (BookingEditRules.kt, BookingOfflineRules.kt); this class only reads the booking
@@ -251,7 +250,7 @@ class BookingEditor(
      *   screen's copy holds them already or not.
      * @param next ONLY the fields the screen changed (BookingEditRules.kt: a `date` / `updatedAt` in it gets written).
      *   A times edit passes the slot group (`timeSlot`, `workStartTime`, `workEndTime`, `isBreakRemoved`); null removes
-     *   an optional field. A manager schedule booking takes the slot group only, until web P52.
+     *   an optional field. A manager schedule booking takes the slot group, and its place group with a move.
      * @param rate Edit Booking's overtime rate when the screen changed it (labour and manager schedule bookings); null
      *   leaves the stored rate alone. A rate the rulebook calls invalid answers [BookingEditResult.Invalid].
      * @param summary the booking after the change, for "Not synced" if a queued edit is refused.
@@ -277,9 +276,10 @@ class BookingEditor(
             is Read.Row -> r.row
         }
         if (booking.collection == BookingCollection.MANAGER_SCHEDULE) {
-            // Until web P52 gives the normalised `next` shape, only the fields this slice can pass as iOS does.
+            // The slot group, and with a move the place group (web's Daily Overview booking sheet writes the same two).
             val slotGroup = engine.constantStrings(SLOT_GROUP) ?: return BookingEditResult.RulesUnavailable
-            if (next.keys.any { it !in slotGroup }) return BookingEditResult.WaitsForUpdate(BookingReplay.WAITS_FOR_UPDATE)
+            val placeGroup = if (access.movedToJob == null) emptyList() else engine.constantStrings(PLACE_GROUP) ?: return BookingEditResult.RulesUnavailable
+            if (next.keys.any { it !in slotGroup && it !in placeGroup }) return BookingEditResult.WaitsForUpdate(BookingReplay.WAITS_FOR_UPDATE)
         }
         if (rate != null && booking.collection == BookingCollection.SUBCONTRACTOR) {
             // Subcontractor bookings carry no overtime rate (`overtimeRateControl` is for labour and manager bookings).
@@ -575,6 +575,9 @@ class BookingEditor(
 
         /** The rulebook's slot write group constant (`timeSlot`, `workStartTime`, `workEndTime`, `isBreakRemoved`). */
         private const val SLOT_GROUP = "BOOKING_SLOT_WRITE_GROUP"
+
+        /** A manager schedule booking's place: its kind, its job and the job's collection, written together. */
+        private const val PLACE_GROUP = "MANAGER_SITE_BOOKING_LOCATION_WRITE_GROUP"
 
         private const val RATE_FIELD = "otMultiplierOverride"
 
