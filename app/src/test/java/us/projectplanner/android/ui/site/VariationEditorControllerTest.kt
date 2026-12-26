@@ -107,7 +107,7 @@ class VariationEditorControllerTest {
                 "variationMaterialQuantityError" -> if (first == text("0") || first == text("")) text("Too small.") else JsonNull
                 "variationTradeOptions" -> JsonArray((listOf("Electrician", "Plumber").map(::text) + first as JsonArray).distinctBy { (it as JsonPrimitive).content.lowercase() })
                 "variationLabourTwin" -> (first as JsonArray).firstOrNull { (it as JsonObject)["trade"] == args[1] }?.let { (it as JsonObject)["id"] } ?: JsonNull
-                "variationLabourTwinWarning" -> row("bold" to text("${args[0].jsonPrimitive.content} is there"), "rest" to text(" at ${args[1].jsonPrimitive.content}."))
+                "variationLabourTwinWarning" -> row("bold" to text("${(first as JsonPrimitive).content} is there"), "rest" to text(" at ${(args[1] as JsonPrimitive).content}."))
                 "variationLabourMergedLine" -> ((num(o["hours"]) + num((args[1] as JsonObject)["operatives"]) * num((args[1] as JsonObject)["hoursEach"]))).let { hours ->
                     JsonObject(o + mapOf("operatives" to JsonPrimitive(1), "hoursEach" to JsonPrimitive(hours), "hours" to JsonPrimitive(hours)))
                 }
