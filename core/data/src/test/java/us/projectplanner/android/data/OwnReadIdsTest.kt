@@ -43,6 +43,9 @@ class OwnReadIdsTest {
         return strings((listOf(account.text("id")!!) + list(account["formerIds"]) + list(account["aliasIds"]) + rows).distinct())
     }
 
+    /** What the booking plan was last given as `formerLoginIds`; null: nothing. */
+    private var formerIds: List<String>? = null
+
     /** What the booking plan was last given as `ownManagerBookingIds`. */
     private var managerIds: List<String> = emptyList()
 
@@ -68,6 +71,11 @@ class OwnReadIdsTest {
             val elsewhere = read["ownReadsOnly"] == JsonPrimitive(true) && account.text("homeOrganizationId") != read.text("organizationId")
             accountIds(if (elsewhere) JsonObject(account - "formerIds" - "aliasIds") else account, a[1].jsonArray)
         },
+        "formerLoginReadIds" to { a ->
+            val read = a[2].jsonObject
+            val elsewhere = read["ownReadsOnly"] == JsonPrimitive(true) && a[0].jsonObject.text("homeOrganizationId") != read.text("organizationId")
+            strings(if (elsewhere) list(a[0].jsonObject["formerIds"]) else emptyList())
+        },
         "securitySwitchOn" to { a -> JsonPrimitive(a[2] == JsonPrimitive("enforcedReads") && enforcedReads) },
         "operativeOwnLeaveEnabled" to { _ -> JsonPrimitive(operativeOwnLeave) },
         "dayKeyInOrganizationZone" to { a -> JsonPrimitive((a[0] as JsonPrimitive).content.take(10)) },
@@ -75,7 +83,7 @@ class OwnReadIdsTest {
         "organizationDayStartMs" to { a -> JsonPrimitive(Instant.parse((a[0] as JsonPrimitive).content + "T00:00:00Z").toEpochMilli()) },
         "bookingLoadStart" to { _ -> figuresObj("startDayKey" to "2026-12-21", "reload" to false) },
         // Each plan asks for just the ids it was given.
-        "bookingQueryPlan" to { a -> managerIds = list(a.last().jsonObject["ownManagerBookingIds"]); plan("bookings", "kind" to "own", "field" to "operativeId", "op" to "in", "values" to a.last().jsonObject["ownBookingIds"]) },
+        "bookingQueryPlan" to { a -> managerIds = list(a.last().jsonObject["ownManagerBookingIds"]); formerIds = a.last().jsonObject["formerLoginIds"]?.let(::list); plan("bookings", "kind" to "own", "field" to "operativeId", "op" to "in", "values" to a.last().jsonObject["ownBookingIds"]) },
         "leaveQueryPlan" to { a ->
             val ids = a.last().jsonObject["ownIds"]
             JsonObject(plan("holidayBookings", "kind" to "own", "anyOf" to listOf("userId", "operativeId").map { figuresObj("field" to it, "op" to "in", "values" to ids) }) + ("readsEveryLeave" to JsonPrimitive(false)))
@@ -206,5 +214,23 @@ class OwnReadIdsTest {
         enforcedReads = false
         asked(bothLogins, rows = listOf(row), otherCompany = true)
         assertEquals("another company, switch off", every, managerIds.sorted())
+    }
+
+    /**
+     * Rulebook 1.194.0 (§17, point 93): in another company the old logins that read leaves out are named apart, by the
+     * bookings' own switch, so each is a read of its own. At home, or with the switch off, there is nothing to name.
+     */
+    @Test fun anOldLoginIsNamedApartInAnotherCompanyOnly() = runTest {
+        asked(bothLogins, rows = listOf(row), otherCompany = true)
+        assertEquals("another company, switch on", listOf("u1-old"), formerIds)
+        operativeOwnLeave = false
+        asked(bothLogins, otherCompany = true)
+        assertEquals("the leave switch has no say", listOf("u1-old"), formerIds)
+        enforcedReads = false
+        asked(bothLogins, otherCompany = true)
+        assertEquals("another company, switch off", null, formerIds)
+        enforcedReads = true
+        asked(bothLogins, rows = listOf(row))
+        assertEquals("at home", null, formerIds)
     }
 }

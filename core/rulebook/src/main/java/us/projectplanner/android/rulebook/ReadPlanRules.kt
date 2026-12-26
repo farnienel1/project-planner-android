@@ -89,6 +89,21 @@ suspend fun RulebookEngine.ownReadIdsForAccount(
     return call("ownReadIdsForAccount", args(account, operatives, read)).valueOrNull().asStrings()
 }
 
+/**
+ * `formerLoginReadIds(account, operatives, { organizationId, ownReadsOnly })` (1.194.0, §17 point 93): the logins the person had
+ * before that [ownReadIdsForAccount] leaves out in the open company, asked with the same words. Each is a read of its own that the
+ * security rules may refuse ([bookingQueryPlan]'s `formerLoginIds`). None at home. iOS has no wrapper yet (its first update after launch).
+ */
+suspend fun RulebookEngine.formerLoginReadIds(
+    account: JsonObject,
+    operatives: JsonArray,
+    organizationId: String,
+    ownReadsOnly: Boolean,
+): List<String>? {
+    val read = JsonObject(mapOf("organizationId" to JsonPrimitive(organizationId), "ownReadsOnly" to JsonPrimitive(ownReadsOnly)))
+    return call("formerLoginReadIds", args(account, operatives, read)).valueOrNull().asStrings()
+}
+
 /** [bookingIdsForAccount] for each of [accounts], in order (every call carries the operatives: [tripSizeCarrying]). Null when any had no answer. */
 suspend fun RulebookEngine.bookingIdsForAccounts(accounts: List<JsonObject>, operatives: JsonArray): List<List<String>>? {
     if (accounts.isEmpty()) return emptyList()
@@ -128,8 +143,9 @@ sealed interface PlannedQuery {
      * [skipRefused]: a list read under many ids where the security rules may refuse some (an old login whose people
      * record is gone). When they refuse the whole read, each value is asked on its own and only the refused ones are left
      * out, named in `PlannedRows.skipped` (web `queryIdsSkippingRefused`). Never set where the answer is signed or paid
-     * from: a refused read there must stay a failed one. The one exception is the rulebook's own: an operative's days from
-     * when they were a manager ([bookingQueryPlan], 1.183.0), where a refusal means none. Not used together with [newest].
+     * from: a refused read there must stay a failed one. The exceptions are the rulebook's own, where a refusal means none
+     * ([bookingQueryPlan]): an operative's days from when they were a manager (1.183.0), and a login from before in another
+     * company, which the plan itself marks `mayBeRefused` (1.194.0). Not used together with [newest].
      *
      * With [op] [ID_STARTS_WITH] ([field] is then [DOCUMENT_ID]): the documents whose own id starts with one of the values.
      */
@@ -186,7 +202,8 @@ internal fun plannedQueries(plan: JsonElement?): List<PlannedQuery>? {
                         val limit = (q["limit"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull?.toInt()?.takeIf { it > 0 } ?: return null
                         PlannedQuery.Newest(q["orderBy"].asText() ?: return null, limit)
                     }
-                    PlannedQuery.Where(collection, q["field"].asText() ?: return null, op, q["values"].asStrings() ?: return null, newest)
+                    val refusable = (q["mayBeRefused"] as? JsonPrimitive)?.booleanOrNull == true
+                    PlannedQuery.Where(collection, q["field"].asText() ?: return null, op, q["values"].asStrings() ?: return null, newest, skipRefused = refusable)
                 }
             }
             else -> return null
@@ -215,7 +232,7 @@ suspend fun RulebookEngine.jobQueryPlan(viewer: JsonObject, documentIds: List<St
     )
 
 /**
- * `bookingQueryPlan(viewer, visibleJobIds, { ownBookingIds, ownManagerBookingIds, enforced })`: the reads of `bookings`,
+ * `bookingQueryPlan(viewer, visibleJobIds, { ownBookingIds, ownManagerBookingIds, formerLoginIds, enforced })`: the reads of `bookings`,
  * `managerSiteBookings` and `subcontractorBookings`. iOS: `FirebaseBackend.bookingReadSources` (which passes
  * `ownBookingIds` only when it has some; so does this).
  *
@@ -224,16 +241,21 @@ suspend fun RulebookEngine.jobQueryPlan(viewer: JsonObject, documentIds: List<St
  * before. The security rules refuse that read until the ones of 1.183.0 are published, and a refusal means none, never a
  * failed read (web marks it `optional`): the query comes back with [PlannedQuery.Where.skipRefused]. Any other error is a
  * failed read as ever. iOS has no `ownManagerBookingIds` yet.
+ *
+ * [formerLoginIds] ([formerLoginReadIds], 1.194.0): their own labour bookings under a login from before in another company,
+ * one read for each id, never together with another id. The plan marks them `mayBeRefused`: a refusal means none here too.
  */
 suspend fun RulebookEngine.bookingQueryPlan(
     viewer: JsonObject,
     ownBookingIds: List<String>,
     enforced: Boolean,
     ownManagerBookingIds: List<String>? = null,
+    formerLoginIds: List<String> = emptyList(),
 ): List<PlannedQuery>? {
     val options = buildMap {
         if (ownBookingIds.isNotEmpty()) put("ownBookingIds", strings(ownBookingIds))
         ownManagerBookingIds?.let { put("ownManagerBookingIds", strings(it)) }
+        if (formerLoginIds.isNotEmpty()) put("formerLoginIds", strings(formerLoginIds))
         put("enforced", JsonPrimitive(enforced))
     }
     return plannedQueries(call("bookingQueryPlan", args(viewer, JsonArray(emptyList()), JsonObject(options))).valueOrNull())

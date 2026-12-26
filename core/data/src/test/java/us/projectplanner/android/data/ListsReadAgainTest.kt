@@ -106,6 +106,7 @@ class ListsReadAgainTest {
             "personIdSet" to { strings(ids) },
             "bookingIdsForAccount" to { strings(ids) },
             "ownReadIdsForAccount" to { strings(ids) },
+            "formerLoginReadIds" to { JsonArray(emptyList()) },
             // The packed rule's shape: from the earliest day needed, earlier than what is downloaded only.
             "bookingLoadStart" to { a ->
                 val ask = a[0].jsonObject

@@ -98,12 +98,15 @@ class OperativeSheetReadsTest {
         "personIdSet" to { a -> list(ids(a[0].jsonObject, empty)) },
         "bookingIdsForAccount" to { a -> accountIds(a) },
         "ownReadIdsForAccount" to { a -> accountIds(a) },
+        "formerLoginReadIds" to { empty },
         "overtimePersonIds" to { a -> a[0].jsonObject.let { o -> list(ids(o.getValue("person").jsonObject, o.getValue("operatives").jsonArray)) } },
         "bookingLoadStart" to { json("""{"startDayKey":null,"reload":false}""") },
         "bookingQueryPlan" to { a ->
             val queries = if (a[0].jsonObject["uid"] == JsonPrimitive("mia")) """{"kind":"all","collection":"bookings"},{"kind":"all","collection":"managerSiteBookings"},{"kind":"all","collection":"subcontractorBookings"}"""
             else listOfNotNull(
                 """{"kind":"own","collection":"bookings","field":"operativeId","op":"in","values":${a[2].jsonObject.getValue("ownBookingIds")}}""",
+                *a[2].jsonObject["formerLoginIds"]?.jsonArray.orEmpty()
+                    .map { """{"kind":"own","collection":"bookings","field":"operativeId","op":"in","values":[$it],"mayBeRefused":true}""" }.toTypedArray(),
                 a[2].jsonObject["ownManagerBookingIds"]?.let { """{"kind":"own","collection":"managerSiteBookings","field":"userId","op":"in","values":$it}""" },
             ).joinToString(",")
             json("""{"queries":[$queries]}""")
@@ -560,6 +563,34 @@ class OperativeSheetReadsTest {
             assertEquals("his logins, never his Operatives row", listOf("sam", "sam-old"), reads.askedFor("managerSiteBookings").sorted())
             assertEquals(what, if (read) JsonPrimitive("sam") else null, managerDaysAsked?.get("personId"))
             assertEquals("$what: read, and there is none", if (read) empty else null, managerDaysAsked?.get("otherSheets"))
+        }
+    }
+
+    /**
+     * Rulebook 1.194.0 (§17, point 93): in another company a booking under a login he had before is read on its own. The
+     * security rules answer a login that is gone and refuse one that is still there: that one read is then no bookings, and
+     * the rest of the page is read, shown and signed as before.
+     */
+    @Test fun aBookingUnderALoginFromBeforeIsReadOnItsOwnAndRefusedIsNone() = switchOffAndOn { on ->
+        val data = stored + ("bookings" to stored.getValue("bookings") + booking("sam-was"))
+        val former = movedRules + mapOf<String, (JsonArray) -> JsonElement>("formerLoginReadIds" to { list(listOf("sam-was")) })
+        for (gone in listOf(true, false)) {
+            val rules = Rules("sam", on, data = data, published = true)
+            // The rules take `sam-was` in a read of its own, once that login is gone; never beside another id.
+            val reads = object : PlannedListener by rules {
+                override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
+                    val (was, rest) = queries.filterIsInstance<PlannedQuery.Where>().partition { "sam-was" in it.values }
+                    if (was.isEmpty()) return rules.listen(organizationId, queries, dateFromMs)
+                    assertEquals("alone, and a refusal of it is none", listOf(PlannedQuery.Where("bookings", "operativeId", "in", listOf("sam-was"), skipRefused = true)), was)
+                    val now = rules.listen(organizationId, rest, dateFromMs)
+                    return if (gone) now.map { it.copy(documents = it.documents + booking("sam-was")) } else now.map { it.copy(skipped = listOf("sam-was")) }
+                }
+            }
+            val load = ownSheet(pages("sam", reads, on, former), "sam")
+            val what = "switch $on, the login gone $gone"
+            assertEquals(what, listOf("line-b-sam", "line-b-sam-row") + if (gone) listOf("line-b-sam-was") else emptyList(), lines(load))
+            assertTrue(what, load.value.signing!!.offer is SignOffer.Open)
+            assertFalse(what, load.offline)
         }
     }
 

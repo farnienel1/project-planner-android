@@ -66,6 +66,7 @@ class DailyOverviewMayPublishTest {
             "taskViewerRole" -> obj("isOperativeMode" to false)
             "effectivePermissions" -> obj("projects" to true, "smallWorks" to true)
             "personIdSet", "bookingIdsForAccount", "ownReadIdsForAccount" -> json(listOf("u1"))
+            "formerLoginReadIds" -> JsonArray(emptyList())
             "securitySwitchOn", "operativeOwnLeaveEnabled", "isLegacyPlaceholderDocumentId" -> JsonPrimitive(false)
             "bookingQueryPlan" -> plan("bookings", "managerSiteBookings", "subcontractorBookings")
             "jobQueryPlan" -> plan("projects", "smallWorks")

@@ -31,7 +31,7 @@ data class DocumentBrandRow(
 )
 
 /**
- * `documentBrandRow({ y, right, maxWidth, name, logo, logoPadding, nameOverflow: 'continue' })`: the row for [name] and a
+ * `documentBrandRow({ y, right, maxWidth, name, logo, logoPadding, nameOverflow: 'continue', drawsAllLetters: true })`: the row for [name] and a
  * logo of [logoWidth] by [logoHeight] pixels (none: the name alone), its top at [y] and ending at [right]. A name that is too long comes back in
  * [DocumentBrandRow.nameRest], never cut. iOS: `CanonicalBusinessEngine.documentBrandRow`.
  */
@@ -47,6 +47,8 @@ suspend fun RulebookEngine.documentBrandRow(
             "logo" to if (logoWidth == null || logoHeight == null) JsonNull else JsonObject(mapOf("width" to JsonPrimitive(logoWidth), "height" to JsonPrimitive(logoHeight))),
             "logoPadding" to JsonPrimitive(logoPadding),
             "nameOverflow" to JsonPrimitive("continue"),
+            // Android finds a font for every letter, so none is replaced (1.193.0).
+            "drawsAllLetters" to JsonPrimitive(true),
         ),
     )
     return (call("documentBrandRow", JsonArray(listOf(input))).valueOrNull() as? JsonObject)?.let(::brandRow)

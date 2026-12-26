@@ -21,6 +21,8 @@ import org.junit.Assume.assumeTrue
 import org.junit.BeforeClass
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.bookingQueryPlan
 import us.projectplanner.android.rulebook.text
 import java.time.Instant
 
@@ -172,19 +174,30 @@ class OwnReadsRulesEmulatorTest {
 
     /**
      * The same person through the app (known issue #730, P727): it asks for what is theirs in the second company, so their
-     * bookings and leave there load. What is filed under the old login stays out: the rules give it at home only.
+     * bookings and leave there load. What is filed under the old login is asked for on its own (1.194.0, point 93) and refused
+     * here: this company invited neither login. Refused is none, and the data check counts the same reads, so it still
+     * compares the rest.
      */
-    @Test fun inASecondCompanyTheirBookingsAndLeaveCanBeRead() = runBlocking {
+    @Test fun inASecondCompanyTheirBookingsAndLeaveCanBeRead() = inASecondCompany("gil", invitedBoth = false)
+
+    /** The company invited both logins to the same email address (the rules of 1.194.1, RULEBOOK §16): the old booking is there too. */
+    @Test fun inACompanyThatInvitedBothLoginsTheOldBookingIsReadToo() = inASecondCompany("ivy", invitedBoth = true)
+
+    private fun inASecondCompany(name: String, invitedBoth: Boolean) = runBlocking {
         val r = rig()
-        val old = "gil-old-${r.run}"
-        val row = "gil-row-${r.run}"
-        val who = r.person("gil", "operative", extra = rigObj("formerUserIds" to listOf(old)))
+        val old = "$name-old-${r.run}"
+        val row = "$name-row-${r.run}"
+        val who = r.person(name, "operative", extra = rigObj("formerUserIds" to listOf(old)))
         val stored = JsonObject(who.document + ("organizationId" to JsonPrimitive("home-${r.org}")))
         r.seed("users", who.uid, stored)
-        r.seed("organizations/${r.org}/operatives", row, rigObj("name" to "Gil", "email" to who.email))
+        r.seed("organizations/${r.org}/operatives", row, rigObj("name" to name, "email" to who.email))
+        if (invitedBoth) for (id in listOf(who.uid, old)) {
+            r.seed("invitations", "inv-$id", rigObj("email" to who.email, "organizationId" to r.org, "isUsed" to true, "role" to "operative"))
+            r.seed("users/$id/orgMemberships", r.org, rigObj("organizationId" to r.org, "role" to "operative", "status" to "active", "invitationId" to "inv-$id"))
+        }
         for ((key, id) in listOf("own" to who.uid, "old" to old, "row" to row)) {
-            booking(r, "gil-$key", id)
-            leave(r, "gil-$key", id)
+            booking(r, "$name-$key", id)
+            leave(r, "$name-$key", id)
         }
         // The session as the app opens it there: the rulebook's `organizationSessionUser` over the stored document.
         val here = r.session(who).copy(otherCompany = OrganizationSessionInputs(rigObj("role" to "operative", "operativeMode" to true), "operative", null, null))
@@ -198,13 +211,20 @@ class OwnReadsRulesEmulatorTest {
                 nowMs = { Instant.parse(NOON).toEpochMilli() },
             )
             withTimeout(60_000) {
-                org.viewer.first { it is ViewerState.Ready && it.viewer.allOwnBookingIds.containsAll(listOf(who.uid, old, row)) }
+                val viewer = (org.viewer.first { it is ViewerState.Ready && it.viewer.allOwnBookingIds.containsAll(listOf(who.uid, old, row)) } as ViewerState.Ready).viewer
                 val bookings = org.bookings.first { it is Live.Rows && it.serverAnswered } as Live.Rows
                 assertEquals("bookings refused", 0, bookings.failedSources)
-                assertEquals(setOf("b-gil-own-${r.run}", "b-gil-row-${r.run}"), bookings.items.mapNotNull { it.text("id") }.toSet())
+                val expected = listOfNotNull("own", "row", if (invitedBoth) "old" else null)
+                assertEquals(expected.map { "b-$name-$it-${r.run}" }.toSet(), bookings.items.mapNotNull { it.text("id") }.toSet())
+                assertEquals(listOf(old), viewer.formerLoginIds)
+                val plan = TestEngine.engine.bookingQueryPlan(viewer.viewer, viewer.ownBookingIds, viewer.enforcedReads, viewer.ownManagerBookingIds, viewer.formerLoginIds)!!
+                    .filterIsInstance<PlannedQuery.Where>().filter { it.collection == "bookings" }
+                assertEquals("the old login is a read of its own", listOf(listOf(old)), plan.filter { it.skipRefused }.map { it.values })
+                val counts = FirestoreDataParityServer(who.db).counts(ParityQuery.Plan(r.org, plan, null))
+                assertEquals("the data check: a refused old login is none, never a count that could not be read ($counts)", expected.size.toLong(), counts.sumOf { it ?: -100L })
                 val leave = org.leave.first { it is Live.Rows && it.serverAnswered } as Live.Rows
                 assertEquals("leave refused", 0, leave.failedSources)
-                assertEquals(setOf("l-gil-own-${r.run}", "l-gil-row-${r.run}"), leave.items.mapNotNull { it.text("id") }.toSet())
+                assertEquals(setOf("l-$name-own-${r.run}", "l-$name-row-${r.run}"), leave.items.mapNotNull { it.text("id") }.toSet())
             }
         } finally {
             scope.cancel()

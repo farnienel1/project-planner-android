@@ -77,7 +77,8 @@ class OrganisationSettingsEmulatorTest {
     }
 
     /** A new organisation per test, so one test's saves never make another's base stale. */
-    private val org = "org-settings-" + UUID.randomUUID().toString().take(8)
+    /** A whole UUID in capitals, as the iPhone makes it: the admin makes this company through the rules, which take no other id (1.194.1). */
+    private val org = UUID.randomUUID().toString().uppercase()
 
     private fun person(role: String) = JsonObject(
         buildMap {

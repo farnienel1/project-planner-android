@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.ui.pdf.asWritten
 import java.io.ByteArrayOutputStream
 
 /** One meta cell of the page (`timesheetDocument`'s `metaRows`: label and value). */
@@ -185,7 +186,7 @@ object TimesheetPdf {
 
         /** [text] with its baseline [fromTop] points from the top. */
         private fun text(text: String, x: Float, fromTop: Float, paint: TextPaint) {
-            canvas.drawText(text, x, fromTop, paint)
+            canvas.drawText(asWritten(text), x, fromTop, paint)
             texts += TimesheetPdfText(number, text, x, fromTop, paint.textSize, paint.measureText(text))
         }
 
