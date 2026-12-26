@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -15,12 +16,17 @@ import us.projectplanner.android.rulebook.StoredDocument
 internal const val ODD_DATE = 1796601600000000000L
 
 /**
- * Stand-ins for the two rules about stored dates (1.190.0): a record that holds [ODD_DATE] has one, and so has a person whose
- * change of employment type holds it. Which fields count is checked against the packed rulebook in `JobsAndStoredDatesRulesTest`.
+ * Stand-ins for the two rules about stored dates (1.190.0): a record that holds [ODD_DATE] has one; a person's pay type is not
+ * known when they have a change of it with no day, or with that one. The real rules, and which fields count, are checked against the packed
+ * rulebook in `JobsAndStoredDatesRulesTest`.
  */
 internal val figureDateAnswers: Map<String, (JsonArray) -> JsonElement> = mapOf(
     "recordDatesOffCalendar" to { a -> JsonPrimitive(ODD_DATE.toString() in a[1].toString()) },
-    "employmentTypeChangeUnread" to { a -> JsonPrimitive((a[0] as? JsonObject)?.get("employmentTypeEffectiveAt") == JsonPrimitive(ODD_DATE)) },
+    "employmentTypeChangeUnread" to { a ->
+        fun stored(field: String) = (a[0] as? JsonObject)?.get(field)?.takeUnless { it is JsonNull }
+        val day = stored("employmentTypeEffectiveAt") ?: stored("employmentTypeEffectiveAtMs")
+        JsonPrimitive(stored("employmentTypeTransitionFrom") != null && (day == null || day == JsonPrimitive(ODD_DATE)))
+    },
 )
 
 /** What a page's reads become when a stored date is on no calendar ([FigureReads]). */
@@ -53,7 +59,7 @@ class FigureDatesTest {
 
     /** With private pay the day is on the pay profile, not on the person. */
     @Test fun aChangeOfEmploymentTypeIsReadWithThePayProfile() = runTest {
-        val person = figuresObj("id" to "sam", "employmentTypeEffectiveAt" to 1796774400000)
+        val person = figuresObj("id" to "sam", "employmentTypeTransitionFrom" to "paye", "employmentTypeEffectiveAt" to 1796774400000)
         assertEquals(listOf(false, true), engine.payTypeUnread(listOf(person to null, person to figuresObj("employmentTypeEffectiveAt" to ODD_DATE))))
     }
 

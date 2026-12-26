@@ -645,7 +645,7 @@ class OperativeSheetReadsTest {
         assertEquals("their own manager days", SignOffer.Held(FAILED, failed = true), ownSheet(pages("mia", Rules("mia", on, data = sites), on), "mia").value.signing!!.offer)
         val rates = stored + ("operativeDayRateHistory" to listOf(StoredDocument("odd", json("""{"userId":"sam","effectiveAt":$ODD_DATE}"""))))
         assertEquals("a pay rate", PayInputFailed.HISTORY, (ownSheet(pages("sam", Rules("sam", on, data = rates), on), "sam").value.labour as SheetLabour.Waiting).payFailed)
-        val change = stored + ("payProfiles" to listOf(StoredDocument("sam", json("""{"employmentType":"self_employed","employmentTypeEffectiveAt":$ODD_DATE}"""))))
+        val change = stored + ("payProfiles" to listOf(StoredDocument("sam", json("""{"employmentType":"self_employed","employmentTypeTransitionFrom":"paye","employmentTypeEffectiveAt":$ODD_DATE}"""))))
         val payType = ownSheet(pages("sam", Rules("sam", on, data = change), on, rules + privatePayRules, privatePay = true), "sam")
         assertEquals("a change of employment type", PayInputFailed.PROFILE, (payType.value.labour as SheetLabour.Waiting).payFailed)
     }

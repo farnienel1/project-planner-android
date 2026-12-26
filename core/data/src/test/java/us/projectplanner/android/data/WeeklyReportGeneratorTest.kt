@@ -666,7 +666,7 @@ class WeeklyReportGeneratorTest {
             Triple("leaveFailed", JsonPrimitive(true)) { leave.value = leave.value.withOdd() },
             Triple("payRateHistoryFailed", JsonPrimitive(true)) { reads.collections["${ReportWorld.ORG}/operativeDayRateHistory"] = listOf(odd) },
             Triple("timesheetsFailedNames", strings("Ollie Op")) { reads.collections["${ReportWorld.ORG}/settings?userId=twin"] = listOf(odd) },
-            Triple("payFailedNames", strings("Ollie Op")) { reads.collections["${ReportWorld.ORG}/payProfiles"] = listOf(StoredDocument("inv-ollie", figuresObj("dayRate" to 240, "employmentTypeEffectiveAt" to ODD_DATE))) },
+            Triple("payFailedNames", strings("Ollie Op")) { reads.collections["${ReportWorld.ORG}/payProfiles"] = listOf(StoredDocument("inv-ollie", figuresObj("dayRate" to 240, "employmentTypeTransitionFrom" to "paye", "employmentTypeEffectiveAt" to ODD_DATE))) },
         )
         for ((i, case) in spoiled.withIndex()) {
             val (field, value, spoil) = case
