@@ -7,7 +7,11 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -78,9 +82,29 @@ class MaterialCatalogueRulesTest {
             item("", "", lateOn11th - 29 * 60_000L),
             item("", "Other", null),
         )
-        assertEquals(MaterialCatalogueCounts(brands = 2, categories = 2, addedToday = 2), engine.materialCatalogueCounts(items, lateOn11th, "Europe/London"))
+        // 1.187.0: "Wago" and "WAGO" are one brand.
+        assertEquals(MaterialCatalogueCounts(brands = 1, categories = 2, addedToday = 2), engine.materialCatalogueCounts(items, lateOn11th, "Europe/London"))
         assertEquals("a day later nothing is new", 0, engine.materialCatalogueCounts(items, lateOn11th + 86_400_000L, "Europe/London")!!.addedToday)
         assertEquals(MaterialCatalogueCounts(0, 0, 0), engine.materialCatalogueCounts(emptyList(), lateOn11th, "Europe/London"))
+    }
+
+    @Test fun everySampleOfTheThreeFiguresAnswersAsTheContract() = runTest {
+        val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it["function"]?.jsonPrimitive?.content == "materialCatalogueCounts" }
+        assertTrue("samples: ${samples.size}", samples.size >= 2)
+        for (sample in samples) {
+            val (items, options) = sample.getValue("args").jsonArray
+            val expected = sample.getValue("expected").jsonObject
+            fun count(key: String) = expected.getValue(key).jsonPrimitive.int
+            assertEquals(
+                sample.getValue("name").jsonPrimitive.content,
+                MaterialCatalogueCounts(brands = count("brands"), categories = count("categories"), addedToday = count("addedToday")),
+                engine.materialCatalogueCounts(
+                    items.jsonArray.map { it.jsonObject },
+                    options.jsonObject.getValue("nowMs").jsonPrimitive.long, options.jsonObject.getValue("timeZone").jsonPrimitive.content,
+                ),
+            )
+        }
     }
 
     @Test fun theCsvFilesChecksAndParser() = runTest {

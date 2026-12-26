@@ -45,7 +45,7 @@ private suspend fun RulebookEngine.answer(function: String, vararg values: JsonE
  *
  * @property lineManagers the line managers row is editable (`canChangeLineManager`; never their own or the Super Admin's).
  * @property allowance the leave allowance switch.
- * @property sensitive VAT and UTR are editable (admins; not a ghost).
+ * @property sensitive VAT and UTR are editable (admins; not a ghost, nor, since 1.187.0, somebody of another company).
  * @property permissions the permission toggles are editable (not a ghost or the Super Admin).
  * @property changeUserType Change user type shows (admins; not a ghost or the Super Admin).
  * @property activeAction Deactivate / Reactivate shows (not themself or the Super Admin).
@@ -86,7 +86,8 @@ data class SentInvitation(val accepted: Boolean, val invitedBy: String)
  * `editUserAccess(viewer, target, { creatorUserId, organizationId, invitation })` (1.128.0, P226): who may edit whom on
  * Edit user and which sections show. [viewer] and [target] are users documents as stored, each with its `id`; [creatorUserId] the open
  * organisation's `creatorUserId` (the creator counts as the Super Admin even without `isSuperAdmin` stored);
- * [organizationId] the open organisation (an Operatives manager edits only an operative of this company); [invitation] the
+ * [organizationId] the open organisation (an Operatives manager edits only an operative of this company, and since 1.187.0
+ * `sections.sensitive` is false of somebody else whose own company is another one); [invitation] the
  * one the viewer sent the person, if any: until it is accepted an Operatives manager may change that operative's line
  * manager (`sections.lineManagers`; iOS `EditUserView.mayChangeLineManager`, `canChangeLineManager`). iOS:
  * `UserStore.canOpenEditProfile` / `canEditTargetUserPermissions` and `EditUserView`'s section conditions (Swift; no

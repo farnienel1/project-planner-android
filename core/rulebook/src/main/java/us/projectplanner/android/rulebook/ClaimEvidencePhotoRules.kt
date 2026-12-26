@@ -22,11 +22,15 @@ suspend fun RulebookEngine.claimEvidencePhotoTargetBytes(): Long? =
 
 /**
  * `claimEvidencePhotoStampText(atMs, timeZone)`: "21 Dec 2026, 14:05", the moment's day and clock in the organisation's
- * zone. iOS: `CanonicalBusinessEngine.claimEvidencePhotoStampText`.
+ * zone. [added] (1.187.0): "Added 21 Dec 2026, 14:05", when the moment is when the photo was added and not when it was
+ * taken; a photo this phone took is never one, so the app leaves it out. iOS: `CanonicalBusinessEngine.claimEvidencePhotoStampText`.
  */
-suspend fun RulebookEngine.claimEvidencePhotoStampText(atMs: Long, timeZone: String): String? =
-    (call("claimEvidencePhotoStampText", args(JsonPrimitive(atMs), JsonPrimitive(timeZone))).valueOrNull() as? JsonPrimitive)
+suspend fun RulebookEngine.claimEvidencePhotoStampText(atMs: Long, timeZone: String, added: Boolean = false): String? {
+    val moment = listOf(JsonPrimitive(atMs), JsonPrimitive(timeZone))
+    val options = if (added) listOf(JsonObject(mapOf("added" to JsonPrimitive(true)))) else emptyList()
+    return (call("claimEvidencePhotoStampText", JsonArray(moment + options)).valueOrNull() as? JsonPrimitive)
         ?.takeIf { it.isString }?.content?.takeIf(String::isNotBlank)
+}
 
 /** `claimEvidencePhotoEncodeAttempts(width, height)`: the encodings to try, in order. iOS: `CanonicalBusinessEngine.claimEvidencePhotoEncodeAttempts`. */
 suspend fun RulebookEngine.claimEvidencePhotoEncodeAttempts(width: Int, height: Int): List<ClaimEvidencePhotoAttempt>? =
