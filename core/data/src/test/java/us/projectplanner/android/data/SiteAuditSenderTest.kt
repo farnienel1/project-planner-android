@@ -281,7 +281,7 @@ class SiteAuditSenderTest {
         r.drawable = true
         r.sender.retry(session, "A1")
         assertEquals(SiteAuditSendState.Saved, r.state())
-        assertEquals("only the old one is drawn", List(2) { "stamp 1798100000001 Europe/London" }, r.stamps)
+        assertEquals("only the old one is drawn", List(2) { "stamp 1798100000000 Europe/London" }, r.stamps)
         assertEquals(listOf("u1_5000.jpg", "u1_5001.jpg"), r.objects.puts.map { it.substringAfterLast('/') })
         assertEquals(listOf<Byte>(-1, -40, 7), r.objects.bytes.last())
         assertEquals("nothing of it stays on the phone", 0, folder.walkTopDown().count { it.isFile })

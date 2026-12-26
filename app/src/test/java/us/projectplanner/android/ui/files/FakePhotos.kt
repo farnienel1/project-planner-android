@@ -23,6 +23,9 @@ internal class FakeRedraw(var unreadable: (File) -> Boolean = { false }) : LogoR
     /** What [picked] became. */
     fun of(picked: UploadSource): File = made.getValue(picked.file)
 
+    /** Whether the phone still has [picked], as it was picked or drawn again. */
+    fun left(picked: UploadSource) = picked.file.exists() || made[picked.file]?.exists() == true
+
     override suspend fun redraw(source: File, sourceType: String?, maxBytes: Long): LogoRedrawResult {
         asked += sourceType
         if (unreadable(source)) return LogoRedrawResult.Failed

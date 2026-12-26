@@ -249,7 +249,7 @@ class TaskFilesControllerTest {
         pick(c, "library.jpg", "cert.pdf")
         assertEquals(listOf(Triple("Photo.jpg", "image/jpeg", 1_797_861_900_000)), stampAsked)
         assertEquals("the stamped copy goes up, not the photo", listOf("stamped.jpg", "library.jpg", "cert.pdf"), c.ui.value!!.files.map { it.name })
-        assertFalse("the photo without a stamp is gone from the phone", shot.file.exists())
+        assertFalse("the photo without a stamp is gone from the phone", redraw.left(shot))
         assertTrue(c.sendAll())
         assertEquals(TaskProof(listOf("https://files.test/stamped.jpg", "https://files.test/library.jpg"), listOf("https://files.test/cert.pdf")), c.proof())
 
@@ -362,7 +362,7 @@ class TaskFilesControllerTest {
             runCurrent()
             assertTrue(at, c.ui.value!!.files.isEmpty())
             assertTrue("nothing is said of it: $at", alerts.isEmpty())
-            assertFalse("its copy is gone: $at", late.file.exists())
+            assertFalse("its copy is gone: $at", redraw.left(late))
             uploads.checking = null
             engine.counting = null
             engine.silent = emptySet()
