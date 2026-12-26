@@ -45,8 +45,6 @@ import us.projectplanner.android.rulebook.memberLineManagersCollection
 import us.projectplanner.android.rulebook.memberNamesCollection
 import us.projectplanner.android.rulebook.operativeOwnLeaveEnabled
 import us.projectplanner.android.rulebook.organizationDayStartMs
-import us.projectplanner.android.rulebook.organizationWeek
-import us.projectplanner.android.rulebook.organizationWeekStartDayKeyOf
 import us.projectplanner.android.rulebook.formerLoginReadIds
 import us.projectplanner.android.rulebook.ownReadIdsForAccount
 import us.projectplanner.android.rulebook.parseBookings
@@ -697,17 +695,9 @@ class OrganizationData(
 
     // MARK: Where the booking download starts (iOS noteScheduleNeedsDate)
 
-    /**
-     * The days every session needs from its start: the organisation's today and the Monday of its week
-     * (`organizationWeekDayKeys`), as iOS `launchScheduleLowerBound` puts this week to `bookingLoadStart`, so My
-     * Profile's "hours booked this week" waits for no second download (known issue #97). Today alone without an answer
-     * for the week. Moves on at the organisation's midnight (never the phone's zone).
-     */
-    private val launchDays: Flow<List<String>> = organizationMidnights(engine, zone, nowMs)
-        .map { now ->
-            val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return@map emptyList()
-            listOfNotNull(engine.organizationWeek(today, zone)?.let(::organizationWeekStartDayKeyOf), today)
-        }
+    /** The organisation's today, moving on at its midnight (never the phone's zone). */
+    private val today: Flow<String?> = organizationMidnights(engine, zone, nowMs)
+        .map { now -> engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) }
         .distinctUntilChanged()
 
     /** Bumped by [retryDownloadStart]: the days needed are put to the rulebook again. */
@@ -743,8 +733,8 @@ class OrganizationData(
     }
 
     /**
-     * `bookingLoadStart` over the days the screens need, and always this week ([launchDays]): a list (Projects, Small
-     * works) opened before any day screen still gets its bookings, as on iOS. An empty list is skipped:
+     * `bookingLoadStart` over the days the screens need, and always today: a list (Projects, Small works) opened before
+     * any day screen still gets its bookings, as on iOS, where the stores start from today. An empty list is skipped:
      * the download never starts unbounded by accident (the whole history is a separate, explicit request,
      * [needWholeBookingHistory]).
      *
@@ -756,8 +746,8 @@ class OrganizationData(
         var started = false
         downloadStartUnansweredState.value = false
         emit(DownloadStart.Loading)
-        combine(neededDayKeys, launchDays, downloadStartAttempts, wholeHistoryNeeded, askRounds) { needed, launch, attempt, whole, round ->
-            Triple((needed + launch).distinct().sorted(), whole, attempt to round)
+        combine(neededDayKeys, today, downloadStartAttempts, wholeHistoryNeeded, askRounds) { needed, today, attempt, whole, round ->
+            Triple((needed + listOfNotNull(today)).distinct().sorted(), whole, attempt to round)
         }
             .distinctUntilChanged()
             .filter { (needed, whole, _) -> needed.isNotEmpty() || whole }
