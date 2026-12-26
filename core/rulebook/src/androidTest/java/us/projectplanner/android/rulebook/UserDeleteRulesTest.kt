@@ -102,14 +102,16 @@ class UserDeleteRulesTest {
                "nowIso":"2026-12-21T10:00:00.000Z","tz":"Europe/London","formerPerson":null,"formerRows":{}}""",
         )
         val steps = answered(engine.userDeleteWrites(input))
-        assertEquals(listOf("account", "invitations"), steps.map { it.step })
-        val account = steps[0].writes
+        // What this company keeps of them goes first and by itself (1.195.0).
+        assertEquals(listOf("account", "account", "invitations"), steps.map { it.step })
+        assertEquals(listOf(Triple(UserDeleteWrite.DELETE, "organizations/org1/memberDetails/o1", true)), steps[0].writes.map { Triple(it.op, it.path, it.optional) })
+        val account = steps[1].writes
         assertEquals("users/o1", account[0].path)
         assertEquals(UserDeleteWrite.DELETE, account[0].op)
         val members = account.single { it.op == UserDeleteWrite.UPDATE }
         assertEquals(listOf("members.o1"), members.deleteFields)
         assertTrue(account.single { it.path == "organizations/org1/memberNames/o1" }.optional)
-        assertEquals("invitations/inv1", steps[1].writes.single().path)
+        assertEquals("invitations/inv1", steps[2].writes.single().path)
     }
 
     /** 1.182.0 (P812): a claim on a shared email goes only with the person it names: every contract sample through the wrapper. */

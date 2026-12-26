@@ -494,15 +494,16 @@ class PayDataTest {
 
     /** Whether a saved report still matches (`overtimeReportCheck`, 1.194.2): checked over its own days, not the payrun that runs now. */
     @Test fun aSavedOvertimeReportIsCheckedAgainstTheBookingsOfItsOwnDays() = runTest(timeout = 120.seconds) {
-        fun sunday(date: String) = mapOf("bookings" to listOf(
-            doc("b1", "operativeId" to "pat", "date" to at("${date}T00:00:00Z"), "timeSlot" to "CUSTOM_HOURS", "workStartTime" to "08:00", "workEndTime" to "12:00", "status" to "Confirmed"),
+        // 07:00 to 18:00 on a Monday: past both ends of the working day.
+        fun longDay(date: String) = mapOf("bookings" to listOf(
+            doc("b1", "operativeId" to "pat", "date" to at("${date}T00:00:00Z"), "timeSlot" to "CUSTOM_HOURS", "workStartTime" to "07:00", "workEndTime" to "18:00", "status" to "Confirmed"),
         ))
         suspend fun item(change: Map<String, List<StoredDocument>>) = ready(data("mia", change = change).overtimeReports("pat").filter { load ->
             (load as? PayLoad.Ready)?.value?.items?.none { it.check == OvertimeReportCheck.Checking } != false
         }).items.single()
         assertEquals(OvertimeReportCheck.UpToDate, item(emptyMap()).check)
-        assertEquals("overtime of another payrun", OvertimeReportCheck.UpToDate, item(sunday("2026-12-06")).check)
-        val changed = item(sunday("2026-11-08"))
+        assertEquals("overtime of another payrun", OvertimeReportCheck.UpToDate, item(longDay("2026-12-07")).check)
+        val changed = item(longDay("2026-11-09"))
         assertEquals("booked on one of its days since", OvertimeReportCheck.OutOfDate, changed.check)
         assertEquals("Out of date", changed.outOfDateLabel)
         assertEquals("Out of date: a booking changed after this report was generated. Generate a replacement report.", changed.rows.text("outOfDateNote"))
