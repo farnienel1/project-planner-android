@@ -679,7 +679,7 @@ class EditUserPayTest {
         act(run) { save() }
         act(run) { startPayChange("2026-12-31") }
         assertEquals("ROW LEFT", run.ui.rowNotice)
-        assertFalse("the field follows the stored rate again", run.ui.pay!!.rateEdited)
+        assertFalse("the field follows the stored rate again", run.ui.draft.rateText != null)
         editing.answer = UserEditSave.Saved()
         act(run) { save() }
         assertEquals(2, editing.saves.size)

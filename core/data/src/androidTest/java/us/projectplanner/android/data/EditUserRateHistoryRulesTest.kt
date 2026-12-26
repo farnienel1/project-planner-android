@@ -28,6 +28,7 @@ class EditUserRateHistoryRulesTest {
         val users = Live.Rows(roster, fromCache = false, failedSources = 0)
         val plan = rateHistoryPlan(engine, session, "o1", users, Live.Rows(emptyList(), fromCache = false, failedSources = 0), privatePay = true)!!
         assertEquals(listOf("userId" to "m1", "userId" to "o1", "userId" to "o2"), plan.queries.map { it as PlannedQuery.Where }.map { it.field to it.values.single() })
+        assertEquals("a refusal of the second account's is none", listOf("o2"), plan.queries.filter { (it as PlannedQuery.Where).skipRefused }.map { (it as PlannedQuery.Where).values.single() })
         assertEquals(listOf("o1", "o2"), plan.ids.userIds)
     }
 }

@@ -72,3 +72,40 @@ internal fun rememberTypedText(value: String): TypedText {
     }
     return typed
 }
+
+/**
+ * What stands in a box that follows what is stored until it is changed, and again once it is typed back to what it had: a page that
+ * puts its own words in then, a key late, would take a letter away. As typed from the first key until the box is left ([focused])
+ * or a save closes it; otherwise the page's words.
+ */
+@Stable
+internal class FollowingText(value: String) {
+    var text by mutableStateOf(value)
+        private set
+    private var focused = false
+    var typing by mutableStateOf(false)
+        private set
+
+    fun type(typed: String) {
+        text = typed
+        typing = focused
+    }
+
+    fun focused(on: Boolean) {
+        focused = on
+        if (!on) typing = false
+    }
+
+    fun follow(value: String) {
+        typing = false
+        text = value
+    }
+}
+
+/** The [FollowingText] of the box that the page gives [value]; [enabled]: it can be typed in. */
+@Composable
+internal fun rememberFollowingText(value: String, enabled: Boolean): FollowingText {
+    val box = remember { FollowingText(value) }
+    LaunchedEffect(value, enabled, box.typing) { if (!box.typing || !enabled) box.follow(value) }
+    return box
+}

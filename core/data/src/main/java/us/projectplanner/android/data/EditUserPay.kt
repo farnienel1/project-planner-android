@@ -166,8 +166,10 @@ internal suspend fun rateHistoryPlan(engine: RulebookEngine, session: Session, i
     val theirs = filed.userIds.mapTo(HashSet()) { it.trim().lowercase() }
     val plan = engine.rateHistoryQueryPlan(session.user, roster.filter { it.text("id")?.trim()?.lowercase() in theirs }, roster, privatePay) ?: return null
     val collection = engine.textConstant("PAY_RATE_HISTORY_COLLECTION") ?: return null
+    // Another account of theirs whose history is refused is left out: their own is read all the same.
+    val others = theirs - id.trim().lowercase()
     fun by(field: String, key: String) = (plan[key] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }.distinct()
-        .map { PlannedQuery.Where(collection, field, "==", listOf(it)) }
+        .map { PlannedQuery.Where(collection, field, "==", listOf(it), skipRefused = field == "userId" && it.trim().lowercase() in others) }
     val queries = when (plan.text("kind")) {
         "all" -> listOf(PlannedQuery.All(collection))
         "people" -> by("userId", "userIds") + by("operativeId", "operativeIds")

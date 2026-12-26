@@ -22,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.requestFocus
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -62,13 +63,15 @@ class EditUserPayContentTest {
     }
 
     @Composable
-    private fun Rows(pay: EditPayUi) = Surface(color = PPInk.Card) {
+    private fun Rows(
+        pay: EditPayUi, name: NameEdit = NameEdit("Olly", "Op"), email: String = "olly@x.test", mobile: String = "07700 900100", enabled: Boolean = true,
+    ) = Surface(color = PPInk.Card) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            NameRows(NameEdit("Olly", "Op"), EditUserDraft(), "Acme Build", enabled = true, actions, "editUser")
-            EmailRow("olly@x.test", EditUserDraft(), enabled = true, actions, "editUser")
-            MobileRow("07700 900100", EditUserDraft(), enabled = true, actions, "editUser")
-            EmploymentRows(pay, enabled = true, actions, "editUser")
-            RateField(pay, enabled = true, actions, "editUser")
+            NameRows(name, "Acme Build", enabled, actions, "editUser")
+            EmailRow(email, enabled, actions, "editUser")
+            MobileRow(mobile, enabled, actions, "editUser")
+            EmploymentRows(pay, enabled, actions, "editUser")
+            RateField(pay, enabled, actions, "editUser")
             PreviousRates(pay.previousRates, "editUser")
         }
     }
@@ -94,7 +97,7 @@ class EditUserPayContentTest {
     }
 
     @Test fun aPersonWithNoMobileHasOptionalInTheField() {
-        rule.setContent { MobileRow("", EditUserDraft(), enabled = true, actions, "editUser") }
+        rule.setContent { MobileRow("", enabled = true, actions, "editUser") }
         rule.onNodeWithText("Mobile number").assertExists()
         rule.onNodeWithText("Optional").assertExists()
         rule.onNodeWithTag("editUser.mobile").performTextReplacement("1")
@@ -129,14 +132,54 @@ class EditUserPayContentTest {
     /** A draft that comes back a key late never takes a digit off; after a save the field follows the stored rate. */
     @Test fun theFieldFollowsTheStoredRate() {
         var shown by mutableStateOf(pay)
-        rule.setContent { Rows(shown) }
+        var saving by mutableStateOf(false)
+        rule.setContent { Rows(shown, enabled = !saving) }
         rule.onNodeWithTag("editUser.dayRate.field").performScrollTo().performTextReplacement("2200")
-        shown = pay.copy(rateText = "220", rateEdited = true)
+        shown = pay.copy(rateText = "220")
         rule.waitForIdle()
         rule.onNodeWithTag("editUser.dayRate.field").assertTextContains("2200")
+        saving = true
+        rule.waitForIdle()
         shown = pay.copy(rateText = "240.00")
+        saving = false
         rule.waitForIdle()
         rule.onNodeWithTag("editUser.dayRate.field").assertTextContains("240.00")
+    }
+
+    /**
+     * Known issue #1561: typed back to what it had, a box follows what is stored again, and the page may say so a key late. Failed
+     * before: the box went back to the stored text, without the key typed since, and what is saved was not what it showed.
+     */
+    @Test fun aBoxTypedBackKeepsTheNextKeyAndFollowsWhatIsStoredOnceItIsLeft() {
+        val boxes = mapOf("firstName" to "Olly", "surname" to "Op", "email" to "olly@x.test", "mobile" to "07700 900100", "dayRate.field" to "200.00")
+        var page by mutableStateOf(boxes)
+        rule.setContent {
+            Rows(
+                pay.copy(rateText = page.getValue("dayRate.field")),
+                NameEdit(page.getValue("firstName"), page.getValue("surname")), page.getValue("email"), page.getValue("mobile"),
+            )
+        }
+        for ((name, had) in boxes) {
+            val box = rule.onNodeWithTag("editUser.$name").performScrollTo()
+            fun says(text: String) { page = page + (name to text); rule.waitForIdle() }
+            box.performTextReplacement(had.dropLast(1))
+            says(had.dropLast(1))
+            box.performTextReplacement(had)
+            box.performTextReplacement(had + "5")
+            says(had)
+            box.assertTextContains(had + "5")
+            says(had + "5")
+            // Back at what it had, and a colleague's is stored: it shows once the box is left, never under what is being typed.
+            box.performTextReplacement(had)
+            says("88")
+            box.assertTextContains(had)
+            rule.onNodeWithTag(if (name == "surname") "editUser.firstName" else "editUser.surname").performScrollTo().requestFocus()
+            box.assertTextContains("88")
+        }
+        // A box that is only tapped follows what is stored.
+        rule.onNodeWithTag("editUser.mobile").performScrollTo().requestFocus()
+        page = page + ("mobile" to "07700 900300")
+        rule.onNodeWithTag("editUser.mobile").assertTextContains("07700 900300")
     }
 
     // MARK: The questions Save asks

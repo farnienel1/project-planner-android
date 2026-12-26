@@ -124,7 +124,7 @@ data class EditUserDraft(
     val rowEmail: String? = null,
     /** That save changed their mobile number: the one the row may still have ([UserEdit.retryMobile]). */
     val rowMobile: String? = null,
-    /** What each box changed here had when it was first changed ([changedTo]); null while none is, and after a save that wrote. */
+    /** What each box changed here had when it was first changed ([changedTo]); null while none is, and after a save that wrote or may have. */
     val opened: EditUserDraft? = null,
 )
 
@@ -228,8 +228,6 @@ data class EditPayUi(
     /** Red under the rate: `payRateRequiredError` from the last Save. */
     val rateError: String?,
     val previousRates: List<PreviousRate>,
-    /** A rate is typed and not saved yet: the field keeps it; else it follows the stored one. */
-    val rateEdited: Boolean = false,
     /** "Not set": what the type says, and the picker offers, while none is stored in this company ([EditPay.typeNotSet]). */
     val typeNotSet: String? = null,
 )
@@ -682,7 +680,6 @@ class EditUserController(
         saveNote = pay.saveNote,
         rateError = rateError,
         previousRates = pay.previousRates,
-        rateEdited = d.rateText != null,
         typeNotSet = pay.typeNotSet,
     )
 
@@ -708,7 +705,6 @@ class EditUserController(
             carriesOver = change.carriesOver ?: stored.carriesOver,
             yearError = (rules.leaveYearError(start, end) ?: return null).value,
             startDate = if (mayDate) StartDateUi(day, day?.let { rules.dayText(it) ?: return null }.orEmpty()) else null,
-            daysEdited = change.daysText != null,
         )
     }
 
@@ -1089,7 +1085,8 @@ class EditUserController(
             // The leave figures went with the person's record: from here the page shows what is stored, whoever changes it.
             val leaveSaved = edit.leave != null && (result is UserEditSave.Saved || result is UserEditSave.SavedRowNotUpdated)
             val wrote = result is UserEditSave.Saved || result is UserEditSave.SavedRowNotUpdated
-            val wroteSome = wrote || result == UserEditSave.PendingSync || (result is UserEditSave.Failed && result.partly)
+            // One the server did not confirm may still land.
+            val wroteSome = wrote || result == UserEditSave.PendingSync || (result is UserEditSave.Failed && (result.partly || result.message == UserEditor.NOT_CONFIRMED))
             if (wrote && edit.fromInvitation != null) invited.value = null
             draft.update { d ->
                 d.copy(rowLeft = rowLeft, rowActive = rowLeft != null && (d.rowActive || edit.active != null), leave = if (leaveSaved && d.leave == sentLeave) LeaveEntitlementChange() else d.leave)

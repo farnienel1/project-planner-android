@@ -1,6 +1,8 @@
 package us.projectplanner.android.ui.profile
 
+import androidx.compose.ui.focus.onFocusChanged
 import us.projectplanner.android.ui.components.barButtonFontSize
+import us.projectplanner.android.ui.components.rememberFollowingText
 import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
@@ -665,21 +667,22 @@ private fun PayNotRead(message: String, onRetry: () -> Unit) {
 @Composable
 private fun MobileRow(value: String, enabled: Boolean, none: String?, onChange: (String) -> Unit) {
     val label = @Composable { Text(stringResource(R.string.profile_mobile), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink) }
+    val typed = rememberFollowingText(value, enabled)
     val number = @Composable { modifier: Modifier ->
         Box(modifier, contentAlignment = Alignment.CenterEnd) {
-            if (value.isEmpty()) {
+            if (typed.text.isEmpty()) {
                 Text(none ?: stringResource(R.string.profile_mobile_hint), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.End)
             }
             BasicTextField(
-                value = value,
-                onValueChange = onChange,
+                value = typed.text,
+                onValueChange = { typed.type(it); onChange(it) },
                 enabled = enabled,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = PPInk.Ink2, textAlign = TextAlign.End),
                 // The field's own cursor is black, so it could not be seen on a dark card.
                 cursorBrush = SolidColor(PPInk.Blue),
-                modifier = Modifier.fillMaxWidth().spokenField(stringResource(R.string.profile_mobile), value).testTag("settingsProfileDetail.mobileNumber"),
+                modifier = Modifier.fillMaxWidth().onFocusChanged { typed.focused(it.isFocused) }.spokenField(stringResource(R.string.profile_mobile), typed.text).testTag("settingsProfileDetail.mobileNumber"),
             )
         }
     }
