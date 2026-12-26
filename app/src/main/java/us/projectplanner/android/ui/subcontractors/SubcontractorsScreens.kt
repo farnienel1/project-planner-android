@@ -78,7 +78,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
@@ -118,7 +117,7 @@ import us.projectplanner.android.ui.files.pickedFacts
 import us.projectplanner.android.ui.materials.NavyCircleAction
 import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.nav.StartsAgain
-import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
+import us.projectplanner.android.ui.orgsettings.PhoneLogoRedraw
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.PPFont
@@ -287,9 +286,9 @@ class SubcontractorsViewModel @Inject constructor(
             notUploadedPrefix = context.getString(R.string.subdocs_not_uploaded_prefix),
             notSaved = context.getString(R.string.subdocs_not_saved),
             rulesUnavailable = context.getString(R.string.engine_failed),
-            locationNotRemoved = context.getString(R.string.subdocs_location_not_removed),
+            photoUnreadable = context.getString(R.string.upload_photo_unreadable),
         ),
-        stripLocation = { file, type -> withContext(Dispatchers.IO) { stripPhotoLocation(file, type) } },
+        redraw = PhoneLogoRedraw(::pickFolder, shrinkPng = false),
     )
 
     /** Said over the app when it comes once this page has closed ([SaysWhatFailed]): a firm or an operative, else a document. */
@@ -347,8 +346,8 @@ class SubcontractorsViewModel @Inject constructor(
     fun pickFolder(): File = pickDir.apply { mkdirs() }
 
     /**
-     * Copies the picked [uris] for [kind] into [pickFolder] and hands them to [docs] (which checks each and removes its
-     * location). Runs in the view model's scope, so a rotation or leaving the page does not leave half-copied files.
+     * Copies the picked [uris] for [kind] into [pickFolder] and hands them to [docs] (which checks each and draws a
+     * photo again). Runs in the view model's scope, so a rotation or leaving the page does not leave half-copied files.
      * A file over the cap is refused before it is copied (the picker's size). Once the page has closed the rest is not copied.
      */
     fun adoptPicked(kind: String, label: String, uris: List<Uri>) {

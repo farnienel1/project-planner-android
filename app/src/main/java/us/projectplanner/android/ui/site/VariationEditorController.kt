@@ -963,12 +963,12 @@ class VariationEditorController(
             val limit = _editor.value?.evidenceLimit
             when {
                 // The form it was picked for is closed.
-                sheet != mine -> if (result !is PickResult.Refused) evidence.intake.drop(source)
+                sheet != mine -> evidence.intake.drop(source, result)
                 result !is PickResult.Ready -> {
                     say(result)
                     if (result == PickResult.RulesUnavailable) evidence.intake.drop(source)
                 }
-                limit == null || evidenceRoom(1) == 0 -> evidence.intake.drop(source)
+                limit == null || evidenceRoom(1) == 0 -> evidence.intake.drop(source, result)
                 else -> {
                     val file = QueuedEvidence(newId(), result.file)
                     queued = queued + file

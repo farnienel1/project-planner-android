@@ -29,7 +29,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import us.projectplanner.android.data.ComplianceEditor
 import us.projectplanner.android.data.ComplianceShareLinkRow
 import us.projectplanner.android.data.ComplianceSharer
@@ -45,7 +44,7 @@ import us.projectplanner.android.ui.files.rememberOnceTrue
 import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.nav.StartsAgain
-import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
+import us.projectplanner.android.ui.orgsettings.PhoneLogoRedraw
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
 import us.projectplanner.android.ui.materials.sensitiveClip
@@ -174,7 +173,7 @@ class InsuranceAccreditationsViewModel @Inject constructor(
         data.value = ComplianceData(shared.engine, shared.listener, session, viewModelScope)
         val controller = ComplianceController(
             shared.engine, editor, zipper, sharer, session, viewModelScope,
-            stripLocation = { file, type -> withContext(Dispatchers.IO) { stripPhotoLocation(file, type) } },
+            redraw = PhoneLogoRedraw(::pickFolder, shrinkPng = false),
         )
         _controller.value = controller
         // Online only: the buttons follow the connection (`offlineAvailability`).
@@ -202,7 +201,7 @@ class InsuranceAccreditationsViewModel @Inject constructor(
 
     /**
      * A picked document (OpenDocument): the picker's size first (a file over the cap is refused before it is copied),
-     * then the copy into [pickFolder], then the controller's check and location step. Runs in [viewModelScope], so a
+     * then the copy into [pickFolder], then the controller's check and redraw. Runs in [viewModelScope], so a
      * rotation does not drop it.
      */
     fun pickFrom(uri: Uri, unreadable: String) {
@@ -404,8 +403,7 @@ internal fun problemText(problem: ComplianceProblem): String = when (problem) {
     is ComplianceProblem.ZipTooMany -> stringResource(R.string.compliance_zip_too_many, problem.max)
     is ComplianceProblem.ZipNotDownloaded -> stringResource(R.string.compliance_zip_not_downloaded, problem.title)
     is ComplianceProblem.ZipCannotOpen -> stringResource(R.string.compliance_zip_cannot_open, problem.title)
-    // One shared wording with the claims form (known issue #71, P126).
-    ComplianceProblem.LocationNotRemoved -> stringResource(R.string.pay_claims_location_not_removed)
+    ComplianceProblem.PhotoUnreadable -> stringResource(R.string.upload_photo_unreadable)
 }
 
 /** The page's change actions (wave 6 slice 3). The defaults do nothing (read-only tests). */

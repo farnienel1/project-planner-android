@@ -13,6 +13,7 @@ import us.projectplanner.android.rulebook.uploadAllowed
 import us.projectplanner.android.rulebook.uploadDimensionHeadBytes
 import us.projectplanner.android.rulebook.uploadFileExtension
 import us.projectplanner.android.rulebook.uploadHeadBytes
+import us.projectplanner.android.rulebook.uploadMaxBytes
 import us.projectplanner.android.rulebook.uploadRefusalMessage
 import java.io.File
 import java.io.IOException
@@ -65,12 +66,26 @@ sealed interface UploadOutcome {
 }
 
 /**
+ * The rulebook's part of making a picked file ready to upload (`preparePick`): a photo is drawn again first, so where it
+ * was taken never goes up, and the kind's cap is for the bytes that do (RULEBOOK §24).
+ */
+interface PickChecks {
+    /** [picked] as the picker gave it: null, it is no photo and goes as it is; else whether it may be redrawn, and its cap. */
+    suspend fun photo(picked: UploadSource): LogoPhotoCheck?
+
+    /** The words for a photo still over the cap once redrawn. Null without an answer. */
+    suspend fun tooLarge(): String?
+
+    /** The file as it will be uploaded. */
+    suspend fun asUploaded(source: UploadSource): UploadCheckResult
+}
+
+/**
  * The shared Storage upload helper (wave 5 claim evidence; wave 6 reuses it). Every decision is the rulebook's
  * (RULEBOOK §24 "What may be uploaded"):
  *
  * 1. a photo is checked with `photoPrepareRefusal` on its size and the dimensions `imageDimensionsFromHeader` reads
- *    from its first `UPLOAD_DIMENSION_HEAD_BYTES` (`UPLOAD_PHOTO_PICK_MAX_BYTES`, `UPLOAD_PHOTO_MAX_PIXELS`). It is
- *    never re-encoded or shrunk here (wave 5 plan, P92 interim);
+ *    from its first `UPLOAD_DIMENSION_HEAD_BYTES` (`UPLOAD_PHOTO_PICK_MAX_BYTES`, `UPLOAD_PHOTO_MAX_PIXELS`);
  * 2. the type is read from the first `UPLOAD_HEAD_BYTES` with `detectUploadContentType` when the picker claimed none;
  * 3. `uploadAllowed({ kind, fileName, contentType, sizeBytes, headBytes })` decides: the kind's cap (10 MB for
  *    `paye_claim_evidence`), the types it takes, the bytes. Its type is the one uploaded;
@@ -79,9 +94,8 @@ sealed interface UploadOutcome {
  * 5. the upload is cancelled with the calling coroutine.
  *
  * iOS: `StorageUploadPolicy.checkedUploadContentType` and `FirebaseBackend.uploadPayeClaimEvidence` /
- * `putPayeClaimData`. Claim evidence photos and the photos of a job's site audit are
- * redrawn as JPEG before they come here, as on iOS ([checkPick]); any other
- * upload's photos go as picked (known issue #76). iOS names the object by the detected type, Android by the file's name.
+ * `putPayeClaimData`. Every photo is drawn again before it comes here, as on iOS, so it carries no location ([picks];
+ * claims, proof of work and site audits: [checkPick]). iOS names the object by the detected type, Android by the file's name.
  */
 class StorageUploader(
     private val engine: RulebookEngine,
@@ -117,7 +131,7 @@ class StorageUploader(
     }
 
     /**
-     * [check] of a pick whose photos are redrawn before they are uploaded (claim evidence, iOS `ClaimEvidenceEditor`; a job's site audit): a
+     * [check] of a pick whose photos are redrawn before they are uploaded (iOS `StorageUploadPolicy.prepareFileData`): a
      * photo is judged on its type, its first bytes and `photoPrepareRefusal`, not on the kind's cap, which [check] judges
      * once it is redrawn. Any other file is [check]ed in full.
      */
@@ -136,6 +150,21 @@ class StorageUploader(
         } catch (e: SecurityException) {
             unreadable(kind, source)
         }
+    }
+
+    /** [PickChecks] of upload [kind]: [checkPick] on the file as picked, [check] on the file to upload. */
+    fun picks(kind: String): PickChecks = object : PickChecks {
+        override suspend fun photo(picked: UploadSource): LogoPhotoCheck? = when (val pick = checkPick(kind, picked)) {
+            is UploadCheckResult.Refused -> LogoPhotoCheck.Refused(pick.message)
+            UploadCheckResult.RulesUnavailable -> LogoPhotoCheck.RulesUnavailable
+            is UploadCheckResult.Allowed ->
+                if (!isPhoto(pick.contentType)) null
+                else engine.uploadMaxBytes(kind)?.let { LogoPhotoCheck.Ready(pick.contentType, it) } ?: LogoPhotoCheck.RulesUnavailable
+        }
+
+        override suspend fun tooLarge(): String? = engine.uploadRefusalMessage(kind, "too_large")
+
+        override suspend fun asUploaded(source: UploadSource): UploadCheckResult = check(kind, source)
     }
 
     /** [checkBeforeCopy] for the same picks: a photo's size is `photoPrepareRefusal`'s, any other file's the kind's cap. */

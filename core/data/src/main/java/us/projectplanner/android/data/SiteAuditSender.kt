@@ -1,6 +1,7 @@
 package us.projectplanner.android.data
 
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
@@ -37,6 +38,7 @@ import us.projectplanner.android.data.write.StoredRows
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.SiteAuditPhotoSpec
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.canOpenSiteAudit
@@ -48,6 +50,8 @@ import us.projectplanner.android.rulebook.personalSiteAuditValidationError
 import us.projectplanner.android.rulebook.siteAuditEditError
 import us.projectplanner.android.rulebook.siteAuditFieldLimitError
 import us.projectplanner.android.rulebook.siteAuditPhotoObjectPath
+import us.projectplanner.android.rulebook.siteAuditPhotoSpec
+import us.projectplanner.android.rulebook.siteAuditPhotoStampText
 import us.projectplanner.android.rulebook.siteAuditVisibilityToSave
 import us.projectplanner.android.rulebook.siteAuditWriteFields
 import us.projectplanner.android.rulebook.taskViewerRole
@@ -224,6 +228,10 @@ class SiteAuditSender(
     private val photoLimitMs: Long = PHOTO_LIMIT_MS,
     /** The wait before timer pass n (`offlineRetryDelaySeconds`), in milliseconds; null without an answer. */
     retryDelayMs: suspend (pass: Int) -> Long? = { null },
+    /** Draws the photo in [file] again as a new audit's is kept ([madeJpeg]); false: it cannot, so the photo is not sent. */
+    private val redraw: suspend (file: File, spec: SiteAuditPhotoSpec, stamp: String) -> Boolean = { _, _, _ -> false },
+    /** What is said of a photo that cannot be drawn again. */
+    private val photoUnreadable: String? = null,
 ) : SiteAuditSending, AlsoWaiting {
     private val _states = MutableStateFlow<Map<String, SiteAuditSendState>>(emptyMap())
     override val states: StateFlow<Map<String, SiteAuditSendState>> = _states
@@ -387,7 +395,13 @@ class SiteAuditSender(
 
     /** Sends the photo of [item], kept in the [folder] of a draft, for the audit [id]. */
     private suspend fun sendPhoto(session: Session, folder: String, id: String, created: Long, item: SiteAuditDraftItem): PhotoSent {
-        val source = UploadSource(store.photo(SiteAuditDraftOwner(session), folder, item.photo), item.fileName, item.declaredType, photo = true)
+        val file = store.photo(SiteAuditDraftOwner(session), folder, item.photo)
+        when (madeJpeg(session, file, item)) {
+            true -> Unit
+            false -> return PhotoSent(null, null, SiteAuditSendState.NotSent(photoUnreadable))
+            null -> return PhotoSent(null, null, SiteAuditSendState.NotSent(rulesUnavailable = true))
+        }
+        val source = UploadSource(file, sentName(item), JPEG, photo = true)
         var path: String? = null
         val outcome = withTimeoutOrNull(photoLimitMs) {
             uploader.upload(UPLOAD_KIND, source, onStarting = { path = it }) { photoPath(session, id, created, item, it) }
@@ -401,6 +415,31 @@ class SiteAuditSender(
         // Read also after a refusal: this very photo may be up already, from a try whose answer was lost (§29).
         return PhotoSent(path, path?.let { link(it) }, refusal)
     }
+
+    /**
+     * Every photo is a redrawn JPEG by the time it is kept, but one kept before 25 Dec 2026 is as it was picked: a HEIC with
+     * the place it was taken in it. It is drawn again here, so that never goes up. False: it cannot be. Null: no rulebook answer.
+     */
+    private suspend fun madeJpeg(session: Session, file: File, item: SiteAuditDraftItem): Boolean? {
+        val type = (uploader.detectedType(file) ?: return null).value
+        // One that is gone or empty has no type: the upload's own check says so.
+        if (type == null || type == JPEG) return true
+        val spec = engine.siteAuditPhotoSpec() ?: return null
+        val stamp = engine.siteAuditPhotoStampText(item.takenAtMs, session.timeZone) ?: return null
+        // On a copy, so an app stopped half way still has the photo.
+        val copy = File(file.path + ".redrawn")
+        return try {
+            file.copyTo(copy, overwrite = true)
+            redraw(copy, spec, stamp) && copy.renameTo(file)
+        } catch (_: IOException) {
+            false
+        } finally {
+            copy.delete()
+        }
+    }
+
+    /** [item]'s photo by the name it goes up with: it is a JPEG by then ([madeJpeg]). */
+    private fun sentName(item: SiteAuditDraftItem) = item.fileName.substringBeforeLast('.').ifBlank { "photo" } + ".jpg"
 
     private suspend fun photoPath(session: Session, id: String, created: Long, item: SiteAuditDraftItem, extension: String): String? =
         engine.siteAuditPhotoObjectPath(PATH_KIND, session.organizationId, session.uid, id, created, item.place, extension)?.value
@@ -486,7 +525,7 @@ class SiteAuditSender(
         val created = draft?.createdAtMs
         // Each photo's own name, whether or not its upload was heard to finish (deleting one that is not there does nothing).
         val photos = if (created == null) emptyList() else draft.items.mapNotNull { item ->
-            item.imagePath ?: engine.uploadFileExtension(item.fileName)?.let { photoPath(session, id, created, item, it) }
+            item.imagePath ?: engine.uploadFileExtension(sentName(item))?.let { photoPath(session, id, created, item, it) }
         }
         store.remove(owner, id)
         say(id, null)
@@ -645,6 +684,8 @@ class SiteAuditSender(
 
         /** The Storage upload kind of a job audit's photo (`STORED_FILE_KINDS`): photos only, 10 MB. */
         const val UPLOAD_KIND = "site_audit_photo"
+
+        private const val JPEG = "image/jpeg"
 
         /** `siteAuditPhotoObjectPath`'s kind for a job audit's photos. */
         private const val PATH_KIND = "project"

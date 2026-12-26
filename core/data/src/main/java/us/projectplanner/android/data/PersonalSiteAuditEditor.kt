@@ -154,12 +154,15 @@ class PersonalSiteAuditEditor(
     /** Whether Save may be pressed now. */
     suspend fun gate(): ActionGate = gate.gate(PersonalSiteAuditActions.SAVE, online.value)
 
-    /** The pick-time check of one photo (`photoPrepareRefusal`, `uploadAllowed` for `personal_site_audit`). */
-    suspend fun checkPhoto(source: UploadSource): UploadCheckResult = uploader.check(PERSONAL_SITE_AUDIT_KIND, source)
+    /**
+     * The pick-time check of one photo, which is redrawn before it is kept: its type and bytes (`uploadAllowed` for
+     * `personal_site_audit`) and `photoPrepareRefusal`. The cap is for the photo as it is sent ([StorageUploader.upload]).
+     */
+    suspend fun checkPhoto(source: UploadSource): UploadCheckResult = uploader.checkPick(PERSONAL_SITE_AUDIT_KIND, source)
 
     /** Before a picked photo is copied, when the picker told its size: `uploadAllowed` without bytes. Null: go on. */
     suspend fun checkPhotoBeforeCopy(fileName: String, declaredType: String?, sizeBytes: Long): UploadCheckResult? =
-        uploader.checkBeforeCopy(PERSONAL_SITE_AUDIT_KIND, fileName, declaredType, sizeBytes)
+        uploader.checkPickBeforeCopy(PERSONAL_SITE_AUDIT_KIND, fileName, declaredType, sizeBytes)
 
     /**
      * The checks before any upload, as iOS `submit`: `personalSiteAuditValidationError` of the shape (no path context),

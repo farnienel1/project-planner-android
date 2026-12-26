@@ -210,6 +210,9 @@ import us.projectplanner.android.data.VariationNotifier
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.session.OneSignOut
+import us.projectplanner.android.R
+import us.projectplanner.android.ui.site.redrawSiteAuditPhoto
+import kotlinx.coroutines.withContext
 import javax.inject.Singleton
 
 /** Logcat tag for a held save's clean-up that failed after its page had gone (known issue #128). */
@@ -735,6 +738,8 @@ object DataModule {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         signedIn = { auth.currentUid },
         retryDelayMs = { pass -> engine.offlineRetryDelaySeconds(pass)?.let { (it * 1000).toLong() } },
+        redraw = { file, spec, stamp -> withContext(Dispatchers.IO) { redrawSiteAuditPhoto(file, spec, stamp) } },
+        photoUnreadable = context.getString(R.string.upload_photo_unreadable),
     )
 
     /** Marks an inbox row read (parity A14); the write outlives the inbox page. */

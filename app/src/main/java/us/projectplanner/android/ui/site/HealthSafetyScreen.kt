@@ -77,7 +77,6 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import us.projectplanner.android.R
 import us.projectplanner.android.data.DocumentReader
@@ -144,7 +143,7 @@ import us.projectplanner.android.ui.filereport.rememberFileReports
 import us.projectplanner.android.ui.filereport.reportableClickable
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
-import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
+import us.projectplanner.android.ui.orgsettings.PhoneLogoRedraw
 import java.io.File
 import java.util.Locale
 import javax.inject.Inject
@@ -329,11 +328,11 @@ class HealthSafetyViewModel @Inject constructor(
             timeZone = session.timeZone,
             scope = viewModelScope,
             uploads = object : HealthSafetyUploadController.Uploads {
-                override suspend fun check(source: UploadSource) = uploads.check(source)
+                override val picks = uploads.picks
                 override suspend fun isPdf(contentType: String) = uploads.isPdf(contentType)
                 override suspend fun save(document: HsNewDocument, file: UploadSource?) = uploads.save(session, jobId, smallWorks, document, file)
             },
-            stripLocation = { source, type -> withContext(Dispatchers.IO) { stripPhotoLocation(source.file, type) } },
+            redraw = PhoneLogoRedraw({ pickFolder().apply { mkdirs() } }, shrinkPng = false),
         )
     }
 
@@ -354,7 +353,7 @@ class HealthSafetyViewModel @Inject constructor(
 
     /**
      * The file picked for the open upload page: refused on its size before it is copied (`uploadAllowed`), then copied
-     * into the app's cache and handed to the page, which checks its bytes. Here, so turning the phone never cuts it.
+     * into the app's cache and handed to the page, which checks its bytes and draws a photo again. Here, so turning the phone never cuts it.
      */
     fun uploadPicked(uri: Uri) {
         val page = _uploading.value ?: return
