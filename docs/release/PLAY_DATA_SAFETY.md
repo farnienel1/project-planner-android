@@ -18,7 +18,7 @@
 | 1.2 | Is all of the user data collected by your app encrypted in transit? | **Yes** | Firebase uses HTTPS. So do the app's own calls: account deletion (`data/FirebaseAccountDeletionBackend.kt:131`), email (`data/MaterialRequestEmail.kt:191`, `data/TimesheetExportEmail.kt:103`, `data/FirebaseInviteEmailSender.kt:62`), password reset (`data/PasswordResetSender.kt:115`), bank holidays (`data/BankHolidays.kt:100`), the map (`data/MapTiles.kt:85`) and postcodes (`data/PostcodeLookup.kt:85`, at the rulebook's `POSTCODES_IO_BULK_URL`). Android blocks anything else for this app (`targetSdk = 37`, `app/build.gradle.kts:64`), and `scripts/check-release-manifest.sh` fails a release that turns that off | [Certain] |
 | 1.3 | Which account creation methods does your app support? | **My app does not allow users to create an account.** If Play then asks whether people can sign in with accounts created outside the app: **Yes** | The app only signs in (`data/AuthRepository.kt:72`) and resets passwords (`data/PasswordResetSender.kt:115`). It has no sign-up and no link to one (sign-in's only links are privacy and terms, `ui/auth/SignInScreen.kt:106`, :107). Accounts start on the website. Google counts account creation as making an account in the app, or being sent from the app to a page that makes one | [Certain] for the app; [Likely] for Play's choice |
 | 1.4 | Delete account URL (if Play shows the box) | **`https://projectplanner.us/account/delete`** | The page is live (opened 24 Dec 2026). It names Project Planner, gives the steps, an email address for people who can't sign in, what is deleted, and what is kept and for how long (web `lib/legal/accountDeletionPage.ts:18`). In the app: Settings, Delete my account (`ui/settings/DeleteMyAccountScreen.kt:218`) | [Certain] |
-| 1.5 | Do you provide a way for users to request that some or all of their data is deleted, without deleting their account? (optional) | **No** | People can clear their own phone number (`data/OwnAccountWriter.kt:120`) and VAT and UTR numbers (:168), but the public page offers only whole-account deletion. Answering Yes promises a request process we don't have | [Likely] |
+| 1.5 | Do you provide a way for users to request that some or all of their data is deleted, without deleting their account? (optional) | **No** | People can clear their own phone number (`data/OwnAccountWriter.kt:120`) and VAT and UTR numbers (:168), but the public page offers only whole-account deletion. Answering Yes promises a request process we don't have. **If the question on the day doesn't mention keeping the account, answer Yes** and give `https://projectplanner.us/account/delete` | [Likely] |
 | 1.6 | Does your app use an advertising ID? (App content, Advertising ID: a separate form) | **No** | No ad or analytics library (`gradle/libs.versions.toml:67` to :70 are the only Google services besides sign-in, database and files). `scripts/check-release-manifest.sh` fails a release that holds the advertising ID permission | [Certain] |
 
 ## 2. Data types, one by one
@@ -28,7 +28,7 @@ For every type marked **Collected**, Play asks the same follow-up questions. Ans
 - **Collected or shared?** Collected only. Our suppliers (Google Firebase, and the email service behind our own server) handle data for us, which Google does not call sharing. Things a person sends themselves, such as an order email to a wholesaler, are not sharing either [Likely, Google's help page on this form].
 - **Processed ephemerally?** No.
 - **Required or can users choose?** As the row says.
-- **Why?** Tick **App functionality** only. Not analytics, not advertising, not personalisation. For Name, Email address and User IDs, also tick **Account management** if Play offers it [Likely: Google's help page asks for it where data is used to sign in].
+- **Why?** Tick **App functionality** only, never advertising or personalisation. Four types also have **Analytics**, because Google's meaning of it includes "to diagnose and fix bugs or crashes" [Certain]: **Crash logs** and **Diagnostics**: tick Analytics only. **App interactions** and **Device or other IDs**: tick App functionality and Analytics (Crashlytics counts when the app was opened and how many phones a crash reached) [Likely]. For Name, Email address and User IDs, also tick **Account management** if Play offers it [Likely: Google's help page asks for it where data is used to sign in].
 
 "iPhone" says whether the iPhone's privacy list declares the same type (`PrivacyInfo.xcprivacy`: Name :13, Email :25, Phone :37, Photos or videos :49, User ID :61, Other user content :73).
 
@@ -196,11 +196,9 @@ P146 asks web for one list of what the apps collect, so both stores are answered
 
 ## 5. Cross-check with the website's list of suppliers
 
-The website's page (`https://projectplanner.us/processors`, web `lib/legal/processors.ts`) now names Android for sign-in, database and files (:24), notifications (:38) and App Check (:45). Three lines need a web session [Certain]:
+The website's page (`https://projectplanner.us/processors`, web `lib/legal/processors.ts`) now names Android for sign-in, database and files (:24), notifications (:38) and App Check (:45). Checked again 26 Dec 2026: it now names Crashlytics and `date.nager.at` too. One line still needs a web session [Certain]:
 
-1. It still says the list "does not include … Crashlytics" (:101). Android now uses it, so the page should name it **before** the app is on Play.
-2. It doesn't name `date.nager.at`, which the app asks for bank holidays (`data/BankHolidays.kt:100`). That service gets only a country and a year, so it changes no answer here.
-3. It gives the map to the website only (:86: "OpenStreetMap tiles, Nominatim, Photon, and postcodes.io", "Web"). Android's site map uses two of those four, so that line should name Android too.
+- It gives the map to the website only (:86: "OpenStreetMap tiles, Nominatim, Photon, and postcodes.io", "Web"). Android's site map uses two of those four, so that line should name Android too.
 
 **What the maps send** [Certain] (branch `site-map`, 24 Dec; the address search 25 Dec). There are three maps: the site map, the small map on a job's Location page, and the pin picker ("Set pin on map" on Create project, Create small works and Edit job, and "Set pin" on the site map):
 
@@ -231,6 +229,6 @@ No other answer changes. Emails stays collected, optional.
 On the day:
 
 1. **Account creation (1.3):** Google words its choices its own way. Pick the one that says people can't create an account in the app. If it still asks for a deletion link, give the one in 1.4.
-2. **Deleting some data (1.5):** "No". Our page offers deletion of the whole account, not parts of it.
+2. **Deleting some data (1.5):** "No" where the question says "without deleting their account": our page offers deletion of the whole account, not parts of it. Where it only asks whether people can ask for their data to be deleted: "Yes", with the link in 1.4.
 
 Google's own pages used, read 24 Dec 2026: `https://support.google.com/googleplay/android-developer/answer/10787469` (this form), `https://support.google.com/googleplay/android-developer/answer/13327111` (deletion), `https://firebase.google.com/docs/android/play-data-disclosure` (what Firebase collects).
