@@ -106,16 +106,23 @@ class DeadlinesPresentTest {
             DeadlinesViewModel.present(state, choices) { shown, given -> assertEquals(state, shown); asked += given; page.list("all") }
         }
         assertEquals(listOf(state.words.noFilters, chosen), asked)
-        val filters = ready("all", chosen).list.filters
+        val filters = ready("oneTrade", chosen).list.filters
         assertEquals(2, filters.count)
         assertEquals("location" to "trade", filters.grouping to filters.sort)
         assertEquals("the tab, the grouping and the order stay", state.words.noFilters.copy(tab = "overdue", grouping = "location", sort = "trade"), filters.cleared())
     }
 
+    /** Each trade is one choice whatever its capitals; the one in use is ticked as the list spells it (`tradeValue`, 1.187.0). */
+    @Test fun theTradeInUseIsTheListsOwnSpelling() = runTest {
+        val filters = ready("oneTrade", state.words.noFilters.copy(trade = "joinery")).list.filters
+        assertEquals(listOf("All trades", "General", "Joinery"), filters.trades)
+        assertEquals("Joinery" to 1, filters.tradeValue to filters.count)
+    }
+
     @Test fun withoutAnAnswerThePageSaysSo() = runTest {
         assertEquals(DeadlinesUi.RulesUnavailable, DeadlinesViewModel.present(state, null) { _, _ -> null })
         // Half an answer is no answer: nothing is filled in.
-        listOf("summary", "groups", "timeline", "tabs", "filtersActive", "responsibleValue").forEach { missing ->
+        listOf("summary", "groups", "timeline", "tabs", "filtersActive", "responsibleValue", "tradeValue").forEach { missing ->
             assertEquals(missing, DeadlinesUi.RulesUnavailable, DeadlinesViewModel.present(state, null) { _, _ -> JsonObject(page.list("all") - missing) })
         }
         assertEquals(DeadlinesUi.RulesUnavailable, DeadlinesViewModel.present(DeadlinesState.RulesUnavailable, null) { _, _ -> page.list("all") })

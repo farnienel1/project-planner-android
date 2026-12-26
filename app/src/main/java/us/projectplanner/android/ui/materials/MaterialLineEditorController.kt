@@ -27,6 +27,7 @@ import us.projectplanner.android.data.fromServer
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.constantText
 import us.projectplanner.android.rulebook.materialCategoryChips
+import us.projectplanner.android.rulebook.materialNoDateText
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.ServerWaitState
 import us.projectplanner.android.ui.components.followServerAnswer
@@ -38,6 +39,7 @@ import us.projectplanner.android.ui.feedback.FeedbackOutcomes
  * the search text, the matched catalogue item, the item details, the quantity and unit as typed, the day and the notes.
  */
 data class MaterialLineForm(
+    /** The day needed; empty for a stored line that has none, which is saved without one unless a day is picked. */
     val dayKey: String,
     /** The MATERIAL search field (iOS `query`). */
     val query: String = "",
@@ -143,6 +145,8 @@ data class MaterialLineEditorUi(
     val categoryChips: List<String> = emptyList(),
     /** An item was picked with no units to fit it to (still being read, or not answered): it is fitted once they are here. */
     val pickedUnfitted: Boolean = false,
+    /** "No date" (`MATERIAL_NO_DATE_TEXT`), in place of the day of a stored line that has none; empty for every other. */
+    val noDateText: String = "",
 ) {
     val unit: UnitOption? get() = units?.firstOrNull { it.unit == form.orderUnit }
     val saveEnabled: Boolean get() = form.canSave && !busy && serverWait == null && blocked == null && units != null
@@ -291,7 +295,9 @@ class MaterialLineEditorController(
         val mine = sheet
         watching?.cancel()
         watching = scope.launch {
-            val units = materialUnitOptions(engine)
+            val noDate = if (form.dayKey.isEmpty()) engine.materialNoDateText() else ""
+            // No answer to either is "Couldn't load the rules — try again" in the units' place, and Save waits for it.
+            val units = if (noDate == null) null else materialUnitOptions(engine)
             // Another sheet was opened meanwhile: a late answer never puts this line's id under what is typed in that one.
             if (sheet != mine) return@launch
             // The fields can be typed in while the units are read: what was typed is kept, never the form as opened.
@@ -300,7 +306,7 @@ class MaterialLineEditorController(
                 // A stored line keeps its unit and measure as stored; an item picked meanwhile is fitted as [pick] fits it,
                 // also when it has the stored line's own unit and measure.
                 val shown = if (units != null && (opened == null || ui.pickedUnfitted)) fit(ui.form, units) else ui.form
-                MaterialLineEditorUi(opened, match(shown, opened), units = units, pickedUnfitted = ui.pickedUnfitted && units == null)
+                MaterialLineEditorUi(opened, match(shown, opened), units = units, pickedUnfitted = ui.pickedUnfitted && units == null, noDateText = noDate.orEmpty())
             }
             rank()
             suggestCategories()
@@ -486,7 +492,8 @@ class MaterialLineEditorController(
             MaterialLineSave.Saved, MaterialLineSave.NothingToSave, MaterialLineSave.PendingSync -> if (sheet == mine) {
                 val day = _editor.value?.form?.dayKey
                 close()
-                if (result == MaterialLineSave.Saved && day != null) onSaved(day)
+                // A line still without a day is on none: the page stays where it is.
+                if (result == MaterialLineSave.Saved && !day.isNullOrEmpty()) onSaved(day)
             }
             is MaterialLineSave.Duplicate -> _alert.value = MaterialLineAlert.Duplicate(result.message)
             is MaterialLineSave.Invalid -> _alert.value = MaterialLineAlert.SaveFailed(result.message)

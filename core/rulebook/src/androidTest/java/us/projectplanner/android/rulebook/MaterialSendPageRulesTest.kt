@@ -76,6 +76,8 @@ class MaterialSendPageRulesTest {
         }
     }
 
+    @Test fun theHeadingOfTheLinesWithNoDay() = runTest { assertEquals("No date", engine.materialNoDateText()) }
+
     /** "Draft ready to send" (1.169.0, P692): a draft on any day shows it, and it goes to that day with only the draft ticked. */
     @Test fun theDraftBannerAndWhatItOpens() = runTest {
         fun line(id: String, day: String, status: String) =

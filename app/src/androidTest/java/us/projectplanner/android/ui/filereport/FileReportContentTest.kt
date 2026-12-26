@@ -466,7 +466,7 @@ class FileReportContentTest {
             subtitle = "", words = emptyMap(), all = listOf(card), reopenLabel = "", canManage = false, offline = false,
             list = DeadlineListUi(
                 summary = "", tabs = emptyList(), groups = emptyList(), empty = null, timeline = DeadlineTimelineUi(42, 0f, emptyList(), emptyList(), null),
-                filters = DeadlineFiltersUi(DeadlineListChoices(), DeadlineListChoices(), emptyList(), emptyList(), emptyList(), "", emptyList(), emptyList(), active = false),
+                filters = DeadlineFiltersUi(DeadlineListChoices(), DeadlineListChoices(), emptyList(), "", emptyList(), emptyList(), "", emptyList(), emptyList(), active = false),
             ),
         )
         rule.setContent {

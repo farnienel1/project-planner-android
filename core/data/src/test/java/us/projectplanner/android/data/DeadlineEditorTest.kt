@@ -212,9 +212,12 @@ class DeadlineEditorTest {
         assertEquals("D-2", undated["id"])
         assertTrue("due" in undated && undated["due"] == null)
         made = 0
-        // Nor does the form choose one: saving it asks for a day.
-        val unchosen = DeadlineDraft(title = "Undated", floors = listOf("Ground Floor"), trade = "General", reminder = true)
-        assertEquals(DeadlineSave.Refused("Choose a due date."), editor().edit(session(), job, opened(at = 1), unchosen))
+        // Nor does the form choose one: the rest is saved and it stays without a day (1.187.0; only a new one needs a day).
+        store("two")
+        val unchosen = DeadlineDraft(title = "Undated, level 2", floors = listOf("Ground Floor"), trade = "General", reminder = true)
+        assertEquals(DeadlineSave.Saved("D-2"), editor().edit(session(), job, opened(at = 1), unchosen))
+        val renamed = writtenItems()[1]
+        assertEquals(listOf("D-2", "Undated, level 2", null), listOf("id", "title", "due").map { renamed[it] })
         made = 0
         // Reschedule sets the first one: what it had before stays empty, on the deadline and in its history.
         store("two")

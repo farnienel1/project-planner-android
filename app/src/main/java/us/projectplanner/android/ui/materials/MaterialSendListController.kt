@@ -109,6 +109,10 @@ data class WhatsAppUi(
  */
 data class SendListSelection(val lineIds: Set<String> = emptySet(), val contactIds: Set<String> = emptySet(), val touched: Boolean = false)
 
+/** The lines "Draft ready to send" ticks, as the Send list's page address carries them (no document id has a "/"); none is none, not every line. */
+internal fun materialLinesArg(lineIds: List<String>): String = lineIds.joinToString("/")
+internal fun materialLinesOf(arg: String): Set<String> = arg.split("/").filter(String::isNotEmpty).toSet()
+
 /** Who sends: the organisation's name, the person's name (`displayName` as `parseUserDocument` reads it) and the zone. */
 data class WhatsAppSender(val organisationName: String, val userName: String, val timeZone: String)
 
@@ -239,6 +243,8 @@ class MaterialSendListController(
     /** The wholesaler editor's writes, for "Save mobile to this contact"; null leaves it off (tests). */
     private val wholesalers: WholesalerEditing? = null,
     private val newId: () -> String = { java.util.UUID.randomUUID().toString() },
+    /** The only lines ticked when the list opens ("Draft ready to send": `materialDraftSend` `lineIds`); null: every line. */
+    private val ticked: Set<String>? = null,
 ) {
     private val _selection = MutableStateFlow(SendListSelection())
     val selection: StateFlow<SendListSelection> = _selection
@@ -507,12 +513,12 @@ class MaterialSendListController(
     private var asking: Job? = null
 
     /**
-     * Every line shown is ticked (iOS `.task`: `selectedMaterialIds = all` when the sheet opens), each time the list
-     * changes, until the person changes a line's tick; after that their choice is kept.
+     * Every line shown is ticked (iOS `.task`: `selectedMaterialIds = all` when the sheet opens), or only those of [ticked],
+     * each time the list changes, until the person changes a line's tick; after that their choice is kept.
      */
     fun listReady(list: MaterialSendList) {
         latest = list
-        _selection.update { s -> if (s.touched) s else s.copy(lineIds = list.lines.mapNotNull { it.text("id") }.toSet()) }
+        _selection.update { s -> if (s.touched) s else s.copy(lineIds = list.lines.mapNotNull { it.text("id") }.filter { ticked == null || it in ticked }.toSet()) }
         if (_delivery.value.at == null) readDelivery(list.deliveryAt)
     }
 

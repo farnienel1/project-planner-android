@@ -82,6 +82,13 @@ class ClaimEvidencePhotoMakerTest {
         assertEquals(2, engine.asked.count { it.first == "claimEvidencePhotoStampScale" })
     }
 
+    /** A task's proof photo is stamped with when it was taken; `added` is never sent, as this phone took it. */
+    @Test fun theStampIsTheMomentGiven() = runTest {
+        val engine = Engine(answers)
+        assertTrue(maker(engine, Drawing(listOf(90))).prepare(picked(), "image/jpeg", 1_797_850_000_000) is PreparedEvidence.Ready)
+        assertEquals(JsonArray(listOf<JsonElement>(JsonPrimitive(1_797_850_000_000), JsonPrimitive("Europe/London"))), engine.asked.first { it.first == "claimEvidencePhotoStampText" }.second)
+    }
+
     @Test fun whenNoneFitsTheSmallestIsUsed() = runTest {
         val ready = maker(Engine(answers), Drawing(listOf(300, null, 200))).prepare(picked(), "image/jpeg") as PreparedEvidence.Ready
         assertEquals(200L, ready.source.file.length())
