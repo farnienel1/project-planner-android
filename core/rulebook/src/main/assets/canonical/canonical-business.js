@@ -284,6 +284,7 @@ var ProjectPlannerCanonical = (() => {
     FORMER_PERSON_LINK_ACTION: () => FORMER_PERSON_LINK_ACTION,
     FORMER_PERSON_LINK_ADMIN_ONLY_NOTE: () => FORMER_PERSON_LINK_ADMIN_ONLY_NOTE,
     FORMER_PERSON_LINK_FAILED_NOTE: () => FORMER_PERSON_LINK_FAILED_NOTE,
+    FORMER_PERSON_LINK_IDS_PER_SAVE: () => FORMER_PERSON_LINK_IDS_PER_SAVE,
     FORMER_PERSON_LINK_SKIP: () => FORMER_PERSON_LINK_SKIP,
     FORMER_PERSON_LINK_TITLE: () => FORMER_PERSON_LINK_TITLE,
     FORMER_PERSON_NAME_MAX: () => FORMER_PERSON_NAME_MAX,
@@ -1828,6 +1829,7 @@ var ProjectPlannerCanonical = (() => {
     formerPersonForId: () => formerPersonForId,
     formerPersonLabel: () => formerPersonLabel,
     formerPersonLinkOfferMessage: () => formerPersonLinkOfferMessage,
+    formerPersonLinkSaves: () => formerPersonLinkSaves,
     formerPersonLinkWriteFields: () => formerPersonLinkWriteFields,
     formerPersonPath: () => formerPersonPath,
     formerPersonRecordFields: () => formerPersonRecordFields,
@@ -24399,6 +24401,16 @@ Replace the booking anyway?`,
     if (!metadata) return null;
     return { arrayUnion: { formerUserIds: ids }, set: { ...metadata } };
   }
+  var FORMER_PERSON_LINK_IDS_PER_SAVE = 5;
+  function formerPersonLinkSaves(input) {
+    const write = formerPersonLinkWriteFields(input);
+    const ids = write?.arrayUnion.formerUserIds ?? [];
+    const saves = [];
+    for (let from = 0; write && from < ids.length; from += FORMER_PERSON_LINK_IDS_PER_SAVE) {
+      saves.push({ arrayUnion: { formerUserIds: ids.slice(from, from + FORMER_PERSON_LINK_IDS_PER_SAVE) }, set: { ...write.set } });
+    }
+    return saves;
+  }
 
   // lib/canonical/bookingPerson.ts
   function idKey4(value) {
@@ -26829,8 +26841,8 @@ Replace the booking anyway?`,
   // lib/canonical/rulebookStamp.ts
   function rulebookStamp() {
     return {
-      version: true ? "1.196.0" : "",
-      sha256: true ? "f894cdd0043fb2887315d2d43cee3d6ebd743f5b7baa43fcf46e425651e37f92" : ""
+      version: true ? "1.196.1" : "",
+      sha256: true ? "bb1d6b30e5270197bbe66523864921f98a0588c44ff74c502013131e21a4fbc5" : ""
     };
   }
   function rulebookVersionLabel(version) {

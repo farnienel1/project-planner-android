@@ -1,8 +1,8 @@
 {
-  "rulebookVersion": "1.196.0",
-  "rulebookSha256": "f894cdd0043fb2887315d2d43cee3d6ebd743f5b7baa43fcf46e425651e37f92",
-  "bundleSha256": "3e20f31e6006087146f682c8d634b70af04aa62a3b1b07fa61ea41a506679de7",
-  "crossPlatformContractSha256": "d536c0140eee71c1ae374d370f3c1e639a63fa465de9ae51f45426f10d7ba000",
+  "rulebookVersion": "1.196.1",
+  "rulebookSha256": "bb1d6b30e5270197bbe66523864921f98a0588c44ff74c502013131e21a4fbc5",
+  "bundleSha256": "da85cd27695935d53e2b66b578db5c40919e0a6110acb783e5fd18440cdfb393",
+  "crossPlatformContractSha256": "810d071eb936cfa0a7dfc1c1349ba68ec7005731235fcdd038c2cba640cf7043",
   "dataParityFixtureSha256": "c2db4a64c22f36ddda48453c0d26da28fc802df9c8c93c0d876e8097a9eb176f",
   "exports": [
     "ACCOUNT_DELETE_WITH_COMPANY_MESSAGE",
@@ -268,6 +268,7 @@
     "FORMER_PERSON_LINK_ACTION",
     "FORMER_PERSON_LINK_ADMIN_ONLY_NOTE",
     "FORMER_PERSON_LINK_FAILED_NOTE",
+    "FORMER_PERSON_LINK_IDS_PER_SAVE",
     "FORMER_PERSON_LINK_SKIP",
     "FORMER_PERSON_LINK_TITLE",
     "FORMER_PERSON_NAME_MAX",
@@ -1812,6 +1813,7 @@
     "formerPersonForId",
     "formerPersonLabel",
     "formerPersonLinkOfferMessage",
+    "formerPersonLinkSaves",
     "formerPersonLinkWriteFields",
     "formerPersonPath",
     "formerPersonRecordFields",

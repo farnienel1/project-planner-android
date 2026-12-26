@@ -230705,6 +230705,233 @@
       "expected": []
     },
     {
+      "function": "formerPersonLinkSaves",
+      "name": "nothing to link",
+      "input": {
+        "person": {
+          "id": "u-new"
+        },
+        "formerPeople": [],
+        "roster": [
+          {
+            "id": "u-new",
+            "email": "jane@x.test"
+          },
+          {
+            "id": "u-sam",
+            "email": "sam@x.test"
+          }
+        ],
+        "operatives": [],
+        "actorUserId": "u-admin",
+        "platform": "web"
+      },
+      "expected": []
+    },
+    {
+      "function": "formerPersonLinkSaves",
+      "name": "five ids: one save",
+      "input": {
+        "person": {
+          "id": "u-new"
+        },
+        "formerPeople": [
+          {
+            "id": "old-1",
+            "displayName": "Jane Smith",
+            "email": "jane@x.test",
+            "personIds": [
+              "old-1",
+              "old-2",
+              "old-3",
+              "old-4",
+              "old-5"
+            ]
+          }
+        ],
+        "roster": [
+          {
+            "id": "u-new",
+            "email": "jane@x.test"
+          },
+          {
+            "id": "u-sam",
+            "email": "sam@x.test"
+          }
+        ],
+        "operatives": [],
+        "actorUserId": "u-admin",
+        "platform": "web"
+      },
+      "expected": [
+        {
+          "arrayUnion": {
+            "formerUserIds": [
+              "old-1",
+              "old-2",
+              "old-3",
+              "old-4",
+              "old-5"
+            ]
+          },
+          "set": {
+            "updatedBy": "u-admin",
+            "updatedFrom": "web"
+          }
+        }
+      ]
+    },
+    {
+      "function": "formerPersonLinkSaves",
+      "name": "six ids: two saves",
+      "input": {
+        "person": {
+          "id": "u-new"
+        },
+        "formerPeople": [
+          {
+            "id": "old-1",
+            "displayName": "Jane Smith",
+            "email": "jane@x.test",
+            "personIds": [
+              "old-1",
+              "old-2",
+              "old-3",
+              "old-4",
+              "old-5",
+              "old-6"
+            ]
+          }
+        ],
+        "roster": [
+          {
+            "id": "u-new",
+            "email": "jane@x.test"
+          },
+          {
+            "id": "u-sam",
+            "email": "sam@x.test"
+          }
+        ],
+        "operatives": [],
+        "actorUserId": "u-admin",
+        "platform": "web"
+      },
+      "expected": [
+        {
+          "arrayUnion": {
+            "formerUserIds": [
+              "old-1",
+              "old-2",
+              "old-3",
+              "old-4",
+              "old-5"
+            ]
+          },
+          "set": {
+            "updatedBy": "u-admin",
+            "updatedFrom": "web"
+          }
+        },
+        {
+          "arrayUnion": {
+            "formerUserIds": [
+              "old-6"
+            ]
+          },
+          "set": {
+            "updatedBy": "u-admin",
+            "updatedFrom": "web"
+          }
+        }
+      ]
+    },
+    {
+      "function": "formerPersonLinkSaves",
+      "name": "eleven ids: three saves",
+      "input": {
+        "person": {
+          "id": "u-new"
+        },
+        "formerPeople": [
+          {
+            "id": "old-1",
+            "displayName": "Jane Smith",
+            "email": "jane@x.test",
+            "personIds": [
+              "old-1",
+              "old-2",
+              "old-3",
+              "old-4",
+              "old-5",
+              "old-6",
+              "old-7",
+              "old-8",
+              "old-9",
+              "old-10",
+              "old-11"
+            ]
+          }
+        ],
+        "roster": [
+          {
+            "id": "u-new",
+            "email": "jane@x.test"
+          },
+          {
+            "id": "u-sam",
+            "email": "sam@x.test"
+          }
+        ],
+        "operatives": [],
+        "actorUserId": "u-admin",
+        "platform": "web"
+      },
+      "expected": [
+        {
+          "arrayUnion": {
+            "formerUserIds": [
+              "old-1",
+              "old-2",
+              "old-3",
+              "old-4",
+              "old-5"
+            ]
+          },
+          "set": {
+            "updatedBy": "u-admin",
+            "updatedFrom": "web"
+          }
+        },
+        {
+          "arrayUnion": {
+            "formerUserIds": [
+              "old-6",
+              "old-7",
+              "old-8",
+              "old-9",
+              "old-10"
+            ]
+          },
+          "set": {
+            "updatedBy": "u-admin",
+            "updatedFrom": "web"
+          }
+        },
+        {
+          "arrayUnion": {
+            "formerUserIds": [
+              "old-11"
+            ]
+          },
+          "set": {
+            "updatedBy": "u-admin",
+            "updatedFrom": "web"
+          }
+        }
+      ]
+    },
+    {
       "function": "overtimeReopenedNotifications",
       "name": "with a change id: each row carries its id",
       "input": {
