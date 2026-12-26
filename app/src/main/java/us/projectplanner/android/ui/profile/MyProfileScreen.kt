@@ -44,12 +44,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import us.projectplanner.android.R
 import us.projectplanner.android.data.AccountData
 import us.projectplanner.android.data.AccountLoad
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.MyProfile
 import us.projectplanner.android.data.MyProfileFiguresData
 import us.projectplanner.android.data.MyProfileFiguresLists
@@ -67,6 +69,7 @@ import us.projectplanner.android.ui.files.asFilled
 import us.projectplanner.android.ui.files.readFilled
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.tabs.MainTab
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.settings.CardDivider
@@ -129,7 +132,7 @@ class MyProfileViewModel internal constructor(
     /** Save and a photo being sent go on to their end when the page, or its company, is left meanwhile, as the iPhone's do. */
     private val sends: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     private val turns: OwnSaveTurns = OwnSaveTurns(),
-) : ViewModel() {
+) : ViewModel(), SaysWhatFailed {
     @Inject constructor(config: PlatformConfigRepository, writer: OwnAccountWriter, rowCopier: LinkedRowCopier, photos: ProfilePhotoSaver, turns: OwnSaveTurns) :
         this({ session, shared, scope -> accountData(session, shared, config, scope) }, writer, rowCopier, photos, turns = turns)
 
@@ -191,6 +194,20 @@ class MyProfileViewModel internal constructor(
         val e = engine
         if (s == null || e == null) null else PhotoTarget(s, e) { PhotoOwner.self(s) }
     }
+
+    /** What the last Save could not keep, as the page's lines say it: a page left meanwhile throws those away. */
+    private val unsaved = MutableStateFlow<List<LateReason>>(emptyList())
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]): the photo, else the number and the billing details. */
+    override val failed: Flow<LateReason?> get() = combine(photoChange.failed, unsaved) { photo, lines -> photo ?: lines.firstOrNull() }
+
+    override fun failedTold() {
+        // The number and the billing details can have the same words: said once.
+        if (!photoChange.failedTold()) unsaved.update { lines -> lines.filter { it != lines.first() } }
+    }
+
+    /** The photo's alert, until its OK. */
+    override val unread: Flow<LateReason?> get() = photoChange.failed
 
     override fun onCleared() = photoChange.close()
 
@@ -254,6 +271,7 @@ class MyProfileViewModel internal constructor(
         val start = editState.value
         if (start.saving || !start.dirty(shown)) return
         editState.update { it.copy(saving = true, mobileNote = null, billingNote = null) }
+        unsaved.value = emptyList()
         val generation = discards
         sends.launch {
             var turn = false
@@ -331,6 +349,7 @@ class MyProfileViewModel internal constructor(
                 } else {
                     editState.update { it.copy(saving = false, mobile = m, vat = v, utr = u, queued = q, mobileNote = mn, billingNote = bn) }
                 }
+                unsaved.value = listOfNotNull(mn?.lateReason(mobile = true), bn?.lateReason(mobile = false))
             }
         }
     }

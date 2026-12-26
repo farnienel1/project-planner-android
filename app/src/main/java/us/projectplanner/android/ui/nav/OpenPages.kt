@@ -114,10 +114,17 @@ class OpenPages {
     private fun sayUnless(isOpen: Flow<Boolean>, model: SaysWhatFailed, scope: CoroutineScope, late: (LateReason) -> Unit) {
         if (!saying.add(model)) return
         scope.launch {
+            // What the page said itself and still has (a line on a form): it comes back here once a later failure has been told.
+            val onPage = HashSet<LateReason>()
             model.failed.distinctUntilChanged().collect { why ->
-                if (why == null || isOpen.first()) return@collect
-                late(why)
-                model.failedTold()
+                when {
+                    why == null -> onPage.clear()
+                    isOpen.first() -> onPage += why
+                    why !in onPage -> {
+                        late(why)
+                        model.failedTold()
+                    }
+                }
             }
         }
         scope.launch {

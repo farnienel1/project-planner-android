@@ -1211,7 +1211,7 @@ class BookLabourModel(
                 input
             }
         }
-        Feedback.play(FeedbackDecision.bookingSave(report.outcome))
+        Feedback.play(FeedbackDecision.bookingSave(report))
         // Back meanwhile: what was not saved is said over the app, with the reason, and so is a Replace's signed-timesheet
         // warning. A page opened since is another visit's, so it is left alone (it does not close).
         if (!(page.isActive && pageOpen())) {

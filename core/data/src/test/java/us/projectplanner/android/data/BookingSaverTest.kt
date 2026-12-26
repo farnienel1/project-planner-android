@@ -455,6 +455,10 @@ class BookingSaverTest {
         assertOutcome(SAVED_WITH_PROBLEM, report.outcome, "This booking could not be saved.")
         assertEquals(listOf("organizations/o1/bookings/ID-2"), sink.sets.map { it.first })
         assertTrue(store.entries.value.isEmpty())
+        assertTrue("nobody is there to tell", report.accountChanged)
+        signedIn = "u1"
+        sink.onUpdate = null
+        assertFalse(saver(engine()).first.save(session, input("TWO_PEOPLE")).accountChanged)
     }
 
     // MARK: - One save at a time

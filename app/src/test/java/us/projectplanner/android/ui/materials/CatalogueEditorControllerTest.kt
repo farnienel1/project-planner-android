@@ -25,9 +25,11 @@ import org.junit.Test
 import us.projectplanner.android.data.CatalogueEditing
 import us.projectplanner.android.data.CatalogueItemInput
 import us.projectplanner.android.data.CatalogueSave
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.ReadState
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.write.ServerConfirmation
+import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.ServerWaitState
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackEvent
@@ -37,6 +39,7 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.nav.LeftPage
 
 /**
  * The catalogue editor sheet and Remove (parity A50). The units are the rulebook's (`MATERIAL_ORDER_UNITS`,
@@ -467,6 +470,45 @@ class CatalogueEditorControllerTest {
         c.retryUnits()
         advanceUntilIdle()
         assertNull(c.editor.value!!.units)
+    }
+
+    /** Known issue #1341: Save or Remove, then Back, and only then the answer. The words on a sheet still open stay on it. */
+    @Test fun anItemNotSavedOrRemovedAfterThePageWasLeftIsSaidOverTheApp() = runTest {
+        val editing = FakeEditing()
+        val c = CatalogueEditorController(engine(), editing, backgroundScope, session)
+        c.setCatalogue(ReadState.Ready(held))
+        val page = LeftPage(this, c.failed, c.unread, c::failedTold)
+        val slow = CompletableDeferred<CatalogueSave>()
+        editing.hold = slow
+        c.openNew()
+        runCurrent()
+        c.change(c.editor.value!!.input.copy(name = "Glue"))
+        c.save()
+        page.leave()
+        c.cancel()
+        slow.complete(CatalogueSave.Failed("permission-denied"))
+        runCurrent()
+        assertEquals(listOf<LateReason>(LateReason.Words("permission-denied", "Glue")), page.said)
+        assertNull("not a second time on the page", c.alert.value)
+
+        editing.answers += CatalogueSave.Failed("permission-denied")
+        page.open()
+        c.remove(held.first().text("id")!!)
+        runCurrent()
+        assertEquals("the page's own while it is open", emptyList<LateReason>(), page.said)
+        page.leave()
+        assertEquals("left before its OK", listOf<LateReason>(LateReason.Words("permission-denied", held.first().text("name"))), page.said)
+
+        editing.hold = null
+        editing.answers += CatalogueSave.Invalid("Metres need a length.")
+        page.open()
+        c.openNew()
+        runCurrent()
+        c.change(c.editor.value!!.input.copy(name = "Glue"))
+        c.save()
+        runCurrent()
+        page.leave()
+        assertEquals("it stood on the sheet", emptyList<LateReason>(), page.said)
     }
 
     @Test fun removeAsksThenClosesTheDetailPage() = runTest {

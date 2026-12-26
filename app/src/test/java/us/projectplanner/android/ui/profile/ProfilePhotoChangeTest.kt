@@ -24,6 +24,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import us.projectplanner.android.R
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.PhotoOwner
 import us.projectplanner.android.data.ProfilePhotoOutcome
 import us.projectplanner.android.data.ProfilePhotoSaving
@@ -39,6 +41,7 @@ import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.feedback.FeedbackHaptic
 import us.projectplanner.android.ui.feedback.FeedbackPlaying
 import java.io.File
+import us.projectplanner.android.ui.nav.LeftPage
 
 /**
  * A profile photo's change ([ProfilePhotoChange]): My Profile's (parity A18) and Edit user's (parity A56), with canned
@@ -365,5 +368,37 @@ class ProfilePhotoChangeTest {
         assertEquals("gone from the phone: said, with no square", ProfilePhotoUi(alert = PhotoAlert.Gone), gone.ui.value)
         busy.reopen(kept)
         assertEquals("nothing said over another photo", ProfilePhotoUi(cropping = other), busy.ui.value)
+    }
+
+    /** Known issue #1341: a photo sent, then Back, and only then the answer. One that is kept, or was never sent, says nothing. */
+    @Test fun aPhotoNotSavedAfterThePageWasLeftIsSaidOverTheApp() = runTest {
+        for ((late, said) in listOf(
+            ProfilePhotoOutcome.Failed("permission-denied") to listOf(LateReason.Own(R.string.profile_photo_upload_failed, detail = "permission-denied")),
+            ProfilePhotoOutcome.PendingSync to emptyList<LateReason>(),
+            ProfilePhotoOutcome.Saved to emptyList(),
+        )) {
+            photos.outcome = late
+            photos.hold = CompletableDeferred()
+            val change = change()
+            val page = LeftPage(this, change.failed, change.failed) { change.failedTold() }
+            change.send(photo())
+            runCurrent()
+            page.leave()
+            change.leave()
+            assertTrue(page.said.isEmpty())
+            photos.hold!!.complete(Unit)
+            runCurrent()
+            assertEquals(said, page.said)
+            if (said.isNotEmpty()) assertNull("not a second time on the page", change.ui.value.alert)
+        }
+        photos.hold = null
+        photos.outcome = ProfilePhotoOutcome.Failed("permission-denied")
+        val change = change()
+        val unread = LeftPage(this, change.failed, change.failed) { change.failedTold() }
+        change.send(photo())
+        runCurrent()
+        assertTrue("the page's own while it is open", unread.said.isEmpty())
+        unread.leave()
+        assertEquals("left before its OK", 1, unread.said.size)
     }
 }

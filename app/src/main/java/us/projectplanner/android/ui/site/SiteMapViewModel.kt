@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
@@ -27,6 +28,8 @@ import us.projectplanner.android.data.DailyOverviewData
 import us.projectplanner.android.data.DailyOverviewState
 import us.projectplanner.android.data.JobEditor
 import us.projectplanner.android.data.JobSaveOutcome
+import us.projectplanner.android.R
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.OrganizationData
 import us.projectplanner.android.data.PostcodeLookup
@@ -45,6 +48,7 @@ import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.overview.overviewDaysToLoad
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -80,6 +84,28 @@ data class SiteMapPinState(val draft: SiteMapPinDraft? = null, val notSaved: Sit
 internal class SiteMapPins(private val scope: CoroutineScope, private val setPin: suspend (SiteMapUnplacedJob, MapPoint) -> JobSaveOutcome) {
     private val _state = MutableStateFlow(SiteMapPinState())
     val state: StateFlow<SiteMapPinState> = _state
+
+    /** The pin that was not saved, for the app to say once the page has closed ([us.projectplanner.android.ui.nav.SaysWhatFailed]). */
+    val failed: Flow<LateReason?> = _state.map { now ->
+        now.notSaved?.let { it.error.late(it.job) } ?: now.draft?.run { error?.late(job) }
+    }
+
+    /** The alert of a pin whose page was closed, until its OK. */
+    val unread: Flow<LateReason?> = _state.map { now -> now.notSaved?.let { it.error.late(it.job) } }
+
+    /** [failed] is said over the app instead. */
+    fun failedTold() = _state.update { if (it.notSaved != null) it.copy(notSaved = null) else it.copy(draft = it.draft?.copy(error = null)) }
+
+    /** In the page's own words (`pinErrorText`), under the job. */
+    private fun SiteMapPinError.late(job: SiteMapUnplacedJob): LateReason {
+        val about = job.siteName.ifEmpty { job.jobNumber }
+        return when (this) {
+            is SiteMapPinError.Message -> LateReason.Words(text, about)
+            SiteMapPinError.RulesUnavailable -> LateReason.NoRules(about)
+            SiteMapPinError.NotUsable -> LateReason.Own(R.string.site_map_pin_unusable, about)
+            SiteMapPinError.Failed -> LateReason.Own(R.string.site_map_pin_failed, about)
+        }
+    }
 
     fun ask(job: SiteMapUnplacedJob) = _state.update { it.copy(draft = SiteMapPinDraft(job)) }
 
@@ -137,7 +163,7 @@ class SiteMapViewModel @Inject constructor(
     private val editor: JobEditor,
     private val lookup: PostcodeLookup,
     private val retries: ReadRetries,
-) : ViewModel(), StartsAgain {
+) : ViewModel(), StartsAgain, SaysWhatFailed {
     private class Source(val engine: RulebookEngine, val org: OrganizationData, val map: SiteMapData, val session: Session, val newOverview: () -> DailyOverviewData)
 
     private val source = MutableStateFlow<Source?>(null)
@@ -153,6 +179,12 @@ class SiteMapViewModel @Inject constructor(
         // Null when the job was deleted while its pin was being set: the editor says so.
         editor.setPin(s.session, s.map.job(job.id, job.kind), job.kind, place.latitude, place.longitude)
     }
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]). */
+    override val failed: Flow<LateReason?> get() = pins.failed
+    override val unread: Flow<LateReason?> get() = pins.unread
+    override fun failedTold() = pins.failedTold()
+
     private var shared: SessionDataViewModel? = null
     private val days = Mutex()
 

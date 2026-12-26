@@ -212,11 +212,11 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             session, shared, sayingWhatFailed(page, shared, session, listModel(page, shared)), onBack = nav::back, fromJobForm = page.arg("from") == "jobForm",
         )
         Routes.SUBCONTRACTORS -> {
-            val vm: SubcontractorsViewModel = listModel(page, shared)
+            val vm: SubcontractorsViewModel = sayingWhatFailed(page, shared, session, listModel(page, shared))
             SubcontractorsScreen(session, shared, vm, onBack = nav::back, onFirm = { nav.open(Routes.SUBCONTRACTOR, "id" to it) })
         }
         Routes.SUBCONTRACTOR -> {
-            val vm: SubcontractorsViewModel = listModel(page, shared)
+            val vm: SubcontractorsViewModel = sayingWhatFailed(page, shared, session, listModel(page, shared))
             FirmScreen(session, shared, vm, page.arg("id").orEmpty(), onBack = nav::back)
         }
         Routes.JOB_VARIATIONS -> jobArgs(page)?.let { (id, kind) ->
@@ -278,9 +278,9 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         Routes.JOB_HEALTH_SAFETY -> jobArgs(page)?.let { (id, kind) ->
             HealthSafetyScreen(listModel(page, shared), session, shared, id, kind, onBack = nav::back)
         } ?: PageNotOpened(page)
-        Routes.SITE_MAP -> SiteMapScreen(listModel(page, shared), session, shared, onBack = nav::back)
+        Routes.SITE_MAP -> SiteMapScreen(sayingWhatFailed(page, shared, session, listModel(page, shared)), session, shared, onBack = nav::back)
         Routes.JOB_MATERIALS -> JobMaterialsScreen(
-            session, shared, listModel(page, shared), page.arg("id").orEmpty(), onBack = nav::back,
+            session, shared, sayingWhatFailed(page, shared, session, listModel(page, shared)), page.arg("id").orEmpty(), onBack = nav::back,
             onHistory = { nav.open(Routes.JOB_MATERIAL_HISTORY, "id" to page.arg("id"), "kind" to page.arg("kind")) },
             onSend = { day -> nav.open(Routes.JOB_MATERIAL_SEND_LIST, "id" to page.arg("id"), "kind" to page.arg("kind"), "day" to day) },
             kind = page.arg("kind"),
@@ -293,17 +293,17 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         }
         Routes.JOB_MATERIAL_HISTORY -> JobMaterialHistoryScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
         Routes.MATERIAL_CATALOGUE -> MaterialCatalogueScreen(
-            session, shared, listModel(page, shared), onBack = nav::back,
+            session, shared, sayingWhatFailed(page, shared, session, listModel(page, shared)), onBack = nav::back,
             onItem = { nav.open(Routes.MATERIAL_CATALOGUE_ITEM, "id" to it) },
             onUploadDownload = { nav.open(Routes.MATERIAL_CATALOGUE_CSV) },
         )
-        Routes.MATERIAL_CATALOGUE_ITEM -> CatalogueItemScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
-        Routes.MATERIAL_CATALOGUE_CSV -> CatalogueCsvScreen(session, shared, listModel(page, shared), onBack = nav::back)
+        Routes.MATERIAL_CATALOGUE_ITEM -> CatalogueItemScreen(session, shared, sayingWhatFailed(page, shared, session, hiltViewModel(key = page.encode())), page.arg("id").orEmpty(), onBack = nav::back)
+        Routes.MATERIAL_CATALOGUE_CSV -> CatalogueCsvScreen(session, shared, sayingWhatFailed(page, shared, session, listModel(page, shared)), onBack = nav::back)
         Routes.WHOLESALERS -> WholesalersScreen(
-            session, shared, listModel(page, shared), onBack = nav::back,
+            session, shared, sayingWhatFailed(page, shared, session, listModel(page, shared)), onBack = nav::back,
             onWholesaler = { nav.open(Routes.WHOLESALER, "id" to it) },
         )
-        Routes.WHOLESALER -> WholesalerScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
+        Routes.WHOLESALER -> WholesalerScreen(session, shared, sayingWhatFailed(page, shared, session, hiltViewModel(key = page.encode())), page.arg("id").orEmpty(), onBack = nav::back)
         Routes.QUALIFICATIONS -> QualificationsHubScreen(
             session, shared, sayingWhatFailed(page, shared, session, listModel(page, shared)),
             sayingWhatFailed(page, shared, session, listModel(page, shared, part = ".mine")), onBack = nav::back,
@@ -370,9 +370,9 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         Routes.PAYRUN_SNAPSHOT -> PayrunSnapshotScreen(session, shared, listModel(page, shared), onClose = nav::back) { target ->
             nav.open(target.route, *target.args.toTypedArray())
         }
-        Routes.MY_PROFILE -> MyProfileScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
+        Routes.MY_PROFILE -> MyProfileScreen(session, shared, sayingWhatFailed(page, shared, session, hiltViewModel(key = page.encode())), onBack = nav::back)
         Routes.HOME_PROFILE -> MyProfileScreen(
-            session, shared, hiltViewModel(key = page.encode()), onBack = nav::back,
+            session, shared, sayingWhatFailed(page, shared, session, hiltViewModel(key = page.encode())), onBack = nav::back,
             // iOS `HomeProfileCardSheet`: the gear pushes Settings over the profile, so Back returns to it (A12).
             onSettings = { nav.open(Routes.SETTINGS) },
         )
@@ -478,7 +478,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         )
         Routes.INSURANCE_ACCREDITATIONS -> InsuranceAccreditationsScreen(session, shared, sayingWhatFailed(page, shared, session, listModel(page, shared)), onBack = nav::back)
         Routes.JOB_VISIBILITY -> jobArgs(page)?.let { (id, kind) ->
-            JobVisibilityScreen(session, shared, hiltViewModel(key = page.encode()), id, kind, onBack = nav::back)
+            JobVisibilityScreen(session, shared, sayingWhatFailed(page, shared, session, hiltViewModel(key = page.encode())), id, kind, onBack = nav::back)
         } ?: PageNotOpened(page)
         Routes.JOB_ACTIVE_USERS -> jobArgs(page)?.let { (id, kind) ->
             JobActiveUsersScreen(

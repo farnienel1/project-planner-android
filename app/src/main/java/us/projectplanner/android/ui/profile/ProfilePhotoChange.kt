@@ -39,6 +39,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.R
 import us.projectplanner.android.data.PROFILE_PHOTO_UPLOAD_KIND
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.PhotoOwner
 import us.projectplanner.android.data.ProfilePhotoOutcome
 import us.projectplanner.android.data.ProfilePhotoSaving
@@ -114,6 +115,29 @@ internal class ProfilePhotoChange(
     private val state = MutableStateFlow(ProfilePhotoUi())
     val ui: StateFlow<ProfilePhotoUi> = state.asStateFlow()
 
+    private val _failed = MutableStateFlow<LateReason?>(null)
+
+    /**
+     * A photo that was sent and not kept, for the app to say once the page has closed ([us.projectplanner.android.ui.nav.SaysWhatFailed]),
+     * in the alert's words and until its OK. Not what stops one before it is sent: nothing was being saved yet.
+     */
+    val failed: StateFlow<LateReason?> = _failed.asStateFlow()
+
+    /** [failed] is said over the app instead. False: there was none. */
+    fun failedTold(): Boolean {
+        if (_failed.value == null) return false
+        dismissAlert()
+        return true
+    }
+
+    private fun PhotoAlert.late(): LateReason? = when (this) {
+        is PhotoAlert.Message -> LateReason.Words(text)
+        is PhotoAlert.CouldNotUpload ->
+            detail?.takeIf { it.isNotBlank() }?.let { LateReason.Own(R.string.profile_photo_upload_failed, detail = it) } ?: LateReason.Own(R.string.profile_photo_upload_failed_plain)
+        PhotoAlert.RulesUnavailable -> LateReason.NoRules()
+        PhotoAlert.Updated, PhotoAlert.Gone -> null
+    }
+
     /** The library's photo on its way ([libraryPhoto]). */
     private var coming: Job? = null
 
@@ -173,12 +197,12 @@ internal class ProfilePhotoChange(
 
     /** The photo whose square is being chosen, for `KeepFilledForm`: Android may close the app over it (known issue #810). */
     fun filled(): String? {
-        kept = state.value.cropping?.keepForPage()
-        return kept?.path
+        keptForPage = state.value.cropping?.keepForPage()
+        return keptForPage?.path
     }
 
     /** What [filled] handed to the page: it may come back for it ([reopen]). */
-    private var kept: File? = null
+    private var keptForPage: File? = null
 
     /** [filled] back, unless another photo is on its way; one gone from the phone is said, or it would only not be there. */
     fun reopen(filled: String) {
@@ -207,7 +231,10 @@ internal class ProfilePhotoChange(
     }
 
     /** The "Profile photo" alert's OK. */
-    fun dismissAlert() = state.update { it.copy(alert = null) }
+    fun dismissAlert() {
+        _failed.value = null
+        state.update { it.copy(alert = null) }
+    }
 
     /**
      * A photo was picked or taken and copied to [file] (deleted here when done). iOS `uploadPickedProfilePhoto` and
@@ -224,10 +251,12 @@ internal class ProfilePhotoChange(
             return
         }
         val e = whose.engine
+        _failed.value = null
         state.update { it.copy(uploading = true, alert = null) }
         sendScope.launch {
             var prepared: File? = null
             var alert: PhotoAlert = PhotoAlert.RulesUnavailable
+            var kept = false
             try {
                 alert = turn.withLock {
                     when (val refused = photos.checkPicked(file)) {
@@ -248,12 +277,15 @@ internal class ProfilePhotoChange(
                     prepared = out
                     val written = withContext(files) { runCatching { out.writeBytes(bytes) }.isSuccess }
                     if (!written) return@withLock PhotoAlert.CouldNotUpload(failed)
-                    alertFor(e, photos.save(whose.session, out, whose.owner() ?: return@withLock PhotoAlert.RulesUnavailable))
+                    val outcome = photos.save(whose.session, out, whose.owner() ?: return@withLock PhotoAlert.RulesUnavailable)
+                    kept = outcome == ProfilePhotoOutcome.Saved || outcome == ProfilePhotoOutcome.PendingSync
+                    alertFor(e, outcome)
                 }
                 Feedback.saved(alert == PhotoAlert.Updated)
             } finally {
                 val done = alert
                 state.update { it.copy(uploading = false, alert = done) }
+                if (!kept) _failed.value = done.late()
                 val left = prepared
                 withContext(NonCancellable + files) {
                     file.delete()
@@ -265,7 +297,8 @@ internal class ProfilePhotoChange(
 
     /**
      * The page was left and may be opened again: a photo still on its way, or whose square was not chosen, does not open its
-     * square there. A photo being sent goes on, and its alert is said at the next visit.
+     * square there. A photo being sent goes on: "Profile photo updated." is said at the next visit, and one that did not go
+     * through over the app ([failed]).
      */
     fun leave() {
         coming?.cancel()
@@ -278,7 +311,7 @@ internal class ProfilePhotoChange(
      * page behind another app this way too, and it comes back with it. The clean-ups of old picks and sign-out delete that one.
      */
     fun close() {
-        state.value.cropping?.takeIf { it != kept }?.delete()
+        state.value.cropping?.takeIf { it != keptForPage }?.delete()
     }
 
     private suspend fun alertFor(engine: RulebookEngine, outcome: ProfilePhotoOutcome): PhotoAlert = when (outcome) {
