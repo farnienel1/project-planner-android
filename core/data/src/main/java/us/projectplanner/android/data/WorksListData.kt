@@ -238,8 +238,11 @@ class WorksListData(
      */
     private var whole: Pair<JsonObject, WorksListState.Ready>? = null
 
+    /** The full archive is asked for once, and only for somebody whose bookings name their jobs. */
+    private var historyAsked = false
+
     val list: Flow<WorksListState> = combine(
-        listOf(org.viewer, org.jobs, org.managers, org.operatives, org.bookings, org.managerBookings, picks, tasks, deadlineJobs, rosterUsers, midnight, picksWaited),
+        listOf(org.viewer, org.jobs, org.managers, org.operatives, org.bookings, org.managerBookings, picks, tasks, deadlineJobs, rosterUsers, midnight, picksWaited, org.downloadStartUnanswered),
     ) { it.toList() }
         .mapLatestAgain(listener.retryAsks, { it == WorksListState.RulesUnavailable }) { build(it) }
         .distinctUntilChanged()
@@ -250,6 +253,7 @@ class WorksListData(
         val lists = values.subList(1, 10).map { it as Live? }
         val now = DailyOverviewInput.iso(values[10] as Long)
         val waited = values[11] as Boolean
+        val downloadUnanswered = values[12] as Boolean
         if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable }) return WorksListState.RulesUnavailable
         if (viewer !is ViewerState.Ready || lists.any { it == null }) return WorksListState.Loading
         val rows = lists.map { it as Live.Rows }
@@ -260,8 +264,21 @@ class WorksListData(
         val users = rows[8]
         val who = viewer.viewer.viewer
         val zone = session.timeZone
+        val stands = whole?.takeIf { it.first == who }?.second
+        // An operative's jobs are those of their bookings, and `visibleJobs` has no first day: a job they last worked on before
+        // the download starts is theirs too, so every booking of theirs is read, as on the web. Until that download has started
+        // the list is not whole. Staff list every job: nothing more is asked for them.
+        if (jobs.window != null) {
+            if (!historyAsked) {
+                historyAsked = true
+                org.needWholeBookingHistory()
+            }
+            if (listOf(jobs, bookings, managerBookings).any { it.window != DownloadStart.From(null) }) {
+                return stands ?: if (downloadUnanswered) WorksListState.RulesUnavailable else WorksListState.Loading
+            }
+        }
         // An operative's jobs are read one document at a time: a list without some of them would say "All 1" and grow.
-        if (jobs.moreToCome) return whole?.takeIf { it.first == who }?.second ?: WorksListState.Loading
+        if (jobs.moreToCome) return stands ?: WorksListState.Loading
 
         val context = JsonObject(mapOf(
             "managers" to JsonArray(managers.items),
