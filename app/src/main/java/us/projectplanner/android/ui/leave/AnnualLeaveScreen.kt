@@ -541,6 +541,7 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.balanceItems(
         BalanceUi.HolidaysMissing -> item { Notice(stringResource(wording.holidaysHidden), "$tag.balance.holidaysMissing") }
         BalanceUi.AdjustmentsFailed -> item { Notice(stringResource(R.string.holidays_adjustments_failed), "$tag.balance.adjustmentsFailed") }
         BalanceUi.LeaveNotRead -> Unit
+        is BalanceUi.DetailsNotRead -> item { Notice(balance.message, "$tag.balance.detailsNotRead") }
         BalanceUi.RulesUnavailable -> item { NoticeWithRetry("$tag.balance") }
         BalanceUi.Loading -> item {
             Box(Modifier.fillMaxWidth().padding(16.dp).testTag("$tag.balance.loading"), contentAlignment = Alignment.Center) {

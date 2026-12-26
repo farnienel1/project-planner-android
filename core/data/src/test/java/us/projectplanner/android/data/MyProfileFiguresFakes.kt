@@ -94,7 +94,7 @@ internal class CannedFiguresEngine(private val summary: JsonElement? = FIGURES_S
             // Web `leaveDaysText` / `leaveAllowanceDaysText`, for the whole and half days these tests use.
             "leaveAllowanceDaysText" -> RuleAnswer.Value(JsonPrimitive(daysNumber(first)))
             "leaveDaysText" -> RuleAnswer.Value(JsonPrimitive(daysNumber(first).let { if (it == "1") "1 day" else "$it days" }))
-            else -> RuleAnswer.NoAnswer("not canned: ${c.function}")
+            else -> cannedMemberDetails[c.function]?.let { RuleAnswer.Value(it(c.args)) } ?: RuleAnswer.NoAnswer("not canned: ${c.function}")
         }
     }
 

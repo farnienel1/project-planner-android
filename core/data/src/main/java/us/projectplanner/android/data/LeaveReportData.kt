@@ -25,6 +25,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
+import us.projectplanner.android.rulebook.MemberDetailsRead
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.annualLeaveEmploymentInput
 import us.projectplanner.android.rulebook.annualLeaveReportYearMonths
@@ -36,6 +37,7 @@ import us.projectplanner.android.rulebook.leaveReportRows
 import us.projectplanner.android.rulebook.leaveReportYears
 import us.projectplanner.android.rulebook.leaveRecordsForAccount
 import us.projectplanner.android.rulebook.leaveReportFirstDayKey
+import us.projectplanner.android.rulebook.memberDetailsNotLoadedMessage
 import us.projectplanner.android.rulebook.parsePayProfileDocument
 import us.projectplanner.android.rulebook.parseAnnualLeaveDefaults
 import us.projectplanner.android.rulebook.payProfilePath
@@ -52,6 +54,12 @@ sealed interface LeaveReportState {
 
     /** Not an account, or `canViewAnnualLeaveAdjustments` says the viewer may not see their leave history: nothing is shown. */
     data object NotOnTeam : LeaveReportState
+
+    /**
+     * What this company keeps of somebody whose own company is another one could not be read, so their leave year here is not
+     * known (RULEBOOK §4.4, §11, 1.195.0): no days. [message]: `MEMBER_DETAILS_NOT_LOADED_MESSAGE`.
+     */
+    data class DetailsNotRead(val message: String) : LeaveReportState
 
     data class Ready(
         /** The person's users row (`parseUserDocument`). */
@@ -173,11 +181,12 @@ class LeaveReportData(
     }
 
     /** iOS `AnnualLeaveEmploymentModel.load`: `payProfiles/{id}` for the person's id then each former id, first found. */
-    private fun payProfile(ids: List<String>): Flow<PayRead> = privatePay.flatMapLatest { on ->
-        when (on) {
-            Waiting -> flowOf(PayRead.Loading)
-            false -> flowOf(PayRead.Off)
-            true -> flow { emit(ids.map { id -> engine.payProfilePath(session.organizationId, id) }) }.flatMapLatest { paths ->
+    private fun payProfile(ids: List<String>, elsewhere: Boolean): Flow<PayRead> = privatePay.flatMapLatest { on ->
+        when {
+            on == Waiting -> flowOf(PayRead.Loading)
+            // Of somebody whose own company is another one the type is on this company's profile with private pay off too (1.195.0).
+            on == false && !elsewhere -> flowOf(PayRead.Off)
+            on is Boolean -> flow { emit(ids.map { id -> engine.payProfilePath(session.organizationId, id) }) }.flatMapLatest { paths ->
                 if (paths.any { it == null }) flowOf<PayRead>(PayRead.RulesUnavailable)
                 else combine(
                     listener.listenPayProfiles(paths.filterNotNull()),
@@ -209,24 +218,21 @@ class LeaveReportData(
      * The input of `annualLeaveEmploymentInput({ person, payProfile, privatePay, payProfileRead })`; [profile] is
      * `parsePayProfileDocument`'s answer or null. Only passes values in: the rule decides what counts.
      */
-    private fun employmentInput(person: JsonObject, profile: JsonObject?, privatePay: Boolean, payProfileRead: Boolean) = JsonObject(mapOf(
-        "person" to person,
-        "payProfile" to (profile ?: JsonNull),
-        "privatePay" to JsonPrimitive(privatePay),
-        "payProfileRead" to JsonPrimitive(payProfileRead),
-    ))
+    private fun employmentInput(person: JsonObject, profile: JsonObject?, privatePay: Boolean, payProfileRead: Boolean, companies: LeaveCompanies?) =
+        LeaveBalanceInputs.employmentInput(LeavePayRecord.On(profile, payProfileRead, privatePay), person, companies)
 
-    /** The person's own id and former ids, from the users list, for the pay-profile read. */
-    private fun payIds(userId: String): Flow<List<String>> = org.users.map { live ->
+    /** The person's own id and former ids, from the users list, for the pay-profile read, and whether their own company is another one. */
+    private fun payIds(userId: String): Flow<Pair<List<String>, Boolean>> = org.users.map { live ->
         val row = (live as? Live.Rows)?.items?.firstOrNull { it.text("id") == userId }
-        listOf(userId) + ((row?.get("formerUserIds") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.takeIf(String::isNotBlank) } ?: emptyList())
+        val ids = listOf(userId) + ((row?.get("formerUserIds") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.takeIf(String::isNotBlank) } ?: emptyList())
+        ids to (row?.detailsHere != null)
     }.distinctUntilChanged()
 
     /** The report for [userId], the year starting [selectedYearStart] (null: the newest). */
     fun state(userId: String, selectedYearStart: String?): Flow<LeaveReportState> {
         val sources: List<Flow<Any?>> = listOf(
             org.viewer, organizationDocument, org.users, org.operatives, org.leave,
-            payIds(userId).flatMapLatest { payProfile(it) }, privatePay, holidays, midnight,
+            payIds(userId).flatMapLatest { (ids, elsewhere) -> payProfile(ids, elsewhere) }, privatePay, holidays, midnight,
         )
         return combine(sources) { it.toList() }
             .mapLatest { values -> build(userId, selectedYearStart, values) }
@@ -255,6 +261,9 @@ class LeaveReportData(
         // Who may see it: `canViewAnnualLeaveAdjustments`, as web `OperativeAnnualLeaveCalendar` gates its report button.
         val allowed = engine.canViewAnnualLeaveAdjustments(team.viewer, user, users.items) ?: return unavailable
         if (!allowed) return LeaveReportState.NotOnTeam
+        // Their leave year in this company: not known until what it keeps of them is read.
+        if (user.detailsHere == MemberDetailsRead.Failed) return engine.memberDetailsNotLoadedMessage()?.let(LeaveReportState::DetailsNotRead) ?: unavailable
+        if (!LeaveBalanceInputs.settingsRead(user)) return LeaveReportState.Loading
 
         val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return unavailable
 
@@ -262,8 +271,8 @@ class LeaveReportData(
         val stored = LeaveBalanceInputs.storedEmployment(user)
         // `annualLeaveEmploymentInput` (LeaveRules.kt), with the pay profile as the reader gave it, as Annual leave does.
         val employmentInput = when (pay) {
-            PayRead.Off -> employmentInput(stored, null, privatePay = false, payProfileRead = false)
-            is PayRead.On -> employmentInput(stored, pay.profile, privatePay = privatePayOn == true, payProfileRead = pay.read)
+            PayRead.Off -> employmentInput(stored, null, privatePay = false, payProfileRead = false, companies = null)
+            is PayRead.On -> employmentInput(stored, pay.profile, privatePay = privatePayOn == true, payProfileRead = pay.read, leaveCompanies(session, user))
             else -> return unavailable
         }
         val employment = engine.annualLeaveEmploymentInput(employmentInput) ?: return unavailable

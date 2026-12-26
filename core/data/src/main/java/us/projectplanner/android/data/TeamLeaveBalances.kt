@@ -56,6 +56,8 @@ internal data class TeamBalanceSubject(
     val payIds: List<String>,
     /** The id whose adjustments are read, or null when `canViewAnnualLeaveAdjustments` does not allow the viewer. */
     val adjustmentsId: String?,
+    /** Their own company is another one: their pay record here is read with `privatePay` off too (1.195.0). */
+    val elsewhere: Boolean = false,
 )
 
 /** The Team list's rows and balances. Every answer is the rulebook's; Kotlin passes the inputs and matches them up by id. */
@@ -90,11 +92,14 @@ internal object TeamLeave {
         val payIds = engine.personPayProfileIdsEach(subjects) ?: return null
         return subjects.indices.map { i ->
             val id = subjects[i].text("id") ?: return null
-            TeamBalanceSubject(id, payIds[i], if (may[i]) id else null)
+            TeamBalanceSubject(id, payIds[i], if (may[i]) id else null, elsewhere = subjects[i].detailsHere != null)
         }
     }
 
-    /** What each balance is worked out from, before the leave: null in its place while the pay record is not known. */
+    /**
+     * What each balance is worked out from, before the leave: null in its place while the pay record, or a visitor's leave
+     * settings in this company, are not known. [companies]: [leaveCompanies] of each.
+     */
     suspend fun bases(
         engine: RulebookEngine,
         accounts: List<JsonObject>,
@@ -102,9 +107,10 @@ internal object TeamLeave {
         defaults: JsonObject,
         today: String,
         zone: String,
+        companies: List<LeaveCompanies?> = accounts.map { null },
     ): List<Map<String, JsonElement>?>? {
         val inputs = accounts.zip(pay).withIndex().mapNotNull { (i, one) ->
-            (one.second as? LeavePayRecord.On)?.let { i to LeaveBalanceInputs.employmentInput(it, LeaveBalanceInputs.storedEmployment(one.first)) }
+            (one.second as? LeavePayRecord.On)?.let { i to LeaveBalanceInputs.employmentInput(it, LeaveBalanceInputs.storedEmployment(one.first), companies[i]) }
         }
         val answers = inputs.map { it.first }.zip(engine.annualLeaveEmploymentInputs(inputs.map { it.second }) ?: return null).toMap()
         return accounts.zip(pay).withIndex().map { (i, one) ->
@@ -115,7 +121,9 @@ internal object TeamLeave {
                 LeavePayRecord.RulesUnavailable -> return null
                 LeavePayRecord.Loading -> null
             }
-            employment?.let { LeaveBalanceInputs.base(account, defaults, it, today, zone) }
+            if (employment == null || !LeaveBalanceInputs.settingsRead(account)) return@map null
+            val settings = (LeaveBalanceInputs.withCarryOver(engine, account, defaults) ?: return null).value
+            LeaveBalanceInputs.base(settings, defaults, employment, today, zone)
         }
     }
 
@@ -143,6 +151,8 @@ internal object TeamLeave {
         nonWorking: List<String>,
         /** False: the leave was not read, so every balance is missing. */
         leaveRead: Boolean = true,
+        /** Of each of [subjects]: what this company keeps of them, their leave settings, could not be read. */
+        detailsFailed: List<Boolean> = subjects.map { false },
     ): TeamBalances? {
         if (!leaveRead) return TeamBalances(emptyMap(), settled = true, missing = subjects.isNotEmpty())
         if (adjustments.any { it is LeaveAdjustments.RulesUnavailable }) return null
@@ -151,7 +161,7 @@ internal object TeamLeave {
         val ready = subjects.indices.filter { i ->
             val rows = adjustments[i] as? LeaveAdjustments.Rows
             when {
-                holidays[i] == HolidayStatus.Missing || rows?.failed == true -> { missing = true; false }
+                holidays[i] == HolidayStatus.Missing || rows?.failed == true || detailsFailed[i] -> { missing = true; false }
                 bases[i] == null || holidays[i] != HolidayStatus.Loaded || rows == null -> { loading = true; false }
                 else -> true
             }

@@ -232,6 +232,7 @@ class MaterialRequestSender(
             to = check.to,
             sendAsPlainText = input.sendAsPlainText,
             deliveryRequiredAt = delivery,
+            // Of somebody whose own company is another one this company's number (1.195.0), which [Session.user] holds.
             senderPhone = session.user.text("mobileNumber"),
             requestId = freshId,
         )

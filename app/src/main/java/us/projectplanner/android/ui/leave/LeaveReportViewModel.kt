@@ -36,6 +36,8 @@ data class ReportYear(val startDayKey: String, val title: String)
 /** The Annual leave report: shown, or not an account on the viewer's Team list. */
 sealed interface LeaveReportPage {
     data object NotOnTeam : LeaveReportPage
+    /** Their leave settings in this company, which is not their own, could not be read: the rulebook's [message], no days. */
+    data class DetailsNotRead(val message: String) : LeaveReportPage
     data class Shown(
         val name: String,
         val email: String?,
@@ -96,6 +98,7 @@ class LeaveReportViewModel @Inject constructor(private val config: PlatformConfi
             LeaveReportState.Loading -> PageState.Loading
             LeaveReportState.RulesUnavailable -> PageState.RulesUnavailable
             LeaveReportState.NotOnTeam -> PageState.Ready(LeaveReportPage.NotOnTeam)
+            is LeaveReportState.DetailsNotRead -> PageState.Ready(LeaveReportPage.DetailsNotRead(state.message))
             is LeaveReportState.Ready -> run {
                 val report = state.report
                 val years = state.years.map { yearTitle(it) ?: return@run PageState.RulesUnavailable }

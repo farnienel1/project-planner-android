@@ -123,6 +123,34 @@ class OrganizationRosterRulesTest {
         }
     }
 
+    /** 1.195.0: somebody whose membership here was read has the level it names, whatever the company's list still says. */
+    @Test fun theLevelOnTheirMembershipHere() = runTest {
+        val elsewhere = obj("organizationId" to "OTHER")
+        for (level in listOf("operative", "manager", "admin")) {
+            val membership = obj("role" to level)
+            assertEquals(OrganizationRosterLevel(level, false, "membership"), engine.organizationLevelFor("ORG", "X", elsewhere, "operative", "SA", membership))
+            assertEquals(level, true, engine.membershipRoleSaysLevel("ORG", "X", membership))
+        }
+        // The company's creator stays its Super Admin.
+        assertEquals("admin" to true, engine.organizationLevelFor("ORG", "SA", elsewhere, "manager", "SA", obj("role" to "operative"))!!.let { it.level to it.isSuperAdmin })
+        // A role that names no level: the caller then goes by the company's list, as before.
+        for (none in listOf(obj("role" to "member"), obj("role" to ""), obj("accountActive" to true))) assertEquals("$none", false, engine.membershipRoleSaysLevel("ORG", "X", none))
+    }
+
+    /** The toggles a membership holds, in its `permissions` or beside it; one it does not hold goes by the level. */
+    @Test fun theTogglesOnTheirMembershipHere() = runTest {
+        val keys = engine.orgMembershipPermissionKeys()!!
+        assertTrue("$keys", keys.containsAll(listOf("adminAccess", "manager", "operativeMode", "materials", "siteAudit")))
+        val held = engine.membershipTogglesHeld(obj("role" to "manager", "siteAudit" to true, "materials" to true, "accountActive" to true, "permissions" to obj("materials" to false, "projects" to "yes")))!!
+        assertEquals(obj("materials" to false, "siteAudit" to true), held)
+        val level = obj("role" to "manager", "isSuperAdmin" to false)
+        val byLevel = engine.effectivePermissions(level)!!
+        val here = engine.effectivePermissions(JsonObject(level + ("permissions" to held)), "manager")!!
+        assertEquals(listOf(false, true), listOf("materials", "siteAudit").map { (here[it] as JsonPrimitive).content.toBoolean() })
+        assertEquals("the others as the level has them", byLevel - "materials" - "siteAudit", here - "materials" - "siteAudit")
+        assertEquals("nothing held: the level's own", byLevel, engine.effectivePermissions(level, "manager"))
+    }
+
     /** RULEBOOK §11 "Names per organisation": the company's entry, matched without case by any id the person goes by. */
     @Test fun aCompanysOwnNameIsLaidOverThePerson() = runTest {
         assertEquals("memberNames", engine.memberNamesCollection())
