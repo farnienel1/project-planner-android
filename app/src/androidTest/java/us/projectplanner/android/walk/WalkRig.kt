@@ -330,7 +330,8 @@ abstract class WalkRig {
     private fun clearOfTheBars(node: SemanticsNodeInteraction) {
         repeat(3) {
             val at = node.fetchSemanticsNode()
-            val list = generateSequence(at.parent) { it.parent }.firstOrNull { it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) != null && it.config.getOrNull(SemanticsActions.ScrollBy) != null } ?: return
+            // The page itself: a list of its own in it (the hours to pick from) has been scrolled to the row already.
+            val list = generateSequence(at.parent) { it.parent }.lastOrNull { it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) != null && it.config.getOrNull(SemanticsActions.ScrollBy) != null } ?: return
             val height = instrumentation.targetContext.resources.displayMetrics.heightPixels.toFloat()
             val middle = at.boundsInWindow.center.y
             val by = when { middle > height * 0.8f -> middle - height * 0.55f; middle < height * 0.12f -> middle - height * 0.4f; else -> return }

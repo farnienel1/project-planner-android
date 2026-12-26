@@ -52,7 +52,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # `only: "31;33"` on a line walks just those steps of the part; without it, every step.
+          # A row with `only: "31;33"` walks just those steps; without it, every step.
+          - { part: pages-admin, class: WholeAppWalkTest, method: admin }
+          - { part: pages-manager, class: WholeAppWalkTest, method: manager }
+          - { part: pages-operative, class: WholeAppWalkTest, method: operative }
+          - { part: steps-operative, class: WalkOperativeTest, method: steps }
+          - { part: steps-manager, class: WalkManagerTest, method: steps }
           - { part: steps-admin-core, class: WalkAdminCoreTest, method: steps }
           - { part: steps-admin-pay, class: WalkAdminPayTest, method: steps }
           - { part: steps-admin-files, class: WalkAdminFilesTest, method: steps }

@@ -72,7 +72,14 @@ class WalkManagerTest : WalkRig() {
             tap("bookingEditor.hour.15")
             tap("bookingEditor.minute.30")
             shot("a new end")
-            tap("bookingEditor.saveTop")
+            wordsOf("bookingEditor.endTile").let { if ("15:30" !in it) fault("END says \"$it\" after 15 and 30 were picked") }
+            // For a booking that is there already the top has the bin, as on the iPhone; Save is at the foot of the page.
+            tap("bookingEditor.save")
+            // Hours over the lunch break are asked about first, as on the iPhone (BookingHoursEditSheet.swift, `breakWarningSheet`).
+            if ("bookingEditor.keepBreak" in await(10) { s -> "bookingEditor.keepBreak" in s.tags || s.tags.none { it.startsWith("bookingEditor.") } }.tags) {
+                shot("the lunch question")
+                tap("bookingEditor.keepBreak")
+            }
             val closed = await(30) { s -> s.tags.none { it.startsWith("bookingEditor.") } }
             shot("the end saved")
             if (closed.tags.any { it.startsWith("bookingEditor.") }) throw NotThere("Save did not close the editor: ${closed.texts.takeLast(12)}")
