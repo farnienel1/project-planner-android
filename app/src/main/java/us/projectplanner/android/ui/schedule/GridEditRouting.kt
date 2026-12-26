@@ -91,9 +91,10 @@ object GridEditRouting {
     /**
      * One outcome to show once (a new [id] each time). [words] is a save's alert as the rulebook words it
      * (`bookingSaveOutcome` with `edit: true`, 1.125.0 P187 / P188); null for a delete, or when the rulebook did not answer
-     * (the screen then says "Couldn't load the rules — try again").
+     * (the screen then says "Couldn't load the rules — try again"). [late]: what the app says instead when the page closes
+     * before it was read; null when nothing failed.
      */
-    data class Notice(val id: Long, val outcome: Outcome, val words: BookingSaveOutcomeText? = null)
+    data class Notice(val id: Long, val outcome: Outcome, val words: BookingSaveOutcomeText? = null, val late: LateReason? = null)
 
     /**
      * What a save's [outcome] tells `bookingSaveOutcome`: saved, queued, or refused with the result's own words when it

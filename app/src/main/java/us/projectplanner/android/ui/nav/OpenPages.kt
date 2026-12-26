@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import us.projectplanner.android.data.LateReason
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 
 /**
  * A view model that is found again when its page is opened again (a list), so it still has what the last visit typed and
@@ -36,6 +38,12 @@ interface SaysWhatFailed {
 
     /** [failed] was handed to the app: the page, opened again, does not say it a second time. */
     fun failedTold()
+
+    /**
+     * What of [failed] is there only until it has been read (an alert's OK): left when the page closes over it, it was not, and
+     * is said over the app then. Null for what stays on the page (a line on a form), which has said it by then.
+     */
+    val unread: Flow<LateReason?> get() = flowOf(null)
 }
 
 /**
@@ -97,18 +105,24 @@ class OpenPages {
 
     /** The same for a [model] that belongs to every page [its] says: one view model behind a page opened on different days. */
     fun sayWhatFailed(model: SaysWhatFailed, scope: CoroutineScope, its: (Page) -> Boolean, late: (LateReason) -> Unit) =
-        sayUnless({ open.value.any { its(it.page) } }, model, scope, late)
+        sayUnless(open.map { all -> all.any { its(it.page) } }, model, scope, late)
 
     /** The same for a [tab]'s own [model], which is not a page: said over the app while another tab is open. */
     fun sayWhatFailedOnTab(model: SaysWhatFailed, scope: CoroutineScope, tab: String, late: (LateReason) -> Unit) =
-        sayUnless({ openTab.value == tab }, model, scope, late)
+        sayUnless(openTab.map { it == tab }, model, scope, late)
 
-    private fun sayUnless(isOpen: () -> Boolean, model: SaysWhatFailed, scope: CoroutineScope, late: (LateReason) -> Unit) {
+    private fun sayUnless(isOpen: Flow<Boolean>, model: SaysWhatFailed, scope: CoroutineScope, late: (LateReason) -> Unit) {
         if (!saying.add(model)) return
         scope.launch {
             model.failed.distinctUntilChanged().collect { why ->
-                if (why == null || isOpen()) return@collect
+                if (why == null || isOpen.first()) return@collect
                 late(why)
+                model.failedTold()
+            }
+        }
+        scope.launch {
+            isOpen.distinctUntilChanged().filter { !it }.collect {
+                late(model.unread.first() ?: return@collect)
                 model.failedTold()
             }
         }

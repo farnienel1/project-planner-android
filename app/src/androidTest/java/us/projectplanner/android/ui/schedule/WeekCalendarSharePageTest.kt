@@ -43,6 +43,7 @@ import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import java.io.File
+import us.projectplanner.android.data.LateRefusals
 
 /**
  * My Schedule's own page with its own view model: "Add this week to Calendar" opens one share sheet however often it is
@@ -115,7 +116,7 @@ class WeekCalendarSharePageTest {
     private fun show(opens: Boolean) {
         val outbox = OutboxStore(Engine, NoFile, Dispatchers.Unconfined)
         val editor = BookingEditor(Engine, FirestoreWriter(Engine, NoSink, PendingWrites()), outbox, Online.isOnline)
-        val model = MyScheduleViewModel(Engine, editor, SignedTimesheetSheets(Engine, NoReads), outbox, { name, _ -> File(name) }, Online)
+        val model = MyScheduleViewModel(Engine, editor, SignedTimesheetSheets(Engine, NoReads), outbox, { name, _ -> File(name) }, Online, LateRefusals())
         rule.setContent {
             MySchedulePage(
                 model, open = { visit -> model.open(session, visit, null, need = {}) { Weeks } }, session, onClose = {}, onOpenWarnings = {},

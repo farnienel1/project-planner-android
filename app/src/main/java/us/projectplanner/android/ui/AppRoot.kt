@@ -474,7 +474,7 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
                                     )
                                 }
                                 MainTab.AnnualLeave -> {
-                                    val late = { why: LateReason -> sessionData.lateRefusals.refusedFor(session.uid, why) }
+                                    val late = { why: LateReason -> sessionData.lateRefusals.refusedFor(session, why) }
                                     AnnualLeaveScreen(
                                         session, hiltViewModel(),
                                         hiltViewModel<AnnualLeaveViewModel>(key = "leave").startsAgainOnTab(sessionData.openPages, rebuilt).saysWhatFailedOnTab(shown.name, sessionData.openPages, late),

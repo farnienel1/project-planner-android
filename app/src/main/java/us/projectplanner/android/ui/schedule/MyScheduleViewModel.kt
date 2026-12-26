@@ -72,6 +72,10 @@ import us.projectplanner.android.ui.booking.PendingChangeUi
 import us.projectplanner.android.ui.booking.pendingChange
 import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.ui.nav.SaysWhatFailed
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
+import us.projectplanner.android.data.LateRefusals
+import us.projectplanner.android.ui.booking.lateReason
 
 /** `myScheduleClashMarkers`' marker for a booking: red while not approved, grey once approved. */
 data class ClashMarkerUi(val approved: Boolean, val title: String, val message: String, val actionLabel: String?) {
@@ -200,6 +204,7 @@ class MyScheduleViewModel @Inject constructor(
     outbox: OutboxStore,
     calendarFiles: WeekCalendarWriter,
     connectivity: Connectivity,
+    private val lateRefusals: LateRefusals,
 ) : ViewModel(), SaysWhatFailed {
     /**
      * The queue's bookings, for the rows' "Pending sync" (iOS `PendingSyncIndicator(entityId:)` on My Schedule reads the
@@ -516,12 +521,32 @@ class MyScheduleViewModel @Inject constructor(
     /** What the last save or delete came to, until the screen has shown it (owner question Q23); a new id each time. */
     val notice: StateFlow<BookingEditRouting.Notice?> = notices.shown
 
-    private fun post(outcome: BookingEditRouting.Outcome, about: String? = null) = notices.post(outcome, about)
+    private fun post(outcome: BookingEditRouting.Outcome) = notices.post(outcome)
+
+    /**
+     * What a save or a delete of [session]'s came to, [about] whose booking and which day: the page's to say, or the app's once
+     * this view model has been cleared and nothing listens to [failed] any more.
+     */
+    private fun say(session: Session, outcome: BookingEditRouting.Outcome, about: String) {
+        if (viewModelScope.isActive) notices.post(outcome, about)
+        else outcome.lateReason(about)?.let { lateRefusals.refusedFor(session, it) }
+    }
 
     /** Said over the app when it comes once this page has closed ([SaysWhatFailed]). */
     override val failed: Flow<LateReason?> get() = notices.failed(leaveGate)
 
-    override fun failedTold() = notices.failedTold(leaveGate)
+    override fun failedTold() {
+        notices.failedTold(leaveGate)
+    }
+
+    /** Its alerts; not "Check these days", which goes with its page as on the iPhone. */
+    override val unread: Flow<LateReason?> get() = notices.failed()
+
+    /**
+     * Where a booking is saved or deleted: a changed access or another company clears this view model, and the change goes on
+     * to its end all the same (as My profile's saves).
+     */
+    private val sends = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     /** Set while a row's editor is being opened, so two quick taps open one editor. */
     private val opening = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -600,7 +625,7 @@ class MyScheduleViewModel @Inject constructor(
         // Busy before the launch, so no second editor opens while the leave check runs; cleared when it ends, even if
         // the launch is cancelled before it starts.
         if (request is BookingEditRequest.Save) leaveGate.hold()
-        viewModelScope.launch {
+        sends.launch {
             when (request) {
                 // RULEBOOK 1.16.0 §5, §9: when the slot or times change, leave on that day is ticked or dropped first
                 // (iOS MyScheduleView `onSave`, `leaveGate.runSingle`).
@@ -610,11 +635,12 @@ class MyScheduleViewModel @Inject constructor(
                     request = request,
                     people = shown?.state?.let { LeavePeople(leave = it.leave, users = it.users, operatives = it.operatives) },
                     timeZone = session.timeZone,
-                    rulesUnavailable = { post(BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.RULES_UNAVAILABLE), target.about) },
-                    notAsked = { post(BookingEditRouting.notAsked(target), target.about) },
+                    rulesUnavailable = { say(session, BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.RULES_UNAVAILABLE), target.about) },
+                    mayAsk = { viewModelScope.isActive },
+                    notAsked = { say(session, BookingEditRouting.notAsked(target), target.about) },
                 ) {
-                    viewModelScope.launch {
-                        post(BookingEditRouting.editOutcome(
+                    sends.launch {
+                        say(session, BookingEditRouting.editOutcome(
                             bookingEditor.saveEdit(session, target.access, target.booking, request.next, request.rate, request.summary)
                                 .withFeedback(FeedbackEvent.BOOKING_EDITED),
                             target,
@@ -622,7 +648,7 @@ class MyScheduleViewModel @Inject constructor(
                     }
                 }
                 // iOS `labourBookingDeleteAction` (`MyScheduleView.swift:839–850`): Edit booking's delete reports a refusal.
-                BookingEditRequest.Delete -> post(deleteNow(session, target.access, target.booking, target.dayKey, target.place, reportsRefusal = true), target.about)
+                BookingEditRequest.Delete -> say(session, deleteNow(session, target.access, target.booking, target.dayKey, target.place, reportsRefusal = true), target.about)
             }
         }.invokeOnCompletion { if (request is BookingEditRequest.Save) leaveGate.release() }
     }
@@ -637,9 +663,9 @@ class MyScheduleViewModel @Inject constructor(
         val session = session ?: return
         val edit = editRow(state, bookingId, labour) ?: return
         if (!deleting.add(bookingId)) return
-        viewModelScope.launch {
+        sends.launch {
             try {
-                post(deleteNow(session, edit.access, edit.booking, edit.priced.dayKey, edit.place, reportsRefusal = false), edit.place)
+                say(session, deleteNow(session, edit.access, edit.booking, edit.priced.dayKey, edit.place, reportsRefusal = false), edit.place)
             } finally {
                 deleting.remove(bookingId)
             }

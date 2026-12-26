@@ -122,7 +122,7 @@ private inline fun <reified M> listModel(page: Page, shared: SessionDataViewMode
 @Composable
 private fun <M> sayingWhatFailed(page: Page, shared: SessionDataViewModel, session: Session, model: M, its: (Page) -> Boolean = { it == page }): M where M : ViewModel, M : SaysWhatFailed {
     LaunchedEffect(model) {
-        shared.openPages.sayWhatFailed(model, model.viewModelScope, its) { why -> shared.lateRefusals.refusedFor(session.uid, why) }
+        shared.openPages.sayWhatFailed(model, model.viewModelScope, its) { why -> shared.lateRefusals.refusedFor(session, why) }
     }
     return model
 }
@@ -364,7 +364,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
                 onClose = nav::back, onBooked = { days -> days.minOrNull()?.let(grid::showWeekOf) }, page = page,
             )
         }
-        Routes.WARNINGS -> WarningsScreen(session, shared, hiltViewModel(), onClose = nav::back)
+        Routes.WARNINGS -> WarningsScreen(session, shared, sayingWhatFailed(page, shared, session, hiltViewModel()) { it.route == Routes.WARNINGS }, onClose = nav::back)
         Routes.WEEKLY_REPORT -> WeeklyReportScreen(session, shared, hiltViewModel(), onClose = nav::back, onPayrun = { nav.open(Routes.PAYRUN_SNAPSHOT) })
         // A cell opens the existing read-only pay pages (Timesheet, Overtime lines, PAYE claims), as iOS `destination`.
         Routes.PAYRUN_SNAPSHOT -> PayrunSnapshotScreen(session, shared, listModel(page, shared), onClose = nav::back) { target ->

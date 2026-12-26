@@ -37,6 +37,8 @@ sealed interface LateReason {
 class LateRefusals(
     /** The account signed in now; null: not checked. */
     private val signedInUid: (() -> String?)? = null,
+    /** The organisation open now; null when not known (between two sessions, say). */
+    private val openOrganizationId: () -> String? = { null },
 ) {
     private val unseen = MutableStateFlow<List<LateReason>>(emptyList())
 
@@ -46,9 +48,21 @@ class LateRefusals(
     /** A late refusal of a booking was heard. */
     fun refused() = add(LateReason.Booking)
 
-    /** A save of [uid]'s did not go through once they had left its page. Not told to another account that has signed in since. */
-    fun refusedFor(uid: String, why: LateReason = LateReason.Booking) {
-        if (signedInUid == null || signedInUid.invoke() == uid) add(why)
+    /**
+     * A save made in [session] did not go through once its page had been left. Not told to another account that has signed in
+     * since, nor in another company opened since: it names that company's people and jobs.
+     */
+    fun refusedFor(session: Session, why: LateReason = LateReason.Booking) {
+        if (signedInUid != null && signedInUid.invoke() != session.uid) return
+        if (anotherOrganizationIsOpen(session)) return
+        add(why)
+    }
+
+    /** As [BookingSaver]'s own check: the save's organisation and the open one, trimmed, both known and different. */
+    private fun anotherOrganizationIsOpen(session: Session): Boolean {
+        val open = openOrganizationId()?.trim().orEmpty()
+        val asked = session.organizationId.trim()
+        return open.isNotEmpty() && asked.isNotEmpty() && open != asked
     }
 
     private fun add(why: LateReason) = unseen.update { if (why in it) it else it + why }

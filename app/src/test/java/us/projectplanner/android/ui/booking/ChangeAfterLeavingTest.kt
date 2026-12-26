@@ -63,28 +63,55 @@ import us.projectplanner.android.ui.schedule.GridEditRouting
 import us.projectplanner.android.ui.schedule.JobSchedulingViewModel
 import us.projectplanner.android.ui.schedule.MyScheduleViewModel
 import java.io.File
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
+import us.projectplanner.android.data.ClashApprovals
+import us.projectplanner.android.data.ClashCard
+import us.projectplanner.android.data.DecisionsState
+import us.projectplanner.android.data.NoticeCards
+import us.projectplanner.android.data.NoticeDismiss
+import us.projectplanner.android.data.ReadRetries
+import us.projectplanner.android.data.WarningDismissals
+import us.projectplanner.android.data.WarningsState
+import us.projectplanner.android.rulebook.OfflineAvailability
+import us.projectplanner.android.rulebook.WarningDismissCopy
+import us.projectplanner.android.ui.feedback.FeedbackEvent
+import us.projectplanner.android.ui.warnings.WarningsMessage
+import us.projectplanner.android.ui.warnings.WarningsMessageKind
+import us.projectplanner.android.ui.warnings.WarningsSortStore
+import us.projectplanner.android.ui.warnings.WarningsViewModel
 
 /**
  * Known issue 1341: Edit booking's save and delete once their page has been left. The change goes on to its end, also when the
  * page is opened again meanwhile, and what was refused is said over the app; an open page says it itself. On a job's Scheduling
- * grid, My Schedule and Daily Overview, through their own view models. Stand-in rulebook answers: nobody may change the booking.
+ * grid, My Schedule, Daily Overview and Warnings, through their own view models. Stand-in rulebook answers: nobody may change
+ * the booking, unless a test says so.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChangeAfterLeavingTest {
     @Before fun main() = Dispatchers.setMain(UnconfinedTestDispatcher())
     @After fun reset() = Dispatchers.resetMain()
 
-    /** Whether the person may change the booking is answered (no) only once [slow] is completed. */
-    private class Engine : RulebookEngine {
+    /** Whether the person may change the booking is answered ([may]) only once [slow] is completed. */
+    private class Engine(private val may: Boolean) : RulebookEngine {
         val slow = CompletableDeferred<Unit>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun batch(calls: List<RuleCall>) = calls.map { call(it.function, it.args, false) }
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = RuleAnswer.Value(when (function) {
-            "parseBookingDocument" -> JsonObject(mapOf("ok" to JsonPrimitive(true), "booking" to JsonObject(mapOf("id" to JsonPrimitive("b1")))))
+            "parseBookingDocument" -> JsonObject(mapOf("ok" to JsonPrimitive(true), "booking" to JsonObject(mapOf("id" to JsonPrimitive("b1"), "dateMs" to JsonPrimitive(1_796_774_400_000L)))))
             "parseSubcontractorBookingDocument" -> JsonObject(mapOf("id" to JsonPrimitive("s1")))
             "bookingJobId" -> JsonPrimitive("j1")
-            "canWriteBooking", "canDeleteBooking" -> { slow.await(); JsonPrimitive(false) }
+            "canWriteBooking", "canDeleteBooking", "canViewStaffWarnings" -> { slow.await(); JsonPrimitive(may) }
+            "taskViewerRole" -> JsonObject(emptyMap())
+            // A delete that waits on this phone, on a day of a signed timesheet.
+            "bookingDeleteOfflineAction" -> JsonPrimitive("booking.delete")
+            "offlineAvailability" -> JsonPrimitive(OfflineAvailability.ALLOWED_OFFLINE)
+            "bookingDeleteFingerprint" -> JsonPrimitive("bookings|b1")
+            "dayKeyInOrganizationZone" -> JsonPrimitive("2026-12-09")
+            "bookingDeleteSignedTimesheetWarning" -> JsonPrimitive("This day is on a signed timesheet.")
             "bookingSaveOutcome" -> JsonObject(mapOf<String, JsonElement>(
                 "kind" to JsonPrimitive(BookingSaveOutcomeText.NOT_SAVED), "title" to JsonPrimitive("Booking not saved"), "message" to JsonPrimitive("Not saved."),
                 "clearsSelection" to JsonPrimitive(false), "closesScreen" to JsonPrimitive(false),
@@ -134,9 +161,9 @@ class ChangeAfterLeavingTest {
         SyncSummaryBooking(dayKey = "2026-12-09", place = "", startTime = null, endTime = null, timeSlot = "FULL DAY"),
     )
 
-    private inner class Rig(test: TestScope) {
-        val engine = Engine()
-        private val online = object : Connectivity { override val isOnline = MutableStateFlow(true) }
+    private inner class Rig(test: TestScope, may: Boolean = false, onLine: Boolean = true) {
+        val engine = Engine(may)
+        private val online = object : Connectivity { override val isOnline = MutableStateFlow(onLine) }
         private val outbox = OutboxStore(engine, NoFile, Dispatchers.Unconfined)
         private val writer = FirestoreWriter(engine, NoSink, PendingWrites())
         private val editor = BookingEditor(engine, writer, outbox, online.isOnline)
@@ -149,25 +176,36 @@ class ChangeAfterLeavingTest {
             val saver = BookingSaver(engine, writer, outbox, { error("nothing is booked here") }, online.isOnline, test.backgroundScope)
             JobSchedulingViewModel(engine, editor, OfflineGate(engine), online, sheets, pay, saver, outbox, PendingWrites(), refusals)
         }
-        val mine by lazy { MyScheduleViewModel(engine, editor, sheets, outbox, { name, _ -> File(name) }, online) }
-        val overview by lazy { DailyOverviewViewModel(engine, editor, OfflineGate(engine), online, sheets, pay, outbox, PendingWrites()) }
+        val mine by lazy { MyScheduleViewModel(engine, editor, sheets, outbox, { name, _ -> File(name) }, online, refusals) }
+        val overview by lazy { DailyOverviewViewModel(engine, editor, OfflineGate(engine), online, sheets, pay, outbox, PendingWrites(), refusals) }
+        val warnings by lazy {
+            val dismissals = WarningDismissals(engine, writer, online.isOnline, { null }, { _, _ -> error("nobody is told here") }, CoroutineScope(Dispatchers.Unconfined))
+            WarningsViewModel(engine, ClashApprovals(engine, writer, online.isOnline), dismissals, OfflineGate(engine), online, NoSort, editor, sheets, ReadRetries(), refusals)
+                .also { it.session = session }
+        }
     }
 
-    /** How a page can be left before the answer. */
-    private enum class Then { STAYS, CLOSES, OPENS_AGAIN }
+    private object NoSort : WarningsSortStore {
+        override fun get(key: String): String? = null
+        override fun set(key: String, value: String) = Unit
+    }
+
+    /** What happens before the answer. [CLEARED]: a changed access, or another company, ends the page's view model. */
+    private enum class Then { STAYS, CLOSES, OPENS_AGAIN, CLEARED }
 
     // MARK: - A job's Scheduling grid
 
     private fun TestScope.onTheGrid(then: Then, change: JobSchedulingViewModel.() -> Unit): Rig {
         val rig = Rig(this)
         val open = MutableStateFlow(true)
-        rig.grid.startVisit("1", open)
+        rig.grid.startVisit(session, "1", open)
         rig.grid.change()
         assertNull(rig.grid.notice.value)
         when (then) {
             Then.STAYS -> Unit
             Then.CLOSES -> open.value = false
-            Then.OPENS_AGAIN -> rig.grid.startVisit("2", MutableStateFlow(true))
+            Then.OPENS_AGAIN -> rig.grid.startVisit(session, "2", MutableStateFlow(true))
+            Then.CLEARED -> rig.grid.viewModelScope.cancel()
         }
         rig.engine.slow.complete(Unit)
         runCurrent()
@@ -201,14 +239,31 @@ class ChangeAfterLeavingTest {
         }
     }
 
+    /** A notification opened over the grid's alert closes its page, or opens it afresh: nobody had read it. */
+    @Test fun anAlertOfTheGridLeftUnreadIsSaidOverTheApp() = runTest {
+        val refused = listOf<LateReason>(LateReason.Own(R.string.booking_not_allowed, "Sam Lee, Wed 9 Dec"))
+        for (then in listOf(Then.CLOSES, Then.OPENS_AGAIN)) for (read in listOf(false, true)) {
+            val rig = Rig(this)
+            val open = MutableStateFlow(true)
+            rig.grid.startVisit(session, "1", open)
+            rig.engine.slow.complete(Unit)
+            rig.grid.change(session, target(), save)
+            assertEquals(emptyList<LateReason>(), rig.said)
+            if (read) rig.grid.noticeShown(rig.grid.notice.value!!.id)
+            if (then == Then.CLOSES) open.value = false else rig.grid.startVisit(session, "2", MutableStateFlow(true))
+            assertEquals("$then, read $read", if (read) emptyList() else refused, rig.said)
+            assertNull("$then, read $read", rig.grid.notice.value)
+        }
+    }
+
     // MARK: - My Schedule and Daily Overview
 
     /** [model]'s page of [route] opened, [change] made on it, and then left (or not) before the answer: what the app said. */
-    private fun TestScope.said(rig: Rig, model: SaysWhatFailed, route: String, then: Then, change: () -> Unit): List<LateReason> {
+    private fun <M> TestScope.said(rig: Rig, model: M, route: String, then: Then, change: () -> Unit): List<LateReason> where M : ViewModel, M : SaysWhatFailed {
         val pages = OpenPages()
         val first = Page(route, mapOf("dayKey" to "2026-12-09"))
         pages.now(listOf(first))
-        pages.sayWhatFailed(model, backgroundScope, { it.route == route }) { rig.refusals.refusedFor(session.uid, it) }
+        pages.sayWhatFailed(model, model.viewModelScope, { it.route == route }) { rig.refusals.refusedFor(session, it) }
         runCurrent()
         change()
         when (then) {
@@ -216,17 +271,21 @@ class ChangeAfterLeavingTest {
             Then.CLOSES -> pages.now(emptyList())
             // Another day's page is the same view model's.
             Then.OPENS_AGAIN -> { pages.now(emptyList()); pages.now(listOf(Page(route))) }
+            Then.CLEARED -> model.viewModelScope.cancel()
         }
         rig.engine.slow.complete(Unit)
         runCurrent()
         return rig.said
     }
 
+    /** These pages' view model is one for all their visits: opened again, the page says it itself. */
+    private val Then.isLate get() = this == Then.CLOSES || this == Then.CLEARED
+
     @Test fun aSaveRefusedOnMyScheduleOrDailyOverviewIsSaidOverTheAppOnceItsPageIsLeft() = runTest {
         val refused = Outcome.NotSaved("Sam Lee, Wed 9 Dec", Outcome.Message(MessageKind.NOT_ALLOWED))
         for (then in Then.entries) {
-            val late = if (then == Then.CLOSES) listOf<LateReason>(LateReason.Own(R.string.booking_not_allowed, "Sam Lee, Wed 9 Dec")) else emptyList()
-            val onPage = refused.takeIf { then != Then.CLOSES }
+            val late = if (then.isLate) listOf<LateReason>(LateReason.Own(R.string.booking_not_allowed, "Sam Lee, Wed 9 Dec")) else emptyList()
+            val onPage = refused.takeIf { !then.isLate }
             Rig(this).let { rig ->
                 assertEquals("My Schedule, $then", late, said(rig, rig.mine, Routes.MY_SCHEDULE, then) { rig.mine.change(session, target(), save) })
                 assertEquals("My Schedule, $then", onPage, rig.mine.notice.value?.outcome)
@@ -240,8 +299,8 @@ class ChangeAfterLeavingTest {
 
     @Test fun aDeleteRefusedOnMyScheduleOrDailyOverviewIsSaidOverTheAppOnceItsPageIsLeft() = runTest {
         val words = listOf<LateReason>(LateReason.Own(R.string.booking_not_deleted_fallback, "Sam Lee, Wed 9 Dec"))
-        for (then in listOf(Then.STAYS, Then.CLOSES)) {
-            val late = if (then == Then.CLOSES) words else emptyList()
+        for (then in Then.entries) {
+            val late = if (then.isLate) words else emptyList()
             Rig(this).let { rig ->
                 assertEquals("My Schedule, $then", late, said(rig, rig.mine, Routes.MY_SCHEDULE, then) { rig.mine.change(session, target(), BookingEditRequest.Delete) })
             }
@@ -251,12 +310,107 @@ class ChangeAfterLeavingTest {
                 })
             }
             Rig(this).let { rig ->
-                val firm = if (then == Then.CLOSES) listOf<LateReason>(LateReason.Own(R.string.booking_not_allowed, "Sam Lee, Wed 9 Dec")) else emptyList()
+                val firm = if (then.isLate) listOf<LateReason>(LateReason.Own(R.string.booking_not_allowed, "Sam Lee, Wed 9 Dec")) else emptyList()
                 assertEquals("a firm's booking, $then", firm, said(rig, rig.overview, Routes.DAILY_OVERVIEW, then) {
-                    backgroundScope.launch(Dispatchers.Main) { rig.overview.deleteFirmBooking(session, target(BookingCollection.SUBCONTRACTOR)) }
+                    backgroundScope.launch(Dispatchers.Main) { rig.overview.deleteFirmBooking(session, target(BookingCollection.SUBCONTRACTOR)) { then != Then.OPENS_AGAIN } }
                 })
+                // Opened again, its editor has gone with the last visit: the page says it, where an open editor says it itself.
+                val onPage = when (then) {
+                    Then.STAYS -> Outcome.NotDeletedInEditor(Outcome.Message(MessageKind.NOT_ALLOWED))
+                    Then.OPENS_AGAIN -> Outcome.NotDeleted(null)
+                    else -> null
+                }
+                assertEquals("a firm's booking, $then", onPage, rig.overview.notice.value?.outcome)
             }
         }
+    }
+
+    /** Two alerts on a page that a notification then closed: both are said, not the first one alone at the next opening. */
+    @Test fun alertsLeftUnreadAreSaidWhenTheirPageCloses() = runTest {
+        val rig = Rig(this)
+        rig.engine.slow.complete(Unit)
+        val pages = OpenPages()
+        pages.now(listOf(Page(Routes.MY_SCHEDULE)))
+        pages.sayWhatFailed(rig.mine, rig.mine.viewModelScope, { it.route == Routes.MY_SCHEDULE }) { rig.refusals.refusedFor(session, it) }
+        rig.mine.change(session, target(), save)
+        rig.mine.change(session, target().copy(personName = "Ann Ay"), save)
+        runCurrent()
+        assertEquals(emptyList<LateReason>(), rig.said)
+        pages.now(emptyList())
+        runCurrent()
+        assertEquals(listOf("Sam Lee, Wed 9 Dec", "Ann Ay, Wed 9 Dec").map { LateReason.Own(R.string.booking_not_allowed, it) }, rig.said)
+        assertNull(rig.mine.notice.value)
+    }
+
+    /** "Check these days" still up when its page closes goes with it, and nothing is said, as on the iPhone. */
+    @Test fun aQuestionLeftUpWhenItsPageClosesIsNotSaidOverTheApp() = runTest {
+        val rig = Rig(this)
+        val pages = OpenPages()
+        pages.now(listOf(Page(Routes.MY_SCHEDULE)))
+        pages.sayWhatFailed(rig.mine, rig.mine.viewModelScope, { it.route == Routes.MY_SCHEDULE }) { rig.refusals.refusedFor(session, it) }
+        rig.mine.leaveGate.ask("Check these days", emptyList(), "Already booked") {}
+        runCurrent()
+        pages.now(emptyList())
+        runCurrent()
+        assertEquals(emptyList<LateReason>(), rig.said)
+    }
+
+    // MARK: - Warnings
+
+    private val ask = NoticeDismiss.Ask(JsonObject(emptyMap()), listOf("b1|b2"), "Operative booking clash", "Pat Lee on Tue 17 Nov: Operative booking clash.")
+    private val clash = ClashCard("b1|b2", "operative", "2026-11-17", "Pat Lee", emptyList(), dayText = "Tue 17 Nov", dismiss = ask)
+    private val copy = WarningDismissCopy("Dismiss this warning?", "Are you sure?", "All admins are told.", "Dismiss permanently", "Dismissing…", "Keep warning", "Dismiss", "Could not dismiss this warning. Try again.")
+    private val decisions = DecisionsState.Ready(JsonObject(mapOf("resolvedKeys" to JsonArray(emptyList()))))
+    private val list = WarningsState.Ready(
+        active = listOf(clash), approved = emptyList(), fallbackNotice = null, fromCache = false, failedSources = 0, decisions = decisions, cards = NoticeCards(emptyMap(), copy),
+    )
+
+    private fun WarningsViewModel.deleteClashBooking(id: String = "b1") = deleteBooking(
+        this@ChangeAfterLeavingTest.session, clash, EditableBooking(BookingCollection.LABOUR, id, JsonObject(emptyMap())), BookingAccess(JsonObject(emptyMap()), null, emptyList()),
+        "J100 High St", FeedbackEvent.BOOKING_DELETED,
+    ) { listOf(JsonObject(emptyMap())) }
+
+    @Test fun whatWarningsCouldNotDoIsSaidOverTheAppOnceItsPageIsLeft() = runTest {
+        val about = "Pat Lee, Tue 17 Nov"
+        val changes = listOf<Triple<String, WarningsViewModel.() -> Unit, LateReason>>(
+            Triple("approve", { approve(this@ChangeAfterLeavingTest.session, clash, 0) }, LateReason.Own(R.string.warnings_approve_refused, about)),
+            Triple("un-approve", { unapprove(this@ChangeAfterLeavingTest.session, clash, decisions) }, LateReason.Own(R.string.warnings_unapprove_refused, about)),
+            Triple("the trash", { deleteClashBooking() }, LateReason.Own(R.string.booking_not_deleted_fallback, about)),
+            Triple("dismiss", { dismissModel.press(list, clash.cardId); confirmDismiss() }, LateReason.Words(copy.failed, ask.detail)),
+        )
+        for ((name, change, why) in changes) for (then in Then.entries) {
+            val rig = Rig(this)
+            val late = if (then.isLate) listOf(why) else emptyList()
+            assertEquals("$name, $then", late, said(rig, rig.warnings, Routes.WARNINGS, then) { rig.warnings.change() })
+            // The page itself, as before: the message at its foot, or the question that stays open with its reason.
+            val onPage = rig.warnings.message.value ?: rig.warnings.question.value?.problem
+            assertEquals("$name, $then", !then.isLate, onPage != null)
+            if (then == Then.CLOSES) assertNull("$name: not again at the next visit", rig.warnings.question.value)
+        }
+    }
+
+    /** What went through, waits to sync, or is only about the list is not. */
+    @Test fun whatWarningsHasOnlyToTellIsNotSaidOverTheApp() {
+        for (kind in listOf(WarningsMessageKind.PENDING_SYNC, WarningsMessageKind.UPDATED, WarningsMessageKind.STILL_LOADING)) assertNull("$kind", WarningsMessage(1, kind).lateReason())
+        assertNull("Refresh's", WarningsMessage(1, WarningsMessageKind.ONLINE_ONLY, "Connect to the internet to change this", ofRefresh = true).lateReason())
+        assertEquals(LateReason.Words("Connect to the internet to change this", "Pat"), WarningsMessage(1, WarningsMessageKind.ONLINE_ONLY, "Connect to the internet to change this", about = "Pat").lateReason())
+        assertEquals(LateReason.NoRules(), WarningsMessage(1, WarningsMessageKind.RULES_UNAVAILABLE).lateReason())
+    }
+
+    /** Two bookings deleted, each on a day of a signed timesheet: the second alert took the first one's place. */
+    @Test fun aSecondSignedTimesheetWarningOnWarningsWaitsForTheFirst() = runTest {
+        val rig = Rig(this, may = true, onLine = false)
+        rig.engine.slow.complete(Unit)
+        rig.warnings.deleteClashBooking("b1")
+        rig.warnings.deleteClashBooking("b2")
+        runCurrent()
+        val first = rig.warnings.bookingNotice.value!!
+        assertEquals(Outcome.DeletedWithWarning("This day is on a signed timesheet."), first.outcome)
+        rig.warnings.bookingNoticeShown(first.id)
+        val second = rig.warnings.bookingNotice.value!!
+        assertEquals(first.outcome, second.outcome)
+        rig.warnings.bookingNoticeShown(second.id)
+        assertNull(rig.warnings.bookingNotice.value)
     }
 
     // MARK: - Words
@@ -314,7 +468,7 @@ class ChangeAfterLeavingTest {
         val said = mutableListOf<LateReason>()
         val model = object : SaysWhatFailed {
             override val failed = notices.failed(gate)
-            override fun failedTold() = notices.failedTold(gate)
+            override fun failedTold() { notices.failedTold(gate) }
         }
         repeat(2) { notices.post(sam, "Sam Lee, Wed 9 Dec") }
         notices.post(ann, "Ann Ay, Thu 10 Dec")
