@@ -146,6 +146,7 @@ class KeepingWorkRulesTest {
         }
         val refusals = engine.constant("RESEND_INVITATION_REFUSALS").valueOrNull()!!.jsonObject
         assertTrue("${refusals.keys}", refusals.keys.containsAll(listOf("joined", "gone", "mayBeOpen", "unread", "noLevel")))
+        for (reason in listOf("joined", "invalid")) assertEquals(reason, refusals.getValue(reason).words(), engine.resendInvitationRefusal(reason))
     }
 
     @Test fun whatIsSaidOfTheNewInvitationIsTheContracts() = runTest {

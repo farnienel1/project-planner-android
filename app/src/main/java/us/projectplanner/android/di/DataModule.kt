@@ -976,10 +976,11 @@ object DataModule {
         signedIn = { auth.currentUid == it.uid },
     )
 
-    /** "Resend sign-up email" (parity A55, A56): `pickOpenInvitation`, then Add user's set-up email for that invitation. Online only. */
+    /** "Resend sign-up email" (parity A55, A56): `pickOpenInvitation` (or a new one, `resendInvitationPlan`), then Add user's set-up email for that invitation. Online only. */
     @Provides @Singleton
-    fun provideSignUpEmailResender(engine: RulebookEngine, reads: UserDeleteReads, adder: UserAdder, connectivity: Connectivity): SignUpEmailResender =
-        SignUpEmailResender(engine, reads, adder::resendSetupEmail, connectivity.isOnline)
+    fun provideSignUpEmailResender(
+        engine: RulebookEngine, reads: UserDeleteReads, adder: UserAdder, connectivity: Connectivity, newRecords: NewRecordSaver,
+    ): SignUpEmailResender = SignUpEmailResender(engine, reads, adder::resendSetupEmail, connectivity.isOnline, newRecords)
 
     /** Change Super Admin (parity A56): `canChangeSuperAdmin`, `superAdminSuccessors`, `superAdminTransferWrites`. Online only. */
     @Provides @Singleton

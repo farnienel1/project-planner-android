@@ -129,8 +129,9 @@ class ScheduleSources(
     val nowMs: () -> Long = System::currentTimeMillis,
     /**
      * This phone's queue (`OutboxStore.entries`), for the pages that decide who is free or whether a booking may be saved:
-     * Book labour, Schedule booking, Quick add, Book yourself in and a job's Scheduling (RULEBOOK §2). Null for the pages
-     * that show what is synced (Daily Overview, Warnings, the weekly report, My Schedule).
+     * Book labour, Schedule booking, Quick add, Book yourself in and a job's Scheduling, and for My Schedule, which shows the person's own waiting
+     * bookings (RULEBOOK §2, 1.190.0). Null for the pages that show what is synced (Daily Overview, Warnings, the weekly
+     * report).
      */
     private val queue: Flow<List<OutboxEntry>>? = null,
 ) {

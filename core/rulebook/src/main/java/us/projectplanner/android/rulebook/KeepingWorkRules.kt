@@ -284,6 +284,10 @@ suspend fun RulebookEngine.resendInvitationPlan(
     }
 }
 
+/** `RESEND_INVITATION_REFUSALS[reason]` (`joined`, `invalid`, …): the words of a refusal the page finds itself. Null: no answer. */
+suspend fun RulebookEngine.resendInvitationRefusal(reason: String): String? =
+    (constant("RESEND_INVITATION_REFUSALS").valueOrNull() as? JsonObject)?.text(reason)
+
 /** `newInvitationMessage(outcome)` (point 63): what is said when the new invitation was not made, no words when it was. */
 suspend fun RulebookEngine.newInvitationMessage(outcome: String): TextOrNone? =
     call("newInvitationMessage", ask(JsonPrimitive(outcome))).textOrNone()
