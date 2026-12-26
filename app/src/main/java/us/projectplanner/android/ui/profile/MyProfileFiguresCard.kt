@@ -24,13 +24,13 @@ import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
 import us.projectplanner.android.data.MyProfileFiguresState
 import us.projectplanner.android.rulebook.MyProfileSummary
-import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.TwoSides
 import us.projectplanner.android.ui.components.figure
 import us.projectplanner.android.ui.settings.CardDivider
 import us.projectplanner.android.ui.settings.SettingsCardInset
 import us.projectplanner.android.ui.settings.SettingsCard
+import us.projectplanner.android.ui.settings.SettingsSectionTitle
 import us.projectplanner.android.ui.settings.SettingsText
 
 /** The page a figure row opens: web `MyProfileFigures.tsx` / iOS `MyProfileFiguresCard.Destination`. The line manager row opens nothing. */
@@ -47,7 +47,7 @@ fun MyProfileFiguresCard(state: MyProfileFiguresState, onFigure: (FigureDestinat
     when (state) {
         MyProfileFiguresState.Loading, MyProfileFiguresState.NotShown -> Unit
         MyProfileFiguresState.RulesUnavailable -> Column {
-            GroupTitle(stringResource(R.string.figures_title))
+            SettingsSectionTitle(stringResource(R.string.figures_title))
             SettingsCard(tag = "myProfileFigures.card") {
                 Text(
                     stringResource(R.string.engine_failed),
@@ -60,7 +60,7 @@ fun MyProfileFiguresCard(state: MyProfileFiguresState, onFigure: (FigureDestinat
         }
         is MyProfileFiguresState.Ready -> Column {
             val s = state.summary
-            GroupTitle(stringResource(R.string.figures_title))
+            SettingsSectionTitle(stringResource(R.string.figures_title))
             SettingsCard(tag = "myProfileFigures.card") {
                 FigureRow(stringResource(R.string.figures_leave), figure(leaveValue(s, state.leave), state.unread.leave), if (state.unread.leave == null) leaveDetail(s, state.leave) else null, "myProfileFigures.leave") { onFigure(FigureDestination.AnnualLeave) }
                 CardDivider()
