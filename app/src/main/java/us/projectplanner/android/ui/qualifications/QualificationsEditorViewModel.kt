@@ -278,11 +278,14 @@ class QualificationsEditorViewModel @Inject constructor(
         change { QualificationsDraft() }
     }
 
+    /** Presses that leaving asks about first; not while they are being saved, which goes on. */
+    val unsaved: Boolean get() = working.value.let { !it.saving && it.draft.hasChanges }
+
     /**
      * What is pressed and picked and not saved, for `KeepFilledForm`; null while there is nothing, and while it is saved.
      * Only the presses: the stored row is read again, so what changed on it meanwhile shows and is not written over.
      */
-    fun filled(): String? = working.value.takeIf { !it.saving && it.draft.hasChanges }?.let { FilledQualifications.of(it.draft).asFilled() }
+    fun filled(): String? = working.value.takeIf { unsaved }?.let { FilledQualifications.of(it.draft).asFilled() }
 
     /** [filled] back after Android closed the app; a certificate whose copy has gone from the phone is said to be missing. */
     fun reopen(filled: String) {
