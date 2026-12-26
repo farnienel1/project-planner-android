@@ -96,15 +96,18 @@ class PeopleFilesAuditsRulesTest {
     }
 
     @Test fun whyABookingMayNotBeChanged() = runTest {
-        fun viewer(vararg on: String) = JsonObject(mapOf("role" to JsonObject(on.associateWith { JsonPrimitive(true) })))
+        fun viewer(vararg on: String) = JsonObject(mapOf("role" to JsonObject(listOf("isSuperAdmin", "isAdmin", "isManager", "isOperativeMode").associateWith { JsonPrimitive(it in on) })))
         for (role in listOf("isManager", "isAdmin", "isSuperAdmin")) {
-            assertTrue(role, changesBookings(viewer(role)))
+            assertEquals(role, true, engine.isStaffAccount(viewer(role)["role"]))
             assertEquals(role, "You can only change bookings on jobs you manage.", engine.bookingNotAllowedMessage(viewer(role)))
         }
-        for (viewer in listOf(viewer("isOperativeMode"), viewer("isManager", "isOperativeMode"), viewer(), JsonObject(emptyMap()))) {
-            assertFalse(changesBookings(viewer))
+        for (viewer in listOf(viewer("isOperativeMode"), viewer("isManager", "isOperativeMode"), viewer())) {
+            assertEquals(false, engine.isStaffAccount(viewer["role"]))
             assertEquals("Only admins and the job's managers can change bookings.", engine.bookingNotAllowedMessage(viewer))
         }
+        // No role to ask about (a viewer always has one): the rulebook has no answer, and none is made up.
+        assertNull(engine.isStaffAccount(null))
+        assertNull(engine.bookingNotAllowedMessage(JsonObject(emptyMap())))
     }
 
     /** `qualificationShownCode` through the library's reader, where Android's rows take their code from: a code that is the entry's own id is none. */

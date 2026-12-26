@@ -60,8 +60,8 @@ import us.projectplanner.android.rulebook.bookingTombstonePath
 import us.projectplanner.android.rulebook.bookingWriteTimings
 import us.projectplanner.android.rulebook.bookingWriteWaitSeconds
 import us.projectplanner.android.rulebook.canWriteBooking
-import us.projectplanner.android.rulebook.changesBookings
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.isStaffAccount
 import us.projectplanner.android.rulebook.managerSiteBookingCreateDocument
 import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
@@ -883,7 +883,9 @@ class BookingSaver(
         val refused = code != null && engine.offlineReplaceRefusalDecision(code) == OfflineRefusalDecision.REFUSE_PERMISSION
         val access = if (refused) accessNow(session) else null
         val mayWrite = access?.let { mayWrite(it, built.request.collection, built.document!!.set) }
-        val message = engine.onlineReplaceFailureMessage(code, mayWrite, if (mayWrite == null) null else changesBookings(access.viewer))
+        val changesBookings = if (mayWrite == null) null else engine.isStaffAccount(access.viewer["role"])
+        // No answer to either: the plain refusal, as web's `replaceNotSavedMessage`.
+        val message = engine.onlineReplaceFailureMessage(code, mayWrite.takeIf { changesBookings != null }, changesBookings)
         return BookingRequestResult.NotSaved(message, rulesUnavailable = message == null)
     }
 

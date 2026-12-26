@@ -102,8 +102,8 @@ sealed interface BookingEditResult {
     /** The booking was created offline and deleted before it was sent: nothing is sent (RULEBOOK §2 `dropLocal`). */
     data object DroppedLocal : BookingEditResult
 
-    /** `canWriteBooking` / `canDeleteBooking` said no: nothing was written or queued. [message]: why (`bookingNotAllowedMessage`). */
-    data class NotAllowed(val message: String) : BookingEditResult
+    /** `canWriteBooking` / `canDeleteBooking` said no: nothing was written or queued. [message]: why (`bookingNotAllowedMessage`); null when only the words had no answer. */
+    data class NotAllowed(val message: String?) : BookingEditResult
 
     /** The account that asked is not the one signed in now: nothing was written or queued, and there is nobody to tell. */
     data object AccountChanged : BookingEditResult
@@ -591,9 +591,8 @@ class BookingEditor(
     private suspend fun onlineOnly(): BookingEditResult =
         engine.offlineOnlineOnlyMessage()?.let { BookingEditResult.OnlineOnly(it) } ?: BookingEditResult.RulesUnavailable
 
-    /** `canWriteBooking` / `canDeleteBooking` said no: the rulebook's words for this viewer (1.187.0). */
-    private suspend fun notAllowed(access: BookingAccess): BookingEditResult =
-        engine.bookingNotAllowedMessage(access.viewer)?.let { BookingEditResult.NotAllowed(it) } ?: BookingEditResult.RulesUnavailable
+    /** `canWriteBooking` / `canDeleteBooking` said no: the rulebook's words for this viewer (1.187.0). A refusal without them is still a refusal. */
+    private suspend fun notAllowed(access: BookingAccess): BookingEditResult = BookingEditResult.NotAllowed(engine.bookingNotAllowedMessage(access.viewer))
 
     companion object {
         /** RULEBOOK §2 `OFFLINE_ACTIONS` id of a booking edit (a name only; `offlineAvailability` decides). */
