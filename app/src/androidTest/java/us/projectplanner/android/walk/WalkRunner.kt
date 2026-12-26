@@ -34,6 +34,7 @@ class WalkRunner : AndroidJUnitRunner() {
     override fun newApplication(cl: ClassLoader, className: String, context: Context): Application {
         ProxySelector.setDefault(OnlyTheEmulators)
         URL.setURLStreamHandlerFactory(StorageOfTheEmulators(URL("https://$STORAGE/")))
+        requireStorageOfTheEmulators()
         val app = super.newApplication(cl, className, context)
         check(PROJECT.startsWith("demo-"))
         FirebaseApp.initializeApp(
@@ -88,8 +89,8 @@ class WalkRunner : AndroidJUnitRunner() {
     /**
      * Every connection to Google's file store goes to the Storage emulator instead. The emulator's own links are `http:` ones,
      * which the rulebook rightly never opens (`safeExternalUrl`), so with `useEmulator` no stored photo or file could be shown.
-     * This way the links are as in real use. Were it not in place, [OnlyTheEmulators] stops the connection: the real store is
-     * not one of [ALLOWED_HOSTS]. [builtIn] was made before this, so it keeps the phone's own way for every other address.
+     * This way the links are as in real use. The app is not even made unless it is in place ([requireStorageOfTheEmulators]).
+     * [builtIn] was made before this, so it keeps the phone's own way for every other address.
      */
     private class StorageOfTheEmulators(private val builtIn: URL) : URLStreamHandlerFactory {
         override fun createURLStreamHandler(protocol: String): URLStreamHandler? = if (protocol.equals("https", ignoreCase = true)) Https() else null
@@ -114,6 +115,12 @@ class WalkRunner : AndroidJUnitRunner() {
 
         /** The emulators, and two public read-only services the app asks (bank holidays, map pictures). */
         private val ALLOWED_HOSTS = setOf(HOST, "localhost", "127.0.0.1", "date.nager.at", "tile.openstreetmap.org")
+
+        /** Stops the run unless a link to Google's file store opens the emulator's. Looks at where it would go; nothing is sent. */
+        private fun requireStorageOfTheEmulators() {
+            val goesTo = URL("https://$STORAGE/v0/b/$PROJECT.appspot.com/o").openConnection().url
+            check(goesTo.host == HOST && goesTo.port == 9199) { "A stored file's link goes to $goesTo, not to the Storage emulator. Nothing was run." }
+        }
 
         /** Stops the run unless Firebase is the invented project and nothing else. */
         fun requireDemo(context: Context) {
