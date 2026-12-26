@@ -402,6 +402,14 @@ class VariationEditorContentTest {
         )
     }
 
+    /** Failed before: no answer looked like no suggestions. */
+    @Test fun withoutTheRulesTheMaterialSaysSoAndOffersTryAgain() {
+        show(empty.copy(materialComposer = MaterialComposer("Cab", "", "no"), suggestionsUnavailable = true))
+        reach("variationEditor.material.suggestions.rulesUnavailable").assertTextEquals("Couldn't load the rules — try again")
+        reach("variationEditor.material.suggestions.retry").performClick()
+        assertEquals(listOf("retry()"), calls)
+    }
+
     @Test fun aSubcontractorIsPickedFromTheOrganisationsList() {
         show(full)
         reach("variationEditor.subcontractor.pick").performClick()

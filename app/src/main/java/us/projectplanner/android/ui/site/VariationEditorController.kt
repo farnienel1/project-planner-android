@@ -215,6 +215,8 @@ data class VariationEditorUi(
     val tradesUnavailable: Boolean = false,
     /** Catalogue names for the material being typed, best first. */
     val suggestions: List<VariationMaterialHit> = emptyList(),
+    /** No rulebook answer for those names: "Couldn't load the rules — try again" stands in their place; the name can still be typed. */
+    val suggestionsUnavailable: Boolean = false,
     /** The organisation's subcontractors (id, name), A to Z. */
     val firms: List<Pair<String, String>> = emptyList(),
     val fullDayHours: Double? = null,
@@ -546,6 +548,7 @@ class VariationEditorController(
     override fun retry() {
         _editor.update { it?.copy(rulesUnavailable = false, error = null) }
         load()
+        if (_editor.value?.suggestionsUnavailable == true) search()
         scope.launch { refreshGate() }
     }
 
@@ -811,9 +814,8 @@ class VariationEditorController(
         val query = _editor.value?.materialComposer?.name ?: return
         searching?.cancel()
         searching = scope.launch {
-            // Without an answer nothing is offered: the name is typed.
-            val hits = engine.variationMaterialSuggestions(query, catalogue).orEmpty().map { VariationMaterialHit(it.name, it.unit) }
-            if (sheet == mine) _editor.update { if (it?.materialComposer?.name == query) it.copy(suggestions = hits) else it }
+            val hits = engine.variationMaterialSuggestions(query, catalogue)?.map { VariationMaterialHit(it.name, it.unit) }
+            if (sheet == mine) _editor.update { if (it?.materialComposer?.name == query) it.copy(suggestions = hits.orEmpty(), suggestionsUnavailable = hits == null) else it }
         }
     }
 
@@ -822,7 +824,7 @@ class VariationEditorController(
         searching?.cancel()
         _editor.update {
             it?.copy(
-                materialComposer = it.materialComposer.copy(name = hit.name, unit = hit.unit), suggestions = emptyList(), focus = VariationEditorField.MATERIAL_QUANTITY,
+                materialComposer = it.materialComposer.copy(name = hit.name, unit = hit.unit), suggestions = emptyList(), suggestionsUnavailable = false, focus = VariationEditorField.MATERIAL_QUANTITY,
             )
         }
     }
@@ -845,7 +847,7 @@ class VariationEditorController(
             change { ui ->
                 ui.copy(
                     materials = if (editId != null) ui.materials.map { if (it.id == editId) line else it } else ui.materials + line,
-                    materialComposer = MaterialComposer(unit = composer.unit), suggestions = emptyList(), error = null,
+                    materialComposer = MaterialComposer(unit = composer.unit), suggestions = emptyList(), suggestionsUnavailable = false, error = null,
                     focus = VariationEditorField.MATERIAL_NAME,
                 )
             }
@@ -853,7 +855,7 @@ class VariationEditorController(
         }
     }
 
-    override fun cancelMaterial() = _editor.update { it?.copy(materialComposer = MaterialComposer(unit = it.materialComposer.unit), suggestions = emptyList()) }
+    override fun cancelMaterial() = _editor.update { it?.copy(materialComposer = MaterialComposer(unit = it.materialComposer.unit), suggestions = emptyList(), suggestionsUnavailable = false) }
 
     override fun editMaterial(id: String) {
         val line = _editor.value?.materials?.firstOrNull { it.id == id } ?: return
@@ -872,7 +874,7 @@ class VariationEditorController(
                         unit = read.text("unit").orEmpty().ifEmpty { ui.units.firstOrNull().orEmpty() },
                         editId = id,
                     ),
-                    suggestions = emptyList(), focus = VariationEditorField.MATERIAL_NAME,
+                    suggestions = emptyList(), suggestionsUnavailable = false, focus = VariationEditorField.MATERIAL_NAME,
                 )
             }
         }
@@ -965,12 +967,12 @@ class VariationEditorController(
             val limit = _editor.value?.evidenceLimit
             when {
                 // The form it was picked for is closed.
-                sheet != mine -> if (result !is PickResult.Refused) evidence.intake.drop(source)
+                sheet != mine -> evidence.intake.drop(source, result)
                 result !is PickResult.Ready -> {
                     say(result)
                     if (result == PickResult.RulesUnavailable) evidence.intake.drop(source)
                 }
-                limit == null || evidenceRoom(1) == 0 -> evidence.intake.drop(source)
+                limit == null || evidenceRoom(1) == 0 -> evidence.intake.drop(source, result)
                 else -> {
                     val file = QueuedEvidence(newId(), result.file)
                     queued = queued + file

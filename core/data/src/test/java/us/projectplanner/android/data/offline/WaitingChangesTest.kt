@@ -6,11 +6,18 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.LinkedRowInputs
+import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
@@ -25,7 +32,14 @@ import us.projectplanner.android.rulebook.OfflineSyncResultReason
  */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class WaitingChangesTest {
-    private val engine = CannedEngine(cannedWaitingRules + cannedBookingRules)
+    /** What the leave reader was last asked. */
+    private var asked = emptyList<String>()
+    private val engine = CannedEngine(cannedWaitingRules + cannedBookingRules + mapOf(
+        "parseHolidayDocuments" to { a ->
+            asked = listOf(a[0].jsonArray.single().jsonObject.getValue("id").jsonPrimitive.content, a[1].jsonPrimitive.content)
+            JsonArray(listOf(JsonObject(mapOf("startDayKey" to JsonPrimitive("2027-01-05")))))
+        },
+    ))
     private val sink = FakeSink()
     private val file = MemoryOutboxFile()
     private val store = OutboxStore(engine, file, Dispatchers.Unconfined)
@@ -34,10 +48,17 @@ class WaitingChangesTest {
     private var companies: List<String>? = null
     private var now = 1_000L
 
+    private val context = ReplaySessionContext()
+
     private fun TestScope.replayer(rules: CannedEngine = engine) = OutboxReplayer(
-        store, FirestoreWriter(rules, sink, PendingWrites(), waitMillis = 1_000), rules, backgroundScope, results = results,
-        waiting = WaitingChanges(rules, { openCompany }, { companies }, now = { now }),
+        store, FirestoreWriter(rules, sink, PendingWrites(), waitMillis = 1_000), rules, backgroundScope, results = results, context = context,
+        waiting = WaitingChanges(rules, { openCompany }, { companies }, now = { now }), titleOf = { titles[it.actionId] },
     ) { now }
+
+    /** As the sync list words them (`ownChangeTitle`). */
+    private var titles = mapOf(
+        "profile.own_fields" to "My profile", "notifications.own_toggles" to "My notifications", "annual_leave.request" to "Annual leave request", "works.my_list" to "My list",
+    )
 
     private fun name(value: String) = JsonObject(mapOf("firstName" to JsonPrimitive(value)))
 
@@ -110,6 +131,59 @@ class WaitingChangesTest {
         r.replay("u1")
         assertEquals(listOf("later", "unknown"), store.everyEntry.value.map { it.id })
         assertTrue(sink.written.isEmpty())
+    }
+
+    /** What Not synced is given for one that waited too long: the sync list's own title for it, and never what was typed. */
+    private suspend fun TestScope.toldFor(entry: OutboxEntry): SyncSummaryBooking? {
+        val r = replayer()
+        store.enqueue(entry)
+        r.putAside("u1", null)
+        now += KEPT_DAYS_MS + 1
+        r.replay("u1")
+        assertTrue(store.everyEntry.value.isEmpty() && sink.written.isEmpty())
+        return results.records.value.single { it.id == entry.id }.attempted
+    }
+
+    private fun titled(action: String, field: String) = partialEntry(id = action, actionId = action, set = mapOf(field to "TYPED"), before = mapOf(field to ""))
+
+    @Test fun aProfileChangeNotSentIsNamed() = runTest {
+        assertEquals(SyncSummaryBooking(place = "My profile"), toldFor(titled("profile.own_fields", "phone")))
+    }
+
+    /** VAT and UTR numbers are queued as the profile's, and only that is said. */
+    @Test fun aTaxNumberNotSentIsNamedWithoutTheNumber() = runTest {
+        val typed = PartialUpdatePayload(
+            "users/u1/private/sensitive", JsonObject(mapOf("vatNumber" to JsonPrimitive("TYPED"))), emptyList(), withMetadata = false, replacesDocument = true, taxNumbersOnly = true,
+        )
+        val entry = partialEntry(id = "tax").copy(payload = Json.encodeToJsonElement(PartialUpdatePayload.serializer(), typed) as JsonObject)
+        assertEquals(SyncSummaryBooking(place = "My profile"), toldFor(entry))
+    }
+
+    @Test fun aNotificationSwitchNotSentIsNamed() = runTest {
+        assertEquals(SyncSummaryBooking(place = "My notifications"), toldFor(titled("notifications.own_toggles", "push")))
+    }
+
+    @Test fun myListNotSentIsNamed() = runTest {
+        assertEquals(SyncSummaryBooking(place = "My list"), toldFor(titled("works.my_list", "myList")))
+    }
+
+    /** A leave request also says its first day, read by the rulebook in the open company's zone; without one, only its title. */
+    @Test fun aLeaveRequestNotSentIsNamedWithItsFirstDay() = runTest {
+        val request = DocumentCreatePayload("organizations/o1/holidayBookings/H-1", JsonObject(mapOf("startDate" to JsonPrimitive(1L))))
+        fun entry(id: String) = bookingEntry(OutboxOperation.LEAVE_CREATE, "annual_leave.request", Json.encodeToJsonElement(DocumentCreatePayload.serializer(), request) as JsonObject, id, 1L)
+        assertEquals(SyncSummaryBooking(place = "Annual leave request"), toldFor(entry("closed")))
+        context.opened(object : OpenSessionReads {
+            override val session = Session("u1", null, "o1", "Acme", "Europe/London", "operative", JsonObject(emptyMap()), JsonObject(emptyMap()))
+            override suspend fun bookingAccess(): ReplayBookingAccess? = null
+            override suspend fun linkedRowInputs(): LinkedRowInputs? = null
+        })
+        assertEquals(SyncSummaryBooking(dayKey = "2027-01-05", place = "Annual leave request"), toldFor(entry("open")))
+        assertEquals(listOf("H-1", "Europe/London"), asked)
+    }
+
+    @Test fun oneWithoutATitleIsLeftToTheRulebooksWords() = runTest {
+        titles = emptyMap()
+        assertEquals(null, toldFor(titled("works.my_list", "myList")))
     }
 
     /** Somebody else changed or deleted it meanwhile: their work stays, and the person is told. */

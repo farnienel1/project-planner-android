@@ -136,15 +136,12 @@ class SubcontractorDocumentEditor(
     /** Whether the actions may be pressed now. */
     suspend fun gate(): ActionGate = gate.gate(SUBCONTRACTOR_DOCUMENTS_ACTION, online.value)
 
-    /**
-     * A picked and copied file: `uploadAllowed` for `subcontractor_document` on its bytes. [UploadCheckResult.Allowed]
-     * carries the type read from them, which decides whether its location can be removed (`LocationStrip`).
-     */
-    suspend fun check(source: UploadSource): UploadCheckResult = uploader.check(SUBCONTRACTOR_DOCUMENT_UPLOAD_KIND, source)
+    /** The checks of a picked and copied file (`subcontractor_document`), whose photo is redrawn before it goes up. */
+    val picks: PickChecks = uploader.picks(SUBCONTRACTOR_DOCUMENT_UPLOAD_KIND)
 
     /** Before a picked file is copied, when the picker told its size: `uploadAllowed` without bytes. Null: go on. */
     suspend fun checkBeforeCopy(fileName: String, declaredType: String?, sizeBytes: Long): UploadCheckResult? =
-        uploader.checkBeforeCopy(SUBCONTRACTOR_DOCUMENT_UPLOAD_KIND, fileName, declaredType, sizeBytes)
+        uploader.checkPickBeforeCopy(SUBCONTRACTOR_DOCUMENT_UPLOAD_KIND, fileName, declaredType, sizeBytes)
 
     /**
      * Uploads [source] as a [kind] document of firm [firmId] and links it with [expiresOn] (`YYYY-MM-DD` or null), as

@@ -25,7 +25,11 @@ internal class DraftFollower<T : Any>(
     /** The first value with every part that is still the second's taken from the third. */
     private val follow: (draft: T, from: T, onto: T) -> T,
 ) {
-    /** The saved value the draft last agreed with. */
+    /**
+     * What the page showed before anything was changed on it, moved on to what is saved now for each part nobody changed here.
+     * A part that was changed keeps what it was opened with, whatever is saved meanwhile: a save writes what differs from this
+     * (`settingsWithMyChanges`), so somebody else's new row must never read as one taken off here.
+     */
     var from: T? = null
         private set
 
@@ -39,14 +43,14 @@ internal class DraftFollower<T : Any>(
             return state
         }
         val next = follow(draft, started, now)
-        if (state.saving == page) {
-            // This may be the page's own save, which the phone shows before the server has decided: what was chosen here
-            // still counts as chosen, in case the server refuses it and the old value comes back.
-            from = follow(started, draft, now)
-            return state.withDraft(next)
+        // The same as what is saved: nothing is left to save. Not while this page is saved, as [now] may be that very save, which
+        // the phone can show before the server has decided: if it is refused, what was chosen here is still chosen.
+        if (next == now && state.saving != page) {
+            from = now
+            return state.withDraft(null)
         }
-        from = now
-        return state.withDraft(next.takeIf { it != now })
+        from = follow(started, draft, now)
+        return state.withDraft(next)
     }
 
     /** The draft is one that was started from [saved], before Android closed the app: what was saved since is still followed. */

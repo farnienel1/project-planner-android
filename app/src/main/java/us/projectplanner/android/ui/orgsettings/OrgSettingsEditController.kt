@@ -576,9 +576,11 @@ class OrgSettingsEditController(
         mutable.update { it.copy(newItem = "") }
         val generation = discards
         scope.launch {
-            // What a save that began meanwhile wrote, until the organisation's own copy shows it.
+            // What a save that began meanwhile wrote, until the organisation's own copy moves on from what it was then: from
+            // there it has what somebody else saved too.
             var written: ScheduleOptionsDraft? = null
-            fun page() = mutable.value.schedule ?: written ?: currentSchedule()
+            var storedThen: ScheduleOptionsDraft? = null
+            fun page() = mutable.value.schedule ?: written?.takeIf { base?.scheduleOptions == storedThen } ?: currentSchedule()
             while (true) {
                 val now = page() ?: return@launch
                 val added = now.copy(customItems = now.customItems + text, customItemEnabled = mapOf(text to true) + now.customItemEnabled)
@@ -588,6 +590,7 @@ class OrgSettingsEditController(
                 // A save began meanwhile: the item joins the page as the save leaves it, still to be saved.
                 if (mutable.value.saving != null) {
                     written = page()
+                    storedThen = base?.scheduleOptions
                     mutable.first { it.saving == null }
                     continue
                 }

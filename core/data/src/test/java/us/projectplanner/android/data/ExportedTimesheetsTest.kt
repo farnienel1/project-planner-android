@@ -27,7 +27,7 @@ class ExportedTimesheetsTest {
     private val first = version("sheet_rev1", 1, true, """{"operativeSignedAt":"2026-12-05","weeklyReportOverride":{}}""")
     private val open = version("sheet_rev2", 2, false)
 
-    private fun engine(vararg chains: JsonArray, copies: MutableList<JsonObject> = mutableListOf()) = CannedEngine(mapOf(
+    private fun engine(vararg chains: JsonArray, copies: MutableList<JsonObject> = mutableListOf()) = CannedEngine(figureDateAnswers + mapOf(
         "timesheetVersionsForPeriod" to { _: JsonArray -> JsonArray(chains.toList()) },
         "timesheetEarlierVersions" to { a: JsonArray -> JsonArray(a[0].jsonArray.dropLast(1).reversed()) },
         "timesheetExportedTotal" to { a: JsonArray -> if ("weeklyReportOverride" in a[0].jsonObject) JsonPrimitive(1250) else JsonNull },
@@ -70,6 +70,22 @@ class ExportedTimesheetsTest {
         // The unknown total is passed on as unknown, never 0.
         assertEquals(JsonNull, copies[0]["total"])
         assertEquals(2, copies[1].getValue("chain").jsonArray.size)
+    }
+
+    /**
+     * RULEBOOK §7, 1.190.0: one version with a stored date no calendar has, or a person whose pay is not known, and no version of
+     * that pay run has a total or a difference (web `payKnown`). Failed before: the totals stood.
+     */
+    @Test fun aPayRunThatCannotBeReadHasNoTotals() = runTest {
+        val odd = version("sheet", 0, true, """{"managerSignedAt":"2026-12-01","operativeSignedAt":"2026-11-30","weekStart":$ODD_DATE}""")
+        suspend fun read(original: JsonObject, payUnread: Set<String> = emptySet()) =
+            ExportedTimesheets(engine(JsonArray(listOf(original, first)))).let { it.versions(it.chains(documents)!!, "GBP", payUnread)!!.getValue("sheet_rev1") }
+        val whole = read(original)
+        val without = whole.map { it.copy(total = null, difference = null) }
+        assertEquals("the first version's date", without, read(odd))
+        assertEquals("the person's pay", without, read(original, payUnread = setOf("sheet_rev1")))
+        assertEquals("somebody else's", whole, read(original, payUnread = setOf("sheet_9")))
+        assertNull("no answer about the dates", ExportedTimesheets(CannedEngine(engine(JsonArray(listOf(original, first))).answers - "recordDatesOffCalendar")).let { it.versions(it.chains(documents)!!, "GBP") })
     }
 
     @Test fun aPayRunExportedOnceHasNoVersionsToOpen() = runTest {

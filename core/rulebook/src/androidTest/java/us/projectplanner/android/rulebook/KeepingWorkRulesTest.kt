@@ -109,6 +109,19 @@ class KeepingWorkRulesTest {
         assertEquals(c.expected.jsonArray.map { it.jsonObject.text("title") }, rows.map { it.title })
     }
 
+    /** A change that is no booking: the sync list's title where a booking has its place, and a leave request's first day. */
+    @Test fun theNotSyncedPageNamesAChangeThatIsNoBooking() = runTest {
+        fun row(id: String, vararg attempted: Pair<String, String>) = JsonObject(mapOf(
+            "id" to JsonPrimitive(id), "kind" to JsonPrimitive("edit"), "reason" to JsonPrimitive(OfflineSyncResultReason.WAITED_TOO_LONG),
+            "attempted" to JsonObject(attempted.associate { (key, value) -> key to JsonPrimitive(value) }),
+        ))
+        val rows = engine.offlineSyncResultRows(
+            listOf(row("a", "dayKey" to "2027-01-05", "place" to "Annual leave request"), row("b", "place" to "My profile")), "Europe/London",
+        )!!
+        assertEquals(listOf("You tried to change Tue 5 Jan · Annual leave request", "You tried to change My profile"), rows.map { it.title })
+        assertEquals(listOf("2027-01-05", null), rows.map { it.dayKey })
+    }
+
     @Test fun whetherAKeptChangeIsStillSentIsTheContracts() = runTest {
         for (c in cases("keptChangeDecision", 9)) {
             val i = c.input
