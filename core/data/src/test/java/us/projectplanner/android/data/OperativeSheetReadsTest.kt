@@ -673,7 +673,7 @@ class OperativeSheetReadsTest {
     /** RULEBOOK §7 and §8, 1.190.0: an export works out no pay from a stored date no calendar has: what it came with did not load. */
     @Test fun anExportHasNoFiguresFromAStoredDateNoCalendarHas() = runTest(UnconfinedTestDispatcher()) {
         suspend fun exported(change: Pair<String, List<StoredDocument>>? = null, labour: Boolean = true): List<Any> {
-            val mia = pages("mia", Rules("mia", true, data = stored + listOfNotNull(change)), true, reviewing + privatePayRules, privatePay = true)
+            val mia = pages("mia", Rules("mia", true, data = stored + listOfNotNull(change)), true, reviewing + privatePayRules + visiting, privatePay = true)
             val sam = (mia.exports.read(listOf("sam"), labour) as ExportInputs.Ready).people.getValue("sam")
             return listOf(sam.pay, sam.inputs.bookingsLoaded, sam.inputs.bookingsFailed, sam.inputs.rateHistoryLoaded)
         }
@@ -736,7 +736,7 @@ class OperativeSheetReadsTest {
             val changed = changedType(day, now = "paye", before = "self_employed")
             val reads = Rules("mia", true, data = stored + changed)
             if (!private) reads.people.value = users.map { if (it.id == "sam") StoredDocument("sam", JsonObject(it.data + changed.second.single().data)) else it }
-            val people = onceRead(pages("mia", reads, true, rules + privatePayRules, privatePay = private).pay.overtimePeople).value.associateBy { it.id }
+            val people = onceRead(pages("mia", reads, true, rules + privatePayRules + visiting, privatePay = private).pay.overtimePeople).value.associateBy { it.id }
             val name = people.getValue("sam").name
             assertEquals("private pay $private, day $day", PersonRow("sam", name, paye = if (unread) null else true, payUnread = unread), people.getValue("sam"))
             assertFalse(people.getValue("pia").payUnread)
@@ -1252,7 +1252,9 @@ class OperativeSheetReadsTest {
             "exportedTimesheetHistorySubjects" to { JsonArray(listOf("sam", "pia").map { obj("userId" to JsonPrimitive(it)) }) },
             "userTimesheetQueue" to { empty },
             "timesheetVersionsForPeriod" to { a ->
-                JsonArray(a[0].jsonArray.groupBy { it.jsonObject.getValue("data").jsonObject["userId"] }.values.map { rows -> JsonArray(rows.map { JsonObject(it.jsonObject + ("exported" to JsonPrimitive(true))) }) })
+                JsonArray(a[0].jsonArray.groupBy { it.jsonObject.getValue("data").jsonObject["userId"] }.values.map { rows ->
+                    JsonArray(rows.map { JsonObject(it.jsonObject + mapOf("exported" to JsonPrimitive(true), "baseDocumentId" to rows.first().jsonObject.getValue("documentId"))) })
+                })
             },
             "timesheetEarlierVersions" to { a -> JsonArray(a[0].jsonArray.dropLast(1).reversed()) },
             "timesheetExportedTotal" to { JsonPrimitive(1250) },
