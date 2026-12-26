@@ -6,8 +6,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -257,8 +259,22 @@ class MoveBookingViewModelTest {
         assertEquals(listOf("job-2" to "J200 Low Rd"), rig.waiting)
     }
 
+    /** Known issue #1548: open overnight, the page shows the new day within a minute of the phone being used again. */
+    @Test fun aPageLeftOpenOvernightShowsTheNewDay() = runTest {
+        val model = Rig().model
+        var slept = 0L
+        backgroundScope.launch { model.followMidnight(session) { DAY_MS + 22 * HOUR_MS + testScheduler.currentTime + slept } }
+        advanceTimeBy(5 * 60_000L)
+        assertEquals(DAY, model.selectedDay.value)
+        // `delay` stands still while the phone sleeps: nine hours of the clock, none of them waited for.
+        slept = 9 * HOUR_MS
+        advanceTimeBy(61_000L)
+        assertEquals("2026-12-10", model.selectedDay.value)
+    }
+
     private companion object {
         const val DAY = "2026-12-09"
+        const val HOUR_MS = 60 * 60_000L
         val DAY_MS = Instant.parse("${DAY}T00:00:00Z").toEpochMilli()
     }
 }

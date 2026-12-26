@@ -1,7 +1,6 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -278,7 +277,7 @@ class HealthSafetyData(
             while (true) {
                 val built = build(it.viewer, it.jobs, it.users, it.docs)
                 emit(built.state)
-                delay((built.nextPublishAtMs ?: break).minus(nowMs()).coerceAtLeast(1_000))
+                untilTheClockSays(built.nextPublishAtMs ?: break, nowMs)
             }
         }
         .startedAgain(org.asked) { it == SiteState.RulesUnavailable }
