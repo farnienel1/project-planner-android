@@ -241,6 +241,8 @@ var ProjectPlannerCanonical = (() => {
     EDIT_BOOKING_SLOT_LABELS: () => EDIT_BOOKING_SLOT_LABELS,
     EDIT_OF_MISSING_DOCUMENT_MESSAGE: () => EDIT_OF_MISSING_DOCUMENT_MESSAGE,
     EDIT_USER_TRADE_REQUIRED_MESSAGE: () => EDIT_USER_TRADE_REQUIRED_MESSAGE,
+    EMPLOYMENT_TYPE_NOT_SET_LABEL: () => EMPLOYMENT_TYPE_NOT_SET_LABEL,
+    EMPLOYMENT_TYPE_REQUIRED_MESSAGE: () => EMPLOYMENT_TYPE_REQUIRED_MESSAGE,
     EMPLOYMENT_WRITE_GROUP: () => EMPLOYMENT_WRITE_GROUP,
     ENFORCED_READS_ACTIVE: () => ENFORCED_READS_ACTIVE,
     ERASED_ORGANIZATIONS_COLLECTION: () => ERASED_ORGANIZATIONS_COLLECTION,
@@ -744,6 +746,7 @@ var ProjectPlannerCanonical = (() => {
     PAY_HIDDEN_CELL_LABEL: () => PAY_HIDDEN_CELL_LABEL,
     PAY_HIDDEN_NOTE: () => PAY_HIDDEN_NOTE,
     PAY_HISTORY_NOT_LOADED_MESSAGE: () => PAY_HISTORY_NOT_LOADED_MESSAGE,
+    PAY_NOT_READ_MESSAGE: () => PAY_NOT_READ_MESSAGE,
     PAY_PROFILES_COLLECTION: () => PAY_PROFILES_COLLECTION,
     PAY_PROFILE_FIELDS: () => PAY_PROFILE_FIELDS,
     PAY_RATE_HISTORY_COLLECTION: () => PAY_RATE_HISTORY_COLLECTION,
@@ -1049,6 +1052,7 @@ var ProjectPlannerCanonical = (() => {
     TIMESHEET_PERSON_SIGNATURE_FIELDS: () => TIMESHEET_PERSON_SIGNATURE_FIELDS,
     TIMESHEET_PRICE_WORK_LIST_TITLE: () => TIMESHEET_PRICE_WORK_LIST_TITLE,
     TIMESHEET_PRICE_WORK_REVIEWED_LIST_TITLE: () => TIMESHEET_PRICE_WORK_REVIEWED_LIST_TITLE,
+    TIMESHEET_RATE_NOT_SET_TEXT: () => TIMESHEET_RATE_NOT_SET_TEXT,
     TIMESHEET_REPORT_AWAITING_APPROVAL_LABEL: () => TIMESHEET_REPORT_AWAITING_APPROVAL_LABEL,
     TIMESHEET_REPORT_AWAITING_RESIGN_LABEL: () => TIMESHEET_REPORT_AWAITING_RESIGN_LABEL,
     TIMESHEET_REVIEWER_BOOKING_EDITS_FIELD: () => TIMESHEET_REVIEWER_BOOKING_EDITS_FIELD,
@@ -1728,6 +1732,7 @@ var ProjectPlannerCanonical = (() => {
     effectivePermissions: () => effectivePermissions,
     emailClaimGoesWithPerson: () => emailClaimGoesWithPerson,
     employmentEffectiveLabel: () => employmentEffectiveLabel,
+    employmentTypeNotChosen: () => employmentTypeNotChosen,
     employmentTypeOnDay: () => employmentTypeOnDay,
     employmentTypeTransition: () => employmentTypeTransition,
     enabledScheduleLocations: () => enabledScheduleLocations,
@@ -2614,6 +2619,7 @@ var ProjectPlannerCanonical = (() => {
     passwordPolicyError: () => passwordPolicyError,
     payEditorStartingValues: () => payEditorStartingValues,
     payForHours: () => payForHours,
+    payKeptInCompanyProfile: () => payKeptInCompanyProfile,
     payLineDisplay: () => payLineDisplay,
     payLineQuantityText: () => payLineQuantityText,
     payProfileBackfillWrites: () => payProfileBackfillWrites,
@@ -3194,6 +3200,7 @@ var ProjectPlannerCanonical = (() => {
     timesheetLineManagerSigned: () => timesheetLineManagerSigned,
     timesheetLineReviewActionsAllowed: () => timesheetLineReviewActionsAllowed,
     timesheetLineShownDeclined: () => timesheetLineShownDeclined,
+    timesheetLinesAsSigned: () => timesheetLinesAsSigned,
     timesheetLinkedOperative: () => timesheetLinkedOperative,
     timesheetListBucket: () => timesheetListBucket,
     timesheetListHoursText: () => timesheetListHoursText,
@@ -3234,6 +3241,7 @@ var ProjectPlannerCanonical = (() => {
     timesheetPriceWorkJobNumberError: () => timesheetPriceWorkJobNumberError,
     timesheetRateAnnotation: () => timesheetRateAnnotation,
     timesheetRateChangeNotes: () => timesheetRateChangeNotes,
+    timesheetRateMissingNote: () => timesheetRateMissingNote,
     timesheetReportKeepsSignedFigures: () => timesheetReportKeepsSignedFigures,
     timesheetReportWaiting: () => timesheetReportWaiting,
     timesheetRequiresManagerCounterSign: () => timesheetRequiresManagerCounterSign,
@@ -11591,17 +11599,34 @@ var ProjectPlannerCanonical = (() => {
     return roundPennies(rate(input.dayRate) * (paidHours / standardDay) * multiplier);
   }
   var PAY_RATE_REQUIRED_MESSAGE = "Set a day rate or hourly rate \u2014 self-employed people are paid from it.";
+  var EMPLOYMENT_TYPE_NOT_SET_LABEL = "Not set";
+  var EMPLOYMENT_TYPE_REQUIRED_MESSAGE = "Choose PAYE or self-employed. The rate is saved together with it.";
+  var PAY_NOT_READ_MESSAGE = "This person's pay here could not be read. Check your connection and try again.";
+  function employmentTypeNotChosen(input) {
+    return ownCompanyIsAnother(input) && String(input.employmentType ?? "").trim() === "";
+  }
   function positiveRate(value) {
     const amount = typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value.trim()) : NaN;
     return Number.isFinite(amount) && amount > 0;
   }
+  function samePay(a, b) {
+    return ["payBasis", "dayRate", "hourlyRate"].every((key11) => (a[key11] ?? null) === (b[key11] ?? null));
+  }
   function samePayAndType(a, b) {
-    return normalizeEmploymentType(a.employmentType) === normalizeEmploymentType(b.employmentType) && ["payBasis", "dayRate", "hourlyRate"].every((key11) => (a[key11] ?? null) === (b[key11] ?? null));
+    return normalizeEmploymentType(a.employmentType) === normalizeEmploymentType(b.employmentType) && samePay(a, b);
+  }
+  function rateGiven(person) {
+    return [person.dayRate, person.hourlyRate].some((value) => String(value ?? "").trim() !== "");
   }
   function payRateRequiredError(input, visitor) {
     const person = input || {};
     if (normalizeEmploymentType(person.employmentType) !== "self_employed") return null;
-    if (visitor?.opened && ownCompanyIsAnother(visitor) && samePayAndType(person, visitor.opened)) return null;
+    const opened = visitor?.opened && ownCompanyIsAnother(visitor) ? visitor.opened : null;
+    if (opened && samePayAndType(person, opened)) return null;
+    if (opened && employmentTypeNotChosen({ ...visitor, employmentType: opened.employmentType })) {
+      if (!rateGiven(person) && !rateGiven(opened)) return null;
+      if (rateGiven(person) && employmentTypeNotChosen({ ...visitor, employmentType: person.employmentType })) return EMPLOYMENT_TYPE_REQUIRED_MESSAGE;
+    }
     const basis = person.payBasis === "hourly" || person.payBasis === "day" ? person.payBasis : null;
     const ok = basis === "hourly" ? positiveRate(person.hourlyRate) : basis === "day" ? positiveRate(person.dayRate) : positiveRate(person.dayRate) || positiveRate(person.hourlyRate);
     return ok ? null : PAY_RATE_REQUIRED_MESSAGE;
@@ -21113,7 +21138,7 @@ var ProjectPlannerCanonical = (() => {
   function linePence(line) {
     return typeof line.amount === "number" && Number.isFinite(line.amount) ? Math.round(line.amount * 100) : null;
   }
-  function liveAmounts(lines) {
+  function bookingAmounts(lines) {
     const out = /* @__PURE__ */ new Map();
     for (const line of lines) {
       if (!line || line.isLeave === true || line.isPayeDay === true) continue;
@@ -21124,6 +21149,87 @@ var ProjectPlannerCanonical = (() => {
       out.set(key11, held === void 0 ? pence : held == null || pence == null ? null : held + pence);
     }
     return out;
+  }
+  function liveAmountsToCompare(lines) {
+    const amounts = bookingAmounts(lines);
+    const kept = new Set(lines.filter((line) => line?.payNotCompared === true).map((line) => signedTimesheetLineBookingKey(line)));
+    return (key11, signedPence) => signedPence !== 0 && kept.has(key11) ? null : amounts.get(key11) ?? null;
+  }
+  function currentSignedRecord(sheet, operativeSignedMs) {
+    const recordAtMs = realMs2(sheet.operativeSignedBookingsAt);
+    const recordSignedAtMs = realMs2(sheet.operativeSignedBookingsSignedAt);
+    const current = operativeSignedMs != null && (recordSignedAtMs != null ? Math.abs(operativeSignedMs - recordSignedAtMs) <= RECORD_SIGNED_AT_MATCH_MS : recordAtMs != null && operativeSignedMs <= recordAtMs + RECORD_SIGNATURE_TOLERANCE_MS);
+    return current ? recordSide(sheet.operativeSignedBookings) : null;
+  }
+  function signedPayOf(sheet) {
+    const out = /* @__PURE__ */ new Map();
+    const signedMs = realMs2(sheet.operativeSignedAt) ?? realMs2(sheet.operativeSignedAtMs);
+    if (signedMs == null && realMs2(sheet.managerSignedAt) == null && realMs2(sheet.approvedAt) == null) return out;
+    const record26 = currentSignedRecord(sheet, signedMs);
+    for (const [key11, row4] of record26 ?? []) if (row4.amountPence != null) out.set(key11, { pence: row4.amountPence, fingerprint: row4.fingerprint, hours: null });
+    const override = sheet.weeklyReportOverride && typeof sheet.weeklyReportOverride === "object" ? sheet.weeklyReportOverride : null;
+    const copiedMs = realMs2(override?.approvedAt) ?? realMs2(sheet.managerSignedAt);
+    if (!override || signedMs != null && (copiedMs == null || copiedMs < signedMs - RECORD_SIGNED_AT_MATCH_MS)) return out;
+    const lines = (Array.isArray(override.lines) ? override.lines : []).filter((line) => Boolean(line));
+    const reviewed = new Set(
+      lines.filter((line) => text25(line.reviewPartOf) || ["edited", "declined"].includes(text25(line.decision))).map((line) => signedTimesheetLineBookingKey(line))
+    );
+    const fingerprints = groupLines(lines).byKey;
+    for (const [key11, pence] of bookingAmounts(lines)) {
+      if (pence == null || reviewed.has(key11)) continue;
+      const hours3 = lines.reduce((sum, line) => sum + (signedTimesheetLineBookingKey(line) === key11 ? Number(line.paidHours) || 0 : 0), 0);
+      out.set(key11, { pence, fingerprint: fingerprints.get(key11)?.fingerprint || record26?.get(key11)?.fingerprint || "", hours: hours3 });
+    }
+    return out;
+  }
+  function linesPricedAt(lines, pence) {
+    const hourly = lines[0].payrollBasis === "hourly";
+    const amountAt = (line, rate2) => payForHours({
+      payBasis: hourly ? "hourly" : "day",
+      dayRate: rate2,
+      hourlyRate: rate2,
+      paidHours: line.paidHours,
+      standardDayHours: Number(line.standardDayHours),
+      otMultiplier: line.isOvertimeLine === true ? Number(line.otMultiplier) || 1 : 1
+    });
+    const MILLION = 1e6;
+    const units = lines.reduce((sum, line) => sum + amountAt(line, MILLION), 0) / MILLION;
+    if (!(units > 0)) return null;
+    const rate = Math.round(pence / units) / 100;
+    const paid = lines.map((line) => Math.round(amountAt(line, rate) * 100));
+    const last = paid.reduce((found, value, at4) => value > 0 ? at4 : found, 0);
+    paid[last] += pence - paid.reduce((sum, value) => sum + value, 0);
+    return lines.map((line, at4) => {
+      const { rateMissing: _rateMissing, ...rest } = line;
+      void _rateMissing;
+      const overtime = line.isOvertimeLine === true;
+      const own = rate * (overtime ? Number(line.otMultiplier) || 1 : 1);
+      return {
+        ...rest,
+        amount: paid[at4] / 100,
+        hasRate: true,
+        ...hourly ? { hourlyRate: own } : { dayRate: own, ...overtime ? { otBaseRate: rate } : {} }
+      };
+    });
+  }
+  function timesheetLinesAsSigned(input) {
+    const { lines, sheet } = input;
+    if (!sheet || input.change?.waitingFor === "person" || !lines.some((line) => line.payNotCompared === true)) return lines;
+    const byKey = /* @__PURE__ */ new Map();
+    for (const line of lines) {
+      const key11 = line.payNotCompared === true && line.isPayeDay !== true ? signedTimesheetLineBookingKey(line) : "";
+      if (key11) byKey.set(key11, [...byKey.get(key11) ?? [], line]);
+    }
+    const priced = /* @__PURE__ */ new Map();
+    for (const [key11, signed] of signedPayOf(sheet)) {
+      const own = byKey.get(key11);
+      if (!own || signed.pence <= 0) continue;
+      const fingerprint = own.map((line) => text25(line.bookingFingerprint)).find(Boolean) ?? "";
+      const same = signed.fingerprint && fingerprint ? sameBooking(signed.fingerprint, fingerprint) : signed.hours != null && Math.abs(own.reduce((sum, line) => sum + (Number(line.paidHours) || 0), 0) - signed.hours) < 0.01;
+      const now = same ? linesPricedAt(own, signed.pence) : null;
+      if (now) own.forEach((line, at4) => priced.set(line, now[at4]));
+    }
+    return priced.size === 0 ? lines : lines.map((line) => priced.get(line) ?? line);
   }
   function signedTimesheetBookingRecord(liveLines, liveBookings) {
     const docs = /* @__PURE__ */ new Map();
@@ -21236,9 +21342,7 @@ var ProjectPlannerCanonical = (() => {
       if (!repairable && !(grouped.byKey.size === 0 && grouped.keyless > 0)) snapshotDiff = diffSides(grouped.byKey, live, documents, snapshotAddedAfter, null, snapshotPairs);
     }
     const recordAtMs = realMs2(sheet.operativeSignedBookingsAt);
-    const recordSignedAtMs = realMs2(sheet.operativeSignedBookingsSignedAt);
-    const recordCurrent = operativeSignedMs != null && (recordSignedAtMs != null ? Math.abs(operativeSignedMs - recordSignedAtMs) <= RECORD_SIGNED_AT_MATCH_MS : recordAtMs != null && operativeSignedMs <= recordAtMs + RECORD_SIGNATURE_TOLERANCE_MS);
-    const record26 = recordCurrent ? recordSide(sheet.operativeSignedBookings) : null;
+    const record26 = currentSignedRecord(sheet, operativeSignedMs);
     const recordReferenceMs = recordAtMs ?? operativeSignedMs;
     const recordAddedAfter = recordReferenceMs == null ? null : recordReferenceMs - SIGNED_TIMESHEET_ADDITION_WINDOW_MS;
     const reviewerEdits = currentReviewerEdits(sheet.reviewerBookingEdits, operativeSignedMs);
@@ -21276,12 +21380,12 @@ var ProjectPlannerCanonical = (() => {
     const managerSignedMs = realMs2(sheet.managerSignedAt) ?? realMs2(sheet.approvedAt);
     const counterSigned = managerSignedMs != null && operativeSignedMs != null && managerSignedMs >= operativeSignedMs;
     if (input.payLoaded === true && record26 && !exported && input.selfSigned !== true && !counterSigned) {
-      const amounts = liveAmounts(input.liveLines ?? []);
+      const liveAmount = liveAmountsToCompare(input.liveLines ?? []);
       const already = new Set([...personDiff?.changed ?? [], ...personDiff?.removed ?? []].map((id2) => normalizeDocumentId(id2)));
       const skipped = timesheetPayCompareSkippedBookingKeys(sheet, input.liveLines);
       for (const [key11, row4] of record26) {
         if (row4.amountPence == null || !live.has(key11) || skipped.has(key11)) continue;
-        const now = amounts.get(key11);
+        const now = liveAmount(key11, row4.amountPence);
         note(row4.fingerprint, now == null ? "unknown" : Math.abs(now - row4.amountPence) < 1 ? "equal" : "differs");
         if (now == null || Math.abs(now - row4.amountPence) < 1 || already.has(normalizeDocumentId(row4.bookingId))) continue;
         payChanged.push(row4.bookingId);
@@ -21299,12 +21403,12 @@ var ProjectPlannerCanonical = (() => {
         const held = signedPence.get(key11);
         signedPence.set(key11, held === void 0 ? pence : held == null || pence == null ? null : held + pence);
       }
-      const amounts = liveAmounts(input.liveLines ?? []);
+      const liveAmount = liveAmountsToCompare(input.liveLines ?? []);
       const already = new Set([...snapshotDiff?.changed ?? [], ...snapshotDiff?.removed ?? []].map((id2) => normalizeDocumentId(id2)));
       for (const [key11, row4] of record26) {
         if (row4.amountPence == null || !live.has(key11) || reviewed.has(key11)) continue;
         const signedNow = signedPence.get(key11);
-        const now = amounts.get(key11);
+        const now = signedNow == null ? null : liveAmount(key11, signedNow);
         note(row4.fingerprint, signedNow == null || now == null ? "unknown" : Math.abs(now - signedNow) < 1 ? "equal" : "differs");
         if (signedNow == null || now == null || Math.abs(now - signedNow) < 1 || already.has(normalizeDocumentId(row4.bookingId))) continue;
         payChangedSigned.push(row4.bookingId);
@@ -21678,6 +21782,9 @@ var ProjectPlannerCanonical = (() => {
     for (const key11 of PAY_PROFILE_FIELDS) delete out[key11];
     return overlayPayProfile(out, input.payProfile);
   }
+  function payKeptInCompanyProfile(input) {
+    return input?.privatePay === true || ownCompanyIsAnother(input);
+  }
   function payProfileWriteFieldsFromProfileWrite(subjectId, profileWrite) {
     const id2 = String(subjectId || "").trim();
     if (!id2 || !profileWrite) return null;
@@ -21760,26 +21867,21 @@ var ProjectPlannerCanonical = (() => {
     }
     return out;
   }
-  function withoutOtherCompanyRate(person, organizationId) {
-    const own = organizationPayPerson({ organizationId, person });
-    if (own === person) return person;
-    const out = { ...person };
-    for (const key11 of ["payBasis", "dayRate", "hourlyRate"]) if (!Object.prototype.hasOwnProperty.call(own, key11)) delete out[key11];
-    return out;
-  }
   function payEditorStartingValues(person, profile, options) {
-    const privatePay = options?.privatePay === true;
-    const ownPay = person && options?.organizationId ? withoutOtherCompanyRate(person, options.organizationId) : person;
-    const record26 = (privatePay && profile ? overlayPayProfile(ownPay, profile) : ownPay) || {};
+    const organizationId = options?.organizationId;
+    const own = person && organizationId ? organizationPayPerson({ organizationId, person }) : person;
+    const laidOver = Boolean(profile) && (options?.privatePay === true || own !== person);
+    const record26 = (laidOver ? overlayPayProfile(own, profile) : own) || {};
     const pay = readStoredRates(record26);
     const rate = pay.payBasis === "hourly" ? pay.hourlyRate : pay.dayRate;
     const employmentType = Object.prototype.hasOwnProperty.call(record26, "employmentType") ? record26.employmentType ?? null : null;
-    return { record: record26, pay, rate, employmentType, source: privatePay && profile ? "payProfile" : "users" };
+    return { record: record26, pay, rate, employmentType, source: laidOver ? "payProfile" : "users" };
   }
   function organizationUsersMissingPayRate(input) {
     const { organizationId } = input;
     const privatePay = input.privatePay === true;
-    const rows4 = (input.roster ?? []).filter((person) => person && (privatePay || !ownCompanyIsAnother({ organizationId, homeOrganizationId: person.homeOrganizationId || person.organizationId }))).map((person) => payEditorStartingValues(person, privatePay ? personPayProfile(person, input.payProfiles) : null, { privatePay, organizationId }).record);
+    const visitor = (person) => ownCompanyIsAnother({ organizationId, homeOrganizationId: person.homeOrganizationId || person.organizationId });
+    const rows4 = (input.roster ?? []).filter((person) => person && (privatePay || input.otherCompanyPayRead === true || !visitor(person))).map((person) => payEditorStartingValues(person, personPayProfile(person, input.payProfiles), { privatePay, organizationId }).record);
     return usersMissingPayRate(rows4);
   }
 
@@ -22229,8 +22331,8 @@ var ProjectPlannerCanonical = (() => {
   // lib/canonical/rulebookStamp.ts
   function rulebookStamp() {
     return {
-      version: true ? "1.188.0" : "",
-      sha256: true ? "470514c1205e127654cef1b16415512ea0e7196aca7dfae5e97829982e48253b" : ""
+      version: true ? "1.189.0" : "",
+      sha256: true ? "2b27b1e5ac5da8e781ad3653778d713c2329f557f49833063c5a77bdc3f93fcb" : ""
     };
   }
   function rulebookVersionLabel(version) {
@@ -22243,6 +22345,12 @@ var ProjectPlannerCanonical = (() => {
   var OVERLAPPING_BOOKING_REVIEWER_NOTE = "Overlaps another booking \u2014 check the schedule for this project.";
   function overlappingBookingNote(input) {
     return input?.reviewing === true ? OVERLAPPING_BOOKING_REVIEWER_NOTE : OVERLAPPING_BOOKING_NOTE;
+  }
+  function timesheetRateMissingNote(lines) {
+    const days = /* @__PURE__ */ new Set();
+    for (const line of lines ?? []) if (line?.rateMissing === true) days.add(String(line.dayKey ?? ""));
+    if (days.size === 0) return null;
+    return days.size === 1 ? "Rate not set for 1 day, so the total does not include it." : `Rate not set for ${days.size} days, so the total does not include them.`;
   }
   function overlappingBookingIds(bookings, day2) {
     const byDay = /* @__PURE__ */ new Map();
@@ -27741,7 +27849,7 @@ var ProjectPlannerCanonical = (() => {
     const writerId = id(writer.userId);
     if (!writerId) return false;
     if (writer.isPlatformOwner === true || writer.isAdmin === true) return true;
-    if (writerId === id(subject.userId)) return false;
+    if (writerId === id(subject.userId) || subject.otherCompanyPerson === true) return false;
     return writer.isManager === true && writer.hasOperativesAccess === true && writer.isOperativeMode !== true && subject.isOperative === true;
   }
 
@@ -36023,6 +36131,8 @@ var ProjectPlannerCanonical = (() => {
       const level = permissionLevelOf(person);
       const levelLabel = userLevelLabel(person);
       const theirSheets = sheets.filter((sheet) => ids.has(idKey(sheet.userId)));
+      const notChosen = !paye && person.employmentTypeNotChosen === true;
+      const selfEmployedCell = notChosen ? EMPLOYMENT_TYPE_NOT_SET_LABEL : PAYRUN_SNAPSHOT_SELF_EMPLOYED_CELL;
       const blocked = (label) => cell("notApplicable", label, "blocked", null);
       const built = paye ? {
         timesheet: blocked(PAYRUN_SNAPSHOT_PAYE_CELL),
@@ -36039,9 +36149,9 @@ var ProjectPlannerCanonical = (() => {
         priceWork: claimCell("priceWork", person, ids, input.payeClaimReports ?? [], input.priceWork ?? [], period)
       } : {
         timesheet: isGhostUser(person) ? cell("notApplicable", PAYRUN_SNAPSHOT_GHOST_CELL, "neutral", null) : timesheetCell(person, ids, roster, theirSheets, payRunsInPeriod(input.organization, period, theirSheets, zone3), period),
-        overtime: blocked(PAYRUN_SNAPSHOT_SELF_EMPLOYED_CELL),
-        expenses: blocked(PAYRUN_SNAPSHOT_SELF_EMPLOYED_CELL),
-        priceWork: blocked(PAYRUN_SNAPSHOT_SELF_EMPLOYED_CELL)
+        overtime: blocked(selfEmployedCell),
+        expenses: blocked(selfEmployedCell),
+        priceWork: blocked(selfEmployedCell)
       };
       const viewed = (value) => ({ ...value, link: linkForViewer(value.link, idList9, access) });
       const cells = { timesheet: viewed(built.timesheet), overtime: viewed(built.overtime), expenses: viewed(built.expenses), priceWork: viewed(built.priceWork) };
@@ -36051,7 +36161,7 @@ var ProjectPlannerCanonical = (() => {
         level,
         levelLabel,
         employment: paye ? "paye" : "selfEmployed",
-        employmentLabel: paye ? PAYRUN_SNAPSHOT_EMPLOYMENT_LABELS.paye : PAYRUN_SNAPSHOT_EMPLOYMENT_LABELS.selfEmployed,
+        employmentLabel: paye ? PAYRUN_SNAPSHOT_EMPLOYMENT_LABELS.paye : notChosen ? EMPLOYMENT_TYPE_NOT_SET_LABEL : PAYRUN_SNAPSHOT_EMPLOYMENT_LABELS.selfEmployed,
         employmentNote: paye === payeAtStart ? "" : `${payeAtStart ? PAYRUN_SNAPSHOT_EMPLOYMENT_LABELS.paye : PAYRUN_SNAPSHOT_EMPLOYMENT_LABELS.selfEmployed} at the start of the period`,
         active,
         cells
@@ -36366,6 +36476,11 @@ var ProjectPlannerCanonical = (() => {
     if (input.roster) return sameEmailIds(input.person, input.roster);
     return [];
   }
+  function payRowCoversDay(input) {
+    const live = livePayRate(input.user, input.operative);
+    const user = { ...input.user, employmentType: "self_employed", employmentTypeTransitionFrom: null, payBasis: live.payBasis ?? "day", dayRate: 1, hourlyRate: 1 };
+    return payRateOnDay({ ...input, user }).source !== "profile";
+  }
   function runPayrollLines(input) {
     const zone3 = input.timeZone;
     const person = input.payProfile ? overlayPayProfile(input.person, input.payProfile) : input.person;
@@ -36429,7 +36544,7 @@ var ProjectPlannerCanonical = (() => {
       const normalHours = Math.max(0, hours3.standardHours);
       const otMultiplier = hours3.outsideMultiplier;
       const rateOperative = operative || linked || matched[0];
-      const rate = payRateOnDay({
+      const rateInput = {
         user: person,
         operative: rateOperative ?? null,
         // Rulebook 1.10.0 (H4): the whole history; `payRateOnDay` matches every id of the person (`personIdSet`).
@@ -36440,9 +36555,12 @@ var ProjectPlannerCanonical = (() => {
         operativeIds: [rateOperative?.id, ...rateHistoryOperativeIds].filter((id2) => Boolean(id2)),
         dayKey: lineDayKey2,
         timeZone: zone3
-      });
+      };
+      const rate = payRateOnDay(rateInput);
       const resolved = resolvedFromCanonical(rate);
       const hasRate2 = resolved.basis === "dayRate" ? resolved.dayRate != null : resolved.hourlyRate != null;
+      const isPaye = employmentTypeOnDay(person, date, zone3) === "paye";
+      const elsewhere = input.otherCompanyPerson === true ? { ...hasRate2 || isPaye ? {} : { rateMissing: true }, ...payRowCoversDay(rateInput) ? {} : { payNotCompared: true } } : {};
       const multiplied = payrollMultipliedHours(hours3);
       const clockRanges = workStartTime && workEndTime ? payrollLineClockRanges(hours3) : null;
       const standardDetails = clockRanges?.standardText ? isBreakRemoved ? `${clockRanges.standardText} \xB7 no break` : clockRanges.standardText : timesheetScheduleLabel(timeSlot, workStartTime, workEndTime, isBreakRemoved);
@@ -36451,7 +36569,6 @@ var ProjectPlannerCanonical = (() => {
       shiftCount += 1;
       totalHours += paidHours;
       overtimeHours += multiplied ? multiplied.clockHours : otHours;
-      const isPaye = employmentTypeOnDay(person, date, zone3) === "paye";
       const lineBookingId = `${idPrefix}-${bookingId}`;
       const bookingFingerprint = overtimeBookingFingerprint({
         id: bookingId,
@@ -36490,6 +36607,7 @@ var ProjectPlannerCanonical = (() => {
         isPayeDay: isPaye,
         isOvertimeLine: false,
         hasRate: hasRate2,
+        ...elsewhere,
         bookingId: lineBookingId,
         ...bookingTimes2,
         ...override,
@@ -36521,6 +36639,7 @@ var ProjectPlannerCanonical = (() => {
           isPayeDay: isPaye,
           isOvertimeLine: true,
           hasRate: hasRate2,
+          ...elsewhere,
           bookingId: lineBookingId,
           ...bookingTimes2,
           ...override,
@@ -36659,7 +36778,8 @@ var ProjectPlannerCanonical = (() => {
       bookingUpdatedAt: line.bookingUpdatedAtMs != null ? new Date(line.bookingUpdatedAtMs) : null,
       scheduleOptionPlace: line.scheduleOptionPlace === true,
       // Rulebook 1.97.0: what the line pays now (a pay change before the counter-signature sends it back).
-      amount: line.amount
+      amount: line.amount,
+      ...line.payNotCompared ? { payNotCompared: true } : {}
     }));
   }
   var LATE_VIEW_FIELDS = ["weeklyReportOverride", "payrollLineReviews", "extraEntryReviews", "priceWorkEntries", "expenseEntries", "managerSignedAt", "exportedAt", "revision"];
@@ -45276,7 +45396,7 @@ var ProjectPlannerCanonical = (() => {
   }
   var skillToken = (entry) => typeof entry === "string" ? text84(entry) : text84(mapOf(entry).id) || text84(mapOf(entry).name);
   var tradeText = (row4) => text84(row4.tradeTypePreset) && text84(row4.tradeTypePreset) !== "Other" ? text84(row4.tradeTypePreset) : text84(row4.tradeTypeCustom) || text84(row4.tradeTypePreset);
-  var samePay = (a, b) => a.payBasis === b.payBasis && a.dayRate === b.dayRate && a.hourlyRate === b.hourlyRate;
+  var samePay2 = (a, b) => a.payBasis === b.payBasis && a.dayRate === b.dayRate && a.hourlyRate === b.hourlyRate;
   var hasRate = (pay) => pay.dayRate != null || pay.hourlyRate != null;
   function payText(pay, employmentType, currency) {
     const amount = pay.payBasis === "hourly" ? pay.hourlyRate : pay.dayRate;
@@ -45329,7 +45449,7 @@ var ProjectPlannerCanonical = (() => {
     const [kept, ...retired] = rows4;
     const pay = (row4) => livePayRate(read.get(row4.id));
     const ownRate = hasRate(livePayRate(account));
-    if (!ownRate && retired.some((row4) => !samePay(pay(row4), pay(kept)))) return refuse("noRate");
+    if (!ownRate && retired.some((row4) => !samePay2(pay(row4), pay(kept)))) return refuse("noRate");
     const keepSet = {};
     const carried = [];
     const conflicts = [];
@@ -50403,6 +50523,7 @@ Add: ${secondBookingTimeLabel(request)}?`
       ...line.isOvertime && signedBreak ? { clockHours: signedBreak.clockHours, breakHours: signedBreak.breakHours } : {}
     };
   }
+  var TIMESHEET_RATE_NOT_SET_TEXT = "Rate not set";
   function timesheetRateAnnotation(line, currencyCode) {
     if (line.isPayeDay) return "PAYE";
     if (!line.hasRate) return "rate not set";
@@ -50414,7 +50535,7 @@ Add: ${secondBookingTimeLabel(request)}?`
     if (line.isPayeDay) return `${payLineQuantityText(line.paidHours, "hours")} = ${formatMoney(0, currencyCode)}`;
     const hourly = line.payrollBasis === "hourly";
     const rate = !line.hasRate ? null : hourly ? line.hourlyRate ?? 0 : line.dayRate;
-    return payLineDisplay({
+    const shown = payLineDisplay({
       payBasis: hourly ? "hourly" : "day",
       paidHours: line.paidHours,
       standardDayHours: standard,
@@ -50426,7 +50547,8 @@ Add: ${secondBookingTimeLabel(request)}?`
       clockHours: line.otClockHours ?? null,
       breakHours: line.otBreakHours ?? null,
       baseRate: line.otBaseRate ?? null
-    }).equation;
+    });
+    return line.rateMissing === true ? `${shown.quantityText} \xB7 ${TIMESHEET_RATE_NOT_SET_TEXT}` : shown.equation;
   }
   function timesheetLabourDetails(line, currencyCode) {
     const equation = timesheetHoursRateLine(line, currencyCode);
@@ -50610,7 +50732,7 @@ Add: ${secondBookingTimeLabel(request)}?`
   var TIMESHEET_DOCUMENT_PAYMENT_RUN_LABEL = "PAYMENT RUN";
   var TIMESHEET_DOCUMENT_EMPTY_MESSAGE = "No work entries were found for this timesheet period.";
   var TIMESHEET_DOCUMENT_NOTES_TITLE = "Rate change notes";
-  var TIMESHEET_DOCUMENT_NO_RATE_TEXT = "Rate not set";
+  var TIMESHEET_DOCUMENT_NO_RATE_TEXT = TIMESHEET_RATE_NOT_SET_TEXT;
   function timesheetDocument(input) {
     const meta = (label, value) => value ? { label, value } : null;
     const metaRows = [
