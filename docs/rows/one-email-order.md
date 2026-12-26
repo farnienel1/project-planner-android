@@ -1,0 +1,5 @@
+# Rows from branch one-email-order
+
+## docs/ANDROID_KNOWN_ISSUES.md
+
+| 10 | ~~Same-email `users` documents: every page but Warnings and the Weekly report folded them without the roster's `admin` / `listed` marks, so it could keep a newer account over the admin's~~ **Fixed** (branch `one-email-order`; owner, 26 Dec: one order everywhere): the one wrapper of `rosterPeople` gives both marks for every page, from `parseUserDocument`'s own answers (`accountKind`, `permissions`, `operativeMode`), as web's `rosterDocument` does. ~~Also, Android's roster has only `users` whose `organizationId` is the organisation~~: fixed, members whose document names another company are on every roster page (#594) | None: of two accounts on one email every page keeps the admin's, then the signed-in one, then the newest change | P817 (a), `docs/reports/WEB_PROMPT_P817.md`: `rosterPeopleFromUsers` would give the marks itself; after the launch. Tests: `RosterAndWeekWrapperArgsTest`, `OrganizationRosterRulesTest.ofTwoAccountsOnOneEmailTheAdminsIsKept` (the real engine) |
