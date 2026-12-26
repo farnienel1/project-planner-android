@@ -377,7 +377,7 @@ class DailyOverviewViewModel @Inject constructor(
                 val (session, overview, dayKey) = triple
                 // The screen's rows show "Pending sync" (iOS `PendingSyncIndicator`); Home's card does not.
                 val marks = if (slot != Slot.TODAY) pending else flowOf(BookingPendingSync.NONE)
-                combine(overview.day(dayKey), marks) { state, queued -> present(session, state, slot, queued) }
+                combine(overview.day(dayKey), marks) { state, queued -> present(session, if (slot == Slot.TODAY) state.onHome() else state, slot, queued) }
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OverviewUi.Loading)
 

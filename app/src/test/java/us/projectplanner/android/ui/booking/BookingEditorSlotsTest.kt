@@ -453,7 +453,7 @@ class BookingEditorSlotsTest {
         assertEquals(fields(), saved(c))
     }
 
-    // MARK: - My Schedule (no chip row)
+    // MARK: - An editor with no chip row
 
     @Test fun withoutTheChipRowTheStoredSlotStillStays() = runTest {
         val c = editor("fullDay", options = BookingEditOptions(showsSlotChips = false, showsRate = false))
@@ -477,7 +477,7 @@ class BookingEditorSlotsTest {
     }
 
     /**
-     * My Schedule shows a named slot as a start and a finish: a break moved on it asks about leave that day, though the slot
+     * With no chip row a named slot is a start and a finish: a break moved on it asks about leave that day, though the slot
      * stays (iOS `ScheduleBookingEditSave.asksAboutLeave`, `slotsOnWheels`). With the chips, or with nothing changed, it does not.
      */
     @Test fun withoutTheChipRowABreakMovedOnANamedSlotAsksAboutLeave() = runTest {

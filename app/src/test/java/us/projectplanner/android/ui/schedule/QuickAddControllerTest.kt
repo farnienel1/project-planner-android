@@ -95,6 +95,7 @@ class QuickAddControllerTest {
                 else -> "\"UNKNOWN\""
             }
             "halfDayWindows" -> """{"day":{"start":450,"end":960},"am":{"start":450,"end":720},"pm":{"start":750,"end":960},"pivot":"break","breakWindow":{"start":720,"end":750}}"""
+            "BOOKING_TIME_STEP_MINUTES" -> "15"
             "formatClockMinutes" -> first?.toInt()?.let { "\"%02d:%02d\"".format(it / 60, it % 60) }
             "weekendBookingNotes" -> if ((args.getOrNull(1) as? JsonArray)?.firstOrNull().content() == SATURDAY) """["$SATURDAY_NOTE"]""" else "[]"
             "customHoursTimesError" -> {
@@ -416,7 +417,13 @@ class QuickAddControllerTest {
         // Opened on `customHoursPrefillForDays`.
         assertEquals("07:30", r.start?.label)
         assertEquals("16:00", r.end?.label)
-        assertEquals(48, r.times.size)
+        // The rulebook's step, as the website: 07:15 can be chosen.
+        assertEquals(96, r.times.size)
+        assertEquals(listOf("00:00", "07:15", "23:45"), listOf(0, 29, 95).map { r.times[it].label })
+        h.controller.pickStart(7 * 60 + 15)
+        assertEquals("07:15", h.controller.ready().start?.label)
+        h.controller.pickStart(7 * 60 + 30)
+        r = h.controller.ready()
         assertNull(r.message)
         assertTrue(r.canSave)
         assertEquals(ScheduleHoursChoice("CUSTOM_HOURS", "07:30", "16:00"), source.inputs.last().first)

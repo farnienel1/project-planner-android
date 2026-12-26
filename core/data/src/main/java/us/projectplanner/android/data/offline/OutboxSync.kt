@@ -71,15 +71,15 @@ class OutboxSync(
             var previous: String? = null
             signedInUserId.collect { uid ->
                 val now = uid?.trim()?.takeIf { it.isNotEmpty() }
-                // Every sign-out, forced ones too (a revoked or expired session): the queue goes, as on iOS.
-                if (previous != null && now != previous) {
-                    try {
-                        replayer.forgetAccount()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        // The file couldn't be saved; the replayer still never sends it for another account.
-                    }
+                // A sign-out the person chose has emptied the queue by now ([OfflineSyncControl.clearOnSignOut]). After any
+                // other (a revoked or expired session) what they queued is kept for them, and never shown to the next account.
+                try {
+                    if (previous != null && now != previous) replayer.leaveAccount()
+                    if (now != null) replayer.takeUpAccount(now)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // The file couldn't be read; the replayer still never sends it for another account.
                 }
                 replayer.signedIn(now)
                 previous = now

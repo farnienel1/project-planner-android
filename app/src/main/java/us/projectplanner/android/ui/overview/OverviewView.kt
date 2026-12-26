@@ -83,6 +83,11 @@ data class OverviewView(
     val halfDayUnbookedTitle: String = "",
     /** `JOB_SCHEDULE_LEGEND`: the Type chips' words. */
     val legend: List<String> = emptyList(),
+    /**
+     * Who is unbooked may be said ([DailyOverviewState.Ready.unbookedKnown]). Until then the figure is "…", nobody is named
+     * and the Half-day unbooked card waits, while the bookings that have come show.
+     */
+    val unbookedKnown: Boolean = true,
     /** `nameInitials` of each unbooked, half-day unbooked and on-leave person's name as shown. */
     val initials: Map<String, String> = emptyMap(),
 ) {
@@ -132,12 +137,12 @@ data class OverviewView(
                 peopleCount = d.int("peopleCount"),
                 jobsCount = d.int("jobsCount"),
                 bookedPeopleCount = d.int("bookedPeopleCount"),
-                unbookedCount = d.int("unbookedCount"),
-                unbookedNames = d.strings("unbookedNames"),
+                unbookedCount = if (state.unbookedKnown) d.int("unbookedCount") else 0,
+                unbookedNames = if (state.unbookedKnown) d.strings("unbookedNames") else emptyList(),
                 officeCount = d.int("officeCount"),
                 wfhCount = d.int("wfhCount"),
                 onSiteCount = d.int("onSiteCount"),
-                leaveCover = d.objects("leaveCoverRows").map { LeaveCoverRow(it.text("id").orEmpty(), it.text("personName").orEmpty(), it.text("leaveLabel").orEmpty(), it.text("message").orEmpty()) },
+                leaveCover = d.objects("leaveCoverRows").takeIf { state.unbookedKnown }.orEmpty().map { LeaveCoverRow(it.text("id").orEmpty(), it.text("personName").orEmpty(), it.text("leaveLabel").orEmpty(), it.text("message").orEmpty()) },
                 leave = if (d["leaveRows"] is JsonArray) d.objects("leaveRows").map { LeaveRow(it.text("id").orEmpty(), it.text("personName").orEmpty(), it.text("slotLabel").orEmpty()) } else null,
                 otherGroups = d.objects("otherGroups").map { g -> PlaceGroup(g.text("kind").orEmpty(), g.text("name").orEmpty(), g.objects("rows").map(PersonRow::from)) },
                 siteSurvey = d.objects("siteSurveyRows").map(PersonRow::from),
@@ -157,6 +162,7 @@ data class OverviewView(
                 canBookLabour = canBookLabour,
                 halfDayUnbookedTitle = words.halfDayUnbookedTitle,
                 legend = words.legend,
+                unbookedKnown = state.unbookedKnown,
                 initials = words.initials,
             )
         }
@@ -216,6 +222,9 @@ data class JobCard(val key: String, val jobId: String?, val jobNumber: String, v
         )
     }
 }
+
+/** The day as Home's card takes it: nothing until the bookings have come (RULEBOOK §6), where the page shows those that have. */
+internal fun DailyOverviewState.onHome(): DailyOverviewState = if (this is DailyOverviewState.Ready && !mayPublish) DailyOverviewState.Loading else this
 
 internal fun JsonObject.int(key: String): Int = (this[key] as? JsonPrimitive)?.let { it.intOrNull ?: it.doubleOrNull?.toInt() } ?: 0
 internal fun JsonObject.bool(key: String): Boolean = (this[key] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull ?: false

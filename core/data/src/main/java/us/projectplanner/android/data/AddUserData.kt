@@ -430,10 +430,14 @@ class UserAdder(
                     if (invite.tradeTypeCustom.isNotBlank()) put("tradeTypeCustom", JsonPrimitive(invite.tradeTypeCustom.trim()))
                     put("timesheetsEnabled", JsonPrimitive(timesheets))
                     put("annualLeaveEnabled", JsonPrimitive(invite.leave.enabled))
-                    invite.leave.daysPerYear?.let { put("annualLeaveDaysPerYear", JsonPrimitive(it)) }
-                    put("annualLeaveYearStartMonth", JsonPrimitive(invite.leave.startMonth))
-                    put("annualLeaveYearEndMonth", JsonPrimitive(invite.leave.endMonth))
-                    put("annualLeaveCarriesOver", JsonPrimitive(invite.leave.carriesOver))
+                    // As the website: with leave off no allowance or leave year is stored, so none is out of date when it is
+                    // switched on later (the ghost's writes leave them out too).
+                    if (invite.leave.enabled) {
+                        invite.leave.daysPerYear?.let { put("annualLeaveDaysPerYear", JsonPrimitive(it)) }
+                        put("annualLeaveYearStartMonth", JsonPrimitive(invite.leave.startMonth))
+                        put("annualLeaveYearEndMonth", JsonPrimitive(invite.leave.endMonth))
+                        put("annualLeaveCarriesOver", JsonPrimitive(invite.leave.carriesOver))
+                    }
                 },
             ),
         ) ?: return AddUserResult.Refused(LOOKUP_MESSAGE)

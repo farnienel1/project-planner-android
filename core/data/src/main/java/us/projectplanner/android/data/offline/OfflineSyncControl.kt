@@ -171,13 +171,15 @@ class OfflineSyncControl(
     }
 
     /**
-     * At sign-out: nothing queued or refused here is kept for the next account (iOS `clearDeviceQueuesOnSignOut`). Site
-     * audit drafts go only when the sign-out is [chosen]; one the app makes by itself keeps them for when that person is
-     * back (RULEBOOK §29 "Sign-out and old copies").
+     * At sign-out: nothing queued or refused here reaches the next account. The queue (iOS `clearDeviceQueuesOnSignOut`) and
+     * the site audit drafts go only when the sign-out is [chosen], after its question; one the app makes by itself keeps both
+     * for when that person is back (RULEBOOK §29 "Sign-out and old copies").
      */
     suspend fun clearOnSignOut(chosen: Boolean = true) {
-        if (chosen) safely { alsoClear() }
-        safely { replayer.forgetAccount() }
+        if (chosen) {
+            safely { alsoClear() }
+            safely { replayer.forgetAccount() }
+        } else safely { replayer.leaveAccount() }
     }
 
     private suspend fun safely(block: suspend () -> Unit) {

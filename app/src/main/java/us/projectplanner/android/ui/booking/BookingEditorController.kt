@@ -585,8 +585,8 @@ class BookingEditorController(
             timeline = timeline,
             legendShowsBreak = f.breakApplies && i.breakOn && !options.solidTimeline,
             weekendNotes = f.weekendNotes,
-            // Only one chip (Custom on a weekend: nothing to choose), or an editor opened without a slot choice (My
-            // Schedule): no chip row, as iOS.
+            // Only one chip (Custom on a weekend: nothing to choose), or an editor opened without a slot choice:
+            // no chip row, as iOS.
             slotChips = if (!options.showsSlotChips || f.chips.size < 2) emptyList() else f.chips,
             selectedSlot = i.slot,
             openField = i.openField,
@@ -662,7 +662,7 @@ class BookingEditorController(
     private fun Inputs.showsNamed(now: Int, tapped: Int) = slot != CUSTOM && now == tapped
 
     /**
-     * iOS `syncSlotWithTimes`: a wheel moved on a named slot makes it custom hours. With no chip row (My Schedule)
+     * iOS `syncSlotWithTimes`: a wheel moved on a named slot makes it custom hours. With no chip row
      * nothing on screen names the slot, so wheels moved back to where a named slot opened are that slot again, untouched:
      * nobody changed the hours (RULEBOOK §4.3, 1.160.0). With the row, the Custom chip stays picked, as on the iPhone.
      */
@@ -865,7 +865,7 @@ class BookingEditorController(
     /**
      * Whether a save that keeps the slot and the times still asks about leave that day, as the iPhone (24 Dec,
      * `ScheduleBookingEditSave.asksAboutLeave`): something else changed (the break, the rate) and the wheels show other times
-     * than the stored ones: custom hours stored off the quarter hour, or, with no chips (My Schedule), any named slot.
+     * than the stored ones: custom hours stored off the quarter hour, or, with no chips, any named slot.
      */
     private fun asksLeave(f: Fixed, i: Inputs, next: JsonObject, rate: RateResult): Boolean {
         val rateChanged = rate.choice != null && rate.choice.multiplier != f.rate
