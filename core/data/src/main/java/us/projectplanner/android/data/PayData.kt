@@ -1495,16 +1495,16 @@ class PayData(
 
     /**
      * The person's stored sheets, one for each run, as rows in their stored state; [documents] are all of them. [signed]: the
-     * ones somebody signed. [all]: also the sheets [onePerRun] leaves out. [opens]: for a run (its first and last day), the sheet
-     * under the login they use now, which is the one that opens, whichever is listed. [own]: every sheet under that login. [scanFrom]: the first day of the last six
+     * ones somebody signed. [all]: also the sheets [onePerRun] leaves out. [opens]: for the first day of a run, the sheet
+     * under the login they use now ([ownSheet]), which is the one that opens, whichever is listed. [own]: every sheet under that login. [scanFrom]: the first day of the last six
      * pay runs, whose bookings are checked for changes, and [span] the days from the first signed one among them to the end of
      * this pay run, so signing that one asks for nothing new; null when there is none.
      */
     private data class OwnSheets(
-        val documents: List<StoredDocument>, val all: List<Sheet>, val own: List<Sheet>, val opens: Map<Pair<String, String>, String>,
+        val documents: List<StoredDocument>, val all: List<Sheet>, val own: List<Sheet>, val opens: Map<String, String>,
         val sheets: List<Sheet>, val rows: List<SheetRow>, val signed: List<Sheet>, val scanFrom: String?, val span: Pair<String, String>?,
     ) {
-        fun opening(row: SheetRow) = opens[row.startDayKey to row.endDayKey]?.let { row.copy(documentId = it) } ?: row
+        fun opening(row: SheetRow) = opens[row.startDayKey]?.let { row.copy(documentId = it) } ?: row
     }
 
     /** A stored [sheet] as a row in its stored state. */
@@ -1516,9 +1516,10 @@ class PayData(
     private suspend fun ownSheets(documents: List<StoredDocument>, b: Base, selfSigned: Boolean): OwnSheets? {
         val all = sheets(documents, b) ?: return null
         val sheets = onePerRun(all) ?: return null
-        // The last one of a run counts: the listed one, when that is theirs.
         val own = all.filter { storedUnder(it).equals(session.uid, ignoreCase = true) }
-        val opens = own.sortedBy { it in sheets }.associate { (it.start to it.end) to it.documentId }
+        val starts = sheets.map { it.start }.distinct()
+        val opens = starts.zip(engine.timesheetDocumentIds(session.uid, starts, zone) ?: return null)
+            .mapNotNull { (start, id) -> (ownSheet(start, id, all, own) ?: return null).value?.let { start to it.documentId } }.toMap()
         val rows = sheets.map { storedRow(it, selfSigned) ?: return null }
         // iOS `SignedTimesheetChanges.isSigned`: a signature or the signed copy.
         val signed = sheets.filterIndexed { i, sheet -> rows[i].bucket != "unsigned" || sheet.data["weeklyReportOverride"] is JsonObject }
@@ -1526,6 +1527,14 @@ class PayData(
         val recent = signed.filter { scanFrom != null && it.start >= scanFrom }
         return OwnSheets(documents, all, own, opens, sheets, rows, signed, scanFrom, if (recent.isEmpty()) null else recent.minOf { it.start } to maxOf(b.run.endDayKey, recent.maxOf { it.end }))
     }
+
+    /**
+     * The person's sheet of the pay run that starts on [start], as the iPhone opens it (`loadTimesheetVersionChain`): the one under
+     * [todays] id (its latest version), else the one an older build filed under another ([olderSheet]). Looked for among [all] of them
+     * by id, and among their [own] by the day. Its value is null when there is none; null: no rulebook answer.
+     */
+    private suspend fun ownSheet(start: String, todays: String, all: List<Sheet>, own: List<Sheet>): Answered<Sheet>? =
+        all.firstOrNull { it.baseDocumentId == todays }?.let { Answered(it) } ?: engine.olderSheet(start, own)
 
     private fun ownRow(documentId: String, start: String, end: String, bucket: String, revisionLabel: String) =
         SheetRow("$start|$end|$documentId", documentId, session.uid, name(session.user), start, end, bucket, revisionLabel)
@@ -1579,17 +1588,16 @@ class PayData(
         val untouched = others.map { (start, end) ->
             // A sheet is filed under the day its run starts: after a change of schedule, a run with the same first day
             // as a stored one opens that sheet (iOS `TimesheetDraftStore.load(userId:weekStart:)`), also one an older build
-            // filed under another id ([olderSheet]). Looked for among all of them: the list may have another of that run in its place.
-            val same = (held.all.firstOrNull { it.baseDocumentId == ids[start] } ?: (engine.olderSheet(start, held.own) ?: return unavailable).value)
+            // filed under another id ([ownSheet]). Looked for among all of them: the list may have another of that run in its place.
+            val same = (ownSheet(start, ids.getValue(start), held.all, held.own) ?: return unavailable).value
                 ?.let { sheet -> stored.firstOrNull { it.documentId == sheet.documentId } ?: storedRow(sheet, selfSigned) ?: return unavailable }
             ownRow(same?.documentId ?: ids.getValue(start), start, end, same?.bucket ?: empty, same?.revisionLabel ?: original).copy(change = same?.change)
         }
         // This pay run's sheet as web and iOS open it: the one under the login they use now (its latest version, a revision once the
-        // original was exported), or that starts on its first day ([olderSheet]), the one kept under an older login when that is the
+        // original was exported), or that starts on its first day ([ownSheet]), the one kept under an older login when that is the
         // only one, or the original's id while nothing is stored. The rulebook says which one is listed, and so whose state is shown; never which one opens (#819).
         val thisRun = stored.filter { (it.startDayKey to it.endDayKey) == now }
-        val opened = held.all.firstOrNull { it.baseDocumentId == current }?.documentId ?: held.opens[now]
-            ?: (engine.olderSheet(now.first, held.own) ?: return unavailable).value?.documentId ?: thisRun.singleOrNull()?.documentId ?: current
+        val opened = (ownSheet(now.first, current, held.all, held.own) ?: return unavailable).value?.documentId ?: thisRun.singleOrNull()?.documentId ?: current
         val top = stored.firstOrNull { it.documentId == opened } ?: thisRun.singleOrNull()
             ?: held.all.firstOrNull { it.documentId == opened }?.let { storedRow(it, selfSigned) ?: return unavailable }
         // Display order only: newest first, as iOS. The run now is the card above.

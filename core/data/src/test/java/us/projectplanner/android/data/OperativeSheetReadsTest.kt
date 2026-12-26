@@ -1204,6 +1204,29 @@ class OperativeSheetReadsTest {
             assertEquals(missing, PayLoad.RulesUnavailable, sam(answers - missing).pay.myTimesheets.first { it == PayLoad.RulesUnavailable || (it as? PayLoad.Ready)?.value?.ownPay == null && it is PayLoad.Ready })
     }
 
+    /**
+     * Two sheets of one's own for one pay run, which the empty second one left behind: today's id opens, else the one with something on
+     * it, from the card, from Pending and from a past run, whichever was read last (iOS `loadTimesheetVersionChain`). Fails without
+     * the fix: the last one read opened, a blank one too, and was signed.
+     */
+    @Test fun ofTwoOfTheirOwnSheetsForOnePayRunTodaysIdOpensElseTheFilledInOne() = switchOffAndOn { on ->
+        fun older(id: String, start: String, end: String, state: String) = StoredDocument(id, sheet("sam", start, end, state).data)
+        val sheets = listOf(
+            older("timesheet_sam_blank", "2026-12-07", "2026-12-13", "unsigned"), older("timesheet_sam_1", "2026-12-07", "2026-12-13", "awaiting"),
+            older("timesheet_sam_2", "2026-11-30", "2026-12-06", "awaiting"), sheet("sam", "2026-11-30", "2026-12-06", "awaiting"),
+        )
+        for (order in listOf(sheets, sheets.reversed())) {
+            val mine = mine(pages("sam", Rules("sam", on, data = stored + ("settings" to order)), on, listed)).value
+            assertEquals("the card", "timesheet_sam_1", mine.currentDocumentId)
+            assertEquals("a past run", listOf("timesheet_sam_2026-11-30"), mine.past.filter { it.startDayKey == "2026-11-30" }.map { it.documentId })
+            assertEquals("Pending", setOf("timesheet_sam_1", "timesheet_sam_2026-11-30"), mine.pending.map { it.documentId }.toSet() + "timesheet_sam_1")
+            assertFalse("never the other one", mine.pending.any { it.documentId == "timesheet_sam_2" || it.documentId == "timesheet_sam_blank" })
+        }
+        // The blank one ends on this pay run's last day, the filled in one a day earlier.
+        val shorter = listOf(older("timesheet_sam_1", "2026-12-07", "2026-12-12", "awaiting"), sheets[0])
+        assertEquals("timesheet_sam_1", mine(pages("sam", Rules("sam", on, data = stored + ("settings" to shorter)), on, listed)).value.currentDocumentId)
+    }
+
     /** For a notice: only what is filed under that id; refused is none; a read that failed, or a phone with nothing, is not known. */
     @Test fun theSheetsFiledUnderAnIdAreReadForANotice() = runTest(UnconfinedTestDispatcher()) {
         val sheets = listOf(sheet("sam", "2026-11-23", "2026-11-29"), sheet("sam-old", "2026-11-16", "2026-11-22"))
