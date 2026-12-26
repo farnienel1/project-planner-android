@@ -424,7 +424,19 @@ class UserAdderTest {
         assertTrue(s.links.isEmpty())
     }
 
-    /** People not read whole from the server, one refused person among them: a colleague's id could not be left out, so nothing is linked and it is said. */
+    /** The security rules hide one account of the company, and always will: they are given by their id alone, and the link goes on. */
+    @Test
+    fun somebodyTheServerRefusesToShowIsGivenByTheirIdAlone() = runTest {
+        val hidden = json("""{"id":"OLD2"}""")
+        val oneLeft = """{"arrayUnion":{"formerUserIds":["old1"]},"set":{"updatedBy":"a1","updatedFrom":"android"}}"""
+        val s = formerSetup(formerRules(write = null) + json(linkRule(oneLeft, roster + hidden)))
+        s.company.documents["organizations/org1"] = ServerRead.Found(json("""{"creatorUserId":"a1","members":{"a1":"admin","OLD2":"operative"}}"""))
+        s.company.documents["users/OLD2"] = ServerRead.Failed("permission-denied", "refused")
+        assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), s.press(FormerLink.Link(offer)))
+        assertEquals(ArrayUnionMarker(listOf("old1")), s.links.single().second["formerUserIds"])
+    }
+
+    /** People not read whole from the server: a colleague's id could not be left out, so nothing is linked and it is said. */
     @Test
     fun whenThePeopleAreNotReadWholeNothingIsLinkedAndItIsSaid() = runTest {
         val refused = ServerRead.Failed("permission-denied", "refused")
@@ -435,8 +447,13 @@ class UserAdderTest {
             "the list refused" to { users = refused },
             "the company" to { documents["organizations/org1"] = unavailable },
             "no company" to { documents["organizations/org1"] = ServerRead.Found(null) },
-            "one person" to { documents["organizations/org1"] = named; documents["users/v1"] = unavailable },
-            "one person refused" to { documents["organizations/org1"] = named; documents["users/v1"] = refused },
+            "the company refused" to { documents["organizations/org1"] = refused },
+            "one person, no signal" to { documents["organizations/org1"] = named; documents["users/v1"] = unavailable },
+            "one refused and one without signal" to {
+                documents["organizations/org1"] = ServerRead.Found(json("""{"creatorUserId":"a1","members":{"a1":"admin","v1":"operative","v2":"operative"}}"""))
+                documents["users/v1"] = refused
+                documents["users/v2"] = unavailable
+            },
         )
         for ((what, breaks) in broken) {
             val s = formerSetup()
@@ -473,11 +490,11 @@ class UserAdderTest {
         assertEquals(null, refused.notSaved)
         assertEquals("the invitation's email goes all the same", 1, s.emails.sent.size)
 
-        // No answer: it may have arrived, and is sent again as it is.
+        // No answer in time: it may still arrive, so it is not said to have failed.
         s.sink.onUpdate = null
         s.sink.answerAtOnce = null
         val unsure = s.adder.linkOldRecords(session(), refused.notLinked!!)!!
-        assertEquals("NOTE", unsure.why)
+        assertEquals(UserAdder.NOT_CONFIRMED_MESSAGE, unsure.why)
 
         s.online.value = false
         assertEquals("offline nothing is sent", unsure, s.adder.linkOldRecords(session(), unsure))
@@ -523,7 +540,7 @@ class UserAdderTest {
     @Test
     fun withoutAnAnswerForTheLinkThePersonIsAddedAndItIsSaid() = runTest {
         val s = formerSetup(formerRules(write = null))
-        assertEquals(UnlinkedRecords("id1", offer, UserAdder.RULES_MESSAGE), (s.press(FormerLink.Link(offer)) as AddUserResult.Created).notLinked)
+        assertEquals("the rulebook's note, which it does give", UnlinkedRecords("id1", offer, "NOTE"), (s.press(FormerLink.Link(offer)) as AddUserResult.Created).notLinked)
         assertTrue(s.links.isEmpty())
         // Not even the words: "Couldn't load the rules".
         val wordless = formerSetup(formerRules().filter { it["function"] != JsonPrimitive("FORMER_PERSON_LINK_FAILED_NOTE") })

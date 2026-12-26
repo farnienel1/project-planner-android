@@ -50,6 +50,7 @@ class FormerPeopleRulesTest {
         assertEquals("their own row holds nothing against them", listOf("old-1", "PH-OLD"), ids("""{"id":"NEW-1","formerUserIds":["ph-old"]}"""))
         assertEquals(listOf("old-1", "PH-OLD"), ids())
         assertEquals("both are somebody's", null, ids(colleague, """{"id":"old-1"}"""))
+        assertEquals("somebody known by their id alone", listOf("PH-OLD"), ids("""{"id":"OLD-1"}"""))
         assertEquals(Answered<FormerPersonLinkWrite>(null), engine.formerPersonLinkWriteFields("new-1", jane(), roster = null, "admin"))
         assertEquals("Their old records could not be linked — link them in Settings → Data health.", engine.formerPersonLinkFailedNote())
     }

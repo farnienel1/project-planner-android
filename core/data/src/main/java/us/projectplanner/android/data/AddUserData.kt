@@ -313,7 +313,8 @@ sealed interface FormerLink {
 
 /**
  * The old records of [offer]'s people, not linked to the person just added ([userId]). [why]: what to say of it, the rulebook's
- * `FORMER_PERSON_LINK_FAILED_NOTE`, or [UserAdder.RULES_MESSAGE] when it gave no answer.
+ * `FORMER_PERSON_LINK_FAILED_NOTE`; [UserAdder.NOT_CONFIRMED_MESSAGE] while the write may still arrive; [UserAdder.RULES_MESSAGE]
+ * when the rulebook did not even give its note.
  */
 data class UnlinkedRecords(val userId: String, val offer: FormerPersonOffer, val why: String)
 
@@ -591,20 +592,27 @@ class UserAdder(
     /** `formerPersonLinkWriteFields` onto the person's own document. Null when saved, or when there is nothing to add. */
     private suspend fun link(session: Session, userId: String, offer: FormerPersonOffer): UnlinkedRecords? {
         suspend fun notLinked() = UnlinkedRecords(userId, offer, engine.formerPersonLinkFailedNote() ?: RULES_MESSAGE)
-        val roster = wholeRoster(session) ?: return UnlinkedRecords(userId, offer, RULES_MESSAGE)
-        val built = engine.formerPersonLinkWriteFields(userId, offer.people, roster.value, session.uid) ?: return UnlinkedRecords(userId, offer, RULES_MESSAGE)
+        // Without an answer from the rules the note is said too: "Couldn't load the rules" alone reads as if nobody was added.
+        val roster = wholeRoster(session) ?: return notLinked()
+        val built = engine.formerPersonLinkWriteFields(userId, offer.people, roster.value, session.uid) ?: return notLinked()
         val write = built.value ?: return if (roster.value == null) notLinked() else null
         val tokens = write.arrayUnion.entries.associate { (field, ids) -> "$ARRAY_UNION_TOKEN$field" to writer.arrayUnion(ids) }
         val set = JsonObject(write.set + write.arrayUnion.keys.associateWith { JsonPrimitive("$ARRAY_UNION_TOKEN$it") })
         // The builder's `set` already carries `writeMetadataFields(uid, 'android')`.
         val result = writer.update("$USERS/$userId", RulebookWrite(set), session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, tokens = tokens, serverTimeFields = listOf(UPDATED_AT))
-        return if (failure(result, partly = true) == null) null else notLinked()
+        return when (result) {
+            WriteResult.Saved, WriteResult.NothingToWrite -> null
+            // The phone still holds it and may yet send it: not "could not be linked".
+            WriteResult.PendingSync -> UnlinkedRecords(userId, offer, NOT_CONFIRMED_MESSAGE)
+            else -> notLinked()
+        }
     }
 
     /**
      * Every account of the company, each its own row, as the server has them now: its own list, and who it names whose document
-     * names another company ([AnchoredPeople]). `Answered(null)`: not read whole, also when the server refused one person's
-     * document. One it says is not there is nobody's. Null: no answer from the rulebook.
+     * names another company ([AnchoredPeople]). Somebody whose document the security rules refuse to show is there by their id
+     * alone: no retry could help. `Answered(null)`: not read whole, for any other reason. One the server says is not there is
+     * nobody's. Null: no answer from the rulebook.
      */
     private suspend fun wholeRoster(session: Session): Answered<List<JsonObject>?>? = coroutineScope {
         val organizationId = session.organizationId
@@ -615,13 +623,14 @@ class UserAdder(
         if (listed == null || organization == null) return@coroutineScope Answered(null)
         val rows = listed.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
         val others = AnchoredPeople(engine, reads, organizationId).readEach(rows, organization, session.uid) ?: return@coroutineScope null
-        if (others.unread.isNotEmpty()) return@coroutineScope Answered(null)
+        if (others.unread.any { !it.refused }) return@coroutineScope Answered(null)
+        val hidden = others.unread.map { JsonObject(mapOf("id" to JsonPrimitive(it.id))) }
         val everyone = listed + others.documents
         val people = engine.parseUsers(everyone, null, session.timeZone) ?: return@coroutineScope null
         // A document its reader turned down is somebody whose ids are not known.
         if (people.size != everyone.size) return@coroutineScope Answered(null)
         // The second logins linked to somebody are ids they go by too, and the reader leaves them out.
-        Answered(people.zip(everyone) { person, stored -> (stored.data[SAME_EMAIL_IDS] as? JsonArray)?.let { JsonObject(person + (SAME_EMAIL_IDS to it)) } ?: person })
+        Answered(people.zip(everyone) { person, stored -> (stored.data[SAME_EMAIL_IDS] as? JsonArray)?.let { JsonObject(person + (SAME_EMAIL_IDS to it)) } ?: person } + hidden)
     }
 
     override suspend fun resendSetupEmail(invite: UnsentInvite): String? = email.send(invite.organizationId, invite.email, invite.invitationId)
