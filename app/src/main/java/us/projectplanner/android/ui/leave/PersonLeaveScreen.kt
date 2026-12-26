@@ -106,7 +106,7 @@ fun PersonLeaveScreen(
     val bookDone by viewModel.bookDone.collectAsStateWithLifecycle()
     val decisions = decisionsViewModel.controller.collectAsStateWithLifecycle().value
     val pendingRecords = ((ui as? PageState.Ready)?.value as? PersonLeavePage.Shown)?.pendingRecords
-    // Which decisions the month's pending requests offer (`leaveDecisionQueue`; iOS `canDecide(booking)` on the panel).
+    // Which decisions the month's pending requests offer (`leaveDecisionList`; iOS `canDecide(booking)` on the panel).
     LaunchedEffect(decisions, pendingRecords) { if (decisions != null && pendingRecords != null) decisions.check(pendingRecords) }
     val alert = decisions?.alert?.collectAsStateWithLifecycle()?.value
     PersonLeaveContent(

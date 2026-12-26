@@ -202,7 +202,7 @@ sealed interface AnnualLeaveState {
         val teamVisible: Boolean,
         /** `annualLeaveTeamPeople`. */
         val teamPeople: List<JsonObject>,
-        /** `leaveDecisionQueue`: requests waiting for this person's decision (shown, not decided: writes come later). */
+        /** `leaveDecisionList`: requests waiting for this person's decision (shown, not decided: writes come later). */
         val waiting: List<JsonObject>,
         /** `annualLeaveTeamEmptyMessage`. */
         val teamEmptyMessage: String,
@@ -357,7 +357,7 @@ interface AnnualLeaveReads {
 /**
  * Annual leave (RULEBOOK §9), read only: the person's own leave, a month of the leave calendar, and the Team list.
  * iOS: `HolidayView` through `CanonicalBusinessEngine.leaveDayAnswer`, `leaveRecordsForAccount`, `annualLeaveTeamPeople`,
- * `annualLeaveTeamTabVisible`, `annualLeaveTeamEmptyMessage` and `leaveDecisionQueue`. Kotlin decides nothing.
+ * `annualLeaveTeamTabVisible`, `annualLeaveTeamEmptyMessage` and `leaveDecisionList`. Kotlin decides nothing.
  *
  * The balance (known issue #15) is `annualLeaveBalance` over the person's records, with the region's bank holidays
  * ([bankHolidays], `bankHolidaysForRegion`) as non-working days for the years `annualLeaveBankHolidayRange` names, the

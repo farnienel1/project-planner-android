@@ -211,12 +211,20 @@ class SiteLeaveWrappersTest {
                {"id":"q3","userId":"u1","status":"approved","cancellationRequestedByUserId":"u1"},{"id":"q4","userId":"u1","status":"approved"},
                {"id":"q5","status":"pending"}]""",
         )
-        assertEquals(listOf(requests[0], requests[2]), engine.leaveDecisionQueue(objOf("""{"id":"boss","role":${role("manager")}}"""), requests, roster))
+        assertEquals(listOf(requests[0], requests[2]), engine.leaveDecisionList(objOf("""{"id":"boss","role":${role("manager")}}"""), requests, roster))
+        // 1.196.0 (P175): the latest first day on top, two of one day as they were given, one without a day last.
+        val dated = listOf("none" to null, "early" to "2027-02-01", "late" to "2027-03-01", "alsoEarly" to "2027-02-01").map { (id, day) ->
+            objOf("""{"id":"$id","userId":"u1","status":"pending"${day?.let { ""","startDayKey":"$it"""" }.orEmpty()}}""")
+        }
+        assertEquals(
+            listOf("late", "early", "alsoEarly", "none"),
+            answered(engine.leaveDecisionList(objOf("""{"id":"boss","role":${role("manager")}}"""), dated, roster)).map { (it["id"] as JsonPrimitive).content },
+        )
         assertEquals(
             listOf("q1", "q2", "q3"),
-            answered(engine.leaveDecisionQueue(objOf("""{"id":"ad","role":${role("admin")}}"""), requests, roster)).map { (it["id"] as JsonPrimitive).content },
+            answered(engine.leaveDecisionList(objOf("""{"id":"ad","role":${role("admin")}}"""), requests, roster)).map { (it["id"] as JsonPrimitive).content },
         )
-        assertEquals(emptyList<JsonObject>(), engine.leaveDecisionQueue(objOf("""{"id":"kim","role":${role("operative")}}"""), requests, roster))
+        assertEquals(emptyList<JsonObject>(), engine.leaveDecisionList(objOf("""{"id":"kim","role":${role("operative")}}"""), requests, roster))
     }
 
     @Test fun theOrganisationsDefaultsFillAnAccountsLeaveYear() = runTest {
