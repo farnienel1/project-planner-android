@@ -393,7 +393,16 @@ class BookingSaverTest {
             stored("B-9")
             repeat(2) { sink.transactionErrors.add(Refusal("permission-denied")) }
             access = viewer?.let { ReplayBookingAccess(it, jobs = listOf(JsonObject(mapOf("id" to JsonPrimitive(input("CLASH_REPLACE").requests.first().locationId)))), managers = emptyList()) }
-            val (saver, store) = saver(engine("canWriteBooking" to { a -> asked += a; may }, "bookingJobId" to { a -> a[0].jsonObject["projectId"] ?: JsonNull }))
+            val (saver, store) = saver(engine(
+                "canWriteBooking" to { a -> asked += a; may },
+                "bookingJobId" to { a -> a[0].jsonObject["projectId"] ?: JsonNull },
+                // As the pack: what the refused one said, as the whole message.
+                "bookingSaveOutcome" to { a ->
+                    val refused = a[0].jsonObject.getValue("results").jsonArray.single().jsonObject
+                    assertEquals("refused", refused.text("status"))
+                    JsonObject(mapOf("kind" to JsonPrimitive("notSaved"), "title" to JsonPrimitive("Booking not saved"), "message" to refused.getValue("message"), "clearsSelection" to JsonPrimitive(false), "closesScreen" to JsonPrimitive(false)))
+                },
+            ))
             val outcome = saver.save(session, input("CLASH_REPLACE")).outcome as BookingSaveOutcome.Finished
             assertEquals(NOT_SAVED, outcome.text.kind)
             assertTrue(store.entries.value.isEmpty())
