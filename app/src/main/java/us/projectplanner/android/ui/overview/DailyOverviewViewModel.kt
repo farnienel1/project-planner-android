@@ -64,7 +64,6 @@ import us.projectplanner.android.data.BookedAlready
 import us.projectplanner.android.data.BookingLeaveCheck
 import us.projectplanner.android.data.BookingMoveJobs
 import us.projectplanner.android.data.BookingMovePeople
-import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.LeavePeople
 import us.projectplanner.android.data.DailyOverviewData
 import us.projectplanner.android.data.DailyOverviewState
@@ -146,7 +145,7 @@ class DailyOverviewViewModel @Inject constructor(
      * The day shown on the Daily Overview screen (and on Date Overview) as last built, for Edit booking (iOS
      * `RowDocuments`): each screen edits from its own day.
      */
-    @Volatile private var shown: Pair<Session, DailyOverviewState.Ready>? = null
+    @Volatile internal var shown: Pair<Session, DailyOverviewState.Ready>? = null
     @Volatile private var shownHistoric: Pair<Session, DailyOverviewState.Ready>? = null
 
     /** Date Overview's days (iOS `HistoricDailyOverviewView`): its calendar's ends and the day it shows. */
@@ -184,7 +183,7 @@ class DailyOverviewViewModel @Inject constructor(
     private val leaveCheck = BookingLeaveCheck(engine)
 
     /** The jobs Edit booking may move a booking to (web's Daily Overview booking sheet). */
-    private var moveJobs: BookingMoveJobs? = null
+    internal var moveJobs: BookingMoveJobs? = null
 
     private val notices = BookingNotices()
 
@@ -264,7 +263,7 @@ class DailyOverviewViewModel @Inject constructor(
             days.withLock {
                 // Inside the lock, so a page's day asked for meanwhile ([showDay]) is applied here, never overwritten.
                 moveJobs = BookingMoveJobs(engine, session.organizationId, session.timeZone) {
-                    BookingMovePeople(org.storedRoster.first().rows.documents, (org.operatives.first() as? Live.Rows)?.stored.orEmpty())
+                    BookingMovePeople.of(org.storedRoster.first().rows.documents, org.operatives.first())
                 }
                 data.value = session to DailyOverviewData(engine, org, shared.listener, session, shared.bankHolidays, viewModelScope)
                 showDayNow(pendingDay)
@@ -514,8 +513,9 @@ class DailyOverviewViewModel @Inject constructor(
         val edit = editRows.of(state).firstOrNull { it.row.text("id") == rowId }?.let { it.copy(booking = bookingEditor.withUnsentEdits(session, it.booking)) } ?: return
         val viewer = state.viewer ?: return
         // No answer for the day's rules: the screen says so rather than opening an editor that would guess.
-        val job = editRows.jobOf(edit, state)
-        val access = BookingAccess(viewer, job?.value, state.managers)
+        // The booking's own job, not the row's: a move that still waits to be sent has left the row's.
+        val job = bookingEditor.jobOf(edit.booking, session.timeZone, state.jobs, state.twinSmallWorks)
+        val access = BookingAccess(viewer, job?.job, state.managers)
         val policy = state.settings["payrollPolicy"] as? JsonObject
         val organization = state.organization
         val dayLabel = engine.timesheetChangeDayLabel(state.dayKey)
@@ -524,7 +524,7 @@ class DailyOverviewViewModel @Inject constructor(
             post(BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.RULES_UNAVAILABLE))
             return
         }
-        val place = edit.place ?: siteSurveyPlace
+        val place = if (job.id == null) siteSurveyPlace else job.place
         val subcontractor = edit.booking.collection == BookingCollection.SUBCONTRACTOR
         // A firm's booking (iOS `SubcontractorBookingEditSheet`): the firm's name in the header, its day as the subtitle
         // (in the organisation's calendar, not the phone's), and its people to tick once the firm is loaded.

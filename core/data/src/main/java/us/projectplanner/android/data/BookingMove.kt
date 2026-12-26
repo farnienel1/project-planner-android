@@ -46,7 +46,16 @@ data class BookingMoveChoices(
 }
 
 /** The organisation's `users` and `operatives` documents as stored, for `scheduleQuickAddTarget`. */
-data class BookingMovePeople(val users: List<StoredDocument>, val operatives: List<StoredDocument>)
+data class BookingMovePeople(val users: List<StoredDocument>, val operatives: List<StoredDocument>) {
+    companion object {
+        /**
+         * [users] with the Operatives list as it came. Null while that list has no answer or was not read: somebody on it
+         * would pass for a manager who is booked on the manager schedule.
+         */
+        fun of(users: List<StoredDocument>, operatives: Live): BookingMovePeople? =
+            (operatives as? Live.Rows)?.takeIf { it.notRead() == null }?.let { BookingMovePeople(users, it.stored) }
+    }
+}
 
 /**
  * The jobs a booking may be moved to from Edit booking on Daily Overview (web `DailyOverviewBookingSheet`, Projects and Small
@@ -65,7 +74,8 @@ class BookingMoveJobs(
     private val organizationId: String,
     private val timeZone: String,
     private val nowMs: () -> Long = System::currentTimeMillis,
-    private val people: suspend () -> BookingMovePeople,
+    /** Null: not known yet, so there is no answer for a manager schedule booking. */
+    private val people: suspend () -> BookingMovePeople?,
 ) {
     /** [Answered.value] null: this booking is not moved from here. Null: no answer. */
     suspend fun choices(state: DailyOverviewState.Ready, booking: EditableBooking): Answered<BookingMoveChoices>? {
@@ -76,7 +86,7 @@ class BookingMoveJobs(
                 engine.parseManagerSiteBookings(listOf(StoredDocument(booking.id, booking.stored)), timeZone)?.firstOrNull()?.text("userId") ?: return null
             else -> return Answered(null)
         }
-        val everyone = userId?.let { people() }
+        val everyone = if (userId == null) null else people() ?: return null
         val context = JsonObject(mapOf(
             "managers" to JsonArray(state.managers),
             "operatives" to JsonArray(state.operatives),

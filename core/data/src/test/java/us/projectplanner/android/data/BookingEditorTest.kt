@@ -466,6 +466,21 @@ class BookingEditorTest {
         assertEquals(1, sink.written.size)
     }
 
+    /** A move that still waits to be sent: the booking is on the new job for this phone, and picking the old one again writes it. */
+    @Test fun aMoveStillWaitingCanBeUndone() = runTest {
+        online.value = false
+        val first = obj("managerIds" to listOf("m1"), "id" to "job1", "jobNumber" to "J100", "siteName" to "High St")
+        val second = obj("managerIds" to listOf("m1"), "id" to "job2", "jobNumber" to "J200", "siteName" to "Low Rd")
+        fun to(id: String) = obj("projectId" to id, "jobCollection" to "projects")
+        suspend fun now() = editor().jobOf(editor().withUnsentEdits(session, labour()), "Europe/London", listOf(first, second), emptyList())!!
+        assertEquals(BookingJob("job1", first), now())
+        assertEquals(BookingEditResult.Queued, editor().saveEdit(session, mine.copy(movedToJob = second), labour(), to("job2")))
+        assertEquals(second to "J200 Low Rd", now().let { it.job to it.place })
+        assertEquals(BookingEditResult.Queued, editor().saveEdit(session, mine.copy(job = second, movedToJob = first), labour(), to("job1")))
+        assertEquals(JsonPrimitive("job1"), store.entries.value.single().savePayload().set["projectId"])
+        assertEquals(first, now().job)
+    }
+
     @Test fun aManagerBookingMovesWithItsPlaceAndCollection() = runTest {
         val own = EditableBooking("managerSiteBookings", "s1", obj(
             "userId" to "m1", "locationType" to "other", "customLocationName" to "Depot", "date" to obj("seconds" to 1795478400L, "nanoseconds" to 0),

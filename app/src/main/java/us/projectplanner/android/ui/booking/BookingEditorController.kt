@@ -321,8 +321,11 @@ class BookingEditorController(
     /** A job picked. The booking's own again is no move. */
     fun pickJob(row: SiteAuditJob) = job.update { now ->
         val move = (now.jobs as? PageState.Ready)?.value?.move(row) ?: return@update now
-        now.copy(picked = move.takeIf { it.job != target.access.job })
+        now.copy(picked = move.takeUnless { it.job.isSameJobAs(target.access.job) })
     }
+
+    /** The same document of the same collection, whatever has changed in it since the editor opened. */
+    private fun JsonObject.isSameJobAs(other: JsonObject?) = other != null && text("id") == other.text("id") && text("collection") == other.text("collection")
 
     /** The PAYE line's words (the rulebook's), or null for none. */
     fun setPayeNote(words: String?) {

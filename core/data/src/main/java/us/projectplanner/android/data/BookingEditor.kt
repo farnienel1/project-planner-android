@@ -29,6 +29,7 @@ import us.projectplanner.android.rulebook.OfflineRefusalDecision
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.bookingDeleteFingerprint
 import us.projectplanner.android.rulebook.bookingDeleteOfflineAction
 import us.projectplanner.android.rulebook.bookingDeleteSignedTimesheetWarning
@@ -133,6 +134,12 @@ sealed interface BookingEditResult {
 
     /** The server refused it, or it could not be sent. [message] is Firestore's; [code] its error code text. */
     data class Failed(val message: String, val code: String? = null) : BookingEditResult
+}
+
+/** The job a booking is on: its [id] (null: on none, as a site survey) and, when it is loaded, the [job]. */
+data class BookingJob(val id: String?, val job: JsonObject?) {
+    /** "J100 High St", as the pages that open Edit booking name it. */
+    val place: String get() = listOfNotNull(job?.text("jobNumber"), job?.text("siteName")).filter { it.isNotBlank() }.joinToString(" ")
 }
 
 /**
@@ -240,6 +247,17 @@ class BookingEditor(
      */
     suspend fun withUnsentEdits(session: Session, booking: EditableBooking): EditableBooking =
         booking.copy(stored = outbox.bookingWithUnsentEdits(session.uid, session.organizationId, booking.collection, booking.id, booking.stored))
+
+    /**
+     * The job [booking] itself names (`bookingJobId`, `jobCollection`; [jobOfBooking]). For a booking read [withUnsentEdits]
+     * this is the job of a move that still waits to be sent, where the row it was opened from may still be on the old one.
+     * Null: no answer, or the booking does not read.
+     */
+    suspend fun jobOf(booking: EditableBooking, timeZone: String, jobs: List<JsonObject>, twinSmallWorks: List<JsonObject>): BookingJob? {
+        val row = (read(booking, timeZone) as? Read.Row)?.row ?: return null
+        val id = (engine.bookingJobId(permissionRef(booking.collection, row)) ?: return null).value ?: return BookingJob(null, null)
+        return BookingJob(id, (engine.jobOfBooking(booking.stored, id, jobs, twinSmallWorks) ?: return null).value)
+    }
 
     /**
      * Saves an edit of an existing booking.
