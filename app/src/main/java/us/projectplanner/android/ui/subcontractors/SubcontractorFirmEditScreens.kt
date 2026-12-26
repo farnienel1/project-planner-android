@@ -19,6 +19,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Cancel
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.ui.platform.LocalContext
 import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,10 +57,11 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.ServerWaitNote
 import us.projectplanner.android.ui.components.spokenField
-import us.projectplanner.android.ui.materials.CategoryChips
 import us.projectplanner.android.ui.materials.OfflineNote
 import us.projectplanner.android.ui.materials.PageUnderSheet
 import us.projectplanner.android.ui.materials.RulesRetry
+import us.projectplanner.android.ui.people.TradeInventory
+import us.projectplanner.android.ui.people.TradeSuggestions
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
@@ -146,9 +149,14 @@ internal fun FirmEditorContent(
 ) {
     val tag = "firmEditor"
     val input = ui.input
+    val context = LocalContext.current
     EditorPage(
         stringResource(if (ui.opened == null) R.string.firm_new_title else R.string.firm_edit_title), tag, save,
-        canSave = ui.ready && save.open, onCancel = onCancel, onSave = onSave, onRetry = onRetry,
+        canSave = ui.ready && save.open, onCancel = onCancel, onRetry = onRetry,
+        onSave = {
+            TradeInventory.remember(context, input.trade)
+            onSave()
+        },
     ) {
         item { GroupTitle(stringResource(R.string.firm_details_section)) }
         item {
@@ -156,7 +164,8 @@ internal fun FirmEditorContent(
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Field(stringResource(R.string.firm_field_name), input.name, "$tag.name", stringResource(R.string.firm_field_name_hint)) { onChange(input.copy(name = it)) }
                     Field(stringResource(R.string.firm_field_trade), input.trade, "$tag.trade", stringResource(R.string.firm_field_trade_hint)) { onChange(input.copy(trade = it)) }
-                    if (ui.trades.isNotEmpty()) CategoryChips(ui.trades, "$tag.trades") { onChange(input.copy(trade = it)) }
+                    // iOS `tradeSuggestions`: the first six that hold what is typed, never the whole list.
+                    TradeSuggestions(input.trade, "$tag.trade", known = ui.trades, keeps = false) { onChange(input.copy(trade = it)) }
                     Field(stringResource(R.string.firm_field_website), input.website, "$tag.website", stringResource(R.string.firm_field_website_hint), KeyboardType.Uri, KeyboardCapitalization.None) { onChange(input.copy(website = it)) }
                     Field(stringResource(R.string.firm_field_address), input.address, "$tag.address", stringResource(R.string.firm_field_address_hint)) { onChange(input.copy(address = it)) }
                 }
@@ -217,10 +226,15 @@ internal fun OperativeEditorContent(
 ) {
     val tag = "operativeEditor"
     val form = ui.form
+    val context = LocalContext.current
     EditorPage(
         stringResource(if (ui.editing) R.string.firm_edit_operative else R.string.firm_add_operative), tag, save,
         // Inside the firm sheet nothing is written yet, so only the two names decide.
-        canSave = ui.ready && (ui.firm == null || save.open), onCancel = onCancel, onSave = onSave, onRetry = onRetry,
+        canSave = ui.ready && (ui.firm == null || save.open), onCancel = onCancel, onRetry = onRetry,
+        onSave = {
+            TradeInventory.remember(context, form.tradeType)
+            onSave()
+        },
     ) {
         item {
             PPCard(radius = 16.dp, tag = "$tag.firm") {
@@ -251,9 +265,14 @@ internal fun OperativeEditorContent(
         item { GroupTitle(stringResource(R.string.firm_operative_trade_section)) }
         item {
             FieldsCard("$tag.tradeCard") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Search, contentDescription = null, tint = PPInk.Ink2, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.firm_operative_trade_suggestions), fontSize = 12.sp, color = PPInk.Ink2)
+                }
                 Field(stringResource(R.string.firm_operative_trade_section), form.tradeType, "$tag.trade") { onChange(form.copy(tradeType = it)) }
-                Text(stringResource(R.string.firm_operative_trade_suggestions), fontSize = 12.sp, color = PPInk.Ink2)
-                CategoryChips(ui.suggestions, "$tag.trades", onPick = onTrade)
+                // iOS `tradeSuggestions`: the first eight that hold what is typed, a trade typed whole among them.
+                TradeSuggestions(form.tradeType, "$tag.trade", known = ui.suggestions, most = 8, whole = true, keeps = false, onPick = onTrade)
             }
         }
     }

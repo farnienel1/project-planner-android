@@ -45,13 +45,13 @@ internal object TradeInventory {
         "Brick & Block", "Dryliner", "Painter & Decorator", "Demolition Operative", "Steel Fixer", "Plant Operator",
     )
 
-    /** The first six trades that hold [typed], in alphabetical order; none for an empty box or a trade typed whole. */
-    fun suggestions(typed: String, before: Collection<String>): List<String> {
+    /** The first [most] trades that hold [typed], in alphabetical order; none for an empty box, nor [typed] itself unless [whole]. */
+    fun suggestions(typed: String, before: Collection<String>, most: Int = SHOWN, whole: Boolean = false): List<String> {
         val query = typed.trim()
         if (query.isEmpty()) return emptyList()
         return (SEEDED + before).map { it.trim() }.distinctBy { it.lowercase() }
-            .filter { it.contains(query, ignoreCase = true) && !it.equals(query, ignoreCase = true) }
-            .sortedWith(String.CASE_INSENSITIVE_ORDER).take(SHOWN)
+            .filter { it.contains(query, ignoreCase = true) && (whole || !it.equals(query, ignoreCase = true)) }
+            .sortedWith(String.CASE_INSENSITIVE_ORDER).take(most)
     }
 
     fun typedBefore(context: Context): Set<String> = prefs(context).getStringSet(KEY, null).orEmpty().toSet()
@@ -67,14 +67,20 @@ internal object TradeInventory {
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 }
 
-/** The row of suggestions under an "Other" trade's box (iOS `StaffTradeTypeFormSection.customSuggestions`); a tap fills the box. */
+/**
+ * The row of suggestions under an "Other" trade's box (iOS `StaffTradeTypeFormSection.customSuggestions`); a tap fills the box.
+ * Under a sub contractor's trade too (iOS `tradeSuggestions` of both sheets): [known] are the company's own, [most] and
+ * [whole] as in [TradeInventory.suggestions], and what is typed is kept by that sheet's Save ([keeps] false).
+ */
 @Composable
-internal fun TradeSuggestions(typed: String, tag: String, modifier: Modifier = Modifier, onPick: (String) -> Unit) {
+internal fun TradeSuggestions(
+    typed: String, tag: String, modifier: Modifier = Modifier, known: List<String> = emptyList(), most: Int = 6, whole: Boolean = false, keeps: Boolean = true, onPick: (String) -> Unit,
+) {
     val context = LocalContext.current
     val before = remember { TradeInventory.typedBefore(context) }
     val last by rememberUpdatedState(typed)
-    DisposableEffect(Unit) { onDispose { TradeInventory.remember(context, last) } }
-    val shown = remember(typed) { TradeInventory.suggestions(typed, before) }
+    DisposableEffect(Unit) { onDispose { if (keeps) TradeInventory.remember(context, last) } }
+    val shown = remember(typed, known) { TradeInventory.suggestions(typed, before + known, most, whole) }
     if (shown.isEmpty()) return
     Row(modifier.horizontalScroll(rememberScrollState()).testTag("$tag.suggestions"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         shown.forEach { trade ->

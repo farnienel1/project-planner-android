@@ -81,7 +81,7 @@
     <string name="variation_tracker_info_managers">Admins and this job\'s managers change the order of the variations.</string>
     <string name="variation_tracker_info_read_only">Read-only tracker. The order and numbering can be managed on the web app.</string>
     <string name="variation_tracker_info_drag">Drag an open variation to change the order. The numbers follow; Submitted and Closed keep theirs.</string>
-    <string name="variation_tracker_info_tap">Press and hold to drag, or use the arrows. Tap an open variation to change its number.</string>
+    <string name="variation_tracker_info_tap">Press and hold an open variation to drag it or change its number, or use the arrows.</string>
     <string name="variation_tracker_move_up">Move %1$s up</string>
     <string name="variation_tracker_move_down">Move %1$s down</string>
     <string name="variation_tracker_locked">Locked</string>
