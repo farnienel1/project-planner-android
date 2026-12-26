@@ -67,6 +67,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -321,7 +322,7 @@ internal fun SignTalkDialog(
             }
             item {
                 Button(
-                    onClick = { TalkSignature.encode(pad.strokes, density, spec)?.let(onSubmit) },
+                    onClick = { TalkSignature.encode(pad.strokes, pad.size, density, spec)?.let(onSubmit) },
                     enabled = canSubmit,
                     colors = ButtonDefaults.buttonColors(containerColor = HS.TealButton, contentColor = Color.White),
                     modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 48.dp).testTag("hsSignTalk.submitSignature"),
@@ -402,6 +403,14 @@ internal class SignaturePadState {
     val strokes: SnapshotStateList<SnapshotStateList<Offset>> = mutableStateListOf()
     val hasDrawing: Boolean get() = strokes.any { it.isNotEmpty() }
 
+    /** The pad it was drawn on, in pixels. The widest one: what was signed sideways is not cut off when the phone is turned back. */
+    var size = IntSize.Zero
+        private set
+
+    fun drawnOn(pad: IntSize) {
+        size = IntSize(maxOf(size.width, pad.width), maxOf(size.height, pad.height))
+    }
+
     fun start(at: Offset) {
         strokes.add(mutableStateListOf(at))
     }
@@ -410,7 +419,10 @@ internal class SignaturePadState {
         strokes.lastOrNull()?.add(to)
     }
 
-    fun clear() = strokes.clear()
+    fun clear() {
+        strokes.clear()
+        size = IntSize.Zero
+    }
 
     companion object {
         /**
@@ -420,17 +432,18 @@ internal class SignaturePadState {
         const val MAX_KEPT_POINTS = 25_000
 
         /**
-         * The [mark] of what is signed, then each stroke as x, y, x, y… A drawing made for another mark is not given back, nor
+         * The [mark] of what is signed, the pad's size, then each stroke as x, y, x, y… A drawing made for another mark is not given back, nor
          * one of more than [MAX_KEPT_POINTS]: part of a signature is never kept.
          */
         fun saver(mark: String): Saver<SignaturePadState, ArrayList<Any>> = Saver(
             save = { pad ->
                 val kept = arrayListOf<Any>(mark)
                 if (pad.strokes.sumOf { it.size } > MAX_KEPT_POINTS) kept
-                else pad.strokes.mapTo(kept) { points -> FloatArray(points.size * 2) { i -> if (i % 2 == 0) points[i / 2].x else points[i / 2].y } }
+                else pad.strokes.mapTo(kept.apply { add(intArrayOf(pad.size.width, pad.size.height)) }) { points -> FloatArray(points.size * 2) { i -> if (i % 2 == 0) points[i / 2].x else points[i / 2].y } }
             },
             restore = { kept ->
                 if (kept.firstOrNull() != mark) null else SignaturePadState().apply {
+                    kept.filterIsInstance<IntArray>().forEach { (width, height) -> drawnOn(IntSize(width, height)) }
                     kept.filterIsInstance<FloatArray>().forEach { stroke ->
                         stroke.indices.step(2).forEach { i -> Offset(stroke[i], stroke[i + 1]).let { if (i == 0) start(it) else extend(it) } }
                     }
@@ -479,6 +492,7 @@ internal fun SignaturePad(state: SignaturePadState) {
                         awaitEachGesture {
                             val down = awaitFirstDown()
                             down.consume()
+                            state.drawnOn(size)
                             state.start(down.position)
                             while (true) {
                                 val event = awaitPointerEvent()

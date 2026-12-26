@@ -175,12 +175,9 @@ class HealthSafetyViewModel @Inject constructor(
      * shown in the page's alert. Saved and kept-for-sync show nothing more: the live page shows the signature.
      */
     fun sign(session: Session, jobId: String, kind: String, issue: HsIssueView, imageBase64: String) {
-        val own = issue.mine ?: return
+        val request = signRequest(jobId, kind, issue, imageBase64) ?: return
         viewModelScope.launch {
-            val outcome = signer.sign(
-                session,
-                ToolboxSignRequest(jobId, kind == "smallWorks", issue.id, own.id, own.userId, imageBase64, own.others),
-            )
+            val outcome = signer.sign(session, request)
             if (outcome == ToolboxSignOutcome.AlreadySigning) return@launch
             Feedback.saved(FeedbackOutcomes.toolboxSign(outcome))
             if (outcome !is ToolboxSignOutcome.Saved && outcome !is ToolboxSignOutcome.PendingSync) _signOutcome.value = outcome
@@ -1064,3 +1061,8 @@ private fun DocumentRow(
 
 /** iOS `FileReportTarget(surface: "health_safety", …)`: the rulebook's `FILE_REPORT_SURFACES` code for H&S files. */
 private const val HEALTH_SAFETY_SURFACE = "health_safety"
+
+/** The person's own signature on [issue], on every row of theirs: one sent to them under an old login too would stay unsigned. */
+internal fun signRequest(jobId: String, kind: String, issue: HsIssueView, imageBase64: String): ToolboxSignRequest? = issue.mine?.let { own ->
+    ToolboxSignRequest(jobId, kind == "smallWorks", issue.id, own.id, own.userId, imageBase64, own.others)
+}

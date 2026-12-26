@@ -22,7 +22,7 @@ class HealthSafetyTrackingTest {
         assertEquals(listOf("u2"), awaiting.map { it.userId })
     }
 
-    /** A removal that removed nothing (a legacy second document) is worded, never silent; Saved says nothing. */
+    /** A removal that removed nothing (another phone took it off first) is worded, never silent; Saved says nothing. */
     @Test fun aRemovalThatRemovedNothingIsWorded() {
         assertEquals(IssueRemoveOutcome.NothingToRemove, removeOutcomeToWord(IssueRemoveOutcome.NothingToRemove))
         assertEquals(IssueRemoveOutcome.RulesUnavailable, removeOutcomeToWord(IssueRemoveOutcome.RulesUnavailable))

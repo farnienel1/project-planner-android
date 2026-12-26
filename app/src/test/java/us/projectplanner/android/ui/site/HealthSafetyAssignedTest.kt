@@ -1,11 +1,14 @@
 package us.projectplanner.android.ui.site
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import us.projectplanner.android.data.HealthSafetyPage
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsSignatureView
+import us.projectplanner.android.data.OwnSignatureRow
 import us.projectplanner.android.data.SiteJob
+import us.projectplanner.android.data.ToolboxSignRequest
 
 /**
  * A manager or admin who is a signer (parity A54, iOS `myAssignedIssueEntries` / `assignedTalkCard` on Tracking and
@@ -33,6 +36,16 @@ class HealthSafetyAssignedTest {
 
     @Test fun aManagerWithNothingIssuedToThemHasNoList() {
         assertEquals(emptyList<HsIssueView>(), assignedTalks(page.copy(issues = listOf(issue("I2", null)))))
+    }
+
+    /** Known issue #1595: under an old and a new login both rows are signed, or the talk never finishes. */
+    @Test fun everyRowOfTheirsIsAskedToBeSigned() {
+        val old = OwnSignatureRow("S-old", "admin-old")
+        assertEquals(
+            ToolboxSignRequest("p1", true, "I1", "S", "admin", "ink", listOf(old)),
+            signRequest("p1", "smallWorks", issue("I1", mine.copy(others = listOf(old))), "ink"),
+        )
+        assertNull(signRequest("p1", "projects", issue("I2", null), "ink"))
     }
 
     @Test fun thePercentageIsCutAsTheIphones() {

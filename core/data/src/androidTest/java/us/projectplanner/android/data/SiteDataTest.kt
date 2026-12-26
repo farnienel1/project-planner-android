@@ -612,6 +612,28 @@ class SiteDataTest {
         assertEquals("Remove this toolbox talk?", page.takeBack.removeQuestion)
     }
 
+    /** Known issue #1595: somebody with an old and a new login has every row of theirs on a talk or RAMS named, to sign them all. */
+    @Test fun somebodyUnderTwoIdsHasEveryRowOfTheirs() = runTest(timeout = 120.seconds) {
+        fun row(id: String, issue: String, user: String) = mapOf("id" to id, "issueId" to issue, "userId" to user, "status" to "pending")
+        val w = world(mapOf(
+            "users" to base.getValue("users") + doc("boss-old", "organizationId" to "orgA", "email" to "boss@example.test", "role" to "admin", "firstName" to "Bo", "surname" to "Boss"),
+            "organizations/orgA/settings/healthSafety_projects_P-NOW" to listOf(doc("healthSafety_projects_P-NOW",
+                "talks" to listOf(mapOf("id" to "T1", "title" to "Ladders")),
+                "issues" to listOf(
+                    mapOf("id" to "I1", "talkId" to "T1", "weekCommencing" to "2026-12-07", "issuedAt" to "2026-12-07T09:00:00Z", "recipientUserIds" to listOf("admin-uid", "boss-old", "op-uid")),
+                    mapOf("id" to "I2", "ramsDocumentId" to "R1", "issuedAt" to "2026-12-07T09:00:00Z", "recipientUserIds" to listOf("BOSS-OLD")),
+                ),
+                "ramsDocuments" to listOf(mapOf("id" to "R1", "title" to "Roof RAMS")),
+                "signatures" to listOf(row("S1", "I1", "admin-uid"), row("S2", "I1", "boss-old"), row("S3", "I1", "op-uid"), row("S4", "I2", "BOSS-OLD")),
+            )),
+        ))
+        val page = ready(HealthSafetyData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
+        val (talk, rams) = listOf("I1", "I2").map { id -> page.issues.single { it.id == id }.mine!! }
+        assertEquals("S1", talk.id)
+        assertEquals("nobody else's, and none of another talk's", listOf(OwnSignatureRow("S2", "boss-old")), talk.others)
+        assertEquals(OwnSignatureRow("S4", "BOSS-OLD") to emptyList<OwnSignatureRow>(), OwnSignatureRow(rams.id, rams.userId) to rams.others)
+    }
+
     @Test fun healthAndSafetyFromBothCopies() = runTest(timeout = 120.seconds) {
         val w = world(mapOf(
             "organizations/orgA/settings/healthSafety_projects_P-NOW" to listOf(doc("healthSafety_projects_P-NOW",

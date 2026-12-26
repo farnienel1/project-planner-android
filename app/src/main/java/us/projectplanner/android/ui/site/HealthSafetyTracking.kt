@@ -306,8 +306,8 @@ private fun SignerRow(signer: HsSignerView, tag: String, onTakeOff: (() -> Unit)
 
 /**
  * iOS's alert for a removal that was not saved (`vm.errorMessage`: "Your change was not saved. {reason} Try again."), or
- * "Couldn't load the rules — try again". Nothing removed (the issue is on a legacy second document the removal does not
- * write, so it stays listed) says "Your change was not saved. Try again." rather than nothing. A refusal in the rulebook's
+ * "Couldn't load the rules — try again". Nothing removed (another phone took it off first, and this page does not show it
+ * yet) says "Your change was not saved. Try again." rather than nothing. A refusal in the rulebook's
  * words is said alone. Saved shows nothing.
  */
 @Composable
@@ -368,8 +368,8 @@ internal fun initials(name: String): String =
 
 /**
  * The removal outcome the page words in [RemoveOutcomeAlert]; null when there is nothing to say (Saved: the live page
- * shows the issue gone). Nothing removed is worded too: on a legacy second document the issue stays listed, and a
- * silent no-op would look like the tap did nothing.
+ * shows the issue gone). Nothing removed is worded too: until this page hears that another phone took it off, the issue
+ * stays listed, and a silent no-op would look like the tap did nothing.
  */
 internal fun removeOutcomeToWord(outcome: IssueRemoveOutcome): IssueRemoveOutcome? =
     if (outcome == IssueRemoveOutcome.Saved) null else outcome

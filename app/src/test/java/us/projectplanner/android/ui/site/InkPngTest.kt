@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.site
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.IntSize
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -60,6 +63,23 @@ class InkPngTest {
         assertEquals("tall", listOf(45 to 90), sizes(200f, 400f) { _, _ -> 10 }.second)
         assertEquals("never made larger", listOf(40 to 20), sizes(40f, 20f) { _, _ -> 10 }.second)
         assertEquals("a dot", listOf(1 to 1), sizes(0.2f, 0.2f) { _, _ -> 10 }.second)
+    }
+
+    /** What is drawn past the pad's edge is never shown, so it is not stored and does not make the signature small. */
+    @Test fun onlyTheInkOnThePadIsMeasured() {
+        val pad = IntSize(1000, 450)
+        fun box(vararg stroke: Offset) = TalkSignature.inkBox(listOf(stroke.toList()), pad, 6f)
+        val signature = arrayOf(Offset(100f, 200f), Offset(900f, 200f))
+        assertEquals(Rect(97f, 197f, 903f, 203f), box(*signature))
+        assertEquals("a tail far below the pad ends at its edge", Rect(97f, 197f, 903f, 450f), box(*signature, Offset(900f, 4_000f)))
+        assertEquals("up and out, and back in", Rect(97f, 0f, 903f, 203f), box(*signature, Offset(900f, -4_000f), Offset(500f, -4_000f), Offset(500f, 100f)))
+        // Out at the right halfway down: the line is cut, not only its end moved in.
+        assertEquals(Rect(797f, 97f, 1000f, 306f), box(Offset(800f, 100f), Offset(1200f, 500f)))
+        assertEquals("right across", Rect(0f, 197f, 1000f, 203f), box(Offset(-500f, 200f), Offset(5_000f, 200f)))
+        assertEquals("a dot", Rect(7f, 7f, 13f, 13f), box(Offset(10f, 10f)))
+        assertNull("never on the pad", box(Offset(1200f, 10f), Offset(1300f, 400f)))
+        assertNull("past a corner", box(Offset(900f, -200f), Offset(1200f, 100f)))
+        assertNull(TalkSignature.inkBox(emptyList(), pad, 6f))
     }
 
     @Test fun oneThatIsTooLongIsDrawnWithFewerPixels() {
