@@ -1118,7 +1118,7 @@ private fun SubmittedPage(draft: SiteAuditDraft, state: SiteAuditSendState?, sen
     val busy = state is SiteAuditSendState.Uploading || state == SiteAuditSendState.Saving
     val sent = if (changed) stringResource(R.string.site_audit_changes_saved) else siteAuditSendText(state)
     // iOS "Saved · PDF ready", "Changes saved · PDF ready".
-    val words = if ((saved || changed) && report.made != null && report.notice == null) stringResource(R.string.site_audit_pdf_ready, sent) else sent
+    val words = if ((saved || changed) && report.made != null && report.notice == null && !report.preparing) stringResource(R.string.site_audit_pdf_ready, sent) else sent
     PPPage(
         title = stringResource(if (changed) R.string.site_audit_changed else R.string.site_audit_submitted), tag = "siteAuditSubmitted", onBack = onDone,
         subtitle = draft.job?.let { jobLine(it.jobNumber, it.siteName) },

@@ -3,7 +3,7 @@
 **To keep 1 January possible** (Google's help pages, read on 25 December 2026):
 
 1. **Google's clock.** Its check takes "a few hours or up to seven days (or longer in exceptional cases)", and it advises at least a week [Certain]. A week before 1 January is 25 December, and nobody has tried the app on a phone yet.
-2. **Your days.** 25 and 26 December: steps 1 to 19, then blocks E and G. The test build goes up **before** you submit step 19: Google checks a first test build too, up to seven days, unless the app isn't fully set up yet [Certain]. **By 27 December, after your yes, the public app goes to Google.** That leaves five days, not seven: possible, not promised.
+2. **Your days.** 25 and 26 December: steps 1 to 19, then blocks E and G. The test build goes up **before** you submit step 19: Google checks a first test build too, up to seven days, unless the app isn't fully set up yet [Certain]. **By 27 December, after your yes and once the account is verified, the public app goes to Google.** That leaves five days, not seven: possible, not promised.
 3. **No more code needed** for steps 1 to 16, step 19, E and G: words, answers and pictures are ready in the [listing page](PLAY_STORE_LISTING.md). Step 17 and sending the app wait for me.
 
 **Nothing below sends the app to Google.** If you see something else, stop and tell me the step number. Google moves its menus: pick the nearest name [Likely]. **Keep to yourself** the key file and its password. **Never click** *Enforce*, *Google Analytics*, or a *production*, *open* or *closed* release until I give you its steps.
@@ -16,7 +16,7 @@
 - a government ID, and an official document of the company;
 - the company's website, phone number and email, each of which Google checks.
 
-Start that at `https://play.google.com/console`. Steps 8 to 16 need no Play Console and can be done meanwhile. If the account comes too late for 1 January, internal testing lets up to 100 people you choose install the app without the public listing; it needs your yes.
+Start that at `https://play.google.com/console`. Steps 8 to 16 need no Play Console and can be done meanwhile. If the account comes too late for 1 January, internal testing lets up to 100 people you choose install the app without the public listing [Likely also before the account is verified; look in Play Console first]; it needs your yes.
 
 Closes 4.2 and half of 4.3, and switches crash reports on. Is the app in Play Console already? Start at step 8.
 
