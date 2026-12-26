@@ -78,6 +78,15 @@ class NotificationsInboxContentTest {
         rule.onNodeWithTag("notifications.markAllRead").assertDoesNotExist()
     }
 
+    /** No answer from the rules: nothing was marked, and the page says so under the button. */
+    @Test fun markAllReadSaysWhenTheRulesGaveNoAnswer() {
+        var noRules by mutableStateOf(false)
+        rule.setContent { NotificationsInboxContent(AccountLoad.Ready(listOf(row)), "Europe/London", onBack = {}, markAllNoRules = noRules, onOpen = {}) }
+        rule.onNodeWithTag("notifications.markAllNoRules").assertDoesNotExist()
+        rule.runOnIdle { noRules = true }
+        rule.onNodeWithTag("notifications.markAllNoRules").assertIsDisplayed()
+    }
+
     /** A long message stops at six lines with "…", and "Show more" (iOS footnote, 13) opens it whole. */
     @Test fun aLongMessageIsCutWithAnEllipsisUntilShowMore() {
         val long = row.copy(message = (1..60).joinToString(" ") { "Bring your harness on day $it." })

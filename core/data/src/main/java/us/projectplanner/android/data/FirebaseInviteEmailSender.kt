@@ -43,7 +43,7 @@ class FirebaseInviteEmailSender(
             null
         } ?: return SIGN_IN_AGAIN
         val appCheck = try {
-            appCheck(FUNCTION)
+            withTimeoutOrNull(TIMEOUT_MS.toLong()) { appCheck(FUNCTION) }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
