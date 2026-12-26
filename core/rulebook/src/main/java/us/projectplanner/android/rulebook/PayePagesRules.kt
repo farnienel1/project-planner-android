@@ -53,7 +53,7 @@ suspend fun RulebookEngine.payePagesCopy(): PayePagesCopy? {
 suspend fun RulebookEngine.payeRangeText(start: String, end: String): String? =
     call("payeRangeText", range(start, end), memo = true).valueOrNull().words()
 
-/** `payeRangeButtonLabel(page)` (1.188.0): "View Overtime", "View Price work" or "View Expenses" under Custom date range; [page] as `payePageLines`'. */
+/** `payeRangeButtonLabel(page)` (1.188.0): "View Overtime", "View Price work" or "View Expenses" under Custom date range; [page]: `overtime`, `priceWork` or `expense`. */
 suspend fun RulebookEngine.payeRangeButtonLabel(page: String): String? =
     call("payeRangeButtonLabel", JsonArray(listOf(JsonPrimitive(page))), memo = true).valueOrNull().words()
 

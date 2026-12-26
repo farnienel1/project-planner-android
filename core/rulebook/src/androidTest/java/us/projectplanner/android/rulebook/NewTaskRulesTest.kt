@@ -3,6 +3,10 @@ package us.projectplanner.android.rulebook
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,6 +31,22 @@ class NewTaskRulesTest {
     @Test fun twoRowsOfOneEmailAreStillOnePerson() = runTest {
         val twice = objsOf("""[{"id":"o-7","email":"jo@site.example"},{"id":"o-8","email":"JO@site.example"}]""")
         assertEquals(NewTaskAssignees(emptyList(), listOf("o-7")), ticked("jo@site.example", operatives = twice))
+    }
+
+    /** The jobs New task offers on the Tasks page (1.188.0, point 169): the contract's sample, "Untitled" and the job that is not live among them. */
+    @Test fun theTasksPageOffersEveryLiveJobTheProjectsFirst() = runTest {
+        val sample = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .single { it.getValue("function").jsonPrimitive.content == "newTaskJobs" }
+        fun jobs(kind: String) = sample.getValue("input").jsonObject.getValue(kind).jsonArray.map { it.jsonObject }
+        val expected = sample.getValue("expected").jsonArray.map { it.jsonObject }.map { row ->
+            fun text(name: String) = row.getValue(name).jsonPrimitive.content
+            NewTaskJob(text("id"), if (text("kind") == "project") "projects" else text("kind"), text("label"))
+        }
+        assertEquals(3, expected.size)
+        // As the app holds them: with more on each row than the rule reads.
+        val read = { kind: String -> jobs(kind).map { JsonObject(it + ("collection" to JsonPrimitive(kind))) } }
+        assertEquals(expected, engine.newTaskJobs(read("projects"), read("smallWorks")))
+        assertEquals(emptyList<NewTaskJob>(), engine.newTaskJobs(emptyList(), emptyList()))
     }
 
     /** Nobody is an answer. */
