@@ -53,6 +53,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.R
 import us.projectplanner.android.data.HsTalkPdf
+import us.projectplanner.android.data.SignaturePictureRead
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.rulebook.DrawingLayout
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -71,6 +72,7 @@ import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.ViewerPhase
 import us.projectplanner.android.ui.viewer.shareViewerFile
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 
 /** Where the talk PDF asked for has got to. */
@@ -159,9 +161,12 @@ class ToolboxTalkPdfFiles(
     private val engine: RulebookEngine,
     private val timeZone: String,
     private val nowMs: () -> Long = System::currentTimeMillis,
+    /** Reads a signature's picture that is a document of its own (`SignaturePictures`). */
+    private val picture: suspend (path: String) -> SignaturePictureRead = { SignaturePictureRead.NotLoaded },
     private val folder: () -> File,
 ) {
-    suspend fun write(document: ToolboxTalkDocument, safeTitle: String): TalkPdfFile? = withContext(Dispatchers.IO) {
+    suspend fun write(asked: ToolboxTalkDocument, safeTitle: String): TalkPdfFile? = withContext(Dispatchers.IO) {
+        val document = withPictures(asked)
         StoredFileFetcher.sweepStale(folder(), nowMs())
         val made = File(folder(), "$PREFIX${UUID.randomUUID()}").apply { mkdirs() }
         val file = File(made, fileName(document.custom, safeTitle, nowMs()))
@@ -178,6 +183,22 @@ class ToolboxTalkPdfFiles(
             if (pages == null) made.deleteRecursively()
         }
         pages?.let { TalkPdfFile(file, it) }
+    }
+
+    /**
+     * [document] with every signature's picture read (RULEBOOK §1): the file is not made when one cannot be, or it would print
+     * somebody as signed without the signature they gave.
+     */
+    private suspend fun withPictures(document: ToolboxTalkDocument): ToolboxTalkDocument {
+        val read = HashMap<String, String?>()
+        suspend fun at(path: String): String? = if (path in read) read[path] else when (val one = picture(path)) {
+            is SignaturePictureRead.Read -> one.base64.also { read[path] = it }
+            SignaturePictureRead.NotLoaded -> throw IOException("a signature's picture was not loaded")
+        }
+        return document.copy(
+            pdf = document.pdf.copy(signatures = document.pdf.signatures.map { one -> one.imagePath?.let { one.copy(imageBase64 = at(it), imagePath = null) } ?: one }),
+            signers = document.signers.map { one -> one.imagePath?.let { one.copy(imageBase64 = at(it), imagePath = null) } ?: one },
+        )
     }
 
     /** Draws the rulebook's pages into [file] and says how many; [pictures] holds the signatures while they are drawn. */

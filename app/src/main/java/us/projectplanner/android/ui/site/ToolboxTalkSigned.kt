@@ -1,6 +1,5 @@
 package us.projectplanner.android.ui.site
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,13 +21,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -100,7 +96,6 @@ internal fun CustomSignedTalkContent(issue: HsIssueView, onClose: () -> Unit, on
 /** iOS `signatureBlock`: the name with Signed / Awaiting, the signature, and its day and time. */
 @Composable
 private fun Acknowledgement(signer: HsSignerView, tag: String) {
-    val image = remember(signer.imageBase64) { if (signer.signed) ToolboxTalkPdf.signature(signer.imageBase64)?.asImageBitmap() else null }
     Column(Modifier.fillMaxWidth().padding(14.dp).testTag(tag), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(signer.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f))
@@ -110,13 +105,11 @@ private fun Acknowledgement(signer: HsSignerView, tag: String) {
                 if (signer.signed) HS.Green else HS.Amber, if (signer.signed) HS.GreenBg else HS.AmberBg,
             )
         }
-        image?.let {
-            // White in dark mode too: the ink is dark.
-            Image(
-                it, contentDescription = stringResource(R.string.hs_signature_image), contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxWidth().height(90.dp).clip(RoundedCornerShape(10.dp)).background(Color.White).testTag("$tag.image"),
-            )
-        }
+        // White in dark mode too: the ink is dark.
+        SignaturePicture(
+            signer.imageBase64, signer.imagePath, "$tag.image",
+            Modifier.fillMaxWidth().height(90.dp).clip(RoundedCornerShape(10.dp)).background(Color.White),
+        )
         signer.signedText?.takeIf { signer.signed }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
     }
 }

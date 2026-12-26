@@ -1,12 +1,10 @@
 package us.projectplanner.android.ui.site
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Paint
 import android.util.Base64
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,11 +58,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -79,6 +75,7 @@ import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsTalkWeek
 import us.projectplanner.android.data.ToolboxSignOutcome
+import us.projectplanner.android.rulebook.HealthSafetySignatureImageSpec
 import us.projectplanner.android.rulebook.PackVerifier
 import us.projectplanner.android.rulebook.ToolboxSignerCopy
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
@@ -224,6 +221,8 @@ private fun issueDateLine(issue: HsIssueView): String? =
 @Composable
 internal fun SignTalkDialog(
     issue: HsIssueView,
+    /** How the signature is drawn to be stored (`healthSafetySignatureImageSpec`). */
+    spec: HealthSafetySignatureImageSpec,
     onOpenFile: (FileViewerRequest) -> Unit,
     onReportFile: (FileReportTarget) -> Unit,
     onSubmit: (String) -> Unit,
@@ -322,7 +321,7 @@ internal fun SignTalkDialog(
             }
             item {
                 Button(
-                    onClick = { SignaturePng.encode(pad.strokes, density)?.let(onSubmit) },
+                    onClick = { TalkSignature.encode(pad.strokes, density, spec)?.let(onSubmit) },
                     enabled = canSubmit,
                     colors = ButtonDefaults.buttonColors(containerColor = HS.TealButton, contentColor = Color.White),
                     modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 48.dp).testTag("hsSignTalk.submitSignature"),
@@ -521,9 +520,8 @@ internal fun SignaturePad(state: SignaturePadState) {
 private val PadGuideLine = Color(0x406B7A90)
 
 /**
- * The drawing as a PNG, base64 (iOS `exportSignaturePNG` → `signatureImageData.base64EncodedString()`): the strokes'
- * bounds at one pixel per dp (iOS: one pixel per point, so the image stays small in the job's one H&S document), in
- * iOS's ink on a clear background. Null when nothing is drawn. Display plumbing; nothing here is a rule.
+ * A timesheet's drawing as a PNG, base64: the strokes' bounds in iOS's ink on a clear background. Null when nothing is drawn.
+ * Display plumbing; nothing here is a rule. A signature on a toolbox talk or RAMS is drawn by [TalkSignature].
  */
 internal object SignaturePng {
     /** iOS `PKInkingTool(.pen, color: UIColor(red: 0.086, green: 0.125, blue: 0.18), width: 3)`. */
@@ -599,7 +597,6 @@ internal object SignaturePng {
 @Composable
 internal fun SignedTalkDialog(issue: HsIssueView, signerName: String?, offlineLabel: String?, onClose: () -> Unit) {
     val mine = issue.mine ?: return
-    val image = remember(mine.imageBase64) { mine.imageBase64?.let(::decodeSignature) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         PPPage(title = stringResource(R.string.hs_signed_title), tag = "hsSignedTalk", onBack = onClose, inlineTitle = true, plainBar = true) {
             item {
@@ -615,16 +612,12 @@ internal fun SignedTalkDialog(issue: HsIssueView, signerName: String?, offlineLa
                             Modifier.testTag("hsSignedTalk.status"),
                         )
                         if (issue.purpose.isNotEmpty()) Text(issue.purpose, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
-                        image?.let {
-                            Image(
-                                it,
-                                contentDescription = stringResource(R.string.hs_signature_image),
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(12.dp))
-                                    .background(Color.White).border(BorderStroke(1.dp, PPInk.Ink2.copy(alpha = 0.3f)), RoundedCornerShape(12.dp))
-                                    .padding(8.dp).testTag("hsSignedTalk.image"),
-                            )
-                        }
+                        SignaturePicture(
+                            mine.imageBase64, mine.imagePath, "hsSignedTalk.image",
+                            Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(12.dp))
+                                .background(Color.White).border(BorderStroke(1.dp, PPInk.Ink2.copy(alpha = 0.3f)), RoundedCornerShape(12.dp))
+                                .padding(8.dp),
+                        )
                         mine.signedText?.let { day ->
                             Text(
                                 stringResource(R.string.hs_signed_by, signerName ?: stringResource(R.string.hs_user), day),
@@ -640,13 +633,6 @@ internal fun SignedTalkDialog(issue: HsIssueView, signerName: String?, offlineLa
     }
 }
 
-private fun decodeSignature(base64: String) = try {
-    val bytes = Base64.decode(base64, Base64.DEFAULT)
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-} catch (_: IllegalArgumentException) {
-    null
-}
-
 /**
  * iOS's "Health & Safety" alert for a signature that was not saved (`vm.errorMessage`). Saved and kept-for-sync show no
  * alert (the page shows the signature).
@@ -657,6 +643,7 @@ internal fun SignOutcomeAlert(outcome: ToolboxSignOutcome, onClose: () -> Unit) 
     val message = when (outcome) {
         is ToolboxSignOutcome.Offline -> outcome.message
         is ToolboxSignOutcome.Failed -> stringResource(R.string.hs_sign_failed, outcome.message)
+        is ToolboxSignOutcome.PageFull -> outcome.message
         ToolboxSignOutcome.RulesUnavailable -> stringResource(R.string.engine_failed)
         ToolboxSignOutcome.Invalid -> stringResource(R.string.hs_sign_not_saved)
         is ToolboxSignOutcome.LateFailed -> outcome.message?.let { stringResource(R.string.hs_sign_offline_failed, it) }
