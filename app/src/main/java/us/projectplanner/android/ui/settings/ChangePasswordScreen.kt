@@ -243,12 +243,12 @@ internal fun ChangePasswordContent(
                             stringResource(R.string.password_intro),
                             style = MaterialTheme.typography.bodyMedium,
                             color = PPInk.Ink2,
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                            modifier = Modifier.padding(start = SettingsCardInset, end = SettingsCardInset, top = 12.dp),
                         )
                         SecureRow(stringResource(R.string.password_current), stringResource(R.string.password_current_hint), form.current, !form.saving, "changePassword.current", actions.onCurrent)
-                        CardDivider(16.dp)
+                        CardDivider()
                         SecureRow(stringResource(R.string.password_new), stringResource(R.string.password_new_hint), form.new, !form.saving, "changePassword.new", actions.onNew)
-                        CardDivider(16.dp)
+                        CardDivider()
                         SecureRow(stringResource(R.string.password_confirm), stringResource(R.string.password_confirm_hint), form.confirm, !form.saving, "changePassword.confirm", actions.onConfirm)
                     }
                 }
@@ -269,7 +269,7 @@ internal fun ChangePasswordContent(
 internal fun SecureRow(label: String, placeholder: String, value: String, enabled: Boolean, tag: String, onChange: (String) -> Unit) {
     var shown by rememberSaveable(tag) { mutableStateOf(false) }
     val typed = rememberTypedText(value)
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = SettingsCardInset, vertical = 10.dp)) {
         Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {

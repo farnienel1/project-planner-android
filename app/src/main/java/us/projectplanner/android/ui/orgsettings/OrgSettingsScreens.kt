@@ -107,6 +107,7 @@ import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.settings.CardDivider
+import us.projectplanner.android.ui.settings.SettingsCardInset
 import us.projectplanner.android.ui.settings.FamilyMenuRow
 import us.projectplanner.android.ui.settings.ReadOnlySwitchRow
 import us.projectplanner.android.ui.settings.RemotePhoto
@@ -604,9 +605,9 @@ internal fun OrgSettingsPageContent(
                     item { SettingsFooter(h.paidDayLine, "$tag.paidDayLine") }
                     item { SettingsFooter(h.dayRateNote) }
                     item { GroupTitle(stringResource(R.string.org_hours_saturday)) }
-                    item { SettingsCard { Text(h.saturday, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink, modifier = Modifier.padding(16.dp).testTag("$tag.saturday")) } }
+                    item { SettingsCard { Text(h.saturday, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink, modifier = Modifier.padding(horizontal = SettingsCardInset, vertical = 16.dp).testTag("$tag.saturday")) } }
                     item { GroupTitle(stringResource(R.string.org_hours_sunday)) }
-                    item { SettingsCard { Text(h.sunday, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink, modifier = Modifier.padding(16.dp).testTag("$tag.sunday")) } }
+                    item { SettingsCard { Text(h.sunday, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink, modifier = Modifier.padding(horizontal = SettingsCardInset, vertical = 16.dp).testTag("$tag.sunday")) } }
                 }
                 OrgSection.Leave -> {
                     val l = s.leave
@@ -699,7 +700,7 @@ internal fun OrgSettingsPageContent(
                             Text(
                                 p.current?.let { stringResource(R.string.org_pay_current, it) } ?: stringResource(R.string.org_pay_not_configured),
                                 style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
-                                modifier = Modifier.padding(16.dp).testTag("$tag.current"),
+                                modifier = Modifier.padding(horizontal = SettingsCardInset, vertical = 16.dp).testTag("$tag.current"),
                             )
                         }
                     }
@@ -740,15 +741,15 @@ internal fun OrgSettingsPageContent(
                     item { GroupTitle("4. " + stringResource(R.string.org_pay_line_manager)) }
                     item { SettingsCard { TitleRow(p.lineManagerReminder, "$tag.lineManager") } }
                     item { GroupTitle("5. " + stringResource(R.string.org_pay_note)) }
-                    item { SettingsCard { Text(p.noteToUsers.ifBlank { "—" }, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(16.dp).testTag("$tag.note")) } }
+                    item { SettingsCard { Text(p.noteToUsers.ifBlank { "—" }, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = SettingsCardInset, vertical = 16.dp).testTag("$tag.note")) } }
                     item { GroupTitle("6. " + stringResource(R.string.org_pay_paye)) }
                     item {
                         SettingsCard {
-                            Text(p.payeHelp, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
+                            Text(p.payeHelp, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(start = SettingsCardInset, end = SettingsCardInset, top = 16.dp))
                             Text(
                                 p.paye ?: stringResource(R.string.org_pay_paye_none),
                                 style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
-                                modifier = Modifier.padding(16.dp).testTag("$tag.paye"),
+                                modifier = Modifier.padding(horizontal = SettingsCardInset, vertical = 16.dp).testTag("$tag.paye"),
                             )
                         }
                     }

@@ -167,6 +167,12 @@ fun SettingsSectionTitle(text: String, top: Dp = 14.dp, tag: String? = null) {
 }
 
 /**
+ * What a [SettingsCard]'s rows and lines keep clear of its two sides (iOS `SettingsHubChrome.card`:
+ * `.padding(.horizontal, 14)`).
+ */
+val SettingsCardInset = 14.dp
+
+/**
  * iOS `SettingsHubChrome.card` / `PPGroupedCard`: the card colour, radius 22, no outline (a [border] only where a page
  * asks for one), 8 points below it.
  */
@@ -196,7 +202,7 @@ fun SettingsFooter(text: String, tag: String? = null, color: Color = PPInk.Ink2)
 @Composable
 fun ValueRow(title: String, value: String?, tag: String? = null, valueColor: Color = PPInk.Ink2) {
     TwoSides(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier),
+        Modifier.fillMaxWidth().padding(horizontal = SettingsCardInset, vertical = 12.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier),
         verticalAlignment = Alignment.CenterVertically,
         title = { Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink) },
     ) {
@@ -209,7 +215,7 @@ fun ValueRow(title: String, value: String?, tag: String? = null, valueColor: Col
 fun TitleRow(title: String, tag: String) {
     Text(
         title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = SettingsCardInset, vertical = 12.dp).testTag(tag),
     )
 }
 
@@ -220,7 +226,7 @@ fun ReadOnlySwitchRow(title: String, on: Boolean, tag: String, subtitle: String?
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp)
             .toggleable(value = on, enabled = false, role = Role.Switch, onValueChange = {})
-            .padding(horizontal = 16.dp, vertical = 11.dp).testTag(tag),
+            .padding(horizontal = SettingsCardInset, vertical = 11.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -242,7 +248,7 @@ fun ReadOnlySwitchRow(title: String, on: Boolean, tag: String, subtitle: String?
  * `SettingsHubChrome.divider` inside the card's 14-point margins).
  */
 @Composable
-fun CardDivider(start: Dp = 16.dp, end: Dp = 0.dp) {
+fun CardDivider(start: Dp = SettingsCardInset, end: Dp = SettingsCardInset) {
     Box(Modifier.padding(start = start, end = end).fillMaxWidth().height(0.5.dp).background(SettingsColor.Separator))
 }
 
