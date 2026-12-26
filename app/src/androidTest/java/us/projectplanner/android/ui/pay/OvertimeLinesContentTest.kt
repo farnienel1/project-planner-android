@@ -194,7 +194,9 @@ class OvertimeLinesContentTest {
 
     @Test fun theirOwnLineShowsItsWordsFigureAndTotal() {
         show(mine())
-        rule.onNodeWithText("Pat Paye · 26 Nov – 25 Dec").assertIsDisplayed()
+        // iOS: `.navigationTitle("Overtime · 26 Nov – 25 Dec")`; whose it is stands under it.
+        rule.onNodeWithTag("overtime.lines.title").assertTextEquals("Overtime · 26 Nov – 25 Dec").assertIsDisplayed()
+        rule.onNodeWithText("Pat Paye").assertIsDisplayed()
         rule.onNodeWithText("Evening works").assertIsDisplayed()
         rule.onNodeWithText(detail).assertIsDisplayed()
         rule.onNodeWithTag("overtime.line.b1.state", useUnmergedTree = true).assertIsDisplayed()

@@ -760,10 +760,10 @@ private fun TeamCalendar(ui: LeaveUi.Ready, selectedDay: String?, onDay: (String
     }
     cells.chunked(7).forEach { week ->
         // iOS `AnnualLeaveDayFace` (AnnualLeaveDashboardUI.swift:282): at least 44 tall (`frame(minHeight: 44)`), growing
-        // with its text. Android keeps its earlier 48 dp minimum (owner question: 44 as iOS?); a week's days share one height.
+        // with its text, 3 from the next one. A week's days share one height.
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
             (0 until 7).forEach { i ->
-                Box(Modifier.weight(1f).heightIn(min = 48.dp).fillMaxHeight().padding(1.5.dp)) { week.getOrNull(i)?.let { TeamDay(it, it.dayKey == selectedDay, onDay) } }
+                Box(Modifier.weight(1f).heightIn(min = 47.dp).fillMaxHeight().padding(1.5.dp)) { week.getOrNull(i)?.let { TeamDay(it, it.dayKey == selectedDay, onDay) } }
             }
         }
     }
@@ -771,7 +771,7 @@ private fun TeamCalendar(ui: LeaveUi.Ready, selectedDay: String?, onDay: (String
 
 @Composable
 private fun TeamDay(cell: TeamDayCell, selected: Boolean, onDay: (String) -> Unit) {
-    val shape = RoundedCornerShape(9.dp)
+    val shape = RoundedCornerShape(13.dp)
     // Drawing only, as iOS `teamDayCell` (owner request 25 Nov): the rulebook says which colour a day has
     // (`leaveCalendarDayColour`); two or more off solid blue, one approved green, one pending amber.
     val (fill, ink) = when (cell.colour) {

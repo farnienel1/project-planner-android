@@ -287,6 +287,16 @@ class AnnualLeaveContentTest {
         rule.onNodeWithText("Full day").assertExists()
     }
 
+    /** iOS `AnnualLeaveDayFace`: a day is 44 tall with corners of 13, and 3 from the next, across and down. */
+    @Test fun aTeamDayIsTheIPhonesSize() {
+        show(ready(page = LeavePage.Team))
+        scrollTo("leave.teamDay.2026-12-16")
+        fun day(key: String) = rule.onNodeWithTag("leave.teamDay.2026-12-$key").getUnclippedBoundsInRoot()
+        assertEquals(44f, (day("15").bottom - day("15").top).value, 0.6f)
+        assertEquals(3f, (day("16").left - day("15").right).value, 0.6f)
+        assertEquals(3f, (day("15").top - day("08").bottom).value, 0.6f)
+    }
+
     /** The colour is the one the rulebook gave the day (`leaveCalendarDayColour`), and the legend names every one. */
     @Test fun aTeamDayIsDrawnInTheRulebooksColour() {
         show(ready(page = LeavePage.Team))

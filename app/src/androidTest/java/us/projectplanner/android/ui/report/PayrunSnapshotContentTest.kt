@@ -110,6 +110,7 @@ class PayrunSnapshotContentTest {
         rule.onNodeWithTag("payrunSnapshot.cell.timesheet", useUnmergedTree = true).performClick()
         assertEquals(Routes.TIMESHEET, opened.single().route)
         assertEquals("timesheet_ollie_1796601600", opened.single().args.toMap()["doc"])
+        assertEquals("the list of timesheets is under it", Routes.USER_TIMESHEETS, opened.single().over)
     }
 
     /** Ollie signed, then his bookings changed (known issue #70 (1)); a second sheet of his could not be checked. */

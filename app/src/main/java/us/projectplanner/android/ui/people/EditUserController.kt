@@ -381,7 +381,13 @@ data class EditUserUi(
     val showsDelete: Boolean get() = loaded.canDelete
 
     /** iOS: Save greyed out while saving, with nothing changed, blocked by the line manager rule, offline, or before the pay is read. Never while it could not be read ([EditUserState.Ready.payNotRead]). */
-    val canSave: Boolean get() = loaded.canEdit && hasChanges && online && !saving && !saveBlocked && loaded.summary.pay !is ProfilePay.Loading && loaded.payNotRead == null
+    val canSave: Boolean get() = loaded.canEdit && hasChanges && online && !saving && !saveBlocked && !payLoading && loaded.payNotRead == null
+
+    /** iOS `payRecordLoading`: the person's pay is still being read. Nothing on the form can be changed or pressed until it is in. */
+    val payLoading: Boolean get() = loaded.summary.pay is ProfilePay.Loading
+
+    /** Whether the form's boxes take anything: not while saving, nor while [payLoading]. */
+    val takesChanges: Boolean get() = !saving && !payLoading
 }
 
 /** What Edit user's buttons, switches and sheets do ([EditUserController]; a no-op set in tests). */

@@ -75,6 +75,8 @@ class SwitchOrganisationViewModelTest {
         override suspend fun memberships(uid: String): QueryRead = QueryRead.Found(emptyList())
     }
 
+    private val unread = UnreadSwitchRefusal()
+
     private fun page(
         vararg silent: String,
         request: suspend (String, String) -> SwitchCheck = { _, _ -> error("nobody switches here") },
@@ -84,7 +86,7 @@ class SwitchOrganisationViewModelTest {
         val engine = Engine(mutableSetOf(*silent))
         val model = SwitchOrganisationViewModel(
             OrganizationMemberships(engine, NoDocuments, NoDocuments, { null }) { 0L }, request, OfflineGate(engine),
-            object : Connectivity { override val isOnline = MutableStateFlow(true) },
+            object : Connectivity { override val isOnline = MutableStateFlow(true) }, unread,
         )
         try {
             model.open("first", "u1", "orgA", "Acme")
@@ -142,6 +144,39 @@ class SwitchOrganisationViewModelTest {
             assertEquals(null to "This company is locked.", model.ui.value.let { it.switchingId to it.refusal })
             model.open("third", "u1", "orgA", "Acme")
             assertEquals(null, model.ui.value.refusal)
+        }
+    }
+
+    /** Known issue #1191: the page was left before the company answered. The refusal is then said over the app, once; read on the page, it is not. */
+    @Test fun aRefusalAfterThePageWasLeftIsSaidOverTheApp() {
+        val locked = SwitchCheck.Refused("This company is locked.")
+        var answer = CompletableDeferred<SwitchCheck>()
+        page(request = { _, _ -> answer.await() }) { model, _ ->
+            val other = model.ui.value.rows!!.single().copy(id = "orgB", isOpen = false)
+            // The phone turned: the page is left and comes back as the same visit.
+            model.choose(other)
+            model.left("first")
+            model.open("first", "u1", "orgA", "Acme")
+            answer.complete(locked)
+            runCurrent()
+            assertEquals("read on the page", null to locked.message, unread.refusal.value to model.ui.value.refusal)
+
+            answer = CompletableDeferred()
+            model.choose(other)
+            model.left("first")
+            answer.complete(locked)
+            runCurrent()
+            assertEquals(UnreadSwitchRefusal.Refusal("u1", locked), unread.refusal.value)
+
+            // Another one chosen: what the last one came to is over, as on the iPhone. Let through, there is nothing to say.
+            answer = CompletableDeferred()
+            model.open("second", "u1", "orgA", "Acme")
+            model.choose(other)
+            assertEquals(null, unread.refusal.value)
+            model.left("second")
+            answer.complete(SwitchCheck.Allowed("orgB"))
+            runCurrent()
+            assertEquals(null, unread.refusal.value)
         }
     }
 }
