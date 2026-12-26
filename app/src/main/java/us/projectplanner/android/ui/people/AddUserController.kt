@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
@@ -74,6 +75,7 @@ import us.projectplanner.android.ui.components.swiftDecimals
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.feedback.addUser
+import java.util.UUID
 
 /**
  * What the admin has typed into Add user (iOS `AddUserView`'s `@State`). [level] is "admin", "manager" or "operative";
@@ -285,6 +287,9 @@ class AddUserController(
         AddUserForm(level = if (operativeOnly || startGhost) AddUserData.OPERATIVE else AddUserData.MANAGER, ghost = startGhost),
     )
     private var context: AddUserContext? = null
+
+    /** The one ghost this form can make: the same at every press ([NewGhost.id]). */
+    private val ghostId = UUID.randomUUID().toString()
 
     private data class Inputs(val context: AddUserContextState, val form: AddUserForm, val online: Boolean)
 
@@ -632,18 +637,26 @@ class AddUserController(
             }
             Feedback.saved(FeedbackOutcomes.addUser(result))
             tellIfLeft((result as? AddUserResult.Created)?.notLinked, f)
-            form.update { now ->
-                val done = now.copy(saving = false)
-                when (result) {
-                    is AddUserResult.Created -> done.copy(created = result)
-                    is AddUserResult.SameName -> done.copy(sameName = result.people)
-                    is AddUserResult.FormerPerson -> done.copy(former = result.offer)
-                    is AddUserResult.Refused -> done.copy(errorMessage = result.message, rateFieldError = if (result.rateField) result.message else null)
-                    is AddUserResult.Failed -> done.copy(errorMessage = result.message)
-                    AddUserResult.Offline -> done.copy(errorMessage = ui.onlineOnlyMessage)
-                    AddUserResult.RulesUnavailable -> done.copy(errorMessage = RULES)
-                }
-            }
+            val shown = form.updateAndGet { answered(it, result, ui) }
+            // A ghost whose answer is still to come: told when it comes. A form changed meanwhile keeps what it says, and the
+            // next press gets that answer.
+            val late = (result as? AddUserResult.Unconfirmed)?.later?.invoke() ?: return@launch
+            if (form.compareAndSet(shown, answered(shown, late, ui))) Feedback.saved(FeedbackOutcomes.addUser(late))
+        }
+    }
+
+    /** The form once a press of it came to [result]. */
+    private fun answered(now: AddUserForm, result: AddUserResult, ui: AddUserUi): AddUserForm {
+        val done = now.copy(saving = false)
+        return when (result) {
+            is AddUserResult.Created -> done.copy(created = result)
+            is AddUserResult.SameName -> done.copy(sameName = result.people)
+            is AddUserResult.FormerPerson -> done.copy(former = result.offer)
+            is AddUserResult.Refused -> done.copy(errorMessage = result.message, rateFieldError = if (result.rateField) result.message else null)
+            is AddUserResult.Failed -> done.copy(errorMessage = result.message)
+            is AddUserResult.Unconfirmed -> done.copy(errorMessage = result.message)
+            AddUserResult.Offline -> done.copy(errorMessage = ui.onlineOnlyMessage)
+            AddUserResult.RulesUnavailable -> done.copy(errorMessage = RULES)
         }
     }
 
@@ -686,6 +699,7 @@ class AddUserController(
     }
 
     private fun ghostOf(f: AddUserForm, rate: TypedAmount, leave: NewLeave): NewGhost = NewGhost(
+        id = ghostId,
         firstName = f.firstName.trim(),
         surname = f.surname.trim(),
         payBasis = f.payBasis,

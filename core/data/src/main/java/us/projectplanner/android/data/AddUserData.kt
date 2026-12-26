@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -27,11 +29,17 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import us.projectplanner.android.data.write.BatchWrite
 import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.LookBy
+import us.projectplanner.android.data.write.NewRecord
+import us.projectplanner.android.data.write.NewRecordSave
+import us.projectplanner.android.data.write.NewRecordSaver
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.FormerPersonOffer
 import us.projectplanner.android.rulebook.InvitePlaceholder
+import us.projectplanner.android.rulebook.NewRecordOutcome
+import us.projectplanner.android.rulebook.PlannedDocument
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SameNamePerson
@@ -262,8 +270,14 @@ data class NewInvite(
     val tradeTypeCustom: String = "",
 )
 
-/** A ghost as the wizard typed it (the rulebook's `GhostDraft`). */
+/**
+ * A ghost as the wizard typed it (the rulebook's `GhostDraft`).
+ *
+ * @property id the ghost's own id, made once by the form and the same at every press of it: pressing again after an answer that
+ * was lost writes the same ghost, never a second one.
+ */
 data class NewGhost(
+    val id: String,
     val firstName: String,
     val surname: String,
     /** "day" or "hourly". */
@@ -304,6 +318,11 @@ sealed interface AddUserResult {
     data class Refused(val message: String, val rateField: Boolean = false) : AddUserResult
     /** A write failed. [partly]: something was already written (the invitation exists). */
     data class Failed(val message: String, val partly: Boolean) : AddUserResult
+    /**
+     * A ghost that may or may not have been added: the server's answer was lost. [message] says that pressing again is safe.
+     * [later] waits for the answer that is still to come, null when it says nothing new.
+     */
+    class Unconfirmed(val message: String, val later: suspend () -> AddUserResult?) : AddUserResult
 }
 
 /** What the admin chose when somebody is invited on a deleted person's email ([AddUserResult.FormerPerson]). */
@@ -392,6 +411,8 @@ class UserAdder(
     private val email: InviteEmailSender,
     /** The company's people as stored now, for a link of old records. */
     private val reads: UserDeleteReads,
+    /** A ghost's own document, whose answer can be lost. */
+    private val records: NewRecordSaver,
     private val newId: () -> String,
     private val readWaitMillis: Long = READ_WAIT_MILLIS,
     /** Invites by email ([INVITES_ON]); a test may switch them off to check the off path. */
@@ -759,27 +780,78 @@ class UserAdder(
             val yearError = engine.validateLeaveYearMonths(ghost.leave.startMonth, ghost.leave.endMonth) ?: return rules
             yearError.value?.let { return AddUserResult.Refused(it) }
         }
+        // The list of people may show this very ghost already: the write of an earlier press, whose answer was lost.
+        val others = context.copy(roster = context.roster.filter { (it["id"] as? JsonPrimitive)?.content != ghost.id })
         val draft = ghostDraft(ghost)
-        val error = engine.ghostCreateError(draft, context.roster) ?: return rules
+        val error = engine.ghostCreateError(draft, others.roster) ?: return rules
         error.value?.let { return AddUserResult.Refused(it) }
-        sameName(context, ghost.firstName, ghost.surname, nameConfirmed)?.let { return it }
-        val ghostId = newId()
-        val plan = engine.ghostCreateWrites(session.organizationId, ghostId, draft, session.uid, context.privatePay, context.roster) ?: return rules
-        // `users/{ghostId}` first: the pay profile's rules read it.
-        val user = writer.setDocument(plan.user.path, plan.user.fields, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, serverTimeFields = plan.user.serverTimeFields)
-        failure(user, partly = false)?.let { return it }
-        // The ghost exists from here: a failed pay profile is reported with the success.
-        val notSaved = plan.payProfile?.let { pay ->
-            val result = writer.setDocument(pay.path, pay.fields, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, serverTimeFields = pay.serverTimeFields)
-            (failure(result, partly = true) as? AddUserResult.Failed)?.message
+        sameName(others, ghost.firstName, ghost.surname, nameConfirmed)?.let { return it }
+        val plan = engine.ghostCreateWrites(session.organizationId, ghost.id, draft, session.uid, context.privatePay, others.roster) ?: return rules
+        val rest = ghosts.getOrPut(ghost.id) { GhostRest(session, others) }
+        rest.pay = plan.payProfile
+        val record = NewRecord(
+            form = ghost.id, folder = plan.user.path.substringBeforeLast('/'), fields = plan.user.fields, uid = session.uid, withMetadata = false,
+            serverTimeFields = plan.user.serverTimeFields,
+            // The security rules refuse a look by id at a person who is not there, and answer the company's own list.
+            lookBy = LookBy("organizationId", session.organizationId), id = ghost.id,
+        )
+        // Once the ghost is saved the rest of it always follows, also when the page has gone or the answer comes late.
+        val answer = when (val save = records.save(record) { rest.finish(it) }) {
+            NewRecordSave.RulesUnavailable -> return rules
+            NewRecordSave.NotAllowed -> return AddUserResult.Failed(NOT_ALLOWED_MESSAGE, partly = false)
+            is NewRecordSave.Answer -> save
         }
-        // A ghost is an operative: the admins are told (iOS `UserStore+Ghosts`, web `createGhostOperative`).
-        tellAdmins(session, session.organizationId, context, JsonObject(mapOf(
-            "id" to JsonPrimitive(ghostId),
-            "firstName" to JsonPrimitive(ghost.firstName),
-            "surname" to JsonPrimitive(ghost.surname),
-        )))
-        return AddUserResult.Created(null, notSaved)
+        if (answer.outcome == NewRecordOutcome.UNKNOWN) {
+            return AddUserResult.Unconfirmed(GHOST_UNCONFIRMED_MESSAGE) { answer.later()?.let { ghostResult(it, rest) } }
+        }
+        return ghostResult(answer, rest).also { answer.seen() }
+    }
+
+    /** What a press says of [answer], which is known. */
+    private suspend fun ghostResult(answer: NewRecordSave.Answer, rest: GhostRest): AddUserResult {
+        if (!answer.saved) return AddUserResult.Failed(GHOST_NOT_ADDED_MESSAGE, partly = false)
+        val notSaved = withContext(NonCancellable) { rest.finish(answer) }
+        val earlier = GHOST_EARLIER_SAVED_MESSAGE.takeIf { answer.outcome == NewRecordOutcome.OTHER_SAVED }
+        return AddUserResult.Created(null, listOfNotNull(earlier, notSaved).joinToString(" ").ifEmpty { null })
+    }
+
+    /** What follows the document of each ghost asked for, by its id. */
+    private val ghosts = ConcurrentHashMap<String, GhostRest>()
+
+    /**
+     * What follows a ghost's own document, whichever press or late answer comes to it first: the pay profile, whose security
+     * rules read that document (so the two cannot be one batch: a manager's would be refused), and the word to the admins.
+     */
+    private inner class GhostRest(private val session: Session, private val context: AddUserContext) {
+        /** The last press's pay profile; null when the pay is on the ghost's own document. */
+        @Volatile var pay: PlannedDocument? = null
+        private val turn = Mutex()
+        private var tried: PlannedDocument? = null
+        private var problem: String? = null
+        private var told = false
+
+        /**
+         * Why the pay was not saved, null when it was. It is written once for each change of it, and once more after a failure
+         * when the button is pressed again ([NewRecordSave.Answer.kept]).
+         */
+        suspend fun finish(saved: NewRecordSave.Answer): String? = turn.withLock {
+            val wanted = pay
+            if (wanted != null && (wanted != tried || saved.kept && problem != null)) {
+                tried = wanted
+                val result = writer.setDocument(wanted.path, wanted.fields, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, serverTimeFields = wanted.serverTimeFields)
+                problem = (failure(result, partly = true) as? AddUserResult.Failed)?.message
+            }
+            if (!told) {
+                told = true
+                // A ghost is an operative: the admins are told (iOS `UserStore+Ghosts`, web `createGhostOperative`).
+                tellAdmins(session, session.organizationId, context, JsonObject(mapOf(
+                    "id" to JsonPrimitive(saved.id),
+                    "firstName" to JsonPrimitive(saved.stored?.text("firstName").orEmpty()),
+                    "surname" to JsonPrimitive(saved.stored?.text("surname").orEmpty()),
+                )))
+            }
+            problem
+        }
     }
 
     private suspend fun sameName(context: AddUserContext, firstName: String, surname: String, confirmed: Boolean): AddUserResult? {
@@ -880,6 +952,12 @@ class UserAdder(
         const val PLACEHOLDER_MESSAGE = "Could not check the invite placeholder. Try again."
         const val SAME_NAME_UNAVAILABLE_MESSAGE = "Couldn't check this user — try again."
         const val NOT_CONFIRMED_MESSAGE = "The server did not confirm the save. Check your connection and try again."
+        // A ghost whose answer was lost. The rulebook has no words for it: these are the app's own (known issue #1550).
+        const val GHOST_UNCONFIRMED_MESSAGE = "The connection dropped before this was confirmed, so they may already be added. Check the connection and try again: they won't be added twice."
+        const val GHOST_NOT_ADDED_MESSAGE = "The server did not take this, so they were not added. Check your connection and try again."
+
+        /** After "<name> was added, but:". */
+        const val GHOST_EARLIER_SAVED_MESSAGE = "what you changed after your first try may not be saved. Check their details in Edit user."
         const val NOT_ALLOWED_MESSAGE = "You don't have permission to add this person."
         const val RULES_MESSAGE = "Couldn't load the rules — try again"
 

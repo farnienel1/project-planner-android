@@ -40,6 +40,12 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID
 
+/** The answer to a save is lost: Firestore sends it again, and the app hears only the answer to the second send. */
+internal class SentTwice(private val inner: WriteSink) : WriteSink by inner {
+    override fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit) =
+        inner.set(path, fields, merge) { first -> if (first != null) onComplete(first) else inner.set(path, fields, merge, onComplete) }
+}
+
 /**
  * A new record whose answer was lost (known issue #1493), against **web's real security rules** on the Firebase emulator with
  * the app's own writer. Firestore then sends the same write again. Extra leave days may be added but never changed, so the
@@ -117,12 +123,6 @@ class LostAnswerRulesEmulatorTest {
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
     @After fun stop() = scope.cancel()
-
-    /** The answer to a save is lost: Firestore sends it again, and the app hears only the answer to the second send. */
-    private class SentTwice(private val inner: WriteSink) : WriteSink by inner {
-        override fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit) =
-            inner.set(path, fields, merge) { first -> if (first != null) onComplete(first) else inner.set(path, fields, merge, onComplete) }
-    }
 
     private fun writer(who: WriterRulesRig.Person, lost: Boolean = true): FirestoreWriter {
         val sink = FirestoreWriteSink(who.db)

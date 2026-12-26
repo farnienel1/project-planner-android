@@ -21,6 +21,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -291,8 +292,55 @@ class AddUserControllerTest {
         runCurrent()
         s.controller.create()
         runCurrent()
-        assertEquals(listOf(NewGhost("Gus", "Ghost", "day", 180.0, listOf("m1"), s.adding.ghosts.single().leave)), s.adding.ghosts)
+        assertEquals(listOf(NewGhost(s.adding.ghosts.single().id, "Gus", "Ghost", "day", 180.0, listOf("m1"), s.adding.ghosts.single().leave)), s.adding.ghosts)
         assertEquals(AddUserResult.Created(null), s.ui().form.created)
+    }
+
+    /** The ghost form filled in as above, on its last step. */
+    private fun TestScope.filledGhost(): Setup = setup(context = context(ghosts = true)).also { s ->
+        s.controller.setGhost(true)
+        runCurrent()
+        s.controller.next()
+        s.controller.update { it.copy(firstName = "Gus", surname = "Ghost", operativeRate = "180") }
+        s.controller.setLineManagers(listOf("m1"), none = false)
+        runCurrent()
+        s.controller.next()
+        s.controller.next()
+        runCurrent()
+    }
+
+    /** An answer that was lost: the form says that pressing again is safe, and it is, because it asks for the same ghost. */
+    @Test
+    fun aGhostPressedAgainIsTheSameGhost() = runTest {
+        val s = filledGhost()
+        s.adding.result = AddUserResult.Unconfirmed("they may already be added") { null }
+        s.controller.create()
+        runCurrent()
+        assertEquals("they may already be added" to null, s.ui().form.run { errorMessage to created })
+        s.adding.result = AddUserResult.Created(null)
+        s.controller.create()
+        runCurrent()
+        assertEquals(AddUserResult.Created(null), s.ui().form.created)
+        assertEquals(2, s.adding.ghosts.size)
+        assertEquals(1, s.adding.ghosts.map { it.id }.distinct().size)
+        assertNotEquals("another form is another ghost", s.adding.ghosts[0].id, filledGhost().run { controller.create(); runCurrent(); adding.ghosts.single().id })
+    }
+
+    /** The late answer is shown by itself on the form it is about, and never over one that was changed meanwhile. */
+    @Test
+    fun aGhostsLateAnswerIsShownOnTheUnchangedForm() = runTest {
+        for (changed in listOf(false, true)) {
+            val s = filledGhost()
+            val late = CompletableDeferred<AddUserResult?>()
+            s.adding.result = AddUserResult.Unconfirmed("they may already be added") { late.await() }
+            s.controller.create()
+            runCurrent()
+            if (changed) s.controller.update { it.copy(step = 2) }
+            runCurrent()
+            late.complete(AddUserResult.Created(null))
+            runCurrent()
+            assertEquals("$changed", AddUserResult.Created(null).takeUnless { changed }, s.ui().form.created)
+        }
     }
 
     @Test
