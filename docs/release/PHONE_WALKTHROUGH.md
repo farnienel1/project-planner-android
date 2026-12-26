@@ -9,8 +9,9 @@ For the owner. The items left on your launch checklist that only a person with a
   them, and the admin sees the result. That way you sign in only three times.
 - **26 December: GitHub's test phone has done steps 1 to 63 for you**, signed in as the operative, the manager and the admin of
   an invented company, and opened every page each of them has: nothing was wrong at the end. **What only a real phone can show
-  is left for you:** 4 and 5 (a notification arrives), 7 (Google Calendar takes the bookings), 41 (WhatsApp opens), 45 (a share
-  link of an insurance document), the map's pictures on **Site map**, 57 to 60 and 64 to 70 (older and cheaper phones), and
+  is left for you:** 4 and 5 (a notification arrives), 7 (Google Calendar takes the bookings), 41 (WhatsApp opens), 42 (**Cancel**
+  straight after **Save**), 45 (the certificate and a share link of an insurance document), emails arriving, the map's pictures
+  on **Site map**, 57 to 60 and 64 to 70 (older and cheaper phones), and
   "the same as the iPhone", wherever a step says so.
 - **The computer tests are not in this list.** GitHub runs them by itself on every change. What is left is what you see
   on the screen.
