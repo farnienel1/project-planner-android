@@ -32,6 +32,7 @@ import java.util.UUID
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -663,10 +664,9 @@ private fun PayNotRead(message: String, onRetry: () -> Unit) {
 /** iOS `mobileRow`: "Mobile number" with the number editable at the end of the row. */
 @Composable
 private fun MobileRow(value: String, enabled: Boolean, none: String?, onChange: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = SettingsCardInset, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(R.string.profile_mobile), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
-        Spacer(Modifier.width(12.dp))
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+    val label = @Composable { Text(stringResource(R.string.profile_mobile), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink) }
+    val number = @Composable { modifier: Modifier ->
+        Box(modifier, contentAlignment = Alignment.CenterEnd) {
             if (value.isEmpty()) {
                 Text(none ?: stringResource(R.string.profile_mobile_hint), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.End)
             }
@@ -682,6 +682,15 @@ private fun MobileRow(value: String, enabled: Boolean, none: String?, onChange: 
                 modifier = Modifier.fillMaxWidth().spokenField(stringResource(R.string.profile_mobile), value).testTag("settingsProfileDetail.mobileNumber"),
             )
         }
+    }
+    // "Not loaded" beside the label would be split in the middle of a word with the largest text on a small phone.
+    if (none != null && LocalDensity.current.fontScale > 1.3f) Column(Modifier.fillMaxWidth().padding(horizontal = SettingsCardInset, vertical = 12.dp)) {
+        label()
+        number(Modifier.fillMaxWidth())
+    } else Row(Modifier.fillMaxWidth().padding(horizontal = SettingsCardInset, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        label()
+        Spacer(Modifier.width(12.dp))
+        number(Modifier.weight(1f))
     }
 }
 
