@@ -532,6 +532,8 @@ class AddUserControllerTest {
         json("""{"function":"addUserLeaveDaysCheck","args":["0",{"daysPerYear":25.0}],"answer":{"days":0,"message":null}}"""),
         json("""{"function":"addUserLeaveDaysCheck","args":["400",{"daysPerYear":25.0}],"answer":{"days":null,"message":"$tooMany"}}"""),
         json("""{"function":"leaveAllowanceDaysText","args":[0.0],"answer":"0"}"""),
+        // The rule never reads the days, so its answer is the same.
+        ghostCall("\"dayRate\":180.0,\"lineManagerIds\":[\"m1\"],\"annualLeave\":{\"enabled\":true,\"daysPerYear\":25.0") { it.replace("\"daysPerYear\":25.0", "\"daysPerYear\":0.0") },
     )
 
     /** Before, 0 became the organisation's days without a word. */
