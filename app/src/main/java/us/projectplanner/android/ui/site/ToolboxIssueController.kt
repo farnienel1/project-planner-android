@@ -408,7 +408,7 @@ class ToolboxIssueController(
         val rams = form.signing != null || form.adding?.rams == true
         scope.launch {
             val end = try {
-                loadWords(form.chosen.size)?.let { words -> submit(form, ready).let { ToolboxIssueEnd(it, words.of(it, rams), rams) } }
+                loadWords(form.chosen.size, rams)?.let { words -> submit(form, ready).let { ToolboxIssueEnd(it, words.of(it), rams) } }
                     ?: ToolboxIssueEnd(ToolboxIssueOutcome.RulesUnavailable, emptyList(), rams)
             } finally {
                 _sending.value = false
@@ -435,23 +435,24 @@ class ToolboxIssueController(
      * The rulebook's sentences for whatever a press may come to, loaded before it is sent: once the talk is saved its page
      * closes, and "Couldn't load the rules — try again" then would make somebody send it twice.
      */
-    private class Words(val copy: ToolboxIssueOutcomeCopy, private val saved: List<String>, private val scheduled: List<String>) {
+    private class Words(val copy: ToolboxIssueOutcomeCopy, val rams: Boolean, private val saved: List<String>, private val scheduled: List<String>) {
         fun notTold(count: Int, scheduled: Boolean): String? = (if (scheduled) this.scheduled else saved).getOrNull(count)
     }
 
-    /** [Words] with the "could not be notified" sentence for every count up to [people]; null: no answer, so nothing is sent. */
-    private suspend fun loadWords(people: Int): Words? {
+    /** [Words] with the "could not be notified" sentence, a RAMS's own when [rams], for every count up to [people]; null: no answer, so nothing is sent. */
+    private suspend fun loadWords(people: Int, rams: Boolean): Words? {
         val counts = (0..people).toList()
         return Words(
             engine.toolboxIssueOutcomeCopy() ?: return null,
-            engine.toolboxTalkNotNotifiedTexts(counts, scheduled = false) ?: return null,
-            engine.toolboxTalkNotNotifiedTexts(counts, scheduled = true) ?: return null,
+            rams,
+            engine.toolboxTalkNotNotifiedTexts(counts, scheduled = false, rams) ?: return null,
+            engine.toolboxTalkNotNotifiedTexts(counts, scheduled = true, rams) ?: return null,
         )
     }
 
-    /** [ToolboxIssueEnd.words]. The rulebook's "could not be notified" is about "the talk", and it has no words for a RAMS: then nothing is said. */
-    private suspend fun Words.of(outcome: ToolboxIssueOutcome, rams: Boolean): List<String> = when (outcome) {
-        is ToolboxIssueOutcome.Saved -> if (rams) emptyList() else notToldLines(outcome.notTold, outcome.scheduled)
+    /** [ToolboxIssueEnd.words]. */
+    private suspend fun Words.of(outcome: ToolboxIssueOutcome): List<String> = when (outcome) {
+        is ToolboxIssueOutcome.Saved -> notToldLines(outcome.notTold, outcome.scheduled)
         is ToolboxIssueOutcome.AlreadySent -> listOf(
             when {
                 !outcome.sameTalk -> copy.otherTalkSent
@@ -466,7 +467,7 @@ class ToolboxIssueController(
 
     /** More people than were loaded for (those on a talk an earlier press stored): asked now, and left out without an answer. */
     private suspend fun Words.notToldLines(count: Int, scheduled: Boolean): List<String> =
-        if (count > 0) listOfNotNull(notTold(count, scheduled) ?: engine.toolboxTalkNotNotifiedTexts(listOf(count), scheduled)?.single()) else emptyList()
+        if (count > 0) listOfNotNull(notTold(count, scheduled) ?: engine.toolboxTalkNotNotifiedTexts(listOf(count), scheduled, rams)?.single()) else emptyList()
 
     private suspend fun submit(form: ToolboxIssueForm, ready: Built): ToolboxIssueOutcome {
         val people = form.chosen.filter { it in ready.eligible }

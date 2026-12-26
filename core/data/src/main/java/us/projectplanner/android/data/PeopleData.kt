@@ -568,9 +568,9 @@ class PeopleData(
         if (lists.any { it == null }) return PersonState.Loading
         val (users, operatives, orgDoc) = lists.map { it as Live.Rows }
         // Not in the roster: while the roster is the phone's cache only, wait for the server; after the wait, "not
-        // found" with the offline banner.
+        // found" with the offline banner. The same while somebody of another company is still to be read.
         val person = users.items.firstOrNull { it.text("id") == id } ?: return when {
-            users.fromCache && users.failedSources == 0 && !waited -> PersonState.Loading
+            (users.fromCache || users.moreToCome) && users.failedSources == 0 && !waited -> PersonState.Loading
             else -> PersonState.NotFound(offline = users.fromCache || users.failedSources > 0)
         }
         val unavailable = PersonState.RulesUnavailable

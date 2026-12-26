@@ -336,6 +336,16 @@ class ToolboxIssueContentTest {
         rule.onNodeWithTag("toolboxIssue.outcome").assertTextEquals("The RAMS was not sent. Try again.")
     }
 
+    /** 1.191.0: saved, but somebody's notice could not be written. OK closes it. */
+    @Test fun aRamsNobodyWasToldOfSaysSoUntilItIsClosed() {
+        val words = "The RAMS is saved, but 2 people could not be notified. They will still see it to sign in the app."
+        var end by mutableStateOf<ToolboxIssueEnd?>(ToolboxIssueEnd(ToolboxIssueOutcome.Saved("I2", notTold = 2), listOf(words), rams = true))
+        rule.setContent { end?.let { ToolboxIssueOutcomeAlert(it) { end = null } } }
+        rule.onNodeWithTag("toolboxIssue.outcome").assertTextEquals(words)
+        rule.onNodeWithTag("toolboxIssue.outcome.ok").performClick()
+        rule.onNodeWithTag("toolboxIssue.outcome").assertDoesNotExist()
+    }
+
     @Test fun theRamsPageStaysUsableUnderEachCondition() {
         form = ramsForm.copy(chosen = listOf("U-2"))
         rule.showUnderEachCondition(content = { ToolboxIssueContent(form, pageFor(form, ramsPage), false, actions) }) { condition ->

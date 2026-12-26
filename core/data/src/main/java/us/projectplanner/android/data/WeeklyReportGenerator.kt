@@ -155,7 +155,7 @@ class WeeklyReportGenerator(
         val unread = async { readUnreadPeople(reads, orgId, roster.unread) }
         val people = named(people(wait, roster.documents, operatives.await()?.stored.orEmpty(), document, viewer), memberNames.await())
 
-        val timesheetUsers = builder.timesheetUsers(people.users) ?: rules()
+        val timesheetUsers = builder.timesheetUsers(people) ?: rules()
         val wanted = engine.weeklyReportTimesheetReads(JsonObject(mapOf(
             "users" to JsonArray(timesheetUsers),
             "range" to JsonObject(mapOf("startDayKey" to JsonPrimitive(range.startDayKey), "endDayKey" to JsonPrimitive(range.endDayKey))),
@@ -307,7 +307,7 @@ class WeeklyReportGenerator(
      */
     private suspend fun named(people: WeeklyReportPeople, entries: List<StoredDocument>?): WeeklyReportPeople {
         if (entries.isNullOrEmpty()) return people
-        return WeeklyReportPeople(engine.withMemberNames(people.users, entries) ?: rules(), people.operatives, people.userIdAliases)
+        return WeeklyReportPeople(engine.withMemberNames(people.users, entries) ?: rules(), people.operatives, people.userIdAliases, people.visitors)
     }
 
     /**

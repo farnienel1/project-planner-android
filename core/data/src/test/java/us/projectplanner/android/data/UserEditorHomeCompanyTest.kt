@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -14,6 +15,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
@@ -21,11 +23,14 @@ import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.SinkOp
 import us.projectplanner.android.data.write.cannedWriteRules
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.EditUserSections
 import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.text
 
 /**
  * A toggle, the trade, the leave settings and the mobile belong to the person's own company (RULEBOOK §11, 1.174.0, 1.179.0): Edit user asks
@@ -34,11 +39,16 @@ import us.projectplanner.android.rulebook.PlannedQuery
  * of them on the emulator (`UserEditRulesTest`).
  */
 class UserEditorHomeCompanyTest {
-    private object NoListener : PlannedListener {
+    /** [company]: the open company's document as the server has it now; null: it cannot be read. */
+    private class Listener(private val company: JsonObject? = null) : PlannedListener {
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = emptyFlow()
         override fun listenUsers(organizationId: String): Flow<PlannedRows> = emptyFlow()
         override fun listenOrganization(organizationId: String): Flow<PlannedRows> = emptyFlow()
-        override fun listenDocument(path: String): Flow<PlannedRows> = emptyFlow()
+        override fun listenDocument(path: String): Flow<PlannedRows> = when {
+            path != "organizations/org1" -> emptyFlow()
+            company == null -> flowOf(PlannedRows(emptyList(), fromCache = true, failedSources = 1))
+            else -> flowOf(PlannedRows(listOf(StoredDocument("org1", company)), fromCache = false, failedSources = 0))
+        }
     }
 
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
@@ -55,7 +65,7 @@ class UserEditorHomeCompanyTest {
     private fun accountOrMembership(home: JsonElement?, account: String, membership: String) =
         if (home == JsonPrimitive("org1")) account else membership
 
-    private val answers: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + cannedAccountRules + mapOf(
+    private val answers: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + cannedAccountRules + cannedStatusHere + mapOf(
         "homeCompanyEditRefusal" to { a ->
             asked += a[0].jsonObject
             cannedWriteRules.getValue("homeCompanyEditRefusal")(a)
@@ -125,9 +135,10 @@ class UserEditorHomeCompanyTest {
     private val admin = json("""{"id":"a1","role":"admin"}""")
     private val session = Session("a1", "a@x.test", "org1", "Org", "Europe/London", "admin", admin, admin)
 
+    private val members = json("""{"a1":"admin","U1":"operative"}""")
     private fun loaded(person: JsonObject, repairLevel: String? = null, isSelf: Boolean = false, linkedRow: LinkedRowInputs? = null) = EditUserState.Ready(
         summary = PersonState.Ready(person, "Operative", "", "active", "", "—", ProfilePay.Hidden, emptyList(), false, 0, false),
-        stored = person, person = person, roster = listOf(person), storedRoster = listOf(person), members = null,
+        stored = person, person = person, roster = listOf(person), storedRoster = listOf(person), members = members, creatorUserId = "a1",
         level = "operative", isSelf = isSelf, viewerIsAdmin = true, ghost = false, superAdmin = false, canEdit = true,
         sections = EditUserSections(true, true, true, true, true, true, true, trade = true),
         canChangeLineManager = true, canWriteName = true, permissionRows = emptyList(), candidates = emptyList(),
@@ -140,9 +151,9 @@ class UserEditorHomeCompanyTest {
     )
 
     private val sink = FakeSink()
-    private fun editor(rules: Map<String, (JsonArray) -> JsonElement> = answers): UserEditor {
+    private fun editor(rules: Map<String, (JsonArray) -> JsonElement> = answers, reads: UserDeleteReads = AddressReads(), company: JsonObject? = null): UserEditor {
         val engine = CannedEngine(rules)
-        return UserEditor(engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), NoListener, MutableStateFlow(true), readWaitMillis = 1_000, reads = AddressReads())
+        return UserEditor(engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), Listener(company), MutableStateFlow(true), readWaitMillis = 1_000, reads = reads)
     }
     private suspend fun save(edit: UserEdit, rules: Map<String, (JsonArray) -> JsonElement> = answers): UserEditSave = editor(rules).save(session, edit)
 
@@ -267,11 +278,8 @@ class UserEditorHomeCompanyTest {
         override suspend fun storedRow(organizationId: String, rowId: String): StoredRowRead = row
     }
 
-    /**
-     * Their row here follows what this save did here: the rule is given their account as it is stored, both companies, and
-     * the status only when this save, or the one whose copy is made again, changed it.
-     */
-    @Test fun theRowGetsTheirStatusHereOnlyWhenTheSaveChangedIt() = runTest {
+    /** Their Operatives row gets their name and number, by the rule that is given both companies. Their status here is never in that copy (1.191.0). */
+    @Test fun theCopyOnTheirRowNeverSaysTheirStatus() = runTest {
         val given = mutableListOf<JsonObject>()
         val rules = answers + mapOf<String, (JsonArray) -> JsonElement>(
             "linkedRosterRowFor" to { _ -> json("""{"id":"op1","data":{}}""") },
@@ -287,27 +295,164 @@ class UserEditorHomeCompanyTest {
         val engine = CannedEngine(rules)
         val writer = FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000)
         val rows = Rows()
-        val editor = UserEditor(engine, writer, NoListener, MutableStateFlow(true), readWaitMillis = 1_000, rowCopier = LinkedRowCopier(engine, writer, rows), reads = AddressReads())
-        val name = NameEdit("Samira", "Lee")
+        val editor = UserEditor(engine, writer, Listener(), MutableStateFlow(true), readWaitMillis = 1_000, rowCopier = LinkedRowCopier(engine, writer, rows), reads = AddressReads())
 
-        assertEquals(UserEditSave.Saved(), editor.save(session, UserEdit(page, name = name)))
+        assertEquals(UserEditSave.Saved(), editor.save(session, UserEdit(page, name = NameEdit("Samira", "Lee"))))
         assertEquals(listOf(JsonPrimitive("org1"), JsonPrimitive("org2"), JsonNull), given.last().let { listOf(it["organizationId"], it["homeOrganizationId"], it["activeHere"]) })
         assertEquals("their account as it is stored, with what was saved", listOf(JsonPrimitive(false), JsonPrimitive("Samira")), given.last().getValue("user").jsonObject.let { listOf(it["isActive"], it["firstName"]) })
         assertEquals("not made private by us", JsonPrimitive(false), given.last()["privatePay"])
 
         // `lineManagerChangeBlock` and `userActiveWrites` are canned for turning off.
         assertEquals(UserEditSave.Saved(), editor.save(session, UserEdit(page, active = false)))
-        assertEquals(JsonPrimitive(false), given.last()["activeHere"])
+        assertEquals(JsonNull, given.last()["activeHere"])
 
-        // The copy did not go through: made again it says the status it left behind, and without one it says none.
+        // The copy did not go through: it is made again when asked, and says no status either.
         rows.row = StoredRowRead.Failed("Missing or insufficient permissions.")
         assertTrue(editor.save(session, UserEdit(page, active = false)) is UserEditSave.SavedRowNotUpdated)
         rows.row = StoredRowRead.Found(JsonObject(emptyMap()))
         assertEquals(UserEditSave.Saved(), editor.save(session, UserEdit(page.copy(active = false), retryRow = true, retryActive = true)))
-        assertEquals(JsonPrimitive(false), given.last()["activeHere"])
-        assertEquals(UserEditSave.Saved(), editor.save(session, UserEdit(page.copy(active = false), retryRow = true)))
         assertEquals(JsonNull, given.last()["activeHere"])
         assertTrue("their account is never written", sink.written.none { it.first == "users/U1" })
+    }
+
+    // MARK: - 1.191.0: their status here goes on this company's own entries for them
+
+    private fun row(id: String, isActive: Boolean, userId: String = "U1") = StoredDocument(id, json("""{"userId":"$userId","isActive":$isActive}"""))
+    private val here = "users/U1/orgMemberships/org1"
+    private fun entries(membership: JsonObject = json("""{"role":"operative","accountActive":true}"""), failing: Set<String> = emptySet(), refused: Set<String> = emptySet()) = AddressReads(
+        operatives = listOf(row("op1", true), row("op2", false), row("op3", true, userId = "U2")), managers = listOf(row("mg1", true)),
+        documents = mapOf(here to membership), failing = failing, refused = refused,
+    )
+
+    /** What went out in the batch after the status itself: each document and its fields without the write stamp. */
+    private fun turned() = sink.batches.last().map { op -> op as SinkOp.UpdateDoc; op.path to op.fields - setOf("updatedAt", "updatedBy", "updatedFrom") }
+
+    @Test fun deactivateTurnsOffTheirEntriesAndNotesWhichInOneBatch() = runTest {
+        assertEquals(UserEditSave.Saved(), editor(reads = entries()).save(session, UserEdit(loaded(away), active = false)))
+        assertEquals("the status here first", here to false, sink.written.first().let { it.first to it.second["accountActive"] })
+        assertEquals("then their entries and the note, in one batch", listOf(3), sink.batches.map { it.size })
+        assertEquals(
+            listOf(
+                "organizations/org1/managers/mg1" to mapOf("isActive" to false),
+                "organizations/org1/operatives/op1" to mapOf("isActive" to false),
+                here to mapOf("entriesTurnedOff" to listOf("managers/mg1", "operatives/op1")),
+            ),
+            turned(),
+        )
+        val (entry, note) = sink.batches.last().map { (it as SinkOp.UpdateDoc).fields }.let { it.first() to it.last() }
+        assertEquals(listOf("a1", "android", "SERVER_TIME"), listOf(entry["updatedBy"], entry["updatedFrom"], entry["updatedAt"]))
+        assertEquals(setOf("entriesTurnedOff", "updatedAt"), note.keys)
+    }
+
+    @Test fun reactivateTurnsOnWhatDeactivateTurnedOffAndNothingElse() = runTest {
+        val off = AddressReads(
+            operatives = listOf(row("op1", false), row("op2", false)), managers = listOf(row("mg1", false)),
+            documents = mapOf(here to json("""{"role":"operative","accountActive":false,"entriesTurnedOff":["operatives/op1"]}""")),
+        )
+        assertEquals(UserEditSave.Saved(), editor(reads = off).save(session, UserEdit(loaded(away).copy(active = false), active = true)))
+        assertEquals(listOf("organizations/org1/operatives/op1" to mapOf("isActive" to true), here to mapOf<String, Any?>("entriesTurnedOff" to "DELETE")), turned())
+    }
+
+    /** A save that leaves the status alone reads and turns nothing; nor does one of this company's own people, or of an account that names none. */
+    @Test fun nobodyElsesEntriesAreTurned() = runTest {
+        val named = entries()
+        assertEquals(UserEditSave.Saved(), editor(reads = named).save(session, UserEdit(loaded(away), name = NameEdit("Samira", "Lee"))))
+        assertEquals("the name looks the lists through; whose entries they are is not asked", listOf("organizations/org1/operatives", "organizations/org1/managers"), named.asked.map { it.first })
+        assertFalse(here in named.opened)
+        val reads = entries()
+        for (person in listOf(home, noCompany)) assertEquals(UserEditSave.Saved(), editor(reads = reads).save(session, UserEdit(loaded(person), active = false)))
+        assertEquals(emptyList<Any>(), reads.asked)
+        assertTrue(sink.written.none { "/operatives/" in it.first || "/managers/" in it.first })
+    }
+
+    /** Whoever may not read their membership writes the entries, with no note. */
+    @Test fun aMembershipThatMayNotBeReadHasNoNote() = runTest {
+        assertEquals(UserEditSave.Saved(), editor(reads = entries(refused = setOf(here))).save(session, UserEdit(loaded(away), active = false)))
+        assertEquals(listOf("organizations/org1/managers/mg1", "organizations/org1/operatives/op1"), turned().map { it.first })
+    }
+
+    /** Something could not be read: the status here stands, no entry is touched, the page says so, and Try again finishes it. */
+    @Test fun entriesThatCannotBeReadAreFinishedByTryAgain() = runTest {
+        for (gone in listOf("operatives", "managers", "userEmails", here)) {
+            sink.written.clear()
+            val out = editor(reads = entries(failing = setOf(gone))).save(session, UserEdit(loaded(away), active = false))
+            assertTrue("$gone: $out", out is UserEditSave.SavedRowNotUpdated)
+            assertEquals("$gone: the status alone", listOf(here), sink.written.map { it.first })
+        }
+        assertEquals("no entry was touched", emptyList<Any>(), sink.batches)
+        assertEquals(UserEditSave.Saved(), editor(reads = entries()).save(session, UserEdit(loaded(away).copy(active = false), retryRow = true, retryActive = true)))
+        assertEquals("the entries, not the status again", listOf(3), sink.batches.map { it.size })
+    }
+
+    /** Somebody of another company is not only an operative here: a save that fails later still says their entries are not updated, so Try again stays. */
+    @Test fun aSaveThatFailsLaterKeepsSayingTheirEntriesAreNotUpdated() = runTest {
+        sink.answerAtOnce = Result.failure(Refusal("unavailable"))
+        suspend fun saved(edit: UserEdit) = editor(reads = entries()).save(session, edit) as UserEditSave.Failed
+        val edit = UserEdit(loaded(away).copy(active = false), name = NameEdit("Samira", "Lee"))
+        assertTrue(saved(edit.copy(retryRow = true, retryActive = true)).rowNotUpdated)
+        assertFalse("nothing was left behind", saved(edit).rowNotUpdated)
+    }
+
+    // MARK: - 1.191.0: who made the company is known first
+
+    /** The company's document has not been read by the page: it is read now, and without it nothing of the save goes out. */
+    @Test fun nothingChangesWhileNobodyKnowsWhoMadeTheCompany() = runTest {
+        val unread = loaded(away).copy(creatorUserId = null, members = null)
+        val said = "This company's details could not be read, so nothing was changed. Try again."
+        assertEquals(UserEditSave.Failed(said), save(UserEdit(unread, active = false)))
+        assertEquals(UserEditSave.Failed(said), save(UserEdit(unread.copy(repairLevel = "operative"))))
+        assertEquals(UserEditSave.Failed(said), editor().changeType(session, unread, "manager", emptyMap()))
+        val nobodys = loaded(noCompany).copy(creatorUserId = null, members = null)
+        assertEquals(UserEditSave.Failed(said), editor().changeType(session, nobodys, "manager", emptyMap()))
+        assertEquals(emptyList<Any>(), sink.written)
+        // Read now: it goes on.
+        val company = JsonObject(mapOf("creatorUserId" to JsonPrimitive("a1"), "members" to members))
+        assertEquals(UserEditSave.Saved(), editor(company = company).save(session, UserEdit(unread, active = false)))
+        assertEquals(listOf(here), sink.written.map { it.first })
+    }
+
+    /** The creator of this company, whose own company is another one, stays on; the mark of their own company says nothing here. */
+    @Test fun theSuperAdminHereIsNotTurnedOff() = runTest {
+        assertEquals(UserEditSave.Refused("The Super Admin cannot be deactivated."), save(UserEdit(loaded(away).copy(creatorUserId = "U1"), active = false)))
+        assertEquals(emptyList<Any>(), sink.written)
+        val marked = JsonObject(away + ("isSuperAdmin" to JsonPrimitive(true)))
+        assertEquals(UserEditSave.Saved(), save(UserEdit(loaded(marked), active = false)))
+        assertEquals(listOf(here), sink.written.map { it.first })
+        assertEquals(UserEditSave.RulesUnavailable, save(UserEdit(loaded(away), active = false), answers - "isSuperAdminHere"))
+    }
+
+    // MARK: - 1.191.0: an account that names no company
+
+    /** The rule is given a blank company, who made this one and its list; what it writes goes in the one batch with the rest of the save. */
+    @Test fun theLevelOfAnAccountThatNamesNoCompanyIsSavedWithTheRest() = runTest {
+        val given = mutableListOf<JsonObject>()
+        val plan = "accountTypeChangeWrites" to { a: JsonArray ->
+            given += a[0].jsonObject
+            json("""{"ok":true,"role":"operative","note":null,"writes":[
+                {"path":"organizations/org1","kind":"organizationMember","fields":{"members.U1":"operative"}},
+                {"path":"$here","kind":"membership","role":"operative","permissions":{"operativeMode":true}}]}""")
+        }
+        val edit = UserEdit(loaded(noCompany, repairLevel = "operative"), toggles = mapOf("materials" to true))
+        assertEquals(UserEditSave.Saved(), save(edit, answers + plan))
+        assertEquals("one batch", listOf(listOf("users/U1", "organizations/org1", here)), sink.batches.map { ops -> ops.map { it.path } })
+        val asked = given.single()
+        assertTrue("never the open company in its place: ${asked["person"]}", asked.getValue("person").jsonObject.text("organizationId").isNullOrBlank())
+        assertEquals(listOf(JsonPrimitive("a1"), members), listOf(asked["creatorUserId"], asked["members"]))
+        // Refused: neither the level nor the toggle is stored.
+        sink.batches.clear()
+        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        val out = save(edit, answers + plan)
+        assertTrue("$out", out is UserEditSave.Failed && !out.partly)
+        assertEquals(1, sink.batches.size)
+    }
+
+    /** Whatever is saved of them here, the status on the account of another company's person is not sent (1.191.0, point 4). */
+    @Test fun noSaveSendsTheStatusOfAnotherCompanysAccount() = runTest {
+        for (active in listOf(null, false)) for (level in listOf(null, "operative")) {
+            save(UserEdit(loaded(away, repairLevel = level), name = NameEdit("Samira", "Lee"), lineManagers = LineManagerPick(listOf("m2"), none = false), active = active))
+        }
+        assertTrue(sink.written.isNotEmpty())
+        assertEquals(emptyList<Any>(), sink.written.filter { "isActive" in it.second })
     }
 
     // MARK: - The order in the person's own company

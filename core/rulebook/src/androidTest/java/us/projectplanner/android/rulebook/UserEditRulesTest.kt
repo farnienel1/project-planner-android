@@ -123,12 +123,46 @@ class UserEditRulesTest {
         val active = answered(engine.userActiveWrites("org1", roster[2], false, roster))
         assertEquals(listOf("users/o1", "users/o1/orgMemberships/org1"), active.map { it.path })
         assertEquals(listOf("userProfile", "membership"), active.map { it.kind })
-        val plan = engine.accountTypeChangeWrites(operative, "manager", "org1", roster, objOf("""{"operatives":true}"""), objOf("""{"a1":"admin","m1":"manager","o1":"operative"}"""))
+        val plan = engine.accountTypeChangeWrites(operative, "manager", "org1", roster, objOf("""{"operatives":true}"""), objOf("""{"a1":"admin","m1":"manager","o1":"operative"}"""), "a1")
         plan as AccountTypeChange.Plan
         assertEquals("manager", plan.role)
         assertEquals(listOf("userProfile", "organizationMember", "membership"), plan.writes.map { it.kind })
-        val refused = engine.accountTypeChangeWrites(operative, "boss", "org1", emptyList(), null, null)
+        val refused = engine.accountTypeChangeWrites(operative, "boss", "org1", emptyList(), null, null, "a1")
         assertEquals(AccountTypeChange.Refused("invalid", "Choose a user type."), refused)
+    }
+
+    private fun samples(function: String): List<JsonObject> = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray
+        .map { it.jsonObject }.filter { it.getValue("function").jsonPrimitive.content == function }
+    private fun JsonObject.textOrNull(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
+
+    /** 1.191.0: the level of somebody of another company, of the company's creator, and of an account that names no company. */
+    @Test fun aLevelInACompanyThatIsNotTheirOwnIsTheContracts() = runTest {
+        val all = samples("accountTypeChangeWrites").filter { it.textOrNull("name")!!.startsWith("1.191.0") }
+        assertTrue(all.size >= 5)
+        for (one in all) {
+            val input = one.getValue("input").jsonObject
+            val want = one.getValue("expected").jsonObject
+            val answer = engine.accountTypeChangeWrites(
+                input.getValue("person").jsonObject, input.textOrNull("kind")!!, input.textOrNull("organizationId")!!, emptyList(), null, input["members"] as? JsonObject, input.textOrNull("creatorUserId"),
+            )
+            val name = one.textOrNull("name")
+            if (!want.getValue("ok").jsonPrimitive.boolean) assertEquals(name, AccountTypeChange.Refused(want.textOrNull("reason")!!, want.textOrNull("message")!!), answer)
+            else assertEquals(
+                name, want.getValue("writes").jsonArray.map { it.jsonObject }.map { it.textOrNull("path") to (it["fields"] ?: JsonObject(emptyMap())) },
+                (answer as AccountTypeChange.Plan).writes.map { it.path to it.fields },
+            )
+        }
+    }
+
+    /** 1.191.0: the account of somebody of another company is not written when Super Admin is passed on. */
+    @Test fun theTransferLeavesAnotherCompanysAccountAlone() = runTest {
+        val one = samples("superAdminTransferWrites").first { "own company is another one" in it.textOrNull("name")!! }
+        val input = one.getValue("input").jsonObject
+        val here = input.textOrNull("organizationId")!!
+        // The outgoing one's row as the app has it: it names the open company, their own beside it.
+        val roster = input.getValue("roster").jsonArray.map { it.jsonObject }.map { JsonObject(it + mapOf("homeOrganizationId" to it.getValue("organizationId"), "organizationId" to JsonPrimitive(here))) }
+        val writes = answered(engine.superAdminTransferWrites(here, input.textOrNull("fromUserId")!!, input.textOrNull("toUserId")!!, input.textOrNull("previousCreatorUserId"), roster))
+        assertEquals(one.getValue("expected").jsonArray.map { it.jsonObject }.map { it.textOrNull("path") to it["fields"] }, writes.map { it.path to it.fields })
     }
 
     /** iOS `UserStore.transferSuperAdmin`: the organisation, the new Super Admin and the outgoing one, for one batch. */
@@ -166,10 +200,13 @@ class UserEditRulesTest {
     /** Only the Super Admin, on their own page; the company's creator is one with nothing stored. */
     @Test fun changeSuperAdminIsOfferedToTheSuperAdminAlone() = runTest {
         val flagged = JsonObject(admin + ("isSuperAdmin" to JsonPrimitive(true)))
-        assertEquals(true, engine.canChangeSuperAdmin(flagged, flagged, null))
-        assertEquals(true, engine.canChangeSuperAdmin(admin, admin, "a1"))
-        assertEquals(false, engine.canChangeSuperAdmin(admin, admin, "b1"))
-        assertEquals(false, engine.canChangeSuperAdmin(flagged, manager, "a1"))
+        assertEquals(true, engine.canChangeSuperAdmin(flagged, flagged, null, "org1"))
+        assertEquals(true, engine.canChangeSuperAdmin(admin, admin, "a1", "org1"))
+        assertEquals(false, engine.canChangeSuperAdmin(admin, admin, "b1", "org1"))
+        assertEquals(false, engine.canChangeSuperAdmin(flagged, manager, "a1", "org1"))
+        // 1.191.0: the mark is their own company's; in another one only who made it.
+        assertEquals(false, engine.canChangeSuperAdmin(flagged, flagged, "b1", "org2"))
+        assertEquals(true, engine.canChangeSuperAdmin(admin, admin, "a1", "org2"))
     }
 
     /** By name since 1.188.0 (point 129): another administrator who has signed up and is active. */

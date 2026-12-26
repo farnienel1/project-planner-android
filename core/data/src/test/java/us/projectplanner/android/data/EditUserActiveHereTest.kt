@@ -1,78 +1,35 @@
 package us.projectplanner.android.data
 
-import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
-import us.projectplanner.android.data.write.CannedEngine
-import us.projectplanner.android.rulebook.StoredDocument
 
 /**
- * Known issue #734: whether somebody at home in another company is active in this one ([activeHere]), from their
- * membership and `organizationMemberActive`. The real rule is asked on the emulator (`OrganizationRosterRulesTest`), the
- * whole page in `PeopleDataTest`, and through the security rules in `PeopleOvertimeRulesEmulatorTest`.
+ * Known issues #734 and #878: what Edit user says of whether somebody at home in another company is active in this one
+ * ([activeHere]), from the people list, which has it by `isActiveHere` (`OrganizationVisitorsTest`; the real rule,
+ * `OrganizationRosterRulesTest`). The whole page is in `PeopleDataTest`, the security rules in `PeopleOvertimeRulesEmulatorTest`.
  */
 class EditUserActiveHereTest {
-    private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
+    private fun ask(isActive: Boolean?, mayRead: Boolean = true, unread: StatusUnread? = null, offline: Boolean = false) = activeHere(isActive, mayRead, unread, offline)
 
-    /** Turned off in their own company. */
-    private val vic = json("""{"id":"V1","organizationId":"org2","role":"operative","isActive":false}""")
-    private val company = json("""{"creatorUserId":"a1","members":{"V1":"operative"}}""")
-    private val session = Session("a1", "a@x.test", "org1", "Org", "Europe/London", "admin", JsonObject(emptyMap()), JsonObject(emptyMap()))
-
-    /** What the rule was asked, in order. */
-    private val asked = mutableListOf<JsonObject>()
-    private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
-        "organizationMemberActive" to { a ->
-            val input = a[0].jsonObject.also { asked += it }
-            val off = (input["membership"] as? JsonObject)?.get("accountActive") == JsonPrimitive(false)
-            JsonObject(mapOf("member" to JsonPrimitive(true), "active" to JsonPrimitive(!off)))
-        },
-    )
-
-    private fun membership(vararg documents: StoredDocument, fromCache: Boolean = false, failed: Int = 0) =
-        MembershipRead.Read(PlannedRows(documents.toList(), fromCache, failed))
-    private fun here(accountActive: Boolean) = StoredDocument("org1", json("""{"role":"operative","accountActive":$accountActive}"""))
-
-    private suspend fun ask(read: MembershipRead, mayRead: Boolean = true, offline: Boolean = false, answers: Map<String, (JsonArray) -> JsonElement> = rules) =
-        activeHere(CannedEngine(answers), session, vic, company, mayRead, read, offline)
-
-    @Test fun theMembershipOfThisCompanySaysIt() = runTest {
-        assertEquals(ActiveHere.Known(true), ask(membership(here(accountActive = true))))
-        assertEquals(ActiveHere.Known(false), ask(membership(here(accountActive = false))))
-        assertEquals("the phone's own copy is what the app shows until the server answers", ActiveHere.Known(false), ask(membership(here(accountActive = false), fromCache = true)))
-        val input = asked.first()
-        assertEquals(JsonPrimitive("org1") to JsonPrimitive("V1"), input["organizationId"] to input["userId"])
-        assertEquals(company to vic, input["organization"] to input["user"])
+    @Test fun whatTheListHasIsWhatThePageSays() {
+        for (mayRead in listOf(true, false)) for (active in listOf(true, false)) assertEquals(ActiveHere.Known(active), ask(active, mayRead))
     }
 
-    @Test fun noMembershipOfItsOwnIsAnAnswerOnceTheServerHasGivenIt() = runTest {
-        assertEquals(ActiveHere.Known(true), ask(membership()))
-        assertEquals(JsonNull, asked.single()["membership"])
-    }
-
-    @Test fun nothingIsGuessedWhileItIsNotKnown() = runTest {
+    /** Who may turn them on or off: no switch at a status nobody has read, on any of these. */
+    @Test fun nothingIsGuessedWhileItIsNotKnown() {
         val loading = ActiveHere.Waiting(EditUserState.Loading)
         val unavailable = ActiveHere.Waiting(EditUserState.RulesUnavailable)
-        assertEquals(loading, ask(MembershipRead.NotAsked))
-        assertEquals(loading, ask(MembershipRead.Unread))
-        assertEquals("the phone has none; the server may", loading, ask(membership(fromCache = true)))
-        assertEquals("offline", unavailable, ask(membership(fromCache = true), offline = true))
-        assertEquals("refused or failed", unavailable, ask(membership(fromCache = true, failed = 1)))
-        assertTrue(asked.isEmpty())
-        assertEquals("no answer from the rules", unavailable, ask(membership(), answers = emptyMap()))
+        for (active in listOf(true, false)) {
+            assertEquals("the server has not answered yet", loading, ask(active, unread = StatusUnread(fromCache = true, failedSources = 0)))
+            assertEquals("offline", unavailable, ask(active, unread = StatusUnread(fromCache = true, failedSources = 0), offline = true))
+            assertEquals("refused or failed", unavailable, ask(active, unread = StatusUnread(fromCache = true, failedSources = 1)))
+        }
+        assertEquals("no status on the row", unavailable, ask(null))
     }
 
-    /** Who may is `editUserAccess`'s answer (`PeopleDataTest`): not a manager with Operatives. */
-    @Test fun aViewerWhoMayNotReadItIsNotTold() = runTest {
-        assertEquals(ActiveHere.NotTold, ask(MembershipRead.NotAsked, mayRead = false))
-        assertTrue(asked.isEmpty())
+    /** A manager with Operatives, who may not change it: the page does not say, and stays open. */
+    @Test fun aViewerWhoMayNotChangeItIsNotTold() {
+        assertEquals(ActiveHere.NotTold, ask(true, mayRead = false, unread = StatusUnread(fromCache = false, failedSources = 1)))
+        assertEquals(ActiveHere.NotTold, ask(false, mayRead = false, unread = StatusUnread(fromCache = true, failedSources = 0), offline = true))
     }
 }

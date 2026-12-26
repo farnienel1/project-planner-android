@@ -281,7 +281,53 @@ class LinkedRosterRowRulesTest {
         )
     }
 
+    // MARK: - Every entry of somebody of another company (1.191.0)
+
+    private fun samples(function: String): List<JsonObject> = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray
+        .map { it.jsonObject }.filter { it.getValue("function").jsonPrimitive.content == function }
+        .also { assertTrue("the contract has samples of $function", it.size >= 10) }
+    private fun JsonObject.stored() = StoredDocument(getValue("id").jsonPrimitive.content, getValue("data").jsonObject)
+    private fun JsonObject.docs(key: String) = (this[key] as? JsonArray).orEmpty().map { it.jsonObject }
+
+    /** A sample's company, as the app gives it: both lists, its own people and its email claims. */
+    private fun JsonObject.staff() = CompanyStaff(
+        rows = docs("rows").map { StaffRow(it.getValue("collection").jsonPrimitive.content, it.stored()) },
+        users = docs("users").map { it.stored() },
+        emailClaims = (this["emailClaims"] as? JsonObject)?.mapValues { it.value.jsonPrimitive.content },
+    )
+
+    @Test fun theirOwnEntriesAreTheContracts() = runTest {
+        for (one in samples("ownStaffRows")) {
+            val input = one.getValue("input").jsonObject
+            val want = one.getValue("expected").jsonArray.map { it.jsonObject }.map { StaffRow(it.getValue("collection").jsonPrimitive.content, it.stored()) }
+            assertEquals("${one["name"]}", want, engine.ownStaffRows(input.getValue("organizationId").jsonPrimitive.content, input.getValue("user").jsonObject.stored(), input.staff()))
+        }
+    }
+
+    /** What Deactivate and Reactivate here write on them, and the note of which went off. */
+    @Test fun turningTheirEntriesOffAndOnIsTheContracts() = runTest {
+        for (one in samples("staffRowsActiveWrites")) {
+            val input = one.getValue("input").jsonObject
+            val want = one.getValue("expected").jsonObject
+            val note = want.getValue("membership").jsonObject
+            val answer = engine.staffRowsActiveWrites(
+                input.getValue("organizationId").jsonPrimitive.content, input["homeOrganizationId"], input.getValue("user").jsonObject.stored(), input.staff(),
+                input["membership"] as? JsonObject, input.getValue("isActive").jsonPrimitive.booleanOrNull!!, input.getValue("level").jsonPrimitive.content,
+            )
+            assertEquals("${one["name"]}", StaffRowsActive(
+                want.docs("entries").map { StaffRowActive(it.getValue("collection").jsonPrimitive.content, it.getValue("id").jsonPrimitive.content, it.getValue("isActive").jsonPrimitive.booleanOrNull!!) },
+                note.getValue("set").jsonObject, note.getValue("remove").jsonArray.map { it.jsonPrimitive.content },
+            ), answer)
+        }
+    }
+
     // MARK: - The email claims (1.172.0, P61)
+
+    @Test fun whoseEachClaimIs() = runTest {
+        val claims = listOf(JsonObject(mapOf("userId" to JsonPrimitive(" u-Jo "))), JsonObject(emptyMap()), JsonObject(mapOf("userId" to JsonPrimitive("u-2"))))
+        assertEquals(listOf(Answered("u-Jo"), Answered<String>(null), Answered("u-2")), engine.parseUserEmailClaims(claims))
+        assertEquals(emptyList<Answered<String>>(), engine.parseUserEmailClaims(emptyList()))
+    }
 
     @Test fun theClaimsPathAndOwner() = runTest {
         assertEquals(Answered("organizations/ORG-1/userEmails/jo@x.test"), engine.userEmailClaimPath(" ORG-1 ", " Jo@X.test "))

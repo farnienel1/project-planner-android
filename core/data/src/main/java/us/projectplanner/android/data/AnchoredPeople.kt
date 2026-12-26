@@ -6,15 +6,18 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.CompanyStaff
 import us.projectplanner.android.rulebook.RosterAnchors
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.WeeklyReportWords
 import us.projectplanner.android.rulebook.effectivePermissions
+import us.projectplanner.android.rulebook.isActiveHere
 import us.projectplanner.android.rulebook.memberNamesCollection
 import us.projectplanner.android.rulebook.organizationLevelFor
 import us.projectplanner.android.rulebook.organizationPayPeople
 import us.projectplanner.android.rulebook.ownDocumentCountsIn
+import us.projectplanner.android.rulebook.ownStaffRows
 import us.projectplanner.android.rulebook.rosterAnchors
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.weeklyReportWords
@@ -48,15 +51,28 @@ class AnchoredPeopleFound(val documents: List<StoredDocument>, val unread: List<
  * The Weekly report asks [readEach] instead and names both (§7, `weeklyReportUnreadNames`, `weeklyReportUnreadNotice`).
  *
  * Their document is given on as stored, with their level replaced by this company's and their other company's pay taken off
- * ([personHere]), so `isActive` is the stored one (P622). Each page lays this company's own pay profile over it, as over
+ * ([personHere]), and with whether they are active here in place of the status on their account (`isActiveHere`, 1.191.0;
+ * [withStatus]). Each page lays this company's own pay profile over it, as over
  * everybody's. For the Weekly report and the Payrun Snapshot, which must be whole; the other pages have these people live
  * from [OrganizationData.users].
  *
  * One instance is one opening of a page: what was read is kept, so a live change reads only new people and refused ones.
  */
-class AnchoredPeople(private val engine: RulebookEngine, private val reads: UserDeleteReads, private val organizationId: String) {
+class AnchoredPeople(
+    private val engine: RulebookEngine,
+    private val reads: UserDeleteReads,
+    private val organizationId: String,
+    /** False: who is active is not asked for by this page, so nothing is read for it and `isActive` is the account's own. */
+    private val readsStatus: Boolean = true,
+) {
     /** By id; null for a document that is not there. */
     private val answered = mutableMapOf<String, JsonObject?>()
+
+    /** Their memberships here by id: null for one that is not there, or not this viewer's to read. */
+    private val memberships = mutableMapOf<String, JsonObject?>()
+
+    /** This company's own `operatives` and `managers` entries and email claims, once read. */
+    private var staff: List<List<StoredDocument>>? = null
 
     /** [readEach], for a page that stops when a read failed and goes on without somebody the server refuses. */
     suspend fun read(listed: List<JsonObject>, organization: JsonObject, signedInUserId: String): AnchoredPeopleRead {
@@ -79,7 +95,8 @@ class AnchoredPeople(private val engine: RulebookEngine, private val reads: User
         suspend fun anchors(people: List<JsonObject>, missing: List<String>): RosterAnchors? =
             engine.rosterAnchors(organizationId, people.map(::rosterFields), members, creator, signedInUserId, missing)
 
-        val wanted = anchors(listed, emptyList())?.unreadIds ?: return null
+        // An id that cannot be a document's is nobody's.
+        val wanted = anchors(listed, emptyList())?.unreadIds?.filterNot { '/' in it } ?: return null
         if (wanted.isEmpty()) return AnchoredPeopleFound(emptyList(), emptyList())
         val refused = mutableSetOf<String>()
         coroutineScope {
@@ -94,10 +111,50 @@ class AnchoredPeople(private val engine: RulebookEngine, private val reads: User
         val found = wanted.mapNotNull { id -> answered[id]?.let { StoredDocument(id, it) } }
         val missing = wanted.filter { it in answered && answered[it] == null }
         val left = anchors(listed + found.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }, missing) ?: return null
+        val here = found.map { engine.personHere(organizationId, it, members?.text(it.id), creator) ?: return null }
+        val status = if (!readsStatus) AnchoredPeopleFound(here.map { it.document }, emptyList()) else withStatus(here, listed.mapNotNull { row -> row.text("id")?.let { StoredDocument(it, row) } }) ?: return null
         return AnchoredPeopleFound(
-            documents = found.map { engine.personHere(organizationId, it, members?.text(it.id), creator)?.document ?: return null },
-            unread = left.unreadIds.map { UnreadPerson(it, refused = it in refused) },
+            documents = status.documents,
+            unread = left.unreadIds.filterNot { '/' in it }.map { UnreadPerson(it, refused = it in refused) } + status.unread,
         )
+    }
+
+    /**
+     * [people] with whether each whose own company is another one is active here (`isActiveHere`): from their membership of this
+     * company, or without one, or when it is refused, from this company's own entries for them (`ownStaffRows`; [listed]: the
+     * company's own people). Anything else that could not be read leaves them among [AnchoredPeopleFound.unread]: nobody is
+     * paid, or left out, on a guess. Null: no answer.
+     */
+    private suspend fun withStatus(people: List<PersonHere>, listed: List<StoredDocument>): AnchoredPeopleFound? {
+        val away = people.filter { it.visiting }.map { it.document }
+        val unread = mutableSetOf<String>()
+        coroutineScope {
+            away.map { it.id }.filterNot(memberships::containsKey).map { id -> async { id to reads.document("users/$id/orgMemberships/$organizationId") } }.awaitAll()
+        }.forEach { (id, answer) ->
+            when (answer) {
+                is ServerRead.Found -> memberships[id] = answer.value
+                is ServerRead.Failed -> if (answer.refused) memberships[id] = null else unread += id
+            }
+        }
+        val without = away.filter { it.id !in unread && memberships[it.id] == null }
+        var company: CompanyStaff? = null
+        if (without.isNotEmpty()) {
+            val lists = staff ?: coroutineScope {
+                listOf(STAFF_OPERATIVES, STAFF_MANAGERS, STAFF_EMAIL_CLAIMS).map { name -> async { reads.collection(organizationId, name) } }.awaitAll()
+            }.takeIf { lists -> lists.all { it != null } }?.filterNotNull()?.also { staff = it }
+            if (lists == null) unread += without.map { it.id }
+            else company = engine.companyStaff(lists[0], lists[1], listed + people.filterNot { it.visiting }.map { it.document }, lists[2]) ?: return null
+        }
+        val documents = people.mapNotNull { person ->
+            val document = person.document
+            if (!person.visiting) return@mapNotNull document
+            if (document.id in unread) return@mapNotNull null
+            val membership = memberships[document.id]
+            val rows = company?.takeIf { membership == null }?.let { engine.ownStaffRows(organizationId, asStaffOf(organizationId, document), it) ?: return null }.orEmpty()
+            val active = engine.isActiveHere(organizationId, JsonObject(document.data + ("id" to JsonPrimitive(document.id))), membership, rows.map { it.document.data }) ?: return null
+            StoredDocument(document.id, JsonObject(document.data + ("isActive" to JsonPrimitive(active))))
+        }
+        return AnchoredPeopleFound(documents, unread.map { UnreadPerson(it, refused = false) })
     }
 }
 

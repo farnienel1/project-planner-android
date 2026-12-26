@@ -1918,6 +1918,7 @@ var ProjectPlannerCanonical = (() => {
     invoiceLines: () => invoiceLines,
     invoicingPeriod: () => invoicingPeriod,
     invoicingToFirestore: () => invoicingToFirestore,
+    isActiveHere: () => isActiveHere,
     isAdminOutsideOperativeMode: () => isAdminOutsideOperativeMode,
     isAnonymisedDeletedProfile: () => isAnonymisedDeletedProfile,
     isBillableSelfEmployedDay: () => isBillableSelfEmployedDay,
@@ -1960,6 +1961,7 @@ var ProjectPlannerCanonical = (() => {
     isStandardWorkingWeekday: () => isStandardWorkingWeekday,
     isSubcontractorDocumentKind: () => isSubcontractorDocumentKind,
     isSuperAdminAccount: () => isSuperAdminAccount,
+    isSuperAdminHere: () => isSuperAdminHere,
     isTaskActive: () => isTaskActive,
     isTaskCompleted: () => isTaskCompleted,
     isTaskOverdue: () => isTaskOverdue,
@@ -2531,6 +2533,7 @@ var ProjectPlannerCanonical = (() => {
     ownLeaveRowAction: () => ownLeaveRowAction,
     ownQualificationReminders: () => ownQualificationReminders,
     ownReadIdsForAccount: () => ownReadIdsForAccount,
+    ownStaffRows: () => ownStaffRows,
     ownTimesheetManagerBookings: () => ownTimesheetManagerBookings,
     ownTimesheetPerPeriod: () => ownTimesheetPerPeriod,
     paidHoursForNamedSlot: () => paidHoursForNamedSlot,
@@ -3015,6 +3018,7 @@ var ProjectPlannerCanonical = (() => {
     splitCsvRecords: () => splitCsvRecords,
     stableManagerId: () => stableManagerId,
     staffAccountRoleOf: () => staffAccountRoleOf,
+    staffRowsActiveWrites: () => staffRowsActiveWrites,
     staffTradeComplete: () => staffTradeComplete,
     staffTradeLabel: () => staffTradeLabel,
     standardBreakWindow: () => standardBreakWindow,
@@ -4954,7 +4958,11 @@ var ProjectPlannerCanonical = (() => {
       return { ok: false, reason: "invalid", message: "Choose a user type." };
     }
     const otherCompany = person.organizationId != null && String(person.organizationId).trim() !== "" && !sameOrg(person.organizationId, org);
-    if (storedPermissionFlag(person, "isSuperAdmin") === true && kind !== "admin") {
+    const givenMembers = input.members && typeof input.members === "object" ? input.members : {};
+    const listedOnly = (person.organizationId == null || String(person.organizationId).trim() === "") && Object.keys(givenMembers).some((key11) => key11.trim().toLowerCase() === uid.toLowerCase());
+    const creator = typeof input.creatorUserId === "string" ? input.creatorUserId.trim().toLowerCase() : "";
+    const superAdmin = creator !== "" && (otherCompany || listedOnly) ? creator === uid.toLowerCase() : storedPermissionFlag(person, "isSuperAdmin") === true;
+    if (superAdmin && kind !== "admin") {
       return { ok: false, reason: "super_admin", message: ACCOUNT_TYPE_SUPER_ADMIN_MESSAGE };
     }
     const permissions = accountTypeWritePermissions(kind, person, input.permissions ?? null);
@@ -4967,7 +4975,7 @@ var ProjectPlannerCanonical = (() => {
     }
     fields.isSuperAdmin = kind === "admin" && storedPermissionFlag(person, "isSuperAdmin") === true;
     if (kind !== "admin" && person.hasNoLineManager === true) fields.hasNoLineManager = false;
-    const writes = otherCompany ? [] : [{ path: `users/${uid}`, kind: "userProfile", fields }];
+    const writes = otherCompany || listedOnly ? [] : [{ path: `users/${uid}`, kind: "userProfile", fields }];
     const levelOnly = { role: kind, isSuperAdmin: false };
     for (const key11 of levelFlags2) {
       levelOnly[key11] = permissions[key11];
@@ -22503,8 +22511,8 @@ Replace the booking anyway?`,
   // lib/canonical/rulebookStamp.ts
   function rulebookStamp() {
     return {
-      version: true ? "1.190.0" : "",
-      sha256: true ? "27d86cd9bf783837579d5f53bed016dd8876d3d224caad7fedcc89c2d932eba1" : ""
+      version: true ? "1.191.0" : "",
+      sha256: true ? "ae54c758145dccf8295fedc4e092a1d3b431ff49169e4b7d4377d951483911a3" : ""
     };
   }
   function rulebookVersionLabel(version) {
@@ -26746,7 +26754,7 @@ Replace the booking anyway?`,
     const actorRole = actor.role;
     if (!actorRole || actorRole.isOperativeMode) return "not_admin";
     const actorIsAdmin = actorRole.isAdmin || actorRole.isSuperAdmin;
-    const elsewhere = ownCompanyIsAnother({ organizationId: options?.organizationId, homeOrganizationId: target.homeOrganizationId });
+    const elsewhere2 = ownCompanyIsAnother({ organizationId: options?.organizationId, homeOrganizationId: target.homeOrganizationId });
     if (!actorIsAdmin) {
       if (!(actorRole.isManager && options?.actorManagesOperatives === true)) return "not_admin";
       const operativesRoster = options?.roster ?? null;
@@ -26755,7 +26763,7 @@ Replace the booking anyway?`,
       const targetRole = target.role;
       const operativeOnly = !!targetRole && targetRole.isOperativeMode && !targetRole.isAdmin && !targetRole.isSuperAdmin && !targetRole.isManager;
       if (!operativeOnly) return "operatives_only";
-      return elsewhere ? "other_company" : null;
+      return elsewhere2 ? "other_company" : null;
     }
     const roster = options?.roster ?? null;
     const actorIds = new Set(personIdSet(actor, roster).map(key4));
@@ -26764,7 +26772,7 @@ Replace the booking anyway?`,
     if (target.role?.isSuperAdmin) return "super_admin";
     const creator = key4(options?.creatorUserId);
     if (creator && targetIds.includes(creator)) return "creator";
-    if (elsewhere) return "other_company";
+    if (elsewhere2) return "other_company";
     if (actorRole.isSuperAdmin) return null;
     if (target.role?.isAdmin || target.role?.isSuperAdmin) return "admin_needs_super_admin";
     return null;
@@ -27117,9 +27125,13 @@ Replace the booking anyway?`,
       "permissions.timesheetSelfSign": true
     };
     const inOrg = (row4) => sameOrg2(row4.organizationId, org);
-    writes.push({ path: `users/${to}`, kind: "userProfile", fields: { ...promote } });
+    const elsewhere2 = (id2) => {
+      const row4 = rows5.find((candidate) => idKey(candidate.id) === idKey(id2));
+      return ownCompanyIsAnother({ organizationId: org, homeOrganizationId: row4?.homeOrganizationId || row4?.organizationId });
+    };
+    if (!elsewhere2(to)) writes.push({ path: `users/${to}`, kind: "userProfile", fields: { ...promote } });
     for (const row4 of rows5) {
-      if (idKey(row4.id) !== idKey(to) && toKeys.has(idKey(row4.id)) && inOrg(row4) && idKey(row4.email) === idKey(toRow?.email)) {
+      if (idKey(row4.id) !== idKey(to) && toKeys.has(idKey(row4.id)) && inOrg(row4) && !elsewhere2(row4.id) && idKey(row4.email) === idKey(toRow?.email)) {
         writes.push({ path: `users/${text37(row4.id)}`, kind: "userProfile", fields: { ...promote, isSuperAdmin: false } });
       }
     }
@@ -27132,7 +27144,7 @@ Replace the booking anyway?`,
     if (from) demote.set(idKey(from), rows5.find((row4) => idKey(row4.id) === idKey(from)) ?? null);
     const creator = text37(input.previousCreatorUserId);
     if (creator) demote.set(idKey(creator), rows5.find((row4) => idKey(row4.id) === idKey(creator)) ?? null);
-    for (const row4 of rows5) if (storedPermissionFlag(row4, "isSuperAdmin") === true && inOrg(row4)) demote.set(idKey(row4.id), row4);
+    for (const row4 of rows5) if (storedPermissionFlag(row4, "isSuperAdmin") === true && inOrg(row4) && !elsewhere2(row4.id)) demote.set(idKey(row4.id), row4);
     for (const key11 of toKeys) demote.delete(key11);
     for (const [key11, row4] of demote) {
       const id2 = text37(row4?.id) || (idKey(from) === key11 ? from : creator);
@@ -27147,7 +27159,7 @@ Replace the booking anyway?`,
           "permissions.timesheetSelfSign": true
         });
       }
-      writes.push({ path: `users/${id2}`, kind: "userProfile", fields });
+      if (!elsewhere2(id2)) writes.push({ path: `users/${id2}`, kind: "userProfile", fields });
       const membership = { role: "admin", isSuperAdmin: false, "permissions.adminAccess": true };
       if (needsSelfApproval) Object.assign(membership, { "permissions.annualLeaveSelfBook": true, "permissions.timesheetSelfSign": true });
       writes.push({ path: `users/${id2}/orgMemberships/${org}`, kind: "membership", fields: membership });
@@ -28379,7 +28391,7 @@ Replace the booking anyway?`,
     "wholesalersOrderHistory",
     "dailyOverview"
   ];
-  var ORG_MEMBERSHIP_ADMIN_FIELDS = ["role", "isSuperAdmin", "accountActive", "isActive", "permissions", ...ORG_MEMBERSHIP_PERMISSION_KEYS];
+  var ORG_MEMBERSHIP_ADMIN_FIELDS = ["role", "isSuperAdmin", "accountActive", "isActive", "entriesTurnedOff", "permissions", ...ORG_MEMBERSHIP_PERMISSION_KEYS];
   var ORG_MEMBERSHIP_SELF_FIELDS = ["status", "acceptedAt", "updatedAt", "updatedBy", "updatedFrom"];
   function text41(value) {
     return typeof value === "string" ? value.trim() : "";
@@ -29241,6 +29253,20 @@ Replace the booking anyway?`,
       }
     }
     return { level: levelFromRole(input.membersRole) ?? "operative", isSuperAdmin: false, source: "members" };
+  }
+  var elsewhere = (organizationId, person) => ownCompanyIsAnother({ organizationId, homeOrganizationId: person?.homeOrganizationId || person?.organizationId });
+  function isSuperAdminHere(input) {
+    const creator = normalizeDocumentId(input?.creatorUserId);
+    if (creator !== "" && creator === normalizeDocumentId(input?.person?.id)) return true;
+    return (creator === "" || !elsewhere(input?.organizationId, input?.person)) && isSuperAdminAccount(input?.person ?? null);
+  }
+  function isActiveHere(input) {
+    if (!elsewhere(input?.organizationId, input?.person)) return input?.person?.isActive !== false;
+    if (input.membership) {
+      return organizationMemberActive({ organizationId: input.organizationId, userId: text45(input.person?.id) || "-", membership: input.membership }).active;
+    }
+    const rows5 = input.staffRows ?? [];
+    return rows5.length === 0 || rows5.some((row4) => row4?.isActive !== false);
   }
   function organizationSelfManageFlags(input) {
     const org = text45(input?.organizationId).toLowerCase();
@@ -36891,7 +36917,7 @@ Replace the booking anyway?`,
       const resolved = resolvedFromCanonical(rate);
       const hasRate2 = resolved.basis === "dayRate" ? resolved.dayRate != null : resolved.hourlyRate != null;
       const isPaye = employmentTypeOnDay(person, date, zone3) === "paye";
-      const elsewhere = input.otherCompanyPerson === true ? { ...hasRate2 || isPaye ? {} : { rateMissing: true }, ...payRowCoversDay(rateInput) ? {} : { payNotCompared: true } } : {};
+      const elsewhere2 = input.otherCompanyPerson === true ? { ...hasRate2 || isPaye ? {} : { rateMissing: true }, ...payRowCoversDay(rateInput) ? {} : { payNotCompared: true } } : {};
       const multiplied = payrollMultipliedHours(hours3);
       const clockRanges = workStartTime && workEndTime ? payrollLineClockRanges(hours3) : null;
       const standardDetails = clockRanges?.standardText ? isBreakRemoved ? `${clockRanges.standardText} \xB7 no break` : clockRanges.standardText : timesheetScheduleLabel(timeSlot, workStartTime, workEndTime, isBreakRemoved);
@@ -36938,7 +36964,7 @@ Replace the booking anyway?`,
         isPayeDay: isPaye,
         isOvertimeLine: false,
         hasRate: hasRate2,
-        ...elsewhere,
+        ...elsewhere2,
         bookingId: lineBookingId,
         ...bookingTimes2,
         ...override,
@@ -36970,7 +36996,7 @@ Replace the booking anyway?`,
           isPayeDay: isPaye,
           isOvertimeLine: true,
           hasRate: hasRate2,
-          ...elsewhere,
+          ...elsewhere2,
           bookingId: lineBookingId,
           ...bookingTimes2,
           ...override,
@@ -39223,6 +39249,7 @@ Replace the booking anyway?`,
       const selfSigned = typeof user.timesheetSelfSigned === "boolean" ? user.timesheetSelfSigned : timesheetSelfSigned(user);
       const linesInput = {
         person: user,
+        ...user.otherCompanyPerson === true ? { otherCompanyPerson: true } : {},
         bookings: input.bookings,
         managerSiteBookings: input.managerSiteBookings,
         operatives,
@@ -39246,7 +39273,11 @@ Replace the booking anyway?`,
           entryFingerprints: fingerprints,
           exportedAtStored: storedExported(sheet)
         }) : null;
-        const { lines } = timesheetPayrollLinesOrThrow({ ...linesInput, aliasUserIds, period: run });
+        const lines = timesheetLinesAsSigned({
+          lines: timesheetPayrollLinesOrThrow({ ...linesInput, aliasUserIds, period: run }).lines,
+          sheet,
+          change
+        });
         sheets.push({
           personId: user.id,
           ...run,
@@ -40281,12 +40312,12 @@ Replace the booking anyway?`,
   function ownTimesheetManagerBookings(input) {
     const held = heldKeys(input.sheet);
     const open = input.otherSheets != null && (!isSigned(input.sheet) || input.change?.waitingFor === "person");
-    const elsewhere = /* @__PURE__ */ new Set();
-    for (const sheet of input.otherSheets ?? []) heldKeys(sheet, elsewhere);
+    const elsewhere2 = /* @__PURE__ */ new Set();
+    for (const sheet of input.otherSheets ?? []) heldKeys(sheet, elsewhere2);
     const account = normalizeDocumentId(input.personId);
     const isIn = (keys, row4) => keys.has(keyOf2(row4.id)) || Boolean(row4.restoredFrom && keys.has(keyOf2(row4.restoredFrom)));
     return input.managerSiteBookings.filter(
-      (row4) => isIn(held, row4) || open && Boolean(account) && normalizeDocumentId(row4.userId ?? "") === account && !isIn(elsewhere, row4)
+      (row4) => isIn(held, row4) || open && Boolean(account) && normalizeDocumentId(row4.userId ?? "") === account && !isIn(elsewhere2, row4)
     );
   }
 
@@ -46205,7 +46236,43 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
     });
     return pick(fallback);
   }
-  function rowFieldsFromProfile(user, kind, actor, privatePay, elsewhere) {
+  var ENTRIES_TURNED_OFF_FIELD = "entriesTurnedOff";
+  function ownStaffRows(input) {
+    const email = text85(record25(input?.user?.data).email).toLowerCase();
+    const users = (input?.users ?? []).filter((row4) => email !== "" && text85(record25(row4.data).email).toLowerCase() === email);
+    const emailClaims = input?.emailClaims ? new Map(Object.entries(input.emailClaims)) : null;
+    const read = (row4) => ({ ...record25(row4.data), id: row4.id });
+    return (input?.rows ?? []).filter((row4) => linkedRosterRowFor({ organizationId: input.organizationId, user: input.user, rows: [row4], users, emailClaims, actor: "staff" }) != null).sort((a, b) => compareOperativeRows(read(a), read(b)));
+  }
+  function staffRowsActiveWrites(input) {
+    const plan = { entries: [], membership: { set: {}, remove: [] } };
+    if (!ownCompanyIsAnother({ organizationId: input?.organizationId, homeOrganizationId: input?.homeOrganizationId })) return plan;
+    const own = ownStaffRows(input);
+    const isOn = (row4) => operativeRowIsActive(record25(row4.data));
+    const keyOf3 = (row4) => `${row4.collection}/${row4.id}`;
+    const write = (rows5) => rows5.map((row4) => ({ collection: row4.collection, id: row4.id, isActive: input.isActive }));
+    const on = own.filter(isOn);
+    const note = record25(input.membership)[ENTRIES_TURNED_OFF_FIELD];
+    const noted = own.filter((row4) => Array.isArray(note) && note.includes(keyOf3(row4)));
+    if (!input.isActive) {
+      plan.entries = write(on);
+      if (input.membership && on.length > 0) {
+        plan.membership.set[ENTRIES_TURNED_OFF_FIELD] = own.filter((row4) => isOn(row4) || noted.includes(row4)).map(keyOf3);
+      }
+      return plan;
+    }
+    if (note !== void 0) plan.membership.remove.push(ENTRIES_TURNED_OFF_FIELD);
+    if (noted.length > 0) {
+      plan.entries = write(noted.filter((row4) => !isOn(row4)));
+      return plan;
+    }
+    const user = record25(input.user.data);
+    const operative = input.level === "operative" || user.operativeMode === true || record25(user.permissions).operativeMode === true;
+    const lists = on.length === 0 ? ["managers", "operatives"] : operative ? ["operatives"] : [];
+    plan.entries = write(lists.flatMap((list5) => own.filter((row4) => row4.collection === list5).slice(0, 1)).filter((row4) => !isOn(row4)));
+    return plan;
+  }
+  function rowFieldsFromProfile(user, kind, actor, privatePay, elsewhere2) {
     const firstName2 = firstText5(user, USER_DOCUMENT_KEYS.firstName);
     const lastName = firstText5(user, USER_DOCUMENT_KEYS.surname);
     const phone = profilePhone(user);
@@ -46221,7 +46288,7 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
     if (!isGhostUser(user)) {
       const email = text85(user.email);
       if (email) next.email = email;
-      const active = elsewhere ? elsewhere.activeHere : user.isActive;
+      const active = elsewhere2 ? elsewhere2.activeHere : user.isActive;
       if (typeof active === "boolean") next.isActive = active;
     }
     const stored = readStoredRates(user);
@@ -46238,14 +46305,14 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
       next.dayRate = stored.dayRate ?? 0;
       next.hourlyRate = null;
     }
-    return sharedDocumentPayWrite(next, { privatePay: privatePay || elsewhere != null });
+    return sharedDocumentPayWrite(next, { privatePay: privatePay || elsewhere2 != null });
   }
   function linkedRosterRowProfileFields(input) {
     const user = record25(input?.user);
     const kind = input?.kind === "managers" ? "managers" : "operatives";
     const actor = input?.actor === "staff" ? "staff" : "self";
-    const elsewhere = ownCompanyIsAnother({ organizationId: input?.organizationId, homeOrganizationId: input?.homeOrganizationId });
-    const next = rowFieldsFromProfile(user, kind, actor, input?.privatePay === true, elsewhere ? { activeHere: input.activeHere } : null);
+    const elsewhere2 = ownCompanyIsAnother({ organizationId: input?.organizationId, homeOrganizationId: input?.homeOrganizationId });
+    const next = rowFieldsFromProfile(user, kind, actor, input?.privatePay === true, elsewhere2 ? { activeHere: input.activeHere } : null);
     const stored = input?.row && typeof input.row === "object" ? record25(input.row) : null;
     if (!stored) return documentWriteFields({}, {});
     const write = (kind === "managers" ? managerRowWriteFields : operativeRowWriteFields)(stored, next);
@@ -49156,7 +49223,7 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
   function editUserAccess(viewer, target, options) {
     const targetId = normalizeDocumentId(target?.id);
     const creator = normalizeDocumentId(options?.creatorUserId);
-    const targetIsSuperAdmin = creator !== "" && creator === targetId || isSuperAdminAccount(target);
+    const targetIsSuperAdmin = isSuperAdminHere({ organizationId: options?.organizationId, creatorUserId: creator, person: target });
     const nothing = {
       canEdit: false,
       targetIsSuperAdmin,
@@ -66462,6 +66529,7 @@ Add: ${secondBookingTimeLabel(request)}?`
   function toolboxTalkNotNotifiedText(count2, options) {
     if (!(count2 > 0)) return "";
     const people = `${count2} ${count2 === 1 ? "person" : "people"}`;
+    if (options?.rams) return `The RAMS is saved, but ${people} could not be notified. They will still see it to sign in the app.`;
     return options?.scheduled ? `The talk is scheduled, but ${people} could not be notified. They will see it to sign in the app once it goes out.` : `The talk is saved, but ${people} could not be notified. They will still see it to sign in the app.`;
   }
   var TOOLBOX_ISSUE_REFUSALS = {
@@ -67737,7 +67805,7 @@ Add: ${secondBookingTimeLabel(request)}?`
   }
   function canChangeSuperAdmin(viewer, target, options) {
     if (!viewer?.id || viewer.id !== target?.id) return false;
-    return editUserAccess(viewer, viewer, { creatorUserId: options?.creatorUserId }).targetIsSuperAdmin;
+    return editUserAccess(viewer, viewer, options).targetIsSuperAdmin;
   }
 
   // lib/canonical/organisationRoleCounts.ts
