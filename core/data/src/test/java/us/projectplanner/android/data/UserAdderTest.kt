@@ -424,19 +424,7 @@ class UserAdderTest {
         assertTrue(s.links.isEmpty())
     }
 
-    /** The security rules hide one account of the company, and always will: they are given by their id alone, and the link goes on. */
-    @Test
-    fun somebodyTheServerRefusesToShowIsGivenByTheirIdAlone() = runTest {
-        val hidden = json("""{"id":"OLD2"}""")
-        val oneLeft = """{"arrayUnion":{"formerUserIds":["old1"]},"set":{"updatedBy":"a1","updatedFrom":"android"}}"""
-        val s = formerSetup(formerRules(write = null) + json(linkRule(oneLeft, roster + hidden)))
-        s.company.documents["organizations/org1"] = ServerRead.Found(json("""{"creatorUserId":"a1","members":{"a1":"admin","OLD2":"operative"}}"""))
-        s.company.documents["users/OLD2"] = ServerRead.Failed("permission-denied", "refused")
-        assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), s.press(FormerLink.Link(offer)))
-        assertEquals(ArrayUnionMarker(listOf("old1")), s.links.single().second["formerUserIds"])
-    }
-
-    /** People not read whole from the server: a colleague's id could not be left out, so nothing is linked and it is said. */
+    /** People not read whole from the server, one refused person among them: a colleague's id could not be left out, so nothing is linked and it is said. */
     @Test
     fun whenThePeopleAreNotReadWholeNothingIsLinkedAndItIsSaid() = runTest {
         val refused = ServerRead.Failed("permission-denied", "refused")
@@ -449,11 +437,7 @@ class UserAdderTest {
             "no company" to { documents["organizations/org1"] = ServerRead.Found(null) },
             "the company refused" to { documents["organizations/org1"] = refused },
             "one person, no signal" to { documents["organizations/org1"] = named; documents["users/v1"] = unavailable },
-            "one refused and one without signal" to {
-                documents["organizations/org1"] = ServerRead.Found(json("""{"creatorUserId":"a1","members":{"a1":"admin","v1":"operative","v2":"operative"}}"""))
-                documents["users/v1"] = refused
-                documents["users/v2"] = unavailable
-            },
+            "one person refused" to { documents["organizations/org1"] = named; documents["users/v1"] = refused },
         )
         for ((what, breaks) in broken) {
             val s = formerSetup()

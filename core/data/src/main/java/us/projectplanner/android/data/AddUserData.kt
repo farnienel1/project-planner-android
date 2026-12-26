@@ -610,9 +610,9 @@ class UserAdder(
 
     /**
      * Every account of the company, each its own row, as the server has them now: its own list, and who it names whose document
-     * names another company ([AnchoredPeople]). Somebody whose document the security rules refuse to show is there by their id
-     * alone: no retry could help. `Answered(null)`: not read whole, for any other reason. One the server says is not there is
-     * nobody's. Null: no answer from the rulebook.
+     * names another company ([AnchoredPeople]). `Answered(null)`: not read whole, also when the server refused one person's
+     * document, as on web: the other ids they go by are not known then, and one of them could be linked away. One it says is not
+     * there is nobody's. Null: no answer from the rulebook.
      */
     private suspend fun wholeRoster(session: Session): Answered<List<JsonObject>?>? = coroutineScope {
         val organizationId = session.organizationId
@@ -623,14 +623,13 @@ class UserAdder(
         if (listed == null || organization == null) return@coroutineScope Answered(null)
         val rows = listed.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
         val others = AnchoredPeople(engine, reads, organizationId).readEach(rows, organization, session.uid) ?: return@coroutineScope null
-        if (others.unread.any { !it.refused }) return@coroutineScope Answered(null)
-        val hidden = others.unread.map { JsonObject(mapOf("id" to JsonPrimitive(it.id))) }
+        if (others.unread.isNotEmpty()) return@coroutineScope Answered(null)
         val everyone = listed + others.documents
         val people = engine.parseUsers(everyone, null, session.timeZone) ?: return@coroutineScope null
         // A document its reader turned down is somebody whose ids are not known.
         if (people.size != everyone.size) return@coroutineScope Answered(null)
         // The second logins linked to somebody are ids they go by too, and the reader leaves them out.
-        Answered(people.zip(everyone) { person, stored -> (stored.data[SAME_EMAIL_IDS] as? JsonArray)?.let { JsonObject(person + (SAME_EMAIL_IDS to it)) } ?: person } + hidden)
+        Answered(people.zip(everyone) { person, stored -> (stored.data[SAME_EMAIL_IDS] as? JsonArray)?.let { JsonObject(person + (SAME_EMAIL_IDS to it)) } ?: person })
     }
 
     override suspend fun resendSetupEmail(invite: UnsentInvite): String? = email.send(invite.organizationId, invite.email, invite.invitationId)
