@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.RemoveCircle
 import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.runtime.key
 import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -127,7 +128,8 @@ internal fun ToolboxIssueDialog(form: ToolboxIssueForm, page: PageState<ToolboxI
  */
 @Composable
 internal fun ToolboxIssueContent(form: ToolboxIssueForm, page: PageState<ToolboxIssuePage>, sending: Boolean, actions: ToolboxIssueActions) {
-    var picking by rememberSaveable { mutableStateOf(false) }
+    // Under its talk's id, as the two in [WhenCard]: never open over the next new talk after Android ended the app (known issue #1543).
+    var picking by key(form.issueId) { rememberSaveable { mutableStateOf(false) } }
     if (picking) {
         BackHandler { picking = false }
         ToolboxLibraryContent(form, page, actions, onClose = { picking = false }, onPick = { talk -> actions.edit { it.copy(talk = talk) }; picking = false })
@@ -267,8 +269,8 @@ private fun ChipRow(chips: List<String>, chosen: String?, tag: String, onPick: (
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun WhenCard(form: ToolboxIssueForm, page: ToolboxIssuePage, actions: ToolboxIssueActions) {
-    var pickingDay by rememberSaveable { mutableStateOf(false) }
-    var pickingTime by rememberSaveable { mutableStateOf(false) }
+    var pickingDay by key(form.issueId) { rememberSaveable { mutableStateOf(false) } }
+    var pickingTime by key(form.issueId) { rememberSaveable { mutableStateOf(false) } }
     val choice = form.time ?: page.schedule.choice
     Column {
         Row(

@@ -52,6 +52,7 @@ import us.projectplanner.android.rulebook.ToolboxRecipientChoices
 import us.projectplanner.android.rulebook.ToolboxScheduleChoice
 import us.projectplanner.android.rulebook.ToolboxScheduleTime
 import us.projectplanner.android.rulebook.ToolboxTalkPicker
+import us.projectplanner.android.ui.AppEnded
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
@@ -240,6 +241,24 @@ class ToolboxIssueContentTest {
         show(issuePage.copy(people = people.copy(groups = emptyList())))
         reach("toolboxIssue.noPeople")
         rule.onNodeWithText("No people match this search.").assertIsDisplayed()
+    }
+
+    /** Known issue #1543: Android ended the app over a new talk's time, or its library; the next new talk opens on its form. */
+    @Test fun aNewTalkOpensWithoutTheLastOnesPickersAfterAndroidEndedTheApp() {
+        val scheduled = ToolboxIssueForm("NEW", scheduled = true, time = ToolboxScheduleChoice("2026-12-25", "08:00"))
+        val app = AppEnded<ToolboxIssueForm>(rule) { open -> open?.let { ToolboxIssueContent(it, PageState.Ready(issuePage), false, actions) } }
+        app.open(scheduled)
+        reach("toolboxIssue.time").performClick()
+        rule.onNodeWithTag("toolboxIssue.time.input").assertExists()
+        app.end()
+        app.open(scheduled.copy(issueId = "NEXT"))
+        reach("toolboxIssue.time")
+        rule.onNodeWithTag("toolboxIssue.time.input").assertDoesNotExist()
+        reach("toolboxIssue.viewLibrary").performClick()
+        rule.onNodeWithTag("toolboxLibrary.page").assertExists()
+        app.end()
+        app.open(scheduled.copy(issueId = "THIRD"))
+        rule.onNodeWithTag("toolboxLibrary.page").assertDoesNotExist()
     }
 
     @Test fun aTalkIsScheduledForADayAndTime() {
