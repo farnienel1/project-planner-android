@@ -37,5 +37,7 @@ internal class FigureReads(private val engine: RulebookEngine) {
  * For each person with their pay profile (null: none, or private pay off), whether their pay cannot be known: they have a
  * change of employment type whose day no calendar has. Null: no rulebook answer.
  */
-internal suspend fun RulebookEngine.payTypeUnread(people: List<Pair<JsonObject, JsonObject?>>): List<Boolean>? =
-    employmentTypeChangeUnread(overlayPayProfiles(people) ?: return null)
+internal suspend fun RulebookEngine.payTypeUnread(people: List<Pair<JsonObject, JsonObject?>>): List<Boolean>? {
+    val laid = (overlayPayProfiles(people.filter { it.second != null }) ?: return null).iterator()
+    return employmentTypeChangeUnread(people.map { (person, profile) -> if (profile == null) person else laid.next() })
+}
