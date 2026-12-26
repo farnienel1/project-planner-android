@@ -155,6 +155,7 @@ var ProjectPlannerCanonical = (() => {
     CLIENT_ERROR_TTL_DAYS: () => CLIENT_ERROR_TTL_DAYS,
     CLIENT_ERROR_WHERE_MAX: () => CLIENT_ERROR_WHERE_MAX,
     COMPANY_ACTIVITY_NOTICE_TYPES: () => COMPANY_ACTIVITY_NOTICE_TYPES,
+    COMPANY_DETAILS_UNREAD_MESSAGE: () => COMPANY_DETAILS_UNREAD_MESSAGE,
     COMPANY_EXPORT_REFUSED_MESSAGE: () => COMPANY_EXPORT_REFUSED_MESSAGE,
     COMPLIANCE_SHARE_CREATOR_STOPPED_TEXT: () => COMPLIANCE_SHARE_CREATOR_STOPPED_TEXT,
     COUNTRY_CAPITAL_POINTS: () => COUNTRY_CAPITAL_POINTS,
@@ -910,6 +911,7 @@ var ProjectPlannerCanonical = (() => {
     SUBSCRIPTION_LAPSED_MESSAGE: () => SUBSCRIPTION_LAPSED_MESSAGE,
     SUGGESTED_MAX_CARRY_OVER_DAYS: () => SUGGESTED_MAX_CARRY_OVER_DAYS,
     SUPER_ADMIN_CHANGE_SUBTITLE: () => SUPER_ADMIN_CHANGE_SUBTITLE,
+    SUPER_ADMIN_NOT_DEACTIVATED_MESSAGE: () => SUPER_ADMIN_NOT_DEACTIVATED_MESSAGE,
     SUPER_ADMIN_SELF_MANAGE_MESSAGE: () => SUPER_ADMIN_SELF_MANAGE_MESSAGE,
     SUPER_ADMIN_SUCCESSOR_EMPTY: () => SUPER_ADMIN_SUCCESSOR_EMPTY,
     SYNC_WRITE_TRIGGERS: () => SYNC_WRITE_TRIGGERS,
@@ -1801,6 +1803,7 @@ var ProjectPlannerCanonical = (() => {
     formatUkPostcode: () => formatUkPostcode,
     formatVariationNumber: () => formatVariationNumber,
     formerIdAliases: () => formerIdAliases,
+    formerLoginReadIds: () => formerLoginReadIds,
     formerPeopleForEmail: () => formerPeopleForEmail,
     formerPersonDataHealthLabel: () => formerPersonDataHealthLabel,
     formerPersonForId: () => formerPersonForId,
@@ -2447,6 +2450,7 @@ var ProjectPlannerCanonical = (() => {
     organizationSelfManageFlags: () => organizationSelfManageFlags,
     organizationSessionProfile: () => organizationSessionProfile,
     organizationSessionUser: () => organizationSessionUser,
+    organizationSubscriptionRenews: () => organizationSubscriptionRenews,
     organizationSwitcherRows: () => organizationSwitcherRows,
     organizationTimeZone: () => organizationTimeZone,
     organizationUsersMissingPayRate: () => organizationUsersMissingPayRate,
@@ -5690,6 +5694,10 @@ var ProjectPlannerCanonical = (() => {
     const withAccount = (more) => [...new Set([uid, ...more].map((raw) => typeof raw === "string" ? raw.trim() : "").filter(Boolean))];
     for (const values of chunk(withAccount(options?.ownBookingIds ?? viewer.ids ?? []), OWN_BOOKING_IDS_PER_QUERY)) {
       queries.push({ collection: "bookings", kind: "own", field: "operativeId", op: "in", values });
+    }
+    for (const id2 of new Set((options?.formerLoginIds ?? []).map((raw) => typeof raw === "string" ? raw.trim() : "").filter(Boolean))) {
+      if (queries.some((query) => query.kind === "own" && query.values.includes(id2))) continue;
+      queries.push({ collection: "bookings", kind: "own", field: "operativeId", op: "in", values: [id2], mayBeRefused: true });
     }
     for (const values of options?.ownManagerBookingIds ? chunk(withAccount(options.ownManagerBookingIds), OWN_BOOKING_IDS_PER_QUERY) : []) {
       queries.push({ collection: "managerSiteBookings", kind: "own", field: "userId", op: "in", values });
@@ -24273,6 +24281,10 @@ Replace the booking anyway?`,
     if (!options.ownReadsOnly || !open || home === open) return bookingIdsForAccount(account, operatives);
     return bookingIdsForAccount({ id: account.id, email: account.email }, operatives);
   }
+  function formerLoginReadIds(account, operatives, options) {
+    const asked = new Set(ownReadIdsForAccount(account, operatives, options).map(idKey4));
+    return bookingIdsForAccount({ id: account.id, formerIds: account.formerIds }, []).filter((id2) => !asked.has(idKey4(id2)));
+  }
   function scanningLookups(input) {
     const managers = input.managers || [];
     return {
@@ -26652,8 +26664,8 @@ Replace the booking anyway?`,
   // lib/canonical/rulebookStamp.ts
   function rulebookStamp() {
     return {
-      version: true ? "1.192.0" : "",
-      sha256: true ? "20155915841fb68ec723d691bed7300e2655069385ba20a8cff9b137707a9ccf" : ""
+      version: true ? "1.194.0" : "",
+      sha256: true ? "5fa843b14921ada902e97374856b0bcf3e6673ad15eb70498372e990fbca27a1" : ""
     };
   }
   function rulebookVersionLabel(version) {
@@ -29276,6 +29288,8 @@ Replace the booking anyway?`,
     return { level: levelFromRole(input.membersRole) ?? "operative", isSuperAdmin: false, source: "members" };
   }
   var elsewhere = (organizationId, person) => ownCompanyIsAnother({ organizationId, homeOrganizationId: person?.homeOrganizationId || person?.organizationId });
+  var SUPER_ADMIN_NOT_DEACTIVATED_MESSAGE = "The Super Admin cannot be deactivated.";
+  var COMPANY_DETAILS_UNREAD_MESSAGE = "This company's details could not be read, so nothing was changed. Try again.";
   function isSuperAdminHere(input) {
     const creator = normalizeDocumentId(input?.creatorUserId);
     if (creator !== "" && creator === normalizeDocumentId(input?.person?.id)) return true;
@@ -30665,6 +30679,13 @@ Replace the booking anyway?`,
   function organizationEraseDue(org, now = Date.now()) {
     const state = organizationDeletionState(org, now);
     return state.state === "scheduled" && state.due;
+  }
+  var RENEWING_STATUSES = /* @__PURE__ */ new Set(["active", "trialing", "past_due"]);
+  function organizationSubscriptionRenews(org) {
+    const billing = record13(record13(org).billing);
+    const older = record13(record13(org).subscription);
+    const plan = !["", "none", "pending"].includes(text46(billing.status)) ? billing : text46(older.stripeSubscriptionId) ? older : {};
+    return RENEWING_STATUSES.has(text46(plan.status)) && plan.cancelAtPeriodEnd !== true;
   }
   function organizationEraseDateLabel(eraseAfterMs, timeZone) {
     if (eraseAfterMs == null || !Number.isFinite(eraseAfterMs)) return "";
@@ -34116,9 +34137,10 @@ Replace the booking anyway?`,
     const scale = Math.min(maxW / size.width, maxH / size.height);
     return { w: round6(size.width * scale), h: round6(size.height * scale) };
   }
-  function documentBrandInitials(name) {
+  function documentBrandInitials(name, drawsAllLetters = false) {
     return siteAuditReportText(
-      String(name ?? "").trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part.charAt(0).toUpperCase()).join("")
+      String(name ?? "").trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => (siteAuditGraphemes(part)[0] ?? "").toUpperCase()).join(""),
+      drawsAllLetters
     );
   }
   function documentBrandRow(input) {
@@ -34126,6 +34148,7 @@ Replace the booking anyway?`,
     const pad5 = Math.max(0, Number(input.logoPadding) || 0);
     const size = Number(input.nameSize) > 0 ? Number(input.nameSize) : H.nameSize;
     const lineHeight = Number(input.nameLineHeight) > 0 ? Number(input.nameLineHeight) : H.nameLineHeight;
+    const allLetters = input.drawsAllLetters === true;
     const name = String(input.name ?? "").replace(/\s+/g, " ").trim();
     const logoSize = documentBrandLogoSize(input.logo);
     const badgeSide = !logoSize && input.initialsBadge ? H.logoMaxHeight : 0;
@@ -34133,7 +34156,7 @@ Replace the booking anyway?`,
     const slotH = logoSize ? logoSize.h + pad5 * 2 : badgeSide;
     const gap = slotW > 0 && name ? H.gap : 0;
     const nameMax = Math.max(1, Number(input.maxWidth) - slotW - gap);
-    let lines = name ? wrapSiteAuditReportText(name, size, nameMax, true) : [];
+    let lines = name ? wrapSiteAuditReportText(name, size, nameMax, true, allLetters) : [];
     let nameRest = [];
     if (lines.length > H.nameMaxLines) {
       if (input.nameOverflow === "continue") {
@@ -34142,7 +34165,7 @@ Replace the booking anyway?`,
       } else {
         const kept = lines.slice(0, H.nameMaxLines - 1);
         const rest = lines.slice(H.nameMaxLines - 1).join(" ");
-        lines = [...kept, siteAuditReportFitLine(rest, size, nameMax, true)];
+        lines = [...kept, siteAuditReportFitLine(rest, size, nameMax, true, allLetters)];
       }
     }
     const nameW = lines.reduce((widest, line) => Math.max(widest, siteAuditReportTextWidth(line, size, true)), 0);
@@ -34158,7 +34181,7 @@ Replace the booking anyway?`,
     const logo = logoSize ? { x: round6(x + pad5), y: round6(slotY + pad5), w: logoSize.w, h: logoSize.h } : null;
     let badge = null;
     if (!logoSize && badgeSide > 0) {
-      const initials = documentBrandInitials(name);
+      const initials = documentBrandInitials(name, allLetters);
       const badgeSize = 18;
       badge = {
         x,
@@ -34192,6 +34215,8 @@ Replace the booking anyway?`,
   // lib/canonical/siteAuditReportFont.ts
   var HELVETICA_WIDTHS = "20:278,21:278,22:355,23:556,24:556,25:889,26:667,27:191,28:333,29:333,2a:389,2b:584,2c:278,2d:333,2e:278,2f:278,30:556,31:556,32:556,33:556,34:556,35:556,36:556,37:556,38:556,39:556,3a:278,3b:278,3c:584,3d:584,3e:584,3f:556,40:1015,41:667,42:667,43:722,44:722,45:667,46:611,47:778,48:722,49:278,4a:500,4b:667,4c:556,4d:833,4e:722,4f:778,50:667,51:778,52:722,53:667,54:611,55:722,56:667,57:944,58:667,59:667,5a:611,5b:278,5c:278,5d:278,5e:469,5f:556,60:333,61:556,62:556,63:500,64:556,65:556,66:278,67:556,68:556,69:222,6a:222,6b:500,6c:222,6d:833,6e:556,6f:556,70:556,71:556,72:333,73:500,74:278,75:556,76:500,77:722,78:500,79:500,7a:500,7b:334,7c:260,7d:334,7e:584,a0:278,a1:333,a2:556,a3:556,a4:556,a5:556,a6:260,a7:556,a8:333,a9:737,aa:370,ab:556,ac:584,ad:333,ae:737,af:333,b0:400,b1:584,b2:333,b3:333,b4:333,b5:556,b6:537,b7:278,b8:333,b9:333,ba:365,bb:556,bc:834,bd:834,be:834,bf:611,c0:667,c1:667,c2:667,c3:667,c4:667,c5:667,c6:1000,c7:722,c8:667,c9:667,ca:667,cb:667,cc:278,cd:278,ce:278,cf:278,d0:722,d1:722,d2:778,d3:778,d4:778,d5:778,d6:778,d7:584,d8:778,d9:722,da:722,db:722,dc:722,dd:667,de:667,df:611,e0:556,e1:556,e2:556,e3:556,e4:556,e5:556,e6:889,e7:500,e8:556,e9:556,ea:556,eb:556,ec:278,ed:278,ee:278,ef:278,f0:556,f1:556,f2:556,f3:556,f4:556,f5:556,f6:556,f7:584,f8:611,f9:556,fa:556,fb:556,fc:556,fd:500,fe:556,ff:500,152:1000,153:944,160:667,161:500,178:500,17d:611,17e:500,192:556,2c6:333,2dc:333,2013:556,2014:1000,2018:222,2019:222,201a:222,201c:333,201d:333,201e:333,2020:556,2021:556,2022:350,2026:1000,2030:1000,2039:333,203a:333,20ac:556,2122:1000";
   var HELVETICA_BOLD_WIDTHS = "20:278,21:333,22:474,23:556,24:556,25:889,26:722,27:238,28:333,29:333,2a:389,2b:584,2c:278,2d:333,2e:278,2f:278,30:556,31:556,32:556,33:556,34:556,35:556,36:556,37:556,38:556,39:556,3a:333,3b:333,3c:584,3d:584,3e:584,3f:611,40:975,41:722,42:722,43:722,44:722,45:667,46:611,47:778,48:722,49:278,4a:556,4b:722,4c:611,4d:833,4e:722,4f:778,50:667,51:778,52:722,53:667,54:611,55:722,56:667,57:944,58:667,59:667,5a:611,5b:333,5c:278,5d:333,5e:584,5f:556,60:333,61:556,62:611,63:556,64:611,65:556,66:333,67:611,68:611,69:278,6a:278,6b:556,6c:278,6d:889,6e:611,6f:611,70:611,71:611,72:389,73:556,74:333,75:611,76:556,77:778,78:556,79:556,7a:500,7b:389,7c:280,7d:389,7e:584,a0:278,a1:333,a2:556,a3:556,a4:556,a5:556,a6:280,a7:556,a8:333,a9:737,aa:370,ab:556,ac:584,ad:333,ae:737,af:333,b0:400,b1:584,b2:333,b3:333,b4:333,b5:611,b6:556,b7:278,b8:333,b9:333,ba:365,bb:556,bc:834,bd:834,be:834,bf:611,c0:722,c1:722,c2:722,c3:722,c4:722,c5:722,c6:1000,c7:722,c8:667,c9:667,ca:667,cb:667,cc:278,cd:278,ce:278,cf:278,d0:722,d1:722,d2:778,d3:778,d4:778,d5:778,d6:778,d7:584,d8:778,d9:722,da:722,db:722,dc:722,dd:667,de:667,df:611,e0:556,e1:556,e2:556,e3:556,e4:556,e5:556,e6:889,e7:556,e8:556,e9:556,ea:556,eb:556,ec:278,ed:278,ee:278,ef:278,f0:611,f1:611,f2:611,f3:611,f4:611,f5:611,f6:611,f7:584,f8:611,f9:611,fa:611,fb:611,fc:611,fd:556,fe:611,ff:556,152:1000,153:944,160:667,161:556,178:556,17d:611,17e:500,192:556,2c6:333,2dc:333,2013:556,2014:1000,2018:278,2019:278,201a:278,201c:500,201d:500,201e:500,2020:556,2021:556,2022:350,2026:1000,2030:1000,2039:333,203a:333,20ac:556,2122:1000";
+  var HELVETICA_MORE_WIDTHS = "10f:615,110:722,111:556,126:722,127:556,129:278,12b:278,12d:278,131:278,132:735,133:444,138:500,13e:292,13f:556,140:334,141:556,142:222,149:604,14a:723,14b:556,165:375,166:611,167:278,17f:222,1a0:857,1a1:656,1a2:868,1a3:667,1a4:754,1a5:556,1a6:667,1a7:667,1a8:500,1a9:618,1aa:380,1ab:278,1ac:611,1ad:278,1ae:611,1af:854,1b0:669,37a:333,37b:500,37c:500,37d:500,37f:500,384:333,386:667,388:784,389:838,38a:384,38c:774,38e:855,38f:752,390:222,391:667,392:667,393:551,394:668,395:667,396:611,397:722,398:778,399:278,39a:667,39b:668,39c:833,39d:722,39e:650,39f:778,3a0:722,3a1:667,3a3:618,3a4:611,3a5:667,3a6:798,3a7:667,3a8:835,3a9:748,3ac:578,3ad:446,3ae:556,3af:222,3b0:547,3b1:578,3b2:575,3b3:500,3b4:557,3b5:446,3b6:441,3b7:556,3b8:556,3b9:222,3ba:500,3bb:500,3bc:576,3bd:500,3be:448,3bf:556,3c0:690,3c1:569,3c2:482,3c3:617,3c4:395,3c5:547,3c6:648,3c7:525,3c8:713,3c9:781,3cf:667,3d0:575,3d1:547,3d2:772,3d3:958,3d5:560,3d6:781,3d7:601,3d8:778,3d9:556,3da:722,3db:500,3dc:611,3dd:404,3de:625,3df:529,3e0:756,3e1:577,3e2:891,3e3:833,3e4:674,3e5:556,3e6:674,3e7:500,3e8:667,3e9:667,3ea:609,3eb:596,3ec:737,3ed:554,3ee:464,3ef:410,3f0:601,3f1:573,3f2:500,3f3:222,3f4:778,3f5:442,3f6:442,3f7:667,3f8:556,3f9:722,3fa:833,3fb:688,3fc:569,3fd:722,3fe:722,3ff:722,400:667,401:667,402:865,403:542,404:719,405:667,406:278,408:500,409:1057,40a:1010,40b:854,40c:583,40d:719,40e:635,40f:719,410:667,411:656,412:667,413:542,414:677,415:667,416:923,417:604,418:719,41a:583,41b:656,41c:833,41d:722,41e:778,41f:719,420:667,421:722,422:611,423:635,424:760,425:667,426:740,427:667,428:917,429:938,42a:792,42b:885,42c:656,42d:719,42e:1010,42f:722,430:556,431:573,432:531,433:365,434:583,435:556,436:669,437:458,438:559,43a:438,43b:583,43c:688,43d:552,43e:556,43f:542,440:556,441:500,442:458,443:500,444:823,445:500,446:573,447:521,448:802,449:823,44a:625,44b:719,44c:521,44d:510,44e:750,44f:542,452:556,454:510,455:500,456:222,457:278,458:222,459:906,45a:812,45b:556,45f:552,460:1338,461:624,462:778,463:613,464:950,465:713,466:668,467:500,468:897,469:695,46a:829,46b:685,46c:1053,46d:867,46e:604,46f:458,470:796,471:688,472:778,473:556,474:803,475:631,478:1074,479:896,47a:833,47b:612,47c:1191,47d:852,47e:1338,47f:624,480:722,481:500,482:503,48a:719,48b:559,48c:656,48d:521,48e:667,48f:556,490:489,491:411,492:542,493:365,494:670,495:549,496:923,497:669,498:604,499:458,49a:583,49b:438,49c:583,49d:438,49e:583,49f:438,4a0:742,4a1:536,4a2:722,4a3:552,4a4:879,4a5:648,4a6:1137,4a7:870,4a8:753,4a9:521,4aa:722,4ab:500,4ac:611,4ad:458,4ae:556,4af:500,4b0:556,4b1:500,4b2:667,4b3:500,4b4:925,4b5:691,4b6:667,4b7:521,4b8:667,4b9:521,4ba:667,4bb:556,4bc:861,4bd:666,4be:861,4bf:666,4c0:278,4c3:667,4c4:551,4c5:656,4c6:583,4c7:722,4c8:552,4c9:722,4ca:552,4cb:667,4cc:521,4cd:833,4ce:688,4cf:222,4d4:1000,4d5:889,4d8:752,4d9:556,4e0:604,4e1:545,4e8:778,4e9:556,4f6:542,4f7:365,4fa:542,4fb:365,4fc:667,4fd:500,4fe:667,4ff:500,1e2f:278,1e9a:556,1e9c:278,1e9d:278,1e9e:703,1e9f:557,1eda:857,1edb:656,1edc:857,1edd:656,1ede:857,1edf:656,1ee0:857,1ee1:656,1ee2:857,1ee3:656,1ee8:854,1ee9:669,1eea:854,1eeb:669,1eec:854,1eed:669,1eee:854,1eef:669,1ef0:854,1ef1:669,1efa:742,1efb:491,1efc:580,1efd:522,1efe:643,1eff:500,2010:333,2011:333,2012:556,2015:1000,2016:418,2017:552,201b:222,201f:333,2023:350,2024:278,2025:517,2027:278,2031:1320,2032:188,2033:354,2034:354,2035:188,2036:354,2037:521,2038:324,203b:600,203c:500,203d:556,203e:333,203f:794,2040:794,2041:491,2042:816,2043:333,2044:167,20a0:556,20a1:722,20a2:722,20a3:556,20a4:556,20a5:833,20a6:722,20a7:1094,20a8:1164,20a9:944,20aa:849,20ab:513,20ad:667,20ae:611,20af:1000,20b0:521,20b1:667,20b2:778,20b3:667,20b4:556,20b5:722,20b6:556,20b7:667,20b8:611,20b9:556,20ba:556,20bb:830,20bc:786,20bd:556,20be:627,2116:1073,2190:1000,2191:500,2192:1000,2193:500,2202:494,2206:612,220f:823,2211:713,2212:584,2215:167,2219:278,221a:549,221e:713,221f:979,2229:719,222b:274,2248:549,2260:549,2261:583,2264:549,2265:549";
+  var HELVETICA_BOLD_MORE_WIDTHS = "10f:719,110:722,111:611,126:722,127:611,131:278,132:785,133:556,138:556,13e:385,13f:611,140:479,141:611,142:278,149:708,14a:723,14b:611,165:479,166:611,167:333,17f:278,1a0:853,1a1:711,1a2:887,1a3:744,1a4:782,1a5:611,1a6:667,1a7:667,1a8:556,1a9:600,1aa:360,1ab:333,1ac:611,1ad:333,1ae:611,1af:830,1b0:724,37a:333,37b:556,37c:556,37d:556,37f:556,384:333,385:465,386:722,387:333,388:853,389:906,38a:474,38c:825,38e:927,38f:838,390:278,391:722,392:722,393:601,394:719,395:667,396:611,397:722,398:778,399:278,39a:722,39b:667,39c:833,39d:722,39e:644,39f:778,3a0:722,3a1:667,3a3:600,3a4:611,3a5:667,3a6:821,3a7:667,3a8:809,3a9:802,3ac:615,3ad:451,3ae:611,3af:278,3b0:582,3b1:615,3b2:610,3b3:556,3b4:606,3b5:475,3b6:460,3b7:611,3b8:541,3b9:278,3ba:558,3bb:556,3bc:612,3bd:556,3be:445,3bf:611,3c0:766,3c1:619,3c2:520,3c3:684,3c4:446,3c5:582,3c6:715,3c7:576,3c8:753,3c9:845,3cf:722,3d0:610,3d1:582,3d2:770,3d3:1001,3d5:750,3d6:845,3d7:676,3d8:778,3d9:611,3da:722,3db:556,3dc:611,3dd:452,3de:751,3df:529,3e0:804,3e1:610,3e2:992,3e3:889,3e4:703,3e5:611,3e6:703,3e7:605,3e8:667,3e9:667,3ea:643,3eb:604,3ec:735,3ed:578,3ee:507,3ef:439,3f0:676,3f1:618,3f2:556,3f3:278,3f4:778,3f5:479,3f6:479,3f7:667,3f8:611,3f9:722,3fa:833,3fb:740,3fc:619,3fd:722,3fe:722,3ff:722,400:667,401:669,402:885,403:567,404:711,405:667,406:278,408:556,409:1094,40a:1062,40b:875,40c:610,40d:719,40e:622,40f:719,410:722,411:719,412:722,413:567,414:712,415:667,416:904,417:626,418:719,41a:610,41b:702,41c:833,41d:722,41e:778,41f:719,420:667,421:722,422:611,423:622,424:854,425:667,426:730,427:703,428:1005,429:1019,42a:870,42b:979,42c:719,42d:711,42e:1031,42f:719,430:556,431:618,432:615,433:417,434:635,435:556,436:709,437:497,438:615,43a:500,43b:635,43c:740,43d:604,43e:611,43f:604,440:611,441:556,442:490,443:556,444:875,445:556,446:615,447:581,448:833,449:844,44a:729,44b:854,44c:615,44d:552,44e:854,44f:583,452:611,454:552,455:556,456:278,458:278,459:969,45a:906,45b:611,45f:604,460:1280,461:778,462:869,463:703,464:976,465:796,466:667,467:556,468:926,469:800,46a:809,46b:753,46c:1077,46d:980,46e:626,46f:497,470:809,471:753,472:778,473:611,474:815,475:646,478:1120,479:974,47a:814,47b:638,47c:1280,47d:901,47e:1280,47f:778,480:722,481:556,482:584,48a:719,48b:615,48c:719,48d:615,48e:667,48f:611,490:487,491:447,492:567,493:417,494:703,495:598,496:904,497:709,498:626,499:497,49a:610,49b:500,49c:610,49d:500,49e:610,49f:500,4a0:761,4a1:623,4a2:722,4a3:604,4a4:879,4a5:714,4a6:1126,4a7:921,4a8:722,4a9:578,4aa:722,4ab:556,4ac:611,4ad:490,4ae:556,4af:556,4b0:556,4b1:556,4b2:667,4b3:556,4b4:853,4b5:689,4b6:703,4b7:581,4b8:703,4b9:581,4ba:703,4bb:611,4bc:856,4bd:678,4be:856,4bf:678,4c0:278,4c3:702,4c4:598,4c5:702,4c6:635,4c7:722,4c8:604,4c9:722,4ca:604,4cb:703,4cc:581,4cd:833,4ce:740,4cf:278,4d4:1000,4d5:889,4d8:726,4d9:556,4e0:626,4e1:526,4e8:778,4e9:611,4f6:567,4f7:417,4fa:567,4fb:417,4fc:667,4fd:556,4fe:667,4ff:556,1e9a:556,1e9c:333,1e9d:333,1e9e:715,1e9f:606,1eda:853,1edb:711,1edc:853,1edd:711,1ede:853,1edf:711,1ee0:853,1ee1:711,1ee2:853,1ee3:711,1ee8:830,1ee9:724,1eea:830,1eeb:724,1eec:830,1eed:724,1eee:830,1eef:724,1ef0:830,1ef1:724,1efa:850,1efb:502,1efc:606,1efd:582,1efe:650,1eff:556,2010:333,2011:333,2012:556,2015:1000,2016:485,2017:552,201b:278,201f:500,2023:350,2024:278,2025:517,2027:278,2031:1325,2032:240,2033:479,2034:479,2035:240,2036:479,2037:718,2038:333,203b:600,203c:604,203d:611,203e:333,203f:794,2040:794,2041:556,2042:874,2043:333,2044:167,20a0:556,20a1:722,20a2:722,20a3:556,20a4:556,20a5:889,20a6:722,20a7:1094,20a8:1225,20a9:944,20aa:884,20ab:513,20ad:722,20ae:611,20af:1086,20b0:556,20b1:667,20b2:778,20b3:722,20b4:667,20b5:722,20b6:556,20b7:556,20b8:556,20b9:556,20ba:556,20bb:556,20bc:761,20bd:556,20be:732,2116:1115,2190:1000,2191:500,2192:1000,2193:500,2202:494,2206:612,220f:823,2211:713,2212:584,2215:167,2219:278,221a:549,221e:713,221f:979,2229:722,222b:274,2248:549,2260:549,2261:583,2264:549,2265:549";
 
   // lib/canonical/siteAuditReportFixtureInputs.ts
   var PORTRAIT = { width: 1170, height: 2532 };
@@ -34430,10 +34455,11 @@ Replace the booking anyway?`,
     return regularWidths ?? (regularWidths = parseWidths(HELVETICA_WIDTHS));
   }
   var EXTRA_LATIN = { \u0142: "l", \u0141: "L", \u0111: "d", \u0110: "D", \u0127: "h", \u0126: "H", \u0131: "i", \u00F8: "\xF8", \u00D8: "\xD8" };
-  function siteAuditReportText(value) {
+  function siteAuditReportText(value, drawsAllLetters = false) {
     const table = widthTable(false);
     const drawable = (text106) => text106.length > 0 && Array.from(text106).every((c) => table.has(c.codePointAt(0) ?? 0));
-    const source = String(value ?? "").normalize("NFC").replace(/\r\n?/g, "\n").replace(/\t/g, " ");
+    const typed = String(value ?? "").normalize("NFC").replace(/\r\n?/g, "\n").replace(/\t/g, " ");
+    const source = drawsAllLetters ? typed.replace(/\p{Cs}/gu, "") : typed;
     let out = "";
     for (const cluster of siteAuditGraphemes(source)) {
       if (cluster === "\n") {
@@ -34451,6 +34477,10 @@ Replace the booking anyway?`,
       }
       const visible = Array.from(cluster).filter((c) => !isInvisible(c.codePointAt(0) ?? 0)).join("");
       if (!visible) continue;
+      if (drawsAllLetters) {
+        out += /^[\p{Z}\p{Cc}]$/u.test(visible) ? " " : cluster;
+        continue;
+      }
       if (drawable(visible)) {
         out += visible;
         continue;
@@ -34474,21 +34504,31 @@ Replace the booking anyway?`,
     }
     return out;
   }
-  function siteAuditReportFitLine(value, size, maxWidth, bold = false) {
-    const text106 = siteAuditReportText(value).replace(/\n/g, " ");
+  function siteAuditReportFitLine(value, size, maxWidth, bold = false, drawsAllLetters = false) {
+    const text106 = siteAuditReportText(value, drawsAllLetters).replace(/\n/g, " ");
     if (siteAuditReportTextWidth(text106, size, bold) <= maxWidth + 0.01) return text106;
-    const chars = Array.from(text106);
+    const chars = siteAuditGraphemes(text106);
     while (chars.length > 0 && siteAuditReportTextWidth(chars.join("") + "\u2026", size, bold) > maxWidth + 0.01) chars.pop();
     return chars.join("").trimEnd() + "\u2026";
   }
   function siteAuditReportTextWidth(text106, size, bold = false) {
     const table = widthTable(bold);
     let units = 0;
-    for (const ch of Array.from(text106)) units += table.get(ch.codePointAt(0) ?? 0) ?? 556;
+    for (const ch of Array.from(text106)) units += table.get(ch.codePointAt(0) ?? 0) ?? otherLetterWidth(ch, bold);
     return units * size / 1e3;
   }
-  function wrapSiteAuditReportText(value, size, maxWidth, bold = false) {
-    const text106 = siteAuditReportText(value);
+  var moreRegularWidths = null;
+  var moreBoldWidths = null;
+  function otherLetterWidth(ch, bold) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (isInvisible(code) || /^[\p{Mn}\p{Cf}]$/u.test(ch)) return 0;
+    const more = bold ? moreBoldWidths ?? (moreBoldWidths = parseWidths(HELVETICA_BOLD_MORE_WIDTHS)) : moreRegularWidths ?? (moreRegularWidths = parseWidths(HELVETICA_MORE_WIDTHS));
+    const known2 = more.get(code) ?? widthTable(bold).get(ch.normalize("NFD").codePointAt(0) ?? 0);
+    if (known2 !== void 0) return known2;
+    return /^[\p{L}\p{N}]$/u.test(ch) && !(code >= 11904 && code <= 55295) && code < 63744 ? 700 : 1e3;
+  }
+  function wrapSiteAuditReportText(value, size, maxWidth, bold = false, drawsAllLetters = false) {
+    const text106 = siteAuditReportText(value, drawsAllLetters);
     const fits = (line) => siteAuditReportTextWidth(line, size, bold) <= maxWidth + 0.01;
     const lines = [];
     for (const paragraph of text106.split("\n")) {
@@ -34507,7 +34547,7 @@ Replace the booking anyway?`,
           continue;
         }
         let piece = "";
-        for (const ch of Array.from(word)) {
+        for (const ch of siteAuditGraphemes(word)) {
           if (piece && !fits(piece + ch)) {
             lines.push(piece);
             piece = ch;
@@ -34561,7 +34601,7 @@ Replace the booking anyway?`,
   }
   function siteAuditAuthorSignature(name) {
     const parts3 = str(name).split(/\s+/).filter(Boolean);
-    if (parts3.length >= 2) return `${parts3[0].charAt(0)}. ${parts3.slice(1).join(" ")}`;
+    if (parts3.length >= 2) return `${siteAuditGraphemes(parts3[0])[0]}. ${parts3.slice(1).join(" ")}`;
     return str(name);
   }
   function siteAuditReportItemFields(item) {
@@ -34610,6 +34650,8 @@ Replace the booking anyway?`,
     const W = SITE_AUDIT_REPORT_PAGE.width;
     const C = SITE_AUDIT_REPORT_COLORS;
     const contentW = W - MARGIN * 2;
+    const allLetters = input.drawsAllLetters === true;
+    const wrap = (value, size, maxWidth, bold = false) => wrapSiteAuditReportText(value, size, maxWidth, bold, allLetters);
     const reference = siteAuditReferenceCode(audit);
     const jobNumber = str(audit.projectJobNumber);
     const type = str(audit.type) || "General";
@@ -34632,15 +34674,16 @@ Replace the booking anyway?`,
       name: orgName,
       logo: input.logo,
       logoPadding: SITE_AUDIT_REPORT_LOGO_PADDING,
-      initialsBadge: true
+      initialsBadge: true,
+      drawsAllLetters: allLetters
     });
     const headerTextW = contentW;
     const subtitle = `${jobNumber} \xB7 ${str(input.siteAddress) || str(audit.projectName)}`;
     const leftLines = [];
-    wrapSiteAuditReportText(type, 22, headerTextW, true).forEach((text106, i) => leftLines.push({ text: text106, size: 22, lh: 26, bold: true, color: C.white, gap: i === 0 ? 2 : 0 }));
-    wrapSiteAuditReportText(subtitle, 12, headerTextW).forEach((text106, i) => leftLines.push({ text: text106, size: 12, lh: 15, bold: false, color: C.whiteSoft, gap: i === 0 ? 4 : 0 }));
+    wrap(type, 22, headerTextW, true).forEach((text106, i) => leftLines.push({ text: text106, size: 22, lh: 26, bold: true, color: C.white, gap: i === 0 ? 2 : 0 }));
+    wrap(subtitle, 12, headerTextW).forEach((text106, i) => leftLines.push({ text: text106, size: 12, lh: 15, bold: false, color: C.whiteSoft, gap: i === 0 ? 4 : 0 }));
     if (str(audit.customTitle)) {
-      wrapSiteAuditReportText(str(audit.customTitle), 10.5, headerTextW).forEach((text106) => leftLines.push({ text: text106, size: 10.5, lh: 13, bold: false, color: C.whiteSoft, gap: 0 }));
+      wrap(str(audit.customTitle), 10.5, headerTextW).forEach((text106) => leftLines.push({ text: text106, size: 10.5, lh: 13, bold: false, color: C.whiteSoft, gap: 0 }));
     }
     const linesTop = 24 + brand.height + 10;
     const leftHeight = linesTop + leftLines.reduce((sum, line) => sum + line.gap + line.lh, 0) + 20;
@@ -34703,7 +34746,7 @@ Replace the booking anyway?`,
     };
     b.y += 24;
     for (let row4 = 0; row4 < 3; row4 += 1) {
-      const cells = [0, 1].map((col) => wrapSiteAuditReportText(pairs[row4 * 2 + col][1], 12, colW));
+      const cells = [0, 1].map((col) => wrap(pairs[row4 * 2 + col][1], 12, colW));
       if (row4 > 0) b.y += 18;
       if (b.y + 14 + 15 > BODY_BOTTOM) breakBand(b.y);
       [0, 1].forEach((col) => textOps(b.ops, [pairs[row4 * 2 + col][0].toUpperCase()], MARGIN + col * (colW + 18), b.y, 8, 11, true, C.muted));
@@ -34726,7 +34769,7 @@ Replace the booking anyway?`,
     b.ops.push({ kind: "rect", x: MARGIN, y: round7(b.y), w: 24, h: 3, fill: C.accent });
     textOps(b.ops, [`SITE OBSERVATIONS \xB7 ${count2} ITEM${count2 === 1 ? "" : "S"}`], MARGIN, b.y + 10, 13, 16, true, C.ink);
     b.y += 36;
-    audit.items.forEach((item, index) => layoutItem(b, item, index + 1, contentW, zone3));
+    audit.items.forEach((item, index) => layoutItem(b, item, index + 1, contentW, zone3, wrap));
     if (b.y + 96 > BODY_BOTTOM) b.newPage();
     const sy = b.y + 6;
     const half = (contentW - 24) / 2;
@@ -34735,7 +34778,7 @@ Replace the booking anyway?`,
     textOps(b.ops, ["CLIENT ACKNOWLEDGEMENT"], MARGIN + half + 24, sy + 12, 8, 11, true, C.muted);
     const signaturePage = b.pages.length;
     b.y = sy + 28;
-    for (const line of wrapSiteAuditReportText(siteAuditAuthorSignature(audit.authorName), 16, half)) flowLine(b, line, MARGIN, 16, 20, false, C.navy2);
+    for (const line of wrap(siteAuditAuthorSignature(audit.authorName), 16, half)) flowLine(b, line, MARGIN, 16, 20, false, C.navy2);
     let lineY = b.pages.length === signaturePage ? Math.max(b.y + 4, sy + 60) : b.y + 4;
     if (lineY + 4 + 12 > BODY_BOTTOM) {
       b.newPage();
@@ -34745,10 +34788,10 @@ Replace the booking anyway?`,
     b.ops.push({ kind: "line", x1: round7(MARGIN + half + 24), y1: round7(lineY), x2: MARGIN + contentW, y2: round7(lineY), color: C.ink, width: 1 });
     textOps(b.ops, ["Signed & dated"], MARGIN + half + 24, lineY + 4, 9, 12, false, C.muted);
     b.y = lineY + 4;
-    for (const line of wrapSiteAuditReportText(`${str(audit.authorName)} \xB7 ${dateText2(audit.dateMs, zone3)}`, 9, half)) flowLine(b, line, MARGIN, 9, 12, false, C.muted);
+    for (const line of wrap(`${str(audit.authorName)} \xB7 ${dateText2(audit.dateMs, zone3)}`, 9, half)) flowLine(b, line, MARGIN, 9, 12, false, C.muted);
     const total = b.pages.length;
-    const footerOrg = siteAuditReportFitLine(orgName, 9, contentW * 0.55, true);
-    const refText = siteAuditReportFitLine(reference, 8, contentW * 0.4);
+    const footerOrg = siteAuditReportFitLine(orgName, 9, contentW * 0.55, true, allLetters);
+    const refText = siteAuditReportFitLine(reference, 8, contentW * 0.4, false, allLetters);
     for (const page of b.pages) {
       page.ops.push({ kind: "line", x1: 0, y1: FOOTER_TOP, x2: W, y2: FOOTER_TOP, color: C.border, width: 1 });
       textOps(page.ops, [footerOrg], MARGIN, FOOTER_TOP + 10, 9, 12, true, C.ink);
@@ -34769,7 +34812,7 @@ Replace the booking anyway?`,
       reference
     };
   }
-  function layoutItem(b, item, number, contentW, zone3) {
+  function layoutItem(b, item, number, contentW, zone3, wrap) {
     const C = SITE_AUDIT_REPORT_COLORS;
     const x = MARGIN;
     const photo = siteAuditReportPhotoBox(item.photo);
@@ -34780,19 +34823,19 @@ Replace the booking anyway?`,
     const takenW = siteAuditReportTextWidth(siteAuditReportText(taken), 9);
     const titleW = contentW - 44 - pad5 - takenW - 10;
     const title = str(item.title) || "Untitled item";
-    const allTitleLines = wrapSiteAuditReportText(title, 12, titleW, true);
+    const allTitleLines = wrap(title, 12, titleW, true);
     const titleLines = allTitleLines.slice(0, ITEM_TITLE_HEADER_LINES);
     const headerH = Math.max(36, 12 + titleLines.length * 15);
     const lines = [];
     for (const rest of allTitleLines.slice(ITEM_TITLE_HEADER_LINES)) {
-      for (const line of wrapSiteAuditReportText(rest, 12, detailW, true)) {
+      for (const line of wrap(rest, 12, detailW, true)) {
         lines.push({ text: line, size: 12, bold: true, color: C.ink, height: 15, gapBefore: 0, separator: false });
       }
     }
     const titleRest = lines.length;
     siteAuditReportItemFields(item).forEach((field, fieldIndex) => {
       lines.push({ text: field.label.toUpperCase(), size: 8, bold: true, color: C.muted, height: 12, gapBefore: fieldIndex === 0 ? titleRest > 0 ? 8 : 0 : 8, separator: fieldIndex > 0 || titleRest > 0 });
-      for (const line of wrapSiteAuditReportText(field.value, 10.5, detailW)) {
+      for (const line of wrap(field.value, 10.5, detailW)) {
         lines.push({ text: line, size: 10.5, bold: false, color: field.muted ? C.muted : C.ink, height: 14, gapBefore: 0, separator: false });
       }
     });
@@ -34855,6 +34898,7 @@ Replace the booking anyway?`,
   function siteAuditReportInput(args) {
     const { audit } = args;
     return {
+      ...args.drawsAllLetters === true ? { drawsAllLetters: true } : {},
       timeZone: args.timeZone ?? null,
       organizationName: str(args.organizationName) || null,
       clientName: str(args.job?.clientName) || null,
@@ -68138,13 +68182,17 @@ Add: ${secondBookingTimeLabel(request)}?`
   var WIDTH = TOOLBOX_TALK_PDF_PAGE.width - MARGIN2 * 2;
   var BOTTOM = TOOLBOX_TALK_PDF_PAGE.height - 46;
   var ROW = 32;
+  var ROW_LINE = 12;
+  var ROW_MAX_LINES = Math.floor((BOTTOM - 52 - ROW * 2) / ROW_LINE) + 1;
   function toolboxTalkPdfSignatureRef(signatureId) {
     return `signature:${signatureId}`;
   }
   function toolboxTalkPdfLayout(input) {
     const { talk } = input;
     const zone3 = zoneOrLondon(input.timeZone);
-    const reference = siteAuditReportText(talk.referenceCode || talk.id);
+    const allLetters = input.drawsAllLetters === true;
+    const wrap = (value, size, maxWidth, bold = false) => wrapSiteAuditReportText(value, size, maxWidth, bold, allLetters);
+    const reference = siteAuditReportText(talk.referenceCode || talk.id, allLetters);
     const version = talk.version || 1;
     const pages = [];
     let ops = [];
@@ -68165,7 +68213,7 @@ Add: ${secondBookingTimeLabel(request)}?`
     const footer = () => {
       box(MARGIN2, TOOLBOX_TALK_PDF_PAGE.height - 33, WIDTH, 1, COLORS.line);
       text106(
-        siteAuditReportFitLine(`Generated by Project Planner \xB7 ${reference} \xB7 v${version}`, 9.5, WIDTH),
+        siteAuditReportFitLine(`Generated by Project Planner \xB7 ${reference} \xB7 v${version}`, 9.5, WIDTH, false, allLetters),
         MARGIN2,
         TOOLBOX_TALK_PDF_PAGE.height - 16,
         9.5,
@@ -68197,9 +68245,10 @@ Add: ${secondBookingTimeLabel(request)}?`
     text106("TOOLBOX TALK", MARGIN2, 64, 11, false, COLORS.headerMuted);
     const refX = TOOLBOX_TALK_PDF_PAGE.width - 160;
     text106("REF", refX, 38, 10, true, COLORS.refMuted);
-    text106(siteAuditReportFitLine(reference, 16, 134, true), refX, 58, 16, true, COLORS.white);
+    text106(siteAuditReportFitLine(reference, 16, 134, true, allLetters), refX, 58, 16, true, COLORS.white);
     top = 114;
-    for (const row4 of wrapSiteAuditReportText(talk.title, 22, WIDTH, true).slice(0, 3)) {
+    for (const row4 of wrap(talk.title, 22, WIDTH, true)) {
+      ensure(26);
       text106(row4, MARGIN2, top + 22, 22, true, COLORS.ink);
       top += 26;
     }
@@ -68213,15 +68262,23 @@ Add: ${secondBookingTimeLabel(request)}?`
       [status ? status.charAt(0).toUpperCase() + status.slice(1) : "Approved", COLORS.greenTint, COLORS.green]
     ];
     let pillX = MARGIN2;
+    let pillH = 18;
+    ensure(34);
     for (const [label, fill, color] of pills) {
-      const shown = siteAuditReportText(label);
-      const width = siteAuditReportTextWidth(shown, 10.5, true) + 20;
-      if (pillX + width > MARGIN2 + WIDTH) break;
-      box(pillX, top, width, 18, fill);
-      text106(shown, pillX + 10, top + 13, 10.5, true, color);
+      const rows5 = wrap(label, 10.5, WIDTH - 20, true);
+      const width = Math.max(...rows5.map((row4) => siteAuditReportTextWidth(row4, 10.5, true))) + 20;
+      if (pillX > MARGIN2 && pillX + width > MARGIN2 + WIDTH) {
+        pillX = MARGIN2;
+        top += pillH + 6;
+        pillH = 18;
+        ensure(34 + (rows5.length - 1) * 13);
+      }
+      pillH = Math.max(pillH, 18 + (rows5.length - 1) * 13);
+      box(pillX, top, width, 18 + (rows5.length - 1) * 13, fill);
+      rows5.forEach((row4, index) => text106(row4, pillX + 10, top + 13 + index * 13, 10.5, true, color));
       pillX += width + 8;
     }
-    top += 34;
+    top += pillH + 16;
     const weekMs = input.issue?.weekCommencingMs;
     const cards = [
       ["PROJECT", input.projectLabel || (input.issue ? "Project" : "Library talk")],
@@ -68229,15 +68286,18 @@ Add: ${secondBookingTimeLabel(request)}?`
       ["PRESENTED BY", "Project Planner"]
     ];
     const cardW = (WIDTH - 24) / 3;
-    cards.forEach(([label, value], index) => {
+    const cardRows = cards.map(([, value]) => wrap(value, 12, cardW - 20, true));
+    const cardH = 58 + (Math.max(...cardRows.map((rows5) => rows5.length)) - 1) * 15;
+    ensure(cardH + 16);
+    cards.forEach(([label], index) => {
       const x = MARGIN2 + index * (cardW + 12);
-      box(x, top, cardW, 58, COLORS.card, COLORS.line);
+      box(x, top, cardW, cardH, COLORS.card, COLORS.line);
       text106(label, x + 10, top + 24, 9, true, COLORS.label);
-      text106(siteAuditReportFitLine(value, 12, cardW - 20, true), x + 10, top + 44, 12, true, COLORS.ink);
+      cardRows[index].forEach((row4, at4) => text106(row4, x + 10, top + 44 + at4 * 15, 12, true, COLORS.ink));
     });
-    top += 74;
+    top += cardH + 16;
     sectionTitle("PURPOSE");
-    for (const row4 of wrapSiteAuditReportText((talk.purpose ?? "").trim() || "-", 12.5, WIDTH)) {
+    for (const row4 of wrap((talk.purpose ?? "").trim() || "-", 12.5, WIDTH)) {
       ensure(16);
       text106(row4, MARGIN2, top + 12, 12.5, false, COLORS.body);
       top += 16;
@@ -68246,7 +68306,7 @@ Add: ${secondBookingTimeLabel(request)}?`
     sectionTitle("KEY CONTROL POINTS");
     const points = (talk.keyPoints ?? []).filter((point) => String(point ?? "").trim());
     for (const point of points.length ? points : ["-"]) {
-      const rows5 = wrapSiteAuditReportText(point, 12, WIDTH - 20);
+      const rows5 = wrap(point, 12, WIDTH - 20);
       rows5.forEach((row4, index) => {
         ensure(index === 0 && rows5.length * 15 + 4 <= BOTTOM - 52 ? rows5.length * 15 + 4 : 19);
         if (index === 0) ops.push({ kind: "circle", cx: MARGIN2 + 4, cy: top + 8, r: 3.5, fill: COLORS.cyan });
@@ -68262,9 +68322,6 @@ Add: ${secondBookingTimeLabel(request)}?`
     box(MARGIN2, top, 3, 34, COLORS.amber);
     text106("Master RAMS  \xB7  Relevant legislation  \xB7  Permit to Work (where applicable)", MARGIN2 + 12, top + 22, 11, false, COLORS.slate);
     top += 48;
-    ensure(20 + ROW * 2);
-    text106("ATTENDEE SIGN-OFF", MARGIN2, top + 12, 11, true, COLORS.ink);
-    top += 20;
     const columns = [0.26, 0.2, 0.34, 0.2].map((share) => WIDTH * share);
     const [nameX, tradeX, signatureX, dateX] = [0, 1, 2, 3].map((index) => MARGIN2 + columns.slice(0, index).reduce((sum, width) => sum + width, 0));
     const tableHeader = () => {
@@ -68273,42 +68330,64 @@ Add: ${secondBookingTimeLabel(request)}?`
       for (const [heading, x] of headings) text106(heading, x + 8, top + 21, 8.5, true, COLORS.white);
       top += ROW;
     };
-    tableHeader();
     const usersById = new Map((input.users ?? []).map((user) => [normalizeDocumentId(user.id), user]));
     const signatures2 = [...input.signatures ?? []].sort((a, b) => (b.signedAtMs || 0) - (a.signedAtMs || 0));
+    const cells = signatures2.map((signature) => {
+      const user = usersById.get(normalizeDocumentId(signature.userId));
+      const trade = user ? staffTradeLabel(user.tradeTypePreset, user.tradeTypeCustom) : "\u2014";
+      const when = signature.signedAtMs ? englishInstantStampText(new Date(signature.signedAtMs), zone3) : "Awaiting";
+      return {
+        name: wrap(user ? personSignatureName(user) : signature.userId, 10, columns[0] - 14, true),
+        trade: trade === "\u2014" ? [] : wrap(trade, 10, columns[1] - 14),
+        when: wrap(when, 9, columns[3] - 12)
+      };
+    });
+    const lineCount = (index) => Math.max(1, cells[index]?.name.length ?? 1, cells[index]?.trade.length ?? 1, cells[index]?.when.length ?? 1);
+    const rowHeight = (lines) => ROW + (Math.min(lines, ROW_MAX_LINES) - 1) * ROW_LINE;
+    ensure(20 + ROW + rowHeight(lineCount(0)));
+    text106("ATTENDEE SIGN-OFF", MARGIN2, top + 12, 11, true, COLORS.ink);
+    top += 20;
+    tableHeader();
     for (let index = 0; index < Math.max(signatures2.length, 2); index += 1) {
-      if (top + ROW > BOTTOM) {
-        nextPage();
-        tableHeader();
-      }
-      if (index % 2 === 1) box(MARGIN2, top, WIDTH, ROW, COLORS.zebra);
-      line(MARGIN2, top + ROW, MARGIN2 + WIDTH, top + ROW);
-      for (const x of [MARGIN2, tradeX, signatureX, dateX, MARGIN2 + WIDTH]) line(x, top, x, top + ROW);
       const signature = signatures2[index];
-      if (signature) {
-        const user = usersById.get(normalizeDocumentId(signature.userId));
-        const trade = user ? staffTradeLabel(user.tradeTypePreset, user.tradeTypeCustom) : "\u2014";
-        const signed = signature.status === "signed";
-        const when = signature.signedAtMs ? englishInstantStampText(new Date(signature.signedAtMs), zone3) : "Awaiting";
-        text106(siteAuditReportFitLine(user ? personSignatureName(user) : signature.userId, 10, columns[0] - 14, true), nameX + 8, top + 21, 10, true, COLORS.ink);
-        text106(trade === "\u2014" ? "" : siteAuditReportFitLine(trade, 10, columns[1] - 14), tradeX + 8, top + 21, 10, false, COLORS.slate);
-        const picture = signed && signature.image && signature.image.width > 0 && signature.image.height > 0 ? signature.image : null;
-        if (picture) {
-          const scale = Math.min((columns[2] - 16) / picture.width, (ROW - 8) / picture.height, 1);
-          const h4 = picture.height * scale;
-          ops.push({ kind: "image", ref: toolboxTalkPdfSignatureRef(signature.id), x: signatureX + 8, y: top + (ROW - h4) / 2, w: picture.width * scale, h: h4 });
-        } else {
-          box(signatureX + 8, top + ROW / 2, columns[2] - 16, 0.8, COLORS.rule);
+      const count2 = lineCount(index);
+      for (let from = 0; from < count2; from += ROW_MAX_LINES) {
+        const shown = Math.min(count2 - from, ROW_MAX_LINES);
+        const height = rowHeight(shown);
+        if (top + height > BOTTOM) {
+          nextPage();
+          tableHeader();
         }
-        text106(siteAuditReportFitLine(when, 9, columns[3] - 12), dateX + 6, top + 20, 9, false, signed ? COLORS.slate : COLORS.waiting);
+        if (index % 2 === 1) box(MARGIN2, top, WIDTH, height, COLORS.zebra);
+        line(MARGIN2, top + height, MARGIN2 + WIDTH, top + height);
+        for (const x of [MARGIN2, tradeX, signatureX, dateX, MARGIN2 + WIDTH]) line(x, top, x, top + height);
+        if (signature) {
+          const signed = signature.status === "signed";
+          const cell2 = (all, x, baseline, size, bold, color) => {
+            const lines = all.slice(from, from + ROW_MAX_LINES);
+            const first = top + baseline + (shown - lines.length) * ROW_LINE / 2;
+            lines.forEach((value, at4) => text106(value, x, first + at4 * ROW_LINE, size, bold, color));
+          };
+          cell2(cells[index].name, nameX + 8, 21, 10, true, COLORS.ink);
+          cell2(cells[index].trade, tradeX + 8, 21, 10, false, COLORS.slate);
+          const picture = signed && signature.image && signature.image.width > 0 && signature.image.height > 0 ? signature.image : null;
+          if (picture && from === 0) {
+            const scale = Math.min((columns[2] - 16) / picture.width, (ROW - 8) / picture.height, 1);
+            const h4 = picture.height * scale;
+            ops.push({ kind: "image", ref: toolboxTalkPdfSignatureRef(signature.id), x: signatureX + 8, y: top + (height - h4) / 2, w: picture.width * scale, h: h4 });
+          } else if (from === 0) {
+            box(signatureX + 8, top + height / 2, columns[2] - 16, 0.8, COLORS.rule);
+          }
+          cell2(cells[index].when, dateX + 6, 20, 9, false, signed ? COLORS.slate : COLORS.waiting);
+        }
+        top += height;
       }
-      top += ROW;
     }
     const signedCount = signatures2.filter((signature) => signature.status === "signed").length;
     ensure(20);
     text106(`${signedCount} of ${Math.max(signatures2.length, 1)} operatives signed.`, MARGIN2, top + 14, 10.5, true, COLORS.slate);
     footer();
-    const title = siteAuditReportText(talk.title).replace(/\n/g, " ");
+    const title = siteAuditReportText(talk.title, allLetters).replace(/\n/g, " ");
     return { page: { ...TOOLBOX_TALK_PDF_PAGE }, info: { title, author: "Project Planner", subject: `Toolbox talk ${reference}` }, pages };
   }
 

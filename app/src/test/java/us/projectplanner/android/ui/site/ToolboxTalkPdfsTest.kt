@@ -95,7 +95,7 @@ class ToolboxTalkPdfsTest {
                 """{"talk":{"id":"TBT-GEN-001","title":"Ladders","isGeneral":true,"trades":[],"purpose":"Why","keyPoints":["One"],"status":"approved","version":2},
                 "issue":{"weekCommencingMs":1797811200000},
                 "signatures":[{"id":"s1","userId":"u1","status":"signed","signedAtMs":1796133900000,"image":{"width":40,"height":10}},{"id":"s2","userId":"u2","status":"pending","signedAtMs":null,"image":null}],
-                "users":[{"id":"U1","firstName":"Sam","surname":"Site"}],"projectLabel":"P1","timeZone":"Europe/London"}""",
+                "users":[{"id":"U1","firstName":"Sam","surname":"Site"}],"projectLabel":"P1","timeZone":"Europe/London","drawsAllLetters":true}""",
             ),
             asked.single { it.first == "toolboxTalkPdfLayout" }.second.single(),
         )

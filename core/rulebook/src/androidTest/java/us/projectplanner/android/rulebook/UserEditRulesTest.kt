@@ -83,6 +83,12 @@ class UserEditRulesTest {
     }
 
     /** Every `homeCompanyEditRefusal` sample of the contract (1.174.0, 1.179.0, 1.187.0's email, RULEBOOK §11), through Android's wrapper. */
+    /** The words the page has when it holds a change back itself (1.194.0): the same as the rulebook's own refusal. */
+    @Test fun whyNothingWasChangedIsTheRulebooksWords() = runTest {
+        assertEquals("The Super Admin cannot be deactivated.", engine.textConstant("SUPER_ADMIN_NOT_DEACTIVATED_MESSAGE"))
+        assertEquals("This company's details could not be read, so nothing was changed. Try again.", engine.textConstant("COMPANY_DETAILS_UNREAD_MESSAGE"))
+    }
+
     @Test fun aSettingOfThePersonsOwnCompanyIsRefusedElsewhere() = runTest {
         val samples = contract("homeCompanyEditRefusal")
         assertTrue("the email's", samples.count { sample -> sample.getValue("input").jsonObject.getValue("changedFields").jsonArray.any { it.jsonPrimitive.content == "email" } } >= 3)

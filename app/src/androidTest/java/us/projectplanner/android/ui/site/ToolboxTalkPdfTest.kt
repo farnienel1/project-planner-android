@@ -105,6 +105,23 @@ class ToolboxTalkPdfTest {
         check(made, pages).also { folder.deleteRecursively() }
     }
 
+    /** Rulebook 1.193.0: a name is printed as it was typed, whole, whatever letters it has, and every one is drawn. */
+    @Test fun aNameOfAnyLettersIsWholeOnThePage() {
+        val long = "Wolfeschlegelsteinhausenbergerdorffwelchevoralternwarengewissenhaft"
+        val names = listOf("\u0141ukasz Wi\u015bniewski", "\u0418\u0432\u0430\u043d \u041f\u0435\u0442\u0440\u043e\u0432", "\u0645\u062d\u0645\u062f \u0639\u0644\u064a", "Kim $long")
+        val people = names.mapIndexed { i, name -> name.split(" ").let { (first, last) -> json("""{"id":"n$i","firstName":"$first","surname":"$last"}""") } }
+        val signed = names.indices.map { signature("sn$it", "n$it", 1_796_133_900_000) }
+        val named = HsTalkPdf(pdf.talk, pdf.issue, signed, people, "C123")
+        val words = laidOut(named).flatten()
+        for (name in names.take(3)) assertTrue("$name in $words", name in words)
+        assertTrue("the long name goes on over the next line, nothing of it lost: $words", words.joinToString("").contains(long))
+        assertTrue("$words", words.none { "?" in it || "\u2026" in it })
+        written(talk.copy(pdf = named)) { made, pages ->
+            assertEquals(made.pages, pages.size)
+            assertTrue("something is drawn on each page", pages.all { darkOf(it) > 0 })
+        }
+    }
+
     @Test fun aSignedTalkIsTheRulebooksPage() {
         assertEquals(
             listOf(

@@ -77,6 +77,7 @@ class SiteMapBookingsArriveTest {
             "taskViewerRole" -> obj("isOperativeMode" to false)
             "effectivePermissions" -> obj("projects" to true, "smallWorks" to true)
             "personIdSet", "bookingIdsForAccount", "ownReadIdsForAccount" -> json(listOf("u1"))
+            "formerLoginReadIds" -> JsonArray(emptyList())
             "securitySwitchOn", "operativeOwnLeaveEnabled", "isLegacyPlaceholderDocumentId" -> JsonPrimitive(false)
             "bookingQueryPlan" -> obj("queries" to listOf(obj("collection" to "bookings", "kind" to "all"), obj("collection" to "managerSiteBookings", "kind" to "all")))
             "jobQueryPlan" -> obj("queries" to listOf(obj("collection" to "projects", "kind" to "all"), obj("collection" to "smallWorks", "kind" to "all")))

@@ -67,6 +67,7 @@ class LastSyncedTest {
         "personIdSet" to { _ -> json("""["u1"]""") },
         "bookingIdsForAccount" to { _ -> json("""["u1"]""") },
         "ownReadIdsForAccount" to { _ -> json("""["u1"]""") },
+        "formerLoginReadIds" to { _ -> JsonArray(emptyList()) },
         "securitySwitchOn" to { _ -> JsonPrimitive(false) },
         "operativeOwnLeaveEnabled" to { _ -> JsonPrimitive(false) },
         "bookingQueryPlan" to { _ -> json("""{"queries":[{"collection":"bookings","kind":"all"},{"collection":"managerSiteBookings","kind":"all"}]}""") },

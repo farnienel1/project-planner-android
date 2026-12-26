@@ -143,6 +143,7 @@ class SiteAuditReportControllerTest {
         val sent = request(engine)
         assertEquals(JsonPrimitive("Europe/London"), sent["timeZone"])
         assertEquals(JsonPrimitive("Raccord MEP"), sent["organizationName"])
+        assertEquals("a font for every letter (1.193.0)", JsonPrimitive(true), sent["drawsAllLetters"])
         assertEquals(job, sent["job"])
         assertEquals(audit, sent["audit"])
         // Only the photo that loaded has a size; the rulebook gives the others `SITE_AUDIT_REPORT_MISSING_PHOTO`.

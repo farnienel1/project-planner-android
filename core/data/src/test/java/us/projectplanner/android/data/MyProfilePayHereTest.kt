@@ -75,6 +75,7 @@ class MyProfilePayHereTest {
         "personIdSet" to { a -> JsonArray(listOf(a[0].jsonObject.getValue("id"))) },
         "bookingIdsForAccount" to { JsonArray(emptyList()) },
         "ownReadIdsForAccount" to { JsonArray(emptyList()) },
+        "formerLoginReadIds" to { JsonArray(emptyList()) },
         "personQualifications" to { JsonArray(emptyList()) },
         "safeExternalUrl" to { JsonNull },
     )

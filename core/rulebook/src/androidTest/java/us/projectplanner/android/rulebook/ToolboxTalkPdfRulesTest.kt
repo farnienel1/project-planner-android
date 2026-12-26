@@ -21,7 +21,13 @@ class ToolboxTalkPdfRulesTest {
 
     @Test fun everyContractTalkLaysOutThroughTheWrapper() = runTest {
         val samples = samples("toolboxTalkPdfLayout")
-        assertEquals(listOf("sent to two people, one signed", "from the library"), samples.map { it.getValue("name").jsonPrimitive.content })
+        assertEquals(
+            listOf(
+                "sent to two people, one signed", "from the library", "names of every kind, an app that draws every letter",
+                "names of every kind, an app that does not say so", "a grown row starts the next page",
+            ),
+            samples.map { it.getValue("name").jsonPrimitive.content },
+        )
         for (sample in samples) {
             val name = sample.getValue("name").jsonPrimitive.content
             val layout = engine.toolboxTalkPdfLayout(sample.getValue("input").jsonObject)!!

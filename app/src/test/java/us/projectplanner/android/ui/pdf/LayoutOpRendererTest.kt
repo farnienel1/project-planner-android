@@ -115,4 +115,16 @@ class LayoutOpRendererTest {
         assertNull(LayoutOpRenderer.color("#GGGGGG"))
         assertNull(LayoutOpRenderer.color(null))
     }
+
+    /** Every letter is drawn (rulebook 1.193.0): Arabic and Hebrew from right to left, the figures and words around them as they were written. */
+    @Test fun aLineWithArabicOrHebrewKeepsItsOrder() {
+        val mark = "\u200E"
+        for (plain in listOf("", "Page 1 of 2", "\u0141ukasz \u00b7 07:30\u201318:00", "\u0418\u0432\u0430\u043d", "\u4e2d\u6587 5")) assertEquals(plain, asWritten(plain))
+        val name = "\u0645\u062d\u0645\u062f \u0639\u0644\u064a"
+        assertEquals("a name of two words stays one run", mark + name, asWritten(name))
+        assertEquals("the hours after it stay as written", "$mark$name$mark 07:30\u201318:00", asWritten("$name 07:30\u201318:00"))
+        val cohen = "\u05db\u05d4\u05df"
+        assertEquals("${mark}Checked by $cohen$mark (12) today", asWritten("Checked by $cohen (12) today"))
+        assertEquals("a word comes first, so nothing is needed", "$mark$cohen signed 12", asWritten("$cohen signed 12"))
+    }
 }

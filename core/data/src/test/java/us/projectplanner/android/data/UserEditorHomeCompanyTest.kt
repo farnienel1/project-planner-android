@@ -70,6 +70,9 @@ class UserEditorHomeCompanyTest {
             asked += a[0].jsonObject
             cannedWriteRules.getValue("homeCompanyEditRefusal")(a)
         },
+        // The rulebook's words (1.194.0), as `PeopleRulesTest` has them from the real one.
+        "COMPANY_DETAILS_UNREAD_MESSAGE" to { _ -> JsonPrimitive("This company's details could not be read, so nothing was changed. Try again.") },
+        "SUPER_ADMIN_NOT_DEACTIVATED_MESSAGE" to { _ -> JsonPrimitive("The Super Admin cannot be deactivated.") },
         "lineManagerRequiredError" to { _ -> JsonNull },
         "editUserTradeError" to { _ -> JsonNull },
         "addUserLeaveDaysCheck" to { a -> JsonObject(mapOf("days" to JsonPrimitive(a[0].jsonPrimitive.content.toDouble()), "message" to JsonNull)) },

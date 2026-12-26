@@ -7,6 +7,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -55,24 +56,46 @@ class ReadPlanEngineTest {
         assertEquals(listOf("u1", "old1", "alias", "op7"), engine.ownReadIdsForAccount(account, operatives, "org1", ownReadsOnly = true))
     }
 
+    /** Rulebook 1.194.0 (§17, point 93), the contract's samples through the wrapper: the logins from before that the read above leaves out. */
+    @Test fun theLoginsFromBeforeThatAreAskedForOneByOne() = runTest {
+        val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray
+            .map { it.jsonObject }.filter { it.text("function") == "formerLoginReadIds" }
+        assertEquals("samples in the contract", 8, samples.size)
+        for (sample in samples) {
+            val (account, operatives, read) = sample.getValue("args").jsonArray
+            assertEquals(
+                sample.text("name"), sample.getValue("expected").jsonArray.map { it.jsonPrimitive.content },
+                engine.formerLoginReadIds(account.jsonObject, operatives.jsonArray, read.jsonObject.text("organizationId")!!, read.jsonObject.flag("ownReadsOnly")!!),
+            )
+        }
+        assertTrue("one of them has a login to ask for", samples.any { it.getValue("expected").jsonArray.isNotEmpty() })
+        // Each is a read of its own, and no other booking read may be refused.
+        val plan = engine.bookingQueryPlan(objOf("""{"role":{"isOperativeMode":true},"uid":"u1","ids":["u1"]}"""), listOf("u1"), enforced = true, formerLoginIds = listOf("old1", "old2"))!!
+        assertEquals(
+            listOf(listOf("u1") to false, listOf("old1") to true, listOf("old2") to true),
+            plan.filterIsInstance<PlannedQuery.Where>().filter { it.collection == "bookings" }.map { it.values to it.skipRefused },
+        )
+    }
+
     /**
      * Rulebook 1.183.0 (§17), the contract's samples through the wrapper: with `ownManagerBookingIds` somebody who does not
-     * read every booking also reads the manager site bookings under those ids, and a refusal of that read alone is "none".
+     * read every booking also reads the manager site bookings under those ids, and a refusal of that read is "none"; so is that
+     * of a login from before, which the plan marks itself (1.194.0). Of no other.
      */
     @Test fun theBookingPlanIsTheContractsAndOnlyTheManagerDaysMayBeRefused() = runTest {
         val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray
             .map { it.jsonObject }.filter { it.text("function") == "bookingQueryPlan" }
-        assertEquals("samples in the contract", 16, samples.size)
+        assertEquals("samples in the contract", 24, samples.size)
         for (sample in samples) {
             val (viewer, _, options) = sample.getValue("args").jsonArray.toList()
             fun ids(name: String) = options.jsonObject[name]?.jsonArray?.map { it.jsonPrimitive.content }
             val expected = sample.getValue("expected").jsonObject.getValue("queries").jsonArray.map { it.jsonObject }.map { q ->
                 PlannedQuery.Where(
                     q.text("collection")!!, q.text("field")!!, q.text("op")!!, q.getValue("values").jsonArray.map { it.jsonPrimitive.content },
-                    skipRefused = q.text("collection") == "managerSiteBookings",
+                    skipRefused = q.text("collection") == "managerSiteBookings" || q.flag("mayBeRefused") == true,
                 )
             }
-            val asked = engine.bookingQueryPlan(viewer.jsonObject, ids("ownBookingIds")!!, options.jsonObject.flag("enforced")!!, ids("ownManagerBookingIds"))
+            val asked = engine.bookingQueryPlan(viewer.jsonObject, ids("ownBookingIds")!!, options.jsonObject.flag("enforced")!!, ids("ownManagerBookingIds"), ids("formerLoginIds").orEmpty())
             assertEquals(sample.text("name"), expected, asked)
         }
         // No other id of theirs: still asked for under the login. Somebody who reads every booking reads as before.

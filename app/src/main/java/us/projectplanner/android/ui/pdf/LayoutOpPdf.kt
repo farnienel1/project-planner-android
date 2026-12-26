@@ -20,7 +20,8 @@ import java.io.File
  * Text: the rulebook lays text out in Helvetica / Helvetica-Bold, which Android does not have. Each line is drawn in the
  * phone's sans-serif (bold for bold) from the rulebook's baseline and stretched or narrowed to the rulebook's own width of
  * that line (`siteAuditReportTextWidth`), so no line is wrapped again or runs past where the layout ends it. The letter
- * shapes differ from Helvetica (known issue #77).
+ * shapes differ from Helvetica (known issue #77). A letter Helvetica lacks comes from another of the phone's fonts, and
+ * the rulebook measures some of those a little wide (1.193.0), so a line is never stretched past [MAX_STRETCH].
  *
  * [missingPictureFill] (`#RRGGBB`) fills the box of a picture that could not be drawn, so the layout is unchanged: the
  * site audit report passes `SITE_AUDIT_REPORT_COLORS.border` (#EEF0F3, the grey iOS and web use).
@@ -95,9 +96,10 @@ class LayoutOpPdf(
             textSize = op.size.toFloat()
             typeface = if (op.bold) BOLD else REGULAR
         }
-        val measured = paint.measureText(op.text)
-        if (width > 0 && measured > 0f) paint.textScaleX = (width / measured).toFloat()
-        c.drawText(op.text, op.x.toFloat(), op.baseline.toFloat(), paint)
+        val text = asWritten(op.text)
+        val measured = paint.measureText(text)
+        if (width > 0 && measured > 0f) paint.textScaleX = (width / measured).toFloat().coerceAtMost(MAX_STRETCH)
+        c.drawText(text, op.x.toFloat(), op.baseline.toFloat(), paint)
     }
 
     override fun image(op: LayoutOp.Image): Boolean {
@@ -121,5 +123,22 @@ class LayoutOpPdf(
     private companion object {
         val REGULAR: Typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         val BOLD: Typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+
+        /** The phone's sans-serif is within a tenth of Helvetica's width; more than this only comes of a letter measured wide. */
+        const val MAX_STRETCH = 1.2f
     }
 }
+
+/** An Arabic or Hebrew letter (Syriac, Thaana and N'Ko too), or a mark of theirs a figure may follow. */
+private const val RIGHT_TO_LEFT = "(?=[\\p{L}\\u061b\\u061f])[\\u0590-\\u08ff\\ufb1d-\\ufdff\\ufe70-\\ufeff]"
+private val ANY_RIGHT_TO_LEFT = Regex(RIGHT_TO_LEFT)
+private val BEFORE_A_FIGURE = Regex("($RIGHT_TO_LEFT\\p{M}*)(?=[^\\p{L}\\u061b\\u061f]*[\\p{N}\\p{Sc}])")
+
+/**
+ * [text] so that Android draws it in the order it was written: an Arabic or Hebrew word from right to left, everything
+ * around it, the figures after it too, from left to right as the rest of the page. The marks (U+200E) are never seen.
+ * As the website's PDFs (`lib/pdf/pdfLetters.ts`).
+ */
+internal fun asWritten(text: String): String =
+    if (!ANY_RIGHT_TO_LEFT.containsMatchIn(text)) text else "\u200E" + text.replace(BEFORE_A_FIGURE, "$1\u200E")
+

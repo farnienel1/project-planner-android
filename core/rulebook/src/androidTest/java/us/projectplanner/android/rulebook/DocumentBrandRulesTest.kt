@@ -34,6 +34,13 @@ class DocumentBrandRulesTest {
         assertTrue("${row.nameX}", row.nameX > 567f - 393f && row.nameX < 567f)
     }
 
+    /** Rulebook 1.193.0: Android has a font for every letter, so the name is printed as it was typed. */
+    @Test fun everyLetterOfTheNameStays() = runTest {
+        for (name in listOf("Łukasz i Synowie", "Иван Петров", "Bright & Søn ✓", "شركة محمد")) {
+            assertEquals(listOf(name), answered(engine.documentBrandRow(0f, 814f, 393f, name, null, null, 0f)).lines.map { it.text })
+        }
+    }
+
     @Test fun aNameTooLongComesBackWholeAndAnEmptyOneLeavesTheLogoAlone() = runTest {
         val long = "The Very Long Company Name of Raccord Mechanical and Electrical Contractors ".repeat(3).trim()
         val row = answered(engine.documentBrandRow(0f, 814f, 393f, long, 600, 300, 4f))

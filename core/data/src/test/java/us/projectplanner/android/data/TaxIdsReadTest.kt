@@ -62,6 +62,7 @@ class TaxIdsReadTest {
         "personIdSet" to { a -> JsonArray(listOf(a[0].jsonObject.getValue("id"))) },
         "bookingIdsForAccount" to { JsonArray(emptyList()) },
         "ownReadIdsForAccount" to { JsonArray(emptyList()) },
+        "formerLoginReadIds" to { JsonArray(emptyList()) },
         "readStoredRates" to { json("{}") },
         "resolveOrganizationCurrency" to { JsonPrimitive("GBP") },
         "employmentTypeOnDay" to { JsonPrimitive("paye") },
