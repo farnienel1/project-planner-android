@@ -392,7 +392,7 @@ class BookingSaverTest {
         suspend fun said(viewer: JsonObject?, may: JsonElement): String? {
             stored("B-9")
             repeat(2) { sink.transactionErrors.add(Refusal("permission-denied")) }
-            access = viewer?.let { ReplayBookingAccess(it, jobs = listOf(JsonObject(mapOf("id" to JsonPrimitive("P-1")))), managers = emptyList()) }
+            access = viewer?.let { ReplayBookingAccess(it, jobs = listOf(JsonObject(mapOf("id" to JsonPrimitive(input("CLASH_REPLACE").requests.first().locationId)))), managers = emptyList()) }
             val (saver, store) = saver(engine("canWriteBooking" to { a -> asked += a; may }, "bookingJobId" to { a -> a[0].jsonObject["projectId"] ?: JsonNull }))
             val outcome = saver.save(session, input("CLASH_REPLACE")).outcome as BookingSaveOutcome.Finished
             assertEquals(NOT_SAVED, outcome.text.kind)
@@ -403,6 +403,7 @@ class BookingSaverTest {
         assertEquals("only managers", said(viewer(manager = true, operativeMode = true), JsonPrimitive(false)))
         assertEquals("only managers", said(viewer(manager = false), JsonPrimitive(false)))
         assertEquals("the booking being saved is asked about", "bookings", asked.first()[1].jsonObject.text("collection"))
+        assertEquals("with the job it is on", input("CLASH_REPLACE").requests.first().locationId, asked.first()[2].jsonObject.text("id"))
         val plain = constant("BOOKING_REPLACE_REFUSED_MESSAGE")
         assertEquals("still theirs", plain, said(viewer(manager = true), JsonPrimitive(true)))
         assertEquals("the lists are not loaded", plain, said(null, JsonPrimitive(false)))
