@@ -212,7 +212,7 @@ class SiteLeaveWrappersTest {
                {"id":"q5","status":"pending"}]""",
         )
         assertEquals(listOf(requests[0], requests[2]), engine.leaveDecisionList(objOf("""{"id":"boss","role":${role("manager")}}"""), requests, roster))
-        // 1.196.0 (P175): the latest first day on top, two of one day as they were given, one without a day last.
+        // 1.196.0 (P790): the latest first day on top, two of one day as they were given, one without a day last.
         val dated = listOf("none" to null, "early" to "2027-02-01", "late" to "2027-03-01", "alsoEarly" to "2027-02-01").map { (id, day) ->
             objOf("""{"id":"$id","userId":"u1","status":"pending"${day?.let { ""","startDayKey":"$it"""" }.orEmpty()}}""")
         }
