@@ -135,7 +135,7 @@ class HomeOverviewContentTest {
     @Test fun theGreetingRowIsAlignedToItsTop() {
         rule.setContent {
             Column(Modifier.background(PPColor.Navy)) {
-                HomeGreetingRow("Tuesday 8 December", "Hi, Ada", refreshing = false, unread = false, avatar = HomeAvatar("Ada Admin", null), onRefresh = {}, onBell = {}, onAvatar = {})
+                HomeGreetingRow("Tuesday 8 December", "Hi, Ada", refreshing = false, unread = false, avatar = HomeAvatar("AA", null), onRefresh = {}, onBell = {}, onAvatar = {})
             }
         }
         fun top(tag: String) = rule.onNodeWithTag(tag).getUnclippedBoundsInRoot().top.value
@@ -181,7 +181,7 @@ class HomeOverviewContentTest {
                 Column(Modifier.fillMaxWidth().background(PPColor.Navy).padding(16.dp)) {
                     HomeGreetingRow(
                         dayLabel = "Tuesday 8 December", greeting = "Hi, Ada", refreshing = false, unread = true,
-                        avatar = HomeAvatar("Ada Admin", null),
+                        avatar = HomeAvatar("AA", null),
                         onRefresh = { refreshes++ }, onBell = { bells++ }, onAvatar = { avatars++ },
                     )
                     HomeOverviewTitle(ready(), modifier = Modifier.padding(top = 34.dp), figures = HomeFiguresContentTest.adminFigures, onCustomise = {})

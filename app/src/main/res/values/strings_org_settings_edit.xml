@@ -122,6 +122,9 @@
     <string name="org_logo_remove">Remove logo</string>
     <string name="org_logo_shown_on">Shown on Home and Site Audit report header.</string>
     <string name="org_logo_preview">Company logo</string>
+    <!-- iOS CompanyDetailsEditView's preview of a stored PDF logo, and of one that did not come. -->
+    <string name="org_logo_is_pdf">PDF logo</string>
+    <string name="org_logo_not_loaded">Couldn\'t load</string>
     <string name="org_logo_checking">Checking the file…</string>
     <string name="org_logo_unreadable">Could not read that file.</string>
     <string name="org_logo_failed">Couldn\'t upload the logo — try again</string>

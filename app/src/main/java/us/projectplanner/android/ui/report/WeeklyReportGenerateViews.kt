@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.IosShare
@@ -35,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -111,7 +113,7 @@ internal fun GenerateReportSection(range: ReportRange, step: ReportGenerate, onG
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ReportMadeSheet(files: ReportFiles, onShare: (ReportFile.Made) -> Boolean, onClose: () -> Unit) {
+internal fun ReportMadeSheet(files: ReportFiles, onShare: (ReportFile.Made) -> Boolean, onOpen: (ReportFile.Made) -> ReportOpened, onClose: () -> Unit) {
     // Closed while the app lock covers the app: a sheet would be drawn over the lock.
     if (LocalAppLockCovering.current) return
     ModalBottomSheet(
@@ -119,12 +121,14 @@ internal fun ReportMadeSheet(files: ReportFiles, onShare: (ReportFile.Made) -> B
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = PPInk.Page,
         modifier = Modifier.testTag("report.made.sheet"),
-    ) { ReportMadeContent(files, onShare) }
+    ) { ReportMadeContent(files, onShare, onOpen) }
 }
 
-/** iOS `reportGeneratedSuccessSheet`: the green tick, and an Excel and a PDF panel, each with Share. */
+/** iOS `reportGeneratedSuccessSheet`: the green tick, and an Excel and a PDF panel, each with Share.
+ * And with Open here: the iPhone's share sheet also shows, saves or prints the file and the website downloads it, while
+ * Android's lists only the apps that take a file. */
 @Composable
-internal fun ReportMadeContent(files: ReportFiles, onShare: (ReportFile.Made) -> Boolean) {
+internal fun ReportMadeContent(files: ReportFiles, onShare: (ReportFile.Made) -> Boolean, onOpen: (ReportFile.Made) -> ReportOpened) {
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp).testTag("report.made"),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -141,16 +145,17 @@ internal fun ReportMadeContent(files: ReportFiles, onShare: (ReportFile.Made) ->
                 modifier = Modifier.padding(top = 10.dp),
             )
         }
-        FilePanel(files.excel, Icons.Rounded.TableChart, PPInk.GreenText, R.string.report_file_excel, R.string.report_file_excel_type, R.string.report_file_share_excel, "report.excel", onShare)
-        FilePanel(files.pdf, Icons.Rounded.PictureAsPdf, PPInk.BlueText, R.string.report_file_pdf, R.string.report_file_pdf_type, R.string.report_file_share_pdf, "report.pdf", onShare)
+        FilePanel(files.excel, Icons.Rounded.TableChart, PPInk.GreenText, R.string.report_file_excel, R.string.report_file_excel_type, R.string.report_file_share_excel, R.string.report_file_open_excel, "report.excel", onShare, onOpen)
+        FilePanel(files.pdf, Icons.Rounded.PictureAsPdf, PPInk.BlueText, R.string.report_file_pdf, R.string.report_file_pdf_type, R.string.report_file_share_pdf, R.string.report_file_open_pdf, "report.pdf", onShare, onOpen)
     }
 }
 
 /** iOS `exportSharePanel`. Under each other here, not side by side, so the largest text has room. */
 @Composable
-private fun FilePanel(file: ReportFile, icon: ImageVector, tint: Color, title: Int, type: Int, shareLabel: Int, tag: String, onShare: (ReportFile.Made) -> Boolean) {
+private fun FilePanel(file: ReportFile, icon: ImageVector, tint: Color, title: Int, type: Int, shareLabel: Int, openLabel: Int, tag: String, onShare: (ReportFile.Made) -> Boolean, onOpen: (ReportFile.Made) -> ReportOpened) {
     // The file is a copy the phone clears after an hour: one that is gone says so instead of sharing nothing.
     var gone by remember(file) { mutableStateOf(false) }
+    var noApp by remember(file) { mutableStateOf(false) }
     Column(
         Modifier.padding(top = 12.dp).fillMaxWidth().background(PPInk.Card, RoundedCornerShape(14.dp)).padding(14.dp).testTag(tag),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -164,7 +169,7 @@ private fun FilePanel(file: ReportFile, icon: ImageVector, tint: Color, title: I
         }
         val problem = when (file) {
             is ReportFile.Failed -> file.message
-            is ReportFile.Made -> file.failed.takeIf { gone }
+            is ReportFile.Made -> if (gone) file.failed else stringResource(R.string.viewer_no_app).takeIf { noApp }
         }
         problem?.let {
             Text(
@@ -173,15 +178,41 @@ private fun FilePanel(file: ReportFile, icon: ImageVector, tint: Color, title: I
             )
         }
         if (file is ReportFile.Made && !gone) {
-            val described = stringResource(shareLabel)
-            Button(
-                onClick = { gone = !onShare(file) }, shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = PPInk.BlueFill, contentColor = Color.White),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { contentDescription = described }.testTag("$tag.share"),
-            ) {
-                Icon(Icons.Rounded.IosShare, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text(stringResource(R.string.report_file_share), fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.spokenByItsRow().padding(start = 8.dp))
+            val share: @Composable (Modifier) -> Unit = { modifier ->
+                FileButton(Icons.Rounded.IosShare, R.string.report_file_share, shareLabel, "$tag.share", filled = true, modifier) { gone = !onShare(file) }
+            }
+            val open: @Composable (Modifier) -> Unit = { modifier ->
+                FileButton(Icons.AutoMirrored.Rounded.OpenInNew, R.string.report_file_open, openLabel, "$tag.open", filled = false, modifier) {
+                    val opened = onOpen(file)
+                    gone = opened == ReportOpened.Gone
+                    noApp = opened == ReportOpened.NoApp
+                }
+            }
+            // Beside each other; under each other where the text is too large for half the width.
+            if (LocalDensity.current.fontScale > 1.3f) {
+                share(Modifier.fillMaxWidth())
+                open(Modifier.fillMaxWidth())
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    share(Modifier.weight(1f))
+                    open(Modifier.weight(1f))
+                }
             }
         }
+    }
+}
+
+/** One of a file's buttons: [text] with its icon, spoken as [label] ("Share the PDF"). */
+@Composable
+private fun FileButton(icon: ImageVector, text: Int, label: Int, tag: String, filled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val described = stringResource(label)
+    Button(
+        onClick = onClick, shape = RoundedCornerShape(12.dp),
+        colors = if (filled) ButtonDefaults.buttonColors(containerColor = PPInk.BlueFill, contentColor = Color.White)
+        else ButtonDefaults.buttonColors(containerColor = PPInk.Page, contentColor = PPInk.BlueText),
+        modifier = modifier.heightIn(min = 48.dp).semantics { contentDescription = described }.testTag(tag),
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+        Text(stringResource(text), fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.spokenByItsRow().padding(start = 8.dp))
     }
 }

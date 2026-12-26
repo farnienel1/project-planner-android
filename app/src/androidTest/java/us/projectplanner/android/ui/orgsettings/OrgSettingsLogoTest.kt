@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.orgsettings
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performClick
@@ -152,6 +153,31 @@ class OrgSettingsLogoTest {
         }
         scrollTo("$tag.note")
         rule.onNodeWithTag("$tag.note").assertTextEquals("Couldn't upload the logo — try again")
+    }
+
+    private val pdfLogo = "https://files.example.invalid/o/organizations%2Forg%2Fbranding%2Flogo.PDF?alt=media"
+
+    /** Known issue #443 (3), as iOS `CompanyLogoPreviewLabel`: a stored PDF says so, in place of the photo icon. */
+    @Test fun aStoredPdfLogoSaysWhatItIs() = rule.showUnderEachCondition(content = {
+        OrgSettingsEditContent(OrgSection.Company, settings.copy(logoUrl = pdfLogo), OrgEditState(mayEdit = true, logoHint = hint), OrgEditActions(), onBack = {})
+    }) { _ ->
+        scrollTo("$tag.logoCard")
+        rule.onNodeWithTag("$tag.logoPreview.storedPdf").assertTextEquals("PDF logo")
+        rule.onNodeWithTag("$tag.logoPreview.none", useUnmergedTree = true).assertDoesNotExist()
+        rule.assertTextsNotCut("$tag.logoCard")
+    }
+
+    /** The host is never there: the first try fails, and the card says so rather than that there is no logo. */
+    @Test fun aLogoThatDoesNotComeSaysSo() {
+        rule.setContent {
+            OrgSettingsEditContent(
+                OrgSection.Company, settings.copy(logoUrl = "http://127.0.0.1:1/logo.png"), OrgEditState(mayEdit = true, logoHint = hint), OrgEditActions(), onBack = {},
+            )
+        }
+        scrollTo("$tag.logoCard")
+        rule.waitUntil(20_000) { rule.onAllNodesWithTag("$tag.logoPreview.notLoaded").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("$tag.logoPreview.notLoaded").assertTextEquals("Couldn't load")
+        rule.assertTextsNotCut("$tag.logoCard")
     }
 
     @Test fun theLogoCardFitsEveryPhone() = rule.showUnderEachCondition(content = {
