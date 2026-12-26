@@ -14,7 +14,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
@@ -52,6 +51,7 @@ import us.projectplanner.android.rulebook.timesheetChangeDayLabel
 import us.projectplanner.android.ui.booking.BookingDeleteWarning
 import us.projectplanner.android.ui.booking.BookingEditRequest
 import us.projectplanner.android.ui.booking.BookingEditRouting
+import us.projectplanner.android.ui.booking.BookingNotices
 import us.projectplanner.android.ui.booking.BookingEditTarget
 import us.projectplanner.android.ui.booking.BookingEditOptions
 import us.projectplanner.android.ui.booking.BookingEditorController
@@ -169,19 +169,15 @@ class DailyOverviewViewModel @Inject constructor(
 
     private val leaveCheck = BookingLeaveCheck(engine)
 
-    private val _notice = MutableStateFlow<BookingEditRouting.Notice?>(null)
+    private val notices = BookingNotices()
 
     /**
      * What the last save or delete came to, until the screen has shown it (owner question Q23). Each carries a new id,
      * so the same message twice shows twice.
      */
-    val notice: StateFlow<BookingEditRouting.Notice?> = _notice
+    val notice: StateFlow<BookingEditRouting.Notice?> = notices.shown
 
-    private val noticeIds = java.util.concurrent.atomic.AtomicLong(0)
-
-    private fun post(outcome: BookingEditRouting.Outcome) {
-        _notice.value = BookingEditRouting.Notice(noticeIds.incrementAndGet(), outcome)
-    }
+    private fun post(outcome: BookingEditRouting.Outcome) = notices.post(outcome)
 
     /** Set while a row's editor is being opened, so two quick taps open one editor. */
     private val opening = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -502,6 +498,7 @@ class DailyOverviewViewModel @Inject constructor(
             canDelete = remove == BookingRemoveAction.DELETE,
             options = if (subcontractor) BookingEditOptions.SUBCONTRACTOR else BookingEditOptions(),
             firm = firm,
+            dayLabel = dayLabel,
         )
         val scope = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[kotlinx.coroutines.Job]))
         lateinit var controller: BookingEditorController
@@ -571,9 +568,10 @@ class DailyOverviewViewModel @Inject constructor(
                     rulesUnavailable = { post(BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.RULES_UNAVAILABLE)) },
                 ) {
                     viewModelScope.launch {
-                        post(BookingEditRouting.saveOutcome(
+                        post(BookingEditRouting.editOutcome(
                             bookingEditor.saveEdit(session, target.access, target.booking, request.next, request.rate, request.summary)
                                 .withFeedback(FeedbackEvent.BOOKING_EDITED),
+                            target,
                         ))
                     }
                 }
@@ -608,9 +606,7 @@ class DailyOverviewViewModel @Inject constructor(
     }
 
     /** The screen has shown the notice [id] (a newer one stays). */
-    fun noticeShown(id: Long) {
-        _notice.update { if (it?.id == id) null else it }
-    }
+    fun noticeShown(id: Long) = notices.done(id)
 }
 
 /**

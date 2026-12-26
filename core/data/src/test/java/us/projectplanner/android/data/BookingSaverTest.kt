@@ -566,6 +566,19 @@ class BookingSaverTest {
         assertEquals(listOf("organizations/o1/bookings/ID-2"), sink.sets.map { it.first })
     }
 
+    /** Somebody ticked left the people list (iOS `ScheduleBookingSavePeople`): the others are saved, and the outcome is told of the refusal. */
+    @Test fun aPickedPersonWhoLeftTheListIsARefusalAndTheRestIsSaved() = runTest {
+        var asked: JsonArray? = null
+        val answer = Json.parseToJsonElement(SAVER_RULE_CALLS.first { it.first == "bookingSaveOutcome" }.third)
+        val (saver, _) = saver(engine("bookingSaveOutcome" to { a -> asked = a; answer }))
+        saver.save(session, input("TWO_PEOPLE").copy(notListed = "Someone left."))
+        assertEquals(
+            Json.parseToJsonElement("""[{"status":"saved"},{"status":"saved"},{"status":"refused","message":"Someone left."}]"""),
+            asked!![0].jsonObject["results"],
+        )
+        assertEquals(listOf("organizations/o1/bookings/ID-2", "organizations/o1/bookings/ID-3"), sink.sets.map { it.first })
+    }
+
     // MARK: - Offline
 
     @Test fun offlineEachBookingIsQueuedWholeWithItsBuilderAndThePeopleAreStillTold() = runTest {

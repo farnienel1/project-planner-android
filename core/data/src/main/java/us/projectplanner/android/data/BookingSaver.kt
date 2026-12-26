@@ -192,6 +192,8 @@ data class BookingSaveNoticeContext(
  * @property day the working-hours state (`StandardDayInput` / `PayrollTimePolicyState`), or null.
  * @property editingGroupId / [keptGroupCount] when a group is being edited: its stored id and how many of its
  *   bookings are kept.
+ * @property notListed why a picked person is in no request (they left the people list): one refusal among the results, so
+ *   the rulebook's outcome says it (iOS `ScheduleBookingSavePeople.noLongerListedMessage`). Null: everybody is in one.
  */
 data class BookingSaveInput(
     val requests: List<BookingSaveRequest>,
@@ -206,6 +208,7 @@ data class BookingSaveInput(
     val notices: BookingSaveNoticeContext? = null,
     val personContext: JsonObject? = null,
     val people: BookingSavePeople? = null,
+    val notListed: String? = null,
 )
 
 /**
@@ -522,7 +525,8 @@ class BookingSaver(
         val plan = engine.bookingSavePlan(planInput(input, zone, newId())) ?: return BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
         if (plan.unresolvedRequestIds.isNotEmpty() || plan.blocks.isNotEmpty()) return BookingSaveReport(BookingSaveOutcome.NotReady(plan))
         // Nothing to write (every request repeats a booking, or every clashing day was dropped): the rulebook words it.
-        if (!plan.canBook) return BookingSaveReport(outcome(emptyList(), plan))
+        val notListed = listOfNotNull(input.notListed?.let { BookingRequestResult.NotSaved(it) })
+        if (!plan.canBook) return BookingSaveReport(outcome(notListed, plan))
         val words = engine.bookingRefusalWords() ?: return BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
         val byId = input.requests.associateBy { it.requestId }
         val existingByRef = input.existing.associateBy { refKey(it.collection, it.id) }
@@ -592,7 +596,7 @@ class BookingSaver(
         }
         kept.keys.removeAll { id -> BOOKING_COLLECTIONS.any { refKey(it, id) in alreadyReplaced } }
 
-        return BookingSaveReport(outcome(results.values, plan), results, tellBooked(session, input, results, byId), run.warning)
+        return BookingSaveReport(outcome(results.values + notListed, plan), results, tellBooked(session, input, results, byId), run.warning)
     }
 
     private suspend fun outcome(results: Collection<BookingRequestResult>, plan: BookingSavePlan): BookingSaveOutcome =

@@ -844,6 +844,14 @@ class WarningsContentTest {
         rule.onNodeWithText("Only admins and managers can approve clashes.").assertIsDisplayed()
     }
 
+    /** The trash on a clash's booking was refused: why, at the foot of the page (iOS `playClashBookingDeleted`, 24 Dec). */
+    @Test fun aRefusedBookingDeleteSaysWhy() {
+        rule.mainClock.autoAdvance = false
+        show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false), WarningsMessage(1, WarningsMessageKind.BOOKING_NOT_DELETED, "Refused by the server."))
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithText("Refused by the server.").assertIsDisplayed()
+    }
+
     @Test fun noRulesSaysSo() {
         show(WarningsUi.RulesUnavailable())
         rule.onNodeWithTag("warnings.rulesUnavailable").assertIsDisplayed()

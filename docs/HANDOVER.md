@@ -2,14 +2,16 @@
 
 Read this first in every new chat. Update it before a chat gets long.
 
-## START HERE: 25 Dec 2026, evening
+## START HERE: 26 Dec 2026, morning
 
 The coordinator runs the Android work: it has every pull request (PR) reviewed by somebody else, fixes what fails and merges what is green and
 reviewed. Its tools are in `docs/coordinator/` (start with its `README.md`). "Still in force from 23 Dec 2026" below still counts; everything after
 it is history.
 
 **Where it stands.** With batches 30 and 31, **81 of the 82 screens** are ✅. The last one, A78 (error reports), waits for the owner to switch Crashlytics
-on. Rulebook **1.184.0** is in, the newest on web's main on 25 Dec. **The owner has tried none of it on a real phone yet**, so what is left on the launch
+on. Rulebook **1.184.0** is in, the newest on web's main on 26 Dec. The ✅ rows were first compared with the iPhone of 23 Dec; on 26 Dec every
+change it made since (`cd9b924` to `ffb6a1c`, 137 files) was read against Android and the ten real differences built (branch `iphone-sync`).
+**When the iPhone's main moves again, compare from `ffb6a1c`.** **The owner has tried none of it on a real phone yet**, so what is left on the launch
 checklist is his: the walkthrough on a phone, Firebase and Google Play. The launch checklist stands at 104 of 134 lines (78%). Launch stays 1 January. What a user would miss is
 `docs/reports/NOT_FINISHED_25DEC.md`; the owner's shortest page is `docs/release/OWNER_FIRST_30_MINUTES.md`.
 

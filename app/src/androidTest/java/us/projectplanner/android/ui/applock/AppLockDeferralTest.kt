@@ -139,6 +139,23 @@ class AppLockDeferralTest {
         rule.onNodeWithText("Inside a signed timesheet.").assertIsDisplayed()
     }
 
+    /** A refused edit: whose booking, which day and why; OK closes it. */
+    @Test fun aBookingThatWasNotSavedSaysWhy() {
+        var shown: Long? = null
+        val outcome = BookingEditRouting.Outcome.NotSaved("Sam Lee, Wed 9 Dec", BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.TEXT, "Refused by the server."))
+        rule.setContent {
+            CompositionLocalProvider(LocalAppLockCovering provides covering.value) {
+                BookingEditNotice(BookingEditRouting.Notice(1, outcome), onShownId = { shown = it }, tag = "notice")
+            }
+        }
+        rule.onNodeWithText("Booking not saved").assertDoesNotExist()
+        unlock()
+        rule.onNodeWithText("Booking not saved").assertIsDisplayed()
+        rule.onNodeWithText("Sam Lee, Wed 9 Dec\nRefused by the server.").assertIsDisplayed()
+        rule.onNodeWithTag("noticeOK").performClick()
+        assertEquals(1L, shown)
+    }
+
     /** An invitation that failed once Edit user was left: not told while locked, nor lost by it; OK then closes it. */
     @Test fun aLateInvitationAlertWaitsForTheUnlock() {
         val session = Session("a1", null, "org1", "Test Org", "Europe/London", "admin", JsonObject(emptyMap()), JsonObject(emptyMap()))

@@ -154,11 +154,15 @@ class BookingLeaveGateTest {
         val times = JsonObject(mapOf("workStartTime" to JsonPrimitive("08:00")))
         val slot = JsonObject(mapOf("timeSlot" to JsonPrimitive("FULL DAY")))
         val breakOnly = JsonObject(mapOf("isBreakRemoved" to JsonPrimitive(false)))
-        assertTrue(BookingEditRouting.leaveGateRuns(BookingCollection.LABOUR, times))
-        assertTrue(BookingEditRouting.leaveGateRuns(BookingCollection.MANAGER_SCHEDULE, slot))
-        assertFalse(BookingEditRouting.leaveGateRuns(BookingCollection.LABOUR, breakOnly))
-        assertFalse(BookingEditRouting.leaveGateRuns(BookingCollection.SUBCONTRACTOR, times))
+        assertTrue(BookingEditRouting.leaveGateRuns(BookingCollection.LABOUR, changed(times)))
+        assertTrue(BookingEditRouting.leaveGateRuns(BookingCollection.MANAGER_SCHEDULE, changed(slot)))
+        assertFalse(BookingEditRouting.leaveGateRuns(BookingCollection.LABOUR, changed(breakOnly)))
+        assertTrue(BookingEditRouting.leaveGateRuns(BookingCollection.LABOUR, changed(breakOnly).copy(asksLeave = true)))
+        assertFalse(BookingEditRouting.leaveGateRuns(BookingCollection.SUBCONTRACTOR, changed(times).copy(asksLeave = true)))
     }
+
+    private fun changed(next: JsonObject) =
+        BookingEditRequest.Save(next, null, SyncSummaryBooking(dayKey = DAY, place = "", startTime = null, endTime = null, timeSlot = "FULL DAY"))
 
     // MARK: - What the rulebook answers
 
