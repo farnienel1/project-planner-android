@@ -498,8 +498,11 @@ class PayDataTest {
         fun longDay(date: String) = mapOf("bookings" to listOf(
             doc("b1", "operativeId" to "pat", "projectId" to "p1", "date" to at("${date}T00:00:00Z"), "timeSlot" to "CUSTOM_HOURS", "workStartTime" to "07:00", "workEndTime" to "18:00", "status" to "Confirmed"),
         ))
+        // The test's clock jumps over the page's ten-second wait while the real engine is still answering, so "not read" can come
+        // first and the answer after it, as on a slow phone: the answer is what is waited for.
+        val waiting = setOf(OvertimeReportCheck.Checking, OvertimeReportCheck.Unread)
         suspend fun item(change: Map<String, List<StoredDocument>>) = ready(data("mia", change = change).overtimeReports("pat").filter { load ->
-            (load as? PayLoad.Ready)?.value?.items?.none { it.check == OvertimeReportCheck.Checking } != false
+            (load as? PayLoad.Ready)?.value?.items?.none { it.check in waiting } != false
         }).items.single()
         assertEquals(OvertimeReportCheck.UpToDate, item(emptyMap()).check)
         assertEquals("overtime of another payrun", OvertimeReportCheck.UpToDate, item(longDay("2026-12-07")).check)
