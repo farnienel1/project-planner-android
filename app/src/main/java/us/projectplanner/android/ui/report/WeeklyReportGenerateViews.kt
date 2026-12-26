@@ -124,9 +124,11 @@ internal fun ReportMadeSheet(files: ReportFiles, onShare: (ReportFile.Made) -> B
     ) { ReportMadeContent(files, onShare, onOpen) }
 }
 
-/** iOS `reportGeneratedSuccessSheet`: the green tick, and an Excel and a PDF panel, each with Share.
- * And with Open here: the iPhone's share sheet also shows, saves or prints the file and the website downloads it, while
- * Android's lists only the apps that take a file. */
+/**
+ * iOS `reportGeneratedSuccessSheet`: the green tick, and an Excel and a PDF panel, each with Share. And Open beside it: the
+ * iPhone's share sheet also shows, saves or prints the file and the website downloads it, where Android's lists only the
+ * apps that take a file.
+ */
 @Composable
 internal fun ReportMadeContent(files: ReportFiles, onShare: (ReportFile.Made) -> Boolean, onOpen: (ReportFile.Made) -> ReportOpened) {
     Column(
