@@ -67,6 +67,13 @@ internal class WalkPhone(private val instrumentation: Instrumentation) {
         shell("input tap ${thing.x} ${thing.y}")
     }
 
+    /** A finger up the middle of the screen: the page on top, or the sheet at its foot, shows what is further down. */
+    fun swipeUp() {
+        val screen = app.resources.displayMetrics
+        shell("input swipe ${screen.widthPixels / 2} ${screen.heightPixels * 8 / 10} ${screen.widthPixels / 2} ${screen.heightPixels * 3 / 10} 400")
+        Thread.sleep(1500)
+    }
+
     fun back() {
         automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
         Thread.sleep(1000)

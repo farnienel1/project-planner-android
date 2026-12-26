@@ -57,7 +57,7 @@ internal fun WalkRig.choosePhoto(tag: String): String {
 internal fun WalkRig.chooseDocument(tag: String): String {
     phone.putFilesToPick()
     tap(tag)
-    return useThePhone("files", listOf(Regex(Regex.escape(WalkPhone.DOCUMENT)), Regex("^Downloads$"), Regex("^Show roots$")))
+    return useThePhone("files", listOf(Regex("^${Regex.escape(WalkPhone.DOCUMENT)}$"), Regex("^Downloads$"), Regex("^Show roots$")))
 }
 
 /** Under Add to this timesheet, Expenses: filled in, with a photo from the camera, and Add expense. What the camera did. */

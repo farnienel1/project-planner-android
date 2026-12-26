@@ -53,7 +53,7 @@ internal class WalkSeed(private val engine: RulebookEngine, private val legalPac
         val SPARE = Who("sam", "uid-sam", "Sam", "Spare", "operative")
         private const val STAMP = 1_790_000_000_000L
         private val ZONE = ZoneId.of("Europe/London")
-        private val today get() = LocalDate.now(ZONE)
+        val today: LocalDate get() = LocalDate.now(ZONE)
 
         /** The Monday of this week: the seed's bookings are counted from it. */
         val monday: LocalDate get() = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
@@ -280,7 +280,7 @@ internal class WalkSeed(private val engine: RulebookEngine, private val legalPac
 
     /** Puts a file into the Storage emulator and gives its download link, as the app stores one. */
     private fun upload(path: String, type: String, bytes: ByteArray): String {
-        val bucket = "http://${WalkRunner.HOST}:9199/v0/b/${WalkRunner.PROJECT}.appspot.com/o"
+        val bucket = "https://${WalkRunner.STORAGE}/v0/b/${WalkRunner.PROJECT}.appspot.com/o"
         val name = URLEncoder.encode("$org/$path", "UTF-8")
         val connection = URL("$bucket?name=$name").openConnection() as HttpURLConnection
         connection.requestMethod = "POST"

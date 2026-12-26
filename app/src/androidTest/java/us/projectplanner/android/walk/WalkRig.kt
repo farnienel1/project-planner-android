@@ -149,7 +149,8 @@ abstract class WalkRig {
     /** Signed in as [who], by typing on the sign-in page, if they are not yet. Somebody else is signed out first. */
     internal fun signIn(who: WalkSeed.Who) {
         person = who.key
-        if ("tab.bar" in await(60) { "signIn.email" in it.tags || "tab.bar" in it.tags }.tags) {
+        // A page inside a tab has no tab bar either: whoever is signed in is so on any page but this one.
+        if ("signIn.email" !in await(20) { "signIn.email" in it.tags || "tab.bar" in it.tags }.tags) {
             if (FirebaseAuth.getInstance().currentUser?.uid == who.uid) return
             signOut()
         }

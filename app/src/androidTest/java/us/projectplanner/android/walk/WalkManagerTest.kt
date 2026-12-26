@@ -4,6 +4,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /** Part 2 of docs/release/PHONE_WALKTHROUGH.md: the manager (steps 15 to 28), after the operative's own steps they build on. */
 @RunWith(AndroidJUnit4::class)
@@ -18,9 +20,10 @@ class WalkManagerTest : WalkRig() {
         step("before 15: expense", "The operative adds an expense with a photo (as step 12)") { "Harbour parking, £42.50 (${addAnExpense("Harbour parking", "42.50")})" }
         step("before 15: timesheet", "The operative signs their timesheet (as step 13)") {
             myTimesheet()
-            whole(null)
+            find("pay.sheet.grandTotal")
             val total = wordsOf("pay.sheet.grandTotal")
             keep("total", MONEY.findAll(total).map { it.value }.toList())
+            if (MONEY !in total) fault("No total on the timesheet: \"$total\"")
             signMyTimesheet()
             openAll("tab.more", "menu.timesheets", "pay.landing.mine")
             expect("Pending manager signature")
@@ -206,6 +209,17 @@ class WalkManagerTest : WalkRig() {
             "Signed: $signed. Awaiting: $awaiting"
         }
         step("28", "Issue a toolbox talk now, another later; open the first under Tracking and Remove it") { issueTwoTalks() }
+        step("after 28", "Issue one more now, then sign in as the operative: it is there to sign") {
+            openAll("tab.more", "menu.projects", "projects.row.${WalkSeed.PROJECT}", "job.tile.HealthSafety")
+            val talk = fillInATalk(2)
+            tap("toolboxIssue.when.now")
+            send()
+            signIn(WalkSeed.OPERATIVE)
+            openAll("tab.more", "menu.projects", "projects.row.${WalkSeed.PROJECT}", "job.tile.HealthSafety")
+            val s = whole("the operative's talks")
+            if (talk !in s || "Open to sign" !in s) fault("\"$talk\" is not there with Open to sign: ${s.texts.takeLast(20)}")
+            "\"$talk\", Open to sign"
+        }
     }
 
     // MARK: - My Schedule
@@ -213,9 +227,14 @@ class WalkManagerTest : WalkRig() {
     /** Home, My Schedule, the day [day]. */
     private fun mySchedule(day: LocalDate) {
         openAll("home.row.staff-schedule")
-        repeat(10) {
-            if (await(10) { "schedule.next" in it.tags && !it.loading }.tags.any { it == "schedule.strip.$day" }) return tap("schedule.strip.$day")
-            tap("schedule.next")
+        repeat(20) {
+            await(20) { "schedule.next" in it.tags && !it.loading }
+            val shown = wordsOf("schedule.day")
+            // The page has no year on it: the day by that name nearest to now.
+            val now = (-60L..60L).map { WalkSeed.today.plusDays(it) }.firstOrNull { it.format(DAY_SHOWN) == shown } ?: throw NotThere("My Schedule shows \"$shown\", which is no day")
+            if (now == day) return
+            tap(if (now < day) "schedule.next" else "schedule.previous")
+            await(10) { wordsOf("schedule.day") != shown }
         }
         throw NotThere("My Schedule did not get to $day: ${wordsOf("schedule.day")}")
     }
@@ -406,6 +425,9 @@ class WalkManagerTest : WalkRig() {
         val NEW_ISSUE = Regex("healthSafety\\.issue\\.(?!ISS-1$)[^.]+")
         val LIBRARY_TALK = Regex("toolboxLibrary\\.talk\\.[^.]+")
         val MONEY = Regex("£[\\d,.]+")
+
+        /** A day as My Schedule's heading has it: "Tuesday, 5 Jan". */
+        val DAY_SHOWN: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE, d MMM", Locale.UK)
 
         /** Next week from its Tuesday on: nothing is on them, and no bank holiday is a Tuesday to Thursday but Christmas and New Year's. */
         val FREE_DAY: LocalDate = WalkSeed.monday.plusDays(8)
