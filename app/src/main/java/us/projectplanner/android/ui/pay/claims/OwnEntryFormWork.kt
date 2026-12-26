@@ -40,7 +40,11 @@ class OwnEntryFormWork(
     private val unconfirmed: String,
     /** The server has it; the words to show on the sheet, if any ([OwnEntryOutcome.Saved]). */
     private val onSaved: (String?) -> Unit,
+    /** Whether the last save of the sheet could not keep something ([us.projectplanner.android.data.TimesheetNotSaved.lastSaveLost]). */
+    private val lastSaveLost: () -> Boolean,
 ) : ClaimFormWork {
+    override val lost: Boolean get() = lastSaveLost()
+
     private val priceWork = entry.kind == TimesheetEntryKinds.PRICE_WORK
 
     override suspend fun start(editing: JsonObject?): ClaimFormUi {

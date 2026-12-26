@@ -188,14 +188,15 @@ class TimesheetEntryAmountEditorTest {
         val r = rig(rules = answers() + mapOf<String, (JsonArray) -> JsonElement>("timesheetNotSavedMessage" to { a -> JsonPrimitive("Not saved: ${a[0].jsonArray.size}") }))
         assertEquals(AmountEditOutcome.Saved, r.save())
         assertEquals("nothing is shown yet, so nothing is given", null, planInput!!["notSavedShown"])
-        assertEquals(NotSavedNotice("Not saved: 1"), r.notSaved.notice(session, docId).first())
+        assertEquals("Not saved: 1", r.notSaved.notice(session, docId).first()?.message)
+        assertTrue("so it is not told as saved", r.notSaved.lastSaveLost(session, docId))
         // A refused save leaves it as it is; one with nothing left out ends it.
         plan = JsonObject(planAnswer + mapOf("action" to JsonPrimitive("refused"), "refusal" to JsonPrimitive("This timesheet changed after you opened it.")))
         // The stand-in keeps no lists of what it was given: the sheet is there again as it was.
         r.sink.docs[path] = sheet
         assertEquals(AmountEditOutcome.Changed("This timesheet changed after you opened it."), r.save())
         assertEquals(list, planInput!!["notSavedShown"])
-        assertEquals(NotSavedNotice("Not saved: 1"), r.notSaved.notice(session, docId).first())
+        assertEquals("Not saved: 1", r.notSaved.notice(session, docId).first()?.message)
         plan = planAnswer
         assertEquals(AmountEditOutcome.Saved, r.save())
         assertEquals(null, r.notSaved.notice(session, docId).first())

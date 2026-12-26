@@ -15,6 +15,7 @@ import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.timesheetEvidencePages
+import us.projectplanner.android.rulebook.timesheetExportTaxNumbersUnreadText
 import us.projectplanner.android.rulebook.timesheetGenerateButton
 import us.projectplanner.android.rulebook.timesheetGeneratedFileName
 import us.projectplanner.android.rulebook.timesheetLoadedSheet
@@ -116,6 +117,12 @@ sealed interface OwnDocumentOutcome {
     /** The UTR was asked for and is blank: said before anything is made; "Accept" makes it all the same. */
     data object BlankUtr : OwnDocumentOutcome
 
+    /**
+     * The tax numbers were asked for and could not be read ([message], `timesheetExportTaxNumbersUnreadText`): nobody knows that the
+     * UTR is blank, so that is not said. Told before anything is made, as [BlankUtr]; "Accept" makes it without them.
+     */
+    data class TaxNumbersUnread(val message: String) : OwnDocumentOutcome
+
     /** No rulebook answer: "Couldn't load the rules — try again". */
     data object RulesUnavailable : OwnDocumentOutcome
 
@@ -137,12 +144,16 @@ class OwnTimesheetDocuments(
 ) {
     private val pages = TimesheetExportPages(engine, reader)
 
-    /** [includeTaxIds]: the switch; [acceptBlankUtr]: they were told their UTR is blank and go on. */
+    /** [includeTaxIds]: the switch; [acceptBlankUtr]: they were told their UTR is blank, or could not be read, and go on. */
     suspend fun make(session: Session, request: OwnDocumentRequest, includeTaxIds: Boolean, acceptBlankUtr: Boolean = false): OwnDocumentOutcome {
         val input = request.input
         val person = input.inputs.person
         val role = engine.taskViewerRole(session.userDocument) ?: return OwnDocumentOutcome.RulesUnavailable
-        val taxIds = (pages.taxIds(session, role, session.uid, person, includeTaxIds) ?: return OwnDocumentOutcome.RulesUnavailable).ids
+        val read = pages.taxIds(session, role, session.uid, person, includeTaxIds) ?: return OwnDocumentOutcome.RulesUnavailable
+        if (read.unread && !acceptBlankUtr) {
+            return OwnDocumentOutcome.TaxNumbersUnread(engine.timesheetExportTaxNumbersUnreadText(listOf(request.personName)) ?: return OwnDocumentOutcome.RulesUnavailable)
+        }
+        val taxIds = read.ids
         if (includeTaxIds && taxIds?.utr.isNullOrBlank() && !acceptBlankUtr) return OwnDocumentOutcome.BlankUtr
         val at = nowMs()
         val sheet = engine.timesheetLoadedSheet(input.data, input.documentId, session.timeZone, input.ownerUserIds, at) ?: return OwnDocumentOutcome.RulesUnavailable

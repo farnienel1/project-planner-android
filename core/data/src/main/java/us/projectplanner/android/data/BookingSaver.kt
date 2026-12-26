@@ -550,6 +550,8 @@ class BookingSaver(
 
         // Asked before anything is written; "Cancel" saves nothing at all.
         val question = (signedQuestion(session, input, plan) ?: return BookingSaveReport(BookingSaveOutcome.RulesUnavailable)).value
+        // The sheets are read from the server first: whoever is here by now is not asked about a booking that is not theirs.
+        if (question != null) sessionLeft(session, words)?.let { return BookingSaveReport(outcome(listOf(it), plan)) }
         if (question != null && !askReplace(question)) {
             return BookingSaveReport(outcome(listOf(BookingRequestResult.NotSaved(question.nothingSavedMessage)), plan))
         }
@@ -585,9 +587,7 @@ class BookingSaver(
             }
             val result = when {
                 built.document == null -> BookingRequestResult.NotSaved(built.refusal)
-                accountChanged(session) -> BookingRequestResult.NotSaved(null)
-                organizationChanged(session) -> BookingRequestResult.NotSaved(words.organizationChanged)
-                else -> replace(session, built, refs, existingByRef, replaceQueueable, run)
+                else -> sessionLeft(session, words) ?: replace(session, built, refs, existingByRef, replaceQueueable, run)
             }
             results[entry.requestId] = result
             if (result !is BookingRequestResult.NotSaved) refs.forEach { alreadyReplaced += refKey(it.collection, it.bookingId) }
@@ -596,9 +596,7 @@ class BookingSaver(
             val built = documents.getValue(requestId)
             results[requestId] = when {
                 built.document == null -> BookingRequestResult.NotSaved(built.refusal)
-                accountChanged(session) -> BookingRequestResult.NotSaved(null)
-                organizationChanged(session) -> BookingRequestResult.NotSaved(words.organizationChanged)
-                else -> create(session, built, run.wait, createQueueable)
+                else -> sessionLeft(session, words) ?: create(session, built, run.wait, createQueueable)
             }
         }
 
@@ -702,6 +700,13 @@ class BookingSaver(
 
     /** The account that asked for the save is no longer the one signed in: nothing more is written or queued in its name. */
     private fun accountChanged(session: Session): Boolean = signedInUid != null && signedInUid.invoke() != session.uid
+
+    /** Why nothing more is asked or written: the person signed out, or opened another company. Null: neither. */
+    private fun sessionLeft(session: Session, words: BookingRefusalWords): BookingRequestResult? = when {
+        accountChanged(session) -> BookingRequestResult.NotSaved(null)
+        organizationChanged(session) -> BookingRequestResult.NotSaved(words.organizationChanged)
+        else -> null
+    }
 
     /** iOS `BookingStore.organizationChanged`: the save's organisation and the open one, trimmed, both known and different. */
     private fun organizationChanged(session: Session): Boolean {

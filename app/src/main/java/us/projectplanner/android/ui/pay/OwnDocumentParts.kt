@@ -87,6 +87,8 @@ data class OwnDocumentUi(
     val message: String? = null,
     /** The UTR is blank: asked before it is made. */
     val blankUtr: Boolean = false,
+    /** The tax numbers could not be read: these words are asked in place of the blank UTR's. */
+    val taxNumbersUnread: String? = null,
     /** Made: shared from the "generated successfully" page. */
     val made: File? = null,
 ) {
@@ -155,6 +157,7 @@ class OwnDocumentViewModel @Inject constructor(
                 is OwnDocumentOutcome.Ready -> withContext(Dispatchers.IO) { TimesheetExportFiles.writeOrNull(context.cacheDir, made.fileName, made.bytes) }
                     ?.let { OwnDocumentUi(sheet, made = it) } ?: notMade(sheet)
                 OwnDocumentOutcome.BlankUtr -> OwnDocumentUi(sheet, blankUtr = true)
+                is OwnDocumentOutcome.TaxNumbersUnread -> OwnDocumentUi(sheet, taxNumbersUnread = made.message)
                 OwnDocumentOutcome.RulesUnavailable -> OwnDocumentUi(sheet, message = context.getString(R.string.engine_failed))
                 OwnDocumentOutcome.Failed -> notMade(sheet)
             }
@@ -255,13 +258,14 @@ internal fun StatusGenerateButton(offer: OwnDocumentOffer?, actions: OwnDocument
     GenerateButton(words.generate, enabled = !actions.ui.busy, busy = actions.ui.busy, tag = "pay.sheet.statusCard.generate") { actions.generate(offer) }
 }
 
-/** The blank UTR question and "generated successfully", over the page whichever button was pressed: after the unlock, as they open by themselves. */
+/** The question about the tax numbers and "generated successfully", over the page whichever button was pressed: after the unlock, as they open by themselves. */
 @Composable
 internal fun OwnDocumentDialogs(offer: OwnDocumentOffer?, actions: OwnDocumentActions) {
     if (LocalAppLockCovering.current) return
     val ui = actions.ui
     val words = actions.words ?: return
-    if (ui.blankUtr && offer is OwnDocumentOffer.Ready) BlankUtrQuestion(words.utrBlank, onBack = actions.onClose) { actions.generate(offer, acceptBlankUtr = true) }
+    val question = ui.taxNumbersUnread ?: words.utrBlank.takeIf { ui.blankUtr }
+    if (question != null && offer is OwnDocumentOffer.Ready) TaxNumbersQuestion(question, onBack = actions.onClose) { actions.generate(offer, acceptBlankUtr = true) }
     ui.made?.let { file -> DocumentMade(words, onShare = { actions.onShare(file) }, onDone = actions.onClose) }
 }
 
@@ -287,9 +291,9 @@ private fun DocumentNote(text: String, tag: String, colour: Color = PPInk.Ink2, 
     )
 }
 
-/** iOS `InvoiceUTRBlankWarningSheet`. */
+/** iOS `InvoiceUTRBlankWarningSheet`; [why]: the UTR is blank, or the tax numbers could not be read. */
 @Composable
-private fun BlankUtrQuestion(why: String, onBack: () -> Unit, onAccept: () -> Unit) {
+private fun TaxNumbersQuestion(why: String, onBack: () -> Unit, onAccept: () -> Unit) {
     AlertDialog(
         onDismissRequest = onBack,
         title = { Text(stringResource(R.string.own_document_utr_title)) },

@@ -280,6 +280,18 @@ class OwnTimesheetDocumentsTest {
         assertEquals(emptyList<String>(), off.read)
     }
 
+    /** Failed before: numbers that could not be read were told as a blank UTR, which nobody knows. */
+    @Test fun taxNumbersThatCouldNotBeReadAreNotCalledBlank() = runTest {
+        val unread: Pair<String, (JsonArray) -> JsonElement> = "timesheetExportTaxNumbersUnreadText" to { a -> JsonPrimitive("Not read: ${(a[0].jsonArray.single() as JsonPrimitive).content}") }
+        fun offline() = Reader(mapOf("users/u1/private/tax" to DocumentRead.Failed(IllegalStateException("offline"))))
+        val engine = engine(unread)
+        assertEquals(OwnDocumentOutcome.TaxNumbersUnread("Not read: Sam Jones"), documents(engine, offline()).make(session, request(), includeTaxIds = true))
+        assertTrue("nothing was made", "timesheetDocument" !in engine.calls)
+        assertTrue(documents(engine, offline()).make(session, request(), includeTaxIds = true, acceptBlankUtr = true) is OwnDocumentOutcome.Ready)
+        assertEquals("without them", "" to "", listOf("utrNumber", "vatNumber").map { (drawn!!.document[it] as JsonPrimitive).content }.let { (utr, vat) -> utr to vat })
+        assertEquals(OwnDocumentOutcome.RulesUnavailable, documents(engine(), offline()).make(session, request(), includeTaxIds = true))
+    }
+
     @Test fun anUpdatesNumberNeedsTheVersionsBeforeIt() = runTest {
         assertEquals(OwnDocumentOutcome.Failed, documents(engine()).make(session, request("sheet1_rev1"), includeTaxIds = false))
         val reader = Reader(mapOf("organizations/org1/settings/sheet1" to DocumentRead.Found(mapOf("total" to 1), fromCache = false)))
