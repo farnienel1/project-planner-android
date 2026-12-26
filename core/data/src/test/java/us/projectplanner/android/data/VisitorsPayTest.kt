@@ -94,7 +94,7 @@ class VisitorsPayTest {
         }
         assertEquals("nobody of another company", RosterPayProfiles.Off, read(listOf(row("ada"), row("hal"))))
         assertEquals(emptyList<Any>(), asked)
-        val hers = RosterPayProfiles.Read(mapOf("vi" to paidHere), answered = setOf("vi"), kept = setOf("vi"))
+        val hers = RosterPayProfiles.Read(mapOf("vi" to paidHere), answered = setOf("vi"), kept = setOf("vi"), planned = setOf("vi"))
         val everybody = listOf(row("ada"), row("hal"), vi())
         assertEquals(hers, read(everybody))
         assertEquals("one document", listOf(listOf("vi")), asked.flatten().map { (it as PlannedQuery.Documents).ids })

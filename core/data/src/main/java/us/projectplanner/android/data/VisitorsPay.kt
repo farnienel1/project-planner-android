@@ -80,8 +80,11 @@ internal fun visitorsPay(engine: RulebookEngine, listener: PlannedListener, sess
                 if (!answered && rows.failedSources == 0 && !over) return@map VisitorsPay.Loading
                 val unread = ids.filterTo(HashSet()) { it in refused || source[it] == SourceAnswer.Failed }
                 val held = rows.documents.mapTo(HashSet()) { it.id } - unread
-                val former = logins.filter { it.isNotEmpty() && it.first() !in held && source[it.first()] != SourceAnswer.Server }.flatMap { it.drop(1) }
-                val found = engine.parsePayProfiles(rows.documents.filter { it.id in held && it.id !in former }) ?: return@map VisitorsPay.RulesUnavailable
+                // Tried in order: what comes after one that is not known yet is not asked. Refused under a former login: none there.
+                val beyond = logins.flatMapTo(HashSet()) { own ->
+                    own.drop(1 + (own.withIndex().firstOrNull { (i, id) -> id !in held && source[id] != SourceAnswer.Server && (i == 0 || id !in refused) }?.index ?: own.size))
+                }
+                val found = engine.parsePayProfiles(rows.documents.filter { it.id in held && it.id !in beyond }) ?: return@map VisitorsPay.RulesUnavailable
                 VisitorsPay.Known(found.associateBy { it.text("subjectId").orEmpty() }, read = answered && source.values.all { it == SourceAnswer.Server })
             },
     )

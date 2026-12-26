@@ -120,6 +120,20 @@ class OtherCompanyPayReadTest {
         assertEquals("none under their login now", setOf("inv-vi"), (answer(SourceAnswer.Server, former) as VisitorsPay.Known).bySubject.keys)
     }
 
+    /** Two former logins: the older one never stands in for a newer one that was not read; refused there, there is none. */
+    @Test fun anOlderLoginNeverStandsInForOneNotRead() = runTest {
+        val seen = read(listOf(JsonObject(vi + ("formerUserIds" to JsonArray(listOf(JsonPrimitive("inv-2"), JsonPrimitive("inv-1")))))))
+        val oldest = StoredDocument("inv-1", figuresObj("dayRate" to 90))
+        fun ids(newer: SourceAnswer): Set<String> {
+            listener.answer.value = PlannedRows(listOf(oldest), fromCache = false, failedSources = 0, sources = listOf(SourceAnswer.Server, newer, SourceAnswer.Server))
+            runCurrent()
+            return (seen.last() as VisitorsPay.Known).bySubject.keys
+        }
+        assertEquals(emptySet<String>(), ids(SourceAnswer.Failed))
+        assertEquals(setOf("inv-1"), ids(SourceAnswer.Refused))
+        assertEquals(setOf("inv-1"), ids(SourceAnswer.Server))
+    }
+
     /**
      * Edit user and My Profile: the rules refused this company's profile of Vi. Each time the read is tried again the phone first
      * hands over the copy it still holds. Failed before: the old pay showed until the server said no again.
