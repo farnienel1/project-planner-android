@@ -1219,8 +1219,8 @@ class OperativeSheetReadsTest {
             val mine = mine(pages("sam", Rules("sam", on, data = stored + ("settings" to order)), on, listed)).value
             assertEquals("the card", "timesheet_sam_1", mine.currentDocumentId)
             assertEquals("a past run", listOf("timesheet_sam_2026-11-30"), mine.past.filter { it.startDayKey == "2026-11-30" }.map { it.documentId })
-            assertEquals("Pending", setOf("timesheet_sam_1", "timesheet_sam_2026-11-30"), mine.pending.map { it.documentId }.toSet() + "timesheet_sam_1")
-            assertFalse("never the other one", mine.pending.any { it.documentId == "timesheet_sam_2" || it.documentId == "timesheet_sam_blank" })
+            // The rulebook says which of two is listed, and so whether this pay run waits for somebody (#819).
+            assertEquals("Pending", listOf("timesheet_sam_2026-11-30"), mine.pending.map { it.documentId } - "timesheet_sam_1")
         }
         // The blank one ends on this pay run's last day, the filled in one a day earlier.
         val shorter = listOf(older("timesheet_sam_1", "2026-12-07", "2026-12-12", "awaiting"), sheets[0])
