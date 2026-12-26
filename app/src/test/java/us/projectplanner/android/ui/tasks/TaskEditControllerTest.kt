@@ -25,6 +25,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -240,6 +241,9 @@ class TaskEditControllerTest {
         assertEquals(ui.opened.copy(title = "Order sand"), ui.draft)
     }
 
+    /** After the whole test, so that nothing of the page's own still runs. */
+    @After fun mainAgain() = Dispatchers.resetMain()
+
     private object NoFilters : TaskFilterStore {
         override fun get(key: String): String? = null
         override fun set(key: String, value: String) = Unit
@@ -250,20 +254,16 @@ class TaskEditControllerTest {
     /** The job's Tasks page hands the lists on by itself as soon as they are read. */
     @Test fun theOpenNewTaskGetsThePeopleListsFromTheJobsPage() = runTest(UnconfinedTestDispatcher()) {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
-        try {
-            val engine = slowPeopleEngine()
-            val read = MutableStateFlow<TaskBoardState>(board().copy(managerRows = emptyList(), operativeRows = emptyList()))
-            val c = TaskEditController(engine, FakeEditing(), backgroundScope, makerSession(), nowMs = { clock })
-            val model = JobTasksViewModel(NoFilters, never(), never())
-            model.open(makerSession(), engine, read, flowOf(JobTasksState.Loading), "J1", c)
-            model.newTask()
-            assertEquals(emptyList<String>(), c.form.value!!.draft.operativeIds)
-            read.value = board()
-            assertEquals(listOf("op1"), c.form.value!!.draft.operativeIds)
-            assertEquals(listOf("op1"), c.form.value!!.operatives.map { it.id })
-        } finally {
-            Dispatchers.resetMain()
-        }
+        val engine = slowPeopleEngine()
+        val read = MutableStateFlow<TaskBoardState>(board().copy(managerRows = emptyList(), operativeRows = emptyList()))
+        val c = TaskEditController(engine, FakeEditing(), backgroundScope, makerSession(), nowMs = { clock })
+        val model = JobTasksViewModel(NoFilters, never(), never())
+        model.open(makerSession(), engine, read, flowOf(JobTasksState.Loading), "J1", c)
+        model.newTask()
+        assertEquals(emptyList<String>(), c.form.value!!.draft.operativeIds)
+        read.value = board()
+        assertEquals(listOf("op1"), c.form.value!!.draft.operativeIds)
+        assertEquals(listOf("op1"), c.form.value!!.operatives.map { it.id })
     }
 
     /** The maker taken off stays off when the board comes again, and Edit task never gets anybody by itself. */
