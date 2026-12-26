@@ -58,3 +58,11 @@ internal object EditSlotAnswers {
         else -> null
     }
 }
+
+/** The four hours fields of a changed booking as the editor hands them over: always together (RULEBOOK §1). */
+internal fun hours(slot: String, start: String?, end: String?, breakRemoved: Boolean = false) = JsonObject(mapOf(
+    "timeSlot" to JsonPrimitive(slot),
+    "workStartTime" to (start?.let(::JsonPrimitive) ?: JsonNull),
+    "workEndTime" to (end?.let(::JsonPrimitive) ?: JsonNull),
+    "isBreakRemoved" to JsonPrimitive(breakRemoved),
+))

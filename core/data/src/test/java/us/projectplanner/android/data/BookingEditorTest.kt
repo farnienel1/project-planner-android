@@ -135,6 +135,16 @@ internal val cannedEditRules: Map<String, (JsonArray) -> JsonElement> = cannedBo
             else -> JsonObject(mapOf("set" to JsonObject(mapOf("otMultiplierOverride" to JsonPrimitive(next))), "remove" to empty))
         }
     },
+    // bookings.ts: the job's collection as given, a manager booking's from its place when none is; `{}` when unknown or no job.
+    "bookingJobCollectionFields" to { a ->
+        val b = a[0].jsonObject
+        val place = b["locationType"].txt()
+        val given = b["jobCollection"].txt()?.takeIf { it == "projects" || it == "smallWorks" }
+        val kind = if (b["collection"].txt() != "managerSiteBookings") given
+        else if (place == "project" || place == "small_work") given ?: if (place == "project") "projects" else "smallWorks"
+        else null
+        JsonObject(kind?.let { mapOf("jobCollection" to JsonPrimitive(it)) }.orEmpty())
+    },
     // Content, not a label: a copy with other times has another fingerprint.
     "bookingDeleteFingerprint" to { a ->
         val b = a[0].jsonObject
@@ -313,6 +323,9 @@ class BookingEditorTest {
         assertEquals(BookingEditResult.RulesUnavailable, noReader.saveEdit(session, mine, labour(), times))
         assertEquals(BookingEditResult.RulesUnavailable, noReader.delete(session, mine, labour()))
         assertNull(noReader.removeAction(mine, labour(), "Europe/London"))
+        for (rule in listOf("BOOKING_SLOT_WRITE_GROUP", "bookingJobCollectionFields")) {
+            assertEquals(rule, BookingEditResult.RulesUnavailable, editor(CannedEngine(cannedEditRules - rule)).saveEdit(session, mine, labour(), times))
+        }
         val noTombstone = editor(CannedEngine(cannedEditRules - "bookingTombstoneWriteFields"))
         assertEquals(BookingEditResult.RulesUnavailable, noTombstone.delete(session, mine, labour()))
         online.value = false
@@ -345,6 +358,57 @@ class BookingEditorTest {
         )
         // The builder had the stored booking as `before` and only the changed fields as `next`.
         assertTrue("bookingUpdateWriteFields" in engine.calls)
+    }
+
+    /**
+     * Opened as a Full day with no times, while a colleague saves 12:00-18:00: the break turned off writes the Full day the
+     * form shows, so the colleague's times go too. The rulebook's builder names no field this phone's copy never had.
+     */
+    @Test fun hoursTheFormDoesNotShowAreTakenAwayThoughThisPhoneNeverHadThem() = runTest {
+        val fullDay = labour().let { it.copy(stored = JsonObject(it.stored - "workStartTime" - "workEndTime" + ("timeSlot" to JsonPrimitive("FULL DAY")))) }
+        val next = obj("timeSlot" to "FULL DAY", "workStartTime" to null, "workEndTime" to null, "isBreakRemoved" to true)
+        assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, mine, fullDay, next))
+        val fields = sink.written.single().second
+        assertEquals(listOf("FULL DAY", "DELETE", "DELETE", true), slotGroup.map { fields[it] })
+        // The overtime notice has the booking as it was and as it is.
+        assertEquals(fullDay.stored to JsonObject(fullDay.stored + ("isBreakRemoved" to JsonPrimitive(true))), reopened.single().let { it.before to it.after })
+        // The same hours again: nothing to save, so nothing is taken away.
+        assertEquals(BookingEditResult.NothingToSave, editor().saveEdit(session, mine, fullDay, JsonObject(next + ("isBreakRemoved" to JsonPrimitive(false)))))
+        // Only the rate: the hours are left alone.
+        assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, mine, fullDay, obj(), rate = OvertimeRateChoice(2.0)))
+        assertTrue(sink.written.last().second.keys.none { it in slotGroup })
+    }
+
+    // MARK: - The job's collection (RULEBOOK §17: "written on create and edit by both apps")
+
+    @Test fun anEditGivesABookingFromBeforeItsJobsCollection() = runTest {
+        val smallWork = mine.copy(job = JsonObject(myJob + ("collection" to JsonPrimitive("smallWorks"))))
+        assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, smallWork, labour(), times))
+        assertEquals("smallWorks" to "07:00", sink.written.single().second.let { it["jobCollection"] to it["workStartTime"] })
+        // Waiting to be sent, the same.
+        online.value = false
+        assertEquals(BookingEditResult.Queued, editor().saveEdit(session, smallWork, labour(), times))
+        assertEquals(JsonPrimitive("smallWorks"), store.entries.value.single().savePayload().set["jobCollection"])
+    }
+
+    @Test fun aManagersOwnBookingGetsItFromItsPlaceAndAnOfficeDayNone() = runTest {
+        fun own(place: String) = EditableBooking("managerSiteBookings", "s1", obj(
+            "userId" to "m1", "locationType" to place, "locationId" to "job1", "date" to obj("seconds" to 1795478400L, "nanoseconds" to 0),
+            "timeSlot" to "CUSTOM_HOURS", "workStartTime" to "07:30", "workEndTime" to "16:00", "isBreakRemoved" to false,
+        ))
+        assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, mine, own("small_work"), times))
+        assertEquals("smallWorks", sink.written.last().second["jobCollection"])
+        assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, mine, own("office"), times))
+        assertFalse("jobCollection" in sink.written.last().second)
+    }
+
+    @Test fun aCollectionAlreadyThereOrAnUnchangedEditWritesNone() = runTest {
+        val project = mine.copy(job = JsonObject(myJob + ("collection" to JsonPrimitive("projects"))))
+        val stored = labour().let { it.copy(stored = JsonObject(it.stored + ("jobCollection" to JsonPrimitive("projects")))) }
+        assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, project, stored, times))
+        assertFalse("jobCollection" in sink.written.single().second)
+        assertEquals(BookingEditResult.NothingToSave, editor().saveEdit(session, project, labour(), obj("workStartTime" to "07:30")))
+        assertEquals(1, sink.written.size)
     }
 
     // MARK: - Leaving a group (RULEBOOK §21, P157; owner 23 Dec: only when the edit is saved)

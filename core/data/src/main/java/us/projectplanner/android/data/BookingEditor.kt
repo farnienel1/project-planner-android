@@ -33,6 +33,7 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.bookingDeleteFingerprint
 import us.projectplanner.android.rulebook.bookingDeleteOfflineAction
 import us.projectplanner.android.rulebook.bookingDeleteSignedTimesheetWarning
+import us.projectplanner.android.rulebook.bookingJobCollectionFields
 import us.projectplanner.android.rulebook.bookingJobId
 import us.projectplanner.android.rulebook.bookingLeaveGroupWriteFields
 import us.projectplanner.android.rulebook.bookingNotAllowedMessage
@@ -321,13 +322,14 @@ class BookingEditor(
             ?: return BookingEditResult.RulesUnavailable
         if (!mayBefore || !mayAfter) return notAllowed(access)
 
+        val slotGroup = engine.constantStrings(SLOT_GROUP) ?: return BookingEditResult.RulesUnavailable
         val answer = when (booking.collection) {
             BookingCollection.LABOUR -> engine.bookingUpdateWriteFields(booking.stored, next)
             BookingCollection.MANAGER_SCHEDULE -> engine.managerSiteBookingUpdateWriteFields(booking.stored, next)
             BookingCollection.SUBCONTRACTOR -> engine.subcontractorBookingWriteFields(booking.stored, next)
             else -> return BookingEditResult.CallerError("not a booking collection: ${booking.collection}")
         } ?: return BookingEditResult.RulesUnavailable
-        var write = RulebookWrite.fromAnswer(answer) ?: return BookingEditResult.RulesUnavailable
+        var write = wholeSlot(RulebookWrite.fromAnswer(answer) ?: return BookingEditResult.RulesUnavailable, next, slotGroup)
         if (rate != null) {
             val invalid = engine.overtimeMultiplierValidationError(rate.multiplier) ?: return BookingEditResult.RulesUnavailable
             invalid.value?.let { return BookingEditResult.Invalid(it) }
@@ -343,6 +345,14 @@ class BookingEditor(
         if (leaveGroup) {
             val leave = RulebookWrite.fromAnswer(engine.bookingLeaveGroupWriteFields(booking.stored)) ?: return BookingEditResult.RulesUnavailable
             write = RulebookWrite(JsonObject(write.set + leave.set), (write.remove + leave.remove).distinct())
+        }
+        // RULEBOOK §17: every booking carries its job's collection, "written on create and edit by both apps". One stored
+        // before that has none, and this edit gives it one, as iOS `saveBooking` and web's `updateBooking` do.
+        if (booking.stored.text(JOB_COLLECTION).isNullOrBlank() && JOB_COLLECTION !in next) {
+            val job = access.movedToJob ?: access.job
+            val fields = engine.bookingJobCollectionFields(booking.collection, job?.text("collection").orEmpty(), row.text("locationType"))
+                ?: return BookingEditResult.RulesUnavailable
+            write = RulebookWrite(JsonObject(write.set + fields), write.remove)
         }
 
         val path = bookingPath(session, booking)
@@ -382,6 +392,15 @@ class BookingEditor(
             is WriteResult.Failed -> BookingEditResult.Failed(result.message, result.code)
         }
     }
+
+    /**
+     * [write] with every hours field [next] takes away, when it writes the hours at all: the rulebook's builder leaves out
+     * a time this phone's copy never had, but a colleague may have stored one since ("the slot with its clock times and
+     * break … written together", RULEBOOK §1). Taking away a field that is not there changes nothing.
+     */
+    private fun wholeSlot(write: RulebookWrite, next: JsonObject, slotGroup: List<String>): RulebookWrite =
+        if (slotGroup.none { it in write.set || it in write.remove }) write
+        else RulebookWrite(write.set, (write.remove + slotGroup.filter { next[it] is JsonNull }).distinct())
 
     private suspend fun queueSave(
         session: Session,
@@ -605,6 +624,9 @@ class BookingEditor(
         private const val PLACE_GROUP = "MANAGER_SITE_BOOKING_LOCATION_WRITE_GROUP"
 
         private const val RATE_FIELD = "otMultiplierOverride"
+
+        /** The collection a booking's job is stored in (`bookingJobCollectionFields`). */
+        private const val JOB_COLLECTION = "jobCollection"
 
         /** [BookingEditResult.CallerError]'s reason when the writer's trigger check said no. */
         private const val TRIGGER_REFUSED = "the write trigger is not allowed (syncWriteAllowed)"
