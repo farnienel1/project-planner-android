@@ -2,7 +2,6 @@ package us.projectplanner.android.ui.switchorg
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -43,7 +42,7 @@ class UnreadSwitchRefusalViewModel @Inject constructor(private val unread: Unrea
 
 /** Over every page and gate of [uid]'s app. */
 @Composable
-internal fun UnreadSwitchRefusalHost(uid: String, viewModel: UnreadSwitchRefusalViewModel = hiltViewModel(key = "switch.refusal")) {
+internal fun UnreadSwitchRefusalHost(uid: String, viewModel: UnreadSwitchRefusalViewModel) {
     val refusal by viewModel.refusal.collectAsStateWithLifecycle()
     refusal?.takeIf { it.uid == uid }?.let { NoticeCompanyNotOpenedAlert(it.check, onDismiss = viewModel::read) }
 }

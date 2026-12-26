@@ -60,6 +60,7 @@ import us.projectplanner.android.ui.switchorg.OtherOrganisationsViewModel
 import us.projectplanner.android.ui.switchorg.SwitchOrganisationScreen
 import us.projectplanner.android.ui.switchorg.SwitchOrganisationViewModel
 import us.projectplanner.android.ui.switchorg.UnreadSwitchRefusalHost
+import us.projectplanner.android.ui.switchorg.UnreadSwitchRefusalViewModel
 import us.projectplanner.android.ui.gates.ForcedUpdateScreen
 import us.projectplanner.android.ui.gates.OpeningScreen
 import us.projectplanner.android.ui.gates.OrganizationNotFoundScreen
@@ -220,15 +221,25 @@ private fun SessionScreens(ui: SessionUi, lockFor: String?, viewModel: SessionVi
             DropPushTaps()
             SignedOutFlow()
         }
-        // Nothing of the company is drawn before the first unlock, the gates' own pages and questions included, nor while
-        // somebody signs out: the lock lets go a moment before the session says so.
-        is SessionUi.SignedIn -> HeldUntilFirstUnlock(lockIsTheirs = lockFor == s.user.uid, signingOut = { SigningOutScreen() }) {
-            SignedInScreens(s, viewModel, sync)
-            UnreadSwitchRefusalHost(s.user.uid)
+        is SessionUi.SignedIn -> {
             val signingOut by viewModel.signingOut.collectAsStateWithLifecycle()
-            if (signingOut) SigningOutCover()
+            SignedInApp(s.user.uid, lockIsTheirs = lockFor == s.user.uid, signingOut) { SignedInScreens(s, viewModel, sync) }
         }
     }
+}
+
+/**
+ * [screens], all that [uid] has open, with what is said over every page and gate of it. Nothing of the company is drawn before
+ * the first unlock, the gates' own pages and questions included, nor while somebody signs out: the lock lets go a moment before
+ * the session says so.
+ */
+@Composable
+internal fun SignedInApp(
+    uid: String, lockIsTheirs: Boolean, signingOut: Boolean, refusals: UnreadSwitchRefusalViewModel = hiltViewModel(key = "switch.refusal"), screens: @Composable () -> Unit,
+) = HeldUntilFirstUnlock(lockIsTheirs, signingOut = { SigningOutScreen() }) {
+    screens()
+    UnreadSwitchRefusalHost(uid, refusals)
+    if (signingOut) SigningOutCover()
 }
 
 @Composable

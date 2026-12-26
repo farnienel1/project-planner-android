@@ -29,6 +29,8 @@ import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.SessionRepository.SwitchCheck
+import us.projectplanner.android.ui.SignedInApp
 import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.nav.PageHost
 import us.projectplanner.android.ui.nav.Routes
@@ -36,6 +38,8 @@ import us.projectplanner.android.ui.notifications.InboxTarget
 import us.projectplanner.android.ui.push.PushRoute
 import us.projectplanner.android.ui.push.PushTapInbox
 import us.projectplanner.android.ui.push.PushTapRouting
+import us.projectplanner.android.ui.switchorg.UnreadSwitchRefusal
+import us.projectplanner.android.ui.switchorg.UnreadSwitchRefusalViewModel
 
 /**
  * Nothing of the signed-in app is drawn before the first unlock ([HeldUntilFirstUnlock]): Android opens the pages again as
@@ -109,6 +113,23 @@ class AppLockHeldTest {
         cover(false)
         assertEquals("the page was closed", 0, closed)
         rule.onNodeWithTag("page.home").assertIsDisplayed()
+    }
+
+    /** Known issue #1191: a company that did not open, for somebody who had left the page they chose it on: said over the app's own frame, once it is unlocked. */
+    @Test fun aCompanyThatDidNotOpenIsSaidOverWhateverIsOpen() {
+        val unread = UnreadSwitchRefusal().apply { say("u1", SwitchCheck.Refused("This company is locked.")) }
+        val refusals = UnreadSwitchRefusalViewModel(unread)
+        rule.setContent {
+            CompositionLocalProvider(LocalAppLockCovering provides covering.value) {
+                SignedInApp("u1", lockIsTheirs = true, signingOut = false, refusals) { Text("Home", modifier = Modifier.testTag("page.home")) }
+            }
+        }
+        rule.onNodeWithTag("pushTap.notOpened").assertDoesNotExist()
+        cover(false)
+        rule.onNodeWithTag("page.home").assertExists()
+        rule.onNodeWithTag("pushTap.notOpened").assertIsDisplayed()
+        rule.onNodeWithTag("projectPlannerRoot.ok").performClick()
+        rule.onNodeWithTag("pushTap.notOpened").assertDoesNotExist()
     }
 
     /** "Sign out" on the lock: the lock lets go before the session has ended, and what was under it is not shown. */

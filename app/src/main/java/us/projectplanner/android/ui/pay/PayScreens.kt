@@ -940,6 +940,7 @@ internal fun SheetContent(
     someoneElses: Boolean = false, notSaved: NotSavedNotice? = null, onCloseNotSaved: () -> Unit = {},
 ) {
     var ask by rememberSaveable(stateSaver = EntryAsk.Saver) { mutableStateOf(null) }
+    var asking by rememberSaveable { mutableStateOf<String?>(null) }
     var viewing by rememberFileViewerRequest()
     viewing?.let { FileViewerDialog(it) { viewing = null } }
     val ready = (state as? PageState.Ready)?.value
@@ -950,6 +951,7 @@ internal fun SheetContent(
     keptWhileLoading("pay.sheet.amount", held != null, ready)?.let { ReviewAmountEdit(it, review, held) }
     SignTimesheetSheet(state, sign)
     ManagerReviewSheets(state, review.ui, manager)
+    ReviewQuestion(state, asking, review.ui, manager, onClose = { asking = null })
     OwnDocumentDialogs(ready?.ownDocument, document)
     ready?.ownEntries?.let { own -> ask?.let { asked -> OwnEntryQuestion(own, asked, entries, onClose = { ask = null }) } }
     val list = rememberLazyListState()
@@ -986,7 +988,7 @@ internal fun SheetContent(
             }
             if (notSaved != null) item(key = NOT_SAVED_KEY) { NotSavedCard(notSaved, onCloseNotSaved) }
             sheet.manager?.let { managed ->
-                managerReviewItems(sheet, managed, reviewing, manager, refresh)
+                managerReviewItems(sheet, managed, reviewing, manager.copy(onAsk = { asking = it }), refresh)
                 return@stateItems
             }
             if (sheet.review?.canDecide == true) item { Note(stringResource(R.string.pay_review_help), "pay.review.help") }

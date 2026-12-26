@@ -1,6 +1,8 @@
 package us.projectplanner.android.ui.pay
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,6 +29,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -357,6 +360,52 @@ class ManagerReviewContentTest {
         onSheet("pay.manager.cancelChanges.saving").assertTextEquals("Saving…")
     }
 
+    /** Turned, the phone is too short to show the end of the page. Failed before: the question went, and came up later on scrolling down. */
+    @Test fun cancelChangesStaysAskedOnATurnedPhone() {
+        val cancelled = mutableListOf<ManagerSheetRequest>()
+        val long = managed.copy(lines = List(12) { monday.copy(id = "op-b$it-normal") }, cancelChanges = cancelling.cancelChanges)
+        var tall by mutableStateOf(true)
+        val restoration = StateRestorationTester(rule)
+        restoration.setContent {
+            Box(if (tall) Modifier else Modifier.requiredHeight(300.dp)) { SheetContent(PageState.Ready(sheet(long)), onBack = {}, manager = ManagerReviewActions(onCancelChanges = { cancelled += it })) }
+        }
+        onSheet("pay.manager.cancelChanges").performClick()
+        rule.runOnIdle { tall = false }
+        restoration.emulateSavedInstanceStateRestore()
+        // At its top again, the button is not drawn.
+        rule.onNodeWithTag("pay.sheet.page").performScrollToIndex(0)
+        rule.onNodeWithTag("pay.manager.cancelChanges").assertDoesNotExist()
+        rule.onNodeWithTag("pay.manager.cancelChanges.ask").assertIsDisplayed()
+        rule.onNodeWithTag("pay.manager.cancelChanges.confirm").performClick()
+        assertEquals(listOf(request), cancelled)
+        onSheet("pay.manager.cancelChanges")
+        rule.onNodeWithTag("pay.manager.cancelChanges.ask").assertDoesNotExist()
+    }
+
+    /** The sheet is read again under the question: it stays, and waits as the ⚙ box does. Nothing left to cancel closes it for good. */
+    @Test fun cancelChangesWaitsWhileTheSheetIsReadAgain() {
+        val waiting = managed.copy(wait = ManagerWait("Loading bookings…", false), lines = emptyList(), totals = null, notices = emptyList())
+        var state by mutableStateOf<PageState<SheetDetail>>(PageState.Ready(sheet(cancelling)))
+        rule.setContent { SheetContent(state, onBack = {}) }
+        onSheet("pay.manager.cancelChanges").performClick()
+        rule.onNodeWithTag("pay.manager.cancelChanges.confirm").assertIsEnabled()
+        for (reading in listOf(PageState.Loading, PageState.Ready(sheet(waiting)))) {
+            rule.runOnIdle { state = reading }
+            rule.onNodeWithText("Cancel the 2 changes you made?", substring = true).assertIsDisplayed()
+            rule.onNodeWithTag("pay.manager.cancelChanges.confirm").assertIsNotEnabled()
+        }
+        rule.onNodeWithTag("pay.manager.cancelChanges.held").assertTextEquals("Loading bookings…")
+        rule.runOnIdle { state = PageState.Ready(sheet(cancelling)) }
+        rule.onNodeWithTag("pay.manager.cancelChanges.held").assertDoesNotExist()
+        rule.onNodeWithTag("pay.manager.cancelChanges.confirm").assertIsEnabled()
+
+        rule.runOnIdle { state = PageState.Ready(sheet(managed)) }
+        rule.onNodeWithTag("pay.manager.cancelChanges.ask").assertDoesNotExist()
+        rule.runOnIdle { state = PageState.Ready(sheet(cancelling)) }
+        onSheet("pay.manager.cancelChanges").assertIsEnabled()
+        rule.onNodeWithTag("pay.manager.cancelChanges.ask").assertDoesNotExist()
+    }
+
     /** iOS `reviewSignOffSection`: while changes are made, what is on, Stop and then Cancel changes stand at the end, not at the top. */
     @Test fun whatIsOnWhileMakingChangesStandsUnderSignedOff() {
         val shown = signedOff.copy(cancelChanges = cancelling.cancelChanges, cards = cards)
@@ -506,6 +555,23 @@ class ManagerReviewContentTest {
         onSheet("pay.manager.revision.cancel").performClick()
         rule.onNodeWithTag("pay.manager.revision.cancel.confirm").performClick()
         assertEquals(listOf(request to "timesheet_ollie_0"), cancelled)
+    }
+
+    /** As Cancel changes: the question is the page's, so it stays while the draft is read again or is scrolled out of sight. */
+    @Test fun cancelRevisionStaysAskedWhileTheDraftIsReadAgain() {
+        val cancelled = mutableListOf<String>()
+        val long = sheet(drafted.copy(lines = List(12) { monday.copy(id = "op-b$it-normal") }))
+        var state by mutableStateOf<PageState<SheetDetail>>(PageState.Ready(long))
+        rule.setContent { SheetContent(state, onBack = {}, manager = ManagerReviewActions(onCancelRevision = { _, previous -> cancelled += previous })) }
+        onSheet("pay.manager.revision.cancel").performClick()
+        rule.runOnIdle { state = PageState.Loading }
+        rule.onNodeWithTag("pay.manager.revision.cancel.confirm").assertIsNotEnabled()
+        rule.runOnIdle { state = PageState.Ready(long) }
+        onSheet("pay.review.signatures")
+        rule.onNodeWithTag("pay.manager.revision.send").assertDoesNotExist()
+        rule.onNodeWithTag("pay.manager.revision.cancel.confirm").assertIsEnabled().performClick()
+        assertEquals(listOf("timesheet_ollie_0"), cancelled)
+        rule.onNodeWithTag("pay.manager.revision.cancel.ask").assertDoesNotExist()
     }
 
     private val cards = ManagerCards(

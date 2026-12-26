@@ -236,6 +236,13 @@ class PayViewModel @Inject constructor(
     }
 
     fun open(session: Session, shared: SessionDataViewModel) {
+        open(session, shared.engine, shared.listener, shared.openPages) {
+            PayData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope, platformConfig = shared.platformConfigSnapshots, bankHolidays = shared.bankHolidays, needDays = { shared.need("teamTimesheets", it) })
+        }
+    }
+
+    /** [open], from what it takes of the session's data; [payData] makes the pay pages' own, once a session. */
+    internal fun open(session: Session, engine: RulebookEngine, listener: PlannedListener, openPages: OpenPages?, payData: () -> PayData) {
         val key = "${session.uid}/${session.organizationId}"
         if (opened == key) return
         opened = key
@@ -252,13 +259,13 @@ class PayViewModel @Inject constructor(
         closeEntryForm()
         entriesState.value = OwnEntriesUi()
         shown.clear()
-        openPages = shared.openPages
-        this.engine = shared.engine
+        this.openPages = openPages
+        this.engine = engine
         this.session = session
-        listener = shared.listener
-        data = PayData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope, platformConfig = shared.platformConfigSnapshots, bankHolidays = shared.bankHolidays, needDays = { shared.need("teamTimesheets", it) })
-        noticePages = NoticePages(shared.engine, session, data!!, shared.listener)
-        audits = PersonalSiteAuditData(shared.engine, shared.listener, session, viewModelScope)
+        this.listener = listener
+        data = payData()
+        noticePages = NoticePages(engine, session, data!!, listener)
+        audits = PersonalSiteAuditData(engine, listener, session, viewModelScope)
     }
 
     /** The viewer's temporary folder (`cache/viewer`, shared through `ViewerFileProvider`; swept hourly). */

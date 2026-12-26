@@ -1261,7 +1261,7 @@ class PayData(
         val dueText = if (dueIds.isEmpty()) null else engine.textConstant("TIMESHEET_REVISION_DUE_STATUS") ?: return unavailable
         val shownIds = exportedSheets.filter { it.second in paid }.map { it.first.documentId }.toSet()
         val versions = b.currency?.let { currency ->
-            val payUnread = exportedSheets.filter { it.second in bookings.payUnread }.map { it.first.documentId }.toSet()
+            val payUnread = exportedSheets.filter { bookings.payUnreadOf(it.second) }.map { it.first.documentId }.toSet()
             exportedList.versions(chains.filter { it.shown.text("documentId") in shownIds }, currency, payUnread) ?: return unavailable
         }.orEmpty()
         val fieldsOfEach = engine.parseTimesheetStatusFieldsEach(exportedSheets.map { it.first.data }) ?: return unavailable

@@ -124,6 +124,8 @@ internal data class ManagerReviewActions(
     val onSendRevision: (ManagerSheetRequest) -> Unit = {},
     /** "Cancel revision", once agreed to, and the version the draft corrects. */
     val onCancelRevision: (ManagerSheetRequest, String) -> Unit = { _, _ -> },
+    /** "Cancel changes" ([CANCEL_KEY]) or "Cancel revision" ([REVISION_KEY]) was pressed: [ReviewQuestion] asks first. */
+    val onAsk: (String) -> Unit = {},
 )
 
 /** What is saving, for a labour line, a late extra and the signature. */
@@ -217,7 +219,6 @@ private fun CorrectionCard(managed: ManagerSheet, ui: SheetReviewUi, actions: Ma
  */
 @Composable
 private fun MakingChangesPart(managed: ManagerSheet, ui: SheetReviewUi, actions: ManagerReviewActions) {
-    var asking by rememberSaveable { mutableStateOf(false) }
     val correction = managed.correction?.takeIf { managed.making }
     val cancel = managed.cancelChanges
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("pay.manager.making"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -230,16 +231,12 @@ private fun MakingChangesPart(managed: ManagerSheet, ui: SheetReviewUi, actions:
         if (cancel != null) {
             // iOS `cancelReviewerChangesButton`: red words on red at 10 %, corners of 12.
             TextButton(
-                onClick = { asking = true }, enabled = ui.busy == null, shape = RoundedCornerShape(12.dp),
+                onClick = { actions.onAsk(CANCEL_KEY) }, enabled = ui.busy == null, shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.textButtonColors(containerColor = PPInk.RedTint, contentColor = PPInk.RedText, disabledContainerColor = PPInk.SlateTint, disabledContentColor = PPInk.Ink2),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("pay.manager.cancelChanges"),
             ) { Text(cancel.label, style = MaterialTheme.typography.bodyLarge) }
             if (ui.busy == CANCEL_KEY) SavingText("pay.manager.cancelChanges.saving")
         }
-    }
-    if (asking && cancel != null) AskFirst(cancel.label, cancel.question, stringResource(R.string.pay_manager_keep_changes), "pay.manager.cancelChanges", onKeep = { asking = false }) {
-        asking = false
-        actions.onCancelChanges(managed.request)
     }
 }
 
@@ -247,13 +244,42 @@ private fun MakingChangesPart(managed: ManagerSheet, ui: SheetReviewUi, actions:
 @Composable
 private fun underStatus() = PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp, top = if (LocalInTopCard.current) 0.dp else 12.dp)
 
-/** A red question before something is undone or deleted: [label] does it, [keep] leaves it. */
+/**
+ * The question of the button pressed ([asking]: [CANCEL_KEY] or [REVISION_KEY]), over the page and not in its list, which draws
+ * only what is in sight: the phone turned or the sheet read again took the question away, and scrolling back brought it up. While
+ * the sheet is read again it stays with its answer waiting ([heldWords]); it closes when there is nothing left to cancel.
+ */
 @Composable
-private fun AskFirst(label: String, question: String, keep: String, tag: String, onKeep: () -> Unit, onConfirm: () -> Unit) = AlertDialog(
+internal fun ReviewQuestion(state: PageState<SheetDetail>, asking: String?, ui: SheetReviewUi, actions: ManagerReviewActions, onClose: () -> Unit) {
+    val held = state.heldWords()
+    val managed = keptWhileLoading("pay.sheet.question", held != null, (state as? PageState.Ready)?.value)?.manager
+    if (asking == null || LocalAppLockCovering.current) return
+    val cancel = managed?.cancelChanges.takeIf { asking == CANCEL_KEY }
+    val revision = managed?.draft.takeIf { asking == REVISION_KEY }
+    val enabled = held == null && ui.busy == null
+    if (managed != null && cancel != null) AskFirst(cancel.label, cancel.question, stringResource(R.string.pay_manager_keep_changes), "pay.manager.cancelChanges", held, enabled, onClose) {
+        onClose()
+        actions.onCancelChanges(managed.request)
+    } else if (managed != null && revision != null) AskFirst(revision.draft.cancelLabel, revision.question, stringResource(R.string.pay_manager_keep_revision), "pay.manager.revision.cancel", held, enabled, onClose) {
+        onClose()
+        actions.onCancelRevision(managed.request, revision.previousId)
+    } else if (held == null) LaunchedEffect(asking) { onClose() }
+}
+
+/** A red question before something is undone or deleted: [label] does it, once it may ([enabled]; [held]: why not yet), [keep] leaves it. */
+@Composable
+private fun AskFirst(label: String, question: String, keep: String, tag: String, held: String?, enabled: Boolean, onKeep: () -> Unit, onConfirm: () -> Unit) = AlertDialog(
     onDismissRequest = onKeep,
     title = { Text(label) },
-    text = { Text(question) },
-    confirmButton = { TextButton(onClick = onConfirm, modifier = Modifier.testTag("$tag.confirm")) { Text(label, color = PPInk.RedText) } },
+    text = {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(question)
+            held?.let { ReasonOrRetry(it, "$tag.held", style = MaterialTheme.typography.bodyMedium) }
+        }
+    },
+    confirmButton = {
+        TextButton(onClick = onConfirm, enabled = enabled, modifier = Modifier.testTag("$tag.confirm")) { Text(label, color = if (enabled) PPInk.RedText else PPInk.Ink2) }
+    },
     dismissButton = { TextButton(onClick = onKeep, modifier = Modifier.testTag("$tag.keep")) { Text(keep) } },
     modifier = Modifier.testTag("$tag.ask"),
 )
@@ -265,7 +291,6 @@ private fun AskFirst(label: String, question: String, keep: String, tag: String,
  */
 @Composable
 private fun DraftRevisionCard(managed: ManagerSheet, revision: ManagerDraftRevision, ui: SheetReviewUi, actions: ManagerReviewActions) {
-    var asking by rememberSaveable { mutableStateOf(false) }
     val draft = revision.draft
     SheetPartCard(radius = 14.dp, tag = "pay.manager.revision") {
         Column(Modifier.fillMaxWidth().padding(underStatus()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -274,14 +299,10 @@ private fun DraftRevisionCard(managed: ManagerSheet, revision: ManagerDraftRevis
                 colors = ButtonDefaults.buttonColors(containerColor = PPInk.BlueFill, contentColor = Color.White),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("pay.manager.revision.send"),
             ) { Text(draft.sendLabel, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center) }
-            CorrectionButton(draft.cancelLabel, enabled = ui.busy == null, tag = "pay.manager.revision.cancel", destructive = true) { asking = true }
+            CorrectionButton(draft.cancelLabel, enabled = ui.busy == null, tag = "pay.manager.revision.cancel", destructive = true) { actions.onAsk(REVISION_KEY) }
             if (ui.busy == REVISION_KEY) SavingText("pay.manager.revision.saving")
             Text(draft.help, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("pay.manager.revision.help"))
         }
-    }
-    if (asking) AskFirst(draft.cancelLabel, revision.question, stringResource(R.string.pay_manager_keep_revision), "pay.manager.revision.cancel", onKeep = { asking = false }) {
-        asking = false
-        actions.onCancelRevision(managed.request, revision.previousId)
     }
 }
 

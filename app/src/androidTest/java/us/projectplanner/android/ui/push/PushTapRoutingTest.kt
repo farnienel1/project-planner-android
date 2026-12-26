@@ -18,12 +18,16 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.PushTapResolver
+import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SessionRepository.SwitchCheck
 import us.projectplanner.android.ui.LargeFontWindows
 import us.projectplanner.android.ui.assertTextNotCut
@@ -206,6 +210,27 @@ class PushTapRoutingTest {
             rule.onNodeWithTag("under").performClick()
             assertEquals(1, pressed)
         }
+    }
+
+    /** The tap itself: the app is covered from the moment its company is asked about until it has answered, then the reason is said. */
+    @Test fun aTapOfAnotherCompanysNoticeCoversTheAppUntilThatCompanyAnswers() {
+        val answer = CompletableDeferred<SwitchCheck>()
+        val inbox = PushTapInbox()
+        val model = PushTapViewModel(inbox, resolve = { _, _ -> PushTapResolver.Outcome.OtherCompany("orgB") }, request = { _, _ -> answer.await() })
+        val session = Session("u1", null, "orgA", "Acme", "Europe/London", "admin", JsonObject(emptyMap()), JsonObject(emptyMap()))
+        rule.setContent {
+            PageHost(selectTab = { tabs += it }, tabs = { Text("Home", modifier = Modifier.testTag("tabs.home")) }, page = {}, always = { PushTapRouting(session, model) })
+        }
+        rule.onNodeWithTag("tabs.home").assertIsDisplayed()
+        rule.onNodeWithTag("switchingOrganisation").assertDoesNotExist()
+        rule.runOnIdle { inbox.offer(mapOf("type" to "task_assigned")) }
+        rule.onNodeWithTag("switchingOrganisation").assertIsDisplayed()
+        rule.runOnIdle { answer.complete(SwitchCheck.Refused("This company is locked.")) }
+        rule.onNodeWithTag("switchingOrganisation").assertDoesNotExist()
+        rule.onNodeWithTag("pushTap.notOpened").assertTextEquals("This company is locked.")
+        rule.onNodeWithTag("projectPlannerRoot.ok").performClick()
+        rule.onNodeWithTag("pushTap.notOpened").assertDoesNotExist()
+        assertEquals("nothing of the other company is opened here", emptyList<String>(), tabs)
     }
 
     /** Known issue #1191: a company chosen on a page that was left does not open. Said over the app to whoever chose it, once. */
