@@ -492,6 +492,7 @@ private fun AdjustForm(form: AdjustFormUi, reason: String, actions: AdjustAction
             minLines = 2,
             maxLines = 4,
             shape = RoundedCornerShape(12.dp),
+            supportingText = form.noteHint?.let { { Text(it, color = LeavePalette.Ink2, modifier = Modifier.testTag("personLeave.adjust.reason.hint")) } },
             modifier = Modifier.fillMaxWidth().spokenHint(copy.reasonLabel, reason).testTag("personLeave.adjust.reason"),
         )
         if (form.previewMissing) {

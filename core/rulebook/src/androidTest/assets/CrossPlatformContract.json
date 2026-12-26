@@ -194030,6 +194030,690 @@
       "expected": null
     },
     {
+      "function": "isSameSubcontractorBooking",
+      "name": "ids in another letter case, the slot in its other spelling, the times of a named slot left out",
+      "args": [
+        {
+          "subcontractorId": "FIRM-1",
+          "projectId": "JOB-1",
+          "dayKey": "2026-11-02",
+          "timeSlot": "FULL DAY"
+        },
+        {
+          "subcontractorId": "firm-1",
+          "projectId": "job-1",
+          "dayKey": "2026-11-02",
+          "timeSlot": "FULL_DAY",
+          "workStartTime": "07:30",
+          "workEndTime": "16:00"
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "isSameSubcontractorBooking",
+      "name": "the same hours, written otherwise",
+      "args": [
+        {
+          "subcontractorId": "FIRM-1",
+          "projectId": "JOB-1",
+          "dayKey": "2026-11-02",
+          "timeSlot": "CUSTOM_HOURS",
+          "workStartTime": "08:00",
+          "workEndTime": "12:00"
+        },
+        {
+          "subcontractorId": "FIRM-1",
+          "projectId": "JOB-1",
+          "dayKey": "2026-11-02",
+          "timeSlot": "CUSTOM",
+          "workStartTime": "8:00",
+          "workEndTime": "12:00"
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "isSameSubcontractorBooking",
+      "name": "the same people in another order",
+      "args": [
+        {
+          "subcontractorId": "FIRM-1",
+          "projectId": "JOB-1",
+          "dayKey": "2026-11-02",
+          "timeSlot": "FULL DAY",
+          "bookedContactIds": [
+            "C-1",
+            "C-2"
+          ],
+          "bookedOperativeNames": [
+            "Dave",
+            "Steve"
+          ]
+        },
+        {
+          "subcontractorId": "FIRM-1",
+          "projectId": "JOB-1",
+          "dayKey": "2026-11-02",
+          "timeSlot": "FULL DAY",
+          "bookedContactIds": [
+            "c-2",
+            "c-1"
+          ],
+          "bookedOperativeNames": []
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "isSameSubcontractorBooking",
+      "name": "one of them stores the names only",
+      "args": [
+        {
+          "subcontractorId": "FIRM-1",
+          "projectId": "JOB-1",
+          "dayKey": "2026-11-02",
+          "timeSlot": "FULL DAY",
+          "bookedContactIds": [
+            "C-1"
+          ],
+          "bookedOperativeNames": [
+            "Dave"
+          ]
+        },
+        {
+          "subcontractorId": "FIRM-1",
+          "projectId": "JOB-1",
+          "dayKey": "2026-11-02",
+          "timeSlot": "FULL DAY",
+          "bookedOperativeNames": [
+            "dave "
+          ]
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "isSameSubcontractorBooking",
+      "name": "two people called Dave, and one Dave stored by name",
+      "args": [
+        {
+          "subcontractorId": "FIRM-1",
+          "projectId": "JOB-1",
+          "dayKey": "2026-11-02",
+          "timeSlot": "FULL DAY",
+          "bookedContactIds": [
+            "C-1",
+            "C-2"
+          ],
+          "bookedOperativeNames": [
+            "Dave",
+            "Dave"
+          ]
+        },
+        {
+          "subcontractorId": "FIRM-1",
+          "projectId": "JOB-1",
+          "dayKey": "2026-11-02",
+          "timeSlot": "FULL DAY",
+          "bookedOperativeNames": [
+            "Dave"
+          ]
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "isSameSubcontractorBooking",
+      "name": "two people called Dave, stored by name",
+      "args": [
+        {
+          "subcontractorId": "FIRM-1",
+          "projectId": "JOB-1",
+          "dayKey": "2026-11-02",
+          "timeSlot": "FULL DAY",
+          "bookedContactIds": [
+            "C-1",
+            "C-2"
+          ],
+          "bookedOperativeNames": [
+            "Dave",
+            "Dave"
+          ]
+        },
+        {
+          "subcontractorId": "FIRM-1",
+          "projectId": "JOB-1",
+          "dayKey": "2026-11-02",
+          "timeSlot": "FULL DAY",
+          "bookedOperativeNames": [
+            "Dave",
+            "dave"
+          ]
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "isSameSubcontractorBooking",
+      "name": "two people picked, the name of one is not known",
+      "args": [
+        {
+          "subcontractorId": "FIRM-1",
+          "projectId": "JOB-1",
+          "dayKey": "2026-11-02",
+          "timeSlot": "FULL DAY",
+          "bookedContactIds": [
+            "C-1",
+            "C-2"
+          ],
+          "bookedOperativeNames": [
+            "Dave"
+          ]
+        },
+        {
+          "subcontractorId": "FIRM-1",
+          "projectId": "JOB-1",
+          "dayKey": "2026-11-02",
+          "timeSlot": "FULL DAY",
+          "bookedOperativeNames": [
+            "Dave"
+          ]
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "isSameSubcontractorBooking",
+      "name": "another firm",
+      "args": [
+        {
+          "subcontractorId": "FIRM-1",
+          "projectId": "JOB-1",
+          "dayKey": "2026-11-02",
+          "timeSlot": "FULL DAY"
+        },
+        {
+          "subcontractorId": "FIRM-2",
+          "projectId": "JOB-1",
+          "dayKey": "2026-11-02",
+          "timeSlot": "FULL DAY"
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "isSameSubcontractorBooking",
+      "name": "another job",
+      "args": [
+        {
+          "subcontractorId": "FIRM-1",
+          "projectId": "JOB-1",
+          "dayKey": "2026-11-02",
+          "timeSlot": "FULL DAY"
+        },
+        {
+          "subcontractorId": "FIRM-1",
+          "projectId": "JOB-2",
+          "dayKey": "2026-11-02",
+          "timeSlot": "FULL DAY"
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "isSameSubcontractorBooking",
+      "name": "another day",
+      "args": [
+        {
+          "subcontractorId": "FIRM-1",
+          "projectId": "JOB-1",
+          "dayKey": "2026-11-02",
+          "timeSlot": "FULL DAY"
+        },
+        {
+          "subcontractorId": "FIRM-1",
+          "projectId": "JOB-1",
+          "dayKey": "2026-11-03",
+          "timeSlot": "FULL DAY"
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "isSameSubcontractorBooking",
+      "name": "another slot",
+      "args": [
+        {
+          "subcontractorId": "FIRM-1",
+          "projectId": "JOB-1",
+          "dayKey": "2026-11-02",
+          "timeSlot": "FULL DAY"
+        },
+        {
+          "subcontractorId": "FIRM-1",
+          "projectId": "JOB-1",
+          "dayKey": "2026-11-02",
+          "timeSlot": "AM"
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "isSameSubcontractorBooking",
+      "name": "another finish",
+      "args": [
+        {
+          "subcontractorId": "FIRM-1",
+          "projectId": "JOB-1",
+          "dayKey": "2026-11-02",
+          "timeSlot": "CUSTOM_HOURS",
+          "workStartTime": "08:00",
+          "workEndTime": "12:00"
+        },
+        {
+          "subcontractorId": "FIRM-1",
+          "projectId": "JOB-1",
+          "dayKey": "2026-11-02",
+          "timeSlot": "CUSTOM_HOURS",
+          "workStartTime": "08:00",
+          "workEndTime": "12:30"
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "isSameSubcontractorBooking",
+      "name": "one person more",
+      "args": [
+        {
+          "subcontractorId": "FIRM-1",
+          "projectId": "JOB-1",
+          "dayKey": "2026-11-02",
+          "timeSlot": "FULL DAY",
+          "bookedContactIds": [
+            "C-1"
+          ],
+          "bookedOperativeNames": [
+            "Dave"
+          ]
+        },
+        {
+          "subcontractorId": "FIRM-1",
+          "projectId": "JOB-1",
+          "dayKey": "2026-11-02",
+          "timeSlot": "FULL DAY",
+          "bookedContactIds": [
+            "C-1",
+            "C-2"
+          ],
+          "bookedOperativeNames": [
+            "Dave",
+            "Steve"
+          ]
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "isSameSubcontractorBooking",
+      "name": "somebody else",
+      "args": [
+        {
+          "subcontractorId": "FIRM-1",
+          "projectId": "JOB-1",
+          "dayKey": "2026-11-02",
+          "timeSlot": "FULL DAY",
+          "bookedContactIds": [
+            "C-1"
+          ],
+          "bookedOperativeNames": [
+            "Dave"
+          ]
+        },
+        {
+          "subcontractorId": "FIRM-1",
+          "projectId": "JOB-1",
+          "dayKey": "2026-11-02",
+          "timeSlot": "FULL DAY",
+          "bookedContactIds": [
+            "C-2"
+          ],
+          "bookedOperativeNames": [
+            "Steve"
+          ]
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "isSameSubcontractorBooking",
+      "name": "one person, and the firm in general",
+      "args": [
+        {
+          "subcontractorId": "FIRM-1",
+          "projectId": "JOB-1",
+          "dayKey": "2026-11-02",
+          "timeSlot": "FULL DAY",
+          "bookedContactIds": [
+            "C-1"
+          ],
+          "bookedOperativeNames": [
+            "Dave"
+          ]
+        },
+        {
+          "subcontractorId": "FIRM-1",
+          "projectId": "JOB-1",
+          "dayKey": "2026-11-02",
+          "timeSlot": "FULL DAY"
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "isSameSubcontractorBooking",
+      "name": "a person whose name is not known, and the firm in general",
+      "args": [
+        {
+          "subcontractorId": "FIRM-1",
+          "projectId": "JOB-1",
+          "dayKey": "2026-11-02",
+          "timeSlot": "FULL DAY",
+          "bookedContactIds": [
+            "C-3"
+          ]
+        },
+        {
+          "subcontractorId": "FIRM-1",
+          "projectId": "JOB-1",
+          "dayKey": "2026-11-02",
+          "timeSlot": "FULL DAY"
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "subcontractorBookingSavePlan",
+      "name": "nothing is booked yet",
+      "input": {
+        "requests": [
+          {
+            "subcontractorId": "FIRM-1",
+            "projectId": "JOB-1",
+            "dayKey": "2026-11-02",
+            "timeSlot": "FULL DAY",
+            "id": "NEW-02"
+          },
+          {
+            "subcontractorId": "FIRM-1",
+            "projectId": "JOB-1",
+            "dayKey": "2026-11-03",
+            "timeSlot": "FULL DAY",
+            "id": "NEW-03"
+          }
+        ],
+        "existing": []
+      },
+      "expected": {
+        "create": [
+          "NEW-02",
+          "NEW-03"
+        ],
+        "alreadySaved": [],
+        "skipSame": [],
+        "message": null
+      }
+    },
+    {
+      "function": "subcontractorBookingSavePlan",
+      "name": "every day is booked just so: refused",
+      "input": {
+        "requests": [
+          {
+            "subcontractorId": "FIRM-1",
+            "projectId": "JOB-1",
+            "dayKey": "2026-11-02",
+            "timeSlot": "FULL DAY",
+            "id": "NEW-02"
+          },
+          {
+            "subcontractorId": "FIRM-1",
+            "projectId": "JOB-1",
+            "dayKey": "2026-11-03",
+            "timeSlot": "FULL DAY",
+            "id": "NEW-03"
+          }
+        ],
+        "existing": [
+          {
+            "subcontractorId": "FIRM-1",
+            "projectId": "JOB-1",
+            "dayKey": "2026-11-02",
+            "timeSlot": "FULL DAY",
+            "id": "OLD-02",
+            "status": "Confirmed"
+          },
+          {
+            "subcontractorId": "FIRM-1",
+            "projectId": "JOB-1",
+            "dayKey": "2026-11-03",
+            "timeSlot": "FULL DAY",
+            "id": "OLD-03",
+            "status": "Confirmed"
+          },
+          {
+            "subcontractorId": "FIRM-1",
+            "projectId": "JOB-1",
+            "dayKey": "2026-11-03",
+            "timeSlot": "FULL DAY",
+            "id": "OLD-03",
+            "status": "Confirmed"
+          }
+        ]
+      },
+      "expected": {
+        "create": [],
+        "alreadySaved": [],
+        "skipSame": [
+          "NEW-02",
+          "NEW-03"
+        ],
+        "message": "This sub contractor is already booked on this job at these times."
+      }
+    },
+    {
+      "function": "subcontractorBookingSavePlan",
+      "name": "one of three days: left out, the others are booked",
+      "input": {
+        "requests": [
+          {
+            "subcontractorId": "FIRM-1",
+            "projectId": "JOB-1",
+            "dayKey": "2026-11-02",
+            "timeSlot": "FULL DAY",
+            "id": "NEW-02"
+          },
+          {
+            "subcontractorId": "FIRM-1",
+            "projectId": "JOB-1",
+            "dayKey": "2026-11-03",
+            "timeSlot": "FULL DAY",
+            "id": "NEW-03"
+          },
+          {
+            "subcontractorId": "FIRM-1",
+            "projectId": "JOB-1",
+            "dayKey": "2026-11-04",
+            "timeSlot": "FULL DAY",
+            "id": "NEW-04"
+          }
+        ],
+        "existing": [
+          {
+            "subcontractorId": "FIRM-1",
+            "projectId": "JOB-1",
+            "dayKey": "2026-11-03",
+            "timeSlot": "FULL DAY",
+            "id": "OLD-03",
+            "status": "Confirmed"
+          }
+        ]
+      },
+      "expected": {
+        "create": [
+          "NEW-02",
+          "NEW-04"
+        ],
+        "alreadySaved": [],
+        "skipSame": [
+          "NEW-03"
+        ],
+        "message": null
+      }
+    },
+    {
+      "function": "subcontractorBookingSavePlan",
+      "name": "the same press again: its own bookings are saved",
+      "input": {
+        "requests": [
+          {
+            "subcontractorId": "FIRM-1",
+            "projectId": "JOB-1",
+            "dayKey": "2026-11-02",
+            "timeSlot": "FULL DAY",
+            "id": "NEW-02"
+          },
+          {
+            "subcontractorId": "FIRM-1",
+            "projectId": "JOB-1",
+            "dayKey": "2026-11-03",
+            "timeSlot": "FULL DAY",
+            "id": "NEW-03"
+          }
+        ],
+        "existing": [
+          {
+            "subcontractorId": "FIRM-1",
+            "projectId": "JOB-1",
+            "dayKey": "2026-11-02",
+            "timeSlot": "FULL DAY",
+            "id": "new-02",
+            "status": "Confirmed"
+          },
+          {
+            "subcontractorId": "FIRM-1",
+            "projectId": "JOB-1",
+            "dayKey": "2026-11-03",
+            "timeSlot": "AM",
+            "id": "NEW-03",
+            "status": "Confirmed"
+          }
+        ]
+      },
+      "expected": {
+        "create": [],
+        "alreadySaved": [
+          "NEW-02",
+          "NEW-03"
+        ],
+        "skipSame": [],
+        "message": null
+      }
+    },
+    {
+      "function": "subcontractorBookingSavePlan",
+      "name": "the same press again: one day was saved, the other was not",
+      "input": {
+        "requests": [
+          {
+            "subcontractorId": "FIRM-1",
+            "projectId": "JOB-1",
+            "dayKey": "2026-11-02",
+            "timeSlot": "FULL DAY",
+            "id": "NEW-02"
+          },
+          {
+            "subcontractorId": "FIRM-1",
+            "projectId": "JOB-1",
+            "dayKey": "2026-11-03",
+            "timeSlot": "FULL DAY",
+            "id": "NEW-03"
+          }
+        ],
+        "existing": [
+          {
+            "subcontractorId": "FIRM-1",
+            "projectId": "JOB-1",
+            "dayKey": "2026-11-02",
+            "timeSlot": "FULL DAY",
+            "id": "NEW-02",
+            "status": "Confirmed"
+          }
+        ]
+      },
+      "expected": {
+        "create": [
+          "NEW-03"
+        ],
+        "alreadySaved": [
+          "NEW-02"
+        ],
+        "skipSame": [],
+        "message": null
+      }
+    },
+    {
+      "function": "subcontractorBookingSavePlan",
+      "name": "a cancelled one is no repeat, one with no status is",
+      "input": {
+        "requests": [
+          {
+            "subcontractorId": "FIRM-1",
+            "projectId": "JOB-1",
+            "dayKey": "2026-11-02",
+            "timeSlot": "FULL DAY",
+            "id": "NEW-02"
+          },
+          {
+            "subcontractorId": "FIRM-1",
+            "projectId": "JOB-1",
+            "dayKey": "2026-11-03",
+            "timeSlot": "FULL DAY",
+            "id": "NEW-03"
+          }
+        ],
+        "existing": [
+          {
+            "subcontractorId": "FIRM-1",
+            "projectId": "JOB-1",
+            "dayKey": "2026-11-02",
+            "timeSlot": "FULL DAY",
+            "id": "OLD-02",
+            "status": "Cancelled"
+          },
+          {
+            "subcontractorId": "FIRM-1",
+            "projectId": "JOB-1",
+            "dayKey": "2026-11-03",
+            "timeSlot": "FULL DAY",
+            "id": "OLD-03",
+            "status": null
+          }
+        ]
+      },
+      "expected": {
+        "create": [
+          "NEW-02"
+        ],
+        "alreadySaved": [],
+        "skipSame": [
+          "NEW-03"
+        ],
+        "message": null
+      }
+    },
+    {
       "function": "leaveDecisionState",
       "name": "still waiting",
       "input": {
@@ -199125,6 +199809,165 @@
     },
     {
       "function": "staffRowsActiveWrites",
+      "name": "the account as stored, an entry linked to them and one on an email given to them",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": "A",
+        "user": {
+          "id": "SAM",
+          "data": {
+            "id": "SAM",
+            "email": "sam@x.test",
+            "organizationId": "A",
+            "role": "admin",
+            "adminAccess": true,
+            "permissions": {
+              "adminAccess": true
+            },
+            "isActive": true,
+            "isSuperAdmin": true
+          }
+        },
+        "rows": [
+          {
+            "collection": "managers",
+            "id": "linked",
+            "data": {
+              "linkedUserId": "SAM",
+              "isActive": true
+            }
+          },
+          {
+            "collection": "operatives",
+            "id": "claimed",
+            "data": {
+              "email": "was@x.test",
+              "isActive": true
+            }
+          },
+          {
+            "collection": "operatives",
+            "id": "eve",
+            "data": {
+              "email": "sam@x.test",
+              "linkedUserId": "EVE",
+              "isActive": true
+            }
+          }
+        ],
+        "users": [],
+        "emailClaims": {
+          "was@x.test": "SAM"
+        },
+        "isActive": false,
+        "level": "manager",
+        "membership": {
+          "role": "manager"
+        }
+      },
+      "expected": {
+        "entries": [
+          {
+            "collection": "operatives",
+            "id": "claimed",
+            "isActive": false
+          },
+          {
+            "collection": "managers",
+            "id": "linked",
+            "isActive": false
+          }
+        ],
+        "membership": {
+          "set": {
+            "entriesTurnedOff": [
+              "operatives/claimed",
+              "managers/linked"
+            ]
+          },
+          "remove": []
+        }
+      }
+    },
+    {
+      "function": "ownStaffRows",
+      "name": "the account as stored, an entry linked to them and one on an email given to them",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": "A",
+        "user": {
+          "id": "SAM",
+          "data": {
+            "id": "SAM",
+            "email": "sam@x.test",
+            "organizationId": "A",
+            "role": "admin",
+            "adminAccess": true,
+            "permissions": {
+              "adminAccess": true
+            },
+            "isActive": true,
+            "isSuperAdmin": true
+          }
+        },
+        "rows": [
+          {
+            "collection": "managers",
+            "id": "linked",
+            "data": {
+              "linkedUserId": "SAM",
+              "isActive": true
+            }
+          },
+          {
+            "collection": "operatives",
+            "id": "claimed",
+            "data": {
+              "email": "was@x.test",
+              "isActive": true
+            }
+          },
+          {
+            "collection": "operatives",
+            "id": "eve",
+            "data": {
+              "email": "sam@x.test",
+              "linkedUserId": "EVE",
+              "isActive": true
+            }
+          }
+        ],
+        "users": [],
+        "emailClaims": {
+          "was@x.test": "SAM"
+        },
+        "isActive": false,
+        "level": "manager",
+        "membership": {
+          "role": "manager"
+        }
+      },
+      "expected": [
+        {
+          "collection": "operatives",
+          "id": "claimed",
+          "data": {
+            "email": "was@x.test",
+            "isActive": true
+          }
+        },
+        {
+          "collection": "managers",
+          "id": "linked",
+          "data": {
+            "linkedUserId": "SAM",
+            "isActive": true
+          }
+        }
+      ]
+    },
+    {
+      "function": "staffRowsActiveWrites",
       "name": "their own company",
       "input": {
         "organizationId": "B",
@@ -203986,7 +204829,8 @@
                 "dayKey": "2026-12-07",
                 "isOverlapping": false,
                 "bookingHasOvertimeLine": false,
-                "date": "2026-12-07T00:00:00.000Z"
+                "date": "2026-12-07T00:00:00.000Z",
+                "pricedAsSigned": true
               },
               {
                 "id": "op-BK-8-normal",
@@ -204011,7 +204855,8 @@
                 "dayKey": "2026-12-08",
                 "isOverlapping": false,
                 "bookingHasOvertimeLine": false,
-                "date": "2026-12-08T00:00:00.000Z"
+                "date": "2026-12-08T00:00:00.000Z",
+                "pricedAsSigned": true
               }
             ],
             "entryFingerprints": {},
@@ -204262,6 +205107,565 @@
             "revision": 0
           }
         ]
+      }
+    },
+    {
+      "function": "weeklyReportPayRows",
+      "name": "1.192.0: another company, signed at 250 and not signed off yet, 180 here: paid as signed",
+      "input": {
+        "people": [
+          {
+            "id": "SAM",
+            "name": "Sam Lee",
+            "role": "Operative",
+            "ids": [
+              "SAM"
+            ],
+            "user": {
+              "role": "operative",
+              "operativeMode": true,
+              "passwordSet": true,
+              "isActive": true,
+              "firstName": "Sam",
+              "surname": "Lee",
+              "email": "sam@x.test",
+              "id": "SAM",
+              "organizationId": "organizations/A",
+              "otherCompanyPerson": true,
+              "payBasis": "day",
+              "dayRate": 180
+            },
+            "hasLineManager": true
+          }
+        ],
+        "bookings": [
+          {
+            "jobId": "JOB",
+            "jobNumber": "J-1",
+            "jobName": "Station Rd",
+            "locationKind": "project",
+            "id": "BK-7",
+            "operativeId": "SAM",
+            "projectId": "JOB",
+            "date": "2026-12-07T00:00:00.000Z",
+            "timeSlot": "FULL DAY",
+            "status": "Confirmed",
+            "collection": "bookings",
+            "personId": "SAM",
+            "dayKey": "2026-12-07"
+          },
+          {
+            "jobId": "JOB",
+            "jobNumber": "J-1",
+            "jobName": "Station Rd",
+            "locationKind": "project",
+            "id": "BK-8",
+            "operativeId": "SAM",
+            "projectId": "JOB",
+            "date": "2026-12-08T00:00:00.000Z",
+            "timeSlot": "FULL DAY",
+            "status": "Confirmed",
+            "collection": "bookings",
+            "personId": "SAM",
+            "dayKey": "2026-12-08"
+          }
+        ],
+        "timesheetWeeks": [],
+        "sheets": [
+          {
+            "personId": "SAM",
+            "startDayKey": "2026-12-01",
+            "endDayKey": "2026-12-15",
+            "sheet": {
+              "weeklyReportOverride": null,
+              "payrollLineReviews": {},
+              "extraEntryReviews": {},
+              "priceWorkEntries": [],
+              "expenseEntries": [],
+              "managerSignedAt": null
+            },
+            "status": {
+              "operativeSignedAtMs": 1797008400000,
+              "operativeSignedByName": "Sam Lee",
+              "operativeSignatureImageBase64": "",
+              "managerSignedAtMs": null,
+              "managerSignedByName": "",
+              "managerSignedByUserId": "",
+              "managerSignatureImageBase64": "",
+              "exportedAtMs": null
+            },
+            "change": {
+              "reopened": false,
+              "waitingFor": null,
+              "changed": false,
+              "exported": false,
+              "snapshotGapOnly": false,
+              "lateExtrasWaiting": false,
+              "bookingsChanged": false,
+              "changedBookingIds": [],
+              "addedBookingIds": [],
+              "removedBookingIds": [],
+              "snapshotGapBookingIds": [],
+              "payChangedBookingIds": [],
+              "payChangeMarked": null
+            },
+            "payrollLines": [
+              {
+                "id": "op-BK-7-normal",
+                "jobNumber": "J-1",
+                "projectName": "Station Rd",
+                "details": "FULL DAY",
+                "paidHours": 8,
+                "payrollBasis": "dayRate",
+                "dayRate": 250,
+                "hourlyRate": null,
+                "standardDayHours": 8,
+                "bookingPaidHours": 8,
+                "bookingOvertimeHours": 0,
+                "amount": 250,
+                "isPayeDay": false,
+                "isOvertimeLine": false,
+                "hasRate": true,
+                "payNotCompared": true,
+                "bookingId": "op-BK-7",
+                "bookingFingerprint": "2026-12-07|FULL DAY|||||confirmed",
+                "bookingCollection": "bookings",
+                "dayKey": "2026-12-07",
+                "isOverlapping": false,
+                "bookingHasOvertimeLine": false,
+                "date": "2026-12-07T00:00:00.000Z",
+                "pricedAsSigned": true
+              },
+              {
+                "id": "op-BK-8-normal",
+                "jobNumber": "J-1",
+                "projectName": "Station Rd",
+                "details": "FULL DAY",
+                "paidHours": 8,
+                "payrollBasis": "dayRate",
+                "dayRate": 250,
+                "hourlyRate": null,
+                "standardDayHours": 8,
+                "bookingPaidHours": 8,
+                "bookingOvertimeHours": 0,
+                "amount": 250,
+                "isPayeDay": false,
+                "isOvertimeLine": false,
+                "hasRate": true,
+                "payNotCompared": true,
+                "bookingId": "op-BK-8",
+                "bookingFingerprint": "2026-12-08|FULL DAY|||||confirmed",
+                "bookingCollection": "bookings",
+                "dayKey": "2026-12-08",
+                "isOverlapping": false,
+                "bookingHasOvertimeLine": false,
+                "date": "2026-12-08T00:00:00.000Z",
+                "pricedAsSigned": true
+              }
+            ],
+            "entryFingerprints": {},
+            "revision": 0
+          }
+        ],
+        "organization": {
+          "current": {
+            "standardDayStart": "07:30",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "standardPaidHours": 8,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "16:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            },
+            "paidHoursDerived": true
+          },
+          "prior": null,
+          "effectiveFrom": null,
+          "scheduled": null
+        },
+        "payRateHistory": [],
+        "range": {
+          "start": "2026-12-01",
+          "end": "2026-12-15"
+        },
+        "timeZone": "Europe/London",
+        "currency": "GBP",
+        "showAllPay": true
+      },
+      "expected": {
+        "people": [
+          {
+            "personId": "SAM",
+            "person": "Sam Lee",
+            "role": "Operative",
+            "lines": [
+              {
+                "kind": "weekdayStandard",
+                "payBasis": "day",
+                "dates": "1–15 Dec",
+                "startDayKey": "2026-12-01",
+                "endDayKey": "2026-12-15",
+                "line": "Weekday standard",
+                "hours": 16,
+                "days": 2,
+                "daysExact": 2,
+                "rate": 250,
+                "rateText": "£250.00/day",
+                "pay": 500,
+                "isPaye": false,
+                "source": "live",
+                "divisor": 8,
+                "multiplier": null
+              }
+            ],
+            "personTotal": 500,
+            "personTotalLabel": null,
+            "paySubject": null,
+            "check": {
+              "state": "submitted",
+              "stateLabel": "Timesheet: Submitted",
+              "label": "Timesheet: Submitted · Timesheet £500.00 ✓",
+              "tone": "good",
+              "invoiceTotal": 500,
+              "reportTotal": 500,
+              "awaitingClaims": null,
+              "matches": true,
+              "changedSinceSigned": false,
+              "partialRun": false,
+              "showingSignedFigures": false,
+              "awaitingResign": false
+            }
+          }
+        ],
+        "grandTotal": 500,
+        "hiddenPeople": 0,
+        "paidDays": [
+          {
+            "personId": "SAM",
+            "bookingPersonId": "SAM",
+            "dayKey": "2026-12-07",
+            "jobId": "JOB",
+            "jobNumber": "J-1",
+            "jobName": "Station Rd",
+            "locationKind": "project",
+            "hours": 8,
+            "days": 1,
+            "source": "live",
+            "bookingId": "BK-7",
+            "time": "FULL DAY"
+          },
+          {
+            "personId": "SAM",
+            "bookingPersonId": "SAM",
+            "dayKey": "2026-12-08",
+            "jobId": "JOB",
+            "jobNumber": "J-1",
+            "jobName": "Station Rd",
+            "locationKind": "project",
+            "hours": 8,
+            "days": 1,
+            "source": "live",
+            "bookingId": "BK-8",
+            "time": "FULL DAY"
+          }
+        ],
+        "unmatchedBookingIds": []
+      }
+    },
+    {
+      "function": "weeklyReportPayRows",
+      "name": "1.192.0: the same sheet of somebody of this company: the rate here",
+      "input": {
+        "people": [
+          {
+            "id": "SAM",
+            "name": "Sam Lee",
+            "role": "Operative",
+            "ids": [
+              "SAM"
+            ],
+            "user": {
+              "role": "operative",
+              "operativeMode": true,
+              "passwordSet": true,
+              "isActive": true,
+              "firstName": "Sam",
+              "surname": "Lee",
+              "email": "sam@x.test",
+              "id": "SAM",
+              "organizationId": "organizations/A",
+              "payBasis": "day",
+              "dayRate": 180
+            },
+            "hasLineManager": true
+          }
+        ],
+        "bookings": [
+          {
+            "jobId": "JOB",
+            "jobNumber": "J-1",
+            "jobName": "Station Rd",
+            "locationKind": "project",
+            "id": "BK-7",
+            "operativeId": "SAM",
+            "projectId": "JOB",
+            "date": "2026-12-07T00:00:00.000Z",
+            "timeSlot": "FULL DAY",
+            "status": "Confirmed",
+            "collection": "bookings",
+            "personId": "SAM",
+            "dayKey": "2026-12-07"
+          },
+          {
+            "jobId": "JOB",
+            "jobNumber": "J-1",
+            "jobName": "Station Rd",
+            "locationKind": "project",
+            "id": "BK-8",
+            "operativeId": "SAM",
+            "projectId": "JOB",
+            "date": "2026-12-08T00:00:00.000Z",
+            "timeSlot": "FULL DAY",
+            "status": "Confirmed",
+            "collection": "bookings",
+            "personId": "SAM",
+            "dayKey": "2026-12-08"
+          }
+        ],
+        "timesheetWeeks": [],
+        "sheets": [
+          {
+            "personId": "SAM",
+            "startDayKey": "2026-12-01",
+            "endDayKey": "2026-12-15",
+            "sheet": {
+              "weeklyReportOverride": null,
+              "payrollLineReviews": {},
+              "extraEntryReviews": {},
+              "priceWorkEntries": [],
+              "expenseEntries": [],
+              "managerSignedAt": null
+            },
+            "status": {
+              "operativeSignedAtMs": 1797008400000,
+              "operativeSignedByName": "Sam Lee",
+              "operativeSignatureImageBase64": "",
+              "managerSignedAtMs": null,
+              "managerSignedByName": "",
+              "managerSignedByUserId": "",
+              "managerSignatureImageBase64": "",
+              "exportedAtMs": null
+            },
+            "change": {
+              "reopened": false,
+              "waitingFor": null,
+              "changed": false,
+              "exported": false,
+              "snapshotGapOnly": false,
+              "lateExtrasWaiting": false,
+              "bookingsChanged": false,
+              "changedBookingIds": [],
+              "addedBookingIds": [],
+              "removedBookingIds": [],
+              "snapshotGapBookingIds": [],
+              "payChangedBookingIds": [],
+              "payChangeMarked": null
+            },
+            "payrollLines": [
+              {
+                "id": "op-BK-7-normal",
+                "jobNumber": "J-1",
+                "projectName": "Station Rd",
+                "details": "FULL DAY",
+                "paidHours": 8,
+                "payrollBasis": "dayRate",
+                "dayRate": 180,
+                "hourlyRate": null,
+                "standardDayHours": 8,
+                "bookingPaidHours": 8,
+                "bookingOvertimeHours": 0,
+                "amount": 180,
+                "isPayeDay": false,
+                "isOvertimeLine": false,
+                "hasRate": true,
+                "bookingId": "op-BK-7",
+                "bookingFingerprint": "2026-12-07|FULL DAY|||||confirmed",
+                "bookingCollection": "bookings",
+                "dayKey": "2026-12-07",
+                "isOverlapping": false,
+                "bookingHasOvertimeLine": false,
+                "date": "2026-12-07T00:00:00.000Z"
+              },
+              {
+                "id": "op-BK-8-normal",
+                "jobNumber": "J-1",
+                "projectName": "Station Rd",
+                "details": "FULL DAY",
+                "paidHours": 8,
+                "payrollBasis": "dayRate",
+                "dayRate": 180,
+                "hourlyRate": null,
+                "standardDayHours": 8,
+                "bookingPaidHours": 8,
+                "bookingOvertimeHours": 0,
+                "amount": 180,
+                "isPayeDay": false,
+                "isOvertimeLine": false,
+                "hasRate": true,
+                "bookingId": "op-BK-8",
+                "bookingFingerprint": "2026-12-08|FULL DAY|||||confirmed",
+                "bookingCollection": "bookings",
+                "dayKey": "2026-12-08",
+                "isOverlapping": false,
+                "bookingHasOvertimeLine": false,
+                "date": "2026-12-08T00:00:00.000Z"
+              }
+            ],
+            "entryFingerprints": {},
+            "revision": 0
+          }
+        ],
+        "organization": {
+          "current": {
+            "standardDayStart": "07:30",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "standardPaidHours": 8,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "16:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            },
+            "paidHoursDerived": true
+          },
+          "prior": null,
+          "effectiveFrom": null,
+          "scheduled": null
+        },
+        "payRateHistory": [],
+        "range": {
+          "start": "2026-12-01",
+          "end": "2026-12-15"
+        },
+        "timeZone": "Europe/London",
+        "currency": "GBP",
+        "showAllPay": true
+      },
+      "expected": {
+        "people": [
+          {
+            "personId": "SAM",
+            "person": "Sam Lee",
+            "role": "Operative",
+            "lines": [
+              {
+                "kind": "weekdayStandard",
+                "payBasis": "day",
+                "dates": "1–15 Dec",
+                "startDayKey": "2026-12-01",
+                "endDayKey": "2026-12-15",
+                "line": "Weekday standard",
+                "hours": 16,
+                "days": 2,
+                "daysExact": 2,
+                "rate": 180,
+                "rateText": "£180.00/day",
+                "pay": 360,
+                "isPaye": false,
+                "source": "live",
+                "divisor": 8,
+                "multiplier": null
+              }
+            ],
+            "personTotal": 360,
+            "personTotalLabel": null,
+            "paySubject": null,
+            "check": {
+              "state": "submitted",
+              "stateLabel": "Timesheet: Submitted",
+              "label": "Timesheet: Submitted · Timesheet £360.00 ✓",
+              "tone": "good",
+              "invoiceTotal": 360,
+              "reportTotal": 360,
+              "awaitingClaims": null,
+              "matches": true,
+              "changedSinceSigned": false,
+              "partialRun": false,
+              "showingSignedFigures": false,
+              "awaitingResign": false
+            }
+          }
+        ],
+        "grandTotal": 360,
+        "hiddenPeople": 0,
+        "paidDays": [
+          {
+            "personId": "SAM",
+            "bookingPersonId": "SAM",
+            "dayKey": "2026-12-07",
+            "jobId": "JOB",
+            "jobNumber": "J-1",
+            "jobName": "Station Rd",
+            "locationKind": "project",
+            "hours": 8,
+            "days": 1,
+            "source": "live",
+            "bookingId": "BK-7",
+            "time": "FULL DAY"
+          },
+          {
+            "personId": "SAM",
+            "bookingPersonId": "SAM",
+            "dayKey": "2026-12-08",
+            "jobId": "JOB",
+            "jobNumber": "J-1",
+            "jobName": "Station Rd",
+            "locationKind": "project",
+            "hours": 8,
+            "days": 1,
+            "source": "live",
+            "bookingId": "BK-8",
+            "time": "FULL DAY"
+          }
+        ],
+        "unmatchedBookingIds": []
       }
     },
     {
@@ -215108,6 +216512,987 @@
         "changeCount": 1,
         "refusedCount": 0
       }
+    },
+    {
+      "function": "formerPersonLinkWriteFields",
+      "name": "no entries are given: as before",
+      "input": {
+        "person": {
+          "id": "u-new"
+        },
+        "formerPeople": [
+          {
+            "id": "u-jane",
+            "displayName": "Jane Smith",
+            "email": "jane@x.test",
+            "personIds": [
+              "u-jane",
+              "op-7"
+            ]
+          }
+        ],
+        "roster": [
+          {
+            "id": "u-new",
+            "email": "jane@x.test"
+          },
+          {
+            "id": "u-sam",
+            "email": "sam@x.test"
+          }
+        ],
+        "actorUserId": "u-admin",
+        "platform": "web"
+      },
+      "expected": {
+        "arrayUnion": {
+          "formerUserIds": [
+            "u-jane",
+            "op-7"
+          ]
+        },
+        "set": {
+          "updatedBy": "u-admin",
+          "updatedFrom": "web"
+        }
+      }
+    },
+    {
+      "function": "formerPersonLinkWriteFields",
+      "name": "the entry is gone",
+      "input": {
+        "person": {
+          "id": "u-new"
+        },
+        "formerPeople": [
+          {
+            "id": "u-jane",
+            "displayName": "Jane Smith",
+            "email": "jane@x.test",
+            "personIds": [
+              "u-jane",
+              "op-7"
+            ]
+          }
+        ],
+        "roster": [
+          {
+            "id": "u-new",
+            "email": "jane@x.test"
+          },
+          {
+            "id": "u-sam",
+            "email": "sam@x.test"
+          }
+        ],
+        "actorUserId": "u-admin",
+        "platform": "web",
+        "operatives": []
+      },
+      "expected": {
+        "arrayUnion": {
+          "formerUserIds": [
+            "u-jane",
+            "op-7"
+          ]
+        },
+        "set": {
+          "updatedBy": "u-admin",
+          "updatedFrom": "web"
+        }
+      }
+    },
+    {
+      "function": "formerPersonLinkWriteFields",
+      "name": "the entry is on her email",
+      "input": {
+        "person": {
+          "id": "u-new"
+        },
+        "formerPeople": [
+          {
+            "id": "u-jane",
+            "displayName": "Jane Smith",
+            "email": "jane@x.test",
+            "personIds": [
+              "u-jane",
+              "op-7"
+            ]
+          }
+        ],
+        "roster": [
+          {
+            "id": "u-new",
+            "email": "jane@x.test"
+          },
+          {
+            "id": "u-sam",
+            "email": "sam@x.test"
+          }
+        ],
+        "actorUserId": "u-admin",
+        "platform": "web",
+        "operatives": [
+          {
+            "id": "OP-7",
+            "email": " Jane@x.test "
+          }
+        ]
+      },
+      "expected": {
+        "arrayUnion": {
+          "formerUserIds": [
+            "u-jane",
+            "op-7"
+          ]
+        },
+        "set": {
+          "updatedBy": "u-admin",
+          "updatedFrom": "web"
+        }
+      }
+    },
+    {
+      "function": "formerPersonLinkWriteFields",
+      "name": "the entry has no email and is linked to her old account",
+      "input": {
+        "person": {
+          "id": "u-new"
+        },
+        "formerPeople": [
+          {
+            "id": "u-jane",
+            "displayName": "Jane Smith",
+            "email": "jane@x.test",
+            "personIds": [
+              "u-jane",
+              "op-7"
+            ]
+          }
+        ],
+        "roster": [
+          {
+            "id": "u-new",
+            "email": "jane@x.test"
+          },
+          {
+            "id": "u-sam",
+            "email": "sam@x.test"
+          }
+        ],
+        "actorUserId": "u-admin",
+        "platform": "web",
+        "operatives": [
+          {
+            "id": "op-7",
+            "email": "",
+            "linkedUserId": "U-JANE"
+          }
+        ]
+      },
+      "expected": {
+        "arrayUnion": {
+          "formerUserIds": [
+            "u-jane",
+            "op-7"
+          ]
+        },
+        "set": {
+          "updatedBy": "u-admin",
+          "updatedFrom": "web"
+        }
+      }
+    },
+    {
+      "function": "formerPersonLinkWriteFields",
+      "name": "the entry is on the email of somebody without an account",
+      "input": {
+        "person": {
+          "id": "u-new"
+        },
+        "formerPeople": [
+          {
+            "id": "u-jane",
+            "displayName": "Jane Smith",
+            "email": "jane@x.test",
+            "personIds": [
+              "u-jane",
+              "op-7"
+            ]
+          }
+        ],
+        "roster": [
+          {
+            "id": "u-new",
+            "email": "jane@x.test"
+          },
+          {
+            "id": "u-sam",
+            "email": "sam@x.test"
+          }
+        ],
+        "actorUserId": "u-admin",
+        "platform": "web",
+        "operatives": [
+          {
+            "id": "op-7",
+            "email": "lee@x.test"
+          }
+        ]
+      },
+      "expected": {
+        "arrayUnion": {
+          "formerUserIds": [
+            "u-jane"
+          ]
+        },
+        "set": {
+          "updatedBy": "u-admin",
+          "updatedFrom": "web"
+        }
+      }
+    },
+    {
+      "function": "formerPersonLinkWriteFields",
+      "name": "the entry is on the email of a colleague",
+      "input": {
+        "person": {
+          "id": "u-new"
+        },
+        "formerPeople": [
+          {
+            "id": "u-jane",
+            "displayName": "Jane Smith",
+            "email": "jane@x.test",
+            "personIds": [
+              "u-jane",
+              "op-7"
+            ]
+          }
+        ],
+        "roster": [
+          {
+            "id": "u-new",
+            "email": "jane@x.test"
+          },
+          {
+            "id": "u-sam",
+            "email": "sam@x.test"
+          }
+        ],
+        "actorUserId": "u-admin",
+        "platform": "web",
+        "operatives": [
+          {
+            "id": "op-7",
+            "email": "sam@x.test"
+          }
+        ]
+      },
+      "expected": {
+        "arrayUnion": {
+          "formerUserIds": [
+            "u-jane"
+          ]
+        },
+        "set": {
+          "updatedBy": "u-admin",
+          "updatedFrom": "web"
+        }
+      }
+    },
+    {
+      "function": "formerPersonLinkWriteFields",
+      "name": "the entry is on a colleague's email and an old link says her",
+      "input": {
+        "person": {
+          "id": "u-new"
+        },
+        "formerPeople": [
+          {
+            "id": "u-jane",
+            "displayName": "Jane Smith",
+            "email": "jane@x.test",
+            "personIds": [
+              "u-jane",
+              "op-7"
+            ]
+          }
+        ],
+        "roster": [
+          {
+            "id": "u-new",
+            "email": "jane@x.test"
+          },
+          {
+            "id": "u-sam",
+            "email": "sam@x.test"
+          }
+        ],
+        "actorUserId": "u-admin",
+        "platform": "web",
+        "operatives": [
+          {
+            "id": "op-7",
+            "email": "sam@x.test",
+            "linkedUserId": "u-jane"
+          }
+        ]
+      },
+      "expected": {
+        "arrayUnion": {
+          "formerUserIds": [
+            "u-jane"
+          ]
+        },
+        "set": {
+          "updatedBy": "u-admin",
+          "updatedFrom": "web"
+        }
+      }
+    },
+    {
+      "function": "formerPersonLinkWriteFields",
+      "name": "the entry has no email and is linked to a colleague",
+      "input": {
+        "person": {
+          "id": "u-new"
+        },
+        "formerPeople": [
+          {
+            "id": "u-jane",
+            "displayName": "Jane Smith",
+            "email": "jane@x.test",
+            "personIds": [
+              "u-jane",
+              "op-7"
+            ]
+          }
+        ],
+        "roster": [
+          {
+            "id": "u-new",
+            "email": "jane@x.test"
+          },
+          {
+            "id": "u-sam",
+            "email": "sam@x.test"
+          }
+        ],
+        "actorUserId": "u-admin",
+        "platform": "web",
+        "operatives": [
+          {
+            "id": "op-7",
+            "email": null,
+            "userId": "u-sam"
+          }
+        ]
+      },
+      "expected": {
+        "arrayUnion": {
+          "formerUserIds": [
+            "u-jane"
+          ]
+        },
+        "set": {
+          "updatedBy": "u-admin",
+          "updatedFrom": "web"
+        }
+      }
+    },
+    {
+      "function": "formerPersonLinkWriteFields",
+      "name": "the entry has no email and no link: a person of its own",
+      "input": {
+        "person": {
+          "id": "u-new"
+        },
+        "formerPeople": [
+          {
+            "id": "u-jane",
+            "displayName": "Jane Smith",
+            "email": "jane@x.test",
+            "personIds": [
+              "u-jane",
+              "op-7"
+            ]
+          }
+        ],
+        "roster": [
+          {
+            "id": "u-new",
+            "email": "jane@x.test"
+          },
+          {
+            "id": "u-sam",
+            "email": "sam@x.test"
+          }
+        ],
+        "actorUserId": "u-admin",
+        "platform": "web",
+        "operatives": [
+          {
+            "id": "op-7"
+          }
+        ]
+      },
+      "expected": {
+        "arrayUnion": {
+          "formerUserIds": [
+            "u-jane"
+          ]
+        },
+        "set": {
+          "updatedBy": "u-admin",
+          "updatedFrom": "web"
+        }
+      }
+    },
+    {
+      "function": "formerPersonLinkWriteFields",
+      "name": "both of her ids are entries of others",
+      "input": {
+        "person": {
+          "id": "u-new"
+        },
+        "formerPeople": [
+          {
+            "id": "u-jane",
+            "displayName": "Jane Smith",
+            "email": "jane@x.test",
+            "personIds": [
+              "u-jane",
+              "op-7"
+            ]
+          }
+        ],
+        "roster": [
+          {
+            "id": "u-new",
+            "email": "jane@x.test"
+          },
+          {
+            "id": "u-sam",
+            "email": "sam@x.test"
+          }
+        ],
+        "actorUserId": "u-admin",
+        "platform": "web",
+        "operatives": [
+          {
+            "id": "op-7",
+            "email": "sam@x.test"
+          },
+          {
+            "id": "u-jane",
+            "email": "lee@x.test"
+          }
+        ]
+      },
+      "expected": null
+    },
+    {
+      "function": "formerPersonLinkWriteFields",
+      "name": "the entries could not be read: nothing is linked",
+      "input": {
+        "person": {
+          "id": "u-new"
+        },
+        "formerPeople": [
+          {
+            "id": "u-jane",
+            "displayName": "Jane Smith",
+            "email": "jane@x.test",
+            "personIds": [
+              "u-jane",
+              "op-7"
+            ]
+          }
+        ],
+        "roster": [
+          {
+            "id": "u-new",
+            "email": "jane@x.test"
+          },
+          {
+            "id": "u-sam",
+            "email": "sam@x.test"
+          }
+        ],
+        "actorUserId": "u-admin",
+        "platform": "web",
+        "operatives": null,
+        "rosterUnread": true
+      },
+      "expected": null
+    },
+    {
+      "function": "formerPersonLinkWriteFields",
+      "name": "her old account is a colleague's now, and so is the entry linked to it",
+      "input": {
+        "person": {
+          "id": "u-new"
+        },
+        "formerPeople": [
+          {
+            "id": "u-jane",
+            "displayName": "Jane Smith",
+            "email": "jane@x.test",
+            "personIds": [
+              "u-jane",
+              "op-7"
+            ]
+          }
+        ],
+        "roster": [
+          {
+            "id": "u-new",
+            "email": "jane@x.test"
+          },
+          {
+            "id": "u-sam",
+            "email": "sam@x.test",
+            "formerUserIds": [
+              "u-jane"
+            ]
+          }
+        ],
+        "actorUserId": "u-admin",
+        "platform": "web",
+        "operatives": [
+          {
+            "id": "op-7",
+            "linkedUserId": "u-jane"
+          }
+        ]
+      },
+      "expected": null
+    },
+    {
+      "function": "formerPeopleForEmail",
+      "name": "no entries are given: as before",
+      "input": {
+        "email": "JANE@x.test",
+        "formerPeople": [
+          {
+            "id": "u-jane",
+            "displayName": "Jane Smith",
+            "email": "jane@x.test",
+            "personIds": [
+              "u-jane",
+              "op-7"
+            ]
+          }
+        ],
+        "roster": [
+          {
+            "id": "u-sam",
+            "email": "sam@x.test"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "id": "u-jane",
+          "displayName": "Jane Smith",
+          "email": "jane@x.test",
+          "personIds": [
+            "u-jane",
+            "op-7"
+          ]
+        }
+      ]
+    },
+    {
+      "function": "formerPeopleForEmail",
+      "name": "the entry is gone",
+      "input": {
+        "email": "JANE@x.test",
+        "formerPeople": [
+          {
+            "id": "u-jane",
+            "displayName": "Jane Smith",
+            "email": "jane@x.test",
+            "personIds": [
+              "u-jane",
+              "op-7"
+            ]
+          }
+        ],
+        "roster": [
+          {
+            "id": "u-sam",
+            "email": "sam@x.test"
+          }
+        ],
+        "operatives": []
+      },
+      "expected": [
+        {
+          "id": "u-jane",
+          "displayName": "Jane Smith",
+          "email": "jane@x.test",
+          "personIds": [
+            "u-jane",
+            "op-7"
+          ]
+        }
+      ]
+    },
+    {
+      "function": "formerPeopleForEmail",
+      "name": "the entry is on her email",
+      "input": {
+        "email": "JANE@x.test",
+        "formerPeople": [
+          {
+            "id": "u-jane",
+            "displayName": "Jane Smith",
+            "email": "jane@x.test",
+            "personIds": [
+              "u-jane",
+              "op-7"
+            ]
+          }
+        ],
+        "roster": [
+          {
+            "id": "u-sam",
+            "email": "sam@x.test"
+          }
+        ],
+        "operatives": [
+          {
+            "id": "OP-7",
+            "email": " Jane@x.test "
+          }
+        ]
+      },
+      "expected": [
+        {
+          "id": "u-jane",
+          "displayName": "Jane Smith",
+          "email": "jane@x.test",
+          "personIds": [
+            "u-jane",
+            "op-7"
+          ]
+        }
+      ]
+    },
+    {
+      "function": "formerPeopleForEmail",
+      "name": "the entry has no email and is linked to her old account",
+      "input": {
+        "email": "JANE@x.test",
+        "formerPeople": [
+          {
+            "id": "u-jane",
+            "displayName": "Jane Smith",
+            "email": "jane@x.test",
+            "personIds": [
+              "u-jane",
+              "op-7"
+            ]
+          }
+        ],
+        "roster": [
+          {
+            "id": "u-sam",
+            "email": "sam@x.test"
+          }
+        ],
+        "operatives": [
+          {
+            "id": "op-7",
+            "email": "",
+            "linkedUserId": "U-JANE"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "id": "u-jane",
+          "displayName": "Jane Smith",
+          "email": "jane@x.test",
+          "personIds": [
+            "u-jane",
+            "op-7"
+          ]
+        }
+      ]
+    },
+    {
+      "function": "formerPeopleForEmail",
+      "name": "the entry is on the email of somebody without an account",
+      "input": {
+        "email": "JANE@x.test",
+        "formerPeople": [
+          {
+            "id": "u-jane",
+            "displayName": "Jane Smith",
+            "email": "jane@x.test",
+            "personIds": [
+              "u-jane",
+              "op-7"
+            ]
+          }
+        ],
+        "roster": [
+          {
+            "id": "u-sam",
+            "email": "sam@x.test"
+          }
+        ],
+        "operatives": [
+          {
+            "id": "op-7",
+            "email": "lee@x.test"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "id": "u-jane",
+          "displayName": "Jane Smith",
+          "email": "jane@x.test",
+          "personIds": [
+            "u-jane",
+            "op-7"
+          ]
+        }
+      ]
+    },
+    {
+      "function": "formerPeopleForEmail",
+      "name": "the entry is on the email of a colleague",
+      "input": {
+        "email": "JANE@x.test",
+        "formerPeople": [
+          {
+            "id": "u-jane",
+            "displayName": "Jane Smith",
+            "email": "jane@x.test",
+            "personIds": [
+              "u-jane",
+              "op-7"
+            ]
+          }
+        ],
+        "roster": [
+          {
+            "id": "u-sam",
+            "email": "sam@x.test"
+          }
+        ],
+        "operatives": [
+          {
+            "id": "op-7",
+            "email": "sam@x.test"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "id": "u-jane",
+          "displayName": "Jane Smith",
+          "email": "jane@x.test",
+          "personIds": [
+            "u-jane",
+            "op-7"
+          ]
+        }
+      ]
+    },
+    {
+      "function": "formerPeopleForEmail",
+      "name": "the entry is on a colleague's email and an old link says her",
+      "input": {
+        "email": "JANE@x.test",
+        "formerPeople": [
+          {
+            "id": "u-jane",
+            "displayName": "Jane Smith",
+            "email": "jane@x.test",
+            "personIds": [
+              "u-jane",
+              "op-7"
+            ]
+          }
+        ],
+        "roster": [
+          {
+            "id": "u-sam",
+            "email": "sam@x.test"
+          }
+        ],
+        "operatives": [
+          {
+            "id": "op-7",
+            "email": "sam@x.test",
+            "linkedUserId": "u-jane"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "id": "u-jane",
+          "displayName": "Jane Smith",
+          "email": "jane@x.test",
+          "personIds": [
+            "u-jane",
+            "op-7"
+          ]
+        }
+      ]
+    },
+    {
+      "function": "formerPeopleForEmail",
+      "name": "the entry has no email and is linked to a colleague",
+      "input": {
+        "email": "JANE@x.test",
+        "formerPeople": [
+          {
+            "id": "u-jane",
+            "displayName": "Jane Smith",
+            "email": "jane@x.test",
+            "personIds": [
+              "u-jane",
+              "op-7"
+            ]
+          }
+        ],
+        "roster": [
+          {
+            "id": "u-sam",
+            "email": "sam@x.test"
+          }
+        ],
+        "operatives": [
+          {
+            "id": "op-7",
+            "email": null,
+            "userId": "u-sam"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "id": "u-jane",
+          "displayName": "Jane Smith",
+          "email": "jane@x.test",
+          "personIds": [
+            "u-jane",
+            "op-7"
+          ]
+        }
+      ]
+    },
+    {
+      "function": "formerPeopleForEmail",
+      "name": "the entry has no email and no link: a person of its own",
+      "input": {
+        "email": "JANE@x.test",
+        "formerPeople": [
+          {
+            "id": "u-jane",
+            "displayName": "Jane Smith",
+            "email": "jane@x.test",
+            "personIds": [
+              "u-jane",
+              "op-7"
+            ]
+          }
+        ],
+        "roster": [
+          {
+            "id": "u-sam",
+            "email": "sam@x.test"
+          }
+        ],
+        "operatives": [
+          {
+            "id": "op-7"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "id": "u-jane",
+          "displayName": "Jane Smith",
+          "email": "jane@x.test",
+          "personIds": [
+            "u-jane",
+            "op-7"
+          ]
+        }
+      ]
+    },
+    {
+      "function": "formerPeopleForEmail",
+      "name": "both of her ids are entries of others",
+      "input": {
+        "email": "JANE@x.test",
+        "formerPeople": [
+          {
+            "id": "u-jane",
+            "displayName": "Jane Smith",
+            "email": "jane@x.test",
+            "personIds": [
+              "u-jane",
+              "op-7"
+            ]
+          }
+        ],
+        "roster": [
+          {
+            "id": "u-sam",
+            "email": "sam@x.test"
+          }
+        ],
+        "operatives": [
+          {
+            "id": "op-7",
+            "email": "sam@x.test"
+          },
+          {
+            "id": "u-jane",
+            "email": "lee@x.test"
+          }
+        ]
+      },
+      "expected": []
+    },
+    {
+      "function": "formerPeopleForEmail",
+      "name": "the record of an old entry alone, and the entry is somebody else's",
+      "input": {
+        "email": "JANE@x.test",
+        "formerPeople": [
+          {
+            "id": "op-7",
+            "displayName": "Jane Smith",
+            "email": "jane@x.test",
+            "personIds": [
+              "op-7"
+            ]
+          }
+        ],
+        "roster": [
+          {
+            "id": "u-sam",
+            "email": "sam@x.test"
+          }
+        ],
+        "operatives": [
+          {
+            "id": "op-7",
+            "email": "sam@x.test"
+          }
+        ]
+      },
+      "expected": []
     },
     {
       "function": "overtimeReopenedNotifications",

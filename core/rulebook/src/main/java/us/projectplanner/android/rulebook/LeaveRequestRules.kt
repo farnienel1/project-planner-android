@@ -116,6 +116,9 @@ suspend fun RulebookEngine.leaveAllowanceDaysText(days: Double): String? =
 /** `LEAVE_REQUEST_DAY_TAKEN_MESSAGE`: "One or more selected days already have an annual leave booking or request." */
 suspend fun RulebookEngine.leaveRequestDayTakenMessage(): String? = textConstant("LEAVE_REQUEST_DAY_TAKEN_MESSAGE")
 
+/** `LEAVE_NOTE_HINT` (RULEBOOK §9, 1.192.0): stands by every field where somebody writes a note on annual leave. */
+suspend fun RulebookEngine.leaveNoteHint(): String? = textConstant("LEAVE_NOTE_HINT")?.ifBlank { null }
+
 /**
  * `holidayRequestRanges(picks, timeZone)`: the picked days as one range per leave record (calendar-consecutive days with
  * the same slot join). [timeZone] is the organisation's IANA zone. Null without an answer. iOS twin:

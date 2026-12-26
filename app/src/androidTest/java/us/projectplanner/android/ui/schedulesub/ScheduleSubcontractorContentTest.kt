@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
@@ -13,7 +14,9 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -340,5 +343,18 @@ class ScheduleSubcontractorContentTest {
         on("scheduleSubcontractor.searchSubContractors").performTextInput("lt")
         rule.waitForIdle()
         assertEquals("Volt", heard.last())
+    }
+
+    /** 1.192.0: a save nobody knows about yet is only the rulebook's sentence, with no "Success" and no "not saved" over it. */
+    @Test fun aSaveNotKnownYetSaysOnlyThat() {
+        val words = "It is not known yet whether this booking was saved. Check your connection, then confirm it again: the same booking is never made twice."
+        var done = 0
+        rule.showUnderEachCondition(content = { SubAlertHost(SubAlert.NotKnown(words)) { done++ } }) { _ ->
+            rule.onNodeWithText(words).assertIsDisplayed()
+            val texts = rule.onAllNodes(hasAnyAncestor(hasTestTag("scheduleSubcontractor.alert")) and hasText("", substring = true), useUnmergedTree = true)
+            assertEquals("the sentence and OK, no title", 2, texts.fetchSemanticsNodes().size)
+        }
+        rule.onNodeWithTag("scheduleSubcontractor.ok").assertUsable().performClick()
+        assertEquals(1, done)
     }
 }

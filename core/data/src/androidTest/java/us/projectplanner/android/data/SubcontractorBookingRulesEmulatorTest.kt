@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.tasks.await
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -14,6 +15,7 @@ import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.parseJobs
 import us.projectplanner.android.rulebook.parseSubcontractorBookings
+import us.projectplanner.android.rulebook.subcontractorBookingUnknownMessage
 import us.projectplanner.android.rulebook.text
 
 /**
@@ -50,7 +52,7 @@ class SubcontractorBookingRulesEmulatorTest {
 
     private suspend fun save(rig: WriterRulesRig, who: WriterRulesRig.Person, viewer: JsonObject, ids: List<String>, vararg days: SubcontractorBookingDay): SubcontractorSaveReport {
         val next = ArrayDeque(ids)
-        val saver = SubcontractorBookingSaver(TestEngine.engine, rig.writer(who.db), MutableStateFlow(true), newId = { next.removeFirst() })
+        val saver = SubcontractorBookingSaver(TestEngine.engine, rig.writer(who.db), MutableStateFlow(true), FirestoreSubcontractorBookingReads(TestEngine.engine, who.db), newId = { next.removeFirst() })
         return saver.save(rig.session(who), SubcontractorBookingRequest("firm-1", job, "projects", days.toList(), viewer, emptyList()))
     }
 
@@ -83,6 +85,52 @@ class SubcontractorBookingRulesEmulatorTest {
         assertEquals("16:00" to "24:00", stored.data.text("workStartTime") to stored.data.text("workEndTime"))
         val read = TestEngine.engine.parseSubcontractorBookings(listOf(stored), WriterRulesRig.ZONE)!!.single()
         assertEquals("24:00", read.text("workEndTime"))
+    }
+
+    /** Point 65 (1.192.0), the server's own answers: an exact repeat is not booked again, and another day beside it is. */
+    @Test fun theSameBookingIsMadeOnce() = runBlocking<Unit> {
+        assumeTrue(WriterRulesRig.SKIPPED, rig != null)
+        val rig = rig!!
+        val (first, second) = SubcontractorBookingDay("2027-02-08", "FULL DAY") to SubcontractorBookingDay("2027-02-09", "FULL DAY")
+        val ids = listOf("ONCE-${rig.run}", "TWICE-${rig.run}", "NEXT-${rig.run}")
+        assertEquals(BookingSaveOutcomeText.CONFIRMED, save(rig, admin, rig.viewer(admin), ids.take(1), first).outcome.kind)
+        val again = save(rig, admin, rig.viewer(admin), ids.slice(1..1), first)
+        assertEquals(
+            BookingSaveOutcomeText.NOT_SAVED to "This sub contractor is already booked on this job at these times.",
+            (again.outcome as BookingSaveOutcome.Finished).text.let { it.kind to it.message },
+        )
+        val both = save(rig, admin, rig.viewer(admin), listOf(ids[1], ids[2]), first, second)
+        assertEquals(BookingSaveOutcomeText.CONFIRMED to listOf("2027-02-08", "2027-02-09"), both.outcome.kind to both.keptDays)
+        assertEquals(listOf(true, false, true), ids.map { rig.stored(admin.db, "organizations/${rig.org}/subcontractorBookings/$it") != null })
+    }
+
+    /** The answer is lost while the phone has no signal: the same press again, back online, is the same one booking. */
+    @Test fun theSamePressAfterALostAnswerIsOneBooking() = runBlocking<Unit> {
+        assumeTrue(WriterRulesRig.SKIPPED, rig != null)
+        val rig = rig!!
+        val viewer = rig.viewer(admin)
+        val session = rig.session(admin)
+        val real = FirestoreSubcontractorBookingReads(TestEngine.engine, admin.db)
+        var lost = true
+        val reads = SubcontractorBookingReads { organizationId, fromMs, beforeMs, ids ->
+            // The signal goes between the look at the server and the write.
+            if (lost) ServerRead.Found(emptyList<ServerFirmBooking>()).also { admin.db.disableNetwork().await() } else real.between(organizationId, fromMs, beforeMs, ids)
+        }
+        val next = ArrayDeque(listOf("LOST-${rig.run}", "SECOND-${rig.run}"))
+        val saver = SubcontractorBookingSaver(TestEngine.engine, rig.writer(admin.db), MutableStateFlow(true), reads, newId = { next.removeFirst() })
+        val request = SubcontractorBookingRequest("firm-1", job, "projects", listOf(SubcontractorBookingDay("2027-02-15", "FULL DAY")), viewer, emptyList())
+        val first = try {
+            saver.save(session, request)
+        } finally {
+            admin.db.enableNetwork().await()
+        }
+        assertEquals(TestEngine.engine.subcontractorBookingUnknownMessage(), first.notKnown)
+        lost = false
+        val again = saver.save(session, request)
+        assertEquals(BookingSaveOutcomeText.CONFIRMED to null, again.outcome.kind to again.notKnown)
+        admin.db.waitForPendingWrites().await()
+        val there = (real.between(rig.org, 0, 4_000_000_000_000, emptyList()) as ServerRead.Found).value.filter { it.document.id.endsWith(rig.run) }
+        assertEquals(listOf("LOST-${rig.run}"), there.map { it.document.id }.filter { it.startsWith("LOST") || it.startsWith("SECOND") })
     }
 
     /** Times out of order write nothing, and an operative's phone that tries anyway is refused by the server. */

@@ -148,6 +148,8 @@ data class AdjustFormUi(
     val canStepUp: Boolean = true,
     val title: String? = null,
     val copy: AnnualLeaveAdjustmentCopy? = null,
+    /** Under the reason (`LEAVE_NOTE_HINT`). */
+    val noteHint: String? = null,
     val wordsMissing: Boolean = false,
     val label: String? = null,
     val remaining: String? = null,
@@ -738,6 +740,7 @@ class PersonLeaveViewModel @Inject constructor(
                 canStepUp = steps != null && stepped(draft.days, 1, steps.step, steps.min, steps.max) != draft.days,
                 title = given?.title,
                 copy = given?.copy,
+                noteHint = given?.noteHint,
                 wordsMissing = words == AdjustWords.NoAnswer,
                 label = answer?.label,
                 remaining = answer?.text,

@@ -191,6 +191,7 @@ import us.projectplanner.android.data.offline.OutboxReplayer
 import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.data.BookingSaver
 import us.projectplanner.android.data.replaceFollowUps
+import us.projectplanner.android.data.FirestoreSubcontractorBookingReads
 import us.projectplanner.android.data.SubcontractorBookingSaver
 import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.ReplaceQuestions
@@ -671,6 +672,7 @@ object DataModule {
         engine = engine,
         writer = writer,
         online = connectivity.isOnline,
+        reads = FirestoreSubcontractorBookingReads(engine, Firebase.firestore),
         gate = gate,
         lateRefusal = lateRefusals::refused,
         signedInUid = { Firebase.auth.currentUser?.uid },

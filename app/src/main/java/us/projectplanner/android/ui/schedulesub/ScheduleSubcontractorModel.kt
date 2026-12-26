@@ -117,6 +117,9 @@ sealed interface SubAlert {
      * closes the screen when [BookingSaveOutcome.closesScreen] (RULEBOOK §37 P187: not for a save that kept nothing).
      */
     data class Outcome(val outcome: BookingSaveOutcome) : SubAlert
+
+    /** The server has not said whether it was saved: the rulebook's words, no title, and everything picked stays to confirm again. */
+    data class NotKnown(val message: String) : SubAlert
 }
 
 sealed interface ScheduleSubcontractorUi {
@@ -535,6 +538,10 @@ class ScheduleSubcontractorModel(
      */
     private fun finished(report: SubcontractorSaveReport) {
         val outcome = report.outcome
+        report.notKnown?.let { words ->
+            draft.update { it.copy(saving = false) }
+            return post(SubAlert.NotKnown(words))
+        }
         if (!outcome.clearsSelection) {
             draft.update { it.copy(saving = false) }
             post(SubAlert.Outcome(outcome))

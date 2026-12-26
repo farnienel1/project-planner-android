@@ -28,11 +28,25 @@ data class FormerPersonOffer(
 /**
  * `formerPeopleForEmail({ email, formerPeople, roster })`: the former people who had [email] and still have an id nobody on
  * [roster] goes by, the latest deleted first. Null: no answer.
+ *
+ * @param operatives the company's Operatives entries ([formerPersonLinkEntry]), all of them (1.192.0): an id that is somebody
+ *   else's entry is no reason to offer. Null when they could not be read.
  */
-suspend fun RulebookEngine.formerPeopleForEmail(email: String, formerPeople: List<JsonObject>, roster: List<JsonObject>): List<JsonObject>? {
-    val input = JsonObject(mapOf("email" to JsonPrimitive(email), "formerPeople" to JsonArray(formerPeople), "roster" to JsonArray(roster)))
+suspend fun RulebookEngine.formerPeopleForEmail(
+    email: String, formerPeople: List<JsonObject>, roster: List<JsonObject>, operatives: List<JsonObject>?,
+): List<JsonObject>? {
+    val input = JsonObject(
+        mapOf("email" to JsonPrimitive(email), "formerPeople" to JsonArray(formerPeople), "roster" to JsonArray(roster)) + entries(operatives),
+    )
     return (answer("formerPeopleForEmail", input) as? JsonArray)?.map { it as? JsonObject ?: return null }
 }
+
+private fun entries(operatives: List<JsonObject>?): Map<String, JsonArray> =
+    if (operatives == null) emptyMap() else mapOf("operatives" to JsonArray(operatives))
+
+/** An `operatives` document as stored, with what says whose it is (`FormerPersonLinkEntry`): `id` is the document's own. */
+fun formerPersonLinkEntry(entry: StoredDocument): JsonObject =
+    JsonObject(entry.data.filterKeys { it in setOf("email", "linkedUserId", "userId", "uid") } + ("id" to JsonPrimitive(entry.id)))
 
 /** The offer to link [people]'s old records, in the rulebook's words. Null: no answer. */
 suspend fun RulebookEngine.formerPersonOffer(people: List<JsonObject>): FormerPersonOffer? = FormerPersonOffer(
@@ -56,18 +70,20 @@ data class FormerPersonLinkWrite(val arrayUnion: Map<String, List<String>>, val 
  *
  * @param roster every account of the company, each its own row (`parseUserDocument`), read whole from the server; null when it
  *   was not: nothing is linked then, and the app says [formerPersonLinkFailedNote].
+ * @param operatives the company's Operatives entries, as for [formerPeopleForEmail]: an id that is somebody else's is left out.
+ *   Null when they could not be read: nothing is linked then either.
  */
 suspend fun RulebookEngine.formerPersonLinkWriteFields(
-    personId: String, formerPeople: List<JsonObject>, roster: List<JsonObject>?, actorUserId: String,
+    personId: String, formerPeople: List<JsonObject>, roster: List<JsonObject>?, operatives: List<JsonObject>?, actorUserId: String,
 ): Answered<FormerPersonLinkWrite>? {
     val input = JsonObject(mapOf(
         "person" to JsonObject(mapOf("id" to JsonPrimitive(personId))),
         "formerPeople" to JsonArray(formerPeople),
         "roster" to JsonArray(roster.orEmpty()),
-        "rosterUnread" to JsonPrimitive(roster == null),
+        "rosterUnread" to JsonPrimitive(roster == null || operatives == null),
         "actorUserId" to JsonPrimitive(actorUserId),
         "platform" to JsonPrimitive("android"),
-    ))
+    ) + entries(operatives))
     val write = when (val answer = answer("formerPersonLinkWriteFields", input)) {
         JsonNull -> return Answered(null)
         else -> answer as? JsonObject ?: return null
