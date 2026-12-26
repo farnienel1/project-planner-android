@@ -18,8 +18,6 @@ import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.canChangeSuperAdmin
 import us.projectplanner.android.rulebook.memberLineManagerPath
 import us.projectplanner.android.rulebook.ownCompanyIsAnother
-import us.projectplanner.android.rulebook.parseUsers
-import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.superAdminChangeQuestions
 import us.projectplanner.android.rulebook.superAdminChangeSubtitle
 import us.projectplanner.android.rulebook.superAdminPromotable
@@ -58,7 +56,7 @@ sealed interface SuperAdminTransferResult {
     /** The rulebook did not answer: nothing was changed. */
     data object RulesUnavailable : SuperAdminTransferResult
 
-    /** The rulebook refused it (`superAdminTransferWrites` answered null, a ghost for one): nothing was changed. */
+    /** The rulebook refused it (`superAdminTransferWrites` answered null: a ghost, or an account that names no company): nothing was changed. */
     data object Refused : SuperAdminTransferResult
 
     /** The person asking is no longer the Super Admin. */
@@ -76,19 +74,21 @@ sealed interface SuperAdminTransferResult {
 
 /** Passing Super Admin on, so its controller is tested with a fake. */
 interface SuperAdminTransferring {
-    /** [storedRoster]: everyone on the company's roster as the page that asks holds it ([EditUserState.Ready.storedRoster]). */
+    /** [storedRoster]: everyone on the company's roster as the page that asks holds it ([EditUserState.Ready.storedRoster], [StoredRoster.people]). */
     suspend fun transfer(session: Session, storedRoster: List<JsonObject>, successorId: String): SuperAdminTransferResult
 }
 
 /**
- * [listed], the server's list of [organizationId]'s people, and those of [storedRoster] at home in another company, who are not in
- * it. The signed-in person ([signedInUserId]) is one of them too when their own company is another one: their row is their
- * session's copy, which names the open company (1.191.0).
+ * Everybody once: [listed], the server's list of [organizationId]'s people, and those of [storedRoster] whose account names
+ * another company, or none, who are not in it. The signed-in person ([signedInUserId]) is one of them too when their own company
+ * is another one: their row is their session's copy, which names the open company (1.191.0). Whose account names no company is on
+ * the rows of [storedRoster]; everyone listed was asked for by this company's id, so theirs names it.
  */
 internal fun companyPeople(listed: List<StoredDocument>, storedRoster: List<JsonObject>, organizationId: String, signedInUserId: String): List<StoredDocument> {
     val here = listed.map { it.id }.toSet()
-    return listed + storedRoster.filter { row -> row.text("id") !in here && (row.text("organizationId") != organizationId || row.text("id") == signedInUserId) }
-        .mapNotNull { row -> row.text("id")?.let { StoredDocument(it, row) } }
+    return listed.map { it.copy(data = namingNoCompany(it.data, none = false)) } +
+        storedRoster.filter { row -> row.text("id") !in here && (row.text("organizationId") != organizationId || row.text("id") == signedInUserId) }
+            .mapNotNull { row -> row.text("id")?.let { StoredDocument(it, row) } }
 }
 
 /** The rule's people as the page lists them, each with its question (`superAdminChangeQuestion`); null when one has no id or no question. */
@@ -103,17 +103,17 @@ internal suspend fun successorsOf(engine: RulebookEngine, rows: List<JsonObject>
 internal class SuperAdminOffer(val change: SuperAdminChange?)
 
 /**
- * "Change Super Admin" on [target]'s page for [viewer]: `canChangeSuperAdmin`, then `superAdminSuccessors` over [roster] as
- * read (`parseUserDocument`, whose rows say who is a ghost), folded here (`rosterPeople`): nobody whose own company is not
- * [organizationId], the open one, and never a ghost. [withMembers]: `superAdminPromotable` over the same people too, for
- * Delete my account. Null: no answer.
+ * "Change Super Admin" on [target]'s page for [viewer]: `canChangeSuperAdmin`, then `superAdminSuccessors` over [roster], every
+ * account as read (`parseUserDocument`, whose rows say who is a ghost, and whose account names no company), the people list first
+ * ([peopleListFirst]): nobody whose own company is not [organizationId], the open one, nobody whose account names none, and never
+ * a ghost. [withMembers]: `superAdminPromotable` over the same people too, for Delete my account. Null: no answer.
  */
 internal suspend fun superAdminOffer(
     engine: RulebookEngine, viewer: JsonObject, target: JsonObject, creatorUserId: String?, roster: List<JsonObject>, organizationId: String,
     withMembers: Boolean = false,
 ): SuperAdminOffer? {
     if (!(engine.canChangeSuperAdmin(viewer, target, creatorUserId, organizationId) ?: return null)) return SuperAdminOffer(null)
-    val people = engine.rosterPeople(roster)?.people ?: return null
+    val people = engine.peopleListFirst(roster) ?: return null
     val me = viewer.text("id").orEmpty()
     val rows = engine.superAdminSuccessors(people, me, organizationId) ?: return null
     val members = if (withMembers) engine.superAdminPromotable(people, me, organizationId) ?: return null else emptyList()
@@ -129,8 +129,8 @@ internal suspend fun superAdminOffer(
  * phone, and the company would have two. Inside it the organisation (its creator), the person passing it on, the person
  * chosen and everybody else the rule writes are read again, and `canChangeSuperAdmin`, `superAdminSuccessors` and
  * `superAdminTransferWrites` are asked about what was read. The rest of the roster is the server's list from just before;
- * a person at home in another company is not in that list, so theirs is the page's own copy ([companyPeople]). Asked from
- * Edit user and from Delete my account ([AccountDeletionHandover]).
+ * a person at home in another company, or whose account names none, is not in that list, so theirs is the page's own copy
+ * ([companyPeople]). Asked from Edit user and from Delete my account ([AccountDeletionHandover]).
  */
 class SuperAdminTransfer(
     private val engine: RulebookEngine,
@@ -158,9 +158,9 @@ class SuperAdminTransfer(
             // Firestore runs this again when the answer to the first run was lost.
             if (sent.get() && company.text(CREATOR) == successorId) return@transaction SuperAdminTransferResult.Changed
             val fresh = LinkedHashMap<String, JsonObject?>()
-            fresh[session.uid] = read("$USERS/${session.uid}")?.let { withLineManagerHere(org, StoredDocument(session.uid, it)) }
+            fresh[session.uid] = account(session.uid)?.let { withLineManagerHere(org, StoredDocument(session.uid, it)) }
             choosing.set(true)
-            fresh[successorId] = read("$USERS/$successorId")
+            fresh[successorId] = account(successorId)
             choosing.set(false)
             pass(session, people, fresh, company.text(CREATOR), successorId) { sent.set(true) }
         }
@@ -175,6 +175,12 @@ class SuperAdminTransfer(
                 else -> afterwards(org, successorId, result)
             }
         }
+    }
+
+    /** The account of [id] as it is now, saying whether it names no company (1.197.0); null when there is none. */
+    private suspend fun TransactionWriter.account(id: String): JsonObject? {
+        val stored = read("$USERS/$id") ?: return null
+        return namingNoCompany(stored, none = (engine.accountsNamingNoCompany(listOf(StoredDocument(id, stored))) ?: noAnswer()).isNotEmpty())
     }
 
     /**
@@ -200,15 +206,16 @@ class SuperAdminTransfer(
         session: Session, people: List<StoredDocument>, fresh: MutableMap<String, JsonObject?>, creatorUserId: String?, successorId: String, sending: () -> Unit,
     ): SuperAdminTransferResult {
         val org = session.organizationId
-        fun readAgain(ids: Collection<String>) = ids.filter { it !in fresh }.onEach { fresh[it] = read("$USERS/$it") }.isNotEmpty()
+        suspend fun readAgain(ids: Collection<String>) = ids.filter { it !in fresh }.onEach { fresh[it] = account(it) }.isNotEmpty()
         while (true) {
             val now = people.mapNotNull { row -> if (row.id in fresh) fresh[row.id]?.let { StoredDocument(row.id, it) } else row }
             val stored = now.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
             val me = stored.firstOrNull { it.text("id") == session.uid } ?: return SuperAdminTransferResult.NoLongerSuperAdmin
-            val roster = engine.parseUsers(now, null, session.timeZone) ?: noAnswer()
+            val roster = engine.parseAccounts(now, session.timeZone) ?: noAnswer()
             val change = (superAdminOffer(engine, me, me, creatorUserId, roster, org) ?: noAnswer()).change ?: return SuperAdminTransferResult.NoLongerSuperAdmin
             if (change.successors.none { it.id == successorId }) return SuperAdminTransferResult.NoLongerASuccessor
-            // Each with the company their account names: the account of somebody of another company is that company's (1.191.0).
+            // Each once, with the company their account names: the account of somebody of another company is that company's (1.191.0),
+            // and of one that names none only the one who passes it on writes their own (1.197.0).
             val rows = stored.map { JsonObject(it + ("homeOrganizationId" to (homeOrganizationOf(it) ?: JsonNull))) }
             val writes = (engine.superAdminTransferWrites(org, session.uid, successorId, creatorUserId, rows) ?: noAnswer()).value ?: return SuperAdminTransferResult.Refused
             // Somebody the rule writes who was not read here yet: read them, and ask again.

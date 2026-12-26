@@ -135,7 +135,7 @@ internal data class RateHistory(val rows: List<JsonObject>?, val shown: List<Jso
     }
 }
 
-private data class RateHistoryPlan(val queries: List<PlannedQuery>, val ids: RateHistoryIds)
+internal data class RateHistoryPlan(val queries: List<PlannedQuery>, val ids: RateHistoryIds)
 
 /**
  * [id]'s pay-rate history, live (iOS `EditUserView.rateHistoryListenQueries`): what `rateHistoryQueryPlan` lets the
@@ -155,14 +155,16 @@ internal fun rateHistory(engine: RulebookEngine, listener: PlannedListener, sess
         .onStart { emit(RateHistory.NotRead) }
         .distinctUntilChanged()
 
-private suspend fun rateHistoryPlan(engine: RulebookEngine, session: Session, id: String, users: Live, operatives: Live?, privatePay: Boolean?): RateHistoryPlan? {
+internal suspend fun rateHistoryPlan(engine: RulebookEngine, session: Session, id: String, users: Live, operatives: Live?, privatePay: Boolean?): RateHistoryPlan? {
     val roster = (users as? Live.Rows)?.items ?: return null
     val person = roster.firstOrNull { it.text("id") == id } ?: return null
     if (privatePay == null || engine.canViewPersonPay(session.user, person, roster, "profile") != true) return null
     fun ids(row: JsonObject) = JsonObject(listOf("id", "email", "formerUserIds").mapNotNull { key -> row[key]?.let { key to it } }.toMap())
     val rows = (operatives as? Live.Rows)?.items.orEmpty().map { JsonObject(mapOf("id" to (it["id"] ?: JsonNull), "email" to (it["email"] ?: JsonNull))) }
     val filed = engine.personRateHistoryIds(ids(person), rows, roster.map(::ids)) ?: return null
-    val plan = engine.rateHistoryQueryPlan(session.user, listOf(person), roster, privatePay) ?: return null
+    // Each account the history may be filed under: somebody can have two on one email. Which of them the viewer may read, the rule says.
+    val theirs = filed.userIds.mapTo(HashSet()) { it.trim().lowercase() }
+    val plan = engine.rateHistoryQueryPlan(session.user, roster.filter { it.text("id")?.trim()?.lowercase() in theirs }, roster, privatePay) ?: return null
     val collection = engine.textConstant("PAY_RATE_HISTORY_COLLECTION") ?: return null
     fun by(field: String, key: String) = (plan[key] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }.distinct()
         .map { PlannedQuery.Where(collection, field, "==", listOf(it)) }

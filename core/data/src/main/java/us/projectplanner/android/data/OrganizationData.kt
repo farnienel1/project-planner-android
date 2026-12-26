@@ -201,7 +201,12 @@ data class StoredRoster(
     val whole: Boolean = false,
     /** By id, those of [visitingIds] of whom it is not known for certain whether they are active here ([StatusUnread]). */
     val statusUnread: Map<String, StatusUnread> = emptyMap(),
-)
+    /** The ids of those whose account was read and names no company (RULEBOOK §11, 1.197.0), as stored: worked out again on every read. */
+    val namingNoCompany: Set<String> = emptySet(),
+) {
+    /** Everyone as a row with their `id`, and with `accountNamesNoCompany` for [namingNoCompany]: what [SuperAdminTransferring] and Change user type take. */
+    fun people(): List<JsonObject> = rows.documents.map { namingNoCompany(JsonObject(it.data + ("id" to JsonPrimitive(it.id))), none = it.id in namingNoCompany) }
+}
 
 /**
  * Whether somebody of another company is active here could not be read, or has not been yet: what [RulebookEngine.isActiveHere]
@@ -394,6 +399,8 @@ class OrganizationData(
         val who: UnlistedPeople?, val people: List<PersonHere>?, val whole: Boolean, val statusUnread: Map<String, StatusUnread> = emptyMap(),
         /** Reads of their status here that failed and are asked again (a refusal is an answer). */
         val failedSources: Int = 0,
+        /** As [Visiting] has them. */
+        val namingNoCompany: Set<String> = emptySet(),
     )
 
     /** The roster as read; [rows] null: the rulebook had no answer. [visitingIds], [whole]: as [StoredRoster] and [wholeRoster] say. */
@@ -402,6 +409,8 @@ class OrganizationData(
         /** [PersonHere.details] by id. */
         val details: Map<String, MemberDetailsRead> = emptyMap(),
         val statusUnread: Map<String, StatusUnread> = emptyMap(),
+        /** As [StoredRoster] has them. */
+        val namingNoCompany: Set<String> = emptySet(),
     )
 
     /**
@@ -431,8 +440,11 @@ class OrganizationData(
         emitAll(combine(listener.listen(org, all(STAFF_OPERATIVES)), listener.listen(org, all(STAFF_MANAGERS)), listener.listen(org, all(STAFF_EMAIL_CLAIMS)), ::StaffRead))
     }.distinctUntilChanged().shareIn(scope, sharing, 1)
 
-    /** The visiting people as read ([people]; null: no answer) and [memberships], what was heard of each one's membership here, by id. */
-    private data class Visiting(val people: List<PersonHere>?, val memberships: Map<String, PlannedRows>, val whole: Boolean) {
+    /**
+     * The visiting people as read ([people]; null: no answer) and [memberships], what was heard of each one's membership here, by
+     * id. [namingNoCompany]: the ids of those whose account names no company ([accountsNamingNoCompany]).
+     */
+    private data class Visiting(val people: List<PersonHere>?, val memberships: Map<String, PlannedRows>, val whole: Boolean, val namingNoCompany: Set<String> = emptySet()) {
         /** Those whose status here is asked for: not the signed-in person ([uid]), whose session has it. */
         fun away(uid: String) = people.orEmpty().filter { it.visiting && it.document.id != uid }
         fun membership(person: PersonHere): JsonObject? = memberships[person.document.id]?.documents?.firstOrNull()?.data
@@ -453,7 +465,9 @@ class OrganizationData(
         else combine(readable.map { id -> listener.listenDocument("users/$id/orgMemberships/$org") }) { readable.zip(it.toList()).toMap() }
         return combine(combine(ids.map { id -> listener.listenDocument("users/$id") }) { it.toList() }, memberships) { answers, held ->
             val people = answers.mapNotNull { it.documents.firstOrNull() }.map { here(it, unlisted, held[it.id]?.documents?.firstOrNull()?.data) ?: return@combine Visiting(null, held, whole = true) }
-            Visiting(people, held, whole = answers.all { it.documents.isNotEmpty() || it.serverAnswered })
+            // What is kept of a read the server refused since, or that failed, says nothing of the account as it is now.
+            val none = engine.accountsNamingNoCompany(answers.filter { !it.refused && it.failedSources == 0 }.flatMap { it.documents }) ?: return@combine Visiting(null, held, whole = true)
+            Visiting(people, held, whole = answers.all { it.documents.isNotEmpty() || it.serverAnswered }, namingNoCompany = none)
         }.distinctUntilChanged().flatMapLatest { visiting ->
             val status = when {
                 visiting.people == null -> flowOf(null)
@@ -503,6 +517,7 @@ class OrganizationData(
             whole = whole,
             statusUnread = unread,
             failedSources = away.sumOf { visiting.memberships[it.document.id]?.takeUnless { read -> read.refused }?.failedSources ?: 0 } + (staff?.unread?.failedSources ?: 0),
+            namingNoCompany = visiting.namingNoCompany,
         )
     }
 
@@ -548,6 +563,8 @@ class OrganizationData(
                 unlisted.whole && answer != null && document != null && answer.who == unlisted.who && answer.ask == unlistedAsk(rows.documents, document),
                 added.mapNotNull { one -> one.details?.let { one.document.id to it } }.toMap(),
                 unlisted.statusUnread.filterKeys { id -> added.any { it.document.id == id } },
+                // Those listed were asked for by this company's id, so each of their accounts names it.
+                added.map { it.document.id }.filterTo(LinkedHashSet()) { it in unlisted.namingNoCompany },
             )
         }.distinctUntilChanged().collect { send(it) }
     }.shareIn(scope, sharing, 1)
@@ -559,17 +576,18 @@ class OrganizationData(
     val storedRoster: Flow<StoredRoster> = roster
         .map {
             val rows = it.rows ?: PlannedRows(emptyList(), fromCache = true, failedSources = 0)
-            StoredRoster(rows, it.visitingIds, whole = it.whole && !rows.fromCache && rows.failedSources == 0, it.statusUnread)
+            StoredRoster(rows, it.visitingIds, whole = it.whole && !rows.fromCache && rows.failedSources == 0, it.statusUnread, it.namingNoCompany)
         }
         .distinctUntilChanged()
 
     /** One reading of the roster: the documents, whether they are [whole], the leave defaults and the company's own names. */
     private data class RosterInput(
         val rows: PlannedRows?, val whole: Boolean, val leaveDefaults: JsonObject?, val names: List<StoredDocument>?, val details: Map<String, MemberDetailsRead>,
+        val namingNoCompany: Set<String>,
     )
 
     private fun people(documents: Flow<RosterRead>): Flow<Live> =
-        combine(documents.distinctUntilChanged(), leaveDefaults, memberNames) { read, defaults, names -> RosterInput(read.rows, read.whole, defaults.map, names, read.details) }
+        combine(documents.distinctUntilChanged(), leaveDefaults, memberNames) { read, defaults, names -> RosterInput(read.rows, read.whole, defaults.map, names, read.details, read.namingNoCompany) }
             .readAgain(listener.retryAsks) { snapshots ->
                 // The same documents are not read again only because the last of the visiting members has been asked for.
                 var last: Pair<RosterInput, List<JsonObject>>? = null
@@ -581,7 +599,7 @@ class OrganizationData(
                         last?.takeIf { (read, _) -> read.copy(whole = input.whole) == input }?.second ?: run {
                             val people = input.rows?.let { withContext(readsOn) { engine.parseUsers(it.documents, input.leaveDefaults, zone, readUsers) } }
                             val named = if (people == null || input.names == null) people else engine.withMemberNames(people, input.names)
-                            named?.let { withDetailsReads(it, input.details) }
+                            named?.let { rows -> withDetailsReads(rows, input.details).map { namingNoCompany(it, none = it.text("id") in input.namingNoCompany) } }
                         }?.also { last = input to it }
                     },
                 ) { input, items ->
@@ -597,7 +615,8 @@ class OrganizationData(
      * again, as iOS reads its users again on `.organizationAnnualLeaveDefaultsDidChange` (`FirebaseBackend`). People
      * documents that arrived but none could be read keep the roster held: iOS UserStore.swift:1373-1381, whose `rowCount`
      * is every roster document (no placeholder rule for people). Pages show it as it is; [Live.Rows.moreToCome] while somebody
-     * visiting is still to be read, for what must not be decided without them.
+     * visiting is still to be read, for what must not be decided without them. The row of somebody whose account names no
+     * company says so (`accountNamesNoCompany`, [StoredRoster.namingNoCompany]).
      */
     val users: Flow<Live> = people(roster).shareIn(scope, sharing, 1)
 

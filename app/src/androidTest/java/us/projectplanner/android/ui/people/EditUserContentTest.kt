@@ -648,6 +648,19 @@ class EditUserContentTest {
         assertEquals(listOf("lineManagers [m1, m2] false"), actions.calls)
     }
 
+    /** Known issue #1561. Failed before: the same people were chosen again, over a colleague's choice made while the list was open. */
+    @Test fun doneOnTheLineManagersWithoutAChangeChoosesNobody() {
+        val actions = Recorder()
+        rule.setContent { EditUserContent(PageState.Ready(ui()), actions, onCancel = {}) }
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.lineManagers"))
+        rule.onNodeWithTag("editUser.lineManagers").performClick()
+        rule.onNodeWithTag("lineManagersMultiSelect.row.m2").performClick()
+        rule.onNodeWithTag("lineManagersMultiSelect.row.m2").performClick()
+        rule.onNodeWithTag("lineManagersMultiSelect.done").performClick()
+        rule.onNodeWithTag("lineManagersMultiSelect.done").assertDoesNotExist()
+        assertEquals(emptyList<String>(), actions.calls)
+    }
+
     @Test fun changeUserTypeListsTheRulebooksRowsForTheChosenType() {
         val actions = Recorder()
         val sheet = TypeSheet("operative", "manager", listOf(PermissionToggleRow("operatives", "Operatives", "Manage operatives.", true, true, false, null)))

@@ -209,6 +209,17 @@ suspend fun RulebookEngine.ownDocumentCountsIn(organizationId: String, storedOrg
 }
 
 /**
+ * `documentOrganizationId(raw)` for each of [stored], the `organizationId` of users documents as stored, in order: the id of the
+ * company it names, null for one that names none (what `accountNamesNoCompany` on a person's row says; RULEBOOK §11, 1.197.0).
+ * Null for the whole list: no answer. iOS: no wrapper yet.
+ */
+suspend fun RulebookEngine.documentOrganizationIds(stored: List<JsonElement?>): List<String?>? =
+    batchInTrips(stored.map { RuleCall("documentOrganizationId", JsonArray(listOf(it ?: JsonNull))) }).map { answer ->
+        val id = answer.valueOrNull() ?: return null
+        if (id == JsonNull) null else (id as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content ?: return null
+    }
+
+/**
  * `MEMBER_LINE_MANAGERS_COLLECTION` ("memberLineManagers"; RULEBOOK §8, §11, 1.88.0): this company's own line manager for a
  * member whose home is another company, `organizations/{orgId}/memberLineManagers/{uid}`. iOS:
  * `CanonicalBusinessEngine.memberLineManagersCollection`.

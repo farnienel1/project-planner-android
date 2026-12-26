@@ -28,7 +28,6 @@ import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.PermissionToggleRow
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SentInvitation
-import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.StaffTradeType
 import us.projectplanner.android.rulebook.accountTypeOutOfSyncMessage
 import us.projectplanner.android.rulebook.accountTypeSyncState
@@ -127,7 +126,7 @@ sealed interface EditUserState {
         val person: JsonObject,
         /** Every parsed users document of the organisation. */
         val roster: List<JsonObject>,
-        /** Every stored users document of the organisation, each with its `id` (`accountTypeChangeWrites`, `userActiveWrites`). */
+        /** Every stored users document of the organisation, each once, as [StoredRoster.people] gives them (`accountTypeChangeWrites`, `userActiveWrites`). */
         val storedRoster: List<JsonObject>,
         /** The organisation's `members` map, null when its document has none or was not read. */
         val members: JsonObject?,
@@ -387,7 +386,7 @@ class EditUserData(
     /** [payHistory]: read the person's pay-rate history too; off where only who may be edited or deleted is asked. */
     fun state(id: String, payHistory: Boolean = true): Flow<EditUserState> {
         val stored: Flow<StoredPeople?> = org.storedRoster.mapLatest<StoredRoster, StoredPeople?> { roster ->
-            val people = roster.rows.documents.map(::withId)
+            val people = roster.people()
             val person = people.firstOrNull { it.text("id") == id }
             StoredPeople(
                 person, people, statusUnread = roster.statusUnread[id],
@@ -438,8 +437,6 @@ class EditUserData(
      */
     private fun readsMembership(access: EditUserAccess): Boolean =
         session.permissionLevel == ADMIN_LEVEL || access.sections.adminMembershipWrite
-
-    private fun withId(document: StoredDocument) = JsonObject(document.data + ("id" to JsonPrimitive(document.id)))
 
     private data class Inputs(
         val summary: PersonState,
