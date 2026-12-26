@@ -2,8 +2,11 @@ package us.projectplanner.android.ui.orgsettings
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsOn
 import us.projectplanner.android.ui.assertNoUnnamedToggles
 import us.projectplanner.android.ui.assertIsNamedSwitch
@@ -79,6 +82,10 @@ import us.projectplanner.android.rulebook.PayrollPolicyHistoryRow
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.keepKeyboardDown
+import us.projectplanner.android.ui.nav.LocalNavigator
+import us.projectplanner.android.ui.nav.Navigator
+import us.projectplanner.android.ui.nav.Page
+import us.projectplanner.android.ui.nav.PageHost
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.data.CoverDraft
 import us.projectplanner.android.data.ExcludablePerson
@@ -316,6 +323,33 @@ class OrgSettingsContentTest {
         ExcludablePerson("u3", "Cal Jones", "cal@example.test", setOf("u3")),
     ))
     private val warningsState = OrgEditState(mayEdit = true, warningsPreview = warningsPreview)
+
+    /** Known issue #1554: the save ended while a notice's page covers this one: a tab is shown without a question. */
+    @Test fun aSaveThatEndsUnderANoticeLeavesNothingToAskAbout() {
+        var unsaved = true
+        val tabs = mutableListOf<String>()
+        lateinit var nav: Navigator
+        val changed = warningsState.copy(warnings = warningsBase.warnings!!.copy(days = 14))
+        rule.setContent {
+            PageHost(
+                selectTab = { tabs += it },
+                tabs = { LocalNavigator.current.let { SideEffect { nav = it } } },
+                page = { page ->
+                    if (page.route == Routes.WARNINGS) Text("Pushed page", Modifier.testTag("pushed"))
+                    else OrgSettingsEditContent(OrgSection.Warnings, settings.copy(edit = warningsBase), changed, OrgEditActions(), onBack = {}, stillUnsaved = { unsaved })
+                },
+            )
+        }
+        rule.runOnIdle { nav.open(Routes.SETTINGS) }
+        rule.runOnIdle { nav.openPush(Page(Routes.WARNINGS)) }
+        rule.onNodeWithTag("pushed").assertIsDisplayed()
+        rule.runOnIdle { nav.showTab("Home") }
+        rule.onNodeWithTag("mainTab.discard.keep").performClick()
+        unsaved = false
+        rule.runOnIdle { nav.showTab("Home") }
+        rule.onNodeWithTag("mainTab.discard").assertDoesNotExist()
+        assertEquals(listOf("Home"), tabs)
+    }
 
     /** iOS `onSaved`: opened from the Warnings page, a save goes back to it; a refusal stays, and so does the same page opened from Organisation settings. */
     @Test fun warningsOpenedFromTheWarningsPageClosesOnceSaved() {

@@ -351,6 +351,19 @@ class OrgSettingsEditControllerTest {
         assertEquals(OrgNote.Saved, c.state.value.notes[OrgSettingsSave.Currency])
     }
 
+    /** Known issue #1554: what a page under a notice's page is asked when a tab is tapped. */
+    @Test fun aDraftIsUnsavedUntilItsSaveHasGoneThrough() = scope {
+        val (c, saves) = controller()
+        assertFalse(c.unsaved(OrgSettingsSave.Currency))
+        c.currency("EUR")
+        assertFalse("its own page only", c.unsaved(OrgSettingsSave.Hours))
+        val server = CompletableDeferred<Unit>().also { saves.hold = it }
+        c.save(OrgSettingsSave.Currency)
+        assertTrue("not saved yet", c.unsaved(OrgSettingsSave.Currency))
+        server.complete(Unit)
+        assertFalse(c.unsaved(OrgSettingsSave.Currency))
+    }
+
     /**
      * Known issue #128: leaving the page ("Unsaved changes" → discard) while a save waits for the server keeps the lock
      * and the waiting note, so the server's late refusal is shown, not only felt as a haptic.

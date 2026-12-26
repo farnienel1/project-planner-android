@@ -198,6 +198,8 @@ internal fun OrgSettingsEditContent(
     onOpenSection: (OrgSection) -> Unit = {},
     /** Warnings opened from the Warnings page: a save goes back to it (iOS `onSaved`). */
     closesWhenSaved: Boolean = false,
+    /** [OrgSettingsEditController.unsaved], asked while a notice's page covers this one. */
+    stillUnsaved: () -> Boolean = { true },
 ) {
     val page = section.save
     val base = settings.edit ?: return
@@ -238,7 +240,7 @@ internal fun OrgSettingsEditContent(
     // iOS: Working hours saved or scheduled goes back to the page before. What was saved before this page opened doesn't count.
     val hoursSavedBefore = remember { edit.hoursSaves }
     LaunchedEffect(edit.hoursSaves) { if (section == OrgSection.Hours && edit.hoursSaves != hoursSavedBefore) onBack() }
-    UnsavedLeaveGuard(dirty = dirty, onLeave = { actions.discard(); onBack() }, onDiscard = { actions.discard() }) { back ->
+    UnsavedLeaveGuard(dirty = dirty, onLeave = { actions.discard(); onBack() }, onDiscard = { actions.discard() }, stillUnsaved = stillUnsaved) { back ->
         val choosing = section == OrgSection.Warnings && picking
         if (choosing) {
             BackHandler { picking = false }
