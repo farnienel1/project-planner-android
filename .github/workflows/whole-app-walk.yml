@@ -11,7 +11,7 @@ name: Whole app walk
 
 on:
   push:
-    branches: [whole-app-walk]
+    branches: [whole-app-walk, 'whole-app-walk-*']
   workflow_dispatch:
 
 permissions:
