@@ -1071,7 +1071,7 @@ class EditUserContentTest {
 
     @Test fun theSuperAdminQuestionStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         rule.showUnderEachCondition(content = {
-            EditUserContent(PageState.Ready(ui()), NoEditUserActions, onCancel = {}, account = AccountActionsUi(superAdmin = successors, nextSuperAdmin = successors.successors.first()))
+            EditUserContent(PageState.Ready(ui()), NoEditUserActions, onCancel = {}, account = AccountActionsUi(superAdmin = successors, nextSuperAdmin = successors.successors.first().copy(question = beasQuestion)))
         }) { _ ->
             rule.onNodeWithTag("editUser.changeSuperAdmin").assertUsable()
             rule.onNodeWithTag("editUser.changeSuperAdmin.cancel").assertUsable()
