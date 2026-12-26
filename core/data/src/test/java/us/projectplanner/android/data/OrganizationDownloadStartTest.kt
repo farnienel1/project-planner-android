@@ -44,7 +44,7 @@ class OrganizationDownloadStartTest {
     private fun dayStart(key: String) = LocalDate.parse(key).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
 
     /** Day keys, day starts and `bookingLoadStart` canned; [missing] functions answer nothing. */
-    private class DayEngine : RulebookEngine {
+    private class DayEngine(private val monday: String?) : RulebookEngine {
         val missing = mutableSetOf<String>()
         val asked = mutableMapOf<String, Int>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
@@ -57,6 +57,7 @@ class OrganizationDownloadStartTest {
             val answer: JsonElement? = when (c.function) {
                 "dayKeyInOrganizationZone" -> JsonPrimitive((first as JsonPrimitive).content.take(10))
                 "addCalendarDayKeys" -> JsonPrimitive(LocalDate.parse((first as JsonPrimitive).content).plusDays((c.args[1] as JsonPrimitive).content.toLong()).toString())
+                "organizationWeekDayKeys" -> monday?.let { JsonObject(mapOf("startDayKey" to JsonPrimitive(it))) }
                 "organizationDayStartMs" -> JsonPrimitive(LocalDate.parse((first as JsonPrimitive).content).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
                 // The packed rule's shape: restart earlier when a needed day is before what is loaded.
                 "bookingLoadStart" -> {
@@ -84,8 +85,9 @@ class OrganizationDownloadStartTest {
         override fun listenDocument(path: String): Flow<PlannedRows> = emptyFlow()
     }
 
-    private inner class Rig(scope: TestScope) {
-        val engine = DayEngine()
+    /** [monday]: `organizationWeekDayKeys`' first day; null gives no answer for the week, so the start is today. */
+    private inner class Rig(scope: TestScope, monday: String? = null) {
+        val engine = DayEngine(monday)
         val needed = MutableStateFlow<List<String>>(emptyList())
         val org = OrganizationData(engine, NoListener, session, flowOf(null), needed, scope.backgroundScope, nowMs = { now })
         val starts = mutableListOf<DownloadStart>()
@@ -153,6 +155,22 @@ class OrganizationDownloadStartTest {
         r.org.retryDownloadStart()
         runCurrent()
         assertEquals(DownloadStart.From(dayStart("2026-12-09")), r.starts.last())
+    }
+
+    /**
+     * Known issue #97 (6). iOS `launchScheduleLowerBound` puts this week's Monday to `bookingLoadStart` at launch. Fails
+     * without the fix: the download started today, and My Profile's hours waited for a second one from Monday.
+     */
+    @Test fun theFirstDownloadStartsAtTheWeeksMondaySoTheProfileCardNeedsNoSecondOne() = runTest {
+        val r = Rig(this, monday = "2026-12-07")
+        runCurrent()
+        assertEquals(listOf(DownloadStart.Loading, DownloadStart.From(dayStart("2026-12-07"))), r.starts)
+        r.needed.value = listOf("2026-12-07")
+        runCurrent()
+        assertEquals("My Profile asks for nothing new", 2, r.starts.size)
+        r.needed.value = listOf("2026-12-01")
+        runCurrent()
+        assertEquals("a page that looks further back still moves it", DownloadStart.From(dayStart("2026-12-01")), r.starts.last())
     }
 
     /** RULEBOOK §1 "history screens ask for the full archive" (a job's Active users). */

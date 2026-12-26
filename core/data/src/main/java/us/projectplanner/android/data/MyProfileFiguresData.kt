@@ -137,7 +137,8 @@ class MyProfileFiguresInputs(
     val fromCache: Boolean = false,
     /**
      * The downloads the labour and manager booking rows came from ([Live.Rows.window]); null while unknown. The figures
-     * wait until both cover this week's Monday, as iOS's launch download starts there (Android's starts today).
+     * wait until both cover this week's Monday, where the session's download starts, as iOS's (today without an answer
+     * for the week).
      */
     val bookingWindows: List<DownloadStart.From?> = listOf(DownloadStart.From(null), DownloadStart.From(null)),
     /**
