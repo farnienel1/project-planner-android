@@ -145,6 +145,8 @@ data class OvertimePage(
     val reportChecking: String = "",
     /** `PAYE_PAGES_COPY` `savedReportsUnchecked`: above [reports] when one could not be checked. */
     val reportsUnchecked: String = "",
+    /** A list behind [lines] has not been answered on this visit, for up to 10 seconds: the lines may be an earlier visit's, so no report is made of them yet. */
+    val stillReading: Boolean = false,
     /** What [reports] were checked against, and a report made here is. */
     val evidence: ReportEvidence = ReportEvidence.NOTHING_READ,
     /** Some of the rows could not be read, so lines may be missing (iOS `loadError`). */
@@ -347,7 +349,7 @@ class OvertimeWork(
             val rows = engine.checkedReportRows(stored, check, page.evidence, zone, nowMs()) ?: return PayLoad.RulesUnavailable
             OvertimeSavedReport(stored.report.text("id").orEmpty(), stored.report, rows, check, pay.generatedText(stored.report, rows, copy))
         }
-        return PayLoad.Ready(page.copy(reports = saved), load.offline, load.unread)
+        return PayLoad.Ready(page.copy(reports = saved, stillReading = page.evidence.reads.reading), load.offline, load.unread)
     }
 
     /** A pending request's open lines (not applied or dropped by an earlier Return), as iOS `requestReviewCard`. */

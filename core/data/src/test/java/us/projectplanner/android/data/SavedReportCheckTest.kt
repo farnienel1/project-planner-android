@@ -85,6 +85,8 @@ class SavedReportCheckTest {
         val everPast = mutableSetOf<OvertimeReportCheck>()
         val everRange = mutableSetOf<OvertimeReportCheck>()
         val pastChecks get() = (past as? PayLoad.Ready)?.value?.items?.map { it.check }
+        /** The range's page makes no report yet ([OvertimePage.stillReading]). */
+        val held get() = (range as? PayLoad.Ready)?.value?.stillReading
         val rangeChecks get() = (range as? PayLoad.Ready)?.value?.reports?.map { it.check }
         val both get() = listOf(pastChecks, rangeChecks)
     }
@@ -196,6 +198,7 @@ class SavedReportCheckTest {
         val (first, visit) = visit(pages)
         advanceTimeBy(1_000)
         assertEquals(both(OvertimeReportCheck.UpToDate), first.both)
+        assertEquals("a report can be made", false, first.held)
         visit.cancel()
         advanceTimeBy(60_000)
         for (name in listOf("bookings", "managerSiteBookings", "overtimeRequests", "overtimeReviews")) lists.list(name).value = phonesCopy()
@@ -204,9 +207,11 @@ class SavedReportCheckTest {
         val (second, again) = visit(pages)
         advanceTimeBy(9_900)
         assertEquals("9.9 seconds", both(OvertimeReportCheck.Checking), second.both)
+        assertEquals("no report of the lines of the visit before", true, second.held)
         assertEquals("never up to date", listOf(setOf(OvertimeReportCheck.Checking), setOf(OvertimeReportCheck.Checking)), listOf(second.everPast, second.everRange))
         advanceTimeBy(200)
         assertEquals("10.1 seconds", both(OvertimeReportCheck.Unread), second.both)
+        assertEquals("held for ten seconds, not longer", false, second.held)
         // The signal is back: now it is the server's.
         for (name in listOf("bookings", "managerSiteBookings", "overtimeRequests", "overtimeReviews")) lists.list(name).value = server()
         advanceTimeBy(100)

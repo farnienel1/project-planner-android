@@ -63,7 +63,7 @@ the time the allowance comes back. On 25 Dec seven hours were lost that way.
 
 ### Open with the website, none needed for launch
 
-P5 (icon number), P18, P131 (HEIC photos), P471, P498, P530, P661, P670, P721, P780, P783, P784, P790, P795, P809, P812 (the rest), P817, P819 to P821,
+P5 (icon number), P18, P131 (HEIC photos), P471, P498, P530, P661, P670, P721, P780, P783, P784, P795, P809, P812 (the rest), P817, P819 to P821,
 P824, P829, P831, P836. **P837** (the capital's name for "Map default: …" on Company details, #1492): `docs/reports/WEB_PROMPT_P837.md`. **#387** and the library
 updates #326 to #328: after launch.
 

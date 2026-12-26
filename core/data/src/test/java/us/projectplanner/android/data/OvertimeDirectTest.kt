@@ -235,7 +235,11 @@ class OvertimeDirectTest {
             "overtimeGenerateReady" to { _ -> json("""{"ready":true,"message":null,"bookingIds":[]}""") },
             "OVERTIME_RETURNED_LINE_STATES" to { _ -> json("""["returned"]""") },
         )))
-        val line = choices.view(page, JsonObject(emptyMap()), JsonObject(emptyMap()))?.lines?.single()
+        val none = JsonObject(emptyMap())
+        val view = choices.view(page, none, none)
+        assertEquals(OvertimeReadiness(true, null), view?.generate)
+        assertEquals("the lines may be an earlier visit's: no report of them yet", OvertimeReadiness(false, null), choices.view(page.copy(stillReading = true), none, none)?.generate)
+        val line = view?.lines?.single()
         assertEquals("idle", line?.look?.tick)
         assertNull(line?.replacement)
         val asked = calls.first { it.first == "overtimeChoiceView" }.second.single() as JsonObject
