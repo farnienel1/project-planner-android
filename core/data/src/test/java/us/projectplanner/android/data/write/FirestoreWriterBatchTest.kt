@@ -96,6 +96,25 @@ class FirestoreWriterBatchTest {
         assertEquals(1, engine.calls.count { it == "writeMetadataFields" })
     }
 
+    /**
+     * New documents only, saved with their answer lost and refused when Firestore sent them again: they are looked for on the
+     * server, as one is (known issue #1493). A batch with anything else in it stays the refusal it was.
+     */
+    @Test fun newDocumentsSavedWithTheirAnswerLostAreSaved() = runTest {
+        val sink = FakeSink().apply { answerAtOnce = Result.failure(Refusal("permission-denied")) }
+        val doc = createDocumentOf(BOOKING_CREATE_ANSWER)
+        val create = BatchWrite.CreateDocument("organizations/o1/bookings/${doc.documentId}", doc)
+        suspend fun send(vararg ops: BatchWrite) = writer(sink).batch(ops.toList(), "u1", SyncWriteTrigger.USER_ACTION)
+        assertTrue("nothing there: refused", send(create) is WriteResult.Failed)
+        val sent = (sink.batches.single().single() as SinkOp.SetDoc).fields
+        sink.onServer[create.path] = JsonObject(sent.mapValues { (_, v) -> if (v is Boolean) JsonPrimitive(v) else JsonPrimitive(v as String) })
+        assertEquals(WriteResult.Saved, send(create))
+        sink.looked.clear()
+        assertTrue(send(create, delete) is WriteResult.Failed)
+        assertTrue(send(set) is WriteResult.Failed)
+        assertTrue(sink.looked.isEmpty())
+    }
+
     @Test fun aDottedKeyInASetStopsTheWholeBatch() = runTest {
         val sink = FakeSink()
         val dotted = BatchWrite.SetDocument("organizations/o1/x/1", JsonObject(mapOf("a.b" to JsonPrimitive(1))), withMetadata = false)

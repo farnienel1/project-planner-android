@@ -18,6 +18,7 @@ import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.data.write.CreateDocumentFields
 import us.projectplanner.android.data.write.CreateFields
+import us.projectplanner.android.data.write.BatchWrite
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.CreateDocument
@@ -202,8 +203,8 @@ sealed interface LeaveRequestResult {
     data class Failed(val message: String?) : LeaveRequestResult
 
     /**
-     * The picks made more than one document and a later one was not saved: the earlier ones were (as iOS, which writes
-     * them one by one). [savedDayKeys] are the picks now saved or queued (`leaveRecordDayKeys` of each saved document;
+     * The picks made more than one document, queued offline one by one, and a later one could not be queued: the earlier
+     * ones were (with a signal they go in one batch, all or none). [savedDayKeys] are the picks now saved or queued (`leaveRecordDayKeys` of each saved document;
      * empty when the engine had no answer), [problem] what stopped the rest.
      */
     data class PartlySent(
@@ -221,8 +222,8 @@ sealed interface LeaveRequestResult {
  * - `leaveRequestCheck(picks, records, balance)` refuses a day that already has leave (iOS `hasExistingHoliday`);
  * - `holidayRequestRanges(picks, zone)` joins the picks into one document per range, each `holidayRequestCreateDocument`
  *   (pending, or approved by the person when `canSelfBookAnnualLeave`);
- * - online, each is written with [FirestoreWriter.createDocument] and waits at most
- *   [FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS]; a slow server leaves it to Firestore (Pending sync);
+ * - online, they are written together with [FirestoreWriter.batch] (all or none, as web's one batch) and wait at most
+ *   [FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS]; a slow server leaves them to Firestore (Pending sync);
  * - offline, it is queued as a [OutboxOperation.LEAVE_CREATE] only when `offlineAvailability('annual_leave.request')`
  *   allows it, after `CreateDocumentFields.problem` found nothing wrong with it; the replay checks it again
  *   ([us.projectplanner.android.data.offline.OutboxReplayer]);
@@ -296,46 +297,40 @@ class LeaveRequester(
         endDayKey = planned.endDayKey,
     )
 
+    /** Every range of the request in one batch (web `holidayStore.createRequests`): all of it is saved or none, never half a request. */
     private suspend fun sendNow(basis: LeaveRequestBasis, documents: List<Planned>): LeaveRequestResult {
-        var pendingSync = false
-        val saved = mutableListOf<Planned>()
-        for (planned in documents) {
-            val id = planned.document.documentId
-            val org = basis.organizationId.trim()
-            // A late answer waits until the notice has been handed over (held or sent), so it can always release it.
-            val handedOver = CompletableDeferred<Unit>()
-            val result = try {
-                val result = writeOrFailed {
-                    writer.createDocument(
-                        path = planned.path,
-                        document = planned.document,
-                        uid = basis.uid,
-                        trigger = SyncWriteTrigger.USER_ACTION,
-                        wait = FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS,
-                        onSettledAfterTimeout = { error ->
-                            scope.launch {
-                                handedOver.await()
-                                notices.settled(id, org, confirmed = error == null)
-                            }
-                        },
-                    )
-                }
-                if (!basis.selfBooks && (result == WriteResult.Saved || result == WriteResult.PendingSync)) {
-                    tellApprovers(notice(basis, planned), pendingSync = result == WriteResult.PendingSync)
-                }
-                result
-            } finally {
-                handedOver.complete(Unit)
+        val org = basis.organizationId.trim()
+        // A late answer waits until every notice has been handed over (held or sent), so it can always release them.
+        val handedOver = CompletableDeferred<Unit>()
+        val result = try {
+            val result = writeOrFailed {
+                writer.batch(
+                    ops = documents.map { BatchWrite.CreateDocument(it.path, it.document) },
+                    uid = basis.uid,
+                    trigger = SyncWriteTrigger.USER_ACTION,
+                    wait = FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS,
+                    onSettledAfterTimeout = { error ->
+                        scope.launch {
+                            handedOver.await()
+                            for (planned in documents) notices.settled(planned.document.documentId, org, confirmed = error == null)
+                        }
+                    },
+                )
             }
-            when (result) {
-                WriteResult.Saved, WriteResult.NothingToWrite -> saved += planned
-                WriteResult.PendingSync -> { pendingSync = true; saved += planned }
-                is WriteResult.Refused -> return stopped(basis, saved, pendingSync, LeaveRequestResult.Refused(result.message))
-                WriteResult.RulesUnavailable, WriteResult.NotAllowed -> return stopped(basis, saved, pendingSync, LeaveRequestResult.RulesUnavailable)
-                is WriteResult.Failed -> return stopped(basis, saved, pendingSync, LeaveRequestResult.Failed(result.message))
+            if (!basis.selfBooks && (result == WriteResult.Saved || result == WriteResult.PendingSync)) {
+                for (planned in documents) tellApprovers(notice(basis, planned), pendingSync = result == WriteResult.PendingSync)
             }
+            result
+        } finally {
+            handedOver.complete(Unit)
         }
-        return LeaveRequestResult.Sent(basis.selfBooks, pendingSync)
+        return when (result) {
+            WriteResult.Saved, WriteResult.NothingToWrite -> LeaveRequestResult.Sent(basis.selfBooks, pendingSync = false)
+            WriteResult.PendingSync -> LeaveRequestResult.Sent(basis.selfBooks, pendingSync = true)
+            is WriteResult.Refused -> LeaveRequestResult.Refused(result.message)
+            WriteResult.RulesUnavailable, WriteResult.NotAllowed -> LeaveRequestResult.RulesUnavailable
+            is WriteResult.Failed -> LeaveRequestResult.Failed(result.message)
+        }
     }
 
     private suspend fun queue(basis: LeaveRequestBasis, documents: List<Planned>): LeaveRequestResult {
