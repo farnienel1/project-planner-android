@@ -33,6 +33,8 @@ class NoticePages internal constructor(
     private val known: suspend () -> Known?,
     /** A person's stored overtime requests; empty when they can't be read (as iOS `onError`). */
     private val requests: suspend (personId: String) -> List<StoredDocument>,
+    /** The sheets filed under a person's id; null when they can't be read ([PayData.sheetsFiledUnder]). */
+    private val filed: suspend (personId: String) -> List<PayData.Sheet>?,
 ) {
     /** [timesheets]: `userTimesheetSubjects`' own input, this viewer and the company's members. */
     internal data class Known(val today: String, val run: PayRun, val organization: JsonObject, val organizationLoaded: Boolean, val timesheets: JsonObject)
@@ -52,6 +54,7 @@ class NoticePages internal constructor(
                 listener.listen(session.organizationId, listOf(query)).first { !it.fromCache || it.documents.isNotEmpty() || it.failedSources > 0 }
             }?.documents.orEmpty()
         },
+        filed = pay::sheetsFiledUnder,
     )
 
     /**
@@ -59,8 +62,9 @@ class NoticePages internal constructor(
      * [dayKey], else the current pay run, as iOS. A sheet already on [lists] is one this person may see, and is opened
      * under the id it is stored under; any other only for somebody whose sheets they may open now
      * (`userTimesheetSubjects`): that person's own sheet of that pay run (`resolveTimesheetPeriod`,
-     * `timesheetDocumentId`). Null: the list stays, because they may not open that person's sheets (a former line
-     * manager's old notice, known issue #745) or the rulebook gave no answer.
+     * `timesheetDocumentId`), its latest version, or the one an older build filed under another id ([olderSheet]), as iOS
+     * `loadTimesheetVersionChain`. Null: the list stays, because they may not open that person's sheets (a former line
+     * manager's old notice, known issue #745), the sheets could not be read or the rulebook gave no answer.
      */
     suspend fun sheet(lists: UserTimesheets, personId: String, weekStartMs: Long?, dayKey: String?): NoticeSheet? {
         val b = known() ?: return null
@@ -74,7 +78,10 @@ class NoticePages internal constructor(
         val periodEnd = period.text("endDayKey") ?: return null
         listed(periodStart)?.let { return it }
         val person = engine.userTimesheetSubjects(b.timesheets)?.firstOrNull { it.equals(personId, ignoreCase = true) } ?: return null
-        return engine.timesheetDocumentId(person, periodStart, timeZone)?.let { NoticeSheet(it, person, periodStart, periodEnd) }
+        val todays = engine.timesheetDocumentId(person, periodStart, timeZone) ?: return null
+        val theirs = filed(person) ?: return null
+        val stored = theirs.firstOrNull { it.baseDocumentId == todays } ?: (engine.olderSheet(periodStart, theirs) ?: return null).value
+        return NoticeSheet(stored?.documentId ?: todays, person, periodStart, periodEnd)
     }
 
     /**
