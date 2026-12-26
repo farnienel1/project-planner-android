@@ -41,10 +41,10 @@ import us.projectplanner.android.ui.applock.AppPrivacyCover
 import us.projectplanner.android.ui.gates.SigningOutScreen
 import us.projectplanner.android.ui.leave.AnnualLeaveContent
 import us.projectplanner.android.ui.leave.LeaveUi
+import us.projectplanner.android.ui.settings.ThemeChoice
 import us.projectplanner.android.ui.theme.PPAppearance
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.ProjectPlannerTheme
-import us.projectplanner.android.ui.theme.ThemeChoice
 import us.projectplanner.android.ui.works.WorksKind
 import us.projectplanner.android.ui.works.WorksListContent
 import us.projectplanner.android.ui.works.WorksUi
