@@ -46,6 +46,19 @@ internal val cannedWorkDocuments: Pair<String, (JsonArray) -> JsonElement> = "wo
     JsonArray(args.flatMap { it as JsonArray }.filter { row -> seen.add(((row as JsonObject)["id"] as? JsonPrimitive)?.content.orEmpty().trim().lowercase()) })
 }
 
+/** What the contract's `sensitiveProfileChangeFields` cases answer: the typed number over the private document's, else over the old copies on the user document. */
+internal val cannedTaxNumberChange: Pair<String, (JsonArray) -> JsonElement> = "sensitiveProfileChangeFields" to { a ->
+    val o = a[0].jsonObject
+    val stored = o["privateDoc"] as? JsonObject ?: o["legacyUser"] as? JsonObject ?: JsonObject(emptyMap())
+    val changed = o.getValue("changed").jsonObject.filterValues { it !is JsonNull }
+    val numbers = listOf("utrNumber", "vatNumber").associateWith { changed[it] ?: stored[it] ?: JsonPrimitive("") }
+    if (numbers.values.any { it.jsonPrimitive.content.length > 20 }) {
+        JsonObject(mapOf("ok" to JsonPrimitive(false), "error" to JsonPrimitive("too_long")))
+    } else {
+        JsonObject(mapOf("ok" to JsonPrimitive(true), "fields" to JsonObject(numbers + ("updatedByUserId" to o.getValue("updatedByUserId")))))
+    }
+}
+
 internal class Refusal(val code: String) : Exception("refused: $code")
 
 internal class FakeSink : WriteSink {

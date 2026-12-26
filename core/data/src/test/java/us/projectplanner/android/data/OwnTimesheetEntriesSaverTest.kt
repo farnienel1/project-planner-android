@@ -230,17 +230,23 @@ class OwnTimesheetEntriesSaverTest {
     /** Rulebook 1.190.0 (point 41): what somebody else's change left out is held for the page and given to the next save. */
     @Test fun whatASaveCouldNotKeepIsGivenToTheNextSaveAndCanBeClosed() = runTest {
         val left = Json.parseToJsonElement("""[{"kind":"expense","title":"Parking","what":"line"}]""")
-        val r = rig(answers("timesheetSavePlan" to JsonObject(writes("""{"a":1}""") + ("notSaved" to left)), "timesheetNotSavedMessage" to JsonPrimitive("Not saved.")), json("""{"revision":0}"""))
+        val plans = mutableListOf<JsonObject>()
+        val r = rig(answers("timesheetNotSavedMessage" to JsonPrimitive("Not saved.")) + mapOf<String, (JsonArray) -> JsonElement>(
+            "timesheetSavePlan" to { a -> plans += a[0].jsonObject; JsonObject(writes("""{"a":1}""") + ("notSaved" to left)) },
+        ), json("""{"revision":0}"""))
         r.add()
-        assertEquals(null, planInput()["notSavedShown"])
-        assertEquals(NotSavedNotice("Not saved."), r.notSaved.notice(session, docId).first())
+        assertEquals(null, plans.single()["notSavedShown"])
+        assertEquals("Not saved.", r.notSaved.notice(session, docId).first()?.message)
+        assertTrue("so it is not told as saved", r.notSaved.lastSaveLost(session, docId))
         assertEquals("another sheet has nothing to say", null, r.notSaved.notice(session, "timesheet_u1_1").first())
+        plans.clear()
         r.add()
-        assertEquals(left, planInput()["notSavedShown"])
+        assertEquals("then without it, for what this save itself loses", listOf(left, null), plans.map { it["notSavedShown"] })
         r.notSaved.close(session, docId)
         assertEquals(null, r.notSaved.notice(session, docId).first())
+        plans.clear()
         r.add()
-        assertEquals("closed, so it is not said again by itself", null, planInput()["notSavedShown"])
+        assertEquals("closed, so it is not said again by itself", null, plans.single()["notSavedShown"])
     }
 
     /** What the sheet becomes, a declined entry's new state included, is `timesheetOwnerEntriesNext`'s: its answer is what is saved. */

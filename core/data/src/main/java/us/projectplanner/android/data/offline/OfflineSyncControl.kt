@@ -18,6 +18,9 @@ import us.projectplanner.android.rulebook.OfflineSyncResultRow
 interface AlsoWaiting {
     val waiting: StateFlow<Int>
 
+    /** How many [userId] has on this phone, in every organisation: what stays for them when the app signs them out. */
+    suspend fun waitingFor(userId: String): Int = waiting.value
+
     /** Tries each of them again; returns once each has been tried. */
     suspend fun sendAll()
 
@@ -181,7 +184,9 @@ class OfflineSyncControl(
             safely { replayer.signedOutByPerson() }
             return 0
         }
-        var kept = others.waiting.value
+        val person = replayer.signedInNow
+        var kept = 0
+        safely { kept += others.waitingFor(person) }
         safely { kept += replayer.keepForLater() }
         return kept
     }

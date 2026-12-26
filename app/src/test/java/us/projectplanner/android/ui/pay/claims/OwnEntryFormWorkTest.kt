@@ -20,6 +20,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.ClaimOutcome
 import us.projectplanner.android.data.ObjectStore
 import us.projectplanner.android.data.OwnEntriesRequest
 import us.projectplanner.android.data.OwnEntryFormData
@@ -41,6 +42,10 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackEvent
+import us.projectplanner.android.ui.feedback.FeedbackHaptic
+import us.projectplanner.android.ui.feedback.FeedbackPlaying
 import us.projectplanner.android.ui.pay.OwnEntryForm
 import us.projectplanner.android.ui.pay.OwnEntryFormLook
 
@@ -103,14 +108,45 @@ class OwnEntryFormWorkTest {
 
     private fun TestScope.form(
         engine: Engine, entry: OwnEntryRef, start: OwnEntryStart? = null, online: Boolean = true,
+        lost: Boolean = false, around: (ClaimFormWork) -> ClaimFormWork = { it },
         prepare: suspend (UploadSource, String) -> PreparedEvidence = { source, _ -> PreparedEvidence.Ready(source, redrawn = false) },
     ): ClaimFormController {
         val saver = OwnTimesheetEntriesSaver(
             engine, FirestoreWriter(engine, NoSink, PendingWrites(), waitMillis = 1_000), StorageUploader(engine, NoStore, Dispatchers.Unconfined),
             OfflineGate(engine), MutableStateFlow(online), CoroutineScope(Dispatchers.Unconfined),
         )
-        val work = OwnEntryFormWork(engine, saver, session, request, entry, start, data, unconfirmed = "It may be saved.", onSaved = {})
-        return ClaimFormController(work, this, prepare, { "Photo $it" }, "not checked")
+        val work = OwnEntryFormWork(engine, saver, session, request, entry, start, data, unconfirmed = "It may be saved.", onSaved = {}, lastSaveLost = { lost })
+        return ClaimFormController(around(work), this, prepare, { "Photo $it" }, "not checked")
+    }
+
+    /** Rulebook 1.190.0 (point 41): the server has it, but somebody else changed the same line, so it was not kept. Failed before: "saved" was played. */
+    @Test fun aLineThatWasNotKeptIsNotToldAsSaved() = runTest {
+        val played = mutableListOf<FeedbackEvent>()
+        val before = Feedback.player
+        Feedback.player = object : FeedbackPlaying {
+            override fun play(event: FeedbackEvent) { played += event }
+            override fun playHaptic(haptic: FeedbackHaptic) = Unit
+            override fun soundsEnabled() = true
+        }
+        try {
+            for (lost in listOf(false, true)) {
+                val form = form(engine(), OwnEntryRef("priceWork", "P1"), lost = lost, around = { work ->
+                    object : ClaimFormWork by work {
+                        override suspend fun save(ui: ClaimFormUi, latest: () -> ClaimFormUi, onUpload: (done: Int, total: Int) -> Unit): ClaimOutcome = ClaimOutcome.Saved
+                    }
+                })
+                form.open(null)
+                advanceUntilIdle()
+                form.edit { it.copy(title = "Skirting", jobNumber = "stat", amount = "12") }
+                advanceUntilIdle()
+                form.save()
+                advanceUntilIdle()
+                assertTrue("the form closes: the sheet behind it says what was not kept", form.ui.value!!.done)
+            }
+            assertEquals(listOf(FeedbackEvent.TIMESHEET_SAVED, FeedbackEvent.ACTION_REFUSED), played)
+        } finally {
+            Feedback.player = before
+        }
     }
 
     @Test fun addPriceWorkOpensOnTodayAndSaysWhatIsMissing() = runTest {

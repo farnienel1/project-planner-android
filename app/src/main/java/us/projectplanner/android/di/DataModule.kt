@@ -150,6 +150,7 @@ import us.projectplanner.android.data.PushTapResolver
 import us.projectplanner.android.data.write.FirestoreWriteSink
 import us.projectplanner.android.data.offline.OfflineSyncResultStore
 import us.projectplanner.android.ui.offline.AndroidSyncResultNotifier
+import us.projectplanner.android.ui.offline.ownChangeTitle
 import us.projectplanner.android.ui.push.AndroidPostedNotifications
 import us.projectplanner.android.ui.push.AppIconNumber
 import us.projectplanner.android.data.reminders.LocalReminderSchedule
@@ -216,6 +217,9 @@ import us.projectplanner.android.data.VariationNotifier
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.session.OneSignOut
+import us.projectplanner.android.R
+import us.projectplanner.android.ui.site.redrawSiteAuditPhoto
+import kotlinx.coroutines.withContext
 import javax.inject.Singleton
 
 /** Logcat tag for a held save's clean-up that failed after its page had gone (known issue #128). */
@@ -415,6 +419,8 @@ object DataModule {
         waiting = WaitingChanges(engine, replayContext::openOrganizationId, {
             replayContext.session?.let { memberships.membershipIds(it) }?.takeIf { it.complete }?.ids
         }),
+        // "Not synced" names a change as the sync list does.
+        titleOf = { entry -> ownChangeTitle(entry.actionId)?.let(context::getString) },
     )
 
     /**
@@ -754,6 +760,11 @@ object DataModule {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         signedIn = { auth.currentUid },
         retryDelayMs = { pass -> engine.offlineRetryDelaySeconds(pass)?.let { (it * 1000).toLong() } },
+        redraw = { file, spec, stamp -> withContext(Dispatchers.IO) { redrawSiteAuditPhoto(file, spec, stamp) } },
+        // The photo as the audit's own list numbers it, "#2 Loose hinge".
+        photoUnreadable = { number, title ->
+            context.getString(R.string.site_audit_item_number, number, title.ifBlank { context.getString(R.string.site_audit_untitled_item) }) + ": " + context.getString(R.string.personal_audit_photo_failed)
+        },
     )
 
     /** Marks an inbox row read (parity A14); the write outlives the inbox page. */
@@ -1235,6 +1246,7 @@ object DataModule {
         replayer: OutboxReplayer,
         replayContext: ReplaySessionContext,
         notice: SignedOutNotice,
+        siteAudits: SiteAuditSender,
     ): OutboxSync = OutboxSync(
         connectivity.isOnline,
         auth.user.map { it?.uid },
@@ -1243,7 +1255,8 @@ object DataModule {
         replayer,
         entries = store.entries,
         openOrganizationId = replayContext.openOrganization,
-        onKept = { count -> notice.sayKept(engine.waitingChangesKeptText(count)?.text) },
+        others = siteAudits,
+        onKept = { count -> notice.sayKept(engine.waitingChangesKeptText(count)) },
         // RULEBOOK §2 1.147.0 (P150): the waits are the rulebook's; no answer, no timer pass.
         retryDelayMillis = { pass -> engine.offlineRetryDelaySeconds(pass)?.let { (it * 1000).toLong() } },
     )

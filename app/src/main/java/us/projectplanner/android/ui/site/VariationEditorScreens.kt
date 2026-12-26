@@ -664,6 +664,7 @@ private fun MaterialComposerBox(ui: VariationEditorUi, actions: VariationEditorA
                 }
             }
         }
+        if (ui.suggestionsUnavailable) RulesRetry("variationEditor.material.suggestions", actions::retry)
         if (ui.suggestions.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(PPInk.Card).testTag("variationEditor.material.suggestions")) {
                 ui.suggestions.forEachIndexed { index, hit ->

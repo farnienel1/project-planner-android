@@ -120,6 +120,12 @@ class OwnDocumentContentTest {
         assertEquals("nothing is made" to 1, "nothing is made".takeIf { presses.isEmpty() } to closed)
         rule.onNodeWithTag("pay.sheet.document.utr.accept").performClick()
         assertEquals(listOf(true to true), presses)
+        // Numbers that could not be read are not called blank.
+        ui = OwnDocumentUi("k", taxNumbersUnread = "Tax numbers could not be read, so the PDF is without them: Sam Self.")
+        rule.waitForIdle()
+        rule.onNodeWithTag("pay.sheet.document.utr").assertTextEquals("Tax numbers could not be read, so the PDF is without them: Sam Self.")
+        rule.onNodeWithTag("pay.sheet.document.utr.accept").performClick()
+        assertEquals(listOf(true to true, true to true), presses)
         ui = OwnDocumentUi("k", made = File("Timesheet-Sam.pdf"))
         rule.waitForIdle()
         rule.onNodeWithTag("pay.sheet.document.made", useUnmergedTree = true).assertTextEquals("Timesheet generated successfully")

@@ -113,11 +113,11 @@ class TimesheetEntryAmountEditor(
             val follows = edit["follows"] as? JsonObject ?: noAnswer()
             val reapply = (follows["reapplySignedCopy"] as? JsonPrimitive)?.booleanOrNull ?: noAnswer()
             if (reapply) return@transaction Step.SignedCopy
-            Step.Done(writeEntryReview(engine, session, request, path, stored, next, at, notSaved.shown(session, request.documentId)))
+            Step.Done(writeEntryReview(engine, session, request, path, stored, next, at, notSaved))
         }
         return when (result) {
             is TransactionResult.Committed -> when (val step = result.value) {
-                is Step.Done -> when (val write = step.write.also { notSaved.saved(session, request.documentId, it.plan) }) {
+                is Step.Done -> when (val write = step.write.also { notSaved.saved(session, request.documentId, it.planned) }) {
                     is EntryReviewWrite.Written -> AmountEditOutcome.Saved
                     is EntryReviewWrite.Unchanged -> AmountEditOutcome.AlreadySaved
                     is EntryReviewWrite.Changed -> AmountEditOutcome.Changed(write.message)

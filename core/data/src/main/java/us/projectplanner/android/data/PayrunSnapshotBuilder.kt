@@ -143,14 +143,8 @@ class PayrunSnapshotBuilder(private val engine: RulebookEngine, private val time
     internal suspend fun employment(user: JsonObject, profiles: Map<String, JsonObject>?, annualLeaveDefaults: JsonObject?): Map<String, JsonElement>? {
         val profile = profileOf(user, profiles)
         val row = if (profile == null) user else {
-            // The users row's pay fields in the stored shape `overlayPayProfile` lays the profile over (iOS
-            // `payProfileFieldsJSON`), then read back by the users reader (`parseUserDocument`).
-            val stored = JsonObject(mapOf(
-                "employmentType" to (user["employmentType"] ?: JsonNull),
-                "employmentTypeTransitionFrom" to (user["employmentTypeTransitionFrom"] ?: JsonNull),
-                "employmentTypeEffectiveAt" to (user["employmentTypeEffectiveAtMs"] ?: JsonNull),
-            ))
-            val laid = engine.overlayPayProfile(stored, profile) ?: return null
+            // Read back by the users reader (`parseUserDocument`).
+            val laid = engine.overlayPayProfile(storedEmployment(user), profile) ?: return null
             engine.parseUserDocument(user.text("id").orEmpty(), laid, annualLeaveDefaults, timeZone) ?: return null
         }
         val effectiveMs = (row["employmentTypeEffectiveAtMs"] as? JsonPrimitive)?.doubleOrNull
@@ -163,7 +157,7 @@ class PayrunSnapshotBuilder(private val engine: RulebookEngine, private val time
 
     /** [payTypeUnread] of each of [users], the parsed users rows, with their own of [profiles] (null while `privatePay` is off). */
     internal suspend fun payTypeUnread(users: List<JsonObject>, profiles: Map<String, JsonObject>?): List<Boolean>? =
-        engine.payTypeUnread(users.map { it to profileOf(it, profiles) })
+        engine.payTypeUnread(users.map { it to profileOf(it, profiles) }, timeZone)
 
     /** The person's pay profile: filed under their own id, else a former one (iOS `payEditorRecord`). */
     internal fun profileOf(user: JsonObject, profiles: Map<String, JsonObject>?): JsonObject? {

@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonArray
@@ -517,6 +518,31 @@ class BookingSaverTest {
         assertOutcome(NOT_SAVED, report.outcome, "Not replaced — nothing was saved.")
         assertTrue(sink.committed.isEmpty() && store.entries.value.isEmpty())
         assertTrue(followedUp.isEmpty())
+    }
+
+    /** The sheets are read from the server first. Failed before: the question stood over the next person's or company's app. */
+    @Test fun nobodyIsAskedOnceTheySignedOutOrChangedCompanyWhileTheSheetsWereRead() = runTest {
+        stored("B-9")
+        for ((leave, words) in listOf<Pair<() -> Unit, String?>>(
+            { signedIn = null } to null,
+            { signedIn = "u2" } to null,
+            { openOrganization = "o2" } to constant("BOOKING_ORGANIZATION_CHANGED_MESSAGE"),
+        )) {
+            signedIn = "u1"
+            openOrganization = "o1"
+            var told: JsonElement? = null
+            val sheets = BookedPersonSheets { _, _, _, _, _ -> listOf(saverInput("SIGNED_SHEET")).also { leave() } }
+            val (saver, store) = saver(engine(
+                "bookingReplaceSignedTimesheetQuestion" to { _ -> Json.parseToJsonElement(signedQuestion) },
+                "bookingSaveOutcome" to { a ->
+                    told = a[0].jsonObject.getValue("results").jsonArray.single().jsonObject["message"]
+                    refusedInItsOwnWords.second(JsonArray(listOf(Json.parseToJsonElement("""{"results":[{"message":"x"}]}"""))))
+                },
+            ), sheets = sheets) // Asked, it fails.
+            saver.save(session, input("CLASH_REPLACE").copy(people = noPeople))
+            assertEquals(words, (told as? JsonPrimitive)?.contentOrNull)
+            assertTrue(sink.committed.isEmpty() && store.entries.value.isEmpty())
+        }
     }
 
     /** No signed timesheet holds the day, or none can be read: nothing is asked. No rulebook answer: nothing is saved. */

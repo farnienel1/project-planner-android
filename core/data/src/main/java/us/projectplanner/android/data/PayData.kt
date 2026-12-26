@@ -527,9 +527,10 @@ data class OvertimeHub(
 /**
  * Somebody whose overtime the viewer may open. [paye]: `isPayeAccount` of their pay type; null while it is not known (web says
  * neither then), and when nobody chose one here: [typeNotSet] is then `EMPLOYMENT_TYPE_NOT_SET_LABEL`, only of somebody whose own
- * company is another one, and they are under Everyone alone.
+ * company is another one, and they are under Everyone alone. [payUnread]: it cannot be known, as their change of employment type
+ * has no day any calendar has ([payTypeUnread]); they are under Everyone alone too, and the row says so.
  */
-data class PersonRow(val id: String, val name: String, val paye: Boolean? = null, val typeNotSet: String? = null)
+data class PersonRow(val id: String, val name: String, val paye: Boolean? = null, val typeNotSet: String? = null, val payUnread: Boolean = false)
 
 /** A pending overtime request on the ranges page: `overtimeRequestTitle`, how many [lines] it has, and its own days. */
 data class OvertimeWaiting(val id: String, val title: String, val lines: Int, val start: String, val end: String)
@@ -1006,7 +1007,7 @@ class PayData(
     }.map { read -> if (read is PayRead.Known) known(person, read) else read }.distinctUntilChanged()
 
     /** [read], or a failed one when [person] has a change of employment type whose day no calendar has (web `ownPayRecord`, 1.190.0). */
-    private suspend fun known(person: JsonObject, read: PayRead.Known): PayRead = when (engine.payTypeUnread(listOf(person to read.profile))?.single()) {
+    private suspend fun known(person: JsonObject, read: PayRead.Known): PayRead = when (engine.payTypeUnread(listOf(person to read.profile), zone)?.single()) {
         null -> PayRead.RulesUnavailable
         true -> PayRead.Failed(offline = false)
         false -> read
@@ -1260,7 +1261,8 @@ class PayData(
         val dueText = if (dueIds.isEmpty()) null else engine.textConstant("TIMESHEET_REVISION_DUE_STATUS") ?: return unavailable
         val shownIds = exportedSheets.filter { it.second in paid }.map { it.first.documentId }.toSet()
         val versions = b.currency?.let { currency ->
-            exportedList.versions(chains.filter { it.shown.text("documentId") in shownIds }, currency) ?: return unavailable
+            val payUnread = exportedSheets.filter { it.second in bookings.payUnread }.map { it.first.documentId }.toSet()
+            exportedList.versions(chains.filter { it.shown.text("documentId") in shownIds }, currency, payUnread) ?: return unavailable
         }.orEmpty()
         val fieldsOfEach = engine.parseTimesheetStatusFieldsEach(exportedSheets.map { it.first.data }) ?: return unavailable
         val exported = exportedSheets.zip(fieldsOfEach) { (sheet, person), fields ->
@@ -1794,7 +1796,7 @@ class PayData(
     }.distinctUntilChanged()
 
     /** [own], or pay the server did not give when [person]'s change of employment type has no day any calendar has (1.190.0). Null: no rulebook answer. */
-    private suspend fun payTypeKnown(person: JsonObject, own: OwnPay): OwnPay? = if (!own.loaded) own else when (engine.payTypeUnread(listOf(person to own.profile))?.single()) {
+    private suspend fun payTypeKnown(person: JsonObject, own: OwnPay): OwnPay? = if (!own.loaded) own else when (engine.payTypeUnread(listOf(person to own.profile), zone)?.single()) {
         null -> null
         true -> OwnPay(profile = null, loaded = false, failed = true)
         false -> own
@@ -2287,14 +2289,14 @@ class PayData(
                     if (read == null) return@map PayLoad.RulesUnavailable
                     if (state != RosterPayProfiles.SwitchLoading) fromRows = state == RosterPayProfiles.Off || (state as? RosterPayProfiles.Read)?.kept != null
                     types = read
-                    PayLoad.Ready(rows.map { row -> read[row.id].let { type -> row.copy(paye = type?.paye, typeNotSet = notSetLabel.takeIf { type?.notSet == true }) } }, b.offline, unread = b.rosterUnread.takeIf { rows.isEmpty() })
+                    PayLoad.Ready(rows.map { row -> read[row.id].let { type -> row.copy(paye = type?.paye, typeNotSet = notSetLabel.takeIf { type?.notSet == true }, payUnread = type?.unread == true) } }, b.offline, unread = b.rosterUnread.takeIf { rows.isEmpty() })
                 }
             }
         })
     }.distinctUntilChanged()
 
-    /** One person's pay type: PAYE or not, or nobody chose one here ([notSet], [idsWithoutType]). */
-    private data class PayType(val paye: Boolean?, val notSet: Boolean)
+    /** One person's pay type: PAYE or not, nobody chose one here ([notSet], [idsWithoutType]), or it could not be read ([unread], [payTypeUnread]). */
+    private data class PayType(val paye: Boolean?, val notSet: Boolean, val unread: Boolean)
 
     /**
      * [payTypes] of [people] from the profiles [state] read. Somebody with none there is asked for by themselves first
@@ -2314,7 +2316,10 @@ class PayData(
         }
     }
 
-    /** Whether each person is PAYE (`isPayeAccount`), by id, with their pay profile laid over their row, or has no type here. Null: no rulebook answer. */
+    /**
+     * Whether each person is PAYE (`isPayeAccount`), by id, with their pay profile laid over their row, or has no type here. Of
+     * somebody whose change of type cannot be read neither is said (web `UsersList`, 1.190.0). Null: no rulebook answer.
+     */
     private suspend fun payTypes(people: List<Pair<JsonObject, JsonObject?>>): Map<String, PayType>? {
         // No profile: the row as it is ([withPay]).
         val profiled = engine.overlayPayProfiles(people.filter { it.second != null }.map { (row, profile) -> OwnTimesheetLabour.timesheetPerson(row) to profile }) ?: return null
@@ -2322,7 +2327,11 @@ class PayData(
         val rows = people.map { (row, profile) -> if (profile == null) OwnTimesheetLabour.timesheetPerson(row) else laid.next() }
         val paye = engine.arePayeAccounts(rows) ?: return null
         val none = engine.idsWithoutType(session, people) ?: return null
-        return people.indices.associate { i -> people[i].first.text("id").orEmpty().let { id -> id to PayType(paye[i].takeIf { id !in none }, id in none) } }
+        val unread = engine.payTypeUnread(people, zone) ?: return null
+        return people.indices.associate { i ->
+            val id = people[i].first.text("id").orEmpty()
+            id to PayType(paye[i].takeIf { id !in none && !unread[i] }, notSet = id in none && !unread[i], unread = unread[i])
+        }
     }
 
     /** A person's overtime requests (`userId ==` them), as the pages read them, newest first (iOS `listenOvertimeRequests`). Null: no answer. */

@@ -41,7 +41,10 @@ import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.files.AttachmentIntake
-import us.projectplanner.android.ui.pay.claims.LocationStrip
+import us.projectplanner.android.ui.files.FakeRedraw
+import us.projectplanner.android.ui.files.PLACE
+import us.projectplanner.android.ui.files.photoWithPlace
+import us.projectplanner.android.ui.files.pickChecks
 import us.projectplanner.android.ui.pay.claims.PreparedEvidence
 import java.io.File
 
@@ -79,6 +82,8 @@ internal class TaskFilesEngine(private val rest: RulebookEngine? = null) : Ruleb
 /** Uploads that answer as told: `Stored` unless held or given an answer. */
 internal class FakeTaskUploads : AttachmentUploads {
     val sent = mutableListOf<Pair<AttachmentPlace, String>>()
+    /** What was in each file sent, by its name. */
+    val bytes = mutableMapOf<String, String>()
     val back = mutableListOf<StoredUpload>()
     val holds = mutableMapOf<String, CompletableDeferred<AttachmentOutcome>>()
     val answers = mutableMapOf<String, ArrayDeque<AttachmentOutcome>>()
@@ -88,10 +93,12 @@ internal class FakeTaskUploads : AttachmentUploads {
     override suspend fun checkBeforeCopy(kind: String, fileName: String, declaredType: String?, sizeBytes: Long): UploadCheckResult? = null
     override suspend fun check(kind: String, source: UploadSource): UploadCheckResult {
         checking?.await()
-        return UploadCheckResult.Allowed(if (source.fileName.endsWith("pdf")) "application/pdf" else "image/jpeg")
+        return UploadCheckResult.Allowed(if (source.fileName.endsWith("pdf")) "application/pdf" else if (source.fileName.endsWith("heic")) "image/heic" else "image/jpeg")
     }
+    override fun picks(kind: String) = pickChecks { check(kind, it) }
     override suspend fun upload(session: Session, place: AttachmentPlace, source: UploadSource, stallMs: Long?, onSent: (Long) -> Unit): AttachmentOutcome {
         sent += place to source.fileName
+        bytes[source.fileName] = source.file.readText()
         assertEquals(45_000L, stallMs)
         progress[source.fileName] = onSent
         return holds[source.fileName]?.await() ?: answers[source.fileName]?.removeFirstOrNull() ?: AttachmentOutcome.Stored(up(source.fileName))
@@ -120,9 +127,11 @@ class TaskFilesControllerTest {
     private var stamps: (UploadSource) -> PreparedEvidence = { PreparedEvidence.Ready(source("stamped.jpg").copy(declaredType = "image/jpeg", photo = true), redrawn = true) }
     private val offered = AttachableAudit("A-7", "Riser cupboard", "Snagging", "P-104 High Street", "Mia Manager", 2, "11 Dec 2026")
 
+    private val redraw = FakeRedraw()
+
     private fun TestScope.files(audits: Boolean = true) = TaskFilesController(
         engine,
-        TaskAttaching(uploads, AttachmentIntake(uploads, "task_attachment", { _, _ -> LocationStrip.Clean }, "location", UnconfinedTestDispatcher(testScheduler)), "not uploaded", { source, type, at -> stampAsked += Triple(source.fileName, type, at); stamps(source) }, if (audits) { _ -> flowOf(AttachableAudits.Ready(listOf(offered))) } else null),
+        TaskAttaching(uploads, AttachmentIntake(uploads, "task_attachment", redraw, "This photo could not be read.", UnconfinedTestDispatcher(testScheduler)), "not uploaded", { source, type, at -> stampAsked += Triple(source.fileName, type, at); stamps(source) }, if (audits) { _ -> flowOf(AttachableAudits.Ready(listOf(offered))) } else null),
         CoroutineScope(backgroundScope.coroutineContext), session,
     ) { alerts += it }
 
@@ -175,7 +184,7 @@ class TaskFilesControllerTest {
         c.close(saved = true)
         runCurrent()
         assertTrue(uploads.back.isEmpty())
-        assertTrue("the app's copies are gone", copies.none { it.file.exists() })
+        assertTrue("the app's copies are gone", copies.none { it.file.exists() } && copies.take(4).none { redraw.of(it).exists() })
         assertNull(c.ui.value)
     }
 
@@ -240,7 +249,7 @@ class TaskFilesControllerTest {
         pick(c, "library.jpg", "cert.pdf")
         assertEquals(listOf(Triple("Photo.jpg", "image/jpeg", 1_797_861_900_000)), stampAsked)
         assertEquals("the stamped copy goes up, not the photo", listOf("stamped.jpg", "library.jpg", "cert.pdf"), c.ui.value!!.files.map { it.name })
-        assertFalse("the photo without a stamp is gone from the phone", shot.file.exists())
+        assertFalse("the photo without a stamp is gone from the phone", redraw.left(shot))
         assertTrue(c.sendAll())
         assertEquals(TaskProof(listOf("https://files.test/stamped.jpg", "https://files.test/library.jpg"), listOf("https://files.test/cert.pdf")), c.proof())
 
@@ -253,6 +262,30 @@ class TaskFilesControllerTest {
         assertEquals(1, stampAsked.size)
     }
 
+    /** A photo with the place it was taken goes up without it, a HEIC's too, in the form and as proof; one the phone can't read never does. */
+    @Test fun aPhotoGoesUpWithoutThePlaceItWasTaken() = runTest {
+        for (proof in listOf(false, true)) {
+            uploads.bytes.clear()
+            redraw.unreadable = { false }
+            val c = files()
+            assertTrue(c.open("T1", "J1", task, proof))
+            val photos = listOf("Site.heic", "Site 2.jpg").map { photoWithPlace(it).also { photo -> c.pick(photo); runCurrent() } }
+            assertTrue(c.sendAll())
+            assertEquals(setOf("Site.jpg", "Site 2.jpg"), uploads.bytes.keys)
+            assertTrue(uploads.bytes.values.none { PLACE in it } && photos.none { it.file.exists() })
+            val before = c.ui.value!!.files
+            redraw.unreadable = { true }
+            val broken = photoWithPlace("Other.heic")
+            c.pick(broken)
+            runCurrent()
+            assertEquals(TaskAlert.Failed("This photo could not be read."), alerts.last())
+            assertEquals(before, c.ui.value!!.files)
+            assertFalse(broken.file.exists())
+            assertTrue(c.sendAll())
+            assertEquals(2, uploads.bytes.size)
+        }
+    }
+
     /** No stamp from the rulebook: the photo waits to be tried again. One that can't be read is refused, and gone. */
     @Test fun aProofPhotoIsNeverAddedWithoutItsStamp() = runTest {
         val c = files()
@@ -262,12 +295,13 @@ class TaskFilesControllerTest {
         val shot = source("Photo.jpg").copy(photo = true, takenAtMs = 5)
         c.pick(shot)
         runCurrent()
-        assertTrue(c.ui.value!!.files.isEmpty() && shot.file.exists())
+        assertTrue("without its place", c.ui.value!!.files.isEmpty() && redraw.of(shot).exists() && !shot.file.exists())
         stamps = stamping
         (alerts.single() as TaskAlert.RulesUnavailable).retry()
         runCurrent()
         assertEquals(listOf("stamped.jpg"), c.ui.value!!.files.map { it.name })
         assertEquals("the same moment", listOf(5L, 5L), stampAsked.map { it.third })
+        assertEquals("drawn once", 1, redraw.asked.size)
 
         stamps = { PreparedEvidence.Refused("This photo could not be read.") }
         val broken = source("Photo.jpg").copy(photo = true, takenAtMs = 6)
@@ -275,7 +309,7 @@ class TaskFilesControllerTest {
         runCurrent()
         assertEquals(TaskAlert.Failed("This photo could not be read."), alerts.last())
         assertEquals(1, c.ui.value!!.files.size)
-        assertFalse(broken.file.exists())
+        assertFalse(broken.file.exists() || redraw.of(broken).exists())
     }
 
     @Test fun leavingTakesBackWhatWentUp() = runTest {
@@ -328,7 +362,7 @@ class TaskFilesControllerTest {
             runCurrent()
             assertTrue(at, c.ui.value!!.files.isEmpty())
             assertTrue("nothing is said of it: $at", alerts.isEmpty())
-            assertFalse("its copy is gone: $at", late.file.exists())
+            assertFalse("its copy is gone: $at", redraw.left(late))
             uploads.checking = null
             engine.counting = null
             engine.silent = emptySet()
@@ -344,7 +378,7 @@ class TaskFilesControllerTest {
         first.pickAudit(offered)
         val (here, gone) = pick(first, "1.jpg", "2.jpg")
         val filled = first.filled()!!
-        assertTrue(here.file.exists() && gone.file.delete())
+        assertTrue(redraw.of(here).exists() && redraw.of(gone).delete())
 
         val again = files()
         assertTrue(again.open("T1", "J1", task, proof = false, before = filled))

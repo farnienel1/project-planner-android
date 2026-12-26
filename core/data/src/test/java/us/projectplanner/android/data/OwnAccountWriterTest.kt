@@ -30,6 +30,7 @@ import us.projectplanner.android.data.offline.partial
 import us.projectplanner.android.data.offline.partialEntry
 import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.FakeSink
+import us.projectplanner.android.data.write.cannedTaxNumberChange
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
@@ -55,18 +56,7 @@ class OwnAccountWriterTest {
             JsonObject(a[0].jsonObject.mapKeys { "notificationPreferences.${it.key}" })
         },
         "sensitiveProfileDocPath" to { a -> JsonPrimitive("users/${a[0].jsonPrimitive.content}/private/taxIds") },
-        // The typed number over the private document's, else over the old copies on the user document (as the contract's cases).
-        "sensitiveProfileChangeFields" to { a ->
-            val o = a[0].jsonObject
-            val stored = o["privateDoc"] as? JsonObject ?: o["legacyUser"] as? JsonObject ?: JsonObject(emptyMap())
-            val changed = o.getValue("changed").jsonObject.filterValues { it !is JsonNull }
-            val numbers = listOf("utrNumber", "vatNumber").associateWith { changed[it] ?: stored[it] ?: JsonPrimitive("") }
-            if (numbers.values.any { it.jsonPrimitive.content.length > 20 }) {
-                JsonObject(mapOf("ok" to JsonPrimitive(false), "error" to JsonPrimitive("too_long")))
-            } else {
-                JsonObject(mapOf("ok" to JsonPrimitive(true), "fields" to JsonObject(numbers + ("updatedByUserId" to o.getValue("updatedByUserId")))))
-            }
-        },
+        cannedTaxNumberChange,
         "SENSITIVE_PROFILE_FIELDS" to { _ -> JsonArray(listOf(JsonPrimitive("utrNumber"), JsonPrimitive("vatNumber"))) },
         "myWorksPicksPath" to { a -> JsonPrimitive("organizations/${a[0].jsonPrimitive.content}/worksListPicks/${a[1].jsonPrimitive.content}") },
         "myWorksPicksWriteFields" to { a -> JsonObject(mapOf(a[0].jsonPrimitive.content to a[1], "updatedAt" to JsonNull)) },
