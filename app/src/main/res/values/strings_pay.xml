@@ -151,7 +151,7 @@
     <string name="pay_custom_view_expenses">View Expenses</string>
     <string name="pay_self_employed_overtime">%1$s is self-employed: their overtime is on their timesheet. Open User Timesheets.</string>
     <string name="pay_self_employed_claims">%1$s is self-employed: these are the entries on their timesheets, read-only.</string>
-    <string name="pay_type_not_set_overtime">%1$s\'s employment type is not set: their overtime is on their timesheet.</string>
+    <string name="pay_type_not_set_overtime">%1$s\'s employment type is not set: their overtime is on their timesheet. Open User Timesheets.</string>
     <string name="pay_type_not_set_claims">%1$s\'s employment type is not set: these are the entries on their timesheets, read-only.</string>
     <string name="pay_total_hours">%1$s: %2$s</string>
 

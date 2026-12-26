@@ -5,8 +5,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -22,7 +24,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.data.write.cannedWorkDocuments
 import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.StoredDocument
 
 /**
  * What [TeamTimesheetFacts] asks the rulebook for the rows of User timesheets, and when it asks nothing. The rules answer
@@ -97,9 +101,9 @@ class TeamTimesheetFactsTest {
     }
 
     private val session = Session("mia", "mia@example.test", "orgA", "Acme", "Europe/London", "manager", json("""{"id":"mia"}"""), json("{}"))
-    private fun TestScope.facts(rules: Map<String, (JsonArray) -> JsonElement> = this@TeamTimesheetFactsTest.rules): TeamTimesheetFacts {
+    private fun TestScope.facts(rules: Map<String, (JsonArray) -> JsonElement> = this@TeamTimesheetFactsTest.rules, pay: PlannedListener = Nothing()): TeamTimesheetFacts {
         val engine = CannedEngine(rules)
-        return TeamTimesheetFacts(engine, OrganizationData(engine, Nothing(), session, flowOf(null), flowOf(emptyList()), backgroundScope, nowMs = { 1796724000000L }), session, Nothing())
+        return TeamTimesheetFacts(engine, OrganizationData(engine, Nothing(), session, flowOf(null), flowOf(emptyList()), backgroundScope, nowMs = { 1796724000000L }), session, pay)
     }
 
     @Test fun onlyTheRecentPayRunsAreCheckedForBookingChanges() = runTest(UnconfinedTestDispatcher()) {
@@ -172,5 +176,57 @@ class TeamTimesheetFactsTest {
             "bookingQueryPlan" to { json("""{"queries":[{"kind":"all","collection":"bookings"}]}""") },
         ))
         assertEquals(TeamBookings.Waiting(failed = false), facts.reads(base, MutableStateFlow(RosterPayProfiles.Loading)).first())
+    }
+
+    /** What the company's bookings and jobs, none of them here, ask on their way in. */
+    private val listRules: Map<String, (JsonArray) -> JsonElement> = mapOf(
+        cannedWorkDocuments,
+        "securitySwitchOn" to { JsonPrimitive(false) },
+        "operativeOwnLeaveEnabled" to { JsonPrimitive(false) },
+        "MEMBER_NAMES_COLLECTION" to { s("memberNames") },
+        "MEMBER_LINE_MANAGERS_COLLECTION" to { s("memberLineManagers") },
+        "addCalendarDayKeys" to { s("2026-12-10") },
+        "organizationDayStartMs" to { JsonPrimitive(1_796_774_400_000) },
+        "taskViewerRole" to { json("{}") },
+        "effectivePermissions" to { json("{}") },
+        "personIdSet" to { strings("mia") },
+        "bookingIdsForAccount" to { strings("mia") },
+        "ownReadIdsForAccount" to { strings("mia") },
+        "bookingLoadStart" to { json("""{"startDayKey":null,"reload":false}""") },
+        "bookingQueryPlan" to { json("""{"queries":[{"kind":"all","collection":"bookings"}]}""") },
+        "jobQueryPlan" to { json("""{"queries":[{"kind":"all","collection":"projects"},{"kind":"all","collection":"smallWorks"}]}""") },
+        "personPayProfileIds" to { a -> JsonArray(listOf(a[0].jsonObject.getValue("id"))) },
+        "personPayProfile" to { a -> a[1].jsonArray.firstOrNull { it.word("subjectId") == a[0].word("id") } ?: JsonNull },
+        "payProfilePath" to { a -> s("organizations/${a[0].jsonPrimitive.content}/payProfiles/${a[1].jsonPrimitive.content}") },
+        "parsePayProfileDocument" to { a -> JsonObject(mapOf("subjectId" to a[0], "fields" to a[1])) },
+    )
+
+    /**
+     * Private pay is off and Vi's own company is another one, so theirs is the only pay asked for (`kept`), and the read of it
+     * failed among the others'. Failed before: nobody asked again, and their rows had no figures until the page was opened anew.
+     */
+    @Test fun aVisitorsFailedPayIsAskedForByItself() = runTest(UnconfinedTestDispatcher()) {
+        val answer = MutableStateFlow(PlannedRows(emptyList(), fromCache = true, failedSources = 1))
+        val paths = mutableListOf<String>()
+        val listener = object : PlannedListener by Nothing() {
+            override fun listenDocument(path: String): Flow<PlannedRows> = answer.also { paths += path }
+        }
+        val b = base.copy(users = users + json("""{"id":"vi","email":"vi@example.test"}"""))
+        fun read(kept: Set<String>?) = mutableListOf<TeamBookings>().also { seen ->
+            backgroundScope.launch { facts(rules + listRules, listener).reads(b, MutableStateFlow(RosterPayProfiles.Read(emptyMap(), answered = emptySet(), kept = kept))).collect { seen += it } }
+            runCurrent()
+        }
+        val seen = read(kept = setOf("vi"))
+        assertEquals(setOf("vi"), (seen.last() as TeamBookings.Ready).payUnread)
+        answer.value = PlannedRows(listOf(StoredDocument("vi", json("""{"dayRate":150}"""))), fromCache = false, failedSources = 0)
+        runCurrent()
+        val ready = seen.last() as TeamBookings.Ready
+        assertEquals(emptySet<String>(), ready.payUnread)
+        assertEquals(setOf("vi"), ready.profiles!!.keys)
+        assertEquals("nobody else is asked for", listOf("organizations/orgA/payProfiles/vi"), paths)
+
+        paths.clear()
+        assertEquals("private pay on: whom this viewer was not given", setOf("ollie", "bad", "vi"), (read(kept = null).last() as TeamBookings.Ready).payUnread)
+        assertTrue(paths.isEmpty())
     }
 }
