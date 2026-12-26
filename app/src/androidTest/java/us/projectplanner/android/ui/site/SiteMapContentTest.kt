@@ -1,9 +1,11 @@
 package us.projectplanner.android.ui.site
 
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -11,13 +13,16 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -377,6 +382,32 @@ class SiteMapContentTest {
         rule.runOnIdle { ui = ui.copy(pinNotSaved = SiteMapPinNotSaved(waiting, SiteMapPinError.Message("This was deleted on another device."))) }
         rule.onNodeWithTag("siteMap.pinNotSaved.title").assertTextEquals(waiting.siteName)
         rule.onNodeWithTag("siteMap.pinNotSaved").assertTextEquals("This was deleted on another device.")
+    }
+
+    /**
+     * Known issue #1541: Android ended the app over one job's dropped pin; "Set pin" on the next job starts with none. The activity
+     * is made again for real: the map is a dialog, and what a dialog keeps is not in Compose's own restoration tester.
+     */
+    @Test fun aPinDroppedForOneJobIsNotTheNextJobsAfterAndroidEndedTheApp() {
+        var pin by mutableStateOf<SiteMapPinDraft?>(SiteMapPinDraft(waiting))
+        // The very same content both times, or Compose would not know it again.
+        val page: @Composable () -> Unit = { SiteMapContent(ui.copy(pin = pin), actions) }
+        rule.activityRule.scenario.onActivity { it.setContent(content = page) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("pinPicker.use").assertIsNotEnabled()
+        rule.onNodeWithTag("pinPicker.map").performTouchInput { click(center) }
+        // The map waits a moment to tell a tap from a double tap.
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithTag("pinPicker.use").assertIsEnabled()
+        // The page keeps what it kept; the view model's open job is gone.
+        rule.activityRule.scenario.recreate()
+        pin = null
+        rule.activityRule.scenario.onActivity { it.setContent(content = page) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("pinPicker.map").assertDoesNotExist()
+        rule.runOnIdle { pin = SiteMapPinDraft(waiting.copy(id = "u3", siteName = "Quay")) }
+        rule.onNodeWithTag("pinPicker.map.pin.site").assertDoesNotExist()
+        rule.onNodeWithTag("pinPicker.use").assertIsNotEnabled()
     }
 
     @Test fun everyJobPlacedHasNoLineAboutIt() {
