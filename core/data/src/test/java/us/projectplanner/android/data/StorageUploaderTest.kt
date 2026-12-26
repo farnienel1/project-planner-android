@@ -218,4 +218,24 @@ class StorageUploaderTest {
         assertEquals(UploadCheckResult.Refused(tooLarge), uploader.checkPickBeforeCopy("paye_claim_evidence", "bill.pdf", "application/pdf", 20))
         assertEquals(null, uploader.checkPickBeforeCopy("paye_claim_evidence", "bill.pdf", "application/pdf", 9))
     }
+
+    /** What `preparePick` is told of each kind of file: a photo is redrawn (its cap is for the redraw), a PDF goes as it is. */
+    @Test fun aPickedPhotoIsToldApartFromAPdf() = runTest {
+        val types = "UPLOAD_ALLOWED_TYPES" to { _: JsonArray -> JsonObject(mapOf("health_safety" to JsonObject(mapOf("maxBytes" to JsonPrimitive(10))))) }
+        fun picks(vararg extra: Pair<String, (JsonArray) -> JsonElement>) = StorageUploader(CannedEngine(answers(mapOf(types, *extra))), FakeStore()).picks("health_safety")
+        val heic = UploadSource(file(*IntArray(26)), "site.heic", "image/heic", photo = false)
+        val pdf = UploadSource(file(0x25, 0x50), "plan.pdf", "application/pdf", photo = false)
+        assertEquals(LogoPhotoCheck.Ready("image/heic", 10), picks().photo(heic))
+        assertEquals(null, picks().photo(pdf))
+        assertEquals(LogoPhotoCheck.Refused(tooLarge), picks().photo(pdf.copy(file = file(*IntArray(11)))))
+        assertEquals(LogoPhotoCheck.Refused("This photo is too large to use."), picks("imageDimensionsFromHeader" to { _ -> JsonObject(mapOf("width" to JsonPrimitive(10000), "height" to JsonPrimitive(6000))) }).photo(heic))
+        // The photo as it goes up is judged on the cap.
+        assertEquals(UploadCheckResult.Refused(tooLarge), picks().asUploaded(heic))
+        assertEquals("Refused: too_large", picks().tooLarge())
+        // No answer is never "not a photo".
+        for (silent in listOf("uploadAllowed", "UPLOAD_ALLOWED_TYPES", "photoPrepareRefusal")) {
+            val engine = CannedEngine(answers(mapOf(types)) - silent)
+            assertEquals(silent, LogoPhotoCheck.RulesUnavailable, StorageUploader(engine, FakeStore()).picks("health_safety").photo(heic))
+        }
+    }
 }

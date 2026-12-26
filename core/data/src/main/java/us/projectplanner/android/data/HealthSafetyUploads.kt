@@ -126,14 +126,14 @@ class HealthSafetyUploads(
     private val online: StateFlow<Boolean>,
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
-    /** A picked and copied file: `uploadAllowed` for `health_safety` on its bytes. */
-    suspend fun check(source: UploadSource): UploadCheckResult = uploader.check(HEALTH_SAFETY_UPLOAD_KIND, source)
+    /** The checks of a picked and copied file (`health_safety`), whose photo is redrawn before it goes up. */
+    val picks: PickChecks = uploader.picks(HEALTH_SAFETY_UPLOAD_KIND)
 
     /** Before a picked file is copied, when the picker told its size: `uploadAllowed` without bytes. Null: go on. */
     suspend fun checkBeforeCopy(fileName: String, declaredType: String?, sizeBytes: Long): UploadCheckResult? =
-        uploader.checkBeforeCopy(HEALTH_SAFETY_UPLOAD_KIND, fileName, declaredType, sizeBytes)
+        uploader.checkPickBeforeCopy(HEALTH_SAFETY_UPLOAD_KIND, fileName, declaredType, sizeBytes)
 
-    /** Whether [contentType] (what [check] answered) is the PDF a toolbox talk needs. Null without an answer. */
+    /** Whether [contentType] (what [picks] answered) is the PDF a toolbox talk needs. Null without an answer. */
     suspend fun isPdf(contentType: String): Boolean? = engine.uploadPdfContentType()?.let { it == contentType }
 
     /**
@@ -190,7 +190,7 @@ class HealthSafetyUploads(
     /** iOS `HSUploadTalkSheet`: Save needs the PDF, "the file people will sign against". */
     private suspend fun talkFileRefusal(file: UploadSource?): HsUploadOutcome? {
         if (file == null) return HsUploadOutcome.PdfNeeded
-        return when (val checked = check(file)) {
+        return when (val checked = picks.asUploaded(file)) {
             is UploadCheckResult.Allowed -> when (isPdf(checked.contentType)) {
                 true -> null
                 false -> HsUploadOutcome.PdfNeeded

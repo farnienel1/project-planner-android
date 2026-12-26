@@ -615,7 +615,7 @@ class DeadlineEditController(
             val result = intake.take(source)
             val now = _form.value?.takeIf { wanted() && it.id == form && !it.busy }
             when {
-                now == null -> intake.drop(source)
+                now == null -> intake.drop(source, result)
                 result is PickResult.Ready -> {
                     _form.value = now.copy(picked = result.file, stored = null)
                     dropFile(now)

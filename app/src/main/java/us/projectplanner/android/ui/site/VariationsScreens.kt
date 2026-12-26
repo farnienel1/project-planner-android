@@ -206,7 +206,7 @@ class VariationsViewModel @Inject constructor(
     fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String) {
         if (data.value != null) return
         data.value = VariationsData(shared.engine, shared.organization(session), shared.listener, session, jobId, kind, viewModelScope)
-        val evidence = VariationEvidenceTools(saving, uploads, uploads, AttachmentIntake.forApp(context, uploads, AttachmentPlace.Variation(jobId).kind))
+        val evidence = VariationEvidenceTools(saving, uploads, uploads, AttachmentIntake.forApp(context, uploads, AttachmentPlace.Variation(jobId).kind, jpegOnly = true))
         val controller = VariationEditorController(shared.engine, saving, MaterialSuggestions(shared.engine), viewModelScope, session, evidence)
         _editor.value = controller
         feed(controller, session, shared)

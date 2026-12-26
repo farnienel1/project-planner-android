@@ -34,7 +34,6 @@ WE KNOW ABOUT THESE
 - A new task isn't yours until you pick your own name.
 - Files over 10 MB are refused, and so are Word files in H&S. Use a PDF.
 - Type a pay rate without a comma: 1250, not 1,250.
-- Some phones save photos as HEIC. The place where such a photo was taken can stay inside it. Set your camera to save JPEG.
 - Home says "Maintenance: Soon". That isn't ready.
 
 PLEASE DON'T
