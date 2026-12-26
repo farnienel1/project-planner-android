@@ -57,7 +57,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.R
 import us.projectplanner.android.data.AccountDeleter
 import us.projectplanner.android.data.AccountDeletionRunner
@@ -170,8 +169,7 @@ class DeleteMyAccountViewModel @Inject constructor(
     }
 
     private suspend fun OrganizationData.storedPeople(): List<JsonObject> =
-        (withTimeoutOrNull(WHOLE_ROSTER_WAIT_MILLIS) { storedRoster.first { it.whole } } ?: storedRoster.first())
-            .rows.documents.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
+        (withTimeoutOrNull(WHOLE_ROSTER_WAIT_MILLIS) { storedRoster.first { it.whole } } ?: storedRoster.first()).people()
 
     private suspend fun makeAdministrator(session: Session, shared: SessionDataViewModel, org: OrganizationData, id: String): UserEditSave {
         val data = EditUserData(shared.engine, shared.listener, session, peopleData(session, shared, config, this), org)

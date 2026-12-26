@@ -494,9 +494,9 @@ class PayDataTest {
 
     /** Whether a saved report still matches (`overtimeReportCheck`, 1.194.2): checked over its own days, not the payrun that runs now. */
     @Test fun aSavedOvertimeReportIsCheckedAgainstTheBookingsOfItsOwnDays() = runTest(timeout = 120.seconds) {
-        // 07:00 to 18:00 on a Monday: past both ends of the working day.
+        // 07:00 to 18:00 on a Monday: past both ends of the working day. On a job: `parseBookingDocument` rejects a booking without one.
         fun longDay(date: String) = mapOf("bookings" to listOf(
-            doc("b1", "operativeId" to "pat", "date" to at("${date}T00:00:00Z"), "timeSlot" to "CUSTOM_HOURS", "workStartTime" to "07:00", "workEndTime" to "18:00", "status" to "Confirmed"),
+            doc("b1", "operativeId" to "pat", "projectId" to "p1", "date" to at("${date}T00:00:00Z"), "timeSlot" to "CUSTOM_HOURS", "workStartTime" to "07:00", "workEndTime" to "18:00", "status" to "Confirmed"),
         ))
         suspend fun item(change: Map<String, List<StoredDocument>>) = ready(data("mia", change = change).overtimeReports("pat").filter { load ->
             (load as? PayLoad.Ready)?.value?.items?.none { it.check == OvertimeReportCheck.Checking } != false
@@ -507,7 +507,7 @@ class PayDataTest {
         assertEquals("booked on one of its days since", OvertimeReportCheck.OutOfDate, changed.check)
         assertEquals("Out of date", changed.outOfDateLabel)
         assertEquals("Out of date: a booking changed after this report was generated. Generate a replacement report.", changed.rows.text("outOfDateNote"))
-        assertEquals("and the first says nothing of it", null, item(emptyMap()).rows.text("outOfDateNote"))
+        assertEquals("and the first says nothing of it", "", item(emptyMap()).rows.text("outOfDateNote"))
     }
 
     @Test fun theOvertimeUsersAreTheLineManagersReports() = runTest(timeout = 120.seconds) {

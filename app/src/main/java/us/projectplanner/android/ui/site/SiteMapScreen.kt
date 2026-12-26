@@ -292,15 +292,18 @@ private fun MapPage(ui: SiteMapUi, actions: SiteMapActions) {
     }
     if (listing && page != null) UnplacedSheet(page.unplaced, actions, onClose = { listing = false })
     ui.pin?.let { draft ->
-        PinPickerDialog(
-            pin = null,
-            // Opens where the site map is looking (iOS `initialCoordinate: region.center`).
-            start = map?.centre ?: page?.office ?: page?.capital,
-            onCancel = actions.onClosePin,
-            onUse = actions.onUsePin,
-            saving = draft.saving,
-            message = draft.error?.let { pinErrorText(it) },
-        )
+        // The pin dropped is kept under its job: it is never on another job's map after Android ended the app (known issue #1541).
+        key(draft.job.kind, draft.job.id) {
+            PinPickerDialog(
+                pin = null,
+                // Opens where the site map is looking (iOS `initialCoordinate: region.center`).
+                start = map?.centre ?: page?.office ?: page?.capital,
+                onCancel = actions.onClosePin,
+                onUse = actions.onUsePin,
+                saving = draft.saving,
+                message = draft.error?.let { pinErrorText(it) },
+            )
+        }
     }
     ui.pinNotSaved?.takeUnless { LocalAppLockCovering.current }?.let { late ->
         AlertDialog(

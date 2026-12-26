@@ -295,6 +295,98 @@ class EditUserControllerTest {
         assertTrue("the save went on to its answer", controller.closed.value)
     }
 
+    // MARK: - A box put back to what it opened with (known issue #1561)
+
+    private fun named(first: String, surname: String, mobile: String, email: String) =
+        json("""{"id":"o1","firstName":"$first","surname":"$surname","mobileNumber":"$mobile","email":"$email"}""")
+
+    private val opened = ready().copy(person = named("Olly", "Operative", "0700", "o@x.test"), canChangeMobile = true, canChangeEmail = true)
+
+    /** The same person once a colleague has changed everything of them. */
+    private val colleagues = opened.copy(
+        person = named("Oliver", "Opper", "0799", "new@x.test"), permissionRows = listOf(row("materials", false), row("siteAudit", true), row("projects", true, editable = false)),
+        allowance = opened.allowance.copy(on = false), active = false, tradePreset = "Other", tradeCustom = "Rigger", selectedLineManagerIds = listOf("m2"),
+    )
+
+    /** Each box changed and changed back: it is no change, whenever a colleague saved another value (web compares with the form as it was opened). */
+    @Test
+    fun aBoxPutBackToWhatItOpenedWithFollowsWhatIsStored() = runTest {
+        val boxes = mapOf<String, List<EditUserController.() -> Unit>>(
+            "first name" to listOf({ setFirstName("Ol") }, { setFirstName("Olly") }),
+            "surname" to listOf({ setSurname("") }, { setSurname("Operative") }),
+            "mobile" to listOf({ setMobile("0711") }, { setMobile("0700") }),
+            "email" to listOf({ setEmail("p@x.test") }, { setEmail("o@x.test") }),
+            "toggle" to listOf({ setToggle("materials", false) }, { setToggle("materials", true) }),
+            "allowance" to listOf({ setAllowance(false) }, { setAllowance(true) }),
+            "active" to listOf({ setActive(false) }, { setActive(true) }),
+            "trade" to listOf({ setTradePreset("Other") }, { setTradePreset("Electrician") }),
+            "line managers" to listOf({ setLineManagers(listOf("m3"), none = false) }, { setLineManagers(listOf("m1"), none = false) }),
+        )
+        val theirs = start(colleagues).ui
+        for ((box, steps) in boxes) for (before in listOf(true, false)) {
+            val run = start(opened)
+            steps.dropLast(1).forEach { run.controller.it() }
+            runCurrent()
+            assertTrue("$box: changed", run.ui.canSave)
+            if (before) run.state.value = colleagues
+            runCurrent()
+            steps.last()(run.controller)
+            runCurrent()
+            if (!before) run.state.value = colleagues
+            runCurrent()
+            assertEquals("$box, a colleague ${if (before) "before" else "after"}", theirs, run.ui)
+            assertFalse(box, run.ui.canSave)
+        }
+        // Done on the line managers without a change.
+        val done = start(opened)
+        done.controller.setLineManagers(listOf("m1"), none = false)
+        done.state.value = colleagues
+        runCurrent()
+        assertEquals(theirs, done.ui)
+        // Spaces around the same name are none either, though they are being typed.
+        val spaces = start(opened)
+        spaces.controller.setFirstName("Olly ")
+        spaces.state.value = colleagues
+        runCurrent()
+        assertFalse(spaces.ui.canSave)
+        assertEquals("Olly ", spaces.ui.name!!.firstName)
+    }
+
+    /** What the page has followed meanwhile is what the next change starts from: the old value typed in place of a colleague's is a change. */
+    @Test
+    fun theOldValueInPlaceOfAColleaguesIsAChange() = runTest {
+        val run = start(opened)
+        run.state.value = colleagues
+        runCurrent()
+        run.controller.setMobile("0700")
+        run.controller.setToggle("materials", true)
+        runCurrent()
+        assertTrue(run.ui.canSave)
+        run.controller.save()
+        runCurrent()
+        val saved = run.editing.saves.single()
+        assertEquals("0700" to mapOf("materials" to true, "siteAudit" to true), saved.mobile to saved.toggles)
+    }
+
+    /** Once a save was stored and the page stays open, putting the box back is a change of what is stored now; after a refused one it is none. */
+    @Test
+    fun afterASaveABoxOpensWithWhatWasSaved() = runTest {
+        val off = opened.copy(permissionRows = listOf(row("materials", false), row("siteAudit", false), row("projects", true, editable = false)))
+        for ((answer, stored) in listOf(UserEditSave.SavedRowNotUpdated(null) to true, UserEditSave.Failed("LATER", partly = true) to true, UserEditSave.Refused("NO") to false)) {
+            val run = start(opened, FakeEditing(answer))
+            run.controller.setToggle("materials", false)
+            runCurrent()
+            run.controller.save()
+            runCurrent()
+            if (stored) run.state.value = off
+            runCurrent()
+            run.controller.setToggle("materials", true)
+            runCurrent()
+            assertEquals("$answer", stored, run.ui.draft.toggles == mapOf("materials" to true))
+            assertTrue(run.ui.rows.first().value)
+        }
+    }
+
     @Test
     fun nothingChangedOffersNoSave() = runTest {
         val run = start()

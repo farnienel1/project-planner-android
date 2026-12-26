@@ -113,6 +113,36 @@ class EditUserLeaveTest {
         assertFalse(run.ui.canSave)
     }
 
+    /** Known issue #1561: the figures put back are no change, whatever a colleague has set since. */
+    @Test fun figuresPutBackToWhatTheyOpenedWithFollowWhatIsStored() = runTest {
+        val mine = figures.copy(startDayKey = "2026-05-11")
+        val theirs = ready(LeaveEntitlement(30.0, 4, 3, carriesOver = true, startDayKey = "2026-06-01"))
+        val shown = start(theirs).ui.entitlement
+        val boxes = mapOf<String, List<EditUserController.() -> Unit>>(
+            "days" to listOf({ setLeaveDays("2") }, { setLeaveDays("25") }),
+            "start month" to listOf({ setLeaveStartMonth(4) }, { setLeaveStartMonth(1) }),
+            "end month" to listOf({ setLeaveEndMonth(3) }, { setLeaveEndMonth(12) }),
+            "carries over" to listOf({ setLeaveCarriesOver(true) }, { setLeaveCarriesOver(false) }),
+            "start date" to listOf({ setStartDate(null) }, { setStartDate("2026-05-11") }),
+        )
+        for ((box, steps) in boxes) for (before in listOf(true, false)) {
+            val states = MutableStateFlow<EditUserState>(ready(mine))
+            val run = Run(EditUserController(backgroundScope, session, FakeEditing(), FakeRules(), states), FakeEditing())
+            runCurrent()
+            steps.first()(run.controller)
+            runCurrent()
+            assertTrue("$box: changed", run.ui.canSave)
+            if (before) states.value = theirs
+            runCurrent()
+            steps.last()(run.controller)
+            runCurrent()
+            states.value = theirs
+            runCurrent()
+            assertEquals("$box, before: $before", shown, run.ui.entitlement)
+            assertFalse("$box, before: $before", run.ui.canSave)
+        }
+    }
+
     @Test fun theEditorShowsOnlyWhileTheAllowanceIsOnAndForWhoeverMayChangeIt() = runTest {
         assertNull(start(ready(entitlement = null)).ui.entitlement)
         assertNull(start(ready(allowanceOn = false)).ui.entitlement)

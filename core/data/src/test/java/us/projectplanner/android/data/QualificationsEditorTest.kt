@@ -4,11 +4,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -30,6 +32,7 @@ import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.cannedUploadStalled
 import us.projectplanner.android.data.write.cannedWriteRules
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.StoredDocument
@@ -47,7 +50,12 @@ class QualificationsEditorTest {
     private class FakeStore : ObjectStore {
         val puts = mutableListOf<String>()
         val deletes = mutableListOf<String>()
-        override suspend fun put(path: String, file: File, contentType: String) { puts += path }
+        /** True: a put never finishes (until cancelled). */
+        var hang = false
+        override suspend fun put(path: String, file: File, contentType: String) {
+            puts += path
+            if (hang) awaitCancellation()
+        }
         override suspend fun delete(path: String) { deletes += path }
     }
 
@@ -85,7 +93,7 @@ class QualificationsEditorTest {
     private var mayChangePay = true
     private val payAsked = mutableListOf<JsonArray>()
 
-    private val rules: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf<String, (JsonArray) -> JsonElement>(
+    private val rules: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + cannedUploadStalled + mapOf<String, (JsonArray) -> JsonElement>(
         "offlineAvailability" to { _ -> JsonPrimitive("onlineOnly") },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
         "organizationDayStartMs" to { a -> JsonPrimitive(Instant.parse("${a[0].jsonPrimitive.content}T00:00:00Z").toEpochMilli()) },
@@ -214,7 +222,7 @@ class QualificationsEditorTest {
         val store = FakeStore()
         val reader = FakeReader(DocumentRead.Missing)
         val editor = QualificationsEditor(
-            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000, authUid = { signedIn }), reader, StorageUploader(engine, store),
+            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000, authUid = { signedIn }), reader, StorageUploader(engine, store, Dispatchers.Unconfined),
             { "https://files.test/new.pdf" }, OfflineGate(engine), MutableStateFlow(online),
             afterwards = CoroutineScope(Dispatchers.Unconfined), nowMs = { 1_000L }, newId = { "NEW" },
         )
@@ -372,6 +380,18 @@ class QualificationsEditorTest {
         assertEquals(expected, r.editor.deleteLibraryEntry(session, "Q1"))
         assertEquals(0, r.sink.transactionRuns)
         assertTrue(r.store.puts.isEmpty())
+    }
+
+    /** Known issue #1549: on a dead signal it ends after a minute with nothing sent, and leaves no file behind. */
+    @Test
+    fun aCertificateThatStandsStillIsGivenUp() = runTest {
+        val r = rig()
+        r.store.hang = true
+        val outcome = withTimeoutOrNull(10 * 60_000L) { r.editor.uploadCertificate(session, "op1", "Q1", pdf()) }
+        assertEquals(QualificationOutcome.Failed("Card.pdf stopped uploading. Check your connection and retry."), outcome)
+        assertEquals("a minute after it stood still", 60_000L, testScheduler.currentTime)
+        assertEquals(listOf(newFile), r.store.deletes)
+        assertTrue(r.sink.committedUpdates.isEmpty())
     }
 
     @Test

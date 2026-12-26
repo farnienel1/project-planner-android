@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.runtime.key
 import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -105,7 +106,8 @@ internal fun MaterialLineEditorContent(
     onMeasure: (String) -> Unit,
     onDay: (String) -> Unit,
     onRetryUnits: () -> Unit,
-) {
+) = key(ui.opened?.id) {
+    // Under its line: the calendar and the day marked on it are never another line's after Android ended the app (known issue #1543).
     val form = ui.form
     var picking by rememberSaveable { mutableStateOf(false) }
     PPPage(

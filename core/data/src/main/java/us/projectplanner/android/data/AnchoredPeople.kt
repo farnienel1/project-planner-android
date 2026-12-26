@@ -13,6 +13,7 @@ import us.projectplanner.android.rulebook.RosterAnchors
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.WeeklyReportWords
+import us.projectplanner.android.rulebook.documentOrganizationIds
 import us.projectplanner.android.rulebook.effectivePermissions
 import us.projectplanner.android.rulebook.isActiveHere
 import us.projectplanner.android.rulebook.memberDetailsPath
@@ -23,7 +24,9 @@ import us.projectplanner.android.rulebook.organizationLevelFor
 import us.projectplanner.android.rulebook.organizationPayPeople
 import us.projectplanner.android.rulebook.ownDocumentCountsIn
 import us.projectplanner.android.rulebook.ownStaffRows
+import us.projectplanner.android.rulebook.parseUsers
 import us.projectplanner.android.rulebook.rosterAnchors
+import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.weeklyReportWords
 import us.projectplanner.android.rulebook.withMemberNames
@@ -237,6 +240,58 @@ internal suspend fun RulebookEngine.personHere(
 internal suspend fun RulebookEngine.namedHere(reads: UserDeleteReads, organizationId: String, people: List<JsonObject>): List<JsonObject>? {
     val entries = reads.collection(organizationId, memberNamesCollection() ?: return null)
     return if (entries.isNullOrEmpty()) people else withMemberNames(people, entries)
+}
+
+/**
+ * On a person's row: their account was read and names no company (RULEBOOK §11, 1.197.0, P950). Never there with another value,
+ * nor on the row of somebody whose account was not read, was refused or is gone: that alone says nothing of the company.
+ */
+private const val NAMES_NO_COMPANY = "accountNamesNoCompany"
+
+/** [row] with [NAMES_NO_COMPANY] when [none], and without it otherwise, whatever is stored under that name. */
+internal fun namingNoCompany(row: JsonObject, none: Boolean): JsonObject = when {
+    none -> JsonObject(row + (NAMES_NO_COMPANY to JsonPrimitive(true)))
+    NAMES_NO_COMPANY in row -> JsonObject(row - NAMES_NO_COMPANY)
+    else -> row
+}
+
+/** Whether [row] says that ([NAMES_NO_COMPANY]). */
+internal fun namesNoCompany(row: JsonObject): Boolean = row[NAMES_NO_COMPANY] == JsonPrimitive(true)
+
+/**
+ * The ids of those of [read] whose account names no company, by `documentOrganizationId` of the `organizationId` as stored. [read]:
+ * users documents just read, before the open company is filled in for anybody. Null: no answer.
+ */
+internal suspend fun RulebookEngine.accountsNamingNoCompany(read: List<StoredDocument>): Set<String>? {
+    val named = documentOrganizationIds(read.map { it.data["organizationId"] }) ?: return null
+    return read.filterIndexed { i, _ -> named[i] == null }.mapTo(LinkedHashSet()) { it.id }
+}
+
+/** [parseUsers] of [people], each saying of their account what their document here says ([NAMES_NO_COMPANY]): the reader leaves it out. */
+internal suspend fun RulebookEngine.parseAccounts(people: List<StoredDocument>, timeZone: String): List<JsonObject>? {
+    val none = people.filter { namesNoCompany(it.data) }.mapTo(HashSet()) { it.id }
+    return parseUsers(people, null, timeZone)?.map { namingNoCompany(it, it.text("id") in none) }
+}
+
+/**
+ * [roster] (`parseUserDocument` rows, every account of the company) as `superAdminSuccessors` and `superAdminPromotable` take it
+ * (RULEBOOK §11, 1.197.0): the people list (`rosterPeople`) first, then every other account, each once. Of several accounts on one
+ * email the first of this company decides, so those left over never stand in the database's order: `rosterPeople` ranks them
+ * among themselves too. Null: no answer.
+ */
+internal suspend fun RulebookEngine.peopleListFirst(roster: List<JsonObject>): List<JsonObject>? {
+    fun id(row: JsonObject) = row.text("id")?.lowercase()
+    val ordered = mutableListOf<JsonObject>()
+    var left = roster
+    while (true) {
+        val kept = rosterPeople(left)?.people ?: return null
+        val ids = kept.mapTo(HashSet(), ::id)
+        val rest = left.filterNot { id(it) in ids }
+        if (rest.size == left.size) return ordered
+        ordered += kept
+        left = rest
+        if (left.isEmpty()) return ordered
+    }
 }
 
 /** The people on a company's roster whom its own list does not give: [roles] is their `members` entry by id. */

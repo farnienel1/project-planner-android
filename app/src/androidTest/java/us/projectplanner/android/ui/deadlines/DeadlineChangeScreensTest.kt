@@ -37,6 +37,7 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.DeadlinePerson
 import us.projectplanner.android.data.DeadlineSave
 import us.projectplanner.android.rulebook.DeadlineListChoices
+import us.projectplanner.android.ui.AppEnded
 import us.projectplanner.android.ui.AskedKeyboard
 import us.projectplanner.android.ui.OnPhone
 import us.projectplanner.android.ui.SmallPhoneSize
@@ -190,6 +191,18 @@ class DeadlineChangeScreensTest {
         rule.onNodeWithTag("deadline.complete").performClick()
         rule.onNodeWithTag("deadline.edit").performClick()
         assertEquals(listOf("progress 75", "reschedule", "complete", "edit"), events)
+    }
+
+    /** Known issue #1545: somebody else moved it on while Android had the app ended: no step of the old progress is offered for saving. */
+    @Test fun aDeadlineMovedOnMeanwhileOffersNothingToSave() {
+        val app = AppEnded<DeadlineCardUi>(rule) { card -> DeadlineDetailContent(page(card ?: open.copy(progressPercent = 50)), "d1", onBack = {}, actions = actions()) }
+        app.open(open)
+        rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.progress"))
+        rule.onNodeWithTag("deadline.progress.25").assertIsSelected()
+        app.end()
+        rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.progress"))
+        rule.onNodeWithTag("deadline.progress.50").assertIsSelected()
+        rule.onNodeWithTag("deadline.saveProgress").assertDoesNotExist()
     }
 
     /** iOS `DLProgressPicker`: five steps of one width on one line. */

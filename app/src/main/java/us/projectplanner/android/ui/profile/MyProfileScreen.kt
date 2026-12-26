@@ -245,7 +245,7 @@ class MyProfileViewModel internal constructor(
         editState.update { it.discarded() }
     }
 
-    fun mobileChanged(text: String) = editState.update { it.copy(mobile = text, mobileNote = null) }
+    fun mobileChanged(text: String) = editState.update { it.withMobile(text, (profile.value as? AccountLoad.Ready)?.value) }
 
     /** What is typed and not saved, for `KeepFilledForm`; never the VAT and UTR numbers ([FilledProfile]). */
     fun filled(): String? = editState.value.takeIf { !it.saving }?.filled()?.asFilled()
@@ -349,7 +349,7 @@ class MyProfileViewModel internal constructor(
                     // The person left with Continue while this was saving: keep only what was queued.
                     editState.update { it.copy(saving = false, queued = q) }
                 } else {
-                    editState.update { it.copy(saving = false, mobile = m, vat = v, utr = u, queued = q, mobileNote = mn, billingNote = bn) }
+                    editState.update { it.copy(saving = false, mobile = m, mobileOpened = it.mobileOpened.takeIf { m != null }, vat = v, utr = u, queued = q, mobileNote = mn, billingNote = bn) }
                 }
                 unsaved.value = listOfNotNull(mn?.lateReason(mobile = true), bn?.lateReason(mobile = false))
             }

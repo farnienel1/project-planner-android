@@ -170,7 +170,7 @@ class ClientsJobTypesRulesEmulatorTest {
         // The server's own refusal: the app asks no rule first.
         assertEquals(JobTypeSave.Failed(noPermission()), jobTypes(operative).add(rig().session(operative), "Mine", names()))
         assertEquals(setOf("Roofing", "Heritage"), names().toSet())
-        assertEquals(JobTypeSave.Saved, jobTypes(admin).remove(rig().session(admin), "Roofing"))
+        assertEquals(JobTypeSave.Saved, jobTypes(admin).remove(rig().session(admin), "Roofing", jobs = Live.Rows(emptyList(), fromCache = false, failedSources = 0)))
         assertEquals(listOf("Heritage"), names())
         assertEquals(rig().org, rig().stored(admin.db, "organizations/${rig().org}/settings/jobTypes")?.text("organizationId"))
     }

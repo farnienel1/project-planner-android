@@ -155,11 +155,11 @@ class UserEditorTradeTest {
     private val reads = FakeReads(StoredRowRead.Found(row))
     private val engine = RecordingEngine(answers)
 
-    private fun editor(copier: Boolean = true, engine: RecordingEngine = this.engine, listener: PlannedListener = NoListener()): UserEditor {
+    private fun editor(copier: Boolean = true, engine: RecordingEngine = this.engine, listener: PlannedListener = NoListener(), accounts: UserDeleteReads = AddressReads()): UserEditor {
         val writer = FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000)
         return UserEditor(
             engine, writer, listener, MutableStateFlow(true), readWaitMillis = 1_000,
-            rowCopier = if (copier) LinkedRowCopier(engine, writer, reads) else null, reads = AddressReads(),
+            rowCopier = if (copier) LinkedRowCopier(engine, writer, reads) else null, reads = accounts,
         )
     }
 
@@ -286,6 +286,30 @@ class UserEditorTradeTest {
         assertEquals("staff", input["actor"]!!.jsonPrimitive.content)
         assertEquals(JsonPrimitive(false), input["user"]!!.jsonObject["isActive"])
         assertEquals(listOf("users/U1", "organizations/org1/operatives/op1"), sink.written.map { it.first })
+    }
+
+    /** Known issue #1564: a colleague turned them off or on while this save ran. Their entry gets the status they have now, never the page's. */
+    @Test fun theirRowGetsTheStatusTheyHaveNow() = runTest {
+        val reader = "parseUserDocument" to { a: JsonArray -> JsonObject(mapOf<String, JsonElement>("isActive" to JsonPrimitive(true)) + a[1].jsonObject + ("id" to a[0])) }
+        fun with(on: Boolean, of: JsonObject) = JsonObject(of + ("isActive" to JsonPrimitive(on)))
+        val account = JsonObject(stored - "id")
+        val trade = TradePick("Other", "Estimator")
+        for ((page, now, expected) in listOf(Triple(true, with(false, account), false), Triple(false, with(true, account), true), Triple(false, JsonObject(account - "isActive"), true))) {
+            val engine = RecordingEngine(answers + reader)
+            val out = editor(engine = engine, accounts = AddressReads(documents = mapOf("users/U1" to now)))
+                .save(session, UserEdit(loaded(linkedRow = LinkedRowInputs(with(page, person), listOf(person), listOf(row), privatePay = true)), trade = trade))
+            assertEquals(UserEditSave.Saved(), out)
+            val copied = engine.args("linkedRosterRowProfileFields")[0].jsonObject.getValue("user").jsonObject
+            assertEquals(JsonPrimitive(expected) to JsonPrimitive("Other"), copied["isActive"] to copied["tradeTypePreset"])
+        }
+        // What this save itself changed stands, whichever read is the newer.
+        val off = RecordingEngine(answers + reader)
+        assertEquals(UserEditSave.Saved(), editor(engine = off, accounts = AddressReads(documents = mapOf("users/U1" to account))).save(session, UserEdit(loaded(), active = false)))
+        assertEquals(JsonPrimitive(false), off.args("linkedRosterRowProfileFields")[0].jsonObject.getValue("user").jsonObject["isActive"])
+        // Not read: saved, and the entry is said not to be; the next Save tries it again.
+        sink.written.clear()
+        assertEquals(UserEditSave.SavedRowNotUpdated("offline"), editor(engine = RecordingEngine(answers + reader), accounts = AddressReads(failing = setOf("users/U1"))).save(session, UserEdit(loaded(), trade = trade)))
+        assertEquals(listOf("users/U1"), sink.written.map { it.first })
     }
 
     @Test fun aFailedCopyStillSavesVatAndUtrAndSaysTheRowWasNotUpdated() = runTest {

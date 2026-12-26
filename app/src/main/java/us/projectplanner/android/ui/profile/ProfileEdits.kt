@@ -97,6 +97,8 @@ data class FilledProfile(
 data class ProfileEdit(
     /** The mobile number as typed; null while it follows the stored one. */
     val mobile: String? = null,
+    /** The number the box had when [mobile] was first typed ([withMobile]). */
+    val mobileOpened: String? = null,
     val vat: SensitiveDraft = SensitiveDraft(),
     val utr: SensitiveDraft = SensitiveDraft(),
     val queued: QueuedValues = QueuedValues(),
@@ -112,8 +114,18 @@ data class ProfileEdit(
 
     fun mobileShown(p: MyProfile): String = mobile ?: savedMobile(p)
 
-    /** iOS `mobileDirty`: the trimmed draft differs from the saved number. */
-    fun mobileDirty(p: MyProfile): Boolean = mobile != null && mobile.trim() != savedMobile(p)
+    /**
+     * With [text] in the mobile box ([p]: the profile it is typed over). Back at the number the box had, it is no change and follows
+     * the stored one again: a number saved elsewhere meanwhile stays.
+     */
+    fun withMobile(text: String, p: MyProfile?): ProfileEdit {
+        val had = mobileOpened?.takeIf { mobile != null } ?: p?.let(::savedMobile)
+        val typed = text.takeIf { it != had }
+        return copy(mobile = typed, mobileOpened = had.takeIf { typed != null }, mobileNote = null)
+    }
+
+    /** iOS `mobileDirty`: the trimmed draft differs from the saved number, and from the one the box had before. */
+    fun mobileDirty(p: MyProfile): Boolean = mobile != null && mobile.trim() != savedMobile(p) && mobile.trim() != mobileOpened?.trim()
 
     fun vatSaved(p: MyProfile): String = queued.vat ?: p.vatSaved
 
@@ -135,7 +147,7 @@ data class ProfileEdit(
      * iOS `ProfileLeaveGuard.onLeave` (Continue on "Unsaved changes"): the drafts and the notes go; what was queued
      * offline (a real pending write), a save in flight and [maxLength] stay.
      */
-    fun discarded(): ProfileEdit = copy(mobile = null, vat = SensitiveDraft(), utr = SensitiveDraft(), mobileNote = null, billingNote = null, notKept = null)
+    fun discarded(): ProfileEdit = copy(mobile = null, mobileOpened = null, vat = SensitiveDraft(), utr = SensitiveDraft(), mobileNote = null, billingNote = null, notKept = null)
 
     /** With [vat] entered again or removed: what was said of the last Save goes, and [notKept] names only the UTR number, if that is still missing. */
     fun withVat(vat: SensitiveDraft): ProfileEdit = copy(vat = vat, billingNote = null, notKept = notKept?.copy(vat = false)?.takeIf { it.utr })

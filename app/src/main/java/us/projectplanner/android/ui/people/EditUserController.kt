@@ -124,7 +124,63 @@ data class EditUserDraft(
     val rowEmail: String? = null,
     /** That save changed their mobile number: the one the row may still have ([UserEdit.retryMobile]). */
     val rowMobile: String? = null,
+    /** What each box changed here had when it was first changed ([changedTo]); null while none is, and after a save that wrote. */
+    val opened: EditUserDraft? = null,
 )
+
+/**
+ * This draft changed to [next], less each box that is back at what it had when it was first changed: that is no change, and the box
+ * follows what is stored again, so what a colleague saved meanwhile stays (web `EditUserProfile` compares with the form as it was
+ * opened). [shown]: what the boxes have that nobody has changed here. The VAT and UTR numbers are typed over an empty box, so there
+ * is nothing to go back to.
+ */
+internal fun EditUserDraft.changedTo(next: EditUserDraft, shown: EditUserDraft): EditUserDraft {
+    val before = this
+    /** The box as changed and what it had before, or neither. */
+    fun <T : Any> box(same: (T, T) -> Boolean = { a, b -> a == b }, of: (EditUserDraft) -> T?): Pair<T?, T?> {
+        val value = of(next) ?: return null to null
+        val had = before.opened?.takeIf { of(before) != null }?.let(of) ?: of(shown)
+        return if (had != null && same(value, had)) null to null else value to had
+    }
+    val lineManagers = box({ a, b -> a.none == b.none && a.ids.toSet() == b.ids.toSet() }) { it.lineManagers }
+    val toggles = next.toggles.keys.associateWith { field -> box { it.toggles[field] } }
+    val annualLeave = box { it.annualLeave }
+    val active = box { it.active }
+    val trade = box { it.trade }
+    val days = box { it.leave.daysText }
+    val start = box { it.leave.startMonth }
+    val end = box { it.leave.endMonth }
+    val carriesOver = box { it.leave.carriesOver }
+    val startDay = box { it.leave.startDay }
+    val type = box { it.employmentType }
+    val rate = box { it.rateText }
+    val firstName = box { it.firstName }
+    val surname = box { it.surname }
+    val mobile = box { it.mobile }
+    val email = box { it.email }
+    fun <T> Map<String, T?>.known() = mapNotNull { (field, on) -> on?.let { field to it } }.toMap()
+    val had = EditUserDraft(
+        lineManagers.second, toggles.mapValues { it.value.second }.known(), annualLeave.second, active.second, trade = trade.second,
+        leave = LeaveEntitlementChange(days.second, start.second, end.second, carriesOver.second, startDay.second),
+        employmentType = type.second, rateText = rate.second, firstName = firstName.second, surname = surname.second, mobile = mobile.second, email = email.second,
+    )
+    return next.copy(
+        lineManagers = lineManagers.first, toggles = toggles.mapValues { it.value.first }.known(), annualLeave = annualLeave.first, active = active.first, trade = trade.first,
+        leave = LeaveEntitlementChange(days.first, start.first, end.first, carriesOver.first, startDay.first),
+        employmentType = type.first, rateText = rate.first, firstName = firstName.first, surname = surname.first, mobile = mobile.first, email = email.first,
+        opened = had.takeIf { it != EditUserDraft() },
+    )
+}
+
+/** Without the texts that are only written another way than what their box had before: spaces around it, "25.0" for "25". */
+private fun EditUserDraft.meant(): EditUserDraft {
+    val had = opened ?: return this
+    fun String?.unless(before: String?) = takeUnless { it != null && before != null && it.trim() == before.trim() }
+    return copy(
+        firstName = firstName.unless(had.firstName), surname = surname.unless(had.surname), mobile = mobile.unless(had.mobile), email = email.unless(had.email),
+        leave = leave.copy(daysText = leave.daysText?.takeUnless { days -> had.leave.daysText?.let { sameFigure(days, it) } == true }),
+    )
+}
 
 /** What Edit user asks before a change is saved (iOS `EditUserDialogModifier`): nearly always about their pay. */
 sealed interface PayQuestion {
@@ -657,10 +713,11 @@ class EditUserController(
     }
 
     /**
-     * What a save of [d] writes: only what differs from what was loaded, and only in the sections `editUserAccess` lets
+     * What a save of [draft] writes: only what differs from what was loaded, and only in the sections `editUserAccess` lets
      * the viewer change ([EditUserState.Ready.sections], P226). [rate]: the new rate, as [readRate] read it.
      */
-    private fun edit(loaded: EditUserState.Ready, d: EditUserDraft, rate: Answered<Double>?): UserEdit {
+    private fun edit(loaded: EditUserState.Ready, draft: EditUserDraft, rate: Answered<Double>?): UserEdit {
+        val d = draft.meant()
         val sections = loaded.sections
         val pick = d.lineManagers?.takeUnless { it.none == loaded.hasNoLineManager && it.ids.toSet() == loaded.selectedLineManagerIds.toSet() }
         val editable = if (sections.permissions) loaded.permissionRows.filter { it.editable } else emptyList()
@@ -702,7 +759,7 @@ class EditUserController(
 
     /**
      * The rate box as the rulebook reads it. [change]: the amount typed, or `Answered(null)` when the box was cleared; null when it
-     * is the stored one or untouched. [refused]: why the text cannot be read, which never clears the rate.
+     * is the stored one, the one the box had before it was changed, or untouched. [refused]: why the text cannot be read, which never clears the rate.
      */
     private class RateRead(val change: Answered<Double>? = null, val refused: String? = null)
 
@@ -712,10 +769,11 @@ class EditUserController(
         val text = d.rateText
         if (pay == null || text == null) return RateRead()
         val stored = pay.amount.amount
+        val had = d.opened?.rateText?.let { rules.typedRate(it, stored) ?: return null } as? TypedAmount.Amount
         val typed = rules.typedRate(text, stored) ?: return null
         if (typed is TypedAmount.Refused) return RateRead(refused = typed.message)
         val amount = (typed as? TypedAmount.Amount)?.value
-        return RateRead(change = if (amount == stored) null else Answered(amount))
+        return RateRead(change = if (amount == stored || (had != null && amount == had.value)) null else Answered(amount))
     }
 
     private fun sameName(a: NameEdit, b: NameEdit) = a.firstName.trim() == b.firstName.trim() && a.surname.trim() == b.surname.trim()
@@ -769,8 +827,21 @@ class EditUserController(
     private fun edited(change: (EditUserDraft) -> EditUserDraft) {
         refusal.value = null
         asking.update { it.copy(rateError = null) }
-        draft.update(change)
+        val loaded = latest.value as? EditUserState.Ready ?: return draft.update(change)
+        changed(loaded, change)
     }
+
+    private fun changed(loaded: EditUserState.Ready, change: (EditUserDraft) -> EditUserDraft) = draft.update { it.changedTo(change(it), shown(loaded)) }
+
+    /** What the boxes nobody has changed here show of [loaded]. */
+    private fun shown(loaded: EditUserState.Ready) = EditUserDraft(
+        lineManagers = LineManagerPick(loaded.selectedLineManagerIds, loaded.hasNoLineManager), toggles = loaded.permissionRows.associate { it.field to it.value },
+        annualLeave = loaded.allowance.on, active = loaded.active, trade = TradePick(loaded.tradePreset, loaded.tradeCustom),
+        leave = loaded.entitlement?.let { LeaveEntitlementChange(leaveDaysField(it.daysPerYear), it.startMonth, it.endMonth, it.carriesOver, Answered(it.startDayKey)) } ?: LeaveEntitlementChange(),
+        // Not set yet: self-employed chosen for the first time is a change too (1.189.0).
+        employmentType = loaded.pay?.takeIf { it.typeNotSet == null }?.terms?.type, rateText = loaded.pay?.let(::rateOpened),
+        firstName = name(loaded, EditUserDraft()).firstName, surname = name(loaded, EditUserDraft()).surname, mobile = storedMobile(loaded), email = storedEmail(loaded),
+    )
 
     override fun setFirstName(text: String) = edited { it.copy(firstName = text) }
     override fun setSurname(text: String) = edited { it.copy(surname = text) }
@@ -821,20 +892,20 @@ class EditUserController(
     override fun setStartDate(dayKey: String?) = editedLeave { it.copy(startDay = Answered(dayKey)) }
 
     /** The start month picked: the end follows (`leaveYearEndMonth`), as iOS `startSelection`. */
-    override fun setLeaveStartMonth(month: Int) = pickMonth({ it.copy(startMonth = month) }) { rules.leaveYearFrom(month) }
+    override fun setLeaveStartMonth(month: Int) = pickMonth({ it.copy(startMonth = month) }) { rules.leaveYearFrom(month)?.let { year -> { it.copy(endMonth = year.end) } } }
 
     /** The end month picked: the start follows (`leaveYearStartMonth`), as iOS `endSelection`. */
-    override fun setLeaveEndMonth(month: Int) = pickMonth({ it.copy(endMonth = month) }) { rules.leaveYearTo(month) }
+    override fun setLeaveEndMonth(month: Int) = pickMonth({ it.copy(endMonth = month) }) { rules.leaveYearTo(month)?.let { year -> { it.copy(startMonth = year.start) } } }
 
     private var monthPick: Job? = null
 
-    /** No answer: the picked month stands and the page says the rules could not be loaded; Save checks the year again. */
-    private fun pickMonth(picked: (LeaveEntitlementChange) -> LeaveEntitlementChange, year: suspend () -> LeaveYearMonths?) {
+    /** [other]: the month at the other end. No answer: the picked month stands and the page says the rules could not be loaded; Save checks the year again. */
+    private fun pickMonth(picked: (LeaveEntitlementChange) -> LeaveEntitlementChange, other: suspend () -> ((LeaveEntitlementChange) -> LeaveEntitlementChange)?) {
         editedLeave(picked)
         monthPick?.cancel()
         monthPick = scope.launch {
-            val months = year()
-            if (months == null) refusal.value = RULES_UNAVAILABLE else editedLeave { it.copy(startMonth = months.start, endMonth = months.end) }
+            val follows = other()
+            if (follows == null) refusal.value = RULES_UNAVAILABLE else editedLeave(follows)
         }
     }
 
@@ -959,7 +1030,7 @@ class EditUserController(
         val pay = edit.pay
         if (pay == null) {
             // Somebody else stored the same pay while the question was open: said, or the rest of the page is saved.
-            draft.update { it.copy(employmentType = null, rateText = null) }
+            changed(edit.loaded) { it.copy(employmentType = null, rateText = null) }
             if (!edit.hasChanges) return asking.update { it.copy(question = PayQuestion.AlreadySaved) }
         }
         if (!canSave) return
@@ -1001,7 +1072,7 @@ class EditUserController(
                 return@launch
             }
             // Settled: the box shows the address they sign in with until then, and a second Save sends no second link.
-            if (request != null) draft.update { it.copy(email = null) }
+            if (request != null) changed(loaded) { it.copy(email = null) }
             val sent = request as? OwnEmailRequest.Sent
             val rest = edit.copy(ownEmail = null)
             val result = if (request == null || rest.hasChanges) editing.save(session, rest) else UserEditSave.NothingToSave
@@ -1018,6 +1089,7 @@ class EditUserController(
             // The leave figures went with the person's record: from here the page shows what is stored, whoever changes it.
             val leaveSaved = edit.leave != null && (result is UserEditSave.Saved || result is UserEditSave.SavedRowNotUpdated)
             val wrote = result is UserEditSave.Saved || result is UserEditSave.SavedRowNotUpdated
+            val wroteSome = wrote || result == UserEditSave.PendingSync || (result is UserEditSave.Failed && result.partly)
             if (wrote && edit.fromInvitation != null) invited.value = null
             draft.update { d ->
                 d.copy(rowLeft = rowLeft, rowActive = rowLeft != null && (d.rowActive || edit.active != null), leave = if (leaveSaved && d.leave == sentLeave) LeaveEntitlementChange() else d.leave)
@@ -1028,6 +1100,8 @@ class EditUserController(
                     .let { if (wrote && edit.name != null) it.copy(firstName = null, surname = null) else it }
                     .let { if (wrote && edit.mobile != null) it.copy(mobile = null) else it }
                     .let { if (wrote && edit.email != null) it.copy(email = null) else it }
+                    // A box changed again from here is compared with what is stored now, not with what it had before the save.
+                    .let { if (wroteSome) it.copy(opened = null) else it }
             }
             // Pay typed before it could no longer be read was not in this save: the page stays, and says why beside the rate.
             val payWaits = loaded.pay == null && draft.value.run { rateText != null || employmentType != null }

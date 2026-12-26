@@ -3,6 +3,7 @@ package us.projectplanner.android.rulebook
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
@@ -55,6 +56,13 @@ class OrganizationRosterRulesTest {
     @Test fun aCompanyWithNoMembersMapHasOnlyItsCreator() = runTest {
         assertEquals(RosterAnchors(listOf("SA"), listOf("SA")), engine.rosterAnchors("ORG", users.take(1), null, "SA", "A", emptyList()))
         assertEquals(RosterAnchors(emptyList(), emptyList()), engine.rosterAnchors("ORG", emptyList(), null, null, "A", emptyList()))
+    }
+
+    /** Which company an account names, of the `organizationId` as stored; expected answers: node's of `documentOrganizationId`. */
+    @Test fun whichCompanyAnAccountNames() = runTest {
+        val stored = listOf(null, JsonNull, JsonPrimitive(""), JsonPrimitive("  "), JsonPrimitive("org1"), JsonPrimitive(" org1 "), JsonPrimitive("organizations/org2"), JsonPrimitive(5), obj("id" to "org3"), obj("path" to "organizations/org4"))
+        assertEquals(listOf(null, null, null, null, "org1", "org1", "org2", null, "org3", "org4"), engine.documentOrganizationIds(stored))
+        assertEquals(emptyList<String?>(), engine.documentOrganizationIds(emptyList()))
     }
 
     /** Another company's admin has the level this company's `members` gives them; the creator is its Super Admin. */

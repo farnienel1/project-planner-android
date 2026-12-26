@@ -135,6 +135,26 @@ class TimesheetOwnerEntriesRulesTest {
         assertEquals(TimesheetEntryPermission(false, null), engine.timesheetOwnerCanAddLateExtras(signedOff, true))
     }
 
+    /**
+     * 1.197.0 (point 53): a sheet its person signs alone closes once it is exported, read from the stored fields. The time an
+     * invoice left within a minute of `invoiceGeneratedAt` is no export.
+     */
+    @Test fun anExportedSelfSignedSheetIsClosed() = runTest {
+        val signed = obj("managerSignedAt" to JsonPrimitive("2026-12-14T09:00:00.000Z"), "operativeSignedAt" to JsonPrimitive("2026-12-14T09:00:00.000Z"))
+        val export = "exportedAt" to JsonPrimitive("2026-12-15T09:00:30.000Z")
+        val closed = TimesheetEntryPermission(false, engine.constantText("TIMESHEET_EXPORTED_EXTRAS_MESSAGE"))
+        val open = TimesheetEntryPermission(true, null)
+        for ((stored, expected) in listOf(
+            signed to open,
+            JsonObject(signed + export) to closed,
+            JsonObject(signed + export + ("invoiceGeneratedAt" to JsonPrimitive("2026-12-15T09:00:00.000Z"))) to open,
+        )) {
+            val sheet = engine.timesheetLoadedSheet(stored, "u1_2026-12-07", "Europe/London", listOf("u1"), nowMs = 1_797_411_600_000)!!
+            assertEquals("add, $stored", expected, engine.timesheetOwnerCanAddExtras(sheet, true))
+            assertEquals("edit, $stored", expected, engine.canEditTimesheetEntry(sheet, viewerIsOwner = true, selfSigned = true))
+        }
+    }
+
     @Test fun aLateExtrasWordsAndSignedAmount() = runTest {
         assertEquals(engine.constantText("TIMESHEET_LATE_EXTRA_WAITING_LABEL"), engine.timesheetLateExtraLabel("pending", "no-review")?.value)
         assertEquals(engine.constantText("TIMESHEET_LATE_EXTRA_CHANGED_WAITING_LABEL"), engine.timesheetLateExtraLabel("pending", "stale-review")?.value)

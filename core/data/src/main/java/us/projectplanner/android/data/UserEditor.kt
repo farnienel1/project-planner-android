@@ -48,6 +48,7 @@ import us.projectplanner.android.rulebook.memberNameValidationError
 import us.projectplanner.android.rulebook.membershipTogglesWrite
 import us.projectplanner.android.rulebook.orgLineManagerEditTarget
 import us.projectplanner.android.rulebook.organizationDetailsPerson
+import us.projectplanner.android.rulebook.parseUserDocument
 import us.projectplanner.android.rulebook.parseUserEmailClaims
 import us.projectplanner.android.rulebook.ownCompanyIsAnother
 import us.projectplanner.android.rulebook.permissionsWriteMap
@@ -423,11 +424,13 @@ class UserEditor(
         val inputs = loaded.linkedRow ?: return RowCopy.Left(null)
         val previousEmail = edit.retryEmail ?: edit.email?.let { loaded.person.text("email") }
         val id = loaded.stored.text("id").orEmpty()
-        val copy = if (details == null) copier.copyStaffSave(session, inputs, id, saved, homeOrganizationOf(loaded.stored), previousEmail)
-        else copier.copyStaffSave(
-            session, inputs, id, saved, homeOrganizationOf(loaded.stored), previousEmail,
-            Visitor(emailsGivenHere(session, id) ?: return RowCopy.Left(null), edit.retryMobile ?: details.record?.text("mobileNumber")),
-        )
+        val now = if (edit.active != null || details != null) saved else when (val read = withStatusNow(session, id, saved)) {
+            is StatusNow.Unread -> return RowCopy.Left(read.reason)
+            is StatusNow.Read -> read.person
+        }
+        val visitor = if (details == null) null
+        else Visitor(emailsGivenHere(session, id) ?: return RowCopy.Left(null), edit.retryMobile ?: details.record?.text("mobileNumber"))
+        val copy = copier.copyStaffSave(session, inputs, id, now, homeOrganizationOf(loaded.stored), previousEmail, visitor)
         return when (copy) {
             LinkedRowCopyResult.NotOperative, LinkedRowCopyResult.NoRow, is LinkedRowCopyResult.RowGone,
             is LinkedRowCopyResult.NothingToWrite, is LinkedRowCopyResult.Written -> RowCopy.Done
@@ -437,6 +440,24 @@ class UserEditor(
             is LinkedRowCopyResult.Failed -> RowCopy.Left(copy.message)
         }
     }
+
+    private sealed interface StatusNow {
+        class Read(val person: JsonObject) : StatusNow
+        class Unread(val reason: String?) : StatusNow
+    }
+
+    /**
+     * [saved] with the status their account has now, as a save that does not change it copies it: a colleague may have turned them on
+     * or off while this one ran, and the page's older status would turn their Operatives entry back. An account that is gone says nothing.
+     */
+    private suspend fun withStatusNow(session: Session, personId: String, saved: JsonObject): StatusNow =
+        when (val read = reads?.document("$USERS/$personId")) {
+            is ServerRead.Failed -> StatusNow.Unread(read.message)
+            is ServerRead.Found -> read.value?.let { account ->
+                engine.parseUserDocument(personId, account, null, session.timeZone)?.let { StatusNow.Read(JsonObject(saved + (IS_ACTIVE to (it[IS_ACTIVE] ?: JsonNull)))) } ?: StatusNow.Unread(null)
+            } ?: StatusNow.Read(saved)
+            null -> StatusNow.Read(saved)
+        }
 
     /** The emails this company gave [personId] (`userEmails`, by whom each is claimed); null: they could not be read. */
     private suspend fun emailsGivenHere(session: Session, personId: String): List<String>? {
@@ -602,7 +623,8 @@ class UserEditor(
             if (alias.equals(planId, ignoreCase = true) || roster.any { it.text("id").equals(alias, ignoreCase = true) }) continue
             val doc = readUser(alias) ?: continue
             if (engine.isSuperAdminAccount(doc) != false) continue
-            roster += rosterRow(doc)
+            val none = engine.accountsNamingNoCompany(listOf(StoredDocument(alias, doc))) ?: return stopped(UserEditSave.RulesUnavailable)
+            roster += rosterRow(namingNoCompany(doc, none = none.isNotEmpty()))
         }
         val plan = when (val p = engine.accountTypeChangeWrites(person, kind, org, roster, screen, members, company.creatorUserId)) {
             null -> return stopped(UserEditSave.RulesUnavailable)
@@ -898,6 +920,7 @@ class UserEditor(
         private const val ORGANIZATIONS = "organizations"
         private const val MEMBERSHIPS = "orgMemberships"
         private const val UPDATED_AT = "updatedAt"
+        private const val IS_ACTIVE = "isActive"
         private const val LEVEL = "level"
         private const val DEACTIVATE = "deactivate"
         private const val TARGET_USERS = "users"
@@ -943,9 +966,14 @@ class UserEditor(
         internal fun sameEmailIds(person: JsonObject): List<String> =
             (person["sameEmailUserIds"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.trim()?.ifEmpty { null } }
 
-        /** A person as `userActiveWrites` and `accountTypeChangeWrites` take them: `organizationId` is their account's own company. */
-        private fun rosterRow(row: JsonObject) =
-            JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull), "organizationId" to (homeOrganizationOf(row) ?: JsonNull)))
+        /**
+         * A person as `userActiveWrites` and `accountTypeChangeWrites` take them: `organizationId` is their account's own company,
+         * and a row that says it names none (`accountNamesNoCompany`, 1.197.0) says so here too.
+         */
+        private fun rosterRow(row: JsonObject) = namingNoCompany(
+            JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull), "organizationId" to (homeOrganizationOf(row) ?: JsonNull))),
+            none = namesNoCompany(row),
+        )
 
         /**
          * The trade as `userProfileWriteFields` takes it: what was typed without the spaces around it, null when cleared
