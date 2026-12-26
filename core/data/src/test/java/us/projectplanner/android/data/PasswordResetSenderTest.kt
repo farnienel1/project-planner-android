@@ -6,11 +6,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import java.io.IOException
-import java.io.InputStream
-import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
@@ -108,34 +103,15 @@ class PasswordResetSenderTest {
         assertTrue(posted.isEmpty())
     }
 
-    /** The phone's HTTP client, faked: what was asked, and the answer or the failure it gives. */
-    private class FakeConnection(url: URL, val status: Int = 200, val answer: String = "", val failure: IOException? = null) : HttpURLConnection(url) {
-        val sent = ByteArrayOutputStream()
-        val headers = mutableMapOf<String, String>()
-        var closed = false
-
-        /** The length the body is sent with, once: a body kept for a second try has none (-1). */
-        val fixedLength get() = fixedContentLength
-
-        override fun setRequestProperty(key: String, value: String) { headers[key] = value }
-        override fun getOutputStream() = sent
-        override fun getResponseCode(): Int = failure?.let { throw it } ?: status
-        override fun getInputStream(): InputStream = ByteArrayInputStream(answer.toByteArray())
-        override fun getErrorStream(): InputStream = getInputStream()
-        override fun connect() = Unit
-        override fun disconnect() { closed = true }
-        override fun usingProxy() = false
-    }
-
     /** Real time ([runBlocking]): the request runs on its own thread, and the test clock would skip its time limit. */
-    private suspend fun ask(connection: (URL) -> FakeConnection): Pair<PasswordResetAnswer, FakeConnection> {
-        lateinit var used: FakeConnection
+    private suspend fun ask(connection: (URL) -> FakeHttpConnection): Pair<PasswordResetAnswer, FakeHttpConnection> {
+        lateinit var used: FakeHttpConnection
         val answer = WebPasswordResetRoute(open = { url -> connection(url).also { used = it } }).post("""{"email":"a@example.com"}""")
         return answer to used
     }
 
     @Test fun theRequestIsAPlainPostToTheHostThatDoesNotRedirect() = runBlocking {
-        val (answer, asked) = ask { FakeConnection(it, 429, """{"error":"later"}""") }
+        val (answer, asked) = ask { FakeHttpConnection(it, 429, """{"error":"later"}""") }
         assertEquals(PasswordResetAnswer.Response(429, """{"error":"later"}"""), answer)
         assertEquals("https://projectplanner.us/api/auth/password-reset", asked.url.toString())
         assertEquals("POST", asked.requestMethod)
@@ -147,8 +123,8 @@ class PasswordResetSenderTest {
     }
 
     @Test fun aStaffResetGoesToItsOwnRouteWithTheSignInToken() = runBlocking {
-        lateinit var used: FakeConnection
-        val route = WebPasswordResetRoute(open = { url -> FakeConnection(url, 200, """{"ok":true}""").also { used = it } }, endpoint = StaffPasswordResetSender.ENDPOINT, timeoutMs = StaffPasswordResetSender.TIMEOUT_MS)
+        lateinit var used: FakeHttpConnection
+        val route = WebPasswordResetRoute(open = { url -> FakeHttpConnection(url, 200, """{"ok":true}""").also { used = it } }, endpoint = StaffPasswordResetSender.ENDPOINT, timeoutMs = StaffPasswordResetSender.TIMEOUT_MS)
         assertEquals(PasswordResetAnswer.Response(200, """{"ok":true}"""), route.post("""{"userId":"u-1"}""", "token-1"))
         assertEquals("https://projectplanner.us/api/users/send-password-reset", used.url.toString())
         assertEquals(mapOf("Content-Type" to "application/json", "Authorization" to "Bearer token-1"), used.headers)
@@ -158,8 +134,8 @@ class PasswordResetSenderTest {
 
     /** The same client reads from the website for the insurance share links ([WebComplianceShareWebsite]). */
     @Test fun aReadIsAPlainGetWithTheSignInTokenAndNothingSent() = runBlocking {
-        lateinit var used: FakeConnection
-        val route = WebPasswordResetRoute(open = { url -> FakeConnection(url, 200, """{"links":[]}""").also { used = it } }, endpoint = "https://projectplanner.us/api/compliance/share-links?organizationId=org-1")
+        lateinit var used: FakeHttpConnection
+        val route = WebPasswordResetRoute(open = { url -> FakeHttpConnection(url, 200, """{"links":[]}""").also { used = it } }, endpoint = "https://projectplanner.us/api/compliance/share-links?organizationId=org-1")
         assertEquals(PasswordResetAnswer.Response(200, """{"links":[]}"""), route.get("token-1"))
         assertEquals("GET", used.requestMethod)
         assertEquals("organizationId=org-1", used.url.query)
@@ -171,7 +147,7 @@ class PasswordResetSenderTest {
     }
 
     @Test fun aRequestThatNeverLeftIsOfflineAndOneThatBrokeIsUnclear() = runBlocking {
-        assertEquals(PasswordResetAnswer.NoConnection, ask { FakeConnection(it, failure = UnknownHostException()) }.first)
-        assertEquals(PasswordResetAnswer.Unclear, ask { FakeConnection(it, failure = SocketTimeoutException()) }.first)
+        assertEquals(PasswordResetAnswer.NoConnection, ask { FakeHttpConnection(it, failure = UnknownHostException()) }.first)
+        assertEquals(PasswordResetAnswer.Unclear, ask { FakeHttpConnection(it, failure = SocketTimeoutException()) }.first)
     }
 }

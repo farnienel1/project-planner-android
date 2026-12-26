@@ -36,6 +36,9 @@ class WebAccountDeletionRouteTest {
         val headers = mutableMapOf<String, String>()
         var closed = false
 
+        /** The length the body is sent with, once: a body kept for a second try has none (-1). */
+        val fixedLength get() = fixedContentLength
+
         override fun setRequestProperty(key: String, value: String) { headers[key] = value }
         override fun getOutputStream() = sent
         override fun getResponseCode(): Int = failure?.let { throw it } ?: 200
@@ -70,6 +73,7 @@ class WebAccountDeletionRouteTest {
         assertEquals("https://projectplanner.us/api/account/delete", request.url.toString())
         assertEquals("POST", request.requestMethod)
         assertEquals(BODY, request.sent.toString("UTF-8"))
+        assertEquals("never posted twice by the phone's own client", request.sent.size(), request.fixedLength)
         assertEquals(withoutAppCheck + ("X-Firebase-AppCheck" to "app-check"), request.headers)
         assertFalse(request.instanceFollowRedirects)
         assertTrue(request.closed)

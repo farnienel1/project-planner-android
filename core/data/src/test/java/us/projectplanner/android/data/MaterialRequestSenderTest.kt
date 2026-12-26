@@ -121,6 +121,7 @@ class MaterialRequestSenderTest {
         // `materialOrderRecipientCheck`'s saved then typed addresses, lower case; the sender is copied by `ccCaller`.
         assertEquals(listOf("sam@supplies.test", "one@other.test"), request.to)
         assertEquals("r1", request.requestId)
+        assertEquals("only the person who pressed Order sends it", "u1", request.senderUid)
         val body = MaterialRequestEmailPayload.body(request)
         assertEquals("org1", body["orgId"]!!.jsonPrimitive.content)
         assertEquals("material_request", body["template"]!!.jsonPrimitive.content)
