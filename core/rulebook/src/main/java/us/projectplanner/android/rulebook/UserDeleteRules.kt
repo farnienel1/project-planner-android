@@ -270,11 +270,18 @@ suspend fun RulebookEngine.personRosterRowsReadPlan(ids: List<String>, emails: L
 private fun rosterRowCandidate(row: StoredDocument) = JsonObject(mapOf("id" to JsonPrimitive(row.id), "data" to row.data))
 
 /**
- * `personRosterRowBelongs(row, { ids, email })`: whether [row] goes with the person: it has their email, or one of their [ids]
- * and no email. A row linked to them on somebody else's email stays. Null without an answer. iOS: `PersonRosterRows.belongs`.
+ * `personRosterRowBelongs(row, { ids, email, accounts, emailClaimUserId })`: whether [row] goes with the person: it has their
+ * email, or one of their [ids] and no email. A row linked to them on somebody else's email stays, and so does one of somebody
+ * else on the same email ([onEmail], 1.186.0; null: nobody else is on it). [ownAccountDelete]: they delete their own account,
+ * so only what is somebody else's stays. Null without an answer. iOS: `PersonRosterRows.belongs`.
  */
-suspend fun RulebookEngine.personRosterRowBelongs(row: StoredDocument, ids: List<String>, email: String): Boolean? {
-    val person = JsonObject(mapOf("ids" to JsonArray(ids.map(::JsonPrimitive)), "email" to JsonPrimitive(email)))
+suspend fun RulebookEngine.personRosterRowBelongs(
+    row: StoredDocument, ids: List<String>, email: String, onEmail: AccountsOnEmail? = null, ownAccountDelete: Boolean = false,
+): Boolean? {
+    val person = JsonObject(
+        mapOf("ids" to JsonArray(ids.map(::JsonPrimitive)), "email" to JsonPrimitive(email)) + onEmail?.input().orEmpty() +
+            if (ownAccountDelete) mapOf("ownAccountDelete" to JsonPrimitive(true)) else emptyMap(),
+    )
     return call("personRosterRowBelongs", JsonArray(listOf(rosterRowCandidate(row), person))).valueOrNull().udBool()
 }
 

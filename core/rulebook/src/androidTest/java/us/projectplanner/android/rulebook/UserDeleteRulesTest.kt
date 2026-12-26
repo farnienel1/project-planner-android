@@ -173,7 +173,12 @@ class UserDeleteRulesTest {
         }
         for (call in contract("personRosterRowBelongs")) {
             val (candidate, person) = call.getValue("args").jsonArray
-            assertEquals("${call["name"]}", call["expected"], JsonPrimitive(engine.personRosterRowBelongs(row(candidate), texts(person.jsonObject["ids"]), person.jsonObject.text("email")!!)))
+            val onEmail = (person.jsonObject["accounts"] as? JsonArray)?.let { accounts ->
+                AccountsOnEmail(accounts.map { it.jsonObject }, person.jsonObject.text("emailClaimUserId"))
+            }
+            val own = person.jsonObject["ownAccountDelete"] == JsonPrimitive(true)
+            val answer = engine.personRosterRowBelongs(row(candidate), texts(person.jsonObject["ids"]), person.jsonObject.text("email")!!, onEmail, own)
+            assertEquals("${call["name"]}", call["expected"], JsonPrimitive(answer))
         }
         for (call in contract("personRosterRowLink")) {
             assertEquals("${call["name"]}", call["expected"], JsonPrimitive(engine.personRosterRowLink(row(call.getValue("input")))))
