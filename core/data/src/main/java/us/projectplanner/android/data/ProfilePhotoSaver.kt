@@ -158,8 +158,10 @@ class ProfilePhotoSaver(
         val path = engine.profilePhotoStoragePath(session.organizationId, personId) ?: return ProfilePhotoOutcome.RulesUnavailable
         // The object's own name (`PROFILE_PHOTO_OBJECT_NAME`, "profile.jpg") is the file name `uploadAllowed` checks.
         val source = UploadSource(jpeg, path.substringAfterLast('/'), JPEG, photo = true)
-        when (val uploaded = uploader.upload(PROFILE_PHOTO_UPLOAD_KIND, source) { path }) {
+        when (val uploaded = uploader.uploadUnlessStalled(PROFILE_PHOTO_UPLOAD_KIND, source) { path }) {
             is UploadOutcome.Uploaded -> Unit
+            // Nothing is deleted: the photo there now goes by the same name.
+            null -> return ProfilePhotoOutcome.Failed(engine.uploadStalledWords(source.fileName))
             is UploadOutcome.Refused -> return ProfilePhotoOutcome.Refused(uploaded.message)
             UploadOutcome.RulesUnavailable -> return ProfilePhotoOutcome.RulesUnavailable
             is UploadOutcome.Failed -> return ProfilePhotoOutcome.Failed(uploaded.message)

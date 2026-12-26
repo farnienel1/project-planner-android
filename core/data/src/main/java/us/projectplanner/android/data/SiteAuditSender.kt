@@ -194,8 +194,9 @@ interface SiteAuditSending {
  *    marks the audit submitted on the phone ([SiteAuditDraftStore]) before anything is sent.
  * 2. **Each photo** goes to `siteAuditPhotoObjectPath({ kind: 'project' … })` for the audit's created moment and the
  *    photo's own place, through [StorageUploader] (`uploadAllowed`) as it is kept on the phone, then its link is read. Each link is
- *    kept as it comes, so a retry sends only the rest, to the same names. A photo that takes longer than [photoLimitMs]
- *    stops the try.
+ *    kept as it comes, so a retry sends only the rest, to the same names. A photo that
+ *    stands still for [photoStallMs] stops the try; one that keeps moving takes as long as it needs (iOS
+ *    `siteAuditUploadStallSeconds`, with no limit in all since 25 Nov).
  * 3. **The audit** is written once, after every photo, in one transaction: `siteAuditWriteFields(null, audit)` with
  *    `writeMetadataFields(uid, 'android')`, only when `siteAudits/{id}` is not there yet. So a lost answer or a second try
  *    never writes it again over what somebody has changed since.
@@ -235,7 +236,7 @@ class SiteAuditSender(
     private val scope: CoroutineScope,
     private val signedIn: () -> String?,
     private val nowMs: () -> Long = System::currentTimeMillis,
-    private val photoLimitMs: Long = PHOTO_LIMIT_MS,
+    private val photoStallMs: Long = UPLOAD_STALL_MS,
     /** The wait before timer pass n (`offlineRetryDelaySeconds`), in milliseconds; null without an answer. */
     retryDelayMs: suspend (pass: Int) -> Long? = { null },
     /** Draws the photo in [file] again as a new audit's is kept ([madeJpeg]); false: it cannot, so the photo is not sent. */
@@ -467,8 +468,8 @@ class SiteAuditSender(
         }
         val source = UploadSource(file, sentName(item), JPEG, photo = true)
         var path: String? = null
-        val outcome = withTimeoutOrNull(photoLimitMs) {
-            uploader.upload(if (personal) PERSONAL_SITE_AUDIT_KIND else UPLOAD_KIND, source, onStarting = { path = it }) { photoPath(session, id, created, item, it, personal) }
+        val outcome = uploader.uploadUnlessStalled(if (personal) PERSONAL_SITE_AUDIT_KIND else UPLOAD_KIND, source, onStarting = { path = it }, stallMs = photoStallMs) {
+            photoPath(session, id, created, item, it, personal)
         }
         val refusal = when (outcome) {
             is UploadOutcome.Refused -> return PhotoSent(null, null, SiteAuditSendState.NotSent(outcome.message))
@@ -789,8 +790,6 @@ class SiteAuditSender(
         /** [problem] never asks about the job: it was picked from the list, not typed. */
         private const val JOB_GIVEN = "-"
 
-        /** The longest one photo may take in one try (iOS: 180 s for a site audit photo, RULEBOOK §29). */
-        const val PHOTO_LIMIT_MS = 180_000L
         private const val LINK_LIMIT_MS = 15_000L
         private const val SIGN_OUT_LIMIT_MS = 5_000L
         private const val DAY_MS = 24 * 60 * 60 * 1000L

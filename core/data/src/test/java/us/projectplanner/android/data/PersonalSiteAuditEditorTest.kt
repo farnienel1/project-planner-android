@@ -3,12 +3,14 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -24,6 +26,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.write.cannedUploadStalled
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.data.write.CannedEngine
@@ -48,9 +51,12 @@ class PersonalSiteAuditEditorTest {
         val puts = mutableListOf<String>()
         val deletes = mutableListOf<String>()
         var failPut: Int? = null
+        /** The 1-based put that never finishes (until cancelled). */
+        var hangPut: Int? = null
         override suspend fun put(path: String, file: File, contentType: String) {
             if (failPut == puts.size + 1) throw IllegalStateException("Storage refused")
             puts += path
+            if (hangPut == puts.size) awaitCancellation()
         }
         /** Runs after each delete (someone signing in between two photos). */
         var onDelete: (() -> Unit)? = null
@@ -81,7 +87,7 @@ class PersonalSiteAuditEditorTest {
     private val validations = mutableListOf<JsonArray>()
     private val built = mutableListOf<JsonObject>()
 
-    private fun answers(online: String = "onlineOnly"): Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf<String, (JsonArray) -> JsonElement>(
+    private fun answers(online: String = "onlineOnly"): Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + cannedUploadStalled + mapOf<String, (JsonArray) -> JsonElement>(
         "offlineAvailability" to { _ -> JsonPrimitive(online) },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
         "PERSONAL_SITE_AUDITS_COLLECTION" to { _ -> JsonPrimitive("personalSiteAudits") },
@@ -387,6 +393,21 @@ class PersonalSiteAuditEditorTest {
             listOf("organizations/org1/personalSiteAudits/u1/audit1/u1_1000.jpg", "organizations/org1/personalSiteAudits/u1/audit1/u1_1001.jpg"),
             r.store.deletes,
         )
+    }
+
+    /** Known issue #1549: given up after a minute with nothing sent; the photos already up are deleted, not waited for. */
+    @Test
+    fun aPhotoThatStandsStillIsGivenUp() = runTest {
+        deletable = true
+        val r = rig(io = Dispatchers.Unconfined, afterwards = backgroundScope)
+        r.store.hangPut = 2
+        val outcome = withTimeoutOrNull(10 * 60_000L) { r.editor.save(session, draft) }
+        assertEquals(PersonalAuditOutcome.Failed("Window stopped uploading. Check your connection and retry."), outcome)
+        assertEquals("a minute after it stood still", 60_000L, testScheduler.currentTime)
+        assertTrue(r.sink.written.isEmpty())
+        runCurrent()
+        assertEquals(2, r.store.puts.size)
+        assertEquals(r.store.puts, r.store.deletes)
     }
 
     /** Holds `writeMetadataFields` (a suspension point inside `FirestoreWriter.create`, before the sink has the write). */

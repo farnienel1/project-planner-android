@@ -13,8 +13,7 @@ import kotlin.coroutines.resumeWithException
 /**
  * [ObjectStore] on Firebase Storage. [put] uploads the file with its content type and cancels the Storage task when the
  * calling coroutine is cancelled (the screen closed or the person pressed Cancel). iOS: `putPayeClaimData`, whose
- * no-progress watch is a Swift timer (known issue #71: Android leaves a stalled claim upload to Storage's own retry limit
- * and the person's Cancel; a task's files are watched by [AttachmentUploader]). An upload that completes at the moment Cancel lands can lose its success answer here, so callers
+ * no-progress watch is a Swift timer (here [stopWhenStalled]). An upload that completes at the moment Cancel lands can lose its success answer here, so callers
  * learn the path before [put] starts ([StorageUploader.upload]'s `onStarting`) and clean up from that.
  */
 class FirebaseObjectStore : ObjectStore {

@@ -1,12 +1,14 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -154,7 +156,7 @@ class HealthSafetyUploadsTest {
     private fun uploads(answers: Map<String, (JsonArray) -> JsonElement> = answers()): HealthSafetyUploads {
         val engine = CannedEngine(answers)
         return HealthSafetyUploads(
-            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), reader, StorageUploader(engine, store),
+            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), reader, StorageUploader(engine, store, Dispatchers.Unconfined),
             FileLinks { links(it) }, OfflineGate(engine), online, nowMs = { 5_000L },
         )
     }
@@ -292,6 +294,14 @@ class HealthSafetyUploadsTest {
         val job = launch { save() }
         while (store.puts.isEmpty()) yield()
         job.cancelAndJoin()
+        assertEquals(listOf(ramsFile) to 0, store.deletes to sink.transactionRuns)
+    }
+
+    /** Known issue #1549: on a dead signal it ends after a minute with nothing sent, and leaves no file behind. */
+    @Test fun aFileThatStandsStillIsGivenUp() = runTest {
+        store.hang = true
+        assertEquals(HsUploadOutcome.UploadFailed, withTimeoutOrNull(10 * 60_000L) { save() })
+        assertEquals("a minute after it stood still", 60_000L, testScheduler.currentTime)
         assertEquals(listOf(ramsFile) to 0, store.deletes to sink.transactionRuns)
     }
 

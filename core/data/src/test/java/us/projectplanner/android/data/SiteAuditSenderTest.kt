@@ -4,6 +4,7 @@ import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.runCurrent
@@ -56,6 +57,12 @@ class SiteAuditSenderTest {
         var hangs = false
         /** While set, a put does not stop even when it is cancelled. */
         var stuck: CompletableDeferred<Unit>? = null
+        /** A weak signal: some more of a photo goes up this many times, 50 seconds apart. */
+        var slowly = 0
+        override suspend fun put(path: String, file: File, contentType: String, onSent: (Long) -> Unit) {
+            repeat(slowly) { delay(50_000); onSent(it + 1L) }
+            put(path, file, contentType)
+        }
         override suspend fun put(path: String, file: File, contentType: String) {
             puts += path
             bytes += file.readBytes().toList()
@@ -202,7 +209,7 @@ class SiteAuditSenderTest {
     /** The functions the rulebook gives no answer for. */
     private var unanswered = emptySet<String>()
 
-    private inner class Rig(test: TestScope, online: Boolean = true, var signedIn: String? = "u1", photoLimitMs: Long = SiteAuditSender.PHOTO_LIMIT_MS, retry: suspend (Int) -> Long? = { null }) {
+    private inner class Rig(test: TestScope, online: Boolean = true, var signedIn: String? = "u1", photoStallMs: Long = UPLOAD_STALL_MS, retry: suspend (Int) -> Long? = { null }) {
         private val dispatcher = UnconfinedTestDispatcher(test.testScheduler)
         val engine = CannedEngine(answers())
         val sink = FakeSink()
@@ -228,7 +235,7 @@ class SiteAuditSenderTest {
                 override suspend fun serverOnly(path: String): DocumentRead = read
             },
             StorageUploader(engine, objects, dispatcher), { link(it) ?: throw IllegalStateException("no such object") }, OfflineGate(engine), this.online,
-            drafts, CoroutineScope(test.backgroundScope.coroutineContext + dispatcher), { signedIn }, nowMs = { 5_000L }, photoLimitMs = photoLimitMs, retryDelayMs = retry,
+            drafts, CoroutineScope(test.backgroundScope.coroutineContext + dispatcher), { signedIn }, nowMs = { 5_000L }, photoStallMs = photoStallMs, retryDelayMs = retry,
             redraw = { file, _, stamp -> stamps += stamp; drawable.also { if (it) file.writeBytes(byteArrayOf(-1, -40, 7)) } }, photoUnreadable = { number, title -> "#$number $title: This photo could not be read." },
             companyAccess = { asked += it.organizationId; access(it) },
         )
@@ -631,8 +638,19 @@ class SiteAuditSenderTest {
         assertEquals(SiteAuditSendState.Saved, r.state())
     }
 
+    /** Known issue #1549: over four minutes for each photo, but never a minute with nothing sent. The iPhone has no limit in all. */
+    @Test fun aSlowPhotoThatKeepsMovingIsNotCutOff() = runTest {
+        val r = Rig(this)
+        r.objects.slowly = 5
+        // Storage has a link only for what has landed.
+        r.link = { path -> "https://files.test/$path".takeIf { path in r.objects.puts } }
+        r.sender.submit(session, r.twoPhotos())
+        advanceTimeBy(2 * 250_000L + 1)
+        assertEquals(SiteAuditSendState.Saved, r.state())
+    }
+
     @Test fun aPhotoThatNeverFinishesStopsTheTryAndKeepsTheAudit() = runTest {
-        val r = Rig(this, photoLimitMs = 1_000)
+        val r = Rig(this, photoStallMs = 1_000)
         r.objects.hangs = true
         r.link = { null }
         r.sender.submit(session, r.twoPhotos())

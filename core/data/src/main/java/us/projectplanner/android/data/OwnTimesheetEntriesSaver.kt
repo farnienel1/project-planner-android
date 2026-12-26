@@ -258,13 +258,18 @@ class OwnTimesheetEntriesSaver(
         held(session, request)?.let { return@once it }
         // Every object this save may have put in Storage, recorded before its upload starts ([ClaimEvidenceFiles.upload]).
         val uploads = mutableListOf<String>()
+        // A photo stood still: with no signal the deletes are left to the app, not waited for.
+        var stalled = false
         var inTransaction = false
         try {
             val uploaded = pending.mapIndexed { i, piece ->
                 onUpload(i, pending.size)
                 when (val step = files.upload(session, piece, uploads)) {
                     is ClaimEvidenceFiles.Step.Done -> step.entry
-                    is ClaimEvidenceFiles.Step.Stop -> return@once step.outcome.asEntryOutcome()
+                    is ClaimEvidenceFiles.Step.Stop -> {
+                        stalled = step.stalled
+                        return@once step.outcome.asEntryOutcome()
+                    }
                 }
             }
             val (latest, latestKept) = afterUploads?.invoke() ?: (input to kept)
@@ -274,7 +279,10 @@ class OwnTimesheetEntriesSaver(
             handOver { commit(session, request, entry, isNew, uploads) { rows -> rows.replaced(entry.id, row) } }
         } finally {
             // Refused, failed or cancelled (Cancel mid-upload) before anything was sent: what was uploaded goes.
-            if (!inTransaction && uploads.isNotEmpty()) withContext(NonCancellable) { files.discardUploads(session, uploads) }
+            if (!inTransaction && uploads.isNotEmpty()) {
+                val left = uploads.toList()
+                if (stalled) scope.launch { files.discardUploads(session, left) } else withContext(NonCancellable) { files.discardUploads(session, left) }
+            }
         }
     }
 

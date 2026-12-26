@@ -300,7 +300,7 @@ class SubcontractorDocumentEditorTest {
         val r = rig()
         r.store.hang = true
         val outcome = withTimeoutOrNull(10 * 60_000L) { r.editor.upload(session, "s1", "insurance", pdf(), "Cover.pdf", null) }
-        assertEquals(DocumentOutcome.Failed("Cover.pdf stopped uploading. Check your connection and retry."), outcome)
+        assertEquals(DocumentOutcome.Failed("Cover.pdf stopped uploading. Check your connection and retry.", named = true), outcome)
         assertEquals("a minute after it stood still", 60_000L, testScheduler.currentTime)
         assertEquals(listOf(newFile), r.store.deletes)
         assertEquals(0, r.sink.transactionRuns)

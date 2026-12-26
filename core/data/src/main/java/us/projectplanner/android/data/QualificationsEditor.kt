@@ -254,10 +254,8 @@ class QualificationsEditor(
         // Recorded before its bytes are sent, so a cancelled upload that landed is deleted too ([SubcontractorDocumentEditor]).
         var started: String? = null
         val uploaded = try {
-            stopWhenStalled(UPLOAD_STALL_MS) { moving ->
-                uploader.upload(QUALIFICATION_CERTIFICATE_UPLOAD_KIND, source, onStarting = { started = it; moving() }, onSent = { moving() }) { extension ->
-                    engine.newQualificationCertificatePath(session.organizationId, operativeId, qualificationId, session.uid, ms, extension)
-                }
+            uploader.uploadUnlessStalled(QUALIFICATION_CERTIFICATE_UPLOAD_KIND, source, onStarting = { started = it }) { extension ->
+                engine.newQualificationCertificatePath(session.organizationId, operativeId, qualificationId, session.uid, ms, extension)
             }
         } catch (e: CancellationException) {
             started?.let { withContext(NonCancellable) { discard(session, it, ms) } }
