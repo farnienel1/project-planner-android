@@ -56,6 +56,7 @@ private fun rules(missing: List<String>): Map<String, (JsonArray) -> JsonElement
     "organizationUsersMissingPayRate" to { _ -> JsonArray(missing.map(::s)) },
     "PAY_RATE_REQUIRED_MESSAGE" to { _ -> s(MESSAGE) },
     "ownCompanyIsAnother" to { a -> a[0].jsonObject.let { JsonPrimitive((it["homeOrganizationId"] ?: JsonNull) !in listOf(JsonNull, it["organizationId"])) } },
+    "personPayProfileIds" to { a -> JsonArray(listOf(a[0].jsonObject.getValue("id"))) },
     "personPayProfile" to { a -> a[1].jsonArray.firstOrNull { it.jsonObject["subjectId"] == a[0].jsonObject["id"] } ?: JsonNull },
     // In the real shape for somebody of another company: only what this company's profile says.
     "payEditorStartingValues" to { a -> obj("employmentType" to ((a[1] as? JsonObject)?.getValue("fields")?.jsonObject?.get("employmentType") ?: JsonNull)) },
@@ -124,7 +125,7 @@ class PayRateNoticeBuilderTest {
         assertEquals(true, typeNotSet("vi"))
         assertEquals(false, typeNotSet("vi", "employmentType" to s("self_employed")))
         assertEquals("only of those listed", false, typeNotSet("sam"))
-        for (gone in listOf("ownCompanyIsAnother", "personPayProfile", "payEditorStartingValues", "employmentTypeNotChosen")) {
+        for (gone in listOf("ownCompanyIsAnother", "personPayProfileIds", "personPayProfile", "payEditorStartingValues", "employmentTypeNotChosen")) {
             assertEquals(gone, PayRateNotice.RulesUnavailable, PayRateNoticeBuilder(PayRateCanned(rules(listOf("vi")) - gone), ada()).notice(listOf(vi), RosterPayProfiles.Off, VisitorsPay.Known(emptyMap(), read = true)))
         }
     }
