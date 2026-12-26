@@ -452,18 +452,17 @@ class BookingEditorTest {
 
     // MARK: - Moved to another job
 
-    private val otherJob = obj("managerIds" to listOf("m1"), "id" to "job2")
-    private val notMine = obj("managerIds" to listOf("m2"), "id" to "job3")
+    private val nextJob = obj("managerIds" to listOf("m1"), "id" to "job2")
 
     @Test fun aLabourBookingMovesToAJobTheViewerMayBookOnly() = runTest {
         val move = obj("projectId" to "job2", "jobCollection" to "projects")
-        assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, mine.copy(movedToJob = otherJob), labour(), move))
+        assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, mine.copy(movedToJob = nextJob), labour(), move))
         val written = sink.written.single()
         assertEquals("organizations/o1/bookings/b1", written.first)
         assertEquals("job2" to "projects", written.second["projectId"] to written.second["jobCollection"])
         // Only the job changed: the stored times are left alone.
         assertFalse(written.second.containsKey("workStartTime"))
-        assertTrue(editor().saveEdit(session, mine.copy(movedToJob = notMine), labour(), move) == BookingEditResult.NotAllowed)
+        assertTrue(editor().saveEdit(session, mine.copy(movedToJob = otherJob), labour(), move) == BookingEditResult.NotAllowed)
         assertEquals(1, sink.written.size)
     }
 
@@ -474,12 +473,12 @@ class BookingEditorTest {
         ))
         val move = obj("jobCollection" to "projects", "locationType" to "project", "customLocationName" to null, "locationId" to "job2")
         val access = BookingAccess(manager, null, emptyList())
-        assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, access.copy(movedToJob = otherJob), own, move))
+        assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, access.copy(movedToJob = nextJob), own, move))
         val written = sink.written.single().second
         assertEquals(listOf("project", "job2", "projects", "DELETE"), listOf("locationType", "locationId", "jobCollection", "customLocationName").map { written[it] })
         // The place is never written without the job it moves to, nor on a job that isn't the viewer's.
         assertTrue(editor().saveEdit(session, access, own, move) is BookingEditResult.WaitsForUpdate)
-        assertTrue(editor().saveEdit(session, access.copy(movedToJob = notMine), own, move) == BookingEditResult.NotAllowed)
+        assertTrue(editor().saveEdit(session, access.copy(movedToJob = otherJob), own, move) == BookingEditResult.NotAllowed)
         assertEquals(1, sink.written.size)
     }
 
