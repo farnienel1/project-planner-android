@@ -2,6 +2,8 @@
 <resources>
     <!-- Organisation settings saves (wave 6 slice 1, A70–A76). Words from the iOS pages where iOS has them. -->
     <string name="org_edit_saved">Saved.</string>
+    <!-- iOS `OrganisationCurrencyView`: the button at the end of the page. -->
+    <string name="org_edit_save_currency">Save currency</string>
     <string name="org_edit_not_allowed">Only an admin can change organisation settings.</string>
 
     <!-- Company details (iOS CompanyDetailsEditView) -->
@@ -120,6 +122,9 @@
     <string name="org_logo_remove">Remove logo</string>
     <string name="org_logo_shown_on">Shown on Home and Site Audit report header.</string>
     <string name="org_logo_preview">Company logo</string>
+    <!-- iOS CompanyDetailsEditView's preview of a stored PDF logo, and of one that did not come. -->
+    <string name="org_logo_is_pdf">PDF logo</string>
+    <string name="org_logo_not_loaded">Couldn\'t load</string>
     <string name="org_logo_checking">Checking the file…</string>
     <string name="org_logo_unreadable">Could not read that file.</string>
     <string name="org_logo_failed">Couldn\'t upload the logo — try again</string>

@@ -1149,6 +1149,24 @@ class VariationEditorControllerTest {
         assertEquals(sent, files.sent.size)
     }
 
+    /** "Stop waiting" (known issue #1131): Save is there again without the photo, which is not added when it comes after all. */
+    @Test fun aPhotoOnItsWayCanBeLetGo() = test {
+        val c = controller()
+        c.openNew()
+        c.setHeading("Extra lighting")
+        val slow = CompletableDeferred<Unit>()
+        var wanted: Boolean? = null
+        c.bringEvidence { stillWanted -> slow.await(); wanted = stillWanted() }
+        assertFalse(c.ui.canSave)
+        c.stopWaiting()
+        assertFalse(c.ui.checkingFiles)
+        slow.complete(Unit)
+        assertEquals(false, wanted)
+        assertTrue(c.ui.evidence.isEmpty())
+        c.pickEvidence(photo("roof.jpg"))
+        assertEquals(listOf("roof.jpg" to true), c.names)
+    }
+
     @Test fun noMoreThanTheRulebooksLimit() = test {
         val c = controller()
         c.openNew()

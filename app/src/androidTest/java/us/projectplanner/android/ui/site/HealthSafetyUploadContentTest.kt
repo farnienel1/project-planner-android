@@ -32,6 +32,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.HealthSafetyPage
 import us.projectplanner.android.data.HsIssueView
+import us.projectplanner.android.data.HsScheduledTalk
 import us.projectplanner.android.data.HsSignatureView
 import us.projectplanner.android.data.HsSignerView
 import us.projectplanner.android.data.HsUploadOutcome
@@ -248,14 +249,31 @@ class HealthSafetyUploadContentTest {
         recipientUserIds = listOf("u1", "u2"),
     )
 
+    private val waiting get() = HsScheduledTalk(talk, "Ladders", "Scheduled for 21 Dec 2026, 08:00", "2 recipients")
+
     @Test fun aScheduledTalkLosesOnePersonAtATime() {
         val off = mutableListOf<String>()
         var taking by mutableStateOf(emptySet<String>())
-        rule.setContent { TrackIssueContent(talk, onClose = {}, onTakeOff = { off += it.userId; taking = taking + it.userId }, takingOff = taking) }
-        rule.onNodeWithTag("hsTrackIssue.page").performScrollToNode(hasTestTag("hsTrackIssue.awaitingList"))
+        rule.setContent { ScheduledTalkContent(waiting, onClose = {}, onTakeOff = { off += it.userId; taking = taking + it.userId }, takingOff = taking) }
+        rule.onNodeWithTag("hsScheduledTalk.page").performScrollToNode(hasTestTag("hsScheduledTalk.recipients"))
         rule.onNodeWithContentDescription("Take Jo Bloggs off this talk").performClick().assertIsNotEnabled()
         rule.onNodeWithContentDescription("Take Sam Site off this talk").assertIsEnabled()
         assertEquals(listOf("u2"), off)
+    }
+
+    /** Known issue #931 (2): a scheduled talk has iOS's own page (`HSScheduledTalkDetailView`), with Cancel Toolbox Talk on it. */
+    @Test fun aScheduledTalkHasItsOwnPage() {
+        val pressed = mutableListOf<String>()
+        rule.setContent { ScheduledTalkContent(waiting, onClose = { pressed += "close" }, onCancelTalk = { pressed += "cancel" }, onAddRecipients = { pressed += "add" }) }
+        rule.onNodeWithText("Scheduled Talk").assertIsDisplayed()
+        rule.onNodeWithText("Use ladders safely on every site.").assertIsDisplayed()
+        rule.onNodeWithTag("hsScheduledTalk.when").assertTextEquals("Scheduled for 21 Dec 2026, 08:00")
+        for (tag in listOf("hsScheduledTalk.add", "hsScheduledTalk.cancel")) {
+            rule.onNodeWithTag("hsScheduledTalk.page").performScrollToNode(hasTestTag(tag))
+            rule.onNodeWithTag(tag).performClick()
+        }
+        rule.onNodeWithText("Cancel Toolbox Talk").assertIsDisplayed()
+        assertEquals(listOf("add", "cancel"), pressed)
     }
 
     @Test fun aTalkThatHasGoneOutHasNoCross() {
@@ -300,7 +318,7 @@ class HealthSafetyUploadContentTest {
     @Test fun theTalkPageAndTheCrossesStayUsableUnderEachCondition() {
         var tracking by mutableStateOf(false)
         rule.showUnderEachCondition(content = {
-            if (tracking) TrackIssueContent(talk, onClose = {}, onTakeOff = {}) else ToolboxTalkPageContent(talk, onClose = {})
+            if (tracking) ScheduledTalkContent(waiting, onClose = {}) else ToolboxTalkPageContent(talk, onClose = {})
         }) { _ ->
             rule.runOnIdle { tracking = false }
             for (tag in listOf("hsTalkPage.header", "hsTalkPage.purpose", "hsTalkPage.keyPoints")) {
@@ -309,8 +327,13 @@ class HealthSafetyUploadContentTest {
                 rule.assertTextsNotCut(tag)
             }
             rule.runOnIdle { tracking = true }
-            rule.onNodeWithTag("hsTrackIssue.page").performScrollToNode(hasTestTag("hsTrackIssue.awaitingList"))
-            rule.onNodeWithTag("hsTrackIssue.awaitingList.1.takeOff").assertUsable()
+            for (tag in listOf("hsScheduledTalk.summary", "hsScheduledTalk.recipients", "hsScheduledTalk.add", "hsScheduledTalk.cancel")) {
+                rule.onNodeWithTag("hsScheduledTalk.page").performScrollToNode(hasTestTag(tag))
+                rule.assertTextsNotCut(tag)
+            }
+            rule.onNodeWithTag("hsScheduledTalk.cancel").assertUsable()
+            rule.onNodeWithTag("hsScheduledTalk.page").performScrollToNode(hasTestTag("hsScheduledTalk.recipients"))
+            rule.onNodeWithTag("hsScheduledTalk.recipients.1.takeOff").assertUsable()
         }
     }
 }

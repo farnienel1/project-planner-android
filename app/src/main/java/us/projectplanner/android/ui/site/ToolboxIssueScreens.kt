@@ -256,7 +256,7 @@ private fun ChipRow(chips: List<String>, chosen: String?, tag: String, onPick: (
     ) {
         chips.forEachIndexed { index, chip ->
             val on = if (chosen == null) index == 0 else chip == chosen
-            PickChip(chip, on, "$tag.$chip") { onPick(chip.takeIf { index != 0 }) }
+            PickChip(chip, on, "$tag.$chip", onClick = hsSelect { onPick(chip.takeIf { index != 0 }) })
         }
     }
 }
@@ -378,8 +378,9 @@ private fun PeopleGroupCard(group: ToolboxPeopleGroup, chosen: Set<String>, sele
         PPCard(radius = HS.CardRadius, tag = "toolboxIssue.people.${group.trade}") {
             group.people.forEachIndexed { index, person ->
                 val on = person.userId in chosen
+                val choose = hsSelect { actions.togglePerson(person.userId) }
                 Row(
-                    Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox) { actions.togglePerson(person.userId) }
+                    Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox) { choose() }
                         .heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 10.dp).testTag("toolboxIssue.person.${person.userId}"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -534,7 +535,7 @@ internal fun LazyListScope.toolboxLibraryItems(
     library.groups.forEachIndexed { at, group ->
         item(key = "category-$at") { CapsTitle(group.category) }
         itemsIndexed(group.talks, key = { index, talk -> "talk-$at-$index-${talk.id}" }) { _, talk ->
-            PPCard(radius = HS.CardRadius, tag = "$tag.talk.${talk.id}", onClick = { onOpen(talk) }) {
+            PPCard(radius = HS.CardRadius, tag = "$tag.talk.${talk.id}", onClick = hsTap { onOpen(talk) }) {
                 val known = facts[talk.id]
                 if (known != null) LibraryTalkRow(talk, known, "$tag.talk.${talk.id}") { end(talk) } else Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -598,7 +599,7 @@ private fun LibraryTalkRow(talk: ToolboxPickerTalk, facts: ToolboxTalkRowFacts, 
 
 // MARK: - Scheduled talks
 
-/** iOS `HSScheduledTalksView`: the talks waiting for their time. A tap opens the talk, to remove it or send it to more people. */
+/** iOS `HSScheduledTalksView`: the talks waiting for their time. A tap opens the talk's own page ([ScheduledTalkContent]). */
 @Composable
 internal fun ScheduledTalksDialog(scheduled: HsScheduledTalks, onClose: () -> Unit, onOpen: (HsIssueView) -> Unit, unread: NotRead? = null) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) { ScheduledTalksContent(scheduled, onClose, onOpen, unread) }

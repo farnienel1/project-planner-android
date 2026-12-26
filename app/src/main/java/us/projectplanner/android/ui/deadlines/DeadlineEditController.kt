@@ -606,6 +606,9 @@ class DeadlineEditController(
     /** Copies a picked file here, with the form: turning the phone does not lose it. The one picked last is kept, whichever comes last. */
     fun bringFile(work: suspend (wanted: () -> Boolean) -> Unit) = coming.bringInstead(work)
 
+    /** "Stop waiting": the form goes on without the file on its way, with the one it had. */
+    fun stopWaiting() = coming.stopWaiting()
+
     /** Whether a file with this name, type and size may be picked; when not, it says why. */
     suspend fun mayPick(name: String, type: String?, sizeBytes: Long): Boolean = when (val refused = attaching?.intake?.before(name, type, sizeBytes)) {
         null -> true

@@ -68,8 +68,11 @@ class ClashApprovals(
     private val writer: FirestoreWriter,
     private val online: StateFlow<Boolean>,
 ) {
-    /** Approve the clash [card] for the weekly report. */
-    suspend fun approve(session: Session, card: ClashCard): ClashApprovalResult {
+    /**
+     * Approve the clash [card] for the weekly report. [sending] is called once it may be sent, before the server has answered:
+     * the phone's own lists show it approved from then on (iOS `approveWarning` returns true there and does not wait).
+     */
+    suspend fun approve(session: Session, card: ClashCard, sending: () -> Unit = {}): ClashApprovalResult {
         staffWarningWriteRefusal(engine, online, session, APPROVE_ACTION)?.let { return it }
         val ops = LinkedHashMap<String, BatchWrite>()
         for (pair in card.pairs) {
@@ -86,6 +89,7 @@ class ClashApprovals(
         }
         // iOS `commitClashApproval` returns false when nothing was written ("Only admins and managers can approve clashes.").
         if (ops.isEmpty()) return ClashApprovalResult.NotAllowed
+        sending()
         return clashApprovalOutcome(writer.batch(ops.values.toList(), session.uid, SyncWriteTrigger.USER_ACTION))
     }
 

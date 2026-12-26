@@ -20,8 +20,11 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import us.projectplanner.android.R
 import us.projectplanner.android.data.AttachmentUploads
 import us.projectplanner.android.data.StoredFileFetcher
@@ -136,6 +139,37 @@ class ComingFiles(private val scope: CoroutineScope, private val changed: (Int) 
         count = 0
         changed(0)
     }
+
+    /** "Stop waiting": the form goes on without what is on its way, which is given up. */
+    fun stopWaiting() = formClosed()
+}
+
+/** [work]'s answer, or null and [work] stopped as soon as its file is no longer [wanted]: it would hold a slow line beside the next one. */
+private suspend fun <T : Any> whileWanted(wanted: () -> Boolean, work: suspend () -> T?): T? = coroutineScope {
+    val made = async { work() }
+    while (made.isActive && wanted()) withTimeoutOrNull(WANTED_LOOK_MS) { made.join() }
+    if (made.isActive) null.also { made.cancel() } else made.await()
+}
+
+private const val WANTED_LOOK_MS = 250L
+
+/**
+ * One picked file for the form it was picked for: its [facts], [before] asked of them, then its [copy], given with [give]. As
+ * soon as the file is no longer [wanted] either is stopped, and nothing is said; [failed] when it could not be read.
+ */
+internal suspend fun takePicked(
+    wanted: () -> Boolean,
+    facts: suspend () -> PickedFacts?,
+    before: suspend (name: String, type: String?, size: Long) -> Boolean,
+    copy: suspend (name: String) -> File?,
+    give: suspend (UploadSource) -> Unit,
+    failed: () -> Unit,
+) {
+    fun unread() { if (wanted()) failed() }
+    val picked = whileWanted(wanted, facts) ?: return unread()
+    if (!wanted() || (picked.size != null && !before(picked.name, picked.type, picked.size))) return
+    val file = whileWanted(wanted) { copy(picked.name) } ?: return unread()
+    give(UploadSource(file, picked.name.ifEmpty { file.name }, picked.type, photo = picked.type?.startsWith("image/") == true))
 }
 
 /** Opens the camera, the photo library or the phone's files. */
@@ -190,13 +224,10 @@ fun rememberAttachmentPicker(
             if (file != null) give(UploadSource(file, cameraName, null, photo = true, takenAtMs = takenAt), wanted) else if (taken && wanted()) fails(unreadable)
         }
     }
-    suspend fun take(uri: Uri, wanted: () -> Boolean) {
-        fun failed() { if (wanted()) fails(unreadable) }
-        val picked = pickedFacts(app, uri) ?: return failed()
-        if (!wanted() || (picked.size != null && !asks(picked.name, picked.type, picked.size))) return
-        val copy = copyPicked(app, uri, { pickedFolder(app) }, "attachment", picked.name) ?: return failed()
-        give(UploadSource(copy, picked.name.ifEmpty { copy.name }, picked.type, photo = picked.type?.startsWith("image/") == true), wanted)
-    }
+    suspend fun take(uri: Uri, wanted: () -> Boolean) = takePicked(
+        wanted, facts = { pickedFacts(app, uri) }, before = { name, type, size -> asks(name, type, size) },
+        copy = { name -> copyPicked(app, uri, { pickedFolder(app) }, "attachment", name) }, give = { give(it, wanted) }, failed = { fails(unreadable) },
+    )
     fun adopt(uris: List<Uri>) {
         val taken = uris.take(room?.takeIf { uris.isNotEmpty() }?.invoke(uris.size) ?: 1)
         if (taken.isEmpty()) return

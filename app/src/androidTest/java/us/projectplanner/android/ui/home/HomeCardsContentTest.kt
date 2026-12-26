@@ -265,14 +265,14 @@ class HomeCardsContentTest {
 
     @Test fun theAvatarOpensTheProfile() {
         var taps = 0
-        rule.setContent { HomeAvatarButton(HomeAvatar("Ada Admin", null), onClick = { taps++ }) }
+        rule.setContent { HomeAvatarButton(HomeAvatar("AA", null), onClick = { taps++ }) }
         rule.onNodeWithTag("home.profile").performClick()
         assertEquals(1, taps)
     }
 
     /** iOS `HomeView` (the header's `Text(profileInitials)`): 13 points, medium, white on blue. */
     @Test fun theAvatarsLettersAreThePhonesSizeAndWeight() {
-        rule.setContent { HomeAvatarButton(HomeAvatar("Ada Admin", null), onClick = {}) }
+        rule.setContent { HomeAvatarButton(HomeAvatar("AA", null), onClick = {}) }
         rule.onNodeWithTag("home.profile.initials", useUnmergedTree = true).assertTextEquals("AA")
         rule.assertTextSize("home.profile.initials", 13.sp)
         val layouts = mutableListOf<TextLayoutResult>()

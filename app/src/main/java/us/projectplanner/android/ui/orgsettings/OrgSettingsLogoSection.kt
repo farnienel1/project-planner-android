@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -34,19 +35,24 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.R
 import us.projectplanner.android.data.CompanyLogoChange
+import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.ui.components.GroupTitle
+import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.settings.RemotePhoto
 import us.projectplanner.android.ui.settings.SaveNoteLine
@@ -61,9 +67,9 @@ import java.io.File
  * What may be picked is `uploadAllowed('company_logo')`'s answer ([OrgEditState.logoProblem] holds its refusal); the
  * footer's limits are `uploadAllowedHint('company_logo')`. The change is kept until Save, as iOS.
  *
- * The preview: a picked photo as picked; a picked PDF as a document icon (iOS `doc.fill`); a removed or missing logo as
- * the photo icon; the stored logo ([logoUrl], already `safeExternalUrl`'s) fitted whole, the photo icon while it loads
- * and when it cannot be drawn (a PDF logo or a failed load: iOS says "PDF logo" / "Couldn't load", known issue #443).
+ * The preview, as iOS: a picked photo as picked; a picked PDF as a document icon (`doc.fill`); a removed or missing logo as
+ * the photo icon; the stored logo ([logoUrl], already `safeExternalUrl`'s) fitted whole, a spinner while it loads, "PDF
+ * logo" for a stored PDF ([isPdfLogo]) and "Couldn't load" for one that did not come.
  */
 internal fun LazyListScope.companyLogoSection(edit: OrgEditState, actions: OrgEditActions, tag: String, logoUrl: String?, enabled: Boolean) {
     item { GroupTitle(stringResource(R.string.org_logo_section)) }
@@ -128,13 +134,33 @@ private fun LogoPreview(change: CompanyLogoChange?, logoUrl: String?, tag: Strin
         change is CompanyLogoChange.Upload ->
             Icon(Icons.Rounded.Description, contentDescription = null, tint = PPColor.Brand, modifier = Modifier.size(28.dp).testTag("$tag.logoPreview.pdf"))
         change == CompanyLogoChange.Remove || logoUrl == null -> NoLogo(tag)
-        else -> {
-            val label = stringResource(R.string.org_logo_preview)
-            RemotePhoto(
-                logoUrl, 72.dp, Modifier.semantics { contentDescription = label }.testTag("$tag.logoPreview.stored"),
-                shapeRadius = 14.dp, contentScale = ContentScale.Fit,
-            ) { NoLogo(tag) }
-        }
+        isPdfLogo(logoUrl) -> LogoLabel(Icons.Rounded.Description, PPColor.Brand, stringResource(R.string.org_logo_is_pdf), "$tag.logoPreview.storedPdf")
+        else -> RemotePhoto(
+            logoUrl, 72.dp, Modifier.testTag("$tag.logoPreview.stored"),
+            shapeRadius = 14.dp, contentScale = ContentScale.Fit, description = stringResource(R.string.org_logo_preview),
+            failed = { LogoLabel(Icons.Rounded.Warning, PPInk.Red, stringResource(R.string.org_logo_not_loaded), "$tag.logoPreview.notLoaded") },
+        ) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
+    }
+}
+
+/**
+ * Whether the stored logo's file is a PDF, which cannot be drawn as a photo (iOS `CompanyLogoPreviewKind.isPDF`): its
+ * path ends ".pdf", whatever comes after the "?".
+ */
+internal fun isPdfLogo(url: String): Boolean = StoredFileFetcher.nameOf(url).lowercase().endsWith(".pdf")
+
+/** iOS `CompanyLogoPreviewLabel`: an icon over a short caption inside the 72-point square, shrinking to stay whole. */
+@Composable
+private fun LogoLabel(icon: ImageVector, tint: Color, text: String, tag: String) {
+    Column(
+        Modifier.size(72.dp).padding(4.dp).semantics(mergeDescendants = true) {}.testTag(tag),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+        Text(
+            text, fontSize = 11.sp, lineHeight = 1.2.em, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center, maxLines = 2,
+            autoSize = IosLineLimitShrink(11.sp, minScale = 0.5f), modifier = Modifier.weight(1f, fill = false),
+        )
     }
 }
 

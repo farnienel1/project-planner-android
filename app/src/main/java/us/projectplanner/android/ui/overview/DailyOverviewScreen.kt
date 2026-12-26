@@ -140,7 +140,6 @@ private fun OpenDailyOverview(viewModel: DailyOverviewViewModel, onClose: () -> 
             DailyOverviewContent(
                 ui,
                 onClose = onClose,
-                onToday = viewModel::goToToday,
                 onBack = { viewModel.shift(-1) },
                 onNext = { viewModel.shift(1) },
                 onEditRow = { viewModel.openEditor(it, siteSurvey) },
@@ -182,7 +181,6 @@ private fun OpenDailyOverview(viewModel: DailyOverviewViewModel, onClose: () -> 
 internal fun DailyOverviewContent(
     ui: OverviewUi,
     onClose: () -> Unit,
-    onToday: () -> Unit,
     onBack: () -> Unit,
     onNext: () -> Unit,
     onEditRow: (String) -> Unit = {},
@@ -228,11 +226,6 @@ internal fun DailyOverviewContent(
             }
             Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.weight(1f))
-                (ui as? OverviewUi.Ready)?.view?.takeUnless { it.isToday }?.let {
-                    TextButton(onClick = onToday, modifier = Modifier.testTag("dailyOverview.today")) {
-                        Text(stringResource(R.string.overview_today), color = Color.White)
-                    }
-                }
                 // iOS `topActionsRow`: the "View by date" pill opens Date Overview.
                 ViewByDatePill(onViewByDate)
             }

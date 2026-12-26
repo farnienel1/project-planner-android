@@ -113,6 +113,7 @@ import us.projectplanner.android.ui.settings.RemotePhoto
 import us.projectplanner.android.ui.settings.SettingsCard
 import us.projectplanner.android.ui.settings.SettingsFooter
 import us.projectplanner.android.ui.settings.SettingsText
+import us.projectplanner.android.ui.settings.TitleRow
 import us.projectplanner.android.ui.settings.ValueRow
 import us.projectplanner.android.ui.settings.accountData
 import us.projectplanner.android.ui.settings.asPageState
@@ -565,7 +566,7 @@ internal fun OrgSettingsPageContent(
                 }
                 OrgSection.Currency -> {
                     item { GroupTitle(stringResource(R.string.org_currency_organisation)) }
-                    item { SettingsCard { ValueRow("${s.currency.symbol} ${s.currency.code} — ${s.currency.title}", "", "$tag.option") } }
+                    item { SettingsCard { TitleRow("${s.currency.symbol} ${s.currency.code} — ${s.currency.title}", "$tag.option") } }
                     item { SettingsFooter(stringResource(R.string.org_currency_footer), "$tag.footer") }
                     item { GroupTitle(stringResource(R.string.org_currency_preview)) }
                     item {
@@ -615,7 +616,7 @@ internal fun OrgSettingsPageContent(
                     item { GroupTitle(stringResource(R.string.org_leave_year)) }
                     item {
                         SettingsCard {
-                            ValueRow(stringResource(R.string.org_leave_year_value, monthLong(l.startMonth), monthLong(l.endMonth)), "", "$tag.year")
+                            TitleRow(stringResource(R.string.org_leave_year_value, monthLong(l.startMonth), monthLong(l.endMonth)), "$tag.year")
                             CardDivider()
                             ReadOnlySwitchRow(stringResource(R.string.org_leave_carry), l.carriesOver, "$tag.carry")
                             if (l.carriesOver) {
@@ -633,7 +634,7 @@ internal fun OrgSettingsPageContent(
                         SettingsCard {
                             s.scheduleLocations.forEachIndexed { index, location ->
                                 if (index > 0) CardDivider()
-                                ValueRow(location, "", "$tag.location.$index")
+                                TitleRow(location, "$tag.location.$index")
                             }
                         }
                     }
@@ -648,7 +649,7 @@ internal fun OrgSettingsPageContent(
                                 "endOfWorkingWeek" -> R.string.org_warnings_mode_week
                                 else -> R.string.org_warnings_mode_days
                             }
-                            ValueRow(stringResource(mode), "", "$tag.mode")
+                            TitleRow(stringResource(mode), "$tag.mode")
                             if (w.mode == "numberOfDays") {
                                 CardDivider()
                                 ValueRow(stringResource(R.string.org_warnings_days_ahead), w.days.toString(), "$tag.days")
@@ -705,7 +706,7 @@ internal fun OrgSettingsPageContent(
                     item { GroupTitle("1. " + stringResource(R.string.org_pay_how)) }
                     item {
                         SettingsCard {
-                            ValueRow(stringResource(if (p.runMode == "recurring_timeframe") R.string.org_pay_mode_recurring else R.string.org_pay_mode_ranges), "", "$tag.mode")
+                            TitleRow(stringResource(if (p.runMode == "recurring_timeframe") R.string.org_pay_mode_recurring else R.string.org_pay_mode_ranges), "$tag.mode")
                         }
                     }
                     item { GroupTitle("2. " + stringResource(R.string.org_pay_periods)) }
@@ -732,12 +733,12 @@ internal fun OrgSettingsPageContent(
                                     ValueRow(stringResource(R.string.org_pay_date_n, index + 1), day, "$tag.payDate.$index")
                                 }
                             } else {
-                                ValueRow(stringResource(R.string.org_pay_every, p.recurringPayDay), "", "$tag.payDay")
+                                TitleRow(stringResource(R.string.org_pay_every, p.recurringPayDay), "$tag.payDay")
                             }
                         }
                     }
                     item { GroupTitle("4. " + stringResource(R.string.org_pay_line_manager)) }
-                    item { SettingsCard { ValueRow(p.lineManagerReminder, "", "$tag.lineManager") } }
+                    item { SettingsCard { TitleRow(p.lineManagerReminder, "$tag.lineManager") } }
                     item { GroupTitle("5. " + stringResource(R.string.org_pay_note)) }
                     item { SettingsCard { Text(p.noteToUsers.ifBlank { "—" }, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(16.dp).testTag("$tag.note")) } }
                     item { GroupTitle("6. " + stringResource(R.string.org_pay_paye)) }

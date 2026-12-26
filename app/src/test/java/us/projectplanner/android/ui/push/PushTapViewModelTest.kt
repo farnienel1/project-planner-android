@@ -55,4 +55,22 @@ class PushTapViewModelTest {
         assertEquals("for the company that opens", tap, inbox.takeAfterSwitch("u1"))
         afterTheTurn.cancelAndJoin()
     }
+
+    /** Known issue #1190 (3): the app is covered from the tap until the other company has answered, whatever the answer, and never after. */
+    @Test fun theAppIsCoveredWhileTheOtherCompanyIsAsked() = runTest(UnconfinedTestDispatcher()) {
+        for (check in listOf(SwitchCheck.Allowed("org2"), SwitchCheck.Unreadable)) {
+            val answer = CompletableDeferred<SwitchCheck>()
+            val model = model { _, _ -> answer.await() }
+            assertEquals(false, model.opening.value)
+            inbox.offer(tap)
+            launch { model.routes(session).collect {} }.also { assertEquals(true, model.opening.value) }.cancelAndJoin()
+            assertEquals("the phone is turned", false, model.opening.value)
+            val following = launch { model.routes(session).collect {} }
+            assertEquals("asked again", true, model.opening.value)
+            answer.complete(check)
+            assertEquals("$check", false, model.opening.value)
+            following.cancelAndJoin()
+            inbox.dropAfterSwitch()
+        }
+    }
 }

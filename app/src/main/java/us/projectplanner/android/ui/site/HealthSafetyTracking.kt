@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PersonAdd
+import us.projectplanner.android.data.HsScheduledTalk
 import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,10 +61,7 @@ import java.util.Locale
  * once, with no question, and closes the page). Under "Actions", **Send to further operatives** ([onSendFurther], which
  * closes this page and opens the people list, as iOS) and **Remind pending** ([onRemind]: the page stays open, as iOS;
  * [reminding] while one is being sent), after **View signed toolbox talk** ([onViewSigned]; null for RAMS, whose row does
- * nothing on the iPhone).
- *
- * [onTakeOff], given only for a talk still waiting for its time: a red cross on each person takes them off it at once
- * (iOS `HSScheduledTalkDetailView`'s "Recipients"); [takingOff] are the people whose cross was pressed.
+ * nothing on the iPhone). A talk still waiting for its time has its own page ([ScheduledTalkContent]).
  */
 @Composable
 internal fun TrackIssueDialog(
@@ -73,12 +71,10 @@ internal fun TrackIssueDialog(
     onSendFurther: () -> Unit,
     reminding: Boolean = false,
     onRemind: () -> Unit = {},
-    onTakeOff: ((HsSignerView) -> Unit)? = null,
-    takingOff: Set<String> = emptySet(),
     onViewSigned: (() -> Unit)? = null,
 ) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        TrackIssueContent(issue, onClose, onRemove, onSendFurther, reminding, onRemind, onTakeOff, takingOff, onViewSigned)
+        TrackIssueContent(issue, onClose, onRemove, onSendFurther, reminding, onRemind, onViewSigned)
     }
 }
 
@@ -91,8 +87,6 @@ internal fun TrackIssueContent(
     onSendFurther: () -> Unit = {},
     reminding: Boolean = false,
     onRemind: () -> Unit = {},
-    onTakeOff: ((HsSignerView) -> Unit)? = null,
-    takingOff: Set<String> = emptySet(),
     onViewSigned: (() -> Unit)? = null,
 ) {
     val (signed, awaiting) = signerGroups(issue)
@@ -133,7 +127,7 @@ internal fun TrackIssueContent(
         }
         if (awaiting.isNotEmpty()) {
             item { HsSectionHeader(stringResource(R.string.hs_status_awaiting), tag = "hsTrackIssue.awaiting", detail = awaiting.size.toString()) }
-            item { SignerGroup(awaiting, "hsTrackIssue.awaitingList", { if (it.userId in issue.recipientUserIds) onTakeOff else null }, takingOff) }
+            item { SignerGroup(awaiting, "hsTrackIssue.awaitingList") }
         }
         item { HsSectionHeader(stringResource(R.string.tbi_actions), tag = "hsTrackIssue.actions") }
         onViewSigned?.let { view ->
@@ -161,6 +155,63 @@ internal fun TrackIssueContent(
     }
 }
 
+/**
+ * iOS `HSScheduledTalkDetailView`: the page of a talk waiting for its time. "Summary" (its title, purpose and when it goes
+ * out), "Recipients" (a red cross takes a person off at once, [onTakeOff]; [takingOff] are those whose cross was pressed),
+ * "Add Recipients", which opens the app's one list of people ([onAddRecipients]), and **Cancel Toolbox Talk**
+ * ([onCancelTalk]: at once and with no question, as iOS). Nobody is asked to sign it yet, so it has no progress and no
+ * reminder.
+ */
+@Composable
+internal fun ScheduledTalkDialog(
+    talk: HsScheduledTalk, onClose: () -> Unit, onCancelTalk: () -> Unit, onAddRecipients: () -> Unit, onTakeOff: (HsSignerView) -> Unit, takingOff: Set<String>,
+) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        ScheduledTalkContent(talk, onClose, onCancelTalk, onAddRecipients, onTakeOff, takingOff)
+    }
+}
+
+@Composable
+internal fun ScheduledTalkContent(
+    talk: HsScheduledTalk,
+    onClose: () -> Unit,
+    onCancelTalk: () -> Unit = {},
+    onAddRecipients: () -> Unit = {},
+    onTakeOff: (HsSignerView) -> Unit = {},
+    takingOff: Set<String> = emptySet(),
+) {
+    PPPage(title = stringResource(R.string.hs_scheduled_talk), tag = "hsScheduledTalk", onBack = onClose, inlineTitle = true, plainBar = true) {
+        item { HsSectionHeader(stringResource(R.string.hs_summary), "hsScheduledTalk.summary.title") }
+        item {
+            PPCard(radius = HS.CardRadius, tag = "hsScheduledTalk.summary") {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(talk.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                    Text(talk.issue.purpose.ifBlank { stringResource(R.string.hs_no_summary) }, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                    Text(talk.whenText, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("hsScheduledTalk.when"))
+                }
+            }
+        }
+        val people = talk.issue.signers.filter { it.userId in talk.issue.recipientUserIds }
+        item { HsSectionHeader(stringResource(R.string.hs_scheduled_recipients), "hsScheduledTalk.recipients.title") }
+        if (people.isNotEmpty()) item { SignerGroup(people, "hsScheduledTalk.recipients", onTakeOff, takingOff) }
+        item {
+            HsActionRow(
+                Icons.Rounded.PersonAdd, HS.Teal, HS.GreenBg, stringResource(R.string.hs_add_recipients), stringResource(R.string.tbi_send_further_detail),
+                tag = "hsScheduledTalk.add", onClick = onAddRecipients,
+            )
+        }
+        item { HsSectionHeader(stringResource(R.string.tbi_actions), "hsScheduledTalk.actions") }
+        item {
+            PPCard(radius = HS.CardRadius, tag = "hsScheduledTalk.cancel", onClick = hsTap(onCancelTalk)) {
+                Text(
+                    stringResource(R.string.hs_cancel_talk), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.RedText,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                )
+            }
+        }
+    }
+}
+
 /** iOS `HSTrackIssueView.signed` / `pending`: the issue's signers split by the reader's status, in the reader's order. */
 internal fun signerGroups(issue: HsIssueView): Pair<List<HsSignerView>, List<HsSignerView>> = issue.signers.partition { it.signed }
 
@@ -169,13 +220,13 @@ internal fun signerGroups(issue: HsIssueView): Pair<List<HsSignerView>, List<HsS
 private fun SignerGroup(
     signers: List<HsSignerView>,
     tag: String,
-    /** What a person's red cross does; null for no cross (iOS lists `recipientUserIds`). */
-    takeOff: (HsSignerView) -> ((HsSignerView) -> Unit)? = { null },
+    /** What a person's red cross does; null for no crosses. */
+    takeOff: ((HsSignerView) -> Unit)? = null,
     takingOff: Set<String> = emptySet(),
 ) {
     PPCard(radius = HS.CardRadius, tag = tag) {
         signers.forEachIndexed { index, signer ->
-            SignerRow(signer, "$tag.$index", takeOff(signer)?.let { off -> { off(signer) } }, taking = signer.userId in takingOff)
+            SignerRow(signer, "$tag.$index", takeOff?.let { off -> { off(signer) } }, taking = signer.userId in takingOff)
             if (index < signers.size - 1) {
                 Box(Modifier.padding(start = 66.dp).fillMaxWidth().height(1.dp).background(PPInk.SlateTint))
             }

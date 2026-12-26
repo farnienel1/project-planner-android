@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.people
 
+import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.getValue
@@ -369,6 +370,27 @@ class AddUserContentTest {
         rule.onNodeWithTag("addUser.tradeCustom.suggestion.Gas Engineer").assertUsable().performClick()
         assertEquals("Gas Engineer", actions.updates.last()(filled).tradeCustom)
         rule.onNodeWithTag("addUser.tradeCustom.suggestion.Plumber").assertDoesNotExist()
+    }
+
+    /** The owner: nothing of one company is shown in another. What is typed in the box is offered again in that company only. */
+    @Test fun aTradeTypedInOneCompanyIsNotOfferedInAnother() {
+        val prefs = rule.activity.getSharedPreferences("trade_type_inventory", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        fun typing(trade: String, company: String) =
+            ui(filled.copy(tradePreset = "Other", tradeCustom = trade)).copy(tradeShown = true, tradeCustomShown = true, organizationId = company)
+        var shown by mutableStateOf<AddUserUi?>(typing("Thatching", "org1"))
+        rule.setContent { shown?.let { AddUserContent(PageState.Ready(it), Recorder(), onClose = {}) } }
+        fun toTheTrade() = rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.tradeNote"))
+        toTheTrade()
+        for ((company, offered) in listOf("org2" to false, "org1" to true)) {
+            rule.runOnIdle { shown = null }
+            rule.waitForIdle()
+            shown = typing("that", company)
+            toTheTrade()
+            rule.onNodeWithTag("addUser.tradeCustom").assertExists()
+            rule.onNodeWithTag("addUser.tradeCustom.suggestion.Thatching").run { if (offered) assertExists() else assertDoesNotExist() }
+        }
+        prefs.edit().clear().commit()
     }
 
     /** iOS `PPToggleRow`: the description opens on a tap, and a module locked on says "Included" in place of a switch. */

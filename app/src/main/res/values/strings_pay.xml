@@ -139,6 +139,7 @@
     <string name="pay_overtime_users_subtitle_admin">Everyone you can see. Read-only except approvals.</string>
     <string name="pay_nobody_to_show">Nobody to show.</string>
     <string name="pay_overtime">Overtime</string>
+    <string name="pay_overtime_of">Overtime · %1$s</string>
     <!-- iOS OvertimeDeepLinkView -->
     <string name="pay_notice_overtime_opening">Opening overtime…</string>
     <string name="pay_price_work_tile">Price work</string>

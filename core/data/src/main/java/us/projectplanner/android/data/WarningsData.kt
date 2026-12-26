@@ -229,7 +229,18 @@ sealed interface WarningsState {
         val cards: NoticeCards = NoticeCards(),
         /** What the cards' buttons need ([WarningLinkRules]). */
         val context: WarningsContext? = null,
+        /** No scan could be made, and why: nothing is listed then, never the list from before (known issue #360). */
+        val notChecked: WarningsNotChecked? = null,
     ) : WarningsState
+}
+
+/** Why no scan could be made (iOS `WarningsDataCompleteness.blockingReason`): what could not be read. */
+sealed interface WarningsNotChecked {
+    /** The labour bookings: without them everybody would look unbooked. */
+    data object Bookings : WarningsNotChecked
+
+    /** The managers' own bookings. */
+    data object ManagerSchedules : WarningsNotChecked
 }
 
 /** What a scan covers, as iOS's Refresh message says it: `clashLookaheadMode` (its id) and `coverageWindow`'s first and last day. */
@@ -554,6 +565,9 @@ class WarningsData(
             (dismissed.fromCache && dismissed.failedSources == 0) || (materialReads as? MaterialReads.Ready)?.fromCache == true ||
             (leaveRows != null && leaveRows.fromCache && leaveRows.failedSources == 0)
         val failed = rows.sumOf { it.failedSources }
+        // Bookings that could not be read never become unbooked warnings: no scan, and the page says which (iOS
+        // `WarningsDataCompleteness.blockingReason`, asked in this order).
+        bookingsNotRead(labour, schedule)?.let { return Built(WarningsState.Ready(emptyList(), emptyList(), null, fromCache, failed, approvals, notChecked = it)) }
         val skipped = ArrayList<String>()
         // Families still loading their own inputs (the leave records, the bank holidays): the rest of the list is shown
         // and these show "–" meanwhile, never a 0 (review of #373, L1).
@@ -892,6 +906,13 @@ class WarningsData(
                 if (r.failedSources == 0) records += r.items
             }
             return MaterialReads.Ready(lines, records, loaded, cached, unread = loaded.size < reads.size)
+        }
+
+        /** Which of the two kinds of booking could not be read ([Live.Rows.failedSources]), the labour bookings first; null: both were. */
+        internal fun bookingsNotRead(labour: Live.Rows, schedule: Live.Rows): WarningsNotChecked? = when {
+            labour.failedSources > 0 -> WarningsNotChecked.Bookings
+            schedule.failedSources > 0 -> WarningsNotChecked.ManagerSchedules
+            else -> null
         }
 
         /**

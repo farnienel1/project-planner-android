@@ -329,11 +329,6 @@ class DailyOverviewViewModel @Inject constructor(
         need()
     }
 
-    /** Back to today, in the organisation's zone. No answer from the rulebook: the day stays and the screen says so. */
-    fun goToToday() {
-        viewModelScope.launch { days.withLock { if (!goToTodayNow()) postRulesUnavailable() } }
-    }
-
     private fun postRulesUnavailable() = post(BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.RULES_UNAVAILABLE))
 
     /** Day changes run one after another, so quick taps each move a day. */

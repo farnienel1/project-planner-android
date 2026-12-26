@@ -56,9 +56,10 @@ class SwitchOrganisationViewModel internal constructor(
     private val request: suspend (uid: String, organizationId: String) -> SwitchCheck,
     private val offlineGate: OfflineGate,
     private val connectivity: Connectivity,
+    private val unread: UnreadSwitchRefusal,
 ) : ViewModel() {
-    @Inject constructor(memberships: OrganizationMemberships, switcher: OrganizationSwitcher, offlineGate: OfflineGate, connectivity: Connectivity) :
-        this(memberships, switcher::request, offlineGate, connectivity)
+    @Inject constructor(memberships: OrganizationMemberships, switcher: OrganizationSwitcher, offlineGate: OfflineGate, connectivity: Connectivity, unread: UnreadSwitchRefusal) :
+        this(memberships, switcher::request, offlineGate, connectivity, unread)
 
     private val state = MutableStateFlow(SwitchOrganisationUi())
     val ui: StateFlow<SwitchOrganisationUi> = state.asStateFlow()
@@ -68,6 +69,9 @@ class SwitchOrganisationViewModel internal constructor(
     private var excluded: String? = null
     private var loading: Job? = null
     private var visit: String? = null
+
+    /** The page is in sight, so a refusal is read there ([left]). */
+    private var onScreen = false
 
     /** The switch being asked about ([choose]). */
     private var asking: Job? = null
@@ -80,6 +84,7 @@ class SwitchOrganisationViewModel internal constructor(
      * row being switched to keeps its spinner.
      */
     fun open(visit: String, uid: String, activeOrganizationId: String?, activeName: String?, excludedOrganizationId: String? = null) {
+        onScreen = true
         if (this.visit == visit) return
         this.visit = visit
         // Shown again (a gate's sheet reopened): read the list again, as iOS `.task` does on every appearance.
@@ -99,6 +104,11 @@ class SwitchOrganisationViewModel internal constructor(
             }
         }
         reload(paintKnown = true)
+    }
+
+    /** [visit]'s page has gone: a refusal still to come is said over the app ([UnreadSwitchRefusal]), as the iPhone's alert is. */
+    fun left(visit: String) {
+        if (this.visit == visit) onScreen = false
     }
 
     /** Which of the page's two rulebook questions had no answer: either one leaves the page without its rows. */
@@ -153,8 +163,10 @@ class SwitchOrganisationViewModel internal constructor(
         val s = state.value
         if (s.switchingId != null || s.offlineMessage != null || !online || !row.canBeChosen()) return
         state.value = s.copy(switchingId = row.id, error = null, refusal = null)
+        unread.read()
         asking = viewModelScope.launch {
             val check = request(uid, row.id)
+            if (!onScreen && check !is SwitchCheck.Allowed) unread.say(uid, check)
             state.value = state.value.copy(
                 // Allowed: the app root reopens the session and this page leaves the screen; the spinner stays.
                 switchingId = if (check is SwitchCheck.Allowed) row.id else null,

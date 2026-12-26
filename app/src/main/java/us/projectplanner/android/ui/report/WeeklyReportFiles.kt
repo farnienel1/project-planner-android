@@ -15,9 +15,28 @@ import java.util.UUID
 
 /** One of the report's two files: made, or the rulebook's words for why it could not be. */
 sealed interface ReportFile {
-    /** [failed]: the words when the copy is no longer on the phone at Share. */
+    /** [failed]: the words when the copy is no longer on the phone at Share or Open. */
     data class Made(val file: File, val mimeType: String, val failed: String) : ReportFile
     data class Failed(val message: String) : ReportFile
+}
+
+/** Hands the file to [open], the phone's own app for it (`openViewerFile`), unless its copy is no longer on the phone. */
+internal fun ReportFile.Made.openWith(open: (File, String) -> Boolean): ReportOpened = when {
+    !file.exists() -> ReportOpened.Gone
+    open(file, mimeType) -> ReportOpened.Yes
+    else -> ReportOpened.NoApp
+}
+
+/** What tapping Open on a made file came to. */
+enum class ReportOpened {
+    /** The phone's own app has it. */
+    Yes,
+
+    /** The copy is no longer on the phone. */
+    Gone,
+
+    /** No app on the phone can open it. */
+    NoApp,
 }
 
 /** Both files of one report (iOS `WeeklyReportExportBuilder.ExportURLs`). */

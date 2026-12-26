@@ -507,6 +507,28 @@ class PersonalAuditFormControllerTest {
         assertTrue(r.form.ui.value!!.canSave)
     }
 
+    /** "Stop waiting" (known issue #1131): the form goes on without the photo, which is not added when it comes after all. */
+    @Test
+    fun aPhotoOnItsWayCanBeLetGo() = runTest {
+        val r = rig()
+        r.form.open()
+        advanceUntilIdle()
+        val copied = CompletableDeferred<File?>()
+        r.form.libraryPhoto(UNREADABLE, { PickedFacts("Hall.jpg", 4, "image/jpeg") }) { copied.await() }
+        advanceUntilIdle()
+        assertFalse(r.form.ui.value!!.canSave)
+        r.form.stopWaiting()
+        assertEquals(0, r.form.ui.value!!.photosComing)
+        assertTrue(r.form.ui.value!!.canSave)
+        // One picked after it is waited for by itself.
+        r.form.libraryPhoto(UNREADABLE, { PickedFacts("Roof.jpg", 4, "image/jpeg") }) { photoFile().file }
+        copied.complete(photoFile().file)
+        advanceUntilIdle()
+        assertEquals(listOf("Roof.jpg"), r.form.ui.value!!.draft.photos.map { it.source.fileName })
+        assertEquals(0, r.form.ui.value!!.photosComing)
+        assertEquals(null, r.form.ui.value!!.photoError)
+    }
+
     /** One that cannot be read or copied, and one over the cap (never copied), say so and hold Save up no longer. */
     @Test
     fun aLibraryPhotoThatCannotBeAddedSaysWhy() = runTest {

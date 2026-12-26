@@ -45,6 +45,10 @@ import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.dates.OrgCalendarForTests
+import us.projectplanner.android.ui.dates.WithOrgCalendar
+import us.projectplanner.android.ui.dates.assertCalendarFits
+import us.projectplanner.android.ui.dates.waitForDayGrid
 import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.tapOnceStillAfter
@@ -375,6 +379,15 @@ class DeadlineChangeScreensTest {
         assertEquals(listOf("Access", "confirm"), events)
     }
 
+    /** Known issue #930 (2): iOS has the calendar open on the page; a tap on a day is the day it moves to. */
+    @Test fun rescheduleHasItsCalendarOnThePage() {
+        rule.setContent { WithOrgCalendar(OrgCalendarForTests.calendar()) { DeadlineRescheduleContent(DeadlineSample.move(), {}, { events += "day $it" }, {}, {}, {}, {}) } }
+        rule.onNodeWithTag("deadlineMove.page").performScrollToNode(hasTestTag("deadlineMove.calendar"))
+        rule.waitForDayGrid("December 2026")
+        rule.onNodeWithTag("deadlineMove.calendar.day.2026-12-17").performScrollTo().performClick()
+        assertEquals(listOf("day 2026-12-17"), events)
+    }
+
     /** iOS `impactWarning`: only while the day picked is later than the day it has. */
     @Test fun aLaterDaySaysWhatWaitsOnThisDeadline() {
         val shown = mutableStateOf(DeadlineSample.move(waiting = DeadlineSample.waiting))
@@ -626,6 +639,17 @@ class DeadlineChangeScreensTest {
             if (condition.dark) rule.textOf("deadlineMove.waiting").assertStandsOutInDark()
             body.performScrollToNode(hasTestTag("deadlineMove.reason.Other"))
             rule.assertTextsNotCut("deadlineMove.reason.Preceding trade")
+        }
+    }
+
+    /** Known issue #930 (2): the calendar on the page itself, whole on every phone (the check above has no organisation, so none). */
+    @Test fun reschedulesCalendarIsWholeOnEveryPhone() {
+        val calendar = OrgCalendarForTests.calendar()
+        rule.showUnderEachCondition(content = { WithOrgCalendar(calendar) { DeadlineRescheduleContent(DeadlineSample.move(), {}, {}, {}, {}, {}, {}) } }) { condition ->
+            rule.onNodeWithTag("deadlineMove.page").performScrollToNode(hasTestTag("deadlineMove.calendar"))
+            rule.assertCalendarFits("deadlineMove.calendar")
+            rule.onNodeWithTag("deadlineMove.calendar.day.2026-12-12").assertUsable()
+            if (condition.dark) rule.textOf("deadlineMove.calendar.day.2026-12-12").assertStandsOutInDark()
         }
     }
 

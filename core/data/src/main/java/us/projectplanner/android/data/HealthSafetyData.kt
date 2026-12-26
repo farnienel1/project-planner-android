@@ -237,6 +237,8 @@ data class HealthSafetyPage(
     val yourTalks: HsYourTalks = HsYourTalks(),
     /** The organisation's people as a talk's PDF names them ([HsTalkPdf.users]). */
     val pdfPeople: List<JsonObject> = emptyList(),
+    /** These are the server's rows, with nothing of this phone's waiting to be sent ([ToolboxSigner.checkKept]). */
+    val serverCopy: Boolean = false,
 )
 
 /**
@@ -258,7 +260,7 @@ class HealthSafetyData(
 ) {
     private sealed interface Docs {
         data object NoAnswer : Docs
-        data class Rows(val documents: List<JsonObject>, val failed: Boolean, val pendingWrites: Boolean = false, val unread: NotRead? = null) : Docs
+        data class Rows(val documents: List<JsonObject>, val failed: Boolean, val pendingWrites: Boolean = false, val unread: NotRead? = null, val serverAnswered: Boolean = false) : Docs
     }
 
     private val docs: Flow<Docs> = flow { emit(engine.healthSafetyDocumentIds(jobId, kind == "smallWorks")) }
@@ -266,7 +268,7 @@ class HealthSafetyData(
             if (ids.isNullOrEmpty()) flowOf(Docs.NoAnswer)
             else combine(ids.map { listener.listenDocument(siteDocumentPath(session.organizationId, "settings", it)) }) { all ->
                 val documents = all.flatMap { rows -> rows.documents.map { it.data } }
-                Docs.Rows(documents, all.any { it.failedSources > 0 }, all.any { it.pendingWrites }, if (documents.isEmpty()) notReadAmong(*all) else null)
+                Docs.Rows(documents, all.any { it.failedSources > 0 }, all.any { it.pendingWrites }, if (documents.isEmpty()) notReadAmong(*all) else null, all.all { it.serverAnswered })
             }
         }
 
@@ -461,6 +463,7 @@ class HealthSafetyData(
                 storedTalks = objectsOf(merged["talks"]),
                 yourTalks = yourTalks,
                 pdfPeople = users.items.map { slim(it, PDF_USER_FIELDS) },
+                serverCopy = docs.serverAnswered && !docs.pendingWrites && !docs.failed,
             ),
             offline = docs.failed || jobs.failedSources > 0,
             unread = docs.unread,

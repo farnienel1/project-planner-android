@@ -123,6 +123,14 @@ suspend fun RulebookEngine.subcontractorWriteFields(before: JsonObject?, next: J
     call("subcontractorWriteFields", args(before ?: JsonNull, next)).valueOrNull() as? JsonObject
 
 /**
+ * `parseTradeTypeInventory(data)`: the company's trade types in `settings/{TRADE_TYPE_INVENTORY_DOCUMENT_ID}` ([stored], null
+ * when there is none yet), in stored order, each once whatever its capitals. iOS:
+ * `CanonicalBusinessEngine.parseTradeTypeInventory(_:)`. Null without an answer.
+ */
+suspend fun RulebookEngine.parseTradeTypeInventory(stored: JsonObject?): List<String>? =
+    (call("parseTradeTypeInventory", args(stored ?: JsonNull)).valueOrNull() as? JsonObject)?.get("trades").asTexts()
+
+/**
  * `tradeTypeInventoryWriteFields(stored, incoming)`: the fields to merge into `settings/{TRADE_TYPE_INVENTORY_DOCUMENT_ID}`
  * ([stored], null when there is none yet), the stored trade types with the new ones of [incoming]; a null value when
  * nothing is new. iOS: `CanonicalBusinessEngine.tradeTypeInventoryWriteFields(stored:incoming:)`. Null without an answer.

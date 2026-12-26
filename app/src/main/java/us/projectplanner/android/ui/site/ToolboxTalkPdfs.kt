@@ -266,7 +266,7 @@ internal fun BlueGhostButton(
     label: String, icon: ImageVector, tag: String, modifier: Modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp), onClick: () -> Unit,
 ) = Row(
     modifier.clip(RoundedCornerShape(14.dp)).background(HS.BlueBg)
-        .clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),
+        .clickable(role = Role.Button, onClick = hsTap(onClick)).heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),
     horizontalArrangement = Arrangement.Center,
     verticalAlignment = Alignment.CenterVertically,
 ) {

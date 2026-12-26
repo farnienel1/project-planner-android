@@ -55,6 +55,7 @@ import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.schedule.ScheduleFormat
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFamily
+import us.projectplanner.android.ui.viewer.openViewerFile
 import us.projectplanner.android.ui.viewer.shareViewerFile
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -91,6 +92,7 @@ fun WeeklyReportScreen(
         ReportMadeSheet(
             made,
             onShare = { file -> file.file.exists().also { if (it) shareViewerFile(context, file.file, file.mimeType) } },
+            onOpen = { made -> made.openWith { file, mimeType -> openViewerFile(context, file, mimeType) } },
             onClose = viewModel::reportClosed,
         )
     }

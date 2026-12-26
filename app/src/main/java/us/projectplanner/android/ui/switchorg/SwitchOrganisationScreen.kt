@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -75,6 +76,7 @@ fun SwitchOrganisationScreen(
     // Forgotten when the page closes; kept while the phone turns.
     val visit = rememberSaveable { UUID.randomUUID().toString() }
     LaunchedEffect(viewModel, visit) { viewModel.open(visit, uid, activeId, activeName, excludedId) }
+    DisposableEffect(viewModel, visit) { onDispose { viewModel.left(visit) } }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     SwitchOrganisationContent(ui, onChoose = viewModel::choose, onRefresh = viewModel::refresh, onBack = onBack, onClose = onClose)
 }

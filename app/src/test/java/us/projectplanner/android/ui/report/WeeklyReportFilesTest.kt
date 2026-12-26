@@ -53,4 +53,15 @@ class WeeklyReportFilesTest {
         assertEquals(listOf("view-2"), folder.list()!!.toList())
         watching.cancel()
     }
+
+    /** Known issue #1172: Open hands over the made file and its type; one the phone has cleared goes to no app. */
+    @Test fun openHandsTheFileToThePhonesOwnApp() {
+        val made = ReportFile.Made(file("Report.pdf", 1_800_000_000_000L), "application/pdf", failed = "gone")
+        val asked = mutableListOf<Pair<String, String>>()
+        assertEquals(ReportOpened.Yes, made.openWith { file, type -> asked += file.name to type; true })
+        assertEquals("no app for it", ReportOpened.NoApp, made.openWith { file, type -> asked += file.name to type; false })
+        assertEquals(List(2) { "Report.pdf" to "application/pdf" }, asked)
+        made.file.delete()
+        assertEquals(ReportOpened.Gone, made.openWith { _, _ -> error("no app is asked") })
+    }
 }

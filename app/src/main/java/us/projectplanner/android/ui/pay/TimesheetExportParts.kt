@@ -79,7 +79,7 @@ import us.projectplanner.android.ui.session.SessionDataViewModel
  */
 internal data class TimesheetExportActions(
     val ui: TimesheetExportUi = TimesheetExportUi(),
-    /** Null while it loads: no button yet. */
+    /** Null while it loads: the button is there, grey, as nothing says yet that it may be pressed. */
     val options: ExportOptions? = null,
     val includeTaxIds: Boolean = false,
     val onIncludeTaxIds: (Boolean) -> Unit = {},
@@ -216,9 +216,10 @@ internal fun LazyListScope.exportHeld(gate: ActionGate) {
 
 /** Under the Signed off list: the tax-id switch (admins), the button, and the note about the viewer's own sheet. */
 internal fun LazyListScope.timesheetExportSection(rows: List<SheetRow>, export: TimesheetExportActions?) {
-    val options = export?.options ?: return
+    export ?: return
+    val options = export.options
     if (rows.isNotEmpty()) {
-        options.taxIdsLabel?.let { label ->
+        options?.taxIdsLabel?.let { label ->
             item {
                 PPCard(tag = "pay.users.export.taxIds.card") {
                     Row(
@@ -235,7 +236,7 @@ internal fun LazyListScope.timesheetExportSection(rows: List<SheetRow>, export: 
         item {
             Button(
                 onClick = { export.onExport(rows) },
-                enabled = options.gate == ActionGate.Enabled && !export.ui.busy,
+                enabled = options?.gate == ActionGate.Enabled && !export.ui.busy,
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = PPInk.BlueFill, contentColor = Color.White),
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().heightIn(min = 52.dp).testTag("pay.users.export.button"),
@@ -248,9 +249,9 @@ internal fun LazyListScope.timesheetExportSection(rows: List<SheetRow>, export: 
                 )
             }
         }
-        exportHeld(options.gate)
+        options?.let { exportHeld(it.gate) }
     }
-    options.ownSheetNotice?.let { notice ->
+    options?.ownSheetNotice?.let { notice ->
         item {
             Row(
                 Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(PPInk.Card).padding(12.dp),

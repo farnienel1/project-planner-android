@@ -56,7 +56,7 @@ internal fun PreviewTalkButton(issue: HsIssueView) {
     var open by rememberSaveable(issue.id) { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp).clip(RoundedCornerShape(14.dp)).background(HS.BlueBg)
-            .clickable(role = Role.Button) { open = true }.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp).testTag("hsSignTalk.previewTalk"),
+            .clickable(role = Role.Button, onClick = hsTap { open = true }).heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp).testTag("hsSignTalk.previewTalk"),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {

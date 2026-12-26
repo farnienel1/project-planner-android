@@ -93,6 +93,7 @@ import us.projectplanner.android.ui.components.spokenByItsRow
 import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.components.spokenHint
 import us.projectplanner.android.ui.files.AttachmentPicker
+import us.projectplanner.android.ui.files.PreparingLine
 import us.projectplanner.android.ui.materials.OfflineNote
 import us.projectplanner.android.ui.materials.RulesRetry
 import us.projectplanner.android.ui.theme.PPColor
@@ -139,6 +140,8 @@ interface VariationEditorActions {
     fun editSubcontractor(id: String)
     fun removeSubcontractor(id: String)
     fun removeEvidence(id: String)
+    /** "Stop waiting" for the photos and files on their way. */
+    fun stopWaiting()
     fun undo()
     /** The field [VariationEditorUi.focus] names has the keyboard now: it is not asked for again. */
     fun focused() {}
@@ -788,6 +791,7 @@ private fun EvidenceCard(ui: VariationEditorUi, actions: VariationEditorActions,
         CardHeader(stringResource(R.string.variation_evidence), pluralStringResource(R.plurals.variation_editor_files, files.size, files.size), files.isNotEmpty(), "variationEditor.evidence.total")
         CardBody {
             files.forEachIndexed { index, file -> EvidenceRow(file, "variationEditor.evidence.$index", enabled = !ui.busy) { actions.removeEvidence(file.id) } }
+            if (ui.checkingFiles) PreparingLine("variationEditor.evidence.coming", start = 0.dp, actions::stopWaiting)
             val canAdd = limit != null && !ui.busy && !full
             if (files.isEmpty()) {
                 Column(

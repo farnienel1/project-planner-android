@@ -618,6 +618,16 @@ class OrgSettingsEditControllerTest {
         assertTrue(saves.calls.isEmpty())
     }
 
+    /** iOS `addCustomItem`: the list is put in order as an item is added (known issue #73). */
+    @Test fun anAddedItemTakesItsPlaceInOrder() = scope {
+        val (c, _) = controller()
+        for (item in listOf("Yard", " Depot", "Shop")) {
+            c.newItem(item)
+            c.addItem()
+        }
+        assertEquals(listOf("Depot", "Shop", "Yard"), c.state.value.schedule!!.customItems)
+    }
+
     /** iOS ignores a name already there: its switch stays as it was. */
     @Test fun addingANameAlreadyThereLeavesItsSwitchAlone() = scope {
         val (c, _) = controller()

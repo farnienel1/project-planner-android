@@ -125,6 +125,15 @@ class OwnSheetCardsContentTest {
         to("pay.sheet.changedByManager").assertIsDisplayed()
     }
 
+    /** iOS's page says once whose turn it is, on its card: no second pill in the heading. */
+    @Test fun theCardAloneSaysToSignAgain() {
+        rule.setContent { SheetContent(PageState.Ready(sheet(cards).copy(signAgain = "Bookings changed — sign again")), onBack = {}) }
+        rule.onNodeWithTag("pay.sheet.operativeSigned").assertIsDisplayed()
+        to("pay.sheet.statusCard").assertIsDisplayed()
+        none("pay.sheet.status")
+        rule.onNodeWithText("Bookings changed — sign again", useUnmergedTree = true).assertDoesNotExist()
+    }
+
     /** iOS `TimesheetManagerAdjustmentSummaryCard`, under "Changed by your line manager": each entry with its decision, an edited one with both amounts. */
     @Test fun theAdjustmentsCardStandsUnderTheirChanges() {
         var shown by mutableStateOf(OwnSheetCards(byManager = cards.byManager, adjustments = adjustments))

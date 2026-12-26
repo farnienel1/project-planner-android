@@ -49,8 +49,18 @@ internal fun HideProblem.late(): LateReason = when (this) {
     HideProblem.RulesUnavailable -> LateReason.NoRules()
 }
 
-/** The Home avatar: the person's name (for initials) and safe photo URL, as the Settings header shows them. */
-data class HomeAvatar(val name: String, val photoUrl: String?)
+/** The Home avatar: the person's letters ([homeInitials]) and safe photo URL. */
+data class HomeAvatar(val initials: String, val photoUrl: String?)
+
+/**
+ * Home's letters as the iPhone (`HomeView.profileInitials`) and the website (`UserAvatar`) draw them: the first letter of
+ * the first name and of the surname, with neither of them the email's first two. Display only: the rulebook gives none
+ * for this circle (known issue #167).
+ */
+internal fun homeInitials(person: SignedInPerson, email: String?): String =
+    listOf(person.firstName, person.surname).joinToString("") { it.orEmpty().trim().take(1) }
+        .ifEmpty { email.orEmpty().trim().take(2) }
+        .uppercase()
 
 /**
  * Whom Home greets when the account has no first name (iOS `HomeView.greetingFirstName`): the email's first part, as the
@@ -67,13 +77,12 @@ internal suspend fun greetingFromEmail(engine: RulebookEngine, session: Session)
 }
 
 /**
- * The avatar of [person]: the same name and `safeExternalUrl` photo the Settings hub shows. Null without the rulebook's
- * answer. As the Settings header: the stored name, else the email's first part.
+ * The avatar of [person]: [homeInitials] and the `safeExternalUrl` photo the Settings hub shows. Null without the
+ * rulebook's answer.
  */
 internal suspend fun homeAvatar(engine: RulebookEngine, person: SignedInPerson, email: String?): HomeAvatar? {
     val photo = engine.safeExternalUrl(person.photoUrl) ?: return null
-    val name = person.displayName?.trim()?.ifEmpty { null } ?: email?.substringBefore('@')?.replaceFirstChar { it.uppercase() } ?: ""
-    return HomeAvatar(name, photo.value)
+    return HomeAvatar(homeInitials(person, email), photo.value)
 }
 
 /**

@@ -322,9 +322,12 @@ class PayContentTest {
             rule.onNode(hasText(words) and hasAnyAncestor(hasTestTag("pay.sheet.status")), useUnmergedTree = true).assertExists()
             rule.onNodeWithText("Pending", useUnmergedTree = true).assertDoesNotExist()
             if (condition.dark) rule.textOf("pay.sheet.status").assertStandsOutInDark()
+            // Otherwise the signature pill stands alone, as on the iPhone (`statusLine`).
             sheet = reviewSheet()
             rule.waitForIdle()
-            rule.onNode(hasText("Pending") and hasAnyAncestor(hasTestTag("pay.sheet.status")), useUnmergedTree = true).assertExists()
+            rule.onNodeWithTag("pay.sheet.operativeSigned").assertUsable()
+            rule.onNodeWithTag("pay.sheet.status").assertDoesNotExist()
+            rule.onNodeWithText("Pending", useUnmergedTree = true).assertDoesNotExist()
         }
     }
 
@@ -890,10 +893,8 @@ class PayContentTest {
             rule.onNodeWithTag("pay.sheet.operativeSigned").assertUsable()
             // iOS `statusLine` pill: no line limit, no scale (InvoicingView.swift:8307–8313).
             rule.assertTextsMatchIosLimit("pay.sheet.operativeSigned", lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
-            rule.onNodeWithTag("pay.sheet.status").assertUsable()
-            // Android's bucket pill (iOS shows none here: follow-up 3, it goes in the follow-up PR) is iOS's list status
-            // pill, one line then "…" (`statusPillLabel`, `lineLimit(1)`, InvoicingView.swift:5549).
-            rule.assertTextsMatchIosLimit("pay.sheet.status", lines = 1, ellipsis = true)
+            // It stands alone: iOS shows no pill of the list's here.
+            rule.onNodeWithTag("pay.sheet.status").assertDoesNotExist()
             listOf("labour", "extras", "total").forEach { row ->
                 rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.$row"))
                 rule.onNodeWithTag("pay.sheet.$row").assertUsable()

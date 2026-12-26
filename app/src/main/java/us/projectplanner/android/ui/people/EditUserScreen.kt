@@ -366,9 +366,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
             Text(outOfSync, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.AmberText)
         }
     }
-    // iOS `editUser.payLoading`: until the person's pay is read there is no employment type or rate to change.
+    // iOS `editUser.payLoading` and `editUserFormSections.disabled(payRecordLoading)`: until the person's pay is read, everything
+    // under this line is grey and takes nothing ([EditUserUi.takesChanges]).
     item {
-        if (loaded.summary.pay is ProfilePay.Loading) Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp).testTag("$tag.payLoading"), verticalAlignment = Alignment.CenterVertically) {
+        if (ui.payLoading) Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp).testTag("$tag.payLoading"), verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = PPInk.Ink2)
             Spacer(Modifier.width(8.dp))
             Text(stringResource(R.string.edit_user_pay_loading), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
@@ -393,7 +394,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
         item { SectionTitle(loaded.allowance.title) }
         item {
             Card {
-                ToggleRow(Icons.Rounded.EventAvailable, PPInk.Blue, PPInk.BlueTint, loaded.allowance.title, loaded.allowance.description, ui.allowanceOn, enabled = true, tag = "$tag.annualLeaveAllowance", onChange = actions::setAllowance)
+                ToggleRow(Icons.Rounded.EventAvailable, PPInk.Blue, PPInk.BlueTint, loaded.allowance.title, loaded.allowance.description, ui.allowanceOn, enabled = !ui.payLoading, tag = "$tag.annualLeaveAllowance", onChange = actions::setAllowance)
                 Text(loaded.allowance.note, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp))
             }
         }
@@ -401,7 +402,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
     // The person's own allowance, leave year and start date (iOS `annualLeaveEntitlementSection`, parity A64).
     ui.entitlement?.let { entitlement ->
         item { SectionTitle(stringResource(R.string.edit_user_leave_section)) }
-        item(key = "leaveEntitlement") { Card { LeaveEntitlementFields(entitlement, remaining, enabled = !ui.saving, actions, tag) } }
+        item(key = "leaveEntitlement") { Card { LeaveEntitlementFields(entitlement, remaining, enabled = ui.takesChanges, actions, tag) } }
     }
     // RULEBOOK §8, §11: a ghost has no timesheets and no tax ids; another company's person has no such section here (`sensitiveProfileBoxesShown`).
     if (!loaded.ghost && loaded.sensitive != SensitiveFields.OtherCompanys && (loaded.canEdit || loaded.sensitive !is SensitiveFields.HeldByAdmin)) {
@@ -413,7 +414,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
         item { SectionTitle(stringResource(R.string.edit_user_account_status)) }
         item {
             Card {
-                ToggleRow(Icons.Rounded.ToggleOn, PPInk.Blue, PPInk.BlueTint, stringResource(R.string.edit_user_active), stringResource(R.string.edit_user_active_subtitle), ui.active, enabled = true, tag = "$tag.active", onChange = actions::setActive)
+                ToggleRow(Icons.Rounded.ToggleOn, PPInk.Blue, PPInk.BlueTint, stringResource(R.string.edit_user_active), stringResource(R.string.edit_user_active_subtitle), ui.active, enabled = !ui.payLoading, tag = "$tag.active", onChange = actions::setActive)
             }
         }
     }
@@ -436,16 +437,16 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
     val activeAction = loaded.sections.activeAction
     if (changeType || activeAction || ui.showsDelete || account.any) {
         item { SectionTitle(stringResource(R.string.edit_user_account_actions)) }
-        accountActionRows(account, accountActions, tag, onLeaveReport)
+        accountActionRows(account, accountActions, tag, onLeaveReport, held = ui.payLoading)
         if (changeType) item {
-            ActionButton(Icons.Rounded.SwapHoriz, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.edit_user_change_type), stringResource(R.string.edit_user_change_type_subtitle), enabled = ui.online, chevron = true, tag = "$tag.changeUserType", onClick = actions::openTypeSheet)
+            ActionButton(Icons.Rounded.SwapHoriz, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.edit_user_change_type), stringResource(R.string.edit_user_change_type_subtitle), enabled = ui.online && !ui.payLoading, chevron = true, tag = "$tag.changeUserType", onClick = actions::openTypeSheet)
         }
         if (activeAction) item {
             ActionButton(
                 Icons.Rounded.PauseCircle, PPInk.AmberText, PPInk.AmberTint,
                 stringResource(if (loaded.active) R.string.edit_user_deactivate else R.string.edit_user_reactivate),
                 stringResource(R.string.edit_user_deactivate_subtitle),
-                enabled = ui.online && !ui.saving, chevron = false, tag = "$tag.activeAction", titleColour = PPInk.AmberText, border = PPInk.AmberTint,
+                enabled = ui.online && ui.takesChanges, chevron = false, tag = "$tag.activeAction", titleColour = PPInk.AmberText, border = PPInk.AmberTint,
                 onClick = { if (loaded.active) actions.askDeactivate() else actions.setActiveNow(true) },
             )
         }
@@ -455,7 +456,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
                 Icons.Rounded.Delete, PPInk.RedText, PPInk.RedTint,
                 stringResource(R.string.edit_user_delete),
                 stringResource(R.string.edit_user_delete_subtitle),
-                enabled = ui.online && !ui.saving && !ui.deleting, chevron = false, tag = "$tag.delete", titleColour = PPInk.RedText, border = PPInk.RedTint,
+                enabled = ui.online && ui.takesChanges && !ui.deleting, chevron = false, tag = "$tag.delete", titleColour = PPInk.RedText, border = PPInk.RedTint,
                 onClick = actions::askDelete,
             )
         }
@@ -485,7 +486,7 @@ private fun HeaderCard(ui: EditUserUi, photo: EditUserPhoto, tag: String) {
                         Text(initialsOf(person), fontSize = 26.sp, fontWeight = FontWeight.Medium, color = Color.White)
                     }
                 }
-                if (loaded.canChangePhoto) CameraButton(photo, tag, Modifier.align(Alignment.BottomEnd))
+                if (loaded.canChangePhoto) CameraButton(photo, tag, Modifier.align(Alignment.BottomEnd), enabled = !ui.payLoading)
                 if (photo.state.uploading) {
                     val uploading = stringResource(R.string.profile_photo_uploading)
                     CircularProgressIndicator(
@@ -510,12 +511,12 @@ private fun HeaderCard(ui: EditUserUi, photo: EditUserPhoto, tag: String) {
 
 /** iOS `editUser.cameraFill`: a white camera on a blue disc, 2 points outside the photo's corner; off while a photo is sent. */
 @Composable
-private fun CameraButton(photo: EditUserPhoto, tag: String, modifier: Modifier) {
+private fun CameraButton(photo: EditUserPhoto, tag: String, modifier: Modifier, enabled: Boolean) {
     val label = stringResource(R.string.edit_user_photo_change)
     // The finger's room (48) is wider than the disc (28): moved out by the difference, so the disc sits where the iPhone's does.
     Box(
         modifier.offset(12.dp, 12.dp).size(48.dp).clip(CircleShape)
-            .clickable(enabled = !photo.state.uploading, role = Role.Button, onClick = photo.onChange)
+            .alpha(if (enabled) 1f else 0.55f).clickable(enabled = enabled && !photo.state.uploading, role = Role.Button, onClick = photo.onChange)
             .testTag("$tag.camera"),
         contentAlignment = Alignment.Center,
     ) {
@@ -551,7 +552,7 @@ private fun DetailsCard(ui: EditUserUi, actions: EditUserActions, tag: String, r
     val person = loaded.summary.person
     Card {
         val name = ui.name
-        if (name != null) NameRows(name, ui.draft, loaded.organizationName, enabled = !ui.saving, actions, tag)
+        if (name != null) NameRows(name, ui.draft, loaded.organizationName, enabled = ui.takesChanges, actions, tag)
         else StaticRow(Icons.Rounded.Person, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.edit_user_name), nameOf(person), "$tag.detail.name")
         if (!loaded.canWriteName && loaded.canEdit) {
             // RULEBOOK §11 `canWriteMemberName`: the name is locked for writers the rules refuse.
@@ -560,7 +561,7 @@ private fun DetailsCard(ui: EditUserUi, actions: EditUserActions, tag: String, r
         if (!loaded.ghost) {
             RowDivider(start = 58.dp)
             val email = ui.email
-            if (email != null) EmailRow(email, ui.draft, enabled = !ui.saving, actions, tag)
+            if (email != null) EmailRow(email, ui.draft, enabled = ui.takesChanges, actions, tag)
             else StaticRow(Icons.Rounded.Email, PPInk.Blue, PPInk.BlueTint, stringResource(R.string.edit_user_email), person.textOrDash("email"), "$tag.detail.email")
             loaded.emailElsewhereMessage?.let {
                 // Whose email it is to change (`homeCompanyEditRefusal`, 1.187.0), as web's field says under it.
@@ -568,7 +569,7 @@ private fun DetailsCard(ui: EditUserUi, actions: EditUserActions, tag: String, r
             }
             RowDivider(start = 58.dp)
             val mobile = ui.mobile
-            if (mobile != null) MobileRow(mobile, ui.draft, enabled = !ui.saving, actions, tag)
+            if (mobile != null) MobileRow(mobile, ui.draft, enabled = ui.takesChanges, actions, tag)
             else StaticRow(Icons.Rounded.Phone, PPInk.Green, PPInk.GreenTint, stringResource(R.string.edit_user_mobile), person.textOrDash("mobileNumber"), "$tag.detail.mobile")
         } else {
             RowDivider(start = 58.dp)
@@ -582,7 +583,7 @@ private fun DetailsCard(ui: EditUserUi, actions: EditUserActions, tag: String, r
         val shown = ui.pay
         if (!loaded.ghost && shown != null) {
             RowDivider(start = 58.dp)
-            EmploymentRows(shown, enabled = !ui.saving, actions, tag)
+            EmploymentRows(shown, enabled = ui.takesChanges, actions, tag)
         } else if (!loaded.ghost && pay is ProfilePay.Shown) {
             RowDivider(start = 58.dp)
             val employment = pay.typeNotSet ?: stringResource(if (pay.employmentType == "paye") R.string.person_employment_paye else R.string.person_employment_self_employed)
@@ -604,7 +605,7 @@ private fun SetupCard(ui: EditUserUi, actions: EditUserActions, tag: String, onQ
             ChevronRow(
                 Icons.Rounded.PersonAdd, PPInk.Violet, PPInk.VioletTint,
                 stringResource(R.string.edit_user_line_managers_row), ui.lineManagerLabel.orEmpty(),
-                enabled = loaded.canChangeLineManager, tag = "$tag.lineManagers",
+                enabled = loaded.canChangeLineManager && !ui.payLoading, tag = "$tag.lineManagers",
             ) { picking = true }
             if (ui.lineManagerLabel == null) {
                 RulesUnavailableRow("$tag.lineManagers", modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp), style = MaterialTheme.typography.bodySmall)
@@ -617,7 +618,7 @@ private fun SetupCard(ui: EditUserUi, actions: EditUserActions, tag: String, onQ
         val pay = loaded.summary.pay
         val editable = ui.pay?.takeIf { it.canChange }
         if (editable != null) {
-            RateField(editable, enabled = !ui.saving, actions, tag)
+            RateField(editable, enabled = ui.takesChanges, actions, tag)
             RowDivider(start = 58.dp)
         } else if (pay is ProfilePay.Shown) {
             val rate = pay.rate?.let {
@@ -637,7 +638,7 @@ private fun SetupCard(ui: EditUserUi, actions: EditUserActions, tag: String, onQ
         }
         NavigationRow(
             Icons.Rounded.School, PPInk.Blue, PPInk.BlueTint, stringResource(R.string.qualifications_title),
-            stringResource(R.string.person_qualifications_row_subtitle), tag = "$tag.qualifications", onClick = onQualifications,
+            stringResource(R.string.person_qualifications_row_subtitle), enabled = !ui.payLoading, tag = "$tag.qualifications", onClick = onQualifications,
         )
     }
     if (picking) {
@@ -658,7 +659,7 @@ private fun TradePicker(ui: EditUserUi, actions: EditUserActions, tag: String) {
     Box {
         ChevronRow(
             Icons.Rounded.Bolt, PPInk.RedText, PPInk.RedTint, stringResource(R.string.edit_user_trade), ui.tradeLabel,
-            enabled = !ui.saving, tag = "$tag.trade",
+            enabled = ui.takesChanges, tag = "$tag.trade",
         ) { open = true }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             ui.loaded.tradeTypes.forEach { trade ->
@@ -680,7 +681,7 @@ private fun TradePicker(ui: EditUserUi, actions: EditUserActions, tag: String) {
                     typed.type(it)
                     actions.setTradeCustom(it)
                 },
-                enabled = !ui.saving,
+                enabled = ui.takesChanges,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = PPInk.Ink, fontWeight = FontWeight.Medium),
@@ -709,7 +710,7 @@ private fun TaxIdsCard(ui: EditUserUi, actions: EditUserActions, tag: String) {
             )
             is SensitiveFields.Shown -> {
                 // `sections.sensitive`: admins edit VAT and UTR (P226).
-                val enabled = ui.loaded.sections.sensitive
+                val enabled = ui.loaded.sections.sensitive && !ui.payLoading
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 14.dp)) {
                     IconChip(Icons.Rounded.Description, PPInk.Violet, PPInk.VioletTint)
                     SensitiveEditor(
@@ -750,7 +751,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.permissionItems(ui: E
                             Text(stringResource(R.string.edit_user_super_admin_note), fontSize = 11.sp, color = PPInk.Ink2)
                         }
                     }
-                    PermissionRows(rows, loaded, actions, tag)
+                    PermissionRows(rows, loaded, held = ui.payLoading, actions, tag)
                 }
             }
         }
@@ -762,17 +763,17 @@ private fun androidx.compose.foundation.lazy.LazyListScope.permissionItems(ui: E
             if (!loaded.viewerIsAdmin) item {
                 Text(stringResource(R.string.edit_user_operative_only_note), fontSize = 11.sp, color = PPInk.Ink2, modifier = Modifier.padding(start = 22.dp, end = 18.dp, bottom = 4.dp))
             }
-            item { Card { PermissionRows(rows, loaded, actions, tag) } }
+            item { Card { PermissionRows(rows, loaded, held = ui.payLoading, actions, tag) } }
         }
     }
 }
 
 @Composable
-private fun ColumnScope.PermissionRows(rows: List<PermissionToggleRow>, loaded: EditUserState.Ready, actions: EditUserActions, tag: String) {
+private fun ColumnScope.PermissionRows(rows: List<PermissionToggleRow>, loaded: EditUserState.Ready, held: Boolean, actions: EditUserActions, tag: String) {
     var lockedMessage by rememberSaveable { mutableStateOf<String?>(null) }
     rows.forEachIndexed { index, row ->
         if (index > 0) RowDivider(start = 58.dp)
-        val editable = row.editable && loaded.sections.permissions
+        val editable = row.editable && loaded.sections.permissions && !held
         val rowTag = "$tag.permission.${row.field}"
         if (loaded.superAdmin) {
             // iOS's Super Admin card: `ManageUserPermissionToggleRow`, its line always in sight.
@@ -781,7 +782,7 @@ private fun ColumnScope.PermissionRows(rows: List<PermissionToggleRow>, loaded: 
         } else {
             // iOS `lockedPermissionTap`: a locked switch says why it cannot be changed.
             val why = row.note ?: if (loaded.level == TypeSheet.ADMIN) loaded.adminLockedMessage else stringResource(R.string.edit_user_always_on_for_managers, row.label)
-            ExpandingToggleRow(row, row.value, enabled = editable, tag = rowTag, onLockedTap = if (!row.editable) ({ lockedMessage = why }) else null) { actions.setToggle(row.field, it) }
+            ExpandingToggleRow(row, row.value, enabled = editable, tag = rowTag, onLockedTap = if (!row.editable && !held) ({ lockedMessage = why }) else null) { actions.setToggle(row.field, it) }
         }
         row.note?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp).testTag("$tag.permissionNote.${row.field}")) }
     }
@@ -1123,16 +1124,16 @@ internal fun StaticRow(icon: ImageVector, tint: Color, background: Color, label:
 
 /** iOS `ManageUserNavigationSubtitleRow`: a bold 13 title over an 11 line, and a chevron. */
 @Composable
-private fun NavigationRow(icon: ImageVector, tint: Color, background: Color, title: String, subtitle: String, tag: String, onClick: () -> Unit) {
+private fun NavigationRow(icon: ImageVector, tint: Color, background: Color, title: String, subtitle: String, enabled: Boolean, tag: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick)
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconChip(icon, tint, background)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+            Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (enabled) PPInk.Ink else PPInk.Ink2)
             Text(subtitle, fontSize = 11.sp, color = PPInk.Ink2)
         }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = PPInk.Ink3)

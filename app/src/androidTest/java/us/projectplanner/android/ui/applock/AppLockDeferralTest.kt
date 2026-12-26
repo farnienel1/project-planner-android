@@ -27,6 +27,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.AppAccessGiving
 import us.projectplanner.android.data.AppAccessResult
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SessionRepository.SwitchCheck
 import us.projectplanner.android.data.ToolboxRemindOutcome
 import us.projectplanner.android.data.ToolboxSignOutcome
 import us.projectplanner.android.data.UnsentInvite
@@ -70,6 +71,8 @@ import us.projectplanner.android.ui.people.UserDeleteNoticesViewModel
 import us.projectplanner.android.ui.profile.PhotoAlert
 import us.projectplanner.android.ui.profile.ProfilePhotoDialogs
 import us.projectplanner.android.ui.profile.ProfilePhotoUi
+import us.projectplanner.android.ui.push.NoticeCompanyNotOpenedAlert
+import us.projectplanner.android.ui.push.NoticeCompanyOpeningCover
 import us.projectplanner.android.ui.qualifications.LibraryEntryNotSaved
 import us.projectplanner.android.ui.qualifications.LibraryEntryProblem
 import us.projectplanner.android.ui.site.MissingPhotosQuestion
@@ -215,6 +218,8 @@ class AppLockDeferralTest {
         box("PERSON DELETED") { ManageUsersDeleteNotice("PERSON DELETED") {} },
         box("TIMESHEET MADE") { OwnDocumentDialogs(null, OwnDocumentActions(OwnDocumentWords("", "TIMESHEET MADE", "", ""), OwnDocumentUi(made = File("made.pdf")))) },
         box("PHOTOS MISSING") { MissingPhotosQuestion("PHOTOS MISSING", {}, {}) },
+        box(rule.activity.getString(R.string.switch_org_loading_jobs)) { NoticeCompanyOpeningCover() },
+        box("COMPANY LOCKED") { NoticeCompanyNotOpenedAlert(SwitchCheck.Refused("COMPANY LOCKED")) {} },
     )
 
     private fun box(words: String, content: @Composable () -> Unit) = words to content

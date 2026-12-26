@@ -87,6 +87,8 @@ class PersonalSiteAuditCreateContentTest {
             scrollTo(coming)
             rule.onNodeWithTag(coming).assertTextEquals("Preparing\u2026")
             rule.assertTextsNotCut(coming)
+            rule.onNodeWithTag("$coming.stop").assertUsable()
+            rule.assertTextsNotCut("$coming.stop")
             if (condition.dark) rule.textOf(coming).assertStandsOutInDark()
             scrollTo("personalAuditCreate.save")
             rule.onNodeWithTag("personalAuditCreate.save").assertIsNotEnabled()

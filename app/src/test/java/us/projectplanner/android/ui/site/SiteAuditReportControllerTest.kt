@@ -183,6 +183,54 @@ class SiteAuditReportControllerTest {
         assertNull(c.ui.value.missingPhotos)
     }
 
+    /** Known issue #77 (3): the PDF is made as the audit opens, so Share has it at once and makes none; an audit changed since gets its own. */
+    @Test fun aPdfMadeAheadIsSharedAtOnceAndMadeAgainForAChangedAudit() = runTest {
+        val pictures = Pictures(dir(), both)
+        val writer = Writer().apply { answer = File.createTempFile("SiteAudit", ".pdf", dir()) }
+        val first = writer.answer!!
+        val c = controller(this, engine(), pictures, writer, logo = Answered(null))
+        c.prepare(audit, job)
+        assertFalse("nothing is said while it is made ahead", c.ui.value.preparing)
+        advanceUntilIdle()
+        val asked = pictures.asked.size
+        assertEquals(SiteAuditReportUi(), c.ui.value)
+        c.prepare(audit, job)
+        c.share(audit, job)
+        advanceUntilIdle()
+        assertEquals("the photos are fetched once", asked, pictures.asked.size)
+        assertEquals(first, c.ui.value.share)
+        c.shared()
+
+        val changed = JsonObject(audit + ("customTitle" to JsonPrimitive("Riser")))
+        writer.answer = File.createTempFile("SiteAudit", ".pdf", dir())
+        c.prepare(changed, job)
+        c.share(changed, job)
+        assertTrue("Share waits for the one being made", c.ui.value.preparing)
+        advanceUntilIdle()
+        assertEquals(writer.answer, c.ui.value.share)
+        assertEquals("one PDF of the changed audit", asked * 2, pictures.asked.size)
+    }
+
+    /** One made ahead with photos missing is made again on Share, as iOS: they may load now. One that could not be made is too. */
+    @Test fun aPdfMadeAheadWithoutItsPhotosIsMadeAgain() = runTest {
+        val answers = mutableMapOf("https://files.test/crack.jpg" to loaded(4, 3))
+        val writer = Writer().apply { answer = null }
+        val c = controller(this, engine(), Pictures(dir(), answers), writer, logo = Answered(null))
+        c.prepare(audit, job)
+        advanceUntilIdle()
+        assertNull("not said before it is asked for", c.ui.value.notice)
+        val pdf = File.createTempFile("SiteAudit", ".pdf", dir())
+        writer.answer = pdf
+        c.prepare(JsonObject(audit + ("customTitle" to JsonPrimitive("Riser"))), job)
+        advanceUntilIdle()
+        assertNull(c.ui.value.missingPhotos)
+        answers["https://files.test/gone.jpg"] = loaded(3, 4)
+        c.share(JsonObject(audit + ("customTitle" to JsonPrimitive("Riser"))), job)
+        advanceUntilIdle()
+        assertEquals(pdf, c.ui.value.share)
+        assertNull(c.ui.value.missingPhotos)
+    }
+
     /** A photo that loaded and then could not be decoded while it was drawn is a grey box too: counted once the PDF is written. */
     @Test fun aPhotoThatCouldNotBeDrawnIntoThePdfIsCounted() = runTest {
         val c = controller(this, engine(), Pictures(dir(), both), Writer().apply { greyBoxes = setOf("i2", LOGO) })

@@ -356,6 +356,7 @@ class HomeOverviewData(
         ),
     ) { it.toList() }
         .mapLatest { buildHeader(it) }
+        .figuresStand()
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
 
@@ -463,6 +464,7 @@ class HomeOverviewData(
  * family still loads its own inputs ([WarningsState.Ready.waiting]) it is "Scanning…", no figure. With rows active
  * and a check that could not run, the figure counts the rows that did load and leaves that family out (known issue
  * #465).
+ * Bookings that can't be read ([WarningsState.Ready.notChecked]) make no list, so the count is unknown too.
  * With rows active, the count is `warningSeverityCounts`' total ([WarningsState.Ready.counts]: a repeated key once, as
  * iOS `WarningsService.warningCount` over `uniqueActive`), the same figure as the page's hero.
  */
@@ -472,7 +474,7 @@ internal fun homeWarningsCountOf(state: WarningsState): HomeWarningsCount = when
     is WarningsState.Ready -> {
         val total = state.counts?.total ?: state.active.size
         if (state.waiting.isNotEmpty()) HomeWarningsCount.Scanning
-        else if (total == 0 && (state.skipped.isNotEmpty() || state.cacheOnly || state.failedSources > 0)) HomeWarningsCount.Unavailable
+        else if (total == 0 && (state.skipped.isNotEmpty() || state.cacheOnly || state.failedSources > 0 || state.notChecked != null)) HomeWarningsCount.Unavailable
         else HomeWarningsCount.Count(total)
     }
 }

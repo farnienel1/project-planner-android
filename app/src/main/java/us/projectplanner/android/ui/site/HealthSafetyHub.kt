@@ -115,7 +115,7 @@ internal fun HubStatTile(stat: HubStat, unread: NotRead? = null, onOpen: () -> U
     val (icon, accent) = stat.look()
     val tone = PPInk.textFor(accent)
     Column(
-        modifier.clip(RoundedCornerShape(16.dp)).background(PPInk.Card).clickable(role = Role.Button, onClick = onOpen)
+        modifier.clip(RoundedCornerShape(16.dp)).background(PPInk.Card).clickable(role = Role.Button, onClick = hsTap(onOpen))
             .padding(14.dp).testTag("healthSafety.hub.stat.${stat.key}"),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
