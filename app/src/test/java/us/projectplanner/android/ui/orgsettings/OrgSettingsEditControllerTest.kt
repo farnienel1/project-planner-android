@@ -1009,10 +1009,18 @@ class OrgSettingsEditControllerTest {
         assertFalse("nothing of the runs in use was changed", c.state.value.dirty(OrgSettingsSave.PayRuns, base(payRuns = stored)))
         c.payRunMode("recurring_timeframe")
         assertEquals(rows("0:4"), c.currentPayRuns()!!.timesheetSubmission)
-        // What was left belongs to these unsaved choices only.
+        // What was left belongs to these unsaved choices only, also when something else is changed before the next switch.
+        c.payRunMode("date_ranges")
         c.discard()
+        c.payDateMode("weekday")
         c.payRunMode("recurring_timeframe")
         assertEquals(rows("run 1", "run 2"), c.currentPayRuns()!!.timesheetSubmission)
+        c.deadline(0, SheetDeadlineEdit(deadlineDay = 5))
+        c.payRunMode("date_ranges")
+        c.save(OrgSettingsSave.PayRuns)
+        c.payDateMode("weekday")
+        c.payRunMode("recurring_timeframe")
+        assertEquals("nor after a save", rows("run 1", "run 2"), c.currentPayRuns()!!.timesheetSubmission)
     }
 
     @Test fun noModeAnswerKeepsTheDraftAndSaysSo() = scope {

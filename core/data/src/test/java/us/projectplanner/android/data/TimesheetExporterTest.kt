@@ -670,38 +670,9 @@ class TimesheetExporterTest {
         assertEquals("OFFLINE" to 2, reason(MaterialEmailAnswer.NoConnection, MaterialEmailAnswer.NoConnection))
         assertEquals("STILL" to 2, reason(MaterialEmailAnswer.StillSending, MaterialEmailAnswer.StillSending))
         assertEquals("Broken" to 2, reason(MaterialEmailAnswer.Refused(500, "x"), MaterialEmailAnswer.Refused(502, "Broken")))
-        assertEquals("NOT ALLOWED" to 1, reason(MaterialEmailAnswer.Refused(403, "NOT ALLOWED")))
+        assertEquals("Too many" to 1, reason(MaterialEmailAnswer.Refused(429, "Too many")))
         // Accepted, but not for the one address it was meant for.
         assertEquals("UNCONFIRMED" to 1, reason(MaterialEmailAnswer.Sent(0, listOf("boss@example.test"), deduped = false)))
-    }
-
-    /** By then the sheets are stamped, so a busy service is waited out and asked once more, with the same email (as web). */
-    @Test fun aBusyEmailServiceIsAskedOnceMoreAfterTheWaitItAsksFor() = runTest {
-        suspend fun sent(vararg answers: MaterialEmailAnswer): Triple<String?, Long, List<String>> {
-            val r = Rig(scope = this)
-            r.answers += answers
-            val from = testScheduler.currentTime
-            r.export()
-            return Triple(summary()["emailRuns"]!!.jsonArray[0].jsonObject["reason"].str(), testScheduler.currentTime - from, r.sent.map { it.requestId })
-        }
-        fun busy(afterMs: Long?) = MaterialEmailAnswer.Refused(429, "Too many", afterMs)
-        val instant = sent().second
-        val (reason, waited, ids) = sent(busy(30_000))
-        assertNull(reason)
-        assertEquals(30_000, waited - instant)
-        assertEquals("one request id, so it is never emailed twice", 1 to 2, ids.distinct().size to ids.size)
-        assertEquals("no time said", 5_000, sent(busy(null)).second - instant)
-        // Still busy: that is the end of it. Longer than two minutes: not waited for at all.
-        assertEquals("Too many" to 2, sent(busy(1_000), busy(1_000)).let { it.first to it.third.size })
-        assertEquals(Triple("Too many", instant, 1), sent(busy(120_001)).let { Triple(it.first, it.second, it.third.size) })
-    }
-
-    @Test fun theWaitABusyServiceAsksForIsReadFromItsHeader() {
-        fun wait(header: String?) = TimesheetExportEmailPayload.retryAfterMs(header, 1_796_061_600_000) // 30 Nov 2026, 18:00 UTC
-        assertEquals(listOf(120_000L, 1_500L, 0L), listOf(" 120 ", "1.5", "0").map(::wait))
-        assertEquals(60_000L, wait("Mon, 30 Nov 2026 18:01:00 GMT"))
-        assertEquals("already past", 0L, wait("Mon, 30 Nov 2026 17:59:00 GMT"))
-        assertEquals(listOf(null, null, null, null), listOf(null, "", "soon", "-5").map(::wait))
     }
 
     @Test fun aPdfThatCannotBeDrawnIsNamedAndABackupThatFailsStopsNothing() = runTest {

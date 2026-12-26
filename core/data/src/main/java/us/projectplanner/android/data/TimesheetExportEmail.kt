@@ -15,9 +15,6 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
-import java.time.format.DateTimeParseException
 import java.util.Base64
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -54,32 +51,6 @@ object TimesheetExportEmailPayload {
     /** iOS `AppEmailClient`: 90 s with attachments, 20 s without. */
     const val TIMEOUT_WITH_FILES_MS = 90_000
     const val TIMEOUT_MS = 20_000
-
-    /** Too many emails just now: nothing was sent. */
-    private const val BUSY = 429
-
-    /** Web `EXPORT_EMAIL_RETRY_MAX_WAIT_MS` and `EXPORT_EMAIL_RETRY_DEFAULT_WAIT_MS`. */
-    private const val LONGEST_WAIT_MS = 120_000L
-    private const val WAIT_NOT_SAID_MS = 5_000L
-
-    /** A `Retry-After` header as milliseconds from [nowMs]: seconds, or a date (web `retryAfterMs`). Null: none, or not to be read. */
-    fun retryAfterMs(header: String?, nowMs: Long): Long? {
-        val text = header?.trim().orEmpty()
-        text.toDoubleOrNull()?.let { seconds -> return if (seconds.isFinite() && seconds >= 0) (seconds * 1000).toLong() else null }
-        val at = try {
-            ZonedDateTime.parse(text, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli()
-        } catch (_: DateTimeParseException) {
-            return null
-        }
-        return maxOf(0, at - nowMs)
-    }
-
-    /**
-     * How long to wait before an email refused as [answer] is sent once more, as web's `sendExportEmailWithRetry`: only a busy
-     * service, and only when it asks for two minutes at most. Null: that answer is final.
-     */
-    fun busyWaitMs(answer: MaterialEmailAnswer): Long? =
-        (answer as? MaterialEmailAnswer.Refused)?.takeIf { it.status == BUSY }?.let { it.retryAfterMs ?: WAIT_NOT_SAID_MS }?.takeIf { it <= LONGEST_WAIT_MS }
 
     /** `data` of the call from `timesheetExportEmailData`'s answer; null when it is not that shape. */
     fun data(rule: JsonObject): JsonObject? {
@@ -171,9 +142,7 @@ class FirebaseTimesheetExportEmailTransport(
             }
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val answer = MaterialRequestEmailPayload.answer(status, stream?.bufferedReader()?.use { it.readText() }.orEmpty())
-            val wait = TimesheetExportEmailPayload.retryAfterMs(connection.getHeaderField("Retry-After"), System.currentTimeMillis())
-            if (answer is MaterialEmailAnswer.Refused) answer.copy(retryAfterMs = wait) else answer
+            MaterialRequestEmailPayload.answer(status, stream?.bufferedReader()?.use { it.readText() }.orEmpty())
         } catch (_: SocketTimeoutException) {
             // While connecting nothing went; after that it may have (iOS `.timedOut`).
             if (sending) MaterialEmailAnswer.Unconfirmed else MaterialEmailAnswer.NoConnection

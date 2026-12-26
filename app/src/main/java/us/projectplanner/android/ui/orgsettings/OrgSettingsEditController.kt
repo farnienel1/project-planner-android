@@ -262,6 +262,7 @@ class OrgSettingsEditController(
     fun discard() {
         discards++
         hoursBase = null
+        leftRunModes.clear()
         // The details while their address is looked up: nothing is written yet, and nothing will be.
         detailsJob?.cancel()
         // The logo: a pick still being made, or an upload not yet handed to Firestore, stops here and writes nothing.
@@ -660,7 +661,7 @@ class OrgSettingsEditController(
     /**
      * The other run mode's reminder rows take the place of this one's while they are changed, so a mode chosen again has its own
      * back, as they were left: `paymentRunSettingsAfterModeChange` means switching back to lose nothing. Not when the payday
-     * they follow is another one by now.
+     * they follow is another one by now, nor once the choices were saved or discarded.
      */
     private fun PayRunsDraft.withRemindersLeft(): PayRunsDraft {
         val left = leftRunModes[runMode] ?: return this
@@ -676,8 +677,6 @@ class OrgSettingsEditController(
         if (mutable.value.saving != null) return
         val now = currentPayRuns() ?: return
         if (mode == now.runMode) return
-        // Nothing unsaved: whatever was left belongs to choices saved or discarded since.
-        if (mutable.value.payRuns == null) leftRunModes.clear()
         scope.launch {
             val switched = saves.withRunMode(now, mode)?.withRemindersLeft()
             val current = currentPayRuns()
@@ -1043,6 +1042,7 @@ class OrgSettingsEditController(
         }
         if (generation == discards && (r == SettingsSave.Saved || r == SettingsSave.NothingToSave) && !keepDraft) {
             if (page == OrgSettingsSave.Hours) hoursBase = null
+            if (page == OrgSettingsSave.PayRuns) leftRunModes.clear()
             followers.forEach { it.cleared(mutable.value, base) }
             refreshCompanyChoices()
             refreshHoursPreview()
