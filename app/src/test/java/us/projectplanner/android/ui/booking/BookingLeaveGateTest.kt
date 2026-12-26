@@ -24,7 +24,6 @@ import org.junit.Test
 import us.projectplanner.android.data.BookingAccess
 import us.projectplanner.android.data.BookingLeaveCheck
 import us.projectplanner.android.data.EditableBooking
-import us.projectplanner.android.data.OvertimeRateChoice
 import us.projectplanner.android.data.LeaveClashRow
 import us.projectplanner.android.data.LeavePeople
 import us.projectplanner.android.data.offline.SyncSummaryBooking
@@ -155,42 +154,15 @@ class BookingLeaveGateTest {
         val times = JsonObject(mapOf("workStartTime" to JsonPrimitive("08:00")))
         val slot = JsonObject(mapOf("timeSlot" to JsonPrimitive("FULL DAY")))
         val breakOnly = JsonObject(mapOf("isBreakRemoved" to JsonPrimitive(false)))
-        val firm = target(BookingCollection.SUBCONTRACTOR, "s-1", "managerDoc", "Acme")
-        assertTrue(BookingEditRouting.leaveGateRuns(labour, changed(times)))
-        assertTrue(BookingEditRouting.leaveGateRuns(manager, changed(slot)))
-        assertFalse(BookingEditRouting.leaveGateRuns(labour, changed(breakOnly)))
-        assertFalse(BookingEditRouting.leaveGateRuns(firm, changed(times)))
+        assertTrue(BookingEditRouting.leaveGateRuns(BookingCollection.LABOUR, changed(times)))
+        assertTrue(BookingEditRouting.leaveGateRuns(BookingCollection.MANAGER_SCHEDULE, changed(slot)))
+        assertFalse(BookingEditRouting.leaveGateRuns(BookingCollection.LABOUR, changed(breakOnly)))
+        assertTrue(BookingEditRouting.leaveGateRuns(BookingCollection.LABOUR, changed(breakOnly).copy(asksLeave = true)))
+        assertFalse(BookingEditRouting.leaveGateRuns(BookingCollection.SUBCONTRACTOR, changed(times).copy(asksLeave = true)))
     }
 
-    private fun changed(next: JsonObject, rate: OvertimeRateChoice? = null) =
-        BookingEditRequest.Save(next, rate, SyncSummaryBooking(dayKey = DAY, place = "", startTime = null, endTime = null, timeSlot = "FULL DAY"))
-
-    /**
-     * My Schedule has no slot chips: a Full day kept as it is still asks about leave when the break or the rate changes
-     * (iOS `ScheduleBookingEditSave.asksAboutLeave`, `slotsOnWheels: true`); nothing changed, or custom hours kept, asks nothing.
-     */
-    @Test fun myScheduleAsksAboutLeaveForAnyChangeToANamedSlot() {
-        val breakOnly = JsonObject(mapOf("isBreakRemoved" to JsonPrimitive(true)))
-        fun onMySchedule(slot: String, rate: Double? = null) = labour.copy(
-            booking = EditableBooking(
-                BookingCollection.LABOUR, "b-1",
-                JsonObject(buildMap {
-                    put("timeSlot", JsonPrimitive(slot))
-                    rate?.let { put("otMultiplierOverride", JsonPrimitive(it)) }
-                }),
-            ),
-            options = BookingEditOptions(showsSlotChips = false),
-        )
-        val nothing = JsonObject(emptyMap())
-        assertTrue(BookingEditRouting.leaveGateRuns(onMySchedule("FULL DAY"), changed(breakOnly)))
-        assertTrue(BookingEditRouting.leaveGateRuns(onMySchedule("FULL DAY"), changed(nothing, OvertimeRateChoice(2.0))))
-        assertTrue(BookingEditRouting.leaveGateRuns(onMySchedule("AM", rate = 2.0), changed(nothing, OvertimeRateChoice(null))))
-        assertFalse(BookingEditRouting.leaveGateRuns(onMySchedule("FULL DAY", rate = 2.0), changed(nothing, OvertimeRateChoice(2.0))))
-        assertFalse(BookingEditRouting.leaveGateRuns(onMySchedule("FULL DAY"), changed(nothing)))
-        assertFalse(BookingEditRouting.leaveGateRuns(onMySchedule("CUSTOM_HOURS"), changed(breakOnly)))
-        // With the chips (Daily Overview, the job grid) the slot is kept in words: the break alone asks nothing.
-        assertFalse(BookingEditRouting.leaveGateRuns(onMySchedule("FULL DAY").copy(options = BookingEditOptions()), changed(breakOnly)))
-    }
+    private fun changed(next: JsonObject) =
+        BookingEditRequest.Save(next, null, SyncSummaryBooking(dayKey = DAY, place = "", startTime = null, endTime = null, timeSlot = "FULL DAY"))
 
     // MARK: - What the rulebook answers
 

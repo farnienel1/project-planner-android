@@ -4,7 +4,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import us.projectplanner.android.data.BookingEditResult
 import us.projectplanner.android.data.OvertimeRateChoice
@@ -60,25 +59,12 @@ object BookingEditRouting {
 
     /**
      * Whether Save asks the leave clash gate first (known issue #56): a labour or manager schedule booking whose slot or
-     * times change, as iOS's five edit saves do. On My Schedule, which shows a named slot (AM, PM, Full day) as a start and
-     * a finish with no chips, any change to such a booking asks, the break or the rate alone too (iOS
-     * `ScheduleBookingEditSave.asksAboutLeave`, `slotsOnWheels`). A subcontractor booking never (iOS
-     * `SubcontractorBookingEditSheet` has no gate).
+     * times change, as iOS's five edit saves do, or one the editor says to ask about anyway ([BookingEditRequest.Save.asksLeave]).
+     * A subcontractor booking never (iOS `SubcontractorBookingEditSheet` has no gate).
      */
-    fun leaveGateRuns(target: BookingEditTarget, request: BookingEditRequest.Save): Boolean {
-        val collection = target.booking.collection
-        if (collection != BookingCollection.LABOUR && collection != BookingCollection.MANAGER_SCHEDULE) return false
-        if (timesChanged(request.next)) return true
-        val slot = (target.booking.stored["timeSlot"] as? JsonPrimitive)?.contentOrNull
-        return !target.options.showsSlotChips && slot != CUSTOM_HOURS && (request.next.isNotEmpty() || rateChanged(target, request.rate))
-    }
-
-    /** The rate [rate] saves is not the stored one (iOS `BookingWritePatch.changedLabourFields`); null saves none. */
-    private fun rateChanged(target: BookingEditTarget, rate: OvertimeRateChoice?): Boolean =
-        rate != null && rate.multiplier != (target.booking.stored["otMultiplierOverride"] as? JsonPrimitive)?.doubleOrNull
-
-    /** The stored slot word of custom hours. */
-    private const val CUSTOM_HOURS = "CUSTOM_HOURS"
+    fun leaveGateRuns(collection: String, request: BookingEditRequest.Save): Boolean =
+        (collection == BookingCollection.LABOUR || collection == BookingCollection.MANAGER_SCHEDULE) &&
+            (timesChanged(request.next) || request.asksLeave)
 
     private val SLOT_FIELDS = listOf("timeSlot", "workStartTime", "workEndTime")
 

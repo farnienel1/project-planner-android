@@ -476,6 +476,29 @@ class BookingEditorSlotsTest {
         }
     }
 
+    /**
+     * My Schedule shows a named slot as a start and a finish: a break moved on it asks about leave that day, though the slot
+     * stays (iOS `ScheduleBookingEditSave.asksAboutLeave`, `slotsOnWheels`). With the chips, or with nothing changed, it does not.
+     */
+    @Test fun withoutTheChipRowABreakMovedOnANamedSlotAsksAboutLeave() = runTest {
+        fun asks() = (requests.single() as BookingEditRequest.Save).asksLeave
+        for (doc in listOf("fullDay", "fullDayTimes")) for (chips in listOf(false, true)) for (moved in listOf(true, false)) {
+            requests.clear()
+            val c = editor(doc, options = BookingEditOptions(showsSlotChips = chips, showsRate = false))
+            if (moved) c.setBreak(false)
+            saved(c)
+            assertEquals("$doc, chips $chips, break moved $moved", !chips && moved, asks())
+        }
+    }
+
+    /** Custom hours stored off the quarter hour: the wheels show other times than the stored ones, so a break moved asks (iOS the same). */
+    @Test fun customHoursOffTheQuarterHourAskAboutLeaveWhenTheBreakMoves() = runTest {
+        val c = editor("custom")
+        c.setBreak(false)
+        assertEquals(fields("isBreakRemoved" to true), saved(c))
+        assertEquals(true, (requests.single() as BookingEditRequest.Save).asksLeave)
+    }
+
     // MARK: - An overnight booking
 
     /** RULEBOOK §37: "A stored overnight booking whose times are not changed still saves"; new times are checked as ever. */

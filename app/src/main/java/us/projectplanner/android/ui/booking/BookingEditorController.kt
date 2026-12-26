@@ -100,7 +100,13 @@ data class BookingEditTarget(
 
 /** What the editor asks its screen to write once it has closed. */
 sealed interface BookingEditRequest {
-    data class Save(val next: JsonObject, val rate: OvertimeRateChoice?, val summary: SyncSummaryBooking) : BookingEditRequest
+    /** [asksLeave]: leave on that day is asked about though the slot and the times stay (iOS `ScheduleBookingEditSave.asksAboutLeave`). */
+    data class Save(
+        val next: JsonObject,
+        val rate: OvertimeRateChoice?,
+        val summary: SyncSummaryBooking,
+        val asksLeave: Boolean = false,
+    ) : BookingEditRequest
     data object Delete : BookingEditRequest
 }
 
@@ -779,7 +785,7 @@ class BookingEditorController(
             val rate = rateToSave(f, i) ?: return null
             val saved = slotFields(f, i, i.typed?.let { clock(it.first) } ?: f.opened.start, i.typed?.let { clock(it.second) } ?: f.opened.end)
                 ?: return fail(EditorMessage.RulesUnavailable)
-            return request(stored, BookingEditRouting.next(stored, saved), rate)
+            return request(f, i, BookingEditRouting.next(stored, saved), rate)
         }
         // RULEBOOK §37 `customHoursBookingFields` (1.125.0, P196): a time missing or a finish not after the start is refused
         // in the rulebook's words (`CUSTOM_HOURS_MISSING_MESSAGE`, `CUSTOM_HOURS_ORDER_MESSAGE`). The rate is not passed:
@@ -816,7 +822,7 @@ class BookingEditorController(
             }
         }
         val rate = rateToSave(f, i) ?: return null
-        return request(stored, JsonObject(next + people), rate)
+        return request(f, i, JsonObject(next + people), rate)
     }
 
     /** What this save stores for the slot on screen, and whether that changes the hours: `editSlotSave` (§4.3, P74, 1.160.0). */
@@ -836,7 +842,8 @@ class BookingEditorController(
         )
 
     /** The save handed to the screen, with the booking as it will be for "Not synced". */
-    private fun request(stored: EditSlotFields, next: JsonObject, rate: RateResult): BookingEditRequest.Save {
+    private fun request(f: Fixed, i: Inputs, next: JsonObject, rate: RateResult): BookingEditRequest.Save {
+        val stored = f.stored
         fun after(key: String, before: String?): String? = when (val v = next[key]) {
             null -> before
             else -> (v as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -851,7 +858,20 @@ class BookingEditorController(
                 endTime = after("workEndTime", stored.workEndTime),
                 timeSlot = after("timeSlot", stored.timeSlot),
             ),
+            asksLeave = asksLeave(f, i, next, rate),
         )
+    }
+
+    /**
+     * Whether a save that keeps the slot and the times still asks about leave that day, as the iPhone (24 Dec,
+     * `ScheduleBookingEditSave.asksAboutLeave`): something else changed (the break, the rate) and the wheels show other times
+     * than the stored ones: custom hours stored off the quarter hour, or, with no chips (My Schedule), any named slot.
+     */
+    private fun asksLeave(f: Fixed, i: Inputs, next: JsonObject, rate: RateResult): Boolean {
+        val rateChanged = rate.choice != null && rate.choice.multiplier != f.rate
+        if (next.isEmpty() && !rateChanged) return false
+        if (f.opened.slot != CUSTOM) return !target.options.showsSlotChips
+        return i.slot == CUSTOM && (clock(i.start) != f.stored.workStartTime || clock(i.end) != f.stored.workEndTime)
     }
 
     private data class RateResult(val choice: OvertimeRateChoice?)
