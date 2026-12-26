@@ -217,6 +217,18 @@ class UserAdderTest {
         assertTrue(s.emails.sent.isEmpty())
     }
 
+    /** As the website: with annual leave off no allowance or leave year is stored, so none is out of date when it is switched on. */
+    @Test
+    fun anInviteWithLeaveOffStoresNoLeaveFigures() = runTest {
+        for (on in listOf(false, true)) {
+            val s = setup()
+            assertEquals(AddUserResult.Created(null), s.adder.invite(session(), context(), invite().copy(leave = leave.copy(enabled = on)), nameConfirmed = false))
+            val placeholder = (s.sink.batches.single()[1] as SinkOp.SetDoc).fields
+            assertEquals(on, placeholder["annualLeaveEnabled"])
+            for (key in listOf("annualLeaveDaysPerYear", "annualLeaveYearStartMonth", "annualLeaveYearEndMonth", "annualLeaveCarriesOver")) assertEquals(key, on, placeholder.containsKey(key))
+        }
+    }
+
     @Test
     fun anInviteWritesTheInvitationPlaceholderAndClaimInOneBatchThenSendsTheEmail() = runTest {
         val s = setup()

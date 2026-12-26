@@ -225,6 +225,18 @@ class DailyOverviewDataTest {
         assertTrue("got $states", states.isNotEmpty() && states.all { it == DailyOverviewState.Loading })
     }
 
+    /** RULEBOOK §6: the bookings that have come show while the other list is on its way, and nobody is named unbooked meanwhile. */
+    @Test fun theBookingsThatHaveComeShowWhileTheOthersAreOnTheirWay() = runTest(timeout = 120.seconds) {
+        val half = overview(adminSession(), stored, cachedEmpty = setOf("managerSiteBookings"))
+        val tuesday = half.day("2026-12-08").first { it !is DailyOverviewState.Loading } as DailyOverviewState.Ready
+        assertEquals(false to false, tuesday.mayPublish to tuesday.unbookedKnown)
+        assertEquals(1, tuesday.day.getValue("jobCards").jsonArray.size)
+        // A day with nothing on it so far is still loading, never "No bookings".
+        val wednesday = said(half.day("2026-12-09"), 15_000)
+        assertTrue("got $wednesday", wednesday.isNotEmpty() && wednesday.all { it == DailyOverviewState.Loading })
+        assertTrue(ready(stored, FakeNagerDate(emptyList())).unbookedKnown)
+    }
+
     /** The first path where the two differ; numbers compare by value (8 equals 8.0), as `CanonicalJson` does. */
     private fun firstDifference(path: String, got: JsonElement?, want: JsonElement?): String? {
         if (got == want) return null

@@ -14,11 +14,13 @@ import us.projectplanner.android.ui.booking.BookingEditTarget
  * value comes in from the rulebook or the stored booking; this only places it as iOS `MyScheduleView` does:
  *
  * - "Project / small works" (labour) rows: subtitle `"{jobNumber} {siteName}"` or "Project booking" (the row's place, no
- *   date), the overtime rate allowed, no slot chips, no PAYE note (iOS `operativeBookingEditTarget` sheet,
+ *   date), the overtime rate allowed, no PAYE note (iOS `operativeBookingEditTarget` sheet,
  *   MyScheduleView.swift:1201–1250).
  * - "Bookings" (manager schedule) rows: subtitle `"EEE d MMM · {locationName}"` (the day from the rulebook's
- *   `timesheetChangeDayLabel`, an organisation day key, never the phone's zone), no rate, no chips (iOS
+ *   `timesheetChangeDayLabel`, an organisation day key, never the phone's zone), no rate (iOS
  *   `managerBookingEditTarget` sheet, MyScheduleView.swift:1153–1200).
+ *
+ * Both show the day's slot chips, as the website's My Schedule; the iPhone has the wheels alone there.
  *
  * Operative-mode rows stay read only (iOS shows no actions there).
  */
@@ -64,8 +66,9 @@ internal object MyScheduleEditing {
             policy = policy,
             organization = organization,
             canDelete = canDelete,
-            // iOS MyScheduleView: no slot choice, no PAYE note; the overtime rate on labour rows only.
-            options = BookingEditOptions(showsSlotChips = false, showsRate = labour),
+            // The slot chips as the website's My Schedule (RULEBOOK §4.3, 1.160.0; the iPhone shows the wheels alone here), no
+            // PAYE note; the overtime rate on labour rows only.
+            options = BookingEditOptions(showsRate = labour),
             dayLabel = dayLabel.orEmpty(),
         )
     }
