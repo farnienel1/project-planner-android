@@ -103,8 +103,8 @@ class OwnTimesheetRevisionRulesEmulatorTest {
 
     /**
      * A sheet filed under an id they went by before (`formerUserIds`) is theirs to correct; one under an id that is not linked
-     * is refused. With private pay on, web's rules show them the old id's sheet only while the staff list still has that id
-     * with their email address (`canViewPayOfAsMember`; web's own rules test calls the rest a known limit).
+     * is refused. With private pay on, web's rules show them the old id's sheet when nobody goes by that id any more
+     * (`callerFormerId`, 1.194.1), or while the staff list still has it with their email address (`canViewPayOfAsMember`).
      */
     @Test fun anOldLoginsSheetIsTheirsAndAnUnlinkedOneIsNot() = runBlocking<Unit> {
         rig()

@@ -2,6 +2,8 @@ package us.projectplanner.android.ui.pay
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.text.Layout
+import android.text.TextPaint
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -11,6 +13,8 @@ import us.projectplanner.android.rulebook.DocumentBrandBox
 import us.projectplanner.android.rulebook.DocumentBrandLine
 import us.projectplanner.android.rulebook.DocumentBrandRow
 import us.projectplanner.android.rulebook.PayeClaimReportCaptions
+import us.projectplanner.android.ui.pdf.asWritten
+import us.projectplanner.android.ui.pdf.linesAsWritten
 
 /** [OvertimeReportPdf] shows every name, number and total whole: they wrap or are drawn smaller, never cut with "…". */
 @RunWith(AndroidJUnit4::class)
@@ -113,5 +117,27 @@ class OvertimeReportPdfTest {
         assertEquals(12.5f, texts.single { it.shown == "26 Oct – 25 Nov" }.size)
         assertEquals(20f, texts.single { it.shown == "2 hours" }.size)
         assertEquals(31f, texts.single { it.shown == "Overtime report" }.size)
+    }
+
+    /** Rulebook 1.193.0's order of letters, in the reports' own text: a name in Arabic does not turn its line round. */
+    @Test fun aLineThatStartsInArabicStillRunsFromTheLeft() {
+        val name = "\u0645\u062d\u0645\u062f"
+        for (text in listOf("$name 07:30", "Site One 07:30")) {
+            val lines = linesAsWritten(text, TextPaint(), 300f)
+            assertEquals(asWritten(text), lines.text.toString())
+            assertEquals(text, Layout.DIR_LEFT_TO_RIGHT, lines.getParagraphDirection(0))
+        }
+    }
+
+    /** The whole report with names in Arabic and Hebrew: made, and every word of them on its pages. */
+    @Test fun aReportWithArabicAndHebrewNamesIsMadeWhole() {
+        val name = "\u0645\u062d\u0645\u062f 12"
+        val site = "\u05d0\u05ea\u05e8 7 J-1"
+        val texts = texts(content(companyName = "$name $company", personName = name, job = site, rows = 40), brand)
+        assertTrue(texts.any { it.shown == asWritten(name) })
+        assertEquals(40, texts.count { it.shown == asWritten(site) })
+        assertTrue(texts.any { it.shown == asWritten("$name $company") })
+        assertTrue(texts.none { "…" in it.shown })
+        assertNothingOverlaps(texts)
     }
 }

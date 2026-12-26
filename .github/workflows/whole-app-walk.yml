@@ -1,0 +1,130 @@
+name: Whole app walk
+
+# The real app, signed in, on GitHub's phone emulator against the Firebase emulators on the runner, with web's rules (as
+# firebase-rules-tests.yml): every page as the admin, the manager and the operative of an invented company
+# (WholeAppWalkTest), and the steps of docs/release/PHONE_WALKTHROUGH.md, one job per part. Each job keeps its pictures,
+# its table (step, person, what was done, what was seen, result), the phone's log and the app's crashes.
+#
+# Built with -PwholeAppWalk (app/build.gradle.kts): its own runner (WalkRunner) starts Firebase with an invented demo-
+# project before the app does, so nothing here can reach the real one. app-ui-tests skips these classes. Only by hand and on
+# a branch named whole-app-walk-something: it takes long (about two hours). Such a branch may keep only the rows of the
+# matrix it needs. No other branch's pull request has these jobs.
+
+on:
+  push:
+    branches: ['whole-app-walk-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: whole-app-walk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - name: An invented Firebase project in place of the real one
+        # The debug build reads src/debug's file before app/'s, so this APK does not even hold the real project's name:
+        # whatever starts the app on the phone, it can reach only the emulators. The walk checks the APK before it runs.
+        run: cp app/src/walk/google-services.json app/src/debug/google-services.json
+      - name: Build the app and its tests, for the walk
+        run: ./gradlew --console=plain -PwholeAppWalk :app:assembleDebug :app:assembleDebugAndroidTest
+      - uses: actions/upload-artifact@v7
+        with:
+          name: walk-apks
+          path: app/build/outputs/apk/
+          retention-days: 3
+
+  walk:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      # Eleven phones at once would take the runners that the other pull requests are waiting for.
+      max-parallel: 3
+      matrix:
+        include:
+          # A row with `only: "31;33"` walks just those steps; without it, every step.
+          - { part: pages-admin, class: WholeAppWalkTest, method: admin }
+          - { part: pages-manager, class: WholeAppWalkTest, method: manager }
+          - { part: pages-operative, class: WholeAppWalkTest, method: operative }
+          - { part: steps-operative, class: WalkOperativeTest, method: steps }
+          - { part: steps-manager, class: WalkManagerTest, method: steps }
+          - { part: steps-admin-core, class: WalkAdminCoreTest, method: steps }
+          - { part: steps-admin-pay, class: WalkAdminPayTest, method: steps }
+          - { part: steps-admin-files, class: WalkAdminFilesTest, method: steps }
+          - { part: steps-admin-rest, class: WalkAdminRestTest, method: steps }
+          - { part: steps-admin-phone, class: WalkAdminPhoneTest, method: steps }
+          # Steps 52 and 62 stop the app itself: this signs in, then scripts/whole-app-walk-hand.py takes over.
+          - { part: steps-admin-hand, class: WalkAdminHandTest, method: steps }
+    name: ${{ matrix.part }}
+    env:
+      FIREBASE_PROJECT: demo-pp-walk
+    steps:
+      - uses: actions/checkout@v7
+      - name: Where web's rules go (the runner's temp folder, outside the checkout)
+        run: echo "RULES_DIR=$RUNNER_TEMP/web-firebase-rules" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v7
+        with:
+          name: walk-apks
+          path: app/build/outputs/apk/
+      - name: Web's Firebase config and rules (read only, outside this repo)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          WEB_REF: ''
+        run: node scripts/fetch-web-firebase-rules.mjs "$RULES_DIR"
+      - name: Firebase CLI
+        run: npm install -g firebase-tools@15.39.0
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: The walk
+        uses: reactivecircus/android-emulator-runner@v2
+        timeout-minutes: 65
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          # The camera is the emulator's own moving picture: several steps take a photo with the phone's camera app.
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back emulated -camera-front emulated
+          script: |
+            mkdir -p app/build/walk
+            scripts/ci-phone-ready.sh boot || touch app/build/walk/failed
+            timeout 30 adb logcat -G 16M || true
+            timeout 30 adb logcat -c || true
+            adb shell settings put global hide_error_dialogs 1 || true
+            adb shell device_config put interaction_jank_monitor enabled false || true
+            test -f app/build/walk/failed || firebase emulators:exec --only firestore,auth,storage --project "$FIREBASE_PROJECT" --config "$RULES_DIR/firebase.json" "cd '$GITHUB_WORKSPACE' && scripts/ci-phone-ready.sh reach 10.0.2.2 8080 9099 9199 && scripts/whole-app-walk.sh ${{ matrix.class }} ${{ matrix.method }} '${{ matrix.only }}'" || touch app/build/walk/failed
+            timeout 60 adb logcat -d -v time > app/build/walk/logcat.txt || true
+            test ! -f app/build/walk/failed
+      - name: Keep the pictures, the table and the logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: walk-${{ matrix.part }}
+          path: |
+            app/build/walk/
+            firestore-debug.log
+          retention-days: 14

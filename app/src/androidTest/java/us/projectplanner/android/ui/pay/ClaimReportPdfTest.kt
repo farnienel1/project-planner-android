@@ -18,6 +18,7 @@ import us.projectplanner.android.ui.pay.claims.ClaimReportPages
 import us.projectplanner.android.ui.pay.claims.ClaimReportTableRow
 import us.projectplanner.android.ui.pay.claims.ClaimReportText
 import us.projectplanner.android.ui.pay.claims.ClaimWords
+import us.projectplanner.android.ui.pdf.asWritten
 import java.io.File
 
 /** [ClaimReportPages] prints every word of `payeClaimReportRows` whole, and as many pages as it counted before drawing. */
@@ -88,6 +89,26 @@ class ClaimReportPdfTest {
         assertEquals("the total comes once, on the last page", listOf(drawn.pages), drawn.texts.filter { it.shown == "Total price work" }.map { it.page })
         val said = drawn.texts.filter { "ceiling" in it.shown || "painted" in it.shown }.joinToString("") { it.shown }
         assertEquals("nothing of the description is lost", tall.description, said.trim())
+    }
+
+    /** A person, a job, a long description and the evidence's note and caption in Arabic: made, and nothing of them lost. */
+    @Test fun aReportInArabicIsMadeWhole() {
+        val name = "\u0645\u062d\u0645\u062f 12"
+        val long = "$name \u0633\u0642\u0641. ".repeat(120).trim()
+        val folder = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+        val picture = File(folder, "claim-report-arabic.png").apply {
+            outputStream().use { Bitmap.createBitmap(40, 30, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        val drawn = drawn(
+            content(rows = List(8) { row.copy(name = name) } + row.copy(name = name, description = long, evidenceNote = name), company = name, person = name),
+            listOf(heading.copy(title = name, itemName = name, notes = listOf("$name \u05d0")) to ClaimEvidenceContent.Image(picture), heading to ClaimEvidenceContent.Note(name)),
+        )
+        assertWhole(drawn)
+        val said = drawn.texts.filter { "\u0633\u0642\u0641" in it.shown }.joinToString("") { it.shown }
+        assertEquals("nothing of the description is lost", asWritten(long), said.trim())
+        fun on(page: Int, words: String) = assertTrue("\"$words\" is on page $page", drawn.texts.any { it.page == page && it.shown.replace("\u200E", "") == words })
+        on(drawn.pages - 1, "$name \u05d0")
+        on(drawn.pages, name)
     }
 
     /** One page for each piece of evidence, with its heading; a file that cannot be drawn is counted and says so. */

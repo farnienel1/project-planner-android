@@ -40,6 +40,10 @@ if (uploadKey.isNotEmpty() && missingUploadKey.isNotEmpty()) {
     )
 }
 val hasUploadKey = missingUploadKey.isEmpty()
+// The whole-app walk (.github/workflows/whole-app-walk.yml): the signed-in app against the Firebase emulators. Only with
+// this property, and only in the debug build: its own test runner (WalkRunner) and plain HTTP to 10.0.2.2. No other build
+// changes, and no release build reads it.
+val wholeAppWalk = providers.gradleProperty("wholeAppWalk").isPresent
 val uploadStoreFile: File? = uploadKey["PP_UPLOAD_STORE_FILE"]?.let { path ->
     val expanded = if (path.startsWith("~/")) System.getProperty("user.home") + path.substring(1) else path
     File(expanded).also {
@@ -67,7 +71,7 @@ android {
         versionCode = 1
         // Stays "0.x" while Android is behind the iPhone; takes the iPhone's marketing version at public launch (Q115).
         versionName = "0.1.0"
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = if (wholeAppWalk) "us.projectplanner.android.walk.WalkRunner" else "androidx.test.runner.AndroidJUnitRunner"
         // Crashlytics collects nothing unless a build type below turns it on (AndroidManifest.xml reads this).
         manifestPlaceholders["crashlyticsCollection"] = "false"
     }
@@ -111,6 +115,12 @@ android {
     // initWith copies only the build type's settings: releaseCheck also takes release's Play Integrity App Check.
     // Only release's Kotlin is shared: src/release has no res or manifest, and releaseCheck gets none from it.
     sourceSets.getByName("releaseCheck").kotlin.directories.add("src/release/java")
+
+    if (wholeAppWalk) sourceSets.getByName("debug") {
+        manifest.srcFile("src/walk/AndroidManifest.xml")
+        res.directories.add("src/walk/res")
+        kotlin.directories.add("src/walk/java")
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -226,4 +236,6 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.espresso.core)
+    // The whole-app walk points the app's own Storage at the Firebase emulator (WalkRunner).
+    androidTestImplementation(libs.firebase.storage)
 }

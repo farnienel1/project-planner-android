@@ -16,6 +16,7 @@ import kotlinx.serialization.json.intOrNull
 import us.projectplanner.android.rulebook.PayeClaimReportCaptions
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.pay.PayReportBrand
+import us.projectplanner.android.ui.pdf.linesAsWritten
 import java.io.File
 import java.util.Locale
 import kotlin.math.min
@@ -261,10 +262,10 @@ internal class ClaimReportPages(
     /** [value] under the cells, [gap] below what is above it, line by line on to the next page when it does not fit. */
     private fun flow(value: String, style: TextPaint, gap: Float, width: Float) {
         y += gap
-        flow(layout(value, style, width), value, MARGIN + PADDING, style, ::continuePage)
+        flow(layout(value, style, width), MARGIN + PADDING, style, ::continuePage)
     }
 
-    private fun flow(layout: StaticLayout, value: String, x: Float, style: TextPaint, next: () -> Unit) {
+    private fun flow(layout: StaticLayout, x: Float, style: TextPaint, next: () -> Unit) {
         var first = 0
         while (first < layout.lineCount) {
             val top = layout.getLineTop(first)
@@ -281,7 +282,7 @@ internal class ClaimReportPages(
                 translate(x, y - top)
                 layout.draw(this)
                 restore()
-                texts += ClaimReportText(number, value.substring(layout.getLineStart(first), layout.getLineEnd(last)), x, y, layout.width.toFloat(), height, style.textSize)
+                texts += ClaimReportText(number, layout.text.substring(layout.getLineStart(first), layout.getLineEnd(last)), x, y, layout.width.toFloat(), height, style.textSize)
             }
             y += height
             first = last + 1
@@ -321,14 +322,14 @@ internal class ClaimReportPages(
         heading(eyebrow = heading.title, title = heading.itemName, titleSize = 22f, brandLine = null, meta = meta, columns = if (approver == null) 3 else 4)
         val style = PdfPages.text(10f, PdfPages.SLATE)
         heading.notes.forEach { note ->
-            flow(layout(note, style, WIDTH), note, MARGIN, style, ::newPage)
+            flow(layout(note, style, WIDTH), MARGIN, style, ::newPage)
             y += 4
         }
         y += 8
         when (piece) {
             is ClaimEvidenceContent.Image -> image(piece.file)
             is ClaimEvidenceContent.Pdf -> {
-                flow(layout(piece.caption, style, WIDTH), piece.caption, MARGIN, style, ::newPage)
+                flow(layout(piece.caption, style, WIDTH), MARGIN, style, ::newPage)
                 append(piece)
             }
             is ClaimEvidenceContent.Note -> note(piece.text)
@@ -437,7 +438,7 @@ internal class ClaimReportPages(
         private val TOTAL_LABEL = Color.rgb(158, 184, 209)
 
         private fun layout(value: String, style: TextPaint, width: Float, align: Layout.Alignment = LEFT): StaticLayout =
-            StaticLayout.Builder.obtain(value, 0, value.length, style, width.toInt().coerceAtLeast(1)).setAlignment(align).setIncludePad(false).build()
+            linesAsWritten(value, style, width, align)
 
         private fun height(value: String, style: TextPaint, width: Float): Float = if (value.isBlank()) 0f else layout(value, style, width).height.toFloat()
 
