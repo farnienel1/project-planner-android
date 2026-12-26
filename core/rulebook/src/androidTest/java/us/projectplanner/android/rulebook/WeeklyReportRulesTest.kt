@@ -192,6 +192,9 @@ class WeeklyReportRulesTest {
     @Test fun theReadsCheckIsTheContractsCheck() = runTest {
         val calls = ruleCalls("reportReadsCheck")
         assertTrue(calls.size >= 10)
+        for (read in listOf("settingsFailed", "operativesFailed", "subcontractorsFailed")) {
+            assertTrue("a case with $read", calls.any { (it.getValue("input").jsonObject[read] as? JsonPrimitive)?.content == "true" })
+        }
         for (c in calls) {
             val input = c.getValue("input").jsonObject
             fun flag(key: String) = (input[key] as? JsonPrimitive)?.content == "true"
@@ -211,6 +214,9 @@ class WeeklyReportRulesTest {
                 leaveFailed = flag("leaveFailed"),
                 bankHolidaysFailed = flag("bankHolidaysFailed"),
                 payFailedNames = names("payFailedNames"),
+                settingsFailed = flag("settingsFailed"),
+                operativesFailed = flag("operativesFailed"),
+                subcontractorsFailed = flag("subcontractorsFailed"),
             )
             assertEquals(c.text("name"), want, answer)
         }
