@@ -18,8 +18,6 @@ import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
-import us.projectplanner.android.rulebook.EditUserSections
-import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.text
 
@@ -82,7 +80,7 @@ class SuperAdminTransferTest {
             (reads.users as? ServerRead.Found)?.value?.forEach { docs["users/${it.id}"] = it.data }
         }
         private val transfer = SuperAdminTransfer(engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), reads, MutableStateFlow(online))
-        suspend fun to(id: String) = transfer.transfer(session, ready(), id)
+        suspend fun to(id: String) = transfer.transfer(session, listOf(ada, bea, left, visitor), id)
         /** Nothing changed, and nothing waits on the phone that could land later. */
         val nothingWritten get() = sink.batches.isEmpty() && sink.written.isEmpty() && sink.committedUpdates.isEmpty() && sink.committedMerges.isEmpty() && sink.committed.all { it.isEmpty() }
     }
@@ -231,15 +229,4 @@ class SuperAdminTransferTest {
         val visitor = JsonObject(bea + ("organizationId" to JsonPrimitive("org2")))
         assertEquals(SuperAdminChange(emptyList(), "NOBODY"), superAdminOffer(engine, ada, ada, "a1", listOf(ada, visitor), "org1")!!.change)
     }
-
-    private fun ready() = EditUserState.Ready(
-        summary = PersonState.Ready(ada, "Admin", "", "active", "—", "", ProfilePay.Hidden, emptyList(), false, 0, false),
-        stored = ada, person = ada, roster = listOf(ada, bea, left), storedRoster = listOf(ada, bea, left, visitor), members = null, level = "admin", isSelf = true,
-        viewerIsAdmin = true, ghost = false, superAdmin = true, canEdit = true, sections = EditUserSections(true, true, true, true, true, true, true),
-        canChangeLineManager = false, canWriteName = true, permissionRows = emptyList(), candidates = emptyList(), selectedLineManagerIds = emptyList(), hasNoLineManager = false,
-        lineManagerOptions = LineManagerOptions(required = false, allowsNoLineManager = true, noLineManagerLabel = "", noLineManagerHelp = ""),
-        outOfSyncMessage = null, repairLevel = null, allowance = AllowanceToggle("t", "d", "n", on = true), sensitive = SensitiveFields.HeldByAdmin("Held"), active = true,
-        lineManagerLockedMessage = "", adminLockedMessage = "", nameRefusedMessage = "", onlineOnlyMessage = "ONLINE ONLY", pendingSyncLabel = "", offline = false,
-        creatorUserId = "a1", canDelete = false,
-    )
 }

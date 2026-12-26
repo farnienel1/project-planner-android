@@ -1,0 +1,192 @@
+package us.projectplanner.android.ui.settings
+
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import us.projectplanner.android.R
+import us.projectplanner.android.data.DeletionStart
+import us.projectplanner.android.data.HandoverAnswer
+import us.projectplanner.android.data.SuperAdminSuccessor
+import us.projectplanner.android.data.SuperAdminTransferResult
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.people.ActionButton
+import us.projectplanner.android.ui.people.SuperAdminChoosing
+
+/** Passing Super Admin on from Delete my account, for one moment. */
+data class PassingOn(
+    /** The list of who may take over is open. */
+    val picking: Boolean = false,
+    /** Who was picked: "Change Super Admin?" is asked about them. */
+    val next: SuperAdminSuccessor? = null,
+    /** It is being sent, or looked up. */
+    val busy: Boolean = false,
+    /** It may have been passed on, and the server could not be asked: no Delete and no second choice until it is known. */
+    val unsure: Boolean = false,
+    val note: Note? = null,
+) {
+    sealed interface Note {
+        /** [checked]: the server says so, and the account may be deleted. */
+        data class PassedOn(val name: String, val checked: Boolean) : Note
+        data object MayDelete : Note
+        data object StillSuperAdmin : Note
+        data object Unconfirmed : Note
+        data object CheckFailed : Note
+        data object ChooseAnAdministrator : Note
+        data object RulesUnavailable : Note
+        data class NotPassedOn(val why: String) : Note
+    }
+}
+
+/**
+ * The next Super Admin, chosen on Delete my account (A22, web's `HandoverSuperAdminDialog`). [passOn] is the transfer and a
+ * look at the server after it, [check] that look alone. The Delete button comes only through [started], with what the server
+ * has; while it could not be asked the page is [PassingOn.unsure], also on the next visit.
+ */
+class DeleteHandoverController(
+    private val scope: CoroutineScope,
+    private val state: MutableStateFlow<PassingOn>,
+    private val passOn: suspend (successorId: String) -> HandoverAnswer,
+    private val check: suspend () -> DeletionStart?,
+    private val started: (DeletionStart) -> Unit,
+) : SuperAdminChoosing {
+    override fun openSuperAdminPicker() = state.update { if (it.busy || it.unsure) it else it.copy(picking = true, next = null, note = null) }
+
+    override fun closeSuperAdminPicker() = state.update { it.copy(picking = false) }
+
+    override fun pickSuperAdmin(successor: SuperAdminSuccessor) = state.update { it.copy(picking = false, next = successor) }
+
+    override fun cancelSuperAdminChange() = state.update { it.copy(next = null) }
+
+    override fun changeSuperAdmin() {
+        val next = state.value.next ?: return
+        if (state.value.unsure) return
+        once {
+            val answer = passOn(next.id)
+            Feedback.saved(answer.result == SuperAdminTransferResult.Changed)
+            after(answer, next.shownName)
+        }
+    }
+
+    /** "Check again": whether it was passed on, as the server has it now. */
+    fun checkAgain() = once { found(check(), PassingOn.Note.StillSuperAdmin) }
+
+    /**
+     * The server answered a press of Delete with "hand over first": who may take over. Its answer stands, so the page offers
+     * Delete again only through a hand-over.
+     */
+    fun lookUpChoices() = once {
+        when (val start = check()) {
+            null -> PassingOn(unsure = true, note = PassingOn.Note.CheckFailed)
+            is DeletionStart.Handover -> PassingOn().also { started(start) }
+            else -> PassingOn()
+        }
+    }
+
+    /** Delete is pressed: what the last choice came to has been read, and may not stand beside the answer to this press. */
+    fun pressed() = state.update { it.copy(note = null) }
+
+    /** The page is left: what was open closes. One being sent goes on, and what is not known yet stays not known. */
+    fun leave() = state.update { PassingOn(busy = it.busy, unsure = it.unsure, note = it.note.takeIf { _ -> it.unsure }) }
+
+    private fun after(answer: HandoverAnswer, name: String): PassingOn {
+        val (result, start) = answer
+        val why = when (result) {
+            SuperAdminTransferResult.RulesUnavailable -> PassingOn.Note.RulesUnavailable
+            SuperAdminTransferResult.NoLongerASuccessor -> PassingOn.Note.ChooseAnAdministrator
+            is SuperAdminTransferResult.Failed -> PassingOn.Note.NotPassedOn(result.message)
+            else -> null
+        }
+        return when {
+            start == DeletionStart.Delete && result == SuperAdminTransferResult.Changed ->
+                PassingOn(note = PassingOn.Note.PassedOn(name, checked = true)).also { started(start) }
+            start != null -> found(start, why ?: PassingOn.Note.StillSuperAdmin)
+            result == SuperAdminTransferResult.Changed -> PassingOn(unsure = true, note = PassingOn.Note.PassedOn(name, checked = false))
+            result == SuperAdminTransferResult.Unconfirmed -> PassingOn(unsure = true, note = PassingOn.Note.Unconfirmed)
+            result == SuperAdminTransferResult.NoLongerSuperAdmin -> PassingOn(unsure = true, note = PassingOn.Note.CheckFailed)
+            // Nothing was changed. Offline, the page's own online-only line says why.
+            else -> PassingOn(note = why)
+        }
+    }
+
+    /** What the server has now: [stillMine] is said when Super Admin is still theirs to pass on. */
+    private fun found(start: DeletionStart?, stillMine: PassingOn.Note): PassingOn {
+        if (start == null) return PassingOn(unsure = true, note = PassingOn.Note.CheckFailed)
+        started(start)
+        return when (start) {
+            is DeletionStart.Handover -> PassingOn(note = stillMine)
+            DeletionStart.Delete -> PassingOn(note = PassingOn.Note.MayDelete)
+            // Nobody else is left: the page asks for the company's name.
+            else -> PassingOn()
+        }
+    }
+
+    /** One at a time: a second tap while one is being sent, from this visit or an earlier one, does nothing. */
+    private fun once(work: suspend () -> PassingOn) {
+        val before = state.value
+        if (before.busy) return
+        state.value = PassingOn(busy = true, unsure = before.unsure)
+        scope.launch { state.value = work() }
+    }
+}
+
+/** Under the red sentence: which other company it is about, what the last choice came to, and "Change Super Admin" or "Check again". */
+internal fun LazyListScope.handoverRows(form: DeleteAccountForm, enabled: Boolean, actions: DeleteAccountActions) {
+    val passing = form.passing
+    form.handoverElsewhere?.let { name ->
+        item(key = "handover.elsewhere") {
+            Text(
+                stringResource(R.string.delete_account_handover_elsewhere, name.ifBlank { stringResource(R.string.delete_account_that_organisation) }),
+                style = SettingsText.Subheadline, color = PPInk.Ink,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("deleteMyAccount.handoverElsewhere"),
+            )
+        }
+    }
+    passing.note?.let { note ->
+        item(key = "handover.note") {
+            val done = note is PassingOn.Note.PassedOn || note == PassingOn.Note.MayDelete
+            if (done) Text(
+                noteText(note), style = SettingsText.Subheadline, color = PPInk.Ink,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("deleteMyAccount.handoverNote"),
+            ) else RedLine(noteText(note), "deleteMyAccount.handoverNote")
+        }
+    }
+    if (form.offersSuperAdmin) item(key = "handover.choose") {
+        ActionButton(
+            Icons.Rounded.WorkspacePremium, PPInk.Violet, PPInk.VioletTint,
+            stringResource(if (passing.busy) R.string.delete_account_passing_on else R.string.super_admin_change), stringResource(R.string.super_admin_change_subtitle),
+            enabled = enabled && !passing.busy, chevron = true, tag = "deleteMyAccount.changeSuperAdminRow", onClick = actions.superAdmin::openSuperAdminPicker,
+        )
+    }
+    if (passing.unsure) item(key = "handover.check") {
+        TextButton(onClick = actions.onCheckHandover, enabled = enabled && !passing.busy, modifier = Modifier.padding(horizontal = 8.dp).heightIn(min = 48.dp).testTag("deleteMyAccount.checkHandover")) {
+            Text(stringResource(if (passing.busy) R.string.delete_account_checking_handover else R.string.delete_account_check_again), fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun noteText(note: PassingOn.Note): String = when (note) {
+    is PassingOn.Note.PassedOn -> stringResource(if (note.checked) R.string.delete_account_passed_on else R.string.delete_account_passed_on_unchecked, note.name)
+    PassingOn.Note.MayDelete -> stringResource(R.string.delete_account_may_delete)
+    PassingOn.Note.StillSuperAdmin -> stringResource(R.string.delete_account_not_passed_on)
+    PassingOn.Note.Unconfirmed -> stringResource(R.string.delete_account_unconfirmed)
+    PassingOn.Note.CheckFailed -> stringResource(R.string.delete_account_check_failed)
+    PassingOn.Note.ChooseAnAdministrator -> stringResource(R.string.super_admin_choose_administrator)
+    PassingOn.Note.RulesUnavailable -> stringResource(R.string.engine_failed)
+    is PassingOn.Note.NotPassedOn -> stringResource(R.string.super_admin_not_passed_on, note.why)
+}

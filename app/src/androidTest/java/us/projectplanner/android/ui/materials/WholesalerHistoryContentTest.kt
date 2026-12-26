@@ -45,7 +45,7 @@ class WholesalerHistoryContentTest {
         rule.setContent {
             WholesalersContent(PageState.Ready(listOf(acme)), onBack = {}, onWholesaler = {}, query = "", onSearch = { asked = it }, totals = WholesalerTotals(7, 12))
         }
-        rule.onNodeWithTag("wholesalers.count.value").assertTextEquals("7")
+        rule.onNodeWithTag("wholesalers.count.value", useUnmergedTree = true).assertTextEquals("7")
         rule.onNodeWithText("Leeds", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("wholesalers.search").performTextInput("lee")
         assertEquals("lee", asked)
@@ -62,8 +62,8 @@ class WholesalerHistoryContentTest {
         var opened = 0
         rule.setContent { WholesalerContent(PageState.Ready(acme), onBack = {}, activity = sent, onHistory = { opened++ }) }
         rule.onNodeWithTag("wholesaler.headingNote").assertTextEquals("Electrical · Leeds")
-        rule.onNodeWithTag("wholesaler.totalOrders.value").assertTextEquals("1")
-        rule.onNodeWithTag("wholesaler.lastOrder.value").assertTextEquals("3 days ago")
+        rule.onNodeWithTag("wholesaler.totalOrders.value", useUnmergedTree = true).assertTextEquals("1")
+        rule.onNodeWithTag("wholesaler.lastOrder.value", useUnmergedTree = true).assertTextEquals("3 days ago")
         rule.onNodeWithTag("wholesaler.history").performClick()
         assertEquals(1, opened)
         rule.onNodeWithTag("wholesaler.page").performScrollToNode(hasTestTag("wholesaler.recent.s1"))
@@ -85,7 +85,7 @@ class WholesalerHistoryContentTest {
         rule.onNodeWithTag("wholesaler.totalOrders").assertDoesNotExist()
         rule.onNodeWithTag("wholesaler.history").assertDoesNotExist()
         rule.runOnIdle { shown = WholesalerActivityUi.RulesUnavailable }
-        rule.onNodeWithTag("wholesaler.totalOrders.value").assertTextEquals("—")
+        rule.onNodeWithTag("wholesaler.totalOrders.value", useUnmergedTree = true).assertTextEquals("—")
         rule.onNodeWithTag("wholesaler.activity.rulesUnavailable").assertTextEquals("Couldn't load the rules — try again")
         rule.onNodeWithTag("wholesaler.activity.retry").performClick()
         assertEquals(1, retried)
@@ -94,8 +94,8 @@ class WholesalerHistoryContentTest {
     /** Nothing held and the server has not said so: "—", never a 0 that may be wrong. */
     @Test fun ordersNotReadYetAreNotCountedAsNone() {
         rule.setContent { WholesalerContent(PageState.Ready(acme), onBack = {}, activity = WholesalerActivityUi.Shown(null, null, emptyList(), emptyList(), emptyList())) }
-        rule.onNodeWithTag("wholesaler.totalOrders.value").assertTextEquals("—")
-        rule.onNodeWithTag("wholesaler.lastOrder.value").assertTextEquals("—")
+        rule.onNodeWithTag("wholesaler.totalOrders.value", useUnmergedTree = true).assertTextEquals("—")
+        rule.onNodeWithTag("wholesaler.lastOrder.value", useUnmergedTree = true).assertTextEquals("—")
         rule.onNodeWithTag("wholesaler.recent").assertDoesNotExist()
     }
 

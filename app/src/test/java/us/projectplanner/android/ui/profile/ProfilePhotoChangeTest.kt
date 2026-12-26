@@ -7,6 +7,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -23,6 +24,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import us.projectplanner.android.R
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.PhotoOwner
 import us.projectplanner.android.data.ProfilePhotoOutcome
 import us.projectplanner.android.data.ProfilePhotoSaving
@@ -38,6 +41,7 @@ import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.feedback.FeedbackHaptic
 import us.projectplanner.android.ui.feedback.FeedbackPlaying
 import java.io.File
+import us.projectplanner.android.ui.nav.LeftPage
 
 /**
  * A profile photo's change ([ProfilePhotoChange]): My Profile's (parity A18) and Edit user's (parity A56), with canned
@@ -108,7 +112,8 @@ class ProfilePhotoChangeTest {
         open: Boolean = true,
         owner: PhotoOwner? = PhotoOwner("o1", null, "Olly"),
         asked: MutableList<PhotoRedraw> = mutableListOf(),
-    ) = ProfilePhotoChange(page, photos, sendScope = backgroundScope, files = StandardTestDispatcher(testScheduler), prepare = { _, _, numbers, _ -> asked += numbers; fit }) {
+        turn: Mutex = Mutex(),
+    ) = ProfilePhotoChange(page, photos, sendScope = backgroundScope, files = StandardTestDispatcher(testScheduler), prepare = { _, _, numbers, _ -> asked += numbers; fit }, turn = turn) {
         if (open) PhotoTarget(session, engine) { owner } else null
     }
 
@@ -221,6 +226,43 @@ class ProfilePhotoChangeTest {
         assertFalse(picked.exists())
     }
 
+    /** Known issue #1450 (1): sent in one company, another chosen in the next while the first is on its way: the last one stays. */
+    @Test fun aNewerPhotoWaitsForTheOneOnItsWay() = runTest {
+        val turn = Mutex()
+        photos.hold = CompletableDeferred()
+        val first = change(fit = ProfilePhotoFit.Result.Fits("first".toByteArray()), turn = turn)
+        first.send(photo())
+        runCurrent()
+        val second = change(fit = ProfilePhotoFit.Result.Fits("second".toByteArray()), turn = turn)
+        second.send(photo())
+        runCurrent()
+        assertEquals("only the first is on its way", listOf("first"), photos.sent.map { it.second })
+        assertTrue("the spinner", second.ui.value.uploading)
+        photos.hold!!.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("first", "second"), photos.sent.map { it.second })
+        assertEquals(listOf(PhotoAlert.Updated, PhotoAlert.Updated), listOf(first, second).map { it.ui.value.alert })
+    }
+
+    /** Known issue #1450 (2): Android closes the page behind another app, and brings it back with its square. */
+    @Test fun aPhotoThePageKeepsOutlivesThePage() = runTest {
+        val picked = photo()
+        val change = change()
+        change.crop(picked)
+        val kept = change.filled()!!
+        change.close()
+        assertTrue(picked.exists())
+        val back = change()
+        back.reopen(kept)
+        assertEquals(picked, back.ui.value.cropping)
+        // Another chosen since was never handed to the page.
+        val later = photo()
+        back.crop(later)
+        assertFalse(picked.exists())
+        back.close()
+        assertFalse(later.exists())
+    }
+
     @Test fun aPhotoNotSentIsLetGo() = runTest {
         val cancelled = photo()
         val change = change()
@@ -326,5 +368,37 @@ class ProfilePhotoChangeTest {
         assertEquals("gone from the phone: said, with no square", ProfilePhotoUi(alert = PhotoAlert.Gone), gone.ui.value)
         busy.reopen(kept)
         assertEquals("nothing said over another photo", ProfilePhotoUi(cropping = other), busy.ui.value)
+    }
+
+    /** Known issue #1341: a photo sent, then Back, and only then the answer. One that is kept, or was never sent, says nothing. */
+    @Test fun aPhotoNotSavedAfterThePageWasLeftIsSaidOverTheApp() = runTest {
+        for ((late, said) in listOf(
+            ProfilePhotoOutcome.Failed("permission-denied") to listOf(LateReason.Own(R.string.profile_photo_upload_failed, detail = "permission-denied")),
+            ProfilePhotoOutcome.PendingSync to emptyList<LateReason>(),
+            ProfilePhotoOutcome.Saved to emptyList(),
+        )) {
+            photos.outcome = late
+            photos.hold = CompletableDeferred()
+            val change = change()
+            val page = LeftPage(this, change.failed, change.failed) { change.failedTold() }
+            change.send(photo())
+            runCurrent()
+            page.leave()
+            change.leave()
+            assertTrue(page.said.isEmpty())
+            photos.hold!!.complete(Unit)
+            runCurrent()
+            assertEquals(said, page.said)
+            if (said.isNotEmpty()) assertNull("not a second time on the page", change.ui.value.alert)
+        }
+        photos.hold = null
+        photos.outcome = ProfilePhotoOutcome.Failed("permission-denied")
+        val change = change()
+        val unread = LeftPage(this, change.failed, change.failed) { change.failedTold() }
+        change.send(photo())
+        runCurrent()
+        assertTrue("the page's own while it is open", unread.said.isEmpty())
+        unread.leave()
+        assertEquals("left before its OK", 1, unread.said.size)
     }
 }

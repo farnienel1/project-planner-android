@@ -26,6 +26,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.MaterialLineEditing
 import us.projectplanner.android.data.MaterialLineInput
 import us.projectplanner.android.data.MaterialLineSave
@@ -40,6 +41,7 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.nav.LeftPage
 
 /**
  * Add material / Edit material and a line's Delete (parity A48). The units and the permission words are the rulebook's
@@ -541,6 +543,66 @@ class MaterialLineEditorControllerTest {
         slow.complete(MaterialLineSave.Saved)
         advanceUntilIdle()
         assertTrue(c.deleting.value.isEmpty())
+        assertNull(c.alert.value)
+    }
+
+    /** Known issue #1341: Save or Delete, then Back, and only then the answer. The alert of a page left before its OK is said too. */
+    @Test fun aLineNotSavedOrDeletedAfterThePageWasLeftIsSaidOverTheApp() = runTest(UnconfinedTestDispatcher()) {
+        val editing = FakeEditing()
+        val c = controller(editing)
+        val page = LeftPage(this, c.failed, c.unread, c::dismissAlert)
+        suspend fun saveGlue() {
+            c.openNew("2026-12-21")
+            advanceUntilIdle()
+            c.change(c.editor.value!!.form.copy(name = "Glue"))
+            c.save()
+        }
+        for ((late, said) in listOf(
+            MaterialLineSave.Failed("permission-denied") to LateReason.Words("permission-denied", "Glue"),
+            MaterialLineSave.RulesUnavailable to LateReason.NoRules("Glue"),
+        )) {
+            val slow = CompletableDeferred<MaterialLineSave>()
+            editing.hold = slow
+            page.open()
+            saveGlue()
+            page.leave()
+            c.cancel()
+            slow.complete(late)
+            runCurrent()
+            assertEquals(listOf<LateReason>(said), page.said)
+            assertNull("not a second time on the page", c.alert.value)
+        }
+        val slow = CompletableDeferred<MaterialLineSave>()
+        editing.hold = slow
+        page.open()
+        c.delete("line1", "Cable")
+        page.leave()
+        slow.complete(MaterialLineSave.Failed("permission-denied"))
+        runCurrent()
+        assertEquals(listOf<LateReason>(LateReason.Words("permission-denied", "Cable")), page.said)
+
+        editing.hold = null
+        editing.answers += MaterialLineSave.Invalid("Enter a quantity above 0.")
+        page.open()
+        saveGlue()
+        runCurrent()
+        assertEquals("the page's own while it is open", emptyList<LateReason>(), page.said)
+        page.leave()
+        assertEquals(listOf<LateReason>(LateReason.Words("Enter a quantity above 0.", "Glue")), page.said)
+    }
+
+    /** "Duplicate material" was asked and not answered: it goes with its sheet, and is not said over the app. */
+    @Test fun aDuplicateNotAnsweredGoesWithThePage() = runTest(UnconfinedTestDispatcher()) {
+        val c = controller(FakeEditing().apply { answers += MaterialLineSave.Duplicate("Add anyway?") })
+        val page = LeftPage(this, c.failed, c.unread, c::dismissAlert)
+        c.openNew("2026-12-21")
+        advanceUntilIdle()
+        c.change(c.editor.value!!.form.copy(name = "Cable"))
+        c.save()
+        page.leave()
+        c.cancel()
+        runCurrent()
+        assertTrue(page.said.isEmpty())
         assertNull(c.alert.value)
     }
 

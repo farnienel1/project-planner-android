@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SubcontractorFirmEditing
 import us.projectplanner.android.data.SubcontractorFirmInput
@@ -83,6 +84,14 @@ class SubcontractorFirmEditorController(
 
     private val _notSaved = MutableStateFlow<FirmNotSaved?>(null)
     val notSaved: StateFlow<FirmNotSaved?> = _notSaved
+
+    private val _failed = MutableStateFlow<LateReason?>(null)
+
+    /**
+     * What was not saved, for the app to say once the page has closed ([us.projectplanner.android.ui.nav.SaysWhatFailed]):
+     * [notSaved], under the operative or the firm. Not a sheet that could not open: it changes nothing.
+     */
+    val failed: StateFlow<LateReason?> = _failed
 
     /** Counts sheets opened and closed, so a late answer changes only the sheet that saved. */
     private var sheet = 0
@@ -196,9 +205,9 @@ class SubcontractorFirmEditorController(
             when {
                 contacts == null -> {
                     if (sheet == mine) _save.update { it.copy(busy = false) }
-                    _notSaved.value = FirmNotSaved(null)
+                    notSaved(null, null, person)
                 }
-                saved != null -> show(saved, mine, person)
+                saved != null -> show(saved, mine, person, person)
                 // Into the firm sheet it was opened from, never one opened since.
                 sheet == mine -> {
                     _firm.update { it?.copy(input = it.input.copy(contacts = contacts)) }
@@ -214,10 +223,16 @@ class SubcontractorFirmEditorController(
         if (!ui.ready || !_save.value.open) return
         val mine = sheet
         _save.update { it.copy(busy = true) }
-        scope.launch { show(withContext(NonCancellable) { editing.save(session, ui.opened, ui.input) }, mine, null) }
+        scope.launch { show(withContext(NonCancellable) { editing.save(session, ui.opened, ui.input) }, mine, null, ui.input.name) }
     }
 
-    private suspend fun show(result: SubcontractorFirmSave, mine: Int, person: String?) {
+    /** The page's alert ([person]: whom it names), and what the app says of [about] when the page has closed. */
+    private fun notSaved(message: String?, person: String?, about: String) {
+        _notSaved.value = FirmNotSaved(message, person)
+        _failed.value = message?.let { LateReason.Words(it, about) } ?: LateReason.NoRules(about)
+    }
+
+    private suspend fun show(result: SubcontractorFirmSave, mine: Int, person: String?, about: String) {
         val here = sheet == mine
         if (here) _save.update { it.copy(busy = false) }
         Feedback.saved(FeedbackOutcomes.subcontractorFirm(result))
@@ -227,11 +242,11 @@ class SubcontractorFirmEditorController(
                 if (here) _save.update { it.copy(serverWait = ServerWaitState.WAITING) }
                 val late = followServerAnswer(result.confirmation) { if (sheet == mine) _save.update { it.copy(serverWait = ServerWaitState.NOT_CONFIRMED) } }
                 if (sheet == mine) _save.update { it.copy(serverWait = null) }
-                show(late, mine, person)
+                show(late, mine, person, about)
             }
-            SubcontractorFirmSave.RulesUnavailable -> _notSaved.value = FirmNotSaved(null)
-            is SubcontractorFirmSave.OnlineOnly -> _notSaved.value = FirmNotSaved(result.message, person)
-            is SubcontractorFirmSave.Failed -> _notSaved.value = FirmNotSaved(result.message, person)
+            SubcontractorFirmSave.RulesUnavailable -> notSaved(null, null, about)
+            is SubcontractorFirmSave.OnlineOnly -> notSaved(result.message, person, about)
+            is SubcontractorFirmSave.Failed -> notSaved(result.message, person, about)
         }
     }
 
@@ -284,6 +299,7 @@ class SubcontractorFirmEditorController(
 
     fun dismissNotSaved() {
         _notSaved.value = null
+        _failed.value = null
     }
 }
 

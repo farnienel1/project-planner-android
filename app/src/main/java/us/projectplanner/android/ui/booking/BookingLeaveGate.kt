@@ -37,7 +37,8 @@ data class LeaveGateUi(
  * leave on that day is checked with the rulebook ([BookingLeaveCheck], `bookingLeaveConflicts`). With nothing to ask the
  * save goes ahead at once; otherwise "Check these days" asks first: each purple row is ticked (book anyway) or ✕ (drop
  * the day), "Book" saves only when no row was dropped (one booking, one day: dropping it saves nothing), "Cancel" saves
- * nothing. No rulebook answer: nothing is saved and the screen says "Couldn't load the rules — try again" (iOS saves
+ * nothing. A booking moved to another job is asked about every time, and the person's other bookings at that time are
+ * orange rows over the leave (web's Daily Overview booking sheet). No rulebook answer: nothing is saved and the screen says "Couldn't load the rules — try again" (iOS saves
  * as if there were no leave; Android never guesses, AGENTS.md rule 3).
  *
  * One save at a time: the gate is busy from the moment the host hands it a save ([hold]) until the check has
@@ -172,7 +173,8 @@ class BookingLeaveGate {
         save: () -> Unit,
     ) {
         if (!BookingEditRouting.leaveGateRuns(target.booking.collection, request)) return save()
-        if (people == null) return rulesUnavailable()
+        val moves = request.movedTo != null
+        if (people == null || (moves && people.booked == null)) return rulesUnavailable()
         val answer = check.check(
             booking = target.booking,
             personName = target.personName,
@@ -183,6 +185,7 @@ class BookingLeaveGate {
             policy = target.policy,
             people = people,
             timeZone = timeZone,
+            booked = people.booked.takeIf { moves },
         )
         when (answer) {
             LeaveCheck.Clear -> save()

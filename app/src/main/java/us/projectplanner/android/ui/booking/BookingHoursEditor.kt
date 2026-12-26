@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FreeBreakfast
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -60,6 +61,9 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -80,9 +84,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
+import us.projectplanner.android.data.SiteAuditJob
+import us.projectplanner.android.ui.components.MenuRow
+import us.projectplanner.android.ui.materials.PageUnderSheet
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSegmentedPillsSelected
 import us.projectplanner.android.ui.components.RulesUnavailableRow
+import us.projectplanner.android.ui.components.BelowStatusBarNavy
 import us.projectplanner.android.ui.components.spokenByItsRow
 import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.widestWord
@@ -119,6 +127,7 @@ data class BookingEditorActions(
     val onPayFullDay: () -> Unit = {},
     val onGoBack: () -> Unit = {},
     val onCloseRefusal: () -> Unit = {},
+    val onJob: (SiteAuditJob) -> Unit = {},
 )
 
 /** Edit booking over the screen that opened it (iOS presents `OperativeCustomHoursSheet` as a full sheet). */
@@ -148,6 +157,7 @@ fun BookingHoursEditor(controller: BookingEditorController) {
             onKeepBreak = controller::keepBreak,
             onPayFullDay = controller::payFullDay,
             onGoBack = controller::goBack,
+            onJob = controller::pickJob,
         ),
     )
 }
@@ -155,6 +165,19 @@ fun BookingHoursEditor(controller: BookingEditorController) {
 /** The editor for one state, with no live data (tests and previews). */
 @Composable
 fun BookingHoursEditorContent(ui: BookingEditorUi, actions: BookingEditorActions) {
+    var picking by rememberSaveable { mutableStateOf(false) }
+    val job = ui.job.takeIf { picking }
+    PageUnderSheet(covered = job != null) { EditorPage(ui, actions) { picking = true } }
+    job?.let { row ->
+        BookingJobPicker(row.jobs, onClose = { picking = false }) {
+            actions.onJob(it)
+            picking = false
+        }
+    }
+}
+
+@Composable
+private fun EditorPage(ui: BookingEditorUi, actions: BookingEditorActions, onChangeJob: () -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
@@ -170,9 +193,12 @@ fun BookingHoursEditorContent(ui: BookingEditorUi, actions: BookingEditorActions
             .testTag("bookingEditor"),
     ) {
         Column(Modifier.fillMaxSize()) {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                NavyHeader(ui, actions)
-                SheetContent(ui, actions)
+            // iOS `.ppNavyNavigationBar()` (BookingHoursEditSheet.swift:978).
+            BelowStatusBarNavy(Modifier.weight(1f)) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    NavyHeader(ui, actions)
+                    SheetContent(ui, actions, onChangeJob)
+                }
             }
             if (!ui.rulesUnavailable && !ui.loading) {
                 Box(
@@ -426,7 +452,7 @@ private fun LegendDot(label: String, colour: Color) {
 // MARK: - Sheet
 
 @Composable
-private fun SheetContent(ui: BookingEditorUi, actions: BookingEditorActions) {
+private fun SheetContent(ui: BookingEditorUi, actions: BookingEditorActions, onChangeJob: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 14.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when {
             ui.loading -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -455,6 +481,14 @@ private fun SheetContent(ui: BookingEditorUi, actions: BookingEditorActions) {
                         Icon(Icons.Rounded.Info, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                ui.job?.let { job ->
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surface)) {
+                        MenuRow(
+                            stringResource(R.string.booking_edit_change_job), Icons.Rounded.Folder, "bookingEditor.changeJob", onClick = onChangeJob,
+                            subtitle = job.place.ifBlank { null }, family = PPFamily.Sites, titleWeight = FontWeight.Medium,
+                        )
                     }
                 }
                 Text(stringResource(R.string.booking_edit_hours), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

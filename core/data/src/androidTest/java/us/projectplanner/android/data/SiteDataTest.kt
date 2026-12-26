@@ -620,8 +620,7 @@ class SiteDataTest {
         val page = ready(HealthSafetyData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
         assertEquals(listOf("I1"), page.issues.map { it.id })
         assertEquals(1, page.stats.awaitingSignatures)
-        // The rulebook's banner counts the scheduled one too, as the iPhone's (§39, an open owner question).
-        assertEquals(1, page.pendingMine)
+        assertEquals("a talk still scheduled is not one to sign yet", 0, page.pendingMine)
         assertEquals(1, page.stats.signatureCount)
         assertEquals("one talk out, one still scheduled", 1 to 1, page.stats.talksIssued to page.stats.scheduledTalks)
         assertEquals("Open to sign", page.signerCopy.openToSign)

@@ -8,11 +8,13 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeoutOrNull
@@ -22,10 +24,13 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import us.projectplanner.android.R
 import us.projectplanner.android.data.AccountLoad
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.LinkedRowClaims
 import us.projectplanner.android.data.LinkedRowCopier
 import us.projectplanner.android.data.LinkedRowReads
@@ -49,6 +54,7 @@ import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import java.io.File
+import us.projectplanner.android.ui.nav.LeftPage
 
 /**
  * My Profile while another company opens: the page and its view model go, and what was already started goes on to its end, as the
@@ -67,6 +73,8 @@ class MyProfileLeftTest {
     }
 
     private class Engine : RulebookEngine {
+        /** `editOfMissingDocumentIsRefused`; null: no answer, so a refused write reads as "Couldn't load the rules". */
+        var gone: JsonElement? = JsonPrimitive(false)
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = answer(function, args)
@@ -79,6 +87,7 @@ class MyProfileLeftTest {
                 "userProfileWriteFields" -> JsonObject(mapOf("set" to args[1], "remove" to JsonArray(emptyList())))
                 "sensitiveProfileDocPath" -> JsonPrimitive("users/u1/private/taxIds")
                 "sensitiveProfileWriteFields" -> JsonObject(mapOf("ok" to JsonPrimitive(true), "fields" to args[0]))
+                "editOfMissingDocumentIsRefused" -> gone ?: return RuleAnswer.NoAnswer(function)
                 else -> return RuleAnswer.NoAnswer("not canned")
             }
             return RuleAnswer.Value(value)
@@ -126,7 +135,12 @@ class MyProfileLeftTest {
     private val sink = Sink()
     private val photos = Photos()
 
-    private fun TestScope.opened(): MyProfileViewModel {
+    private val me = MyProfile(
+        displayName = "Me", email = null, mobile = null, photoUrl = null, organizationName = "Test", rateBasis = null, rate = null,
+        employment = null, qualifications = emptyList(), billingVisible = true, vat = "", utr = "", exportOptionLabel = "",
+    )
+
+    private fun TestScope.opened(turns: OwnSaveTurns = OwnSaveTurns(), profile: MutableStateFlow<AccountLoad<MyProfile>> = MutableStateFlow(AccountLoad.Ready(me))): MyProfileViewModel {
         val writer = FirestoreWriter(engine, sink, PendingWrites())
         val model = MyProfileViewModel(
             account = { _, _, _ -> error("opened with a profile of its own") },
@@ -134,12 +148,9 @@ class MyProfileLeftTest {
             rowCopier = LinkedRowCopier(engine, writer, NoRows),
             photos = photos,
             sends = CoroutineScope(sends + Dispatchers.Main.immediate),
+            turns = turns,
         )
-        val me = MyProfile(
-            displayName = "Me", email = null, mobile = null, photoUrl = null, organizationName = "Test", rateBasis = null, rate = null,
-            employment = null, qualifications = emptyList(), billingVisible = true, vat = "", utr = "", exportOptionLabel = "",
-        )
-        model.open(session, engine, MutableStateFlow(AccountLoad.Ready(me)))
+        model.open(session, engine, profile)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.profile.collect {} }
         return model
     }
@@ -161,6 +172,31 @@ class MyProfileLeftTest {
         sink.written.last().third(null)
     }
 
+    /**
+     * Known issue #1450 (1): the VAT number saved in one company is still on its way when a UTR number is saved in the next. The
+     * second waits for the first, and sends the VAT number the first has stored, not the one it opened with.
+     */
+    @Test fun aSaveInTheNextCompanyWaitsForTheOneBefore() = runTest(UnconfinedTestDispatcher()) {
+        val turns = OwnSaveTurns()
+        val profile = MutableStateFlow<AccountLoad<MyProfile>>(AccountLoad.Ready(me))
+        val before = opened(turns, profile)
+        before.mobileChanged("07700 900123")
+        before.vatChanged("GB123")
+        before.save()
+        before.left()
+        val after = opened(turns, profile)
+        after.utrChanged("1234567890")
+        after.save()
+        assertEquals("only the first is on its way", listOf("users/u1"), sink.written.map { it.first })
+        sink.written.last().third(null)
+        assertEquals(listOf("users/u1", "users/u1/private/taxIds"), sink.written.map { it.first })
+        profile.value = AccountLoad.Ready(me.copy(vatSaved = "GB123"))
+        sink.written.last().third(null)
+        assertEquals(3, sink.written.size)
+        assertEquals("GB123" to "1234567890", sink.written.last().second.let { it["vatNumber"] to it["utrNumber"] })
+        sink.written.last().third(null)
+    }
+
     @Test fun aPhotoOnItsWayGoesOnWhenAnotherCompanyOpensMeanwhile() = runTest(UnconfinedTestDispatcher()) {
         val model = opened()
         val picked = File.createTempFile("picked", ".jpg").apply { deleteOnExit(); writeText("a picked photo") }
@@ -169,5 +205,41 @@ class MyProfileLeftTest {
         model.left()
         photos.looked.complete(Unit)
         assertEquals(PhotoAlert.Message("Looked at."), model.photoChange.ui.value.alert)
+    }
+
+    /** Known issue #1341: Save, then Back and Continue, and only then the answers: the number, the billing details and the photo. */
+    @Test fun whatWasNotSavedAfterThePageWasLeftIsSaidOverTheApp() = runTest(UnconfinedTestDispatcher()) {
+        val model = opened()
+        val page = LeftPage(this, model)
+        model.mobileChanged("07700 900123")
+        model.vatChanged("GB123")
+        model.save()
+        model.photoChange.send(File.createTempFile("picked", ".jpg").apply { deleteOnExit(); writeText("a picked photo") })
+        model.discard()
+        page.leave()
+        sink.written.single().third(IllegalStateException("no"))
+        sink.written.last().third(IllegalStateException("no"))
+        runCurrent()
+        assertEquals(
+            listOf(R.string.profile_mobile_not_saved, R.string.profile_billing_not_saved),
+            page.said.map { (it as? LateReason.Own)?.id ?: it },
+        )
+        photos.looked.complete(Unit)
+        runCurrent()
+        assertEquals(LateReason.Words("Looked at."), page.said.last())
+        assertNull(model.photoChange.ui.value.alert)
+
+        // The same words for both: said once, and nothing of it is left for later.
+        engine.gone = null
+        page.open()
+        model.mobileChanged("07700 900123")
+        model.vatChanged("GB123")
+        model.save()
+        model.discard()
+        page.leave()
+        repeat(2) { sink.written.last().third(IllegalStateException("no")) }
+        runCurrent()
+        assertEquals(listOf<LateReason>(LateReason.NoRules()), page.said)
+        assertNull(model.failed.first())
     }
 }

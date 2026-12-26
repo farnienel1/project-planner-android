@@ -44,12 +44,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import us.projectplanner.android.R
 import us.projectplanner.android.data.AccountData
 import us.projectplanner.android.data.AccountLoad
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.MyProfile
 import us.projectplanner.android.data.MyProfileFiguresData
 import us.projectplanner.android.data.MyProfileFiguresLists
@@ -67,6 +69,7 @@ import us.projectplanner.android.ui.files.asFilled
 import us.projectplanner.android.ui.files.readFilled
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.tabs.MainTab
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.settings.CardDivider
@@ -128,9 +131,10 @@ class MyProfileViewModel internal constructor(
     photos: ProfilePhotoSaving,
     /** Save and a photo being sent go on to their end when the page, or its company, is left meanwhile, as the iPhone's do. */
     private val sends: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
-) : ViewModel() {
-    @Inject constructor(config: PlatformConfigRepository, writer: OwnAccountWriter, rowCopier: LinkedRowCopier, photos: ProfilePhotoSaver) :
-        this({ session, shared, scope -> accountData(session, shared, config, scope) }, writer, rowCopier, photos)
+    private val turns: OwnSaveTurns = OwnSaveTurns(),
+) : ViewModel(), SaysWhatFailed {
+    @Inject constructor(config: PlatformConfigRepository, writer: OwnAccountWriter, rowCopier: LinkedRowCopier, photos: ProfilePhotoSaver, turns: OwnSaveTurns) :
+        this({ session, shared, scope -> accountData(session, shared, config, scope) }, writer, rowCopier, photos, turns = turns)
 
     private val data = MutableStateFlow<Flow<AccountLoad<MyProfile>>?>(null)
     private var session: Session? = null
@@ -185,11 +189,25 @@ class MyProfileViewModel internal constructor(
     }
 
     /** The photo's Change (iOS `SettingsProfileDetailView`): the person's own photo. */
-    internal val photoChange = ProfilePhotoChange(viewModelScope, photos, sendScope = sends) {
+    internal val photoChange = ProfilePhotoChange(viewModelScope, photos, sendScope = sends, turn = turns.photo) {
         val s = session
         val e = engine
         if (s == null || e == null) null else PhotoTarget(s, e) { PhotoOwner.self(s) }
     }
+
+    /** What the last Save could not keep, as the page's lines say it: a page left meanwhile throws those away. */
+    private val unsaved = MutableStateFlow<List<LateReason>>(emptyList())
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]): the photo, else the number and the billing details. */
+    override val failed: Flow<LateReason?> get() = combine(photoChange.failed, unsaved) { photo, lines -> photo ?: lines.firstOrNull() }
+
+    override fun failedTold() {
+        // The number and the billing details can have the same words: said once.
+        if (!photoChange.failedTold()) unsaved.update { lines -> lines.filter { it != lines.first() } }
+    }
+
+    /** The photo's alert, until its OK. */
+    override val unread: Flow<LateReason?> get() = photoChange.failed
 
     override fun onCleared() = photoChange.close()
 
@@ -243,17 +261,20 @@ class MyProfileViewModel internal constructor(
     /**
      * iOS `saveProfile`: the mobile number (when changed), then the billing details (when changed). Each is one rulebook
      * write ([OwnAccountWriter]); a refused one keeps its draft and says why. It runs in [sends]: another company
-     * opened meanwhile would else leave the billing details unsent, with nothing said.
+     * opened meanwhile would else leave the billing details unsent, with nothing said. One made there waits for this one's end
+     * ([OwnSaveTurns]), so the details typed last are the ones that stay.
      */
     fun save() {
         val s = session ?: return
         val e = engine ?: return
-        val p = (profile.value as? AccountLoad.Ready)?.value ?: return
+        val shown = (profile.value as? AccountLoad.Ready)?.value ?: return
         val start = editState.value
-        if (start.saving || !start.dirty(p)) return
+        if (start.saving || !start.dirty(shown)) return
         editState.update { it.copy(saving = true, mobileNote = null, billingNote = null) }
+        unsaved.value = emptyList()
         val generation = discards
         sends.launch {
+            var turn = false
             var mobileDraft = start.mobile
             var vat = start.vat
             var utr = start.utr
@@ -262,6 +283,10 @@ class MyProfileViewModel internal constructor(
             var billingNote: ProfileNote? = null
             val results = mutableListOf<OwnSave>()
             try {
+                turns.details.lock()
+                turn = true
+                // What an older save has stored meanwhile: the number not typed here is sent as it is now, not as it was.
+                val p = (profile.value as? AccountLoad.Ready)?.value ?: shown
                 if (start.mobileDirty(p)) {
                     val next = start.mobileShown(p).trim()
                     val result = writer.saveMobileNumber(s, p.storedUser, next, queuedMobile = start.queued.mobile) {
@@ -311,6 +336,7 @@ class MyProfileViewModel internal constructor(
                 // One feedback for the whole Save (iOS `saveProfile`).
                 Feedback.saved(FeedbackOutcomes.own(results))
             } finally {
+                if (turn) turns.details.unlock()
                 val m = mobileDraft
                 val v = vat
                 val u = utr
@@ -323,6 +349,7 @@ class MyProfileViewModel internal constructor(
                 } else {
                     editState.update { it.copy(saving = false, mobile = m, vat = v, utr = u, queued = q, mobileNote = mn, billingNote = bn) }
                 }
+                unsaved.value = listOfNotNull(mn?.lateReason(mobile = true), bn?.lateReason(mobile = false))
             }
         }
     }

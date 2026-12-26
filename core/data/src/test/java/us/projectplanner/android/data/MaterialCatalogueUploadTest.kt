@@ -316,7 +316,7 @@ class MaterialCatalogueUploadTest {
         assertFalse(runner.start(session(), rows, 0, 0, CatalogueUploadMode.Replace))
         runCurrent()
         assertEquals(
-            CatalogueUploadRunner.Run.Running("org1", CatalogueUploadMode.Replace, CatalogueUploadProgress(CatalogueUploadPhase.Saving, 2, 4)),
+            CatalogueUploadRunner.Run.Running("org1", "u1", CatalogueUploadMode.Replace, CatalogueUploadProgress(CatalogueUploadPhase.Saving, 2, 4)),
             runner.run.value,
         )
         runner.dismiss() // a running upload is never forgotten
@@ -325,7 +325,7 @@ class MaterialCatalogueUploadTest {
         runCurrent()
         assertEquals(1, calls)
         assertEquals(
-            CatalogueUploadRunner.Run.Finished("org1", CatalogueUploadMode.Replace, CatalogueUploadOutcome.Done(CatalogueUploadCounts(1, 0, 0, 0))),
+            CatalogueUploadRunner.Run.Finished("org1", "u1", CatalogueUploadMode.Replace, CatalogueUploadOutcome.Done(CatalogueUploadCounts(1, 0, 0, 0))),
             runner.run.value,
         )
         runner.dismiss()

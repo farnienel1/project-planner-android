@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.schedulewizard
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +25,7 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.pay.LineHoursSheet
 import us.projectplanner.android.ui.booking.EditorMessage
 
 /**
@@ -66,7 +68,7 @@ class WizardHoursReviewTest {
     private val closed = mutableListOf<ScheduleHoursChoice?>()
 
     private fun CoroutineScope.sheet(
-        overtimeLine: Boolean = false, breakRemoved: Boolean = true, amount: Answered<String>? = Answered("£255.00"), save: (ScheduleHoursChoice) -> String? = { null },
+        overtimeLine: Boolean = false, breakRemoved: Boolean = true, amount: Answered<String>? = Answered("£255.00"), save: suspend (ScheduleHoursChoice) -> String? = { null },
     ) = WizardHoursSheet(
         Recorded(), "Europe/London", this,
         WizardHoursSheetInput(
@@ -115,6 +117,20 @@ class WizardHoursReviewTest {
         advanceUntilIdle()
         assertEquals(List(2) { ScheduleHoursChoice("CUSTOM_HOURS", "07:30", "16:00", breakRemoved = true, rate = null) }, saved)
         assertEquals(saved.last(), closed.single())
+    }
+
+    /** Known issue #1210: Edit Hours goes with its own sheet's page, not with another's, and not while it is being saved. */
+    @Test fun theHoursSheetGoesWithItsOwnTimesheet() = runTest(UnconfinedTestDispatcher()) {
+        val answer = CompletableDeferred<String?>()
+        val held = LineHoursSheet("t1", backgroundScope.sheet(save = { answer.await() }))
+        held.sheet.shown()
+        assertEquals(held, held.afterClosing(setOf("t2")))
+        assertNull(held.afterClosing(setOf("t1")))
+        held.sheet.save()
+        assertTrue(held.saving)
+        assertEquals("its answer is still to come", held, held.afterClosing(setOf("t1")))
+        answer.complete("No.")
+        assertNull(held.afterClosing(setOf("t1")))
     }
 
     @Test fun timesTheRulebookRefusesAreNotSaved() = runTest(UnconfinedTestDispatcher()) {

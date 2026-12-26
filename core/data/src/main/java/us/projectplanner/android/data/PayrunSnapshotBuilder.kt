@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.DayKeyRange
 import us.projectplanner.android.rulebook.PayrunBookingChanges
 import us.projectplanner.android.rulebook.PayrunPeriod
@@ -16,6 +17,7 @@ import us.projectplanner.android.rulebook.PayrunSnapshotTexts
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.isOrganizationSuperAdmin
+import us.projectplanner.android.rulebook.latestTimesheetVersions
 import us.projectplanner.android.rulebook.overlayPayProfile
 import us.projectplanner.android.rulebook.overlayPayProfiles
 import us.projectplanner.android.rulebook.parseOvertimeReports
@@ -61,6 +63,8 @@ data class PayrunSnapshot(
      * this phone, which cannot say that a signed sheet changed: the rows then wait, and the page stops when no answer comes.
      */
     val bookingsAnswered: Boolean = true,
+    /** Everyone's stored timesheets, as they were read: a cell that names none may still have one ([PayrunSnapshotBuilder.rows]). */
+    val sheets: List<StoredDocument> = emptyList(),
 )
 
 /**
@@ -317,8 +321,11 @@ class PayrunSnapshotBuilder(private val engine: RulebookEngine, private val time
      * cell names, else `timesheetDocumentId` of the link's person and pay run start (the page of a sheet not yet saved;
      * iOS opens that pay run for the person). A person in [unreadPersonIds] gets the rulebook's note
      * (`payrunSnapshotRowHasUnreadSheet`). Null when the engine had no answer.
+     *
+     * @param held the timesheets [input] was made of ([PayrunSnapshot.sheets]): the cell names no sheet that ends on another day
+     *   than the pay run, and one an older build filed under another id is found among these ([heldSheet]).
      */
-    suspend fun rows(input: JsonObject, period: PayrunPeriod, unreadPersonIds: List<String> = emptyList()): List<PayrunSnapshotRow>? {
+    suspend fun rows(input: JsonObject, period: PayrunPeriod, unreadPersonIds: List<String> = emptyList(), held: List<StoredDocument> = emptyList()): List<PayrunSnapshotRow>? {
         val period = JsonObject(mapOf("start" to JsonPrimitive(period.start), "end" to JsonPrimitive(period.end)))
         val rows = engine.payrunSnapshotRows(JsonObject(input + ("period" to period))) ?: return null
         val roster = input["roster"] as? JsonArray ?: JsonArray(emptyList())
@@ -329,10 +336,31 @@ class PayrunSnapshotBuilder(private val engine: RulebookEngine, private val time
             val doc = when {
                 link == null -> null
                 link.documentId != null -> link.documentId
-                else -> engine.timesheetDocumentId(link.personId, link.start, timeZone) ?: return null
+                else -> {
+                    val todays = engine.timesheetDocumentId(link.personId, link.start, timeZone) ?: return null
+                    (heldSheet(link.personId, link.start, todays, input, held) ?: return null).value ?: todays
+                }
             }
             PayrunSnapshotRow(row, doc, note.takeIf { unread[i] })
         }
+    }
+
+    /**
+     * The person's stored sheet of the pay run that starts on [start], as My Timesheets and a notice find it: the latest version of
+     * the one under [todays] id, else the one kept under another ([olderSheet]). Its value is null when there is none; null: no answer.
+     */
+    private suspend fun heldSheet(personId: String, start: String, todays: String, input: JsonObject, held: List<StoredDocument>): Answered<String>? {
+        val read = (input["sheets"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+            .filter { it.text("userId").equals(personId, ignoreCase = true) && it.text("startDayKey") == start }.mapNotNullTo(HashSet()) { it.text("documentId") }
+        val theirs = held.filter { it.id in read }.ifEmpty { return Answered(null) }
+        val sheets = (engine.latestTimesheetVersions(theirs) ?: return null).map { version ->
+            PayData.Sheet(
+                documentId = version.text("documentId") ?: return null, baseDocumentId = version.text("baseDocumentId") ?: return null,
+                userId = personId, start = start, end = "", revision = 0, exported = false, data = version["data"] as? JsonObject ?: return null,
+            )
+        }
+        sheets.firstOrNull { it.baseDocumentId == todays }?.let { return Answered(it.documentId) }
+        return Answered((engine.olderSheet(start, sheets) ?: return null).value?.documentId)
     }
 }
 

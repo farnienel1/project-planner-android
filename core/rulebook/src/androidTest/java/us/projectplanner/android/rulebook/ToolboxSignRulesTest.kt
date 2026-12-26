@@ -62,7 +62,7 @@ class ToolboxSignRulesTest {
                 ToolboxSignerLists(
                     expected.objects("weeks").map { ToolboxSignerWeek(it.words("dayKey")!!, it.words("label")!!) }, expected.words("weekDayKey"),
                     expected.words("title")!!, expected.words("emptyTitle")!!, expected.words("emptyMessage")!!,
-                    expected.rows("rows"), expected.rows("assigned"), expected.number("bannerCount").toInt(),
+                    expected.rows("rows"), expected.rows("assigned"), expected.number("openCount").toInt(),
                 ),
                 answer,
             )

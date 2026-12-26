@@ -12,7 +12,9 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import us.projectplanner.android.data.phoneAppCheck
 import us.projectplanner.android.data.AccountDeleter
+import us.projectplanner.android.data.AccountDeletionHandover
 import us.projectplanner.android.data.AccountDeletionRunner
+import us.projectplanner.android.data.AccountHandingOver
 import us.projectplanner.android.data.AddressSearch
 import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.PasswordResetSender
@@ -1203,6 +1205,11 @@ object DataModule {
                 appCheck = phoneAppCheck(engine) { Firebase.appCheck.getAppCheckToken(false).continueWith { it.result.token } }::header,
             ),
         )
+
+    /** A Super Admin chooses the next one on Delete my account (parity A22), then what the server has now is looked up. */
+    @Provides @Singleton
+    fun provideAccountHandingOver(engine: RulebookEngine, deleter: AccountDeleter, transfers: SuperAdminTransfer, reads: UserDeleteReads): AccountHandingOver =
+        AccountDeletionHandover(engine, deleter, transfers, reads)
 
     /**
      * Sends Delete my account one press at a time, in a scope that lives as long as the app, so leaving the page cannot

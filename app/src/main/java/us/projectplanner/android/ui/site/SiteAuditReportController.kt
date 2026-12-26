@@ -73,6 +73,8 @@ data class SiteAuditReportUi(
     val notice: SiteAuditReportNotice? = null,
     /** The PDF [SiteAuditReportController.make] made, for its card and its "Share PDF". */
     val made: File? = null,
+    /** How many items the audit [made] was made of has: the page's own may have changed since. */
+    val madeItems: Int? = null,
     /** "Some photos are missing": the rulebook's words on the PDF just made, which waits for "Share anyway" or "Cancel". */
     val missingPhotos: String? = null,
 )
@@ -150,7 +152,7 @@ class SiteAuditReportController(
             _ui.update {
                 when (outcome) {
                     is Built.Ready -> it.copy(
-                        preparing = false, made = outcome.file, share = outcome.file.takeIf { sharing && outcome.missingPhotos == null },
+                        preparing = false, made = outcome.file, madeItems = outcome.items, share = outcome.file.takeIf { sharing && outcome.missingPhotos == null },
                         missingPhotos = outcome.missingPhotos.takeIf { sharing },
                     )
                     Built.RulesUnavailable -> it.copy(preparing = false, notice = SiteAuditReportNotice.RulesUnavailable { start(sharing, orMade, ask) })
@@ -171,7 +173,7 @@ class SiteAuditReportController(
 
     private sealed interface Built {
         /** [missingPhotos]: what to say of its grey boxes; null when every photo is in it. */
-        data class Ready(val file: File, val missingPhotos: String?) : Built
+        data class Ready(val file: File, val items: Int, val missingPhotos: String?) : Built
         data object RulesUnavailable : Built
         data object Failed : Built
     }
@@ -229,7 +231,7 @@ class SiteAuditReportController(
             val missing = engine.siteAuditPhotosNotLoadedText(withPhoto.size, withPhoto.count { photos[it.text("id").orEmpty()]?.drawable != true })
                 ?: return Built.RulesUnavailable
             val file = writer.write(layout, widths, drawable, missingFill) ?: return Built.Failed
-            return Built.Ready(file, missing.value)
+            return Built.Ready(file, items.size, missing.value)
         } finally {
             all.forEach { (it as? PictureLoad.Loaded)?.picture?.file?.delete() }
         }

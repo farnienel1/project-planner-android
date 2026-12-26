@@ -2,10 +2,13 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
@@ -152,18 +155,53 @@ class MyQualificationsData(
     private val org: OrganizationData,
     private val session: Session,
     private val personId: String = session.uid,
+    /** Whether the phone has a signal ([AccountsWait]). */
+    private val online: Flow<Boolean> = flowOf(false),
 ) {
-    val state: Flow<ReadState<MyQualifications>> = combine(org.users, org.operatives, org.storedRoster) { users, operatives, roster -> Triple(users, operatives, roster) }
-        .mapLatest { (users, operatives, roster) ->
-            if (users is Live.RulesUnavailable || operatives is Live.RulesUnavailable) return@mapLatest ReadState.RulesUnavailable
-            users as Live.Rows
-            operatives as Live.Rows
-            engine.qualificationsOf(session, personId, users.items, operatives, roster.rows)
-                ?.let { ReadState.Ready(it, users.fromCache || operatives.fromCache, users.failedSources + operatives.failedSources) }
-                ?: ReadState.RulesUnavailable
+    /** Of this data, not of one reading of [state]: a page that comes back after a while in the background keeps the form it had. */
+    private val wait = AccountsWait()
+
+    private class Lists(val users: Live, val operatives: Live, val accounts: PlannedRows, val waits: Boolean)
+
+    val state: Flow<ReadState<MyQualifications>> =
+        combine(org.users, org.operatives, org.storedRoster, wait.mayWait(online)) { users, operatives, roster, waits -> Lists(users, operatives, roster.rows, waits) }
+            .mapLatest { lists ->
+                val (users, operatives) = lists.users to lists.operatives
+                if (users is Live.RulesUnavailable || operatives is Live.RulesUnavailable) return@mapLatest ReadState.RulesUnavailable
+                users as Live.Rows
+                operatives as Live.Rows
+                val mine = engine.qualificationsOf(session, personId, users.items, operatives, lists.accounts) ?: return@mapLatest ReadState.RulesUnavailable
+                if (wait.holds(mine, lists.accounts, lists.waits)) ReadState.Loading
+                else ReadState.Ready(mine, users.fromCache || operatives.fromCache, users.failedSources + operatives.failedSources)
+            }
+            .startedAgain(org.asked) { it == ReadState.RulesUnavailable }
+            .distinctUntilChanged()
+}
+
+/**
+ * An entry that is there is this person's by what the company's accounts say (`qualificationRowPlan`'s `users`): with two people on
+ * one email and the colleague's account not read yet, the colleague's entry would open. While the accounts are on their way the page
+ * is still loading; without a signal, or after [waitMs] on one that brings nothing (Wi-Fi without internet), it opens from what the
+ * phone holds, as before. Once opened it stays open: accounts that are read again never take the form away.
+ */
+internal class AccountsWait(private val waitMs: Long = ComplianceData.OFFLINE_WAIT_MS) {
+    @Volatile private var opened = false
+
+    /** Whether the accounts are worth waiting for: while [online], for the first [waitMs]. */
+    fun mayWait(online: Flow<Boolean>): Flow<Boolean> {
+        val early = flow {
+            emit(true)
+            delay(waitMs)
+            emit(false)
         }
-        .startedAgain(org.asked) { it == ReadState.RulesUnavailable }
-        .distinctUntilChanged()
+        return combine(online, early) { on, soon -> on && soon }.distinctUntilChanged()
+    }
+
+    fun holds(mine: MyQualifications, accounts: PlannedRows, mayWait: Boolean): Boolean {
+        val held = !opened && mayWait && !accounts.serverAnswered && mine is MyQualifications.Listed && mine.newRowFor == null
+        if (!held && mine is MyQualifications.Listed) opened = true
+        return held
+    }
 }
 
 /** [personId]'s qualifications over the company's [users], [operatives] and stored users documents. Null: the rules gave no answer. */

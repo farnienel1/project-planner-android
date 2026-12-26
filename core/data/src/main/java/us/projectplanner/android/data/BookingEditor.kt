@@ -29,6 +29,7 @@ import us.projectplanner.android.rulebook.OfflineRefusalDecision
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.bookingDeleteFingerprint
 import us.projectplanner.android.rulebook.bookingDeleteOfflineAction
 import us.projectplanner.android.rulebook.bookingDeleteSignedTimesheetWarning
@@ -100,8 +101,11 @@ sealed interface BookingEditResult {
     /** The booking was created offline and deleted before it was sent: nothing is sent (RULEBOOK §2 `dropLocal`). */
     data object DroppedLocal : BookingEditResult
 
-    /** `canWriteBooking` / `canDeleteBooking` said no, or another account is signed in now: nothing was written or queued. */
+    /** `canWriteBooking` / `canDeleteBooking` said no: nothing was written or queued. */
     data object NotAllowed : BookingEditResult
+
+    /** The account that asked is not the one signed in now: nothing was written or queued, and there is nobody to tell. */
+    data object AccountChanged : BookingEditResult
 
     /** The rulebook says the value is not valid; [message] is its text (`overtimeMultiplierValidationError`). */
     data class Invalid(val message: String) : BookingEditResult
@@ -118,7 +122,7 @@ sealed interface BookingEditResult {
 
     /**
      * Android cannot write this edit correctly yet and wrote nothing: a date-like field as an instant (web P51,
-     * known issue #49), or a manager schedule booking field outside times and break (web P52).
+     * known issue #49), or a manager schedule booking field outside times, break and a move's place.
      */
     data class WaitsForUpdate(val message: String) : BookingEditResult
 
@@ -135,9 +139,14 @@ sealed interface BookingEditResult {
     data class Failed(val message: String, val code: String? = null) : BookingEditResult
 }
 
+/** The job a booking is on: its [id] (null: on none, as a site survey) and, when it is loaded, the [job]. */
+data class BookingJob(val id: String?, val job: JsonObject?) {
+    /** "J100 High St", as the pages that open Edit booking name it. */
+    val place: String get() = listOfNotNull(job?.text("jobNumber"), job?.text("siteName")).filter { it.isNotBlank() }.joinToString(" ")
+}
+
 /**
- * Edits and deletes existing labour (`bookings`), manager schedule (`managerSiteBookings`, times and break only until
- * web P52) and subcontractor (`subcontractorBookings`) bookings (wave 3 slice 3B; parity A26 edit sheets, A29 cell
+ * Edits and deletes existing labour (`bookings`), manager schedule (`managerSiteBookings`: times, break and the job) and subcontractor (`subcontractorBookings`) bookings (wave 3 slice 3B; parity A26 edit sheets, A29 cell
  * edit, A32, A33 edit). The data layer the part C screens call; no screen here.
  *
  * Every decision is the rulebook's (BookingEditRules.kt, BookingOfflineRules.kt); this class only reads the booking
@@ -243,6 +252,17 @@ class BookingEditor(
         booking.copy(stored = outbox.bookingWithUnsentEdits(session.uid, session.organizationId, booking.collection, booking.id, booking.stored))
 
     /**
+     * The job [booking] itself names (`bookingJobId`, `jobCollection`; [jobOfBooking]). For a booking read [withUnsentEdits]
+     * this is the job of a move that still waits to be sent, where the row it was opened from may still be on the old one.
+     * Null: no answer, or the booking does not read.
+     */
+    suspend fun jobOf(booking: EditableBooking, timeZone: String, jobs: List<JsonObject>, twinSmallWorks: List<JsonObject>): BookingJob? {
+        val row = (read(booking, timeZone) as? Read.Row)?.row ?: return null
+        val id = (engine.bookingJobId(permissionRef(booking.collection, row)) ?: return null).value ?: return BookingJob(null, null)
+        return BookingJob(id, (engine.jobOfBooking(booking.stored, id, jobs, twinSmallWorks) ?: return null).value)
+    }
+
+    /**
      * Saves an edit of an existing booking.
      *
      * @param access who is asking; [BookingAccess.job] is the booking's own job now, and [BookingAccess.movedToJob]
@@ -251,7 +271,7 @@ class BookingEditor(
      *   screen's copy holds them already or not.
      * @param next ONLY the fields the screen changed (BookingEditRules.kt: a `date` / `updatedAt` in it gets written).
      *   A times edit passes the slot group (`timeSlot`, `workStartTime`, `workEndTime`, `isBreakRemoved`); null removes
-     *   an optional field. A manager schedule booking takes the slot group only, until web P52.
+     *   an optional field. A manager schedule booking takes the slot group, and its place group with a move.
      * @param rate Edit Booking's overtime rate when the screen changed it (labour and manager schedule bookings); null
      *   leaves the stored rate alone. A rate the rulebook calls invalid answers [BookingEditResult.Invalid].
      * @param summary the booking after the change, for "Not synced" if a queued edit is refused.
@@ -277,9 +297,10 @@ class BookingEditor(
             is Read.Row -> r.row
         }
         if (booking.collection == BookingCollection.MANAGER_SCHEDULE) {
-            // Until web P52 gives the normalised `next` shape, only the fields this slice can pass as iOS does.
+            // The slot group, and with a move the place group (web's Daily Overview booking sheet writes the same two).
             val slotGroup = engine.constantStrings(SLOT_GROUP) ?: return BookingEditResult.RulesUnavailable
-            if (next.keys.any { it !in slotGroup }) return BookingEditResult.WaitsForUpdate(BookingReplay.WAITS_FOR_UPDATE)
+            val placeGroup = if (access.movedToJob == null) emptyList() else engine.constantStrings(PLACE_GROUP) ?: return BookingEditResult.RulesUnavailable
+            if (next.keys.any { it !in slotGroup && it !in placeGroup }) return BookingEditResult.WaitsForUpdate(BookingReplay.WAITS_FOR_UPDATE)
         }
         if (rate != null && booking.collection == BookingCollection.SUBCONTRACTOR) {
             // Subcontractor bookings carry no overtime rate (`overtimeRateControl` is for labour and manager bookings).
@@ -339,7 +360,7 @@ class BookingEditor(
             session.organizationId, session.uid, booking.collection, booking.id,
             before = booking.stored, after = storedAfter(booking.stored, write.set, write.remove), timeZone = zone,
         )
-        if (accountChanged(session)) return BookingEditResult.NotAllowed
+        if (accountChanged(session)) return BookingEditResult.AccountChanged
         return when (val result = writer.update(
             path = path,
             write = write,
@@ -382,7 +403,7 @@ class BookingEditor(
             summary = summary,
         )
         val entry = entry(session, EDIT_ACTION, OutboxOperation.BOOKING_SAVE, booking.id, json.encodeToJsonElement(payload) as JsonObject)
-        if (accountChanged(session)) return BookingEditResult.NotAllowed
+        if (accountChanged(session)) return BookingEditResult.AccountChanged
         return enqueued(outbox.enqueueBookingSave(entry))
     }
 
@@ -433,7 +454,7 @@ class BookingEditor(
         val tombstoneAt = tombstonePath.value ?: return BookingEditResult.Unreadable
         val tombstoneFields = tombstone.value ?: return BookingEditResult.Unreadable
         val path = bookingPath(session, booking)
-        if (accountChanged(session)) return BookingEditResult.NotAllowed
+        if (accountChanged(session)) return BookingEditResult.AccountChanged
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
             // What the server holds, for the "Booking cancelled" and overtime reopen notices: none when it is already gone
             // (RULEBOOK §13, §25).
@@ -498,7 +519,7 @@ class BookingEditor(
             ?: return BookingEditResult.RulesUnavailable
         val payload = BookingDeletePayload(booking.collection, booking.id, fingerprint, session.timeZone, summary, booking.stored)
         val entry = entry(session, actionId, OutboxOperation.BOOKING_DELETE, booking.id, json.encodeToJsonElement(payload) as JsonObject)
-        if (accountChanged(session)) return BookingEditResult.NotAllowed
+        if (accountChanged(session)) return BookingEditResult.AccountChanged
         return enqueued(outbox.enqueueBookingDelete(entry))
     }
 
@@ -575,6 +596,9 @@ class BookingEditor(
 
         /** The rulebook's slot write group constant (`timeSlot`, `workStartTime`, `workEndTime`, `isBreakRemoved`). */
         private const val SLOT_GROUP = "BOOKING_SLOT_WRITE_GROUP"
+
+        /** A manager schedule booking's place: its kind, its job and the job's collection, written together. */
+        private const val PLACE_GROUP = "MANAGER_SITE_BOOKING_LOCATION_WRITE_GROUP"
 
         private const val RATE_FIELD = "otMultiplierOverride"
 

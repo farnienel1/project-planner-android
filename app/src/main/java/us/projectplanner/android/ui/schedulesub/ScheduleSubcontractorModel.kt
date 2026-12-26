@@ -517,7 +517,7 @@ class ScheduleSubcontractorModel(
             val request = SubcontractorBookingRequest(firmId, snap.job, snap.jobCollection, days, snap.viewer, snap.managers, people, firm)
             // Once started, every day is saved even if Back is pressed and the page opened again meanwhile, as Book labour.
             val report = withContext(NonCancellable) { saver.save(session, request) }
-            Feedback.play(FeedbackDecision.bookingSave(report.outcome))
+            Feedback.play(FeedbackDecision.bookingSave(report))
             // This visit is over, or its page has closed: a page opened since is left alone (its own days stay, and it does
             // not close), and what was not saved is said over the app, with the reason.
             if (isActive && pageOpen()) finished(report) else report.outcome.lateReason()?.let(refusedAfterLeaving)
