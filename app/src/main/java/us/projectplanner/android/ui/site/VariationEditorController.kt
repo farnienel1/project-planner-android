@@ -29,11 +29,12 @@ import us.projectplanner.android.data.VariationOpened
 import us.projectplanner.android.data.VariationSave
 import us.projectplanner.android.data.VariationSaving
 import us.projectplanner.android.data.VariationsPage
-import us.projectplanner.android.data.variationActorName
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.data.variationActorName
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.VariationCostInput
 import us.projectplanner.android.rulebook.VariationHourShortcut
+import us.projectplanner.android.rulebook.VariationTwinWarning
 import us.projectplanner.android.rulebook.currencySymbol
 import us.projectplanner.android.rulebook.formatMoneyEach
 import us.projectplanner.android.rulebook.formatOverviewHours
@@ -49,6 +50,7 @@ import us.projectplanner.android.rulebook.variationLabourLineFields
 import us.projectplanner.android.rulebook.variationLabourMergedLine
 import us.projectplanner.android.rulebook.variationLabourTextEach
 import us.projectplanner.android.rulebook.variationLabourTwin
+import us.projectplanner.android.rulebook.variationLabourTwinWarning
 import us.projectplanner.android.rulebook.variationLineTotalEach
 import us.projectplanner.android.rulebook.variationMaterialLineFields
 import us.projectplanner.android.rulebook.variationMaterialQuantity
@@ -110,6 +112,8 @@ data class VariationFigures(
     val composerHours: Double? = null,
     /** These hours and those of every labour line, as the rulebook writes them (`formatOverviewHours`): "8", "7.25". */
     val hoursTexts: Map<Double, String> = emptyMap(),
+    /** What the box over "Add separate" and "Merge" says of [VariationEditorUi.sameTradeLine] (`variationLabourTwinWarning`). */
+    val twinWarning: VariationTwinWarning? = null,
     /** `variationTotals.customTotal` and `.subcontractorTotal`, in money. */
     val customTotal: String? = null,
     val subcontractorTotal: String? = null,
@@ -576,6 +580,9 @@ class VariationEditorController(
         }
     }
 
+    private suspend fun twinWarning(line: JsonObject, trade: String): VariationTwinWarning? =
+        engine.variationLabourTwinWarning(trade.trim(), line.number("hoursEach") ?: line.number("hours"))
+
     private suspend fun figures(ui: VariationEditorUi, currency: String): VariationFigures {
         val totals = engine.variationTotalsEach(
             listOf(JsonObject(mapOf("labour" to JsonArray(ui.labour), "customLines" to JsonArray(ui.customLines), "subcontractorLines" to JsonArray(ui.subcontractorLines)))),
@@ -591,6 +598,8 @@ class VariationEditorController(
             crewTexts = crewTexts?.let { texts -> crews.mapIndexed { i, line -> line.id to texts[i] }.toMap() }.orEmpty(),
             composerHours = composerHours,
             hoursTexts = engine.formatOverviewHoursEach(hours)?.let { hours.zip(it).toMap() }.orEmpty(),
+            // Without an answer the box keeps what it said: it opened with one ([commitLabour]).
+            twinWarning = ui.sameTradeLine?.let { twinWarning(it, composer.trade) ?: ui.figures.twinWarning },
         )
         if (!ui.canSeeCosts || totals == null) return base
         val lines = ui.customLines + ui.subcontractorLines
@@ -714,12 +723,15 @@ class VariationEditorController(
         if (!composer.canCommit || ui.sameTradeLine != null) return
         onSheet {
             if (composer.editId == null) {
-                val twin = engine.variationLabourTwin(_editor.value?.labour.orEmpty(), composer.trade.trim()) ?: return@onSheet fail(VariationEditorError.Rules)
-                if (twin.value != null) {
+                val lines = _editor.value?.labour.orEmpty()
+                val twin = engine.variationLabourTwin(lines, composer.trade.trim()) ?: return@onSheet fail(VariationEditorError.Rules)
+                val line = twin.value?.let { id -> lines.firstOrNull { it.id == id } }
+                if (line != null) {
+                    val warning = twinWarning(line, composer.trade) ?: return@onSheet fail(VariationEditorError.Rules)
                     _editor.update { ui ->
                         // Another trade picked while the rulebook answered: nothing to ask about.
                         if (ui == null || ui.labourComposer.editId != null || ui.labourComposer.trade != composer.trade) ui
-                        else ui.copy(labourComposer = ui.labourComposer.copy(duplicateOf = twin.value), error = null)
+                        else ui.copy(labourComposer = ui.labourComposer.copy(duplicateOf = line.id), figures = ui.figures.copy(twinWarning = warning), error = null)
                     }
                     return@onSheet
                 }

@@ -96,8 +96,8 @@ data class OwnDocumentUi(
     fun closed(): OwnDocumentUi = if (busy) this else OwnDocumentUi()
 }
 
-/** The button's own words (`TIMESHEET_GENERATE_LABEL`, `TIMESHEET_GENERATED_TITLE`, `TIMESHEET_SHARE_LABEL`). */
-data class OwnDocumentWords(val generate: String, val generated: String, val share: String)
+/** The button's own words (`TIMESHEET_GENERATE_LABEL`, `TIMESHEET_GENERATED_TITLE`, `TIMESHEET_SHARE_LABEL`), and what a blank UTR says first (`TIMESHEET_UTR_BLANK_MESSAGE`). */
+data class OwnDocumentWords(val generate: String, val generated: String, val share: String, val utrBlank: String)
 
 /** Those words, asked for each time the engine is ready, and again on each ask while one had no answer (null). */
 internal fun RulebookEngine.ownDocumentWords(asked: Flow<Unit>): Flow<OwnDocumentWords?> = state.filterIsInstance<EngineState.Ready>().map {
@@ -105,6 +105,7 @@ internal fun RulebookEngine.ownDocumentWords(asked: Flow<Unit>): Flow<OwnDocumen
         generate = textConstant("TIMESHEET_GENERATE_LABEL") ?: return@map null,
         generated = textConstant("TIMESHEET_GENERATED_TITLE") ?: return@map null,
         share = textConstant("TIMESHEET_SHARE_LABEL") ?: return@map null,
+        utrBlank = textConstant("TIMESHEET_UTR_BLANK_MESSAGE") ?: return@map null,
     )
 }.startedAgain(asked) { it == null }
 
@@ -259,7 +260,7 @@ internal fun StatusGenerateButton(offer: OwnDocumentOffer?, actions: OwnDocument
 internal fun OwnDocumentDialogs(offer: OwnDocumentOffer?, actions: OwnDocumentActions) {
     if (LocalAppLockCovering.current) return
     val ui = actions.ui
-    if (ui.blankUtr && offer is OwnDocumentOffer.Ready) BlankUtrQuestion(onBack = actions.onClose) { actions.generate(offer, acceptBlankUtr = true) }
+    if (ui.blankUtr && offer is OwnDocumentOffer.Ready) BlankUtrQuestion(words.utrBlank, onBack = actions.onClose) { actions.generate(offer, acceptBlankUtr = true) }
     val words = actions.words ?: return
     ui.made?.let { file -> DocumentMade(words, onShare = { actions.onShare(file) }, onDone = actions.onClose) }
 }
@@ -288,11 +289,11 @@ private fun DocumentNote(text: String, tag: String, colour: Color = PPInk.Ink2, 
 
 /** iOS `InvoiceUTRBlankWarningSheet`. */
 @Composable
-private fun BlankUtrQuestion(onBack: () -> Unit, onAccept: () -> Unit) {
+private fun BlankUtrQuestion(why: String, onBack: () -> Unit, onAccept: () -> Unit) {
     AlertDialog(
         onDismissRequest = onBack,
         title = { Text(stringResource(R.string.own_document_utr_title)) },
-        text = { Text(stringResource(R.string.own_document_utr_blank), modifier = Modifier.testTag("pay.sheet.document.utr")) },
+        text = { Text(why, modifier = Modifier.testTag("pay.sheet.document.utr")) },
         confirmButton = { TextButton(onClick = onAccept, modifier = Modifier.testTag("pay.sheet.document.utr.accept")) { Text(stringResource(R.string.own_document_utr_accept)) } },
         dismissButton = { TextButton(onClick = onBack, modifier = Modifier.testTag("pay.sheet.document.utr.back")) { Text(stringResource(R.string.own_document_utr_back)) } },
     )

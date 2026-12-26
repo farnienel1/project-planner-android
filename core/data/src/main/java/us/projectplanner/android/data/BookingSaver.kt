@@ -1,9 +1,10 @@
 package us.projectplanner.android.data
 
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -18,24 +19,25 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.encodeToJsonElement
 import us.projectplanner.android.data.offline.BookingEnqueueResult
 import us.projectplanner.android.data.offline.BookingReplacePayload
+import us.projectplanner.android.data.offline.BookingReplay
 import us.projectplanner.android.data.offline.BookingSavePayload
 import us.projectplanner.android.data.offline.OutboxEntry
 import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.data.offline.ReplacedBookingPayload
+import us.projectplanner.android.data.offline.ReplayBookingAccess
 import us.projectplanner.android.data.offline.SyncSummaryBooking
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.WriteResult
-import us.projectplanner.android.data.offline.BookingReplay
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.BookingRef
 import us.projectplanner.android.rulebook.BookingRefusalWords
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
+import us.projectplanner.android.rulebook.BookingSavePlan
 import us.projectplanner.android.rulebook.BookingSaveResultInput
 import us.projectplanner.android.rulebook.BookingSaveResultStatus
-import us.projectplanner.android.rulebook.BookingSavePlan
 import us.projectplanner.android.rulebook.CreateDocument
 import us.projectplanner.android.rulebook.CreateDocumentAnswer
 import us.projectplanner.android.rulebook.OfflineAvailability
@@ -49,6 +51,7 @@ import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.bookingCreateDocument
 import us.projectplanner.android.rulebook.bookingDeleteFingerprint
 import us.projectplanner.android.rulebook.bookingDeleteSignedTimesheetWarning
+import us.projectplanner.android.rulebook.bookingJobId
 import us.projectplanner.android.rulebook.bookingPersonIdForWrite
 import us.projectplanner.android.rulebook.bookingRefusalWords
 import us.projectplanner.android.rulebook.bookingReplaceWrites
@@ -57,18 +60,20 @@ import us.projectplanner.android.rulebook.bookingSavePlan
 import us.projectplanner.android.rulebook.bookingTombstonePath
 import us.projectplanner.android.rulebook.bookingWriteTimings
 import us.projectplanner.android.rulebook.bookingWriteWaitSeconds
+import us.projectplanner.android.rulebook.canWriteBooking
+import us.projectplanner.android.rulebook.changesBookings
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.managerSiteBookingCreateDocument
 import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.offlineReplaceRefusalDecision
 import us.projectplanner.android.rulebook.onlineReplaceDecision
+import us.projectplanner.android.rulebook.onlineReplaceFailureMessage
 import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parseManagerSiteBookings
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.writeTimedOutMessage
-import java.util.UUID
 
 /**
  * One person on one organisation day of a booking save (`BookingSaveRequest` of `bookingSavePlan`).
@@ -457,6 +462,8 @@ class BookingSaver(
     private val lateRefusal: () -> Unit = {},
     /** The account signed in now: a save stops before its next booking when that is not the one it was made by. Null: not checked. */
     private val signedInUid: (() -> String?)? = null,
+    /** Who may write what, as this phone's lists stand now: asked again when the server refuses a Replace. Null: cannot be asked. */
+    private val accessNow: suspend (Session) -> ReplayBookingAccess? = { null },
 ) : BookingSaving {
     private val json = Json { encodeDefaults = true }
 
@@ -849,7 +856,7 @@ class BookingSaver(
         val result = withTimeoutOrNull((run.ackSeconds * 1000).toLong()) { transaction.await() }
         if (result == null) {
             scope.launch { followUps(session, targets, transaction.await()) }
-            return BookingRequestResult.NotSaved(words.replaceNotConfirmed)
+            return notReplaced(session, built, code = null)
         }
         followUps(session, targets, result)
         return when (result) {
@@ -859,18 +866,33 @@ class BookingSaver(
                     else BookingRequestResult.NotSaved(r.value.decision.message ?: words.replaceNotSaved)
                 TransactionResult.RulesUnavailable -> BookingRequestResult.NotSaved(null, rulesUnavailable = true)
                 TransactionResult.NotAllowed -> BookingRequestResult.NotSaved(null)
-                is TransactionResult.Failed -> BookingRequestResult.NotSaved(words.replaceNotConfirmed)
+                is TransactionResult.Failed -> notReplaced(session, built, r.code)
             }
-            // A second permission-denied is final ("refused"), a second not-found "already gone"; anything else is "not
-            // confirmed" (never queued).
-            is ReplaceOnline.Refused -> when (result.refusal) {
-                null -> BookingRequestResult.NotSaved(null, rulesUnavailable = true)
-                OfflineRefusalDecision.REFUSE_PERMISSION -> BookingRequestResult.NotSaved(words.replaceRefused)
-                // Read again and still gone (`BOOKING_REPLACE_ALREADY_GONE_MESSAGE`).
-                OfflineRefusalDecision.ALREADY_GONE -> BookingRequestResult.NotSaved(words.replaceAlreadyGone)
-                else -> BookingRequestResult.NotSaved(words.replaceNotConfirmed)
-            }
+            // Read again and refused again: "refused" for permission-denied, "already gone" for not-found, else "not confirmed" (never queued).
+            is ReplaceOnline.Refused ->
+                if (result.refusal == null) BookingRequestResult.NotSaved(null, rulesUnavailable = true) else notReplaced(session, built, result.failure.code)
         }
+    }
+
+    /**
+     * A Replace the server refused, or did not answer ([code] null), in the words of `onlineReplaceFailureMessage` (1.187.0). For a
+     * refusal `canWriteBooking` is asked again for the booking being saved, with the jobs and managers as this phone holds them
+     * now (web `mayStillWrite`): somebody who no longer manages the job is told that.
+     */
+    private suspend fun notReplaced(session: Session, built: Built, code: String?): BookingRequestResult {
+        val refused = code != null && engine.offlineReplaceRefusalDecision(code) == OfflineRefusalDecision.REFUSE_PERMISSION
+        val access = if (refused) accessNow(session) else null
+        val mayWrite = access?.let { mayWrite(it, built.request.collection, built.document!!.set) }
+        val message = engine.onlineReplaceFailureMessage(code, mayWrite, if (mayWrite == null) null else changesBookings(access.viewer))
+        return BookingRequestResult.NotSaved(message, rulesUnavailable = message == null)
+    }
+
+    /** `canWriteBooking` for [booking] as it was to be stored; a job that is not on this phone (any more) is nobody's but an admin's. Null: no answer. */
+    private suspend fun mayWrite(access: ReplayBookingAccess, collection: String, booking: JsonObject): Boolean? {
+        val ref = bookingPermissionRef(collection, booking)
+        val jobId = (engine.bookingJobId(ref) ?: return null).value?.takeIf { it.isNotBlank() }
+        val job = jobId?.let { (engine.jobOfBooking(booking, it, access.jobs, access.twinSmallWorks) ?: return null).value }
+        return engine.canWriteBooking(access.viewer, ref, job, access.managers)
     }
 
     /** What the online Replace's transaction (and its one retry) came to. */

@@ -1,21 +1,19 @@
 package us.projectplanner.android.ui.compliance
 
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.mapLatest
-import us.projectplanner.android.R
-import us.projectplanner.android.data.startedAgain
-import us.projectplanner.android.ui.feedback.Feedback
-import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import us.projectplanner.android.R
 import us.projectplanner.android.data.ComplianceActions
 import us.projectplanner.android.data.ComplianceEditor
 import us.projectplanner.android.data.ComplianceEntryView
@@ -33,16 +31,19 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UploadCheckResult
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.ComplianceShareLink
 import us.projectplanner.android.rulebook.OrgComplianceDetails
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.orgComplianceDocTypeLabel
 import us.projectplanner.android.rulebook.orgComplianceExpiryDayText
+import us.projectplanner.android.rulebook.orgComplianceShareLinksHeading
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.files.FilledFile
 import us.projectplanner.android.ui.files.asFilled
 import us.projectplanner.android.ui.files.readFilled
 import us.projectplanner.android.ui.pay.claims.LocationStrip
-import java.io.File
 
 /** What the form is doing (iOS `OrgComplianceFormMode`). */
 @Serializable
@@ -147,6 +148,8 @@ data class ComplianceUi(
     val links: List<ComplianceShareLinkRow> = emptyList(),
     /** The links were read since the page opened: before that their number is not known, and isn't shown. */
     val linksRead: Boolean = false,
+    /** The heading over [links] with how many there are (`orgComplianceShareLinksHeading`), once they were read. */
+    val linksHeading: String? = null,
     /** Why the links could not be read, or one not turned off (iOS `linksError`). */
     val linksProblem: ComplianceProblem? = null,
 ) {
@@ -461,7 +464,7 @@ class ComplianceController(
         visit++
         loadingLinks?.cancel()
         if (_ui.value.form != null && saving?.isActive != true) closeForm()
-        _ui.update { it.copy(removing = null, selected = emptySet(), createdLink = null, links = emptyList(), linksRead = false, linksProblem = null) }
+        _ui.update { it.copy(removing = null, selected = emptySet(), createdLink = null, links = emptyList(), linksRead = false, linksHeading = null, linksProblem = null) }
     }
 
     /** The page is gone ([scope] is cancelled): stop a save and delete the picks on this thread. */
@@ -556,13 +559,15 @@ class ComplianceController(
         loadingLinks?.cancel()
         loadingLinks = scope.launch {
             if ((quiet || _ui.value.linksRead) && sharer.gate() != ActionGate.Enabled) return@launch
-            val result = sharer.list(session)
+            val list = sharer.list(session)
+            val heading = (list as? ComplianceShareResult.Done)?.let { engine.orgComplianceShareLinksHeading(it.value.size) }
+            val result = if (list is ComplianceShareResult.Done && heading == null) ComplianceShareResult.RulesUnavailable else list
             // The list no longer has it: it was turned off after all, so there is nothing to say over the app.
             if (notOff != null && result is ComplianceShareResult.Done && result.value.none { it.id == notOff }) _failed.value = null
             _ui.update {
                 when {
                     result is ComplianceShareResult.Done ->
-                        it.copy(links = result.value, linksRead = true, linksProblem = it.linksProblem?.takeIf { notOff != null && result.value.any { row -> row.id == notOff } })
+                        it.copy(links = result.value, linksRead = true, linksHeading = heading, linksProblem = it.linksProblem?.takeIf { notOff != null && result.value.any { row -> row.id == notOff } })
                     quiet -> it
                     else -> it.copy(linksProblem = problemOf(result))
                 }
@@ -600,8 +605,10 @@ class ComplianceController(
             val result = sharer.revoke(session, link.id)
             val off = result is ComplianceShareResult.Done
             Feedback.saved(off)
+            // The list read next has the number again; without an answer the heading waits for that.
+            val heading = if (off) engine.orgComplianceShareLinksHeading(_ui.value.links.count { it.id != link.id }) else null
             _ui.update { ui ->
-                if (off) ui.copy(sharing = false, createdLink = ui.createdLink?.takeIf { it.id != link.id }, links = ui.links.filter { it.id != link.id }, linksProblem = null)
+                if (off) ui.copy(sharing = false, createdLink = ui.createdLink?.takeIf { it.id != link.id }, links = ui.links.filter { it.id != link.id }, linksHeading = heading, linksProblem = null)
                 else ui.copy(sharing = false, linksProblem = problemOf(result))
             }
             _failed.value = late(problemOf(result), about = null)
