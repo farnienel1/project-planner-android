@@ -176,9 +176,9 @@ data class BookingSaveExisting(
 }
 
 /**
- * Who is told about the labour bookings a save keeps ([BookingLeaveNotices.bookingCreated]): the roster, the operatives
- * catalogue and the job's words. Null in [BookingSaveInput.notices] for a save that tells nobody (iOS sends no notice
- * for a manager schedule booking).
+ * Who is told about the bookings a save keeps ([BookingLeaveNotices.bookingCreated]), a manager's too (1.188.0, point 66):
+ * the roster, the operatives catalogue and the job's words ([job] null: a manager's booking that is on no job). Null in
+ * [BookingSaveInput.notices] for a save that tells nobody.
  */
 data class BookingSaveNoticeContext(
     val roster: List<JsonObject>,
@@ -421,7 +421,7 @@ data class BookingSaveReport(
  *   anything is written; then each create is queued (`BookingSavePayload.create`, the outbox's `booking.create`) and
  *   each Replace as one item with each replaced booking's `bookingDeleteFingerprint`. Online, a Replace of a booking
  *   with a change still in the queue is queued too, so it never overtakes it.
- * - **Notices**: one "You've Been Booked" save per call for the labour bookings it kept (saved, Pending sync or
+ * - **Notices**: one "You've Been Booked" save per call for the bookings it kept (saved, Pending sync or
  *   queued), every kept day of a person in that person's one notice ([BookingCreatedNotices]); launched in [scope]
  *   after the outcome is known, as iOS sends them on their own task. A refused booking tells nobody.
  *
@@ -956,7 +956,10 @@ class BookingSaver(
 
     // MARK: - Notices
 
-    /** iOS `notifyBookedUsers` after the save: every kept labour booking, its days grouped per person. */
+    /**
+     * iOS `notifyBookedUsers` after the save: every kept booking, its days grouped per person. A save has one place: its job,
+     * or the place of a manager's booking that is on none (web `managerBookingForNotice`).
+     */
     private fun tellBooked(
         session: Session,
         input: BookingSaveInput,
@@ -968,11 +971,13 @@ class BookingSaver(
         for ((requestId, result) in results) {
             if (result is BookingRequestResult.NotSaved) continue
             val request = byId[requestId] ?: continue
-            if (request.collection != BookingCollection.LABOUR) continue
             val days = daysByPerson.getOrPut(request.personId) { mutableListOf() }
             if (request.dayKey !in days) days += request.dayKey
         }
         if (daysByPerson.isEmpty()) return null
+        val place = if (context.job != null) null else input.requests.firstNotNullOfOrNull { request ->
+            request.locationType?.let { obj("locationType" to JsonPrimitive(it), "customLocationName" to request.customLocationName?.let(::JsonPrimitive)) }
+        }
         val save = BookingNoticeSave(
             organizationId = session.organizationId,
             actorUid = session.uid,
@@ -982,6 +987,7 @@ class BookingSaver(
             job = context.job,
             jobCatalogue = context.jobCatalogue,
             people = daysByPerson.map { (person, days) -> BookedPerson(person, days.sorted()) },
+            place = place,
         )
         return scope.launch { notices.bookingCreated(save) }
     }

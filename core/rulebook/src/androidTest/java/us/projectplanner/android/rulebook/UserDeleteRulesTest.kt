@@ -125,6 +125,8 @@ class UserDeleteRulesTest {
             )
         }
         assertTrue(engine.textConstant("USER_DELETE_EMAIL_UNREAD_MESSAGE").orEmpty().startsWith("Nothing was deleted"))
+        // 1.188.0, point 81: when their Operatives or Managers rows could not be read.
+        assertTrue(!engine.textConstant("USER_DELETE_ROWS_UNREAD_MESSAGE").isNullOrBlank())
     }
 
     @Test fun formerPersonRecords() = runTest {
@@ -237,12 +239,14 @@ class UserDeleteRulesTest {
             val input = call.getValue("input").jsonObject
             val answer = answered(engine.operativeDeletedNotice(
                 input.getValue("person").jsonObject, input.getValue("actor").jsonObject, input.getValue("roster").jsonArray.map { it.jsonObject },
-                newRowEachTime = input["newRowEachTime"] == JsonPrimitive(true),
             )).value
             val expected = (call["expected"] as? JsonObject)?.let { e ->
                 OperativeDeletedNotice(
                     e.text("type")!!, e.text("title")!!, e.text("message")!!, e.text("relatedId"),
-                    e.getValue("rows").jsonArray.map { OperativeDeletedNotice.Row(it.jsonObject.text("userId")!!, it.jsonObject.text("id")) },
+                    e.getValue("rows").jsonArray.map {
+                        assertEquals("${call["name"]}: every deletion is a new notice (1.188.0)", JsonNull, it.jsonObject["id"])
+                        it.jsonObject.text("userId")!!
+                    },
                 )
             }
             assertEquals("${call["name"]}", expected, answer)

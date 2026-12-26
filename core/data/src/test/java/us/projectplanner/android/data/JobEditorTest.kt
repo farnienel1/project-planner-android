@@ -366,6 +366,16 @@ class JobEditorTest {
         assertEquals(setOf("siteName", "updatedBy", "updatedFrom", "updatedAt"), fields.keys)
     }
 
+    /** 1.188.0, point 78: old logins are for a notice only. Given to a save they would be stored as the job's managers. */
+    @Test fun aJobsSaveIsNeverGivenTheOldLogins() = runTest {
+        val engine = Canned(canned)
+        val sink = FakeSink()
+        val opens = context(job = stored)
+        val withOld = opens.copy(userRows = opens.userRows.map { JsonObject(it + ("formerUserIds" to JsonArray(listOf(JsonPrimitive("old-login"))))) })
+        assertEquals(engine.missed.toString(), JobSaveOutcome.Saved, editor(engine, sink).save(session, withOld, opened.copy(siteName = "Lancelot Place East")))
+        assertTrue("the accounts as the rule was recorded with them", engine.missed.isEmpty())
+    }
+
     @Test fun aStoredPinIsKeptOnAnEdit() = runTest {
         val engine = Canned(canned)
         val sink = FakeSink()

@@ -828,6 +828,15 @@ class VariationEditorTest {
         assertEquals(listOf<JsonElement>(small, project), asked)
     }
 
+    /** 1.188.0, point 78: a manager stored on the job under a login of before is told, so the rule is given everybody's old ids. */
+    @Test fun aManagersOldLoginsAreGivenForTheNotice() = runTest {
+        val asked = mutableListOf<JsonElement>()
+        val people = roster.map { JsonObject(it + ("formerUserIds" to JsonArray(listOf(JsonPrimitive("old-${it.text("id")}"))))) }
+        val engine = Canned(also = mapOf("jobManagerUserIds" to { a -> asked += a[2]; JsonArray(emptyList()) }))
+        notifier(engine, people).sendAdded(session, job, ref("added").jsonObject)
+        assertEquals(people, asked.single().jsonArray.toList())
+    }
+
     @Test fun changedNumbersTellTheSamePeopleNamingTheOneWhoChangedThem() = runTest {
         var given: JsonObject? = null
         val renumbered = Json.parseToJsonElement(

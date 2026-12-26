@@ -6,6 +6,9 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -79,6 +82,20 @@ class JobEditRulesTest {
             listOf(objOf("""{"id":"o1","email":"op@x.test","isActive":true}"""), objOf("""{"id":"u1","email":"Ann@x.test","isActive":true}""")),
         )
         assertEquals(listOf("o1", "u1"), ids)
+    }
+
+    /** 1.188.0, point 78: a manager stored under an old login is still the job's manager when the accounts carry it. */
+    @Test fun aManagerUnderAnOldLoginIsFound() = runTest {
+        val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it["function"] == JsonPrimitive("jobManagerUserIds") }
+        assertEquals(2, samples.size)
+        for (sample in samples) {
+            val (job, managers, accounts) = sample.getValue("args").jsonArray
+            assertEquals(
+                "${sample["name"]}", sample.getValue("expected").jsonArray.map { it.jsonPrimitive.content },
+                engine.jobManagerUserIds(job.jsonObject, managers.jsonArray.map { it.jsonObject }, accounts.jsonArray.map { it.jsonObject }),
+            )
+        }
     }
 
     @Test fun pickerTypesAreStoredAsTheRulebookSays() = runTest {

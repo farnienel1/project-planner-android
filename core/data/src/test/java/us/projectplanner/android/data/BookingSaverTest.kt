@@ -213,6 +213,22 @@ class BookingSaverTest {
         assertTrue(told.isEmpty())
     }
 
+    /** 1.188.0, point 66: a manager's booking tells them too, off a job with its place, on one with the job. */
+    @Test fun aManagersBookingTellsThemOfItsPlaceOrItsJob() = runTest {
+        val (saver, _) = saver(engine())
+        val booked = input("MANAGER", collection = BookingCollection.MANAGER_SCHEDULE)
+        saver.save(session, booked).notices!!.join()
+        val off = told.single()
+        assertEquals(listOf(BookedPerson("M-1", listOf("2026-12-14"))), off.people)
+        assertEquals(null to JsonObject(mapOf("locationType" to JsonPrimitive("office"))), off.job to off.place)
+
+        told.clear()
+        val job = JsonObject(mapOf("id" to JsonPrimitive("job-1")))
+        saver(engine()).first.save(session, booked.copy(notices = noticeContext.copy(job = job))).notices!!.join()
+        assertEquals(listOf("M-1"), told.single().people.map { it.bookedPersonId })
+        assertEquals("the job names the place", job to null, told.single().job to told.single().place)
+    }
+
     @Test fun aReplaceWritesTheNewBookingAndTheReplacedOnesDeleteWithItsTombstoneTogether() = runTest {
         stored("B-9")
         val (saver, _) = saver(engine())

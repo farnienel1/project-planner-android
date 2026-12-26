@@ -122,6 +122,7 @@ class UserDeleterTest {
             },
             "personRosterRowLink" to { args -> args[0].jsonObject["data"]!!.jsonObject["linkedUserId"] ?: JsonPrimitive("") },
             "organizationIdFromValue" to { args -> args[0] },
+            "USER_DELETE_ROWS_UNREAD_MESSAGE" to { _ -> JsonPrimitive("Nothing was deleted: their rows were not read.") },
             "USER_DELETE_EMAIL_UNREAD_MESSAGE" to { _ -> JsonPrimitive("Nothing was deleted: the email was not checked.") },
             "invitationListConstraints" to { _ -> c["invitationListConstraints"]!! },
             "invitationReadErrorIsSkippable" to { args -> JsonPrimitive(args[0] == JsonPrimitive("permission-denied")) },
@@ -497,7 +498,8 @@ class UserDeleterTest {
     fun withARowNotReadOrNoAnswerAboutItNothingIsDeleted() = runTest {
         for (read in listOf("operatives:email", "operatives:linkedUserId", "operatives/o1", "managers:userId", "managers/o1")) {
             val s = setup(reads = defaultReads().with(failing = setOf("organizations/org1/$read")))
-            assertTrue(read, s.deleter.delete(session, loaded()) is UserDeleteResult.Failed)
+            // 1.188.0, point 81: in the rulebook's own words.
+            assertEquals(read, UserDeleteResult.Failed("Nothing was deleted: their rows were not read."), s.deleter.delete(session, loaded()))
             assertEquals(read, emptyList<Any>(), s.sink.batches + s.sink.committed)
         }
         for (rule in listOf("personRosterRowsReadPlan", "personRosterRowBelongs", "personRosterRowLink")) {

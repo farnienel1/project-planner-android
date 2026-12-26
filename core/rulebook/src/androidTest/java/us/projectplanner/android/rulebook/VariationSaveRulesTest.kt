@@ -203,6 +203,21 @@ class VariationSaveRulesTest {
         }
     }
 
+    /** 1.188.0, point 78: a job's manager stored under an old login, or in other letters, is told. */
+    @Test fun everySampleOfWhoIsToldAnswersAsTheContract() = runTest {
+        val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it["function"] == JsonPrimitive("variationNoticeRecipients") }
+        assertEquals(3, samples.size)
+        for (sample in samples) {
+            val input = sample.getValue("input").jsonObject
+            assertEquals(
+                "${sample["name"]}", sample.getValue("expected").jsonArray.map { it.jsonPrimitive.content },
+                // The samples have no actor: somebody who is not on the roster is nobody either.
+                engine.variationNoticeRecipients(input.getValue("roster").jsonArray.map { it.jsonObject }, input.getValue("jobManagerUserIds").jsonArray.map { it.jsonPrimitive.content }, "U-ELSE"),
+            )
+        }
+    }
+
     @Test fun theJobsNameKeptOnAVariation() = runTest {
         // What a job with neither is called is still being decided on web: that one is not held here.
         val named = contract("variationParentName", 4).filter { c -> listOf("jobNumber", "siteName").any { !c.input!!.text(it).isNullOrBlank() } }

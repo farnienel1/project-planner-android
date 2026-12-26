@@ -93,7 +93,7 @@ internal val cannedNewEmailRefusal: (JsonArray) -> JsonElement = { args ->
 internal const val EMAIL_UNREAD = "Nothing was saved: the new email could not be checked. Check your connection and try again."
 
 /**
- * `personIdentityWrites` as the contract's samples have it (rulebook 1.186.0, `PERSON_IDENTITY_RULE`): what refuses the
+ * `personIdentityWrites` as the contract's samples have it (rulebook 1.188.0, `PERSON_IDENTITY_RULE`): what refuses the
  * address, its claim, the names on the other accounts and rows on it, and this company's own name. [homeCompany] is asked as
  * the rule asks itself. The real rule answers every sample on the emulator (`PersonIdentityRulesTest`).
  */
@@ -144,7 +144,11 @@ internal fun cannedPersonIdentityWrites(
                 if (row.text("id") != id && !waiting && row.address() == address) add(update("users/${row.text("id")}"))
             }
             for (row in input.getValue("staffRows").jsonArray.map { it.jsonObject }) {
-                if (row.address() == address) add(update("organizations/$org/${row.text("collection")}/${row.text("id")}"))
+                // 1.188.0: with who is on the address unread, only a row with an id or the full name of this person.
+                val names = listOf(opened, next).map { "${it.typed("firstName")} ${it.typed("surname")}" }
+                val theirs = input["emailUnread"] != JsonPrimitive(true) ||
+                    listOf("id", "linkedUserId", "userId", "uid").any { row.text(it) == id } || "${row.typed("firstName")} ${row.typed("surname")}" in names
+                if (theirs && row.address() == address) add(update("organizations/$org/${row.text("collection")}/${row.text("id")}"))
             }
         }
         if (listOf("firstName", "surname").any { opened.typed(it) != next.typed(it) }) {

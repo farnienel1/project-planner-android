@@ -224,8 +224,9 @@ class UserEditorIdentityTest {
         assertEquals(JsonArray(emptyList()), asked!!["sameEmailAccounts"])
     }
 
-    /** 1.186.0: who has the address could not be read. The rule refuses a new one. It would let another change go on, with this name on the row
-     * of a colleague who shares the address: that save stops as any whose reads failed.
+    /**
+     * 1.186.0: who has the address could not be read. The rule refuses a new one. 1.188.0: any other change goes on, with the name
+     * on this person's own rows only, never on that of a colleague who shares the address; who has the address stays as it is.
      */
     @Test fun anAddressThatCouldNotBeCheckedIsRefusedByTheRule() = runTest {
         val documents = mapOf(claim to json("""{"userId":"kim"}"""), "organizations/org1" to json("""{"members":{"far":"manager"}}"""))
@@ -235,10 +236,15 @@ class UserEditorIdentityTest {
             assertEquals(failing, UserEditSave.Refused(EMAIL_UNREAD), save(UserEdit(loaded(), email = "Sam.Lee@x.test"), reads = unread))
             assertEquals(failing, JsonPrimitive(true) to null, asked!!["emailUnread"] to asked!!["emailClaimUserId"])
         }
-        for (edit in listOf(UserEdit(loaded(), mobile = "07700 900002"), UserEdit(loaded(), name = NameEdit("Samuel", "Lee")))) {
-            assertEquals(UserEditSave.Failed(UserEditor.ADDRESS_UNREAD), save(edit, reads = AddressReads(failing = setOf("users"))))
-        }
         assertTrue(sink.written.isEmpty() && sink.batches.isEmpty())
+        val rows = listOf(
+            doc("op1", """{"email":"sam@x.test","firstName":"Sam","surname":"Lee"}"""), doc("op2", """{"email":"sam@x.test","linkedUserId":"U1"}"""),
+            doc("op3", """{"email":"sam@x.test","firstName":"Kim","surname":"Lee"}"""),
+        )
+        assertEquals(UserEditSave.Saved(), save(UserEdit(loaded(), name = NameEdit("Samuel", "Lee")), reads = AddressReads(operatives = rows, failing = setOf("users"))))
+        assertEquals(JsonPrimitive(true), asked!!["emailUnread"])
+        assertEquals(listOf("op1", "op2"), sink.batches.single().map { it.path }.filter { "/operatives/" in it }.map { it.substringAfterLast('/') })
+        assertTrue("whose the address is stays as it is", sink.batches.single().none { "/userEmails/" in it.path })
     }
 
     /** A read that fails is never "nobody": nothing at all is saved, and the page says so. */
@@ -268,9 +274,12 @@ class UserEditorIdentityTest {
         sink.written.clear()
         assertEquals(UserEditSave.Offline, save(UserEdit(loaded(), name = NameEdit("Samuel", "Lee")), online = false))
         assertEquals("at once", 0L, testScheduler.currentTime)
-        assertEquals(UserEditSave.Failed(UserEditor.ADDRESS_UNREAD), save(UserEdit(loaded(), name = NameEdit("Samuel", "Lee"))))
         assertEquals(UserEditSave.Refused(EMAIL_UNREAD), save(UserEdit(loaded(), email = "Sam.Lee@x.test")))
         assertTrue(sink.written.isEmpty() && sink.batches.isEmpty() && reads.opened.isEmpty())
+        assertEquals("a name goes on, as the address unread", UserEditSave.Saved(), save(UserEdit(loaded(), name = NameEdit("Samuel", "Lee"))))
+        assertEquals(JsonPrimitive(true), asked!!["emailUnread"])
+        assertTrue("no colleague's account", sink.batches.single().none { it.path == "users/kim" || it.path == "users/pat" })
+        sink.batches.clear()
         sink.deliverHeld()
         assertEquals(UserEditSave.Saved(), save(UserEdit(loaded(), email = "Sam.Lee@x.test")))
     }

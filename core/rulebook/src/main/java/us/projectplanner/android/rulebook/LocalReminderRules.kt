@@ -180,28 +180,55 @@ suspend fun RulebookEngine.notificationAlertAllowed(storedPreferences: JsonObjec
 suspend fun RulebookEngine.notificationDeliversDevicePush(type: String): Boolean? =
     call("notificationDeliversDevicePush", args(JsonPrimitive(type)), memo = true).valueOrNull().asYesNo()
 
-/** One of `deadlineReminderRowPlan`'s rows, as a new document to write at [path] (`organizations/{orgId}/notifications/{id}`). */
-data class DeadlineReminderRow(val path: String, val document: CreateDocument)
+/** Where an inbox row goes: its document [id] and [path] (`organizations/{orgId}/notifications/{id}`). */
+data class NoticePlace(val id: String, val path: String)
 
 /**
- * `deadlineReminderRowPlan({ organizationId, deadline, jobName, timeZone, roster, catalogue })` (1.172.0, P679) for each
- * deadline, in trips: the inbox rows of its reminder and due morning, one per notice and signed-in person on it. Each is
- * whole and written only where none is stored: `createdAt` is the notice's own time, and it names nobody as its cause
- * (`actorUserId`), so it takes neither the server's time nor the write metadata. iOS:
- * `NotificationService.syncDeadlineInboxNotifications`.
+ * One of `deadlineReminderRowPlan`'s rows, as a new document to write at [path]. [ifTaken] (1.188.0): where the same fields go
+ * when a row stands under that id already; null: then nothing more is needed.
  */
-suspend fun RulebookEngine.deadlineReminderRowPlan(
-    organizationId: String,
-    deadlines: List<JsonObject>,
-    jobName: String,
-    timeZone: String,
-    roster: List<JsonObject>,
-    catalogue: List<JsonObject>,
-): List<DeadlineReminderRow>? = batchInTrips(deadlines.map { deadline ->
-    RuleCall("deadlineReminderRowPlan", args(JsonObject(mapOf(
+data class DeadlineReminderRow(val path: String, val document: CreateDocument, val ifTaken: NoticePlace? = null) {
+    /** This row at [ifTaken]; null when there is none. */
+    fun elsewhere(): DeadlineReminderRow? = ifTaken?.let { DeadlineReminderRow(it.path, document.copy(documentId = it.id)) }
+}
+
+/** What a job's reminder rows are worked out from beside each deadline (`DeadlineReminderRowInput`). */
+data class DeadlineReminderBasis(
+    val organizationId: String,
+    /** "site · job number", or the one there is. */
+    val jobName: String,
+    val timeZone: String,
+    val roster: List<JsonObject>,
+    /** The `operatives` rows, for somebody put on a deadline under one of those ids. */
+    val catalogue: List<JsonObject>,
+) {
+    internal fun input(deadline: JsonObject) = mapOf(
         "organizationId" to JsonPrimitive(organizationId), "deadline" to deadline, "jobName" to JsonPrimitive(jobName), "timeZone" to JsonPrimitive(timeZone),
         "roster" to JsonArray(roster), "catalogue" to JsonArray(catalogue),
-    ))))
+    )
+}
+
+/**
+ * `deadlineReminderRowPlan({ organizationId, deadline, jobName, timeZone, roster, catalogue, nowMs, previous, stored })`
+ * (1.172.0, P679; 1.188.0, point 67) for each deadline, in trips: the inbox rows of its reminder and due morning, one per notice
+ * and signed-in person on it, none for a day that is over at [nowMs]. Each is whole and written only where none is stored:
+ * `createdAt` is the notice's own time, and it names nobody as its cause (`actorUserId`), so it takes neither the server's time
+ * nor the write metadata. iOS: `NotificationService.syncDeadlineInboxNotifications`.
+ *
+ * After a save, for the one deadline saved: [previous], the deadline before it (null for a new one, and when the page is only
+ * opened), and for an admin [stored], the rows that stand once [deadlineReminderRowsToDelete]'s are gone
+ * ([parseNotifications]' rows).
+ */
+suspend fun RulebookEngine.deadlineReminderRowPlan(
+    basis: DeadlineReminderBasis,
+    deadlines: List<JsonObject>,
+    nowMs: Long?,
+    previous: JsonObject? = null,
+    stored: List<JsonObject>? = null,
+): List<DeadlineReminderRow>? = batchInTrips(deadlines.map { deadline ->
+    RuleCall("deadlineReminderRowPlan", args(JsonObject(
+        basis.input(deadline) + listOfNotNull(nowMs?.let { "nowMs" to JsonPrimitive(it) }, previous?.let { "previous" to it }, stored?.let { "stored" to JsonArray(it) }),
+    )))
 }).flatMap { answer ->
     (answer.valueOrNull() as? JsonArray ?: return null).map { element ->
         val row = element as? JsonObject ?: return null
@@ -216,6 +243,29 @@ suspend fun RulebookEngine.deadlineReminderRowPlan(
                 serverTimeFields = emptyList(),
                 withWriteMetadata = false,
             ),
+            ifTaken = when (val place = row["ifTaken"]) {
+                null, JsonNull -> null
+                is JsonObject -> NoticePlace(place["id"].asText() ?: return null, place["path"].asText() ?: return null)
+                else -> return null
+            },
         )
     }
 }
+
+/**
+ * `deadlineReminderRowsToDelete({ …, nowMs, stored })` (1.188.0, point 67), for an admin only (§16): the ids of the rows about
+ * [deadline] that an admin's save takes back before the new ones are made. [stored]: every row whose `relatedId` is the deadline
+ * ([stableManagerId]), as [parseNotifications] reads them. A row that was shown is never in it. Null without an answer.
+ * iOS: no twin yet.
+ */
+suspend fun RulebookEngine.deadlineReminderRowsToDelete(
+    basis: DeadlineReminderBasis,
+    deadline: JsonObject,
+    nowMs: Long,
+    stored: List<JsonObject>,
+): List<String>? = (call("deadlineReminderRowsToDelete", args(JsonObject(
+    basis.input(deadline) + mapOf("nowMs" to JsonPrimitive(nowMs), "stored" to JsonArray(stored)),
+))).valueOrNull() as? JsonArray)?.map { it.asText() ?: return null }
+
+/** `stableManagerId(id)`: [id] as a notice about its record stores it (`relatedId`): a UUID in upper case, any other id its fixed UUID. */
+suspend fun RulebookEngine.stableManagerId(id: String): String? = call("stableManagerId", args(JsonPrimitive(id)), memo = true).valueOrNull().asText()
