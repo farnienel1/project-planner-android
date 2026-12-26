@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -24,6 +25,7 @@ import us.projectplanner.android.data.offline.MemoryOutboxFile
 import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.data.offline.ReplayBookingAccess
+import us.projectplanner.android.data.offline.SessionListsReplayReads
 import us.projectplanner.android.data.offline.cannedBookingRules
 import us.projectplanner.android.data.offline.deletePayload
 import us.projectplanner.android.data.offline.saveEntry
@@ -426,6 +428,21 @@ class BookingEditorTest {
             assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, project, own("small_work"), times))
             assertEquals("smallWorks", sink.written.last().second["jobCollection"])
         }
+    }
+
+    /** The small works that could not be read are not "none": a job seen among the projects may be stored there too. */
+    @Test fun aJobsListThatFailedSaysNothingOfAJobsKind() = runTest {
+        val viewer = ViewerState.Ready(ReadViewer(manager, emptyList(), null, enforcedReads = false, operativeOwnLeave = false))
+        val project = obj("id" to "job1", "collection" to "projects", "managerIds" to listOf("m1"))
+        suspend fun saved(failed: Int): Any? {
+            val jobs = Live.Rows(listOf(project), fromCache = failed > 0, failedSources = failed)
+            val managers = Live.Rows(emptyList(), fromCache = false, failedSources = 0)
+            loaded = SessionListsReplayReads(session, flowOf(viewer), flowOf(jobs), flowOf(managers), { flowOf(AccountLoad.RulesUnavailable) }).bookingAccess()
+            assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, mine, labour(), times))
+            return sink.written.last().second["jobCollection"]
+        }
+        assertEquals("projects", saved(failed = 0))
+        assertNull(saved(failed = 1))
     }
 
     private fun own(place: String) = EditableBooking("managerSiteBookings", "s1", obj(

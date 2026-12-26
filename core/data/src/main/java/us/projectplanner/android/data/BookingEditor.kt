@@ -418,11 +418,12 @@ class BookingEditor(
     /**
      * The collection the job with [jobId] is in (`jobCollectionForJobId` over the loaded jobs, as iOS
      * `BookingJobCollectionContext.jobCollection`). [Maybe.value] null when that is not known: no job, the jobs are not loaded,
-     * or both collections have the id. The booking then stays without one, never with the project's by guess: with that a small
-     * work's manager could no longer change it. Null without an answer.
+     * one of their lists failed (it is not empty for that), or both collections have the id. The booking then stays without one,
+     * never with the project's by guess: with that a small work's manager could no longer change it. Null without an answer.
      */
     private suspend fun jobCollectionNow(session: Session, jobId: String?): Maybe<String>? {
         val jobs = jobId?.let { loadedJobs(session) } ?: return Maybe(null)
+        if (jobs.jobsFailed) return Maybe(null)
         return engine.jobCollectionForJobId(jobId, jobs.jobIds("projects"), jobs.jobIds("smallWorks"))
     }
 
