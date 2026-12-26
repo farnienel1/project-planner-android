@@ -286,6 +286,13 @@ class AccountDeleterTest {
         assertEquals(4, backend.probes)
     }
 
+    /** Which of their companies must be handed over first is told by name. */
+    @Test fun theCompanyToHandOverIsNamed() = runTest {
+        backend.answer = DeletionHttpAnswer.Response(409, "")
+        outcome = obj("kind" to s("handoverRequired"), "message" to s(handover), "organizationId" to s("o2"), "organizationName" to s("Second Co"))
+        assertEquals(DeletionOutcome.Handover(handover, "o2", "Second Co"), deleter().press())
+    }
+
     /** A clear refusal is never turned into a deletion, whatever Firebase says; Firebase is not even asked. */
     @Test fun aClearRefusalIsNotProbed() = runTest {
         backend.gone = true

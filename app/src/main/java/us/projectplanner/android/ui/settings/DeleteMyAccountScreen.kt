@@ -148,6 +148,7 @@ class DeleteMyAccountViewModel @Inject constructor(
             formState.update { it.withStart(answer) }
         }
         organizationId = session.organizationId
+        formState.update { it.copy(organizationId = session.organizationId) }
         startJob = viewModelScope.launch {
             flow { emit(startOf(session, shared, org)) }
                 // "Couldn't load the rules — try again" has its Try again: the same question once more.
@@ -225,7 +226,7 @@ class DeleteMyAccountViewModel @Inject constructor(
         discards++
         handover?.leave()
         val known = start
-        formState.value = if (known == null) DeleteAccountForm() else DeleteAccountForm().withStart(known)
+        formState.value = DeleteAccountForm(organizationId).let { if (known == null) it else it.withStart(known) }
     }
 
     fun confirmationChanged(text: String) = formState.update { it.copy(confirmation = text) }
@@ -239,16 +240,17 @@ class DeleteMyAccountViewModel @Inject constructor(
         val pressed = form.value
         if (!pressed.canPress || blockedState.value != null) return
         val generation = discards
+        handover?.pressed()
         val sent = runner.send(id, pressed.confirmation, pressed.password, pressed.companies, pressed.typedNames) { outcome ->
             // iOS `Feedback.saved(refusal: result.failureMessage)`.
             Feedback.saved(FeedbackOutcomes.accountDeletion(outcome))
             // Deleted: the runner has already cleared the queue and signed out; the page is about to go.
-            if (outcome == DeletionOutcome.Deleted) formState.value = DeleteAccountForm()
+            if (outcome == DeletionOutcome.Deleted) formState.value = DeleteAccountForm(organizationId)
             // A visit left since the press does not get the answer (its fields were cleared).
             else if (generation == discards) {
                 formState.update { it.after(outcome) }
                 // The server names this company after all: who may take over is looked up. Another one is handed over from there.
-                if (outcome is DeletionOutcome.Handover && outcome.organizationId != null && outcome.organizationId.equals(organizationId, ignoreCase = true)) handover?.lookUpChoices()
+                if (outcome is DeletionOutcome.Handover && formState.value.isOpen(outcome)) handover?.lookUpChoices()
             }
         }
         if (sent) formState.update { it.copy(message = null, pressRulesUnavailable = false) }

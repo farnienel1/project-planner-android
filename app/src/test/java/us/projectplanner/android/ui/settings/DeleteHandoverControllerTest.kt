@@ -170,6 +170,16 @@ class DeleteHandoverControllerTest {
         assertEquals(1, alone.page.companies.size)
     }
 
+    /** "You can delete your account now" does not stand beside the answer to that press. */
+    @Test fun aPressOfDeleteTakesTheNoteAway() = runTest {
+        val run = Run(this, HandoverAnswer(SuperAdminTransferResult.Changed, DeletionStart.Delete))
+        run.choose()
+        runCurrent()
+        assertTrue(run.state.value.note is PassingOn.Note.PassedOn)
+        run.controller.pressed()
+        assertEquals(PassingOn(), run.state.value)
+    }
+
     /** The server refused a Delete with "hand over first": the choices come, and its answer is never talked over. */
     @Test fun theServersOwnHandoverBringsTheChoices() = runTest {
         val run = Run(this, HandoverAnswer(SuperAdminTransferResult.Changed, null), looked = handOver)

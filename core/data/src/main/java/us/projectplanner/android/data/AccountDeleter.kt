@@ -46,8 +46,8 @@ sealed interface DeletionOutcome {
     /** Red text under the form; the person may change what they typed and press again. */
     data class Refused(val message: String) : DeletionOutcome
 
-    /** The server says hand over super admin first, of [organizationId]: [message] in red, the Delete button goes. */
-    data class Handover(val message: String, val organizationId: String? = null) : DeletionOutcome
+    /** The server says hand over super admin first, of [organizationId], called [organizationName]: [message] in red, the Delete button goes. */
+    data class Handover(val message: String, val organizationId: String? = null, val organizationName: String? = null) : DeletionOutcome
 
     /** The server names organisations deleted with the account whose name is missing: ask for each one. */
     data class CompanyNamesNeeded(val message: String, val companies: List<CompanyToDelete>) : DeletionOutcome
@@ -228,7 +228,7 @@ class AccountDeleter(
             null -> DeletionOutcome.RulesUnavailable
             AccountDeletionAnswer.Deleted -> DeletionOutcome.Deleted
             is AccountDeletionAnswer.Error -> if (answer.ambiguous) deletedIfTheLoginIsGone(answer.message) else DeletionOutcome.Refused(answer.message)
-            is AccountDeletionAnswer.HandoverRequired -> DeletionOutcome.Handover(answer.message, answer.organizationId)
+            is AccountDeletionAnswer.HandoverRequired -> DeletionOutcome.Handover(answer.message, answer.organizationId, answer.organizationName)
             is AccountDeletionAnswer.CompanyNamesRequired ->
                 DeletionOutcome.CompanyNamesNeeded(answer.message, answer.organizations.map { CompanyToDelete(it.organizationId, it.organizationName) })
         }

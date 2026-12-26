@@ -133,6 +133,22 @@ class DeleteMyAccountContentTest {
         rule.onNodeWithTag("deleteMyAccount.submit").assertIsEnabled()
     }
 
+    /** Another of their companies has to be handed over first: it is named, and nothing is chosen for it here. */
+    @Test fun anotherCompanyToHandOverIsNamed() {
+        var form by mutableStateOf(DeleteAccountForm("o1").withStart(DeletionStart.Delete).after(DeletionOutcome.Handover(handover, "o2", "Second Co")))
+        rule.showUnderEachCondition(content = { DeleteMyAccountContent(form, blocked = null, onBack = {}) }) {
+            scrollTo("deleteMyAccount.handoverElsewhere")
+            rule.onNodeWithTag("deleteMyAccount.handoverElsewhere").assertIsDisplayed()
+                .assertTextEquals("Open Second Co, then hand over super admin in Manage Users (Change Super Admin) before you delete your account.")
+            rule.onNodeWithTag("deleteMyAccount.handoverNote").assertDoesNotExist()
+            rule.onNodeWithTag("deleteMyAccount.changeSuperAdminRow").assertDoesNotExist()
+            rule.onNodeWithTag("deleteMyAccount.submit").assertDoesNotExist()
+        }
+        rule.runOnIdle { form = DeleteAccountForm("o1").withStart(DeletionStart.Delete).after(DeletionOutcome.Handover(handover, "o2")) }
+        scrollTo("deleteMyAccount.handoverElsewhere")
+        rule.onNodeWithTag("deleteMyAccount.handoverElsewhere").assertTextEquals("Open that organisation, then hand over super admin in Manage Users (Change Super Admin) before you delete your account.")
+    }
+
     @Test fun nobodyToTakeOverSaysSoAndOfflineItCannotBeOpened() {
         var form by mutableStateOf(DeleteAccountForm().withStart(DeletionStart.Handover(handover, SuperAdminChange(emptyList(), "You need another administrator first."))).copy(passing = PassingOn(picking = true)))
         var blocked by mutableStateOf<String?>(null)
