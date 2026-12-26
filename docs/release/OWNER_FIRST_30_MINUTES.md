@@ -10,6 +10,14 @@
 
 ## 1. Now, at your Mac (about 25 minutes [Guessing])
 
+**First of all: is the company's Play Console account verified?** Google takes no app for review from an account that is not [Certain]. An organisation account needs, says Google:
+
+- the company's **D-U-N-S number** (free, from Dun & Bradstreet; a new one "can take up to 30 days"). Look for it first: an Apple developer account in the company's name was asked for the same number [Likely];
+- a government ID, and an official document of the company;
+- the company's website, phone number and email, each of which Google checks.
+
+Start that at `https://play.google.com/console`. Steps 8 to 16 need no Play Console and can be done meanwhile. If the account comes too late for 1 January, internal testing lets up to 100 people you choose install the app without the public listing; it needs your yes.
+
 Closes 4.2 and half of 4.3, and switches crash reports on. Is the app in Play Console already? Start at step 8.
 
 | Step | Do this | You should see |

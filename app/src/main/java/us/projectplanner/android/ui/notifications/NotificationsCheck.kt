@@ -34,6 +34,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.TwoSides
 import us.projectplanner.android.ui.push.notificationPromptAsked
 import us.projectplanner.android.ui.settings.CardDivider
+import us.projectplanner.android.ui.settings.SettingsCardInset
 import us.projectplanner.android.ui.settings.SettingsCard
 import us.projectplanner.android.ui.settings.SettingsFooter
 import us.projectplanner.android.ui.theme.PPColor
@@ -254,7 +255,7 @@ internal fun NotificationsCheckCard(check: NotificationsCheckUi) = Column {
                     stringResource(res, *args.toTypedArray()),
                     style = MaterialTheme.typography.bodySmall,
                     color = PPInk.Ink2,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).testTag("notificationsCheck.result"),
+                    modifier = Modifier.padding(start = SettingsCardInset, end = SettingsCardInset, bottom = 12.dp).testTag("notificationsCheck.result"),
                 )
             }
         }
@@ -274,7 +275,7 @@ internal fun NotificationsCheckCard(check: NotificationsCheckUi) = Column {
 @Composable
 private fun CheckRow(title: String, value: String, bad: Boolean, tag: String) {
     TwoSides(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp).testTag(tag),
+        Modifier.fillMaxWidth().padding(horizontal = SettingsCardInset, vertical = 11.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
         title = { Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink) },
     ) {

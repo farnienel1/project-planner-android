@@ -24,12 +24,13 @@ import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
 import us.projectplanner.android.data.MyProfileFiguresState
 import us.projectplanner.android.rulebook.MyProfileSummary
-import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.TwoSides
 import us.projectplanner.android.ui.components.figure
 import us.projectplanner.android.ui.settings.CardDivider
+import us.projectplanner.android.ui.settings.SettingsCardInset
 import us.projectplanner.android.ui.settings.SettingsCard
+import us.projectplanner.android.ui.settings.SettingsSectionTitle
 import us.projectplanner.android.ui.settings.SettingsText
 
 /** The page a figure row opens: web `MyProfileFigures.tsx` / iOS `MyProfileFiguresCard.Destination`. The line manager row opens nothing. */
@@ -46,20 +47,20 @@ fun MyProfileFiguresCard(state: MyProfileFiguresState, onFigure: (FigureDestinat
     when (state) {
         MyProfileFiguresState.Loading, MyProfileFiguresState.NotShown -> Unit
         MyProfileFiguresState.RulesUnavailable -> Column {
-            GroupTitle(stringResource(R.string.figures_title))
+            SettingsSectionTitle(stringResource(R.string.figures_title))
             SettingsCard(tag = "myProfileFigures.card") {
                 Text(
                     stringResource(R.string.engine_failed),
                     style = SettingsText.Subheadline,
                     color = PPInk.Ink,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onRetry).padding(16.dp)
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onRetry).padding(horizontal = SettingsCardInset, vertical = 16.dp)
                         .testTag("myProfileFigures.rulesUnavailable"),
                 )
             }
         }
         is MyProfileFiguresState.Ready -> Column {
             val s = state.summary
-            GroupTitle(stringResource(R.string.figures_title))
+            SettingsSectionTitle(stringResource(R.string.figures_title))
             SettingsCard(tag = "myProfileFigures.card") {
                 FigureRow(stringResource(R.string.figures_leave), figure(leaveValue(s, state.leave), state.unread.leave), if (state.unread.leave == null) leaveDetail(s, state.leave) else null, "myProfileFigures.leave") { onFigure(FigureDestination.AnnualLeave) }
                 CardDivider()
@@ -111,7 +112,7 @@ private fun qualificationsValue(s: MyProfileSummary): String {
 @Composable
 private fun FigureRow(title: String, value: String, detail: String?, tag: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = SettingsCardInset, vertical = 12.dp).testTag(tag),
         verticalAlignment = Alignment.Top,
     ) {
         TwoSides(Modifier.weight(1f), title = { Text(title, style = SettingsText.Subheadline, fontWeight = FontWeight.Medium, color = PPInk.Ink) }) {
@@ -131,7 +132,7 @@ private fun FigureRow(title: String, value: String, detail: String?, tag: String
 @Composable
 private fun LineManagerRow(s: MyProfileSummary) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).semantics(mergeDescendants = true) {}.testTag("myProfileFigures.lineManager"),
+        Modifier.fillMaxWidth().padding(horizontal = SettingsCardInset, vertical = 12.dp).semantics(mergeDescendants = true) {}.testTag("myProfileFigures.lineManager"),
         verticalAlignment = Alignment.Top,
     ) {
         val title = if (s.lineManagers.size > 1) R.string.figures_line_managers else R.string.figures_line_manager

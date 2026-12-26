@@ -72,6 +72,7 @@ import us.projectplanner.android.ui.components.spokenAsHeading
 import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.settings.CardDivider
+import us.projectplanner.android.ui.settings.SettingsCardInset
 import us.projectplanner.android.ui.settings.SaveNoteLine
 import us.projectplanner.android.ui.settings.SettingsCard
 import us.projectplanner.android.ui.settings.SettingsFooter
@@ -245,7 +246,7 @@ private fun ColumnScope.Window(d: HoursDraft, day: String) {
 private fun CountsAsRow(d: HoursDraft, day: String, box: WeekendCountsAs) {
     val shown = stringResource(R.string.hours_worded, box.hours)
     FlowRow(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().padding(horizontal = SettingsCardInset, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
@@ -331,7 +332,7 @@ private fun ExampleLine(line: WeekendExample.Line, accent: Color) {
 
 @Composable
 private fun Block(content: @Composable ColumnScope.() -> Unit) =
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+    Column(Modifier.fillMaxWidth().padding(horizontal = SettingsCardInset, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
 
 @Composable
 private fun Title(text: String) = Text(text, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.spokenAsHeading())

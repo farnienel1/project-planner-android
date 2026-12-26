@@ -368,7 +368,8 @@ private fun Modifier.pinch(key: Any, onZoom: (Float, Offset) -> Unit): Modifier 
  */
 @Composable
 private fun Zoomed(key: Any, tag: String, down: (Float, Float) -> Unit, content: @Composable (Float, Dp, Dp) -> Unit) {
-    var zoom by remember(key) { mutableFloatStateOf(1f) }
+    // Kept when the phone is turned, as the place in the file is (known issue #980).
+    var zoom by rememberSaveable(key) { mutableFloatStateOf(1f) }
     val sideways = rememberScrollState()
     val pinched = Modifier.pinch(key) { change, at ->
         val next = (zoom * change).coerceIn(1f, MAX_VIEWER_ZOOM)
@@ -483,7 +484,7 @@ private class OpenPdf(private val descriptor: ParcelFileDescriptor, private val 
  * whose header looked like an image but that the phone then can't decode shows [failed].
  */
 @Composable
-private fun FittedImage(file: File, failed: @Composable () -> Unit) {
+internal fun FittedImage(file: File, failed: @Composable () -> Unit) {
     // null: decoding; Result.failure: the phone couldn't decode it.
     val image by produceState<Result<ImageBitmap>?>(null, file) {
         value = withContext(Dispatchers.IO) { decodeSampled(file, MAX_IMAGE_EDGE_PX) }?.let { Result.success(it) }

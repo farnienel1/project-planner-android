@@ -9,19 +9,21 @@ reviewed. Its tools are in `docs/coordinator/` (start with its `README.md`). "St
 it is history.
 
 **Where it stands.** **81 of the 82 screens** are ✅ in the checklist. The last one, A78 (error reports), waits for the owner to switch Crashlytics
-on. Rulebook **1.192.0** is the newest taken (branch `sync-1.192.0`). **When the iPhone's main moves again, compare from `970d14b8`**; its screens stay as they
+on. Rulebook **1.194.2** is the newest taken (branch `sync-1.194.2`). **When the iPhone's main moves again, compare from `970d14b8`**; its screens stay as they
 are until after launch. **The owner has tried none of it on a real phone yet**, so what is left on the launch
-checklist is his: the walkthrough on a phone, Firebase and Google Play. The launch checklist stands at 104 of 134 lines (78%). Launch stays 1 January. What a user would miss is
+checklist is his: the walkthrough on a phone, Firebase and Google Play. The launch checklist stands at 108 of 134 lines (81%). Launch stays 1 January, **but the company's Play Console
+account is not verified yet (26 Dec), and Google reviews nothing before it is**. The whole-app walk (`whole-app-walk.yml`) goes through the app on a phone emulator with test accounts. What a user would miss is
 `docs/reports/NOT_FINISHED_25DEC.md`; the owner's shortest page is `docs/release/OWNER_FIRST_30_MINUTES.md`.
 
-**Like for like (asked by the owner on 26 Dec), counted from the notes and not by a new look at both phones.** With the 43 cures of branch `like-the-iphone` in:
-**44 of 82 screens** have no visible difference noted; 14 differ only where the rulebook or the website decides against the iPhone (kept so on purpose); 24 still have a small one,
-most of them waiting for the owner, the website or the rulebook. On the owner's list in the web/iPhone chat, Android stays as it is until answered: #690, #797, #843, #888, #1040, #1050,
-#1460 and #150.
+**Like for like (asked by the owner on 26 Dec), counted from the notes and not by a new look at both phones.** **64 of 82 screens** are settled: no visible difference
+noted, or kept on purpose because the rulebook or the website decides against the iPhone (61 at 18:28 on 26 Dec, then A1, A10 and A53). 18 still have a small one: some wait for the website's next versions
+(among them the records per company), four for the owner, a few need words nobody has written yet. On the owner's list in the web/iPhone chat, Android stays as it is until answered: #690, #797, #843, #888,
+#1040, #1050, #1460 and #150.
 
 **The web/iPhone chat's list of 189 smaller faults** (private to the owner) was checked number by number against Android. The owner agreed the points on 26 Dec; rulebooks
-1.186.0 to 1.192.0 brought the functions and each is built. **Still to come:** 1.193.0 (two sentences, and every letter on PDFs), then one record per person per company (mobile, photo,
-trade, start date, leave figures, "Timesheets on"): nothing is built on that record before its version is on web's main.
+1.186.0 to 1.194.2 brought the functions and each is built (1.194.2's overtime report pages come in the pull request after this one). **Still to come:** 1.196.0 in one step (it holds 1.195.0): one record per person per company (mobile, photo,
+trade, start date, leave figures, "Timesheets on"), the Date Overview's range, Warnings while they are read, the words round the logo, the order of leave requests, no Super Admin without an app login;
+then 1.196.1 (security rules only) and 1.197.0 (small). Nothing is built on a version before it is on web's main.
 
 **What to do next, in this order:** (1) faults the owner or the whole-app walk (`whole-app-walk.yml`) finds; (2) a new rulebook version once it is on web's main, with what waits for it; (3) after launch, what
 the known issues list says "after the launch".
