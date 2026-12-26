@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -22,6 +23,7 @@ import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.SandboxRulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.bookingLoadStart
+import us.projectplanner.android.rulebook.normalizeEmploymentType
 import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.text
@@ -109,7 +111,8 @@ class OrganizationDataTest {
 
     /** Known issue #594: a member whose users document names another company is on the roster, at their level here. */
     @Test fun somebodyWhoOpenedTheirOtherCompanyLastIsOnTheRoster() = runTest(timeout = 120.seconds) {
-        val visitor = doc("visitor-uid", "organizationId" to "orgB", "email" to "vi@example.test", "role" to "admin", "firstName" to "Vi", "assignedManagerUserIds" to listOf("boss-b"))
+        val visitor = doc("visitor-uid", "organizationId" to "orgB", "email" to "vi@example.test", "role" to "admin", "firstName" to "Vi", "assignedManagerUserIds" to listOf("boss-b"),
+            "payBasis" to "day", "dayRate" to 999, "employmentType" to "paye")
         val listener = FakeListener(stored + mapOf(
             "organization" to listOf(doc("orgA", "creatorUserId" to "admin-uid", "members" to mapOf("admin-uid" to "admin", "op-uid" to "operative", "visitor-uid" to "operative", "gone-uid" to "manager"))),
             "users/visitor-uid" to listOf(visitor),
@@ -120,6 +123,9 @@ class OrganizationDataTest {
         assertEquals(listOf("admin-uid", "op-uid", "visitor-uid"), roster.items.map { it.text("id") })
         val row = roster.items.last()
         assertEquals("Vi", row.text("firstName"))
+        // Owner, 26 Dec 2026: what the other company pays them, and how, is never used here (`organizationPayPerson`).
+        assertTrue(row["dayRate"].toString(), (row["dayRate"] ?: JsonNull) == JsonNull)
+        assertEquals("self_employed", engine.normalizeEmploymentType(row.text("employmentType")))
         // An admin of their own company, an operative in this one.
         val role = engine.taskViewerRole(row)!!
         assertEquals(listOf(true, false, false), listOf("isOperativeMode", "isManager", "isAdmin").map { role[it].toString() == "true" })

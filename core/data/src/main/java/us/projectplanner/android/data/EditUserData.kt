@@ -41,6 +41,7 @@ import us.projectplanner.android.rulebook.memberNameWriterManagesOperative
 import us.projectplanner.android.rulebook.operativesManagerWritesAccepted
 import us.projectplanner.android.rulebook.ownCompanyIsAnother
 import us.projectplanner.android.rulebook.organizationMemberActive
+import us.projectplanner.android.rulebook.payNotReadMessage
 import us.projectplanner.android.rulebook.permissionLevelOf
 import us.projectplanner.android.rulebook.permissionToggleRows
 import us.projectplanner.android.rulebook.resolveSensitiveProfile
@@ -222,6 +223,11 @@ sealed interface EditUserState {
         val superAdminChange: SuperAdminChange? = null,
         /** False: this viewer may not read whether the person is active here ([ActiveHere.NotTold]), so the page does not say. */
         val activeKnown: Boolean = true,
+        /**
+         * `PAY_NOT_READ_MESSAGE` (1.189.0): this company's pay for somebody of another company could not be read, so the page
+         * is only this and Retry, and nothing is saved ([UserEditor]): what is not known is never "no rate" or "Not set".
+         */
+        val payNotRead: String? = null,
     ) : EditUserState
 }
 
@@ -348,8 +354,8 @@ internal fun sensitiveRead(engine: RulebookEngine, listener: PlannedListener, se
  * edit them, others view): their name, line managers, user type and Active are this company's own to change ([UserEditor]), and
  * `organizationMemberActive` says whether they are active here. What is on their one account stays with their own company
  * (`homeCompanyEditRefusal`, 1.179.0, P796): the toggles, trade, leave settings and mobile are refused at save, the photo
- * before its upload ([ProfilePhotoSaver]). `userDeleteRefusal` keeps Delete away. Their pay is [editPay]'s, told whose account
- * it is (P811), and their email is to read, with the same words ([emailRefusal]). Not on the page: their VAT and UTR
+ * before its upload ([ProfilePhotoSaver]). `userDeleteRefusal` keeps Delete away. Their pay is [editPay]'s, this company's own
+ * (P811, 1.189.0), and their email is to read, with the same words ([emailRefusal]). Not on the page: their VAT and UTR
  * (`sensitiveProfileBoxesShown`, 1.187.0) and, until after the launch, Change Super Admin on the viewer's own page in a second company.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -552,7 +558,7 @@ class EditUserData(
 
         // Shown where the viewer may see the pay; not while it is still loading.
         val pay = summary.paySource?.let { source ->
-            editPay(engine, session, stored, person, level, access.canEdit, source, inputs.rowInputs.history, creatorDoc, Instant.ofEpochMilli(nowMs()).toString()) ?: return unavailable
+            editPay(engine, session, stored, level, access.canEdit, source, inputs.rowInputs.history, creatorDoc, Instant.ofEpochMilli(nowMs()).toString()) ?: return unavailable
         }
 
         // As the iPhone's camera; of somebody whose own company is another one [ProfilePhotoSaver] then says whose it is to change.
@@ -564,7 +570,8 @@ class EditUserData(
         val superAdminChange = if (isSelf && !people.visiting) (superAdminOffer(engine, viewerRow, stored, creatorUserId, roster, session.organizationId) ?: return unavailable).change else null
 
         return EditUserState.Ready(
-            summary = summary.copy(person = person),
+            // Pay the security rules refuse is not this viewer's to see (1.189.0): no rate, history or type, and the rest is saved.
+            summary = summary.copy(person = person, pay = if (summary.payUnread == OtherCompanyPayUnread.Refused) ProfilePay.Hidden else summary.pay),
             stored = stored,
             person = person,
             roster = roster,
@@ -613,6 +620,7 @@ class EditUserData(
             canChangeEmail = typesEmail && emailElsewhere == null,
             emailElsewhereMessage = emailElsewhere,
             canChangeOwnEmail = access.canEdit && isSelf && person.flag("ghost") != true,
+            payNotRead = if (summary.payUnread == OtherCompanyPayUnread.Failed) engine.payNotReadMessage() ?: return unavailable else null,
         )
     }
 

@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onStart
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -21,9 +22,17 @@ import us.projectplanner.android.rulebook.text
 internal data class OwnPay(val profile: JsonObject?, val loaded: Boolean, val refused: Boolean = false)
 
 /**
+ * Whether this `rateHistoryQueryPlan` reads the rate changes of the person [id]. It leaves out somebody whose pay the viewer may
+ * not see: their rate changes are then not known, never "none".
+ */
+internal fun JsonObject.asksHistoryOf(id: String?): Boolean = text("kind") == "all" ||
+    listOf("userIds", "operativeIds").any { name -> (this[name] as? JsonArray).orEmpty().any { (it as? JsonPrimitive)?.content == id } }
+
+/**
  * The person's own private pay, live, wherever it is stored (RULEBOOK §8, P495; web `profileFrom`, iOS's overlay): under
  * their own id, else under a login id they had before. `personPayProfileIds` names the ids and `personPayProfile` picks.
- * The ids the roster's read ([RosterPayProfiles.Read]) did not give are read one by one, only when the answer needs them.
+ * The ids the roster's read ([RosterPayProfiles.Read]) neither gave nor answered for are read one by one, only when the
+ * answer needs them: also somebody whose pay the plan did not ask for, so the server says whether the viewer may have it.
  *
  * A former id the server refuses has no profile here, as on web (`readOwnPayProfile`) and the iPhone (`ownPayRecord`):
  * its users document is gone, so the security rules hide it from the person, and it is not asked for again
@@ -35,14 +44,15 @@ internal class OwnPayProfile(private val engine: RulebookEngine, private val lis
 
     /** Null in the flow: no rulebook answer. */
     suspend fun read(person: JsonObject, roster: RosterPayProfiles): Flow<OwnPay?> {
-        val known = when (roster) {
+        val read = when (roster) {
             RosterPayProfiles.Off -> return flowOf(OwnPay(null, loaded = true))
             RosterPayProfiles.RulesUnavailable -> return flowOf(null)
             RosterPayProfiles.Loading, RosterPayProfiles.SwitchLoading, is RosterPayProfiles.Unavailable -> return flowOf(OwnPay(null, loaded = false))
-            is RosterPayProfiles.Read -> roster.bySubject
+            is RosterPayProfiles.Read -> roster
         }
+        val known = read.bySubject
         val ids = engine.personPayProfileIds(person) ?: return flowOf(null)
-        val others = ids.filterNot(known::containsKey)
+        val others = ids.filterNot { it in known || it in read.answered.orEmpty() }
         val first = pick(person, known.values, others) ?: return flowOf(null)
         if (first.loaded) return flowOf(first)
         val own = person.text("id")

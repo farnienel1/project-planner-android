@@ -224,7 +224,7 @@ class TimesheetExportReads(
         val ids = engine.overtimePersonIds(person, b.users, b.operatives) ?: return none
         val plan = engine.rateHistoryQueryPlan(viewer, listOf(subject), roster, privatePay = profiles !is RosterPayProfiles.Off) ?: return none
         val history = engine.textConstant("PAY_RATE_HISTORY_COLLECTION") ?: return none
-        val rates = when (plan.text("kind")) {
+        val rates = if (!plan.asksHistoryOf(id)) null else when (plan.text("kind")) {
             "all" -> whole(history, wholeHistory)
             "people" -> server(
                 this.pay.live(history, "userId", plan.texts("userIds")) + this.pay.live(history, "operativeId", plan.texts("operativeIds")),

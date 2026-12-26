@@ -98,7 +98,7 @@ class TeamTimesheetFactsTest {
     private val session = Session("mia", "mia@example.test", "orgA", "Acme", "Europe/London", "manager", json("""{"id":"mia"}"""), json("{}"))
     private fun TestScope.facts(rules: Map<String, (JsonArray) -> JsonElement> = this@TeamTimesheetFactsTest.rules): TeamTimesheetFacts {
         val engine = CannedEngine(rules)
-        return TeamTimesheetFacts(engine, OrganizationData(engine, Nothing(), session, flowOf(null), flowOf(emptyList()), backgroundScope, nowMs = { 1796724000000L }), session)
+        return TeamTimesheetFacts(engine, OrganizationData(engine, Nothing(), session, flowOf(null), flowOf(emptyList()), backgroundScope, nowMs = { 1796724000000L }), session, Nothing())
     }
 
     @Test fun onlyTheRecentPayRunsAreCheckedForBookingChanges() = runTest(UnconfinedTestDispatcher()) {
@@ -138,6 +138,17 @@ class TeamTimesheetFactsTest {
         assertEquals("""["2026-11-30"]""", totals["timesheetDays"].toString())
         assertEquals("""{"e1":"fp"}""", totals["entryFingerprints"].toString())
         assertEquals("a list needs no signature pictures", "false", totals.getValue("sheet").word("read"))
+    }
+
+    /** Whoever this viewer was given no pay for: nothing is asked about their sheets, and everybody else's are as always. */
+    @Test fun nothingIsWorkedOutForSomebodyWhosePayWasNotGiven() = runTest(UnconfinedTestDispatcher()) {
+        val sheets = listOf(sheet("a", "2026-12-07"), sheet("b", "2026-12-07", "pat"))
+        val pat = json("""{"id":"pat","email":"pat@example.test"}""")
+        val unread = live.copy(people = users + pat, payUnread = setOf("ollie"))
+        assertEquals(setOf("b"), facts().changes(base, unread, sheets, "2026-11-30")!!.keys)
+        assertEquals(setOf("b"), facts().figures(base, unread, sheets, "GBP")!!.keys)
+        assertEquals(listOf("b"), asked.first { it.first == "payrunSnapshotBookingChanges" }.second.getValue("sheets").jsonArray.map { it.word("documentId") })
+        assertEquals(listOf("pat"), asked.filter { it.first == "timesheetPayrollLines" }.map { it.second.getValue("person").word("id") })
     }
 
     @Test fun noAnswerIsNeverAnEmptyList() = runTest(UnconfinedTestDispatcher()) {

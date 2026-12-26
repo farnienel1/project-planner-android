@@ -155,12 +155,19 @@ internal class PeopleFinder(private val engine: RulebookEngine, private val orga
      * see ([payShown]): their [stored] users document with the pay profile that counts for them over it while private pay is
      * on (`personPayProfile`, `overlayPayProfile`), as this company pays them (`organizationPayPerson`). Pay only the phone's
      * cache could give is used as it is held; somebody whose pay could not be read has no rate here, never an older one.
+     * [visitors]: this company's profiles of the people whose own company is another one, while private pay is off (1.189.0).
      */
-    suspend fun rates(people: List<JsonObject>, stored: List<StoredDocument>, profiles: RosterPayProfiles): FilterFacts {
+    suspend fun rates(
+        people: List<JsonObject>, stored: List<StoredDocument>, profiles: RosterPayProfiles, visitors: VisitorsPay = VisitorsPay.Known(emptyMap(), read = false),
+    ): FilterFacts {
         val bySubject = when (profiles) {
             RosterPayProfiles.Loading, RosterPayProfiles.SwitchLoading -> return FilterFacts.Loading
             RosterPayProfiles.RulesUnavailable -> return FilterFacts.RulesUnavailable
-            RosterPayProfiles.Off -> null
+            RosterPayProfiles.Off -> when (visitors) {
+                VisitorsPay.Loading -> return FilterFacts.Loading
+                VisitorsPay.RulesUnavailable -> return FilterFacts.RulesUnavailable
+                is VisitorsPay.Known -> visitors.bySubject.takeIf { it.isNotEmpty() }
+            }
             is RosterPayProfiles.Read -> profiles.bySubject
             is RosterPayProfiles.Unavailable -> profiles.cached
         }

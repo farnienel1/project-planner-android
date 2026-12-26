@@ -156,7 +156,7 @@ data class StartDays(val today: String, val tomorrow: String)
 
 /** The pay rows as shown (iOS `ManageUserDayRateEditRow`, "Employment type", "Employment date", "Previous day rates"). */
 data class EditPayUi(
-    /** "paye" or "self_employed", the draft's until saved. */
+    /** "paye" or "self_employed", the draft's until saved; blank while nobody has chosen one ([typeNotSet]). */
     val employmentType: String,
     val employmentDate: String,
     val hourly: Boolean,
@@ -169,8 +169,8 @@ data class EditPayUi(
     val previousRates: List<PreviousRate>,
     /** A rate is typed and not saved yet: the field keeps it; else it follows the stored one. */
     val rateEdited: Boolean = false,
-    /** In the place of the rate: where it is changed ([EditPay.elsewhereMessage]). */
-    val elsewhereMessage: String? = null,
+    /** "Not set": what the type says, and the picker offers, while none is stored in this company ([EditPay.typeNotSet]). */
+    val typeNotSet: String? = null,
 )
 
 /** The Change user type sheet (iOS `changeUserTypeSheet`). [rows] null: no rulebook answer. */
@@ -380,8 +380,8 @@ data class EditUserUi(
      */
     val showsDelete: Boolean get() = loaded.canDelete
 
-    /** iOS: Save greyed out while saving, with nothing changed, blocked by the line manager rule, offline, or before the pay is read. */
-    val canSave: Boolean get() = loaded.canEdit && hasChanges && online && !saving && !saveBlocked && loaded.summary.pay !is ProfilePay.Loading
+    /** iOS: Save greyed out while saving, with nothing changed, blocked by the line manager rule, offline, or before the pay is read. Never while it could not be read ([EditUserState.Ready.payNotRead]). */
+    val canSave: Boolean get() = loaded.canEdit && hasChanges && online && !saving && !saveBlocked && loaded.summary.pay !is ProfilePay.Loading && loaded.payNotRead == null
 }
 
 /** What Edit user's buttons, switches and sheets do ([EditUserController]; a no-op set in tests). */
@@ -409,7 +409,7 @@ interface EditUserActions {
     fun setSurname(text: String) = Unit
     fun setMobile(text: String) = Unit
     fun setEmail(text: String) = Unit
-    /** The employment type picked and the rate typed; both are asked about on Save ([PayQuestion]). */
+    /** The employment type picked (blank: "Not set" again) and the rate typed; both are asked about on Save ([PayQuestion]). */
     fun setEmploymentType(type: String) = Unit
     fun setRate(text: String) = Unit
     /** Cancel on a [PayQuestion], or OK on "PAYE day rate". */
@@ -591,7 +591,7 @@ class EditUserController(
     }
 
     private fun payUi(pay: EditPay, d: EditUserDraft, rateError: String?) = EditPayUi(
-        employmentType = d.employmentType ?: pay.terms.type,
+        employmentType = d.employmentType ?: if (pay.typeNotSet == null) pay.terms.type else "",
         employmentDate = pay.employmentDate,
         hourly = pay.amount.basis == HOURLY,
         rateText = d.rateText ?: rateOpened(pay),
@@ -601,7 +601,7 @@ class EditUserController(
         rateError = rateError,
         previousRates = pay.previousRates,
         rateEdited = d.rateText != null,
-        elsewhereMessage = pay.elsewhereMessage,
+        typeNotSet = pay.typeNotSet,
     )
 
     private fun name(loaded: EditUserState.Ready, d: EditUserDraft): NameEdit =
@@ -657,7 +657,8 @@ class EditUserController(
             retryEmail = d.rowEmail.takeIf { d.rowLeft != null },
             pay = loaded.pay?.takeIf { it.canChange }?.let { pay ->
                 EditPayChange(
-                    employmentType = d.employmentType?.takeIf { it != pay.terms.type },
+                    // Chosen for the first time in this company, self-employed is a change too (1.189.0).
+                    employmentType = d.employmentType?.takeIf { it != pay.terms.type || pay.typeNotSet != null },
                     rate = rate,
                 ).takeIf { it.any }
             },
@@ -747,7 +748,7 @@ class EditUserController(
     override fun setSurname(text: String) = edited { it.copy(surname = text) }
     override fun setMobile(text: String) = edited { it.copy(mobile = text) }
     override fun setEmail(text: String) = edited { it.copy(email = text) }
-    override fun setEmploymentType(type: String) = edited { it.copy(employmentType = type) }
+    override fun setEmploymentType(type: String) = edited { it.copy(employmentType = type.ifEmpty { null }) }
 
     /** The last rate typed, being read for "PAYE day rate". */
     private var payeRate: Job? = null
@@ -853,14 +854,16 @@ class EditUserController(
             }
             val edit = edit(loaded, d, rate.change)
             val change = edit.pay
-            val newType = change?.employmentType
+            // From "Not set" to self-employed changes no terms, so there is no day to ask for (as web).
+            val newType = change?.employmentType?.takeIf { it != loaded.pay?.terms?.type }
             val required = if (edit.checksRate) rules.rateRequired(loaded.pay, change) else Answered<String>(null)
             val refused = required?.value
-            val days = if (change != null) rules.startDays(session.timeZone) else null
+            val asksDay = newType != null || change?.rate != null
+            val days = if (asksDay) rules.startDays(session.timeZone) else null
             val stopsSelfBook = if (asksSelfBook) rules.stopsSelfBooking(loaded.person, UserEditor.draftPerson(loaded.person, edit, null), loaded.roster) else false
             saving.value = false
             when {
-                required == null || stopsSelfBook == null || (change != null && days == null) -> refusal.value = RULES_UNAVAILABLE
+                required == null || stopsSelfBook == null || (asksDay && days == null) -> refusal.value = RULES_UNAVAILABLE
                 refused != null -> refuseRate(refused)
                 stopsSelfBook == true -> asking.update { it.copy(question = PayQuestion.SelfBookOff) }
                 newType != null -> asking.update { it.copy(question = PayQuestion.ConfirmEmployment(newType)) }

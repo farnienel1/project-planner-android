@@ -241,7 +241,7 @@ class QualificationsEditor(
 
     private suspend fun mayPutPayOn(session: Session, person: JsonObject): Boolean? {
         val level = engine.permissionLevelOf(person) ?: return null
-        return engine.mayChangePay(session, person.text("id").orEmpty(), level)
+        return engine.mayChangePay(session, person.text("id").orEmpty(), level, ownCompanyOf(session, person))
     }
 
     /**

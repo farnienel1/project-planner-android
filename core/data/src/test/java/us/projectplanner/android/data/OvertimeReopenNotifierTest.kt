@@ -228,13 +228,31 @@ class OvertimeReopenNotifierTest {
         records = reviews("bea")
         stored["platformConfig/app"] = found(Json.parseToJsonElement("""{"privatePayOrganizationIds":["org"]}"""))
         val bea = JsonObject(booking("labour") + ("operativeId" to JsonPrimitive("U-2")))
-        // No profile to read (this viewer may not): the row as it is, and nobody is told.
+        // No profile stored: the row as it is, and nobody is told.
         assertEquals(NoticeReport(), notifier().send(change(before = bea)))
         assertTrue(sink.written.isEmpty())
         val profile = engine.call("payProfilePath", JsonArray(listOf(JsonPrimitive("org"), JsonPrimitive("U-2"))), false)
         stored[(profile as RuleAnswer.Value).json.jsonPrimitive.content] = found(Json.parseToJsonElement("""{"subjectId":"U-2","employmentType":"paye"}"""))
         assertEquals(NoticeReport(written = 1), notifier().send(change(before = bea)))
         assertEquals(toThePerson + ("userId" to "U-2"), sink.written.single().second)
+        assertEquals(emptyList<String>(), unanswered)
+    }
+
+    /**
+     * A pay type that could not be read is not known: the row (which has none for somebody whose pay is private, or whose own
+     * company is another one) decides nothing. Failed before: the first change was told, the second read as self-employed.
+     */
+    @Test fun aPayTypeThatCannotBeReadDecidesNothing() = runTest {
+        context.opened(Open("ADM"))
+        records = reviews("labour")
+        val offline = DocumentRead.Failed(IllegalStateException("offline"))
+        stored["platformConfig/app"] = offline
+        assertEquals("the switch", NoticeReport(rulesUnavailable = true), notifier().send(change()))
+        stored["platformConfig/app"] = found(Json.parseToJsonElement("""{"privatePayOrganizationIds":["org"]}"""))
+        stored["organizations/org/payProfiles/U-2"] = offline
+        val bea = JsonObject(booking("labour") + ("operativeId" to JsonPrimitive("U-2")))
+        assertEquals("their pay profile", NoticeReport(rulesUnavailable = true), notifier().send(change(before = bea)))
+        assertTrue(recordReads.isEmpty() && sink.written.isEmpty())
         assertEquals(emptyList<String>(), unanswered)
     }
 

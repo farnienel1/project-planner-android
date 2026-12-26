@@ -3,6 +3,9 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -40,12 +43,15 @@ class AnchoredPeopleTest {
         assertEquals(listOf("users/vi", "users/gone", "users/wes"), reads.asked)
     }
 
-    /** The document goes on as stored, the other company's rate and active flag too; only the level is this company's. */
-    @Test fun onlyTheLevelIsThisCompanys() = runTest {
+    /**
+     * The document goes on as stored, its active flag too, with this company's level and without the other company's rate
+     * (owner, 26 Dec 2026: a rate of another company is never used).
+     */
+    @Test fun theLevelIsThisCompanysAndTheOtherCompanysRateIsGone() = runTest {
         val vi = (read(organization("vi" to "manager")) as AnchoredPeopleRead.Read).documents.single().data
         val toggles = mapOf("adminAccess" to false, "manager" to true, "operativeMode" to false, "timesheetSelfSign" to false).mapValues { JsonPrimitive(it.value) }
         assertEquals(
-            JsonObject(stored("vi") + toggles + mapOf(
+            JsonObject(stored("vi") - "dayRate" + toggles + mapOf(
                 "role" to JsonPrimitive("manager"), "isSuperAdmin" to JsonPrimitive(false), "permissions" to JsonObject(toggles + ("materials" to JsonPrimitive(true))),
             )),
             vi,
@@ -55,11 +61,19 @@ class AnchoredPeopleTest {
         assertEquals(reads.documents["users/wes"], (read(organization("wes" to "operative")) as AnchoredPeopleRead.Read).documents.single().data)
     }
 
-    /** A document that stores no company is this company's, as on web and iPhone: its own level and toggles stay. */
-    @Test fun somebodyWithNoCompanyStoredIsAtHomeHere() = runTest {
-        reads.documents["users/wes"] = JsonObject(stored("wes") - "organizationId")
-        assertEquals(reads.documents["users/wes"], (read(organization("wes" to "operative")) as AnchoredPeopleRead.Read).documents.single().data)
-        assertEquals(PersonHere(StoredDocument("wes", reads.documents.getValue("users/wes")), visiting = false), engine.personHere("org-1", StoredDocument("wes", reads.documents.getValue("users/wes")), "operative", "ada"))
+    /**
+     * A document that stores no company is this company's, as on web and iPhone: its pay stays. Its level is the one on this
+     * company's own list (1.189.0): the flags on the account say Super Admin, and nobody is that here because of them.
+     */
+    @Test fun somebodyWithNoCompanyStoredIsAtHomeHereAtTheLevelOnThisCompanysList() = runTest {
+        val wes = JsonObject(stored("wes") - "organizationId")
+        reads.documents["users/wes"] = wes
+        val here = (read(organization("wes" to "operative")) as AnchoredPeopleRead.Read).documents.single().data
+        assertEquals(listOf("operative", false, false, 999), listOf("role", "isSuperAdmin", "adminAccess", "dayRate").map { key ->
+            (here.getValue(key) as JsonPrimitive).let { it.booleanOrNull ?: it.intOrNull ?: it.content }
+        })
+        assertEquals(JsonPrimitive(true), here.getValue("permissions").jsonObject["operativeMode"])
+        assertEquals(PersonHere(StoredDocument("wes", here), visiting = false), engine.personHere("org-1", StoredDocument("wes", wes), "operative", "ada"))
         assertEquals(true, engine.personHere("org-1", StoredDocument("vi", stored("vi")), "operative", "ada")?.visiting)
     }
 
@@ -102,8 +116,23 @@ class AnchoredPeopleTest {
         assertEquals(setOf(UnreadPerson("wes", refused = true), UnreadPerson("xan", refused = false), UnreadPerson("yve", refused = false)), found.unread.toSet())
     }
 
+    /** The Payrun Snapshot's own additions to the roster: this company's names, and the account's when there are none to read. */
+    @Test fun theyHaveTheNameThisCompanyGaveThem() = runTest {
+        val rules = ReportWorld().engine
+        val people = listOf(figuresObj("id" to "vi", "firstName" to "Violet", "surname" to "Vale"), figuresObj("id" to "wes", "firstName" to "Wes", "surname" to "West"))
+        assertEquals("no entries", people, rules.namedHere(reads, "org-1", people))
+        reads.collections["organizations/org-1/memberNames"] = listOf(StoredDocument("VI", figuresObj("firstName" to "Vi", "surname" to "Vane")))
+        assertEquals(listOf(figuresObj("id" to "vi", "firstName" to "Vi", "surname" to "Vane"), people[1]), rules.namedHere(reads, "org-1", people))
+        reads.failing += "organizations/org-1/memberNames"
+        assertEquals("not read", people, rules.namedHere(reads, "org-1", people))
+        for (missing in listOf("MEMBER_NAMES_COLLECTION", "applyMemberNames")) {
+            reads.failing.clear()
+            assertEquals(missing, null, ReportWorld().engine.apply { answers -= missing }.namedHere(reads, "org-1", people))
+        }
+    }
+
     @Test fun noAnswerFromTheRulesIsNeverGuessed() = runTest {
-        for (function in listOf("rosterMembersForOrganization", "organizationLineManagerFields", "organizationLevelFor", "effectivePermissions")) {
+        for (function in listOf("rosterMembersForOrganization", "organizationLineManagerFields", "organizationLevelFor", "effectivePermissions", "organizationPayPerson")) {
             val broken = ReportEngine(*rosterAnswers).apply { answers -= function }
             assertEquals(function, AnchoredPeopleRead.RulesUnavailable, AnchoredPeople(broken, reads, "org-1").read(listOf(ada), organization("vi" to "manager"), "ada"))
         }
