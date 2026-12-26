@@ -37,7 +37,7 @@ class ToolboxRecipientRemoverTest {
         "healthSafetyDocumentIds" to { _ -> JsonArray(listOf(JsonPrimitive("healthSafety_projects_p1"))) },
         "normalizeDocumentId" to { a -> JsonPrimitive(a[0].key()) },
         "parseHealthSafetyDocument" to { a ->
-            JsonObject(a[0].jsonObject + ("issues" to JsonArray(a[0].jsonObject["issues"]!!.jsonArray.map { row ->
+            JsonObject(a[0].jsonObject + ("issues" to JsonArray((a[0].jsonObject["issues"] as? JsonArray).orEmpty().map { row ->
                 val publishAt = row.jsonObject["publishAt"]?.jsonObject?.get("seconds")?.jsonPrimitive?.content?.toLong()
                 JsonObject(row.jsonObject + ("publishAtMs" to JsonPrimitive(publishAt?.let { it * 1_000 })))
             })))
