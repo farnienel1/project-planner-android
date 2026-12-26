@@ -27,6 +27,7 @@ import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.ownLeaveRemoveCopy
 import us.projectplanner.android.rulebook.ownLeaveRemoveOutcomeText
+import us.projectplanner.android.rulebook.number
 import us.projectplanner.android.rulebook.text
 
 /** What a change to the person's own leave did ([OwnLeaveChanger]). */
@@ -96,7 +97,7 @@ class OwnLeaveChanger(
         blocked(OwnLeaveChangeAction.CANCEL_REQUEST)?.let { return it }
         val path = path(basis, record) ?: return LeaveChangeResult.RulesUnavailable
         val fields = engine.holidayCancellationRequestWriteFields(basis.uid, now())?.value ?: return LeaveChangeResult.RulesUnavailable
-        val notice = notice(basis, record) ?: return LeaveChangeResult.RulesUnavailable
+        val notice = notice(basis, record, fields) ?: return LeaveChangeResult.RulesUnavailable
         val org = basis.organizationId.trim()
         val id = path.substringAfterLast('/')
         // A late answer waits until the notice has been handed over (held or sent), so it can always release it.
@@ -254,7 +255,7 @@ class OwnLeaveChanger(
      * record's own days, the requester's name from `leaveRequesterName` ([LeaveRequestBasis.requesterName]). Null when
      * the record has no first day.
      */
-    private fun notice(basis: LeaveRequestBasis, record: JsonObject): DeferredLeaveNotice? {
+    private fun notice(basis: LeaveRequestBasis, record: JsonObject, fields: LeaveChangeFields): DeferredLeaveNotice? {
         val start = record.text("startDayKey") ?: return null
         return DeferredLeaveNotice(
             holidayId = record.text("id")?.trim() ?: return null,
@@ -266,6 +267,7 @@ class OwnLeaveChanger(
             startDayKey = start,
             endDayKey = record.text("endDayKey"),
             cancellation = true,
+            cancellationRequestedAtMs = fields.set.number("cancellationRequestedAt")?.toLong(),
         )
     }
 

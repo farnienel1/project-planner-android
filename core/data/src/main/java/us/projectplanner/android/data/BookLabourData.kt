@@ -639,7 +639,7 @@ class BookLabourData(
             holidays = snapshot.leave,
             roster = context.roster,
             day = snapshot.settings["payrollPolicyState"] as? JsonObject,
-            notices = place.job?.let { BookingSaveNoticeContext(snapshot.users, snapshot.operatives, it, place.jobCollection) },
+            notices = BookingSaveNoticeContext(snapshot.users, snapshot.operatives, place.job, place.jobCollection),
             personContext = context.personContext,
             people = context.people,
         )

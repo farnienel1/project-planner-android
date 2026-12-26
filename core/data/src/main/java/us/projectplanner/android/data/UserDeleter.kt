@@ -119,7 +119,7 @@ interface ManagedJobsRemoval {
  * 2. Server reads, as iOS: the stored `users/{id}` document; every account of the company and whose its claim on their email
  *    is ([companyAccounts]; 1.186.0, P812: two people can share an address, and somebody else on it keeps their rows, bookings,
  *    invitation, claim and jobs; unread, `USER_DELETE_EMAIL_UNREAD_MESSAGE`); the person's `operatives` / `managers` rows, read
- *    as `personRosterRowsReadPlan` says and kept when `personRosterRowBelongs`; their labour and manager site bookings under
+ *    as `personRosterRowsReadPlan` says and kept when `personRosterRowBelongs` (unread, `USER_DELETE_ROWS_UNREAD_MESSAGE`); their labour and manager site bookings under
  *    their ids and those rows' ids; their pending invitations (`invitationListConstraints`; a refused query is skipped, `invitationReadErrorIsSkippable`); and
  *    whether they have leave, pay history or timesheets (`formerPersonRecordNeeded`). Any other failed read stops the
  *    delete before anything is written.
@@ -228,6 +228,10 @@ class UserDeleter(
 
     private fun unread(read: ServerRead.Failed) = Planned.Stopped(failed(read))
 
+    /** Their Operatives or Managers rows could not be read: one not seen would stay behind with its bookings (1.188.0, point 81). */
+    private suspend fun rowsUnread() =
+        Planned.Stopped(engine.textConstant(USER_DELETE_ROWS_UNREAD_MESSAGE)?.let(UserDeleteResult::Failed) ?: UserDeleteResult.RulesUnavailable)
+
     /**
      * 2. The server reads, and the plan. A failed read stops the delete (web `getDoc` throws); a record is never built from
      * nothing. [stored]: their account as the server had it.
@@ -257,12 +261,12 @@ class UserDeleter(
         val operativeRows = when (val r = rosterRows(org, OPERATIVES, rowReads, ids, email, onEmail)) {
             null -> return noRules
             is ServerRead.Found -> r.value
-            is ServerRead.Failed -> return unread(r)
+            is ServerRead.Failed -> return rowsUnread()
         }
         val managerRows = when (val r = rosterRows(org, MANAGERS, rowReads, ids, email, onEmail)) {
             null -> return noRules
             is ServerRead.Found -> r.value
-            is ServerRead.Failed -> return unread(r)
+            is ServerRead.Failed -> return rowsUnread()
         }
         val lookup = idSpellings(ids + operativeRows.map { it.id } + managerRows.map { it.id })
         val labour = mutableListOf<JsonObject>()
@@ -763,6 +767,7 @@ class UserDeleter(
         private const val PLATFORM = "android"
         private const val PERMISSION_DENIED = "permission-denied"
         private const val USER_DELETE_EMAIL_UNREAD_MESSAGE = "USER_DELETE_EMAIL_UNREAD_MESSAGE"
+        private const val USER_DELETE_ROWS_UNREAD_MESSAGE = "USER_DELETE_ROWS_UNREAD_MESSAGE"
         private const val FORMER_PERSON_RECORD_SKIPPED_MESSAGE = "FORMER_PERSON_RECORD_SKIPPED_MESSAGE"
         private const val NOT_ALLOWED = "This change can't be saved."
         private const val JOBS_NOT_READ = "the jobs could not be read."

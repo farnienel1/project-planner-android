@@ -9,6 +9,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
+import kotlinx.serialization.json.longOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -117,25 +118,47 @@ class LocalReminderRulesTest {
         }
     }
 
-    /** The inbox rows of a deadline's reminder and due morning (1.172.0, P679), whole and only for signed-in people on it. */
+    private fun JsonObject.rows(name: String) = (get(name) as? JsonArray)?.map { it.jsonObject }
+    private fun JsonObject.basis() = DeadlineReminderBasis(text("organizationId")!!, text("jobName").orEmpty(), text("timeZone")!!, rows("roster").orEmpty(), rows("catalogue").orEmpty())
+    private fun JsonObject.nowMs() = (get("nowMs") as? JsonPrimitive)?.longOrNull
+
+    /**
+     * The inbox rows of a deadline's reminder and due morning (1.172.0, P679), whole and only for signed-in people on it; and
+     * after a save that moved it, for an admin's phone and for anybody else's (1.188.0, point 67).
+     */
     @Test fun everyReminderRowSampleAnswersAsTheContract() = runTest {
         val all = samples("deadlineReminderRowPlan")
-        assertTrue("the contract has samples", all.size >= 7)
+        assertTrue("the contract has samples", all.size >= 25)
         all.forEach { sample ->
             val input = sample.input()
-            fun rows(name: String) = (input[name] as? JsonArray)?.map { it.jsonObject }.orEmpty()
             val expected = sample.getValue("expected").jsonArray.map { it.jsonObject }.map { row ->
                 assertEquals("${sample.name()}: only where none is stored", JsonPrimitive(true), row["createOnly"])
                 DeadlineReminderRow(row.text("path")!!, CreateDocument(
                     CreateDocumentBuilder.NOTIFICATION, row.text("id")!!, row.getValue("set").jsonObject, row.getValue("timestampFields").jsonArray.map { it.jsonPrimitive.content },
                     serverTimeFields = emptyList(), withWriteMetadata = false,
-                ))
+                ), (row["ifTaken"] as? JsonObject)?.let { NoticePlace(it.text("id")!!, it.text("path")!!) })
             }
             assertEquals(sample.name(), expected, engine.deadlineReminderRowPlan(
-                input.text("organizationId")!!, listOf(input.getValue("deadline").jsonObject), input.text("jobName").orEmpty(), input.text("timeZone")!!, rows("roster"), rows("catalogue"),
+                input.basis(), listOf(input.getValue("deadline").jsonObject), input.nowMs(), input["previous"] as? JsonObject, input.rows("stored"),
             ))
         }
-        assertEquals(emptyList<DeadlineReminderRow>(), engine.deadlineReminderRowPlan("org", emptyList(), "", zone, emptyList(), emptyList()))
+        assertEquals(emptyList<DeadlineReminderRow>(), engine.deadlineReminderRowPlan(DeadlineReminderBasis("org", "", zone, emptyList(), emptyList()), emptyList(), null))
+    }
+
+    /** The rows an admin's save takes back: never one that was shown, and only this deadline's (1.188.0, point 67). */
+    @Test fun everySampleOfTheRowsTakenBackAnswersAsTheContract() = runTest {
+        val all = samples("deadlineReminderRowsToDelete")
+        assertTrue("the contract has samples", all.size >= 9)
+        all.forEach { sample ->
+            val input = sample.input()
+            assertEquals(
+                sample.name(), sample.getValue("expected").jsonArray.map { it.jsonPrimitive.content },
+                engine.deadlineReminderRowsToDelete(input.basis(), input.getValue("deadline").jsonObject, input.nowMs()!!, input.rows("stored")!!),
+            )
+        }
+        // A row is about the deadline under the id the rows themselves carry.
+        val planned = engine.deadlineReminderRowPlan(all.first().input().basis(), listOf(all.first().input().getValue("deadline").jsonObject), null)!!.first()
+        assertEquals(planned.document.set.text("relatedId"), engine.stableManagerId(all.first().input().getValue("deadline").jsonObject.text("id")!!))
     }
 
     /**

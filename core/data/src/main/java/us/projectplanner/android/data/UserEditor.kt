@@ -281,7 +281,7 @@ class UserEditor(
             if (block.blocked) return UserEditSave.Refused(blockMessage(block.message, block.reports))
         }
 
-        // Their name, email and mobile: who else is on the address is read before anything is written, never taken as nobody.
+        // Their name, email and mobile: who else is on the address is read before anything is written; unread, the rule is told so.
         val identity = if (edit.name == null && edit.email == null && edit.mobile == null) null
         else when (val plan = identitySave(engine, writer, reads, session, edit, nowMs())) {
             null -> return UserEditSave.RulesUnavailable

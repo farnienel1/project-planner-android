@@ -358,20 +358,17 @@ suspend fun RulebookEngine.personRosterRowLink(row: StoredDocument): String? =
 
 // MARK: - "Operative deleted" (1.178.0, P481)
 
-/** The admins' "Operative deleted": its words and one row for each of them. A null row id: the app gives the row an id of its own. */
-data class OperativeDeletedNotice(val type: String, val title: String, val message: String, val relatedId: String?, val rows: List<Row>) {
-    data class Row(val userId: String, val id: String?)
-}
+/** The admins' "Operative deleted": its words and who gets a row of it ([userIds]), each under a new id of the app's own. */
+data class OperativeDeletedNotice(val type: String, val title: String, val message: String, val relatedId: String?, val userIds: List<String>)
 
 /**
- * `operativeDeletedNotice({ person, actor, roster, newRowEachTime })`: [person] is `{ id, firstName, surname, email, role }` as they
- * were before the delete. `Answered(null)`: no notice (they were no operative). [newRowEachTime] false: an admin has one row for
- * each deleted person, whatever is deleted again. Null without an answer. iOS: `NotificationService.notifyOperativeDeleted`.
+ * `operativeDeletedNotice({ person, actor, roster })`: [person] is `{ id, firstName, surname, email, role }` as they were before
+ * the delete. `Answered(null)`: no notice (they were no operative). 1.188.0 (point 81): every deletion is a new notice, so its
+ * rows never have an id; it is asked once for each deletion, after the account is gone. Null without an answer. iOS:
+ * `NotificationService.notifyOperativeDeleted`.
  */
-suspend fun RulebookEngine.operativeDeletedNotice(
-    person: JsonObject, actor: JsonObject, roster: List<JsonObject>, newRowEachTime: Boolean,
-): Answered<OperativeDeletedNotice>? {
-    val input = JsonObject(mapOf("person" to person, "actor" to actor, "roster" to JsonArray(roster), "newRowEachTime" to JsonPrimitive(newRowEachTime)))
+suspend fun RulebookEngine.operativeDeletedNotice(person: JsonObject, actor: JsonObject, roster: List<JsonObject>): Answered<OperativeDeletedNotice>? {
+    val input = JsonObject(mapOf("person" to person, "actor" to actor, "roster" to JsonArray(roster)))
     return when (val answer = call("operativeDeletedNotice", JsonArray(listOf(input))).valueOrNull()) {
         null -> null
         JsonNull -> Answered(null)
@@ -380,10 +377,7 @@ suspend fun RulebookEngine.operativeDeletedNotice(
             title = answer["title"].udText() ?: return null,
             message = answer["message"].udText() ?: return null,
             relatedId = answer["relatedId"].udText(),
-            rows = (answer["rows"] as? JsonArray ?: return null).map { raw ->
-                val row = raw as? JsonObject ?: return null
-                OperativeDeletedNotice.Row(row["userId"].udText() ?: return null, row["id"].udText())
-            },
+            userIds = (answer["rows"] as? JsonArray ?: return null).map { (it as? JsonObject)?.get("userId").udText() ?: return null },
         ))
         else -> null
     }

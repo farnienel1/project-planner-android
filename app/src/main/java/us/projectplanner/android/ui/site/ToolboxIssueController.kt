@@ -429,7 +429,7 @@ class ToolboxIssueController(
         val rams = form.signing != null
         scope.launch {
             val end = try {
-                loadWords(form.chosen.size)?.let { words -> submit(form, ready).let { ToolboxIssueEnd(it, words.of(it), rams) } }
+                loadWords(form.chosen.size)?.let { words -> submit(form, ready).let { ToolboxIssueEnd(it, words.of(it, rams), rams) } }
                     ?: ToolboxIssueEnd(ToolboxIssueOutcome.RulesUnavailable, emptyList(), rams)
             } finally {
                 _sending.value = false
@@ -470,9 +470,9 @@ class ToolboxIssueController(
         )
     }
 
-    /** [ToolboxIssueEnd.words]. */
-    private suspend fun Words.of(outcome: ToolboxIssueOutcome): List<String> = when (outcome) {
-        is ToolboxIssueOutcome.Saved -> notToldLines(outcome.notTold, outcome.scheduled)
+    /** [ToolboxIssueEnd.words]. The rulebook's "could not be notified" is about "the talk", and it has no words for a RAMS: then nothing is said. */
+    private suspend fun Words.of(outcome: ToolboxIssueOutcome, rams: Boolean): List<String> = when (outcome) {
+        is ToolboxIssueOutcome.Saved -> if (rams) emptyList() else notToldLines(outcome.notTold, outcome.scheduled)
         is ToolboxIssueOutcome.AlreadySent -> listOf(
             when {
                 !outcome.sameTalk -> copy.otherTalkSent

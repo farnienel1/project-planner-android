@@ -109,9 +109,11 @@ suspend fun RulebookEngine.bookingNoticeJobText(jobNumber: String?, siteName: St
     ).valueOrNull().textOf()
 
 /**
- * `holidayRequestNotice({ approverUserId, holidayId, requesterName, startDayKey, endDayKey, cancellation })`: one annual
- * leave request (or cancellation request) row for one approver. [Answered.value] null when there is no approver or
- * record id; null without an answer. iOS: no twin yet (Swift `notifyHolidayRequestSubmitted`).
+ * `holidayRequestNotice({ approverUserId, holidayId, requesterName, startDayKey, endDayKey, cancellation,
+ * cancellationRequestedAtMs })`: one annual leave request (or cancellation request) row for one approver.
+ * [cancellationRequestedAtMs] (1.188.0, point 80) is the request to cancel's own `cancellationRequestedAt`, so asking again
+ * is a new notice. [Answered.value] null when there is no approver or record id; null without an answer. iOS: no twin yet
+ * (Swift `notifyHolidayRequestSubmitted`).
  */
 suspend fun RulebookEngine.holidayRequestNotice(
     approverUserId: String,
@@ -120,6 +122,7 @@ suspend fun RulebookEngine.holidayRequestNotice(
     startDayKey: String,
     endDayKey: String?,
     cancellation: Boolean,
+    cancellationRequestedAtMs: Long? = null,
 ): Answered<NoticeText>? = noticeAnswer(
     call(
         "holidayRequestNotice",
@@ -130,6 +133,7 @@ suspend fun RulebookEngine.holidayRequestNotice(
             "startDayKey" to JsonPrimitive(startDayKey),
             "endDayKey" to str(endDayKey),
             "cancellation" to JsonPrimitive(cancellation),
+            "cancellationRequestedAtMs" to (cancellationRequestedAtMs?.let(::JsonPrimitive) ?: JsonNull),
         ))),
         memo = true,
     ),
@@ -176,11 +180,12 @@ suspend fun RulebookEngine.bookingCreatedNoticeType(): String? = textConstant("B
 data class BookingCreatedNoticeRow(val recipientUserId: String, val notice: NoticeText)
 
 /**
- * `bookingCreatedNotices({ booked, booker, roster, operatives, bookedBy, job })` (1.125.0, Android P191 / P192): every
+ * `bookingCreatedNotices({ booked, booker, roster, operatives, bookedBy, job, place })` (1.125.0, Android P191 / P192): every
  * "You've Been Booked" row of ONE save — one per person, whichever ids their bookings are filed under, never the booker,
- * each listing all their days. [booked] is `[{ personId, dayKeys }]` (the ids the bookings are filed under),
- * [operatives] the operatives rows, [job] `{ id, jobNumber, siteName }` or null. Empty with no roster. Null without an
- * answer. iOS twin: not yet (iOS hand-off v1.125.0; `NotificationService.notifyBookedUsers` until it syncs).
+ * each listing all their days. [booked] is `[{ personId, dayKeys }]` (the ids the bookings are filed under; a manager's
+ * booking, 1.188.0 point 66: its `userId`), [operatives] the operatives rows, [job] `{ id, jobNumber, siteName }` or null,
+ * [place] `{ locationType, customLocationName }` of a manager's booking, which names a place that is no job ("Office").
+ * Empty with no roster. Null without an answer. iOS twin: not yet (iOS hand-off v1.125.0; `NotificationService.notifyBookedUsers` until it syncs).
  */
 suspend fun RulebookEngine.bookingCreatedNotices(
     booked: List<Pair<String, List<String>>>,
@@ -189,6 +194,7 @@ suspend fun RulebookEngine.bookingCreatedNotices(
     operatives: List<JsonObject>?,
     bookedBy: String,
     job: JsonObject?,
+    place: JsonObject? = null,
 ): List<BookingCreatedNoticeRow>? {
     val input = JsonObject(mapOf(
         "booked" to JsonArray(booked.map { (id, days) ->
@@ -199,6 +205,7 @@ suspend fun RulebookEngine.bookingCreatedNotices(
         "operatives" to (operatives?.let(::JsonArray) ?: JsonNull),
         "bookedBy" to JsonPrimitive(bookedBy),
         "job" to (job ?: JsonNull),
+        "place" to (place ?: JsonNull),
     ))
     val answer = call("bookingCreatedNotices", args(input)).valueOrNull() as? JsonArray ?: return null
     return answer.map { row ->

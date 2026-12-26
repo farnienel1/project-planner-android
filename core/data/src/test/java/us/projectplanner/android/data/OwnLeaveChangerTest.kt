@@ -82,8 +82,10 @@ class OwnLeaveChangerTest {
 
     /** What the changer handed the notices, in order. */
     private val told = mutableListOf<String>()
+    private val requests = mutableListOf<Long?>()
     private val notices = object : LeaveRequestNotices {
         override suspend fun leaveRequested(notice: DeferredLeaveNotice, pendingSync: Boolean): NoticeReport {
+            requests += notice.cancellationRequestedAtMs
             told += "requested:${notice.holidayId}:${notice.startDayKey}-${notice.endDayKey}:cancellation=${notice.cancellation}:$pendingSync"
             return NoticeReport()
         }
@@ -134,6 +136,7 @@ class OwnLeaveChangerTest {
         assertEquals("SERVER_TIME", fields["updatedAt"])
         assertEquals(setOf("cancellationRequestedAt", "cancellationRequestedByUserId", "updatedBy", "updatedFrom", "updatedAt"), fields.keys)
         assertEquals(listOf("requested:H1:2026-12-21-2026-12-21:cancellation=true:false"), told)
+        assertEquals("the moment that is stored names the request (point 80)", listOf<Long?>(1_797_811_200_000), requests)
     }
 
     @Test fun offlineNothingIsWrittenAndNobodyIsTold() = runTest {

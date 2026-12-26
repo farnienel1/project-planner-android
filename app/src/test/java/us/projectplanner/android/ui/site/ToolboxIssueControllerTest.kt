@@ -396,6 +396,18 @@ class ToolboxIssueControllerTest {
         assertEquals("ID-2", c.form.value?.issueId)
     }
 
+    /** The rulebook's "could not be notified" is about "the talk", so it is not said of a RAMS. */
+    @Test fun aRamsNeverSaysTheTalkIsSaved() = runTest(UnconfinedTestDispatcher()) {
+        val c = controller(Canned())
+        c.openSign(roofRams, listOf(sentTalk, sentRams), ramsCopy)
+        c.togglePerson("u-ann")
+        answer = { ToolboxIssueOutcome.Saved("I2", notTold = 1) }
+        c.send { }
+        assertEquals(1, signed.size)
+        assertNull(c.form.value)
+        assertNull(c.outcome.value)
+    }
+
     @Test fun withoutTheRulesARamsIsNotSent() = runTest(UnconfinedTestDispatcher()) {
         for (function in listOf("ramsSignatureRequest", "ramsRecipientChoices")) {
             val c = controller(Canned(silent = setOf(function)))

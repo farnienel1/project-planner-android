@@ -292,7 +292,8 @@ class ToolboxIssueRulesEmulatorTest {
 
     // MARK: A RAMS to be signed (P710)
 
-    @Test fun aRamsHasOneRequestAndNobodyIsTold() = runBlocking<Unit> {
+    /** 1.188.0, point 69: each of them is told once, also after a reply that was lost. */
+    @Test fun aRamsHasOneRequestAndEachIsToldOnce() = runBlocking<Unit> {
         rig()
         val job = job()
         rig().seed("organizations/${rig().org}/settings", documentId(job), rigObj("ramsDocuments" to listOf(mapOf("id" to "RAMS-1", "title" to "Roof RAMS"))))
@@ -308,7 +309,8 @@ class ToolboxIssueRulesEmulatorTest {
         assertEquals(listOf("RAMS-1", listOf(sam.uid, olly.uid), "awaiting"), listOf(issue["ramsDocumentId"], issue["recipientUserIds"], issue["status"]))
         assertTrue("issuedAt is a time", issue["issuedAt"] is com.google.firebase.Timestamp)
         assertEquals(setOf(sam.uid, olly.uid), document.rows("signatures").map { it["userId"] }.toSet())
-        assertEquals(emptyList<JsonObject>(), allNotices(job))
+        assertEquals(setOf("RAMS to sign" to sam.uid, "RAMS to sign" to olly.uid), allNotices(job).map { it.text("title") to it.text("userId") }.toSet())
+        assertEquals(2, allNotices(job).size)
     }
 
     // MARK: Who may not

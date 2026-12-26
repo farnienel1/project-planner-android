@@ -151,6 +151,7 @@ import us.projectplanner.android.ui.push.AndroidPostedNotifications
 import us.projectplanner.android.ui.push.AppIconNumber
 import us.projectplanner.android.data.reminders.LocalReminderSchedule
 import us.projectplanner.android.data.reminders.nextCutOffReminders
+import us.projectplanner.android.data.DeadlineReminderPeople
 import us.projectplanner.android.data.DeadlineReminderRows
 import us.projectplanner.android.data.DeadlineReminderWriting
 import us.projectplanner.android.ui.reminders.AndroidReminderAlarm
@@ -515,6 +516,7 @@ object DataModule {
         replayContext: ReplaySessionContext,
         auth: AuthRepository,
         notices: BookingLeaveNotices,
+        reminders: DeadlineReminderRows,
     ): DeadlineEditor = DeadlineEditor(
         engine, writer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default),
         DeadlineNotifier(
@@ -525,6 +527,7 @@ object DataModule {
             log = { Log.w("DeadlineNotices", it) },
         ),
         signedIn = { auth.currentUid },
+        reminders = reminders,
     )
 
     /**
@@ -676,12 +679,24 @@ object DataModule {
     fun provideDeadlineReminderRows(
         engine: RulebookEngine,
         writer: FirestoreWriter,
+        reader: DocumentReader,
+        reads: UserDeleteReads,
         connectivity: Connectivity,
+        replayContext: ReplaySessionContext,
         auth: AuthRepository,
-    ): DeadlineReminderWriting = DeadlineReminderRows(
+    ): DeadlineReminderRows = DeadlineReminderRows(
         engine, writer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        DeadlineReminderPeople(
+            rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore)),
+            operatives = { session -> replayContext.current(session.organizationId, session.uid)?.let { it.operatives() ?: it.operatives() } },
+            reads = reads,
+        ),
         signedIn = { auth.currentUid }, log = { Log.w("DeadlineReminders", it) },
     )
+
+    /** The page's side of [provideDeadlineReminderRows]: one for both, so the page and a save never write over each other. */
+    @Provides
+    fun provideDeadlineReminderWriting(rows: DeadlineReminderRows): DeadlineReminderWriting = rows
 
     /**
      * What the sync list and sign-out do with the queue; passes run on the app's scope, never a screen's. A sign-out also

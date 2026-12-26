@@ -161,11 +161,12 @@ object HolidayDecisionNoticeKind {
 }
 
 /**
- * `holidayDecisionNotice({ kind, holidayId, recipientUserId, decidedBy, startDayKey, endDayKey, timeSlot, reason })`:
- * the requester's inbox row `{ id, type, title, message, userId, relatedId }` in web's words ("Pat Lee approved your
+ * `holidayDecisionNotice({ kind, holidayId, recipientUserId, decidedBy, startDayKey, endDayKey, timeSlot, reason,
+ * cancellationRequestedAtMs })`: the requester's inbox row `{ id, type, title, message, userId, relatedId }` in web's words ("Pat Lee approved your
  * annual leave request for 8 Dec 2026 (FULL DAY)."), its id the rulebook's of `holidayDecision|{id}|{user}|…`.
  * [decidedBy] is the decider's own record (P500): the rulebook names them (`noticePersonName`), "Manager" when it has
- * neither a name nor an email.
+ * neither a name nor an email. [cancellationRequestedAtMs] (1.188.0, point 80) is the record's `cancellationRequestedAt` as
+ * decided on, so the answer to each request to cancel is its own notice.
  * `Answered(null)`: the rulebook refused the input (no record, no recipient or an unknown kind). Null without an answer.
  */
 suspend fun RulebookEngine.holidayDecisionNotice(
@@ -177,6 +178,7 @@ suspend fun RulebookEngine.holidayDecisionNotice(
     endDayKey: String?,
     timeSlot: String?,
     reason: String?,
+    cancellationRequestedAtMs: Long? = null,
 ): Answered<JsonObject>? {
     val input = JsonObject(mapOf(
         "kind" to JsonPrimitive(kind),
@@ -187,6 +189,7 @@ suspend fun RulebookEngine.holidayDecisionNotice(
         "endDayKey" to (endDayKey?.let(::JsonPrimitive) ?: JsonNull),
         "timeSlot" to (timeSlot?.let(::JsonPrimitive) ?: JsonNull),
         "reason" to (reason?.let(::JsonPrimitive) ?: JsonNull),
+        "cancellationRequestedAtMs" to JsonPrimitive(cancellationRequestedAtMs),
     ))
     return when (val answer = call("holidayDecisionNotice", args(input)).valueOrNull()) {
         null -> null
@@ -237,7 +240,8 @@ suspend fun RulebookEngine.leaveDecisionRequester(record: JsonObject, roster: Li
  * `leaveDecisionPeerNotices(input)` (§13, P664): after a leave decision, the requester's other active line managers'
  * inbox rows, whole and ready to save (`line_manager_peer_update`: fixed id, title, message, userId, relatedId). Never
  * the decider or the person; an empty list is an answer (nobody to tell). [kind] is one of [HolidayDecisionNoticeKind];
- * both names are `personSignatureName`'s, as they are part of the row's id. Null without an answer. iOS:
+ * both names are `personSignatureName`'s, as they are part of the row's id. [cancellationRequestedAtMs] as
+ * [holidayDecisionNotice]. Null without an answer. iOS:
  * `notifyAnnualLeavePeerManagers` and `HolidayView.notifyPeerLineManagers`, in Swift.
  */
 suspend fun RulebookEngine.leaveDecisionPeerNotices(
@@ -251,6 +255,7 @@ suspend fun RulebookEngine.leaveDecisionPeerNotices(
     endDayKey: String?,
     timeSlot: String?,
     roster: List<JsonObject>,
+    cancellationRequestedAtMs: Long? = null,
 ): List<JsonObject>? {
     val input = JsonObject(
         mapOf(
@@ -264,6 +269,7 @@ suspend fun RulebookEngine.leaveDecisionPeerNotices(
             "endDayKey" to JsonPrimitive(endDayKey),
             "timeSlot" to JsonPrimitive(timeSlot),
             "roster" to JsonArray(roster),
+            "cancellationRequestedAtMs" to JsonPrimitive(cancellationRequestedAtMs),
         ),
     )
     val rows = call("leaveDecisionPeerNotices", args(input)).valueOrNull() as? JsonArray ?: return null

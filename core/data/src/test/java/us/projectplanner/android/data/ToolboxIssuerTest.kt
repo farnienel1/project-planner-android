@@ -21,6 +21,7 @@ import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.data.write.cannedWriteRules
+import us.projectplanner.android.rulebook.text
 import java.io.File
 
 /**
@@ -495,7 +496,8 @@ class ToolboxIssuerTest {
     /** The stored job once the first request of `rams-2` is on it. */
     private val ramsSent = JsonObject(ramsJob + sign("the first request")["update"]!!.jsonObject)
 
-    @Test fun aRamsGoesOutToBeSignedAndNobodyIsTold() = runTest {
+    /** 1.188.0, point 69: they are told in the rulebook's words, never the sender (`u-ann`), and only once the server has it. */
+    @Test fun aRamsGoesOutToBeSignedAndItsPeopleAreTold() = runTest {
         sink.docs[path] = ramsJob
         assertEquals(ToolboxIssueOutcome.Saved("issue-9"), issuer(ramsRules(sign("the first request"))).askToSign(session, signRequest()))
         val (written, fields) = sink.committedUpdates.single()
@@ -504,19 +506,22 @@ class ToolboxIssuerTest {
         val issue = fields.rows("issues").first()
         assertEquals(listOf("RAMS-2", listOf("u-ann", "u-bob"), "TIMESTAMP(1797861900000)", "TIMESTAMP(1797861900000)"), listOf("ramsDocumentId", "recipientUserIds", "issuedAt", "weekCommencing").map { issue[it] })
         assertEquals(listOf("u1", "android"), listOf(fields["updatedBy"], fields["updatedFrom"]))
-        assertTrue("no notice for a RAMS", rowsWritten.isEmpty())
+        val told = sign("the first request")["notices"]!!.jsonArray.single().jsonObject
+        assertEquals("RAMS to sign" to "u-bob", told.text("title") to told.text("userId"))
+        assertEquals(listOf(JsonObject(told + mapOf("organizationId" to JsonPrimitive("o1"), "actorUserId" to JsonPrimitive("u1")))), rowsWritten)
         val input = ramsInputs.single()
+        assertEquals("no try before it", JsonNull, input["earlierTry"])
         assertEquals(listOf(ramsJob, JsonPrimitive("issue-9"), obj("""{"id":"rams-2"}"""), sender, JsonArray(roster)), listOf("stored", "issueId", "ramsDocument", "sender", "roster").map { input[it] })
         assertEquals(JsonArray(listOf("u-ann", "u-bob").map(::JsonPrimitive)), input["recipientUserIds"])
     }
 
     @Test fun morePeopleGoOnTheRequestARamsHas() = runTest {
         sink.docs[path] = ramsJob
-        val issuer = issuer(ramsRules(sign("one more person"), sign("nobody new")))
+        val issuer = issuer(ramsRules(sign("one more person, sent by somebody else"), sign("nobody new")))
         assertEquals(ToolboxIssueOutcome.Saved("issue-1"), issuer.askToSign(session, signRequest("rams-1", listOf("u-ann"))))
         assertEquals(ToolboxIssueOutcome.NobodyNew, issuer.askToSign(session, signRequest("rams-1", listOf("u-bob"))))
         assertEquals(1, sink.committedUpdates.size)
-        assertTrue(rowsWritten.isEmpty())
+        assertEquals("only the one who is new", listOf("u-ann"), rowsWritten.map { it.text("userId") })
     }
 
     /** The answer never came, but the request is stored: the same press again says it is sent and writes nothing twice. */
@@ -524,10 +529,16 @@ class ToolboxIssuerTest {
         sink.docs[path] = ramsJob
         sink.lostReplies.addLast(Refusal("unavailable"))
         storedBefore(2, ramsSent)
-        val issuer = issuer(ramsRules(sign("the first request"), sign("nobody new")))
+        val again = JsonObject(sign("nobody new") + ("notices" to sign("the first request")["notices"]!!))
+        val issuer = issuer(ramsRules(sign("the first request"), again, sign("nobody new")))
+        val first = now
         assertEquals(ToolboxIssueOutcome.Unconfirmed, issuer.askToSign(session, signRequest()))
+        assertTrue("nobody is told of what may not be saved", rowsWritten.isEmpty())
+        now += 60_000
         assertEquals(ToolboxIssueOutcome.Saved("issue-9"), issuer.askToSign(session, signRequest()))
         assertEquals(1, sink.committedUpdates.size)
+        assertEquals("the first try's people are told now", listOf("u-bob"), rowsWritten.map { it.text("userId") })
+        assertEquals(obj("""{"nowMs":$first,"addedUserIds":["u-ann","u-bob"]}"""), ramsInputs.last()["earlierTry"])
         assertEquals("a later press for the same people", ToolboxIssueOutcome.NobodyNew, issuer.askToSign(session, signRequest()))
     }
 
@@ -535,7 +546,7 @@ class ToolboxIssuerTest {
     @Test fun theCopyThatHoldsTheRequestIsAskedFirst() = runTest {
         sink.docs[path] = JsonObject(ramsJob - "issues" - "signatures")
         sink.docs[olderPath] = ramsJob
-        assertEquals(ToolboxIssueOutcome.Saved("issue-1"), issuer(ramsRules(sign("one more person"))).askToSign(session, signRequest("rams-1", listOf("u-ann"))))
+        assertEquals(ToolboxIssueOutcome.Saved("issue-1"), issuer(ramsRules(sign("one more person on"))).askToSign(session, signRequest("rams-1", listOf("u-ann"))))
         assertEquals(ramsJob, ramsInputs.single()["stored"])
         assertEquals(olderPath, sink.committedUpdates.single().first)
     }
