@@ -180,10 +180,17 @@ class ComplianceEditor(
         checkDetails(section, details, today)?.let { return it }
         val docPath = engine.orgComplianceDocumentPath(session.organizationId) ?: return ComplianceOutcome.RulesUnavailable
         val uploadedAt = nowMs()
-        val uploaded = uploader.upload(ORG_COMPLIANCE_DOCUMENT_KIND, source) { extension ->
-            engine.orgComplianceStoragePath(session.organizationId, session.uid, uploadedAt, extension)?.value
+        var started: String? = null
+        val uploaded = stopWhenStalled(UPLOAD_STALL_MS) { moving ->
+            uploader.upload(ORG_COMPLIANCE_DOCUMENT_KIND, source, onStarting = { started = it; moving() }, onSent = { moving() }) { extension ->
+                engine.orgComplianceStoragePath(session.organizationId, session.uid, uploadedAt, extension)?.value
+            }
         }
         val (path, type) = when (uploaded) {
+            null -> {
+                discardStalled(started) { uploader.deleteEach(listOf(it)) }
+                return ComplianceOutcome.Failed(engine.uploadStalledWords(pickedName))
+            }
             is UploadOutcome.Uploaded -> uploaded.path to uploaded.contentType
             is UploadOutcome.Refused -> return ComplianceOutcome.Refused(uploaded.message)
             UploadOutcome.RulesUnavailable -> return ComplianceOutcome.RulesUnavailable

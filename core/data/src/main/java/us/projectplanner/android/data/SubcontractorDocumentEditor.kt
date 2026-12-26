@@ -156,14 +156,20 @@ class SubcontractorDocumentEditor(
         // success answer, yet the object is in Storage (as `PayeClaimEditor`). A cancelled upload deletes it again.
         var started: String? = null
         val uploaded = try {
-            uploader.upload(SUBCONTRACTOR_DOCUMENT_UPLOAD_KIND, source, onStarting = { started = it }) { extension ->
-                engine.subcontractorDocumentStoragePath(org, firmId, uid, ms, extension)?.value
+            stopWhenStalled(UPLOAD_STALL_MS) { moving ->
+                uploader.upload(SUBCONTRACTOR_DOCUMENT_UPLOAD_KIND, source, onStarting = { started = it; moving() }, onSent = { moving() }) { extension ->
+                    engine.subcontractorDocumentStoragePath(org, firmId, uid, ms, extension)?.value
+                }
             }
         } catch (e: CancellationException) {
             started?.let { path -> withContext(NonCancellable) { discard(session, path, ms) } }
             throw e
         }
         val (path, type) = when (uploaded) {
+            null -> {
+                discardStalled(started) { discard(session, it, ms) }
+                return DocumentOutcome.Failed(engine.uploadStalledWords(name))
+            }
             is UploadOutcome.Uploaded -> uploaded.path to uploaded.contentType
             is UploadOutcome.Refused -> return DocumentOutcome.Refused(uploaded.message)
             UploadOutcome.RulesUnavailable -> return DocumentOutcome.RulesUnavailable

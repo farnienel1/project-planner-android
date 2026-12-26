@@ -37,6 +37,12 @@ internal class CannedEngine(val answers: Map<String, (JsonArray) -> JsonElement>
     }
 }
 
+/** The words of an upload that stands still (`TASK_COPY.errors.uploadStalled`, filled in by `taskCopyText`), as rulebook 1.188.0 has them. */
+internal val cannedUploadStalled: Map<String, (JsonArray) -> JsonElement> = mapOf(
+    "TASK_COPY" to { _ -> JsonObject(mapOf("errors" to JsonObject(mapOf("uploadStalled" to JsonPrimitive("{name} stopped uploading. Check your connection and retry."))))) },
+    "taskCopyText" to { a -> JsonPrimitive((a[0] as JsonPrimitive).content.replace("{name}", ((a[1] as JsonObject).getValue("name") as JsonPrimitive).content)) },
+)
+
 /**
  * `workDocuments` as web `scheduleSources.ts` answers it (rulebook 1.167.0): both lists, projects first, each id once
  * without case, the placeholder out. The real rule is tested on the emulator (core/rulebook WorksListDeadlineWrappersTest).

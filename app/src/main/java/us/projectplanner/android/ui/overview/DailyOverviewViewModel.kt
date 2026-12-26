@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.overview
 
 import us.projectplanner.android.data.BookingEditResult
 import kotlinx.coroutines.async
+import us.projectplanner.android.data.untilTheClockSays
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.feedback.withFeedback
 import androidx.lifecycle.ViewModel
@@ -275,16 +276,16 @@ class DailyOverviewViewModel @Inject constructor(
 
     /**
      * At each organisation midnight (`organizationDayStartMs` of tomorrow, never the phone's zone) today moves on; the
-     * day shown moves with it when it was today.
+     * day shown moves with it when it was today. A phone that slept through midnight shows the new day within a minute of
+     * being used again ([untilTheClockSays], known issue #1548).
      */
-    private suspend fun followMidnight(session: Session) {
+    internal suspend fun followMidnight(session: Session, nowMs: () -> Long = System::currentTimeMillis) {
         while (true) {
             val today = todayKey.value
             val tomorrow = today?.let { engine.addCalendarDayKeys(it, 1) }
             val startMs = tomorrow?.let { engine.organizationDayStartMs(it, session.timeZone) }
-            val now = System.currentTimeMillis()
-            delay(((startMs ?: (now + 60_000)) - now).coerceIn(1_000, 25 * 60 * 60 * 1000L))
-            val key = engine.dayKeyInOrganizationZone(Instant.now().toString(), session.timeZone) ?: continue
+            untilTheClockSays(startMs ?: (nowMs() + 60_000), nowMs)
+            val key = engine.dayKeyInOrganizationZone(Instant.ofEpochMilli(nowMs()).toString(), session.timeZone) ?: continue
             days.withLock {
                 if (key != todayKey.value) {
                     if (selectedKey.value == todayKey.value) selectedKey.value = key

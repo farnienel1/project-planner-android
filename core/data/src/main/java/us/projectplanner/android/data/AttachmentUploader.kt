@@ -2,16 +2,19 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.fileDeletePermission
 import us.projectplanner.android.rulebook.healthSafetyFileStoragePath
+import us.projectplanner.android.rulebook.taskCopy
 import us.projectplanner.android.rulebook.taskFileStoragePath
 import us.projectplanner.android.rulebook.taskViewerRole
 import java.util.concurrent.atomic.AtomicLong
@@ -177,7 +180,7 @@ class AttachmentUploader(
 }
 
 /** [work], stopped when, after its first `moving`, it has not said so again for [limitMs] (null: never stopped). Null: it was stopped. */
-private suspend fun <T : Any> stopWhenStalled(limitMs: Long?, work: suspend (moving: () -> Unit) -> T): T? {
+internal suspend fun <T : Any> stopWhenStalled(limitMs: Long?, work: suspend (moving: () -> Unit) -> T): T? {
     if (limitMs == null) return work {}
     return coroutineScope {
         val moves = Channel<Unit>(Channel.CONFLATED)
@@ -198,3 +201,19 @@ private suspend fun <T : Any> stopWhenStalled(limitMs: Long?, work: suspend (mov
         }
     }
 }
+
+/** iOS `variationUploadStallSeconds`, which every upload there goes by: given up when nothing has gone up for a minute. */
+internal const val UPLOAD_STALL_MS = 60_000L
+
+/** The rulebook's words for an upload that stood still (`TASK_COPY.errors.uploadStalled`); null, with no name or no answer: the page's own. */
+internal suspend fun RulebookEngine.uploadStalledWords(fileName: String): String? = if (fileName.isBlank()) null else taskCopy("errors", "uploadStalled", mapOf("name" to fileName))
+
+/**
+ * Deletes what an upload that stood still may have left ([discard]), waited for only [STALLED_DISCARD_MS]: there is no signal, and
+ * Storage goes on trying by itself after that.
+ */
+internal suspend fun discardStalled(started: String?, discard: suspend (path: String) -> Unit) {
+    if (started != null) withContext(NonCancellable) { withTimeoutOrNull(STALLED_DISCARD_MS) { discard(started) } }
+}
+
+private const val STALLED_DISCARD_MS = 10_000L

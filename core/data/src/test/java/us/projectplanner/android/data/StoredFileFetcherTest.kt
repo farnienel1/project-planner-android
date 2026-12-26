@@ -251,6 +251,35 @@ class StoredFileFetcherTest {
         assertTrue(File(temp.root, "viewer").listFiles()!!.isEmpty())
     }
 
+    /** Known issue #1547: three minutes for a file on a weak signal, with something of it arriving every 20 seconds. */
+    @Test fun aBigFileOnAWeakSignalArrivesHoweverLongItTakes() = runTest {
+        val url = refs.getValue("tokened")
+        val weak = Downloader { _, into ->
+            pdf.forEach {
+                delay(20_000)
+                into.appendBytes(byteArrayOf(it))
+            }
+            DownloadAnswer(200, "application/pdf")
+        }
+        val got = fetcher(engine(), FakeLinks(emptyMap()), weak).fetch(url, FetchMode.Document)
+        assertTrue((got as FetchOutcome.Fetched).file.readBytes().contentEquals(pdf))
+    }
+
+    /** It arrives for a while and then stands still: stopped a minute after the last of it, with nothing kept. */
+    @Test fun aDownloadThatStandsStillHalfWayIsStopped() = runTest {
+        val stalls = Downloader { _, into ->
+            repeat(5) {
+                delay(20_000)
+                into.appendBytes(byteArrayOf(1))
+            }
+            delay(60 * 60_000L)
+            DownloadAnswer(200, null)
+        }
+        assertEquals(FetchOutcome.Unreachable, fetcher(engine(), FakeLinks(emptyMap()), stalls).fetch(refs.getValue("plain"), FetchMode.Document))
+        assertEquals("a minute after 1:40", 160_000.0, testScheduler.currentTime.toDouble(), 2_000.0)
+        assertTrue(File(temp.root, "viewer").listFiles()!!.isEmpty())
+    }
+
     @Test fun closingTheViewerStopsADownloadAndDeletesThePart() = runTest {
         val f = fetcher(engine(), FakeLinks(emptyMap()), SlowDownloader())
         val job = launch { f.fetch(refs.getValue("plain"), FetchMode.Document) }
