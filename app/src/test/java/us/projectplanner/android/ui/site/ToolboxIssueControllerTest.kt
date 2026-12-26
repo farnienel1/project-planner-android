@@ -399,7 +399,7 @@ class ToolboxIssueControllerTest {
         assertEquals(1, signed.size)
         assertNull(c.form.value)
         assertEquals(listOf("1 not told, false, rams"), c.outcome.value?.words)
-        c.closeOutcome()
+        c.dismissOutcome()
         // More people for one already sent, from Sign-off tracking.
         c.openAdd(sentRams)
         c.togglePerson("u-ann")
@@ -407,7 +407,7 @@ class ToolboxIssueControllerTest {
         assertEquals("I2", added.single().issueId)
         assertNull(c.form.value)
         assertEquals(listOf("1 not told, false, rams"), c.outcome.value?.words)
-        c.closeOutcome()
+        c.dismissOutcome()
         // Everybody was told: it says nothing.
         c.openAdd(sentRams)
         c.togglePerson("u-ann")

@@ -266,7 +266,7 @@ class PayrunSnapshotDataTest {
         assertEquals("paye", row.employment)
         assertEquals("as this company names them", "Violet Vane", row.name)
         assertTrue(rows.none { it.row.personId == "gone" })
-        assertEquals(listOf("users/gone", "users/vi"), server.asked.filter { it.startsWith("users/") }.sorted())
+        assertEquals("and whether she is active here (1.191.0)", listOf("users/gone", "users/vi", "users/vi/orgMemberships/orgA"), server.asked.filter { it.startsWith("users/") }.sorted())
         assertTrue("settings/vi" in server.asked)
 
         for (config in listOf(privatePay, null)) {

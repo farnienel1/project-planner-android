@@ -214,6 +214,12 @@ class PeopleDataTest {
         assertEquals("no membership of its own: active here, off in her own company", true to true, vi.active to vi.activeKnown)
         val off = visitorsPage("ada", doc("orgA", "role" to "operative", "accountActive" to false))
         assertEquals(false to true, off.active to off.activeKnown)
+        // Known issue #878: Manage users says the same, never the status in her own company.
+        for (here in listOf(true, false)) {
+            val rows = pages("ada", withVisitor(doc("orgA", "role" to "operative", "accountActive" to here))).first.people
+                .first { it is PeopleState.Ready && "vi" in it.ids("operatives") } as PeopleState.Ready
+            assertEquals(JsonPrimitive(here), rows.lists.getValue("operatives").first { it.person.text("id") == "vi" }.person["isActive"])
+        }
 
         // Somebody at home here opens as before, with the visitor in the roster their checks read.
         val ollie = edit.state("ollie").first { it is EditUserState.Ready && it.storedRoster.any { row -> row.text("id") == "vi" } } as EditUserState.Ready
@@ -236,7 +242,7 @@ class PeopleDataTest {
         assertTrue(listed.lists.getValue("operatives").first { it.person.text("id") == "vi" }.person["dayRate"].let { it == null || it == JsonNull })
         assertEquals(SensitiveFields.OtherCompanys, vi.sensitive)
         assertEquals(listOf(true, true, false, false), listOf(vi.canChangePhoto, vi.canChangeMobile, vi.canDelete, vi.deleteAllowed))
-        assertEquals("the row's rule is told what is so", false to JsonPrimitive(false), vi.linkedRow!!.let { it.privatePay to it.profile["isActive"] })
+        assertEquals("the row's rule is told what is so here", false to JsonPrimitive(true), vi.linkedRow!!.let { it.privatePay to it.profile["isActive"] })
         assertEquals("nor her email (1.187.0)", false to "Change this in Vi's own company.", vi.canChangeEmail to vi.emailElsewhereMessage)
         // The same company's own operative has every one of them, with the same switches.
         val ollie = pages("ada", withVisitor(), config = JsonObject(emptyMap())).second.state("ollie")
@@ -331,10 +337,10 @@ class PeopleDataTest {
 
     /**
      * Known issue #877: "Change Super Admin" on one's own page. Ada is offered it in her own company, which she made. Cat made
-     * this one too, but her own is another: it can't be passed on from there and Delete is not there. What this company pays her
-     * is an administrator's to set here, so hers as well (`canChangePersonPay`, 1.189.0).
+     * this one too, and her own is another: she passes it on from here as well (1.191.0), to somebody of this company; Delete is
+     * not there. What this company pays her is an administrator's to set here, so hers as well (`canChangePersonPay`, 1.189.0).
      */
-    @Test fun inASecondCompanyItsCreatorIsNotOfferedChangeSuperAdmin() = runTest(timeout = 120.seconds) {
+    @Test fun inASecondCompanyItsCreatorIsOfferedChangeSuperAdmin() = runTest(timeout = 120.seconds) {
         val members = mapOf("ada" to "admin", "mia" to "manager", "ollie" to "operative", "cat" to "admin")
         val ada = pages("ada", withMembers(members, creator = "ada")).second.state("ada").first { it is EditUserState.Ready } as EditUserState.Ready
         assertEquals(true to true, ada.superAdmin to (ada.superAdminChange != null))
@@ -348,16 +354,25 @@ class PeopleDataTest {
             .second.state("cat").first { it is EditUserState.Ready && it.linkedRow != null && it.pay != null } as EditUserState.Ready
         assertEquals(listOf(true, true, true), listOf(own.isSelf, own.superAdmin, own.canEdit))
         assertEquals("her own address is confirmed first (#1431)", false to true, own.canChangeEmail to own.canChangeOwnEmail)
-        assertNull(own.superAdminChange)
+        assertEquals(listOf("ada"), own.superAdminChange?.successors?.map { it.id })
         assertEquals("not her own company's rate", nothingSet, own.summary.pay)
         assertEquals(listOf(true, true, "Not set"), own.pay!!.let { listOf(it.canChange, it.privatePay, it.typeNotSet) })
         assertEquals(false to false, own.canDelete to own.deleteAllowed)
     }
 
-    /** A manager with Operatives may not edit a visitor, nor read their membership: she views the page, which does not say. */
-    @Test fun aManagerViewsAVisitorAndIsNotToldWhetherTheyAreActive() = runTest(timeout = 120.seconds) {
-        val vi = visitorsPage("mia", doc("orgA", "role" to "operative", "accountActive" to false))
-        assertEquals(false to false, vi.canEdit to vi.activeKnown)
+    /**
+     * A manager with Operatives may not edit a visitor, nor read their membership: this company's own entries for Vi say whether
+     * she is active here (1.191.0), on the page as in the list.
+     */
+    @Test fun aManagerIsToldByThisCompanysEntriesWhetherAVisitorIsActive() = runTest(timeout = 120.seconds) {
+        for (on in listOf(true, false)) {
+            val entry = mapOf("operatives" to stored().getValue("operatives") + doc("op-vi", "firstName" to "Vi", "lastName" to "Visitor", "linkedUserId" to "vi", "isActive" to on))
+            // The membership says otherwise here: it is not hers to read.
+            val said = visitorsPage("mia", doc("orgA", "role" to "operative", "accountActive" to !on), docs = entry)
+            assertEquals(Triple(false, on, true), Triple(said.canEdit, said.active, said.activeKnown))
+        }
+        val vi = visitorsPage("mia")
+        assertEquals("no entry of hers: active", true to true, vi.active to vi.activeKnown)
         assertEquals(listOf(false, false, false, false), listOf(vi.canChangePhoto, vi.canChangeMobile, vi.canDelete, vi.deleteAllowed))
         assertEquals(false to false, vi.canChangeEmail to vi.canChangeOwnEmail)
         assertEquals("only administrators set her pay here (1.189.0)", listOf(false, "Not set"), vi.pay!!.let { listOf(it.canChange, it.typeNotSet) })
