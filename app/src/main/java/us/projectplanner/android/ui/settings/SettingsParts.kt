@@ -245,10 +245,11 @@ fun ReadOnlySwitchRow(title: String, on: Boolean, tag: String, subtitle: String?
 
 /**
  * A hairline inside a settings card (iOS `PPRowDivider`: 0.5 points, separator colour, inset 58 to the row text; or
- * `SettingsHubChrome.divider` inside the card's 14-point margins).
+ * `SettingsHubChrome.divider` inside the card's 14-point margins). With a [start] of its own the line runs to the card's
+ * end, as `PPRowDivider` does.
  */
 @Composable
-fun CardDivider(start: Dp = SettingsCardInset, end: Dp = SettingsCardInset) {
+fun CardDivider(start: Dp = SettingsCardInset, end: Dp = if (start == SettingsCardInset) SettingsCardInset else 0.dp) {
     Box(Modifier.padding(start = start, end = end).fillMaxWidth().height(0.5.dp).background(SettingsColor.Separator))
 }
 

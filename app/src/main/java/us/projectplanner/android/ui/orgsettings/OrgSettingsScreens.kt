@@ -296,7 +296,7 @@ internal fun OrgSettingsHubContent(
             item {
                 SettingsCard {
                     FamilyMenuRow(stringResource(R.string.org_company_details), Icons.Rounded.Apartment, PPFamily.Plan, "organisationSettingsHub.companyDetails", { page(OrgSection.Company) }, stringResource(R.string.org_company_details_subtitle))
-                    CardDivider(60.dp)
+                    CardDivider(58.dp)
                     FamilyMenuRow(stringResource(R.string.org_currency), Icons.Rounded.CurrencyPound, PPFamily.Trade, "organisationSettingsHub.sterlingsignCircleFill", { page(OrgSection.Currency) }, "${s.currency.symbol} ${s.currency.code}")
                 }
             }
@@ -332,7 +332,7 @@ internal fun OrgSettingsHubContent(
                         stringResource(R.string.org_working_hours), Icons.Rounded.Schedule, PPFamily.Plan, "organisationSettingsHub.clockFill", { page(OrgSection.Hours) },
                         stringResource(R.string.org_hours_subtitle, h.dayStart, h.dayEnd, h.paidHours, oneDecimalText(h.weekdayMultiplier)),
                     )
-                    CardDivider(60.dp)
+                    CardDivider(58.dp)
                     val l = s.leave
                     val days = oneDecimalText(l.daysPerYear)
                     FamilyMenuRow(
@@ -346,9 +346,9 @@ internal fun OrgSettingsHubContent(
             item {
                 SettingsCard {
                     FamilyMenuRow(stringResource(R.string.org_schedule_options), Icons.Rounded.EventNote, PPFamily.Plan, "organisationSettingsHub.calendarBadgeClock", { page(OrgSection.Schedule) }, scheduleOptionsSubtitle(s.scheduleLocations))
-                    CardDivider(60.dp)
+                    CardDivider(58.dp)
                     FamilyMenuRow(stringResource(R.string.org_warnings), Icons.Rounded.Warning, PPFamily.Alert, "organisationSettingsHub.exclamationmarkTriangleFill", { page(OrgSection.Warnings) }, stringResource(R.string.org_warnings_subtitle))
-                    CardDivider(60.dp)
+                    CardDivider(58.dp)
                     FamilyMenuRow(
                         stringResource(R.string.org_material_cut_off), Icons.Rounded.NotificationsActive, PPFamily.Trade, "organisationSettingsHub.bellBadgeFill", { page(OrgSection.CutOff) },
                         if (s.cutOff.on) stringResource(R.string.org_cut_off_daily, s.cutOff.time) else stringResource(R.string.org_cut_off_off),
