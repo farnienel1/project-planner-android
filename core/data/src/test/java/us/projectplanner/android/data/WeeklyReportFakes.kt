@@ -132,6 +132,16 @@ internal val rosterAnswers: Array<Pair<String, (JsonArray) -> JsonElement>> = ar
         val selfSign = role == "admin" && (args[0].jsonObject["permissions"] as? JsonObject)?.get("timesheetSelfSign") == JsonPrimitive(true)
         figuresObj("adminAccess" to (role == "admin"), "manager" to (role == "manager"), "operativeMode" to (role == "operative"), "timesheetSelfSign" to selfSign)
     },
+    // As the rule: each as it is stored, the top one first, and Materials on when it is not; the level's flags are the new level's.
+    "accountTypePermissions" to { args ->
+        val previous = args[1].jsonObject
+        fun kept(key: String) = previous[key] ?: (previous["permissions"] as? JsonObject)?.get(key)
+        val kind = (args[0] as JsonPrimitive).content
+        JsonObject(mapOf(
+            "materials" to (kept("materials") ?: JsonPrimitive(true)), "timesheetSelfSign" to (kept("timesheetSelfSign") ?: JsonPrimitive(false)),
+            "adminAccess" to JsonPrimitive(kind == "admin"), "manager" to JsonPrimitive(kind != "operative"), "operativeMode" to JsonPrimitive(kind == "operative"),
+        ))
+    },
     "ORG_MEMBERSHIP_PERMISSION_KEYS" to { JsonArray(listOf("adminAccess", "manager", "operativeMode", "materials", "timesheetSelfSign").map(::JsonPrimitive)) },
     cannedOrganizationPayPerson,
 )

@@ -13,6 +13,7 @@ import us.projectplanner.android.rulebook.RosterAnchors
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.WeeklyReportWords
+import us.projectplanner.android.rulebook.accountTypePermissions
 import us.projectplanner.android.rulebook.documentOrganizationIds
 import us.projectplanner.android.rulebook.effectivePermissions
 import us.projectplanner.android.rulebook.isActiveHere
@@ -203,14 +204,24 @@ class AnchoredPeople(
 /**
  * A person on the company's roster whom its own list does not give, as this company has them; [visiting]: their home is another
  * company. [details]: how far the read of what this company keeps of them is ([withMemberDetails]); null: they are on the account.
- * [togglesHeld]: the toggles their membership here holds (`membershipTogglesHeld`); null: at home here, or none was read.
+ * [togglesHeld]: the toggles stored for them, not as their level reads them: those their membership here holds
+ * (`membershipTogglesHeld`), or, where their account names no company, the account's ([togglesOnAccount]); null: this company is
+ * the one their account names, or no membership was read.
  */
 internal data class PersonHere(val document: StoredDocument, val visiting: Boolean, val details: MemberDetailsRead? = null, val togglesHeld: JsonObject? = null)
 
 /**
- * [stored], somebody whose own company is another one as this company has them ([personHere]), with no toggles but [held], those
- * their membership here holds: what Change user type starts from (`accountTypePermissions`, `accountTypeChangeWrites`), which keeps
- * the toggles as they are stored. Theirs read as their level has them, an admin's all on, and the ones this level does not
+ * The toggles stored on [account], which names no company, of somebody at [level] here (`accountTypePermissions`: each as it is
+ * stored, else the rule's own default; the level's flags are [level]'s). [here]: them as this company has them, whose level is the
+ * one on its own list and not the account's. Null: no answer.
+ */
+internal suspend fun RulebookEngine.togglesOnAccount(account: JsonObject, here: JsonObject, level: String): JsonObject? =
+    accountTypePermissions(level, JsonObject(account + here.filterKeys { it == "role" || it == "isSuperAdmin" }))
+
+/**
+ * [stored], somebody whose account does not name this company as this company has them ([personHere]), with no toggles but [held],
+ * those stored for them: what Change user type starts from (`accountTypePermissions`, `accountTypeChangeWrites`), which keeps the
+ * toggles as they are stored. Theirs read as their level has them, an admin's all on, and the ones this level does not
  * use off; neither is to be stored as their own. Web `storedPermissionSubject`.
  */
 internal fun holdingOnly(stored: JsonObject, held: JsonObject): JsonObject {
@@ -233,8 +244,8 @@ internal fun holdingOnly(stored: JsonObject, held: JsonObject): JsonObject {
  *
  * With [membership], their `orgMemberships/{organizationId}` as read, the level and the toggles are the ones it holds, as they
  * have them when they sign in here (RULEBOOK §11 "Level and toggles", 1.195.0); a toggle it does not hold goes by the level. A
- * role on it that says no level leaves both to this company's own list, as without one. A Super Admin mark on it counts as little
- * as the one on their account: that is only whoever made this company (RULEBOOK §14, `isSuperAdminHere`, told of no mark).
+ * role on it that says no level leaves the level to this company's own list, as without one. A Super Admin mark on it counts as
+ * little as the one on their account: that is only whoever made this company (RULEBOOK §14, `isSuperAdminHere`, told of no mark).
  *
  * @param membersRole the company's `members[id]` as stored.
  */
@@ -256,13 +267,13 @@ internal suspend fun RulebookEngine.personHere(
     val unmarked = JsonObject(mapOf("id" to JsonPrimitive(person.id), "organizationId" to (home ?: JsonNull)))
     val superAdmin = level.isSuperAdmin && (isSuperAdminHere(organizationId, creatorUserId, unmarked) ?: return null)
     val role = JsonObject(mapOf("role" to JsonPrimitive(level.level), "isSuperAdmin" to JsonPrimitive(superAdmin)))
-    val toggles = if (held == null || togglesHeld == null) effectivePermissions(role) ?: return null
+    val toggles = if (togglesHeld == null) effectivePermissions(role) ?: return null
     else effectivePermissions(JsonObject(role + ("permissions" to togglesHeld)), level.level) ?: return null
     val stored = here["permissions"] as? JsonObject ?: JsonObject(emptyMap())
     return PersonHere(
         StoredDocument(person.id, JsonObject(here + role + toggles + ("permissions" to JsonObject(stored + toggles)))),
         visiting = !own,
-        togglesHeld = togglesHeld,
+        togglesHeld = if (own) togglesOnAccount(person.data, role, level.level) ?: return null else togglesHeld,
     )
 }
 
