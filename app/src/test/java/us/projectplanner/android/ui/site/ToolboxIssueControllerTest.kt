@@ -26,7 +26,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsRamsView
-import us.projectplanner.android.data.HsTalkFacts
+import us.projectplanner.android.data.HsTalkPdf
 import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.RamsSignatureRequest
 import us.projectplanner.android.data.ToolboxAddPeopleRequest
@@ -176,7 +176,8 @@ class ToolboxIssueControllerTest {
         assertNull(c.talkPage.value)
         c.editBrowse { it.copy(openTalkId = "TBT-GEN-001") }
         val talk = (c.talkPage.value as PageState.Ready).value
-        assertEquals(ToolboxTalkPage(ladders.copy(detailText = "TBT-GEN-001 · library · General"), "General", "Why: Ladders", listOf("One", "Two"), uploaded = false, fileUrl = null, facts = HsTalkFacts("1", "approved")), talk)
+        assertEquals(ToolboxTalkPage(ladders.copy(detailText = "TBT-GEN-001 · library · General"), "General", "Why: Ladders", listOf("One", "Two"), uploaded = false, fileUrl = null, pdf = talk.pdf), talk)
+        assertEquals("its PDF is laid out from the talk itself", listOf("TBT-GEN-001", "Ladders"), listOf("id", "title").map { talk.pdf.talk.getValue(it).jsonPrimitive.content })
         c.editBrowse { it.copy(openTalkId = null) }
         assertNull(c.talkPage.value)
         c.openIssue(talk.talk)
