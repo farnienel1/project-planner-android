@@ -472,7 +472,7 @@ class OrganizationData(
                 missed?.let { unread[id] = it }
                 whole = whole && asked?.serverAnswered != false && staff?.whole != false
             }
-            val rows = if (membership != null || company == null) emptyList() else engine.ownStaffRows(org, person.document, company) ?: return null
+            val rows = if (membership != null || company == null) emptyList() else engine.ownStaffRows(org, asStaffOf(org, person.document), company) ?: return null
             id to (engine.isActiveHere(org, JsonObject(person.document.data + ("id" to JsonPrimitive(id))), membership, rows.map { it.document.data }) ?: return null)
         }
         return Unlisted(

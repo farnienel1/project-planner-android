@@ -319,10 +319,11 @@ class UserEditor(
 
         var partly = false
         // A failure before the roster row copy: when this save already wrote something (or retries the copy), the row
-        // was not updated either, so the page keeps saying so and the next Save copies it.
+        // was not updated either, so the page keeps saying so and the next Save copies it. So are the entries of somebody of
+        // another company, whatever their level, while the status given here is still to go on them.
         fun stopped(out: UserEditSave): UserEditSave {
             val pending = partly || edit.retryRow || (out is UserEditSave.Failed && out.partly)
-            return if (pending && out is UserEditSave.Failed && LinkedRowCopier.copiesARow(saved)) out.copy(rowNotUpdated = true) else out
+            return if (pending && out is UserEditSave.Failed && (edit.retryActive || LinkedRowCopier.copiesARow(saved))) out.copy(rowNotUpdated = true) else out
         }
         // 2. Finish a partly saved user type first (web: the type batch before the profile batch). Of somebody whose account names
         // no company it goes in the profile's own batch, so both are stored or neither (1.191.0).
@@ -439,7 +440,7 @@ class UserEditor(
             val people = loaded.storedRoster.mapNotNull { row -> row.text("id")?.let { StoredDocument(it, row) } }
             val users = engine.ownPeople(org, people) ?: return RowCopy.Left(null)
             val staff = engine.companyStaff(operatives, managers, users, claims) ?: return RowCopy.Left(null)
-            val plan = engine.staffRowsActiveWrites(org, home, StoredDocument(id, loaded.stored), staff, membership, active, loaded.level) ?: return RowCopy.Left(null)
+            val plan = engine.staffRowsActiveWrites(org, home, asStaffOf(org, StoredDocument(id, loaded.stored)), staff, membership, active, loaded.level) ?: return RowCopy.Left(null)
             val ops = mutableListOf<BatchWrite>()
             for (entry in plan.entries) {
                 if (entry.collection !in STAFF_LISTS || '/' in entry.id) return RowCopy.Left(NOT_ALLOWED)

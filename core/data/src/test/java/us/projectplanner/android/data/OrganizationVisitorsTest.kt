@@ -421,16 +421,19 @@ class OrganizationVisitorsTest {
     @Test fun aManagerSeesTheStatusOfThisCompanysEntries() = runTest {
         val (lists, stored) = status(manager)
         listener.users.value = rows(flagged("ann", "org-1", true))
-        listener.organization.value = company("ann" to "admin", "sam" to "operative", "kim" to "operative", "lee" to "operative")
+        listener.organization.value = company("ann" to "admin", "sam" to "operative", "kim" to "operative", "lee" to "operative", "liv" to "manager", "max2" to "operative")
         listener.person("sam").value = rows(flagged("sam", "org-2", true, "email" to "sam@test.example"))
+        // Only the link says that an entry is Liv's, and only the company's claim on another email that one is Max's.
+        listener.person("liv").value = rows(flagged("liv", "org-2", true))
+        listener.person("max2").value = rows(flagged("max2", "org-2", true, "email" to "new@test.example"))
         listener.person("kim").value = rows(flagged("kim", "org-2", false, "email" to "kim@test.example"))
         listener.person("lee").value = rows(flagged("lee", "org-2", false, "email" to "lee@test.example"))
-        listener.staff("operatives").value = rows(entry("op1", false, "email" to "sam@test.example"), entry("op2", false, "email" to "lee@test.example"))
-        listener.staff("managers").value = rows(entry("mg1", true, "userId" to "kim"))
+        listener.staff("operatives").value = rows(entry("op1", false, "email" to "sam@test.example"), entry("op2", false, "email" to "lee@test.example"), entry("op3", false, "email" to "old@test.example"))
+        listener.staff("managers").value = rows(entry("mg1", true, "userId" to "kim"), entry("mg2", false, "linkedUserId" to "liv"))
         // The entry on Lee's email is somebody else's by the company's own claim.
-        listener.staff("userEmails").value = rows(StoredDocument("lee@test.example", obj("userId" to "ann")))
+        listener.staff("userEmails").value = rows(StoredDocument("lee@test.example", obj("userId" to "ann")), StoredDocument("old@test.example", obj("userId" to "max2")))
         runCurrent()
-        assertEquals(mapOf<String?, Boolean>("ann" to true, "sam" to false, "kim" to true, "lee" to true), lists.last())
+        assertEquals(mapOf<String?, Boolean>("ann" to true, "sam" to false, "kim" to true, "lee" to true, "liv" to false, "max2" to false), lists.last())
         assertEquals(emptyMap<String, StatusUnread>(), stored.last().statusUnread)
         assertEquals("never asked for", emptySet<String>(), listener.memberships.keys.toSet())
         // An administrator turns him on again.

@@ -16,14 +16,17 @@ import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SuperAdminQuestion
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.canChangeSuperAdmin
+import us.projectplanner.android.rulebook.memberLineManagerPath
+import us.projectplanner.android.rulebook.ownCompanyIsAnother
 import us.projectplanner.android.rulebook.parseUsers
 import us.projectplanner.android.rulebook.rosterPeople
-import us.projectplanner.android.rulebook.superAdminChangeSubtitle
 import us.projectplanner.android.rulebook.superAdminChangeQuestions
+import us.projectplanner.android.rulebook.superAdminChangeSubtitle
 import us.projectplanner.android.rulebook.superAdminSuccessorEmptyMessage
 import us.projectplanner.android.rulebook.superAdminSuccessors
 import us.projectplanner.android.rulebook.superAdminTransferWrites
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.withOrganizationLineManagers
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -137,7 +140,7 @@ class SuperAdminTransfer(
             // Firestore runs this again when the answer to the first run was lost.
             if (sent.get() && company.text(CREATOR) == successorId) return@transaction SuperAdminTransferResult.Changed
             val fresh = LinkedHashMap<String, JsonObject?>()
-            fresh[session.uid] = read("$USERS/${session.uid}")
+            fresh[session.uid] = read("$USERS/${session.uid}")?.let { withLineManagerHere(org, StoredDocument(session.uid, it)) }
             choosing.set(true)
             fresh[successorId] = read("$USERS/$successorId")
             choosing.set(false)
@@ -154,6 +157,17 @@ class SuperAdminTransfer(
                 else -> afterwards(org, successorId, result)
             }
         }
+    }
+
+    /**
+     * [person]'s account with this company's line manager in place of their own company's, when that is another one: the rule
+     * leaves whoever passes Super Admin on approving their own leave and timesheets only when they have no line manager here.
+     * Their record here is read in the transaction, so one that cannot be read ends it as the creator does: nothing changes.
+     */
+    private suspend fun TransactionWriter.withLineManagerHere(org: String, person: StoredDocument): JsonObject {
+        if (!(engine.ownCompanyIsAnother(org, homeOrganizationOf(person.data)) ?: noAnswer())) return person.data
+        val record = read(engine.memberLineManagerPath(org, person.id) ?: noAnswer())
+        return (engine.withOrganizationLineManagers(listOf(person), org, listOfNotNull(record?.let { StoredDocument(person.id, it) })) ?: noAnswer()).single().data
     }
 
     /** The transaction gave up after sending: what the server has now says whether it landed. */

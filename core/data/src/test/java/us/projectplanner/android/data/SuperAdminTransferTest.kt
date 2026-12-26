@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,6 +19,7 @@ import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.cannedWriteRules
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SuperAdminQuestion
 import us.projectplanner.android.rulebook.text
@@ -69,6 +71,11 @@ class SuperAdminTransferTest {
         "SUPER_ADMIN_SUCCESSOR_EMPTY" to { _ -> JsonPrimitive("NOBODY") },
         "SUPER_ADMIN_CHANGE_SUBTITLE" to { _ -> JsonPrimitive("SUBTITLE") },
         "superAdminTransferWrites" to { _ -> writes },
+        "ownCompanyIsAnother" to cannedWriteRules.getValue("ownCompanyIsAnother"),
+        "memberLineManagerPath" to { a -> JsonPrimitive("organizations/${a[0].jsonPrimitive.content}/memberLineManagers/${a[1].jsonPrimitive.content}") },
+        "parseMemberLineManagerDocuments" to { a -> JsonObject(a[0].jsonArray.associate { it.jsonObject.text("id")!!.lowercase() to it.jsonObject.getValue("data") }) },
+        // As the rulebook for somebody whose own company is another one: the record here, or nobody.
+        "withOrganizationLineManager" to { a -> JsonObject(a[0].jsonObject + ("assignedManagerUserIds" to ((a[1].jsonObject["record"] as? JsonObject)?.get("assignedManagerUserIds") ?: JsonArray(emptyList())))) },
         "syncWriteAllowed" to { _ -> JsonPrimitive(true) },
         "writeMetadataFields" to { _ -> json("""{"updatedBy":"a1","updatedFrom":"android"}""") },
         "editOfMissingDocumentIsRefused" to { _ -> JsonPrimitive(false) },
@@ -137,6 +144,30 @@ class SuperAdminTransferTest {
         assertEquals(SuperAdminTransferResult.Changed, s.transfer.transfer(session, listOf(copy, bea), "b1"))
         val roster = s.inputs.last().getValue("roster").jsonArray.map { it.jsonObject }
         assertEquals(mapOf("b1" to "org1", "a1" to "org2"), roster.associate { it.text("id") to it.text("homeOrganizationId") })
+    }
+
+    /**
+     * 1.191.0: whoever passes it on approves their own leave and timesheets from then on only without a line manager here, so the
+     * rule is given the one of this company and never the one on their account. Not read: nothing changes.
+     */
+    @Test fun aCreatorOfAnotherCompanyKeepsTheirLineManagerHere() = runTest {
+        val record = "organizations/org1/memberLineManagers/a1"
+        fun setup(here: JsonObject?) = Setup(reads = Reads(organization, ServerRead.Found(listOf(stored(bea))))).apply {
+            sink.docs["users/a1"] = json("""{"email":"a@x.test","organizationId":"org2","displayName":"Ada Admin","assignedManagerUserIds":["z9"]}""")
+            here?.let { sink.docs[record] = it }
+        }
+        suspend fun Setup.pass() = transfer.transfer(session, listOf(JsonObject(ada + ("homeOrganizationId" to JsonPrimitive("org2"))), bea), "b1")
+        for ((here, expected) in listOf(json("""{"assignedManagerUserIds":["b1"]}""") to """["b1"]""", null to "[]")) {
+            val s = setup(here)
+            assertEquals(SuperAdminTransferResult.Changed, s.pass())
+            assertEquals(Json.parseToJsonElement(expected), s.inputs.last().getValue("roster").jsonArray.map { it.jsonObject }.first { it.text("id") == "a1" }["assignedManagerUserIds"])
+        }
+        val refused = setup(null).apply { sink.refusesMissingRead = { it == record } }
+        assertTrue(refused.pass() is SuperAdminTransferResult.Failed)
+        assertTrue(refused.nothingWritten)
+        // Somebody of this company has theirs on their account: no record is looked for.
+        val home = Setup().apply { sink.refusesMissingRead = { it == record } }
+        assertEquals(SuperAdminTransferResult.Changed, home.to("b1"))
     }
 
     /** A batch the server did not answer would stay on the phone and land after somebody else was chosen elsewhere. */

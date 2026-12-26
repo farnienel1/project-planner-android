@@ -1,11 +1,13 @@
 package us.projectplanner.android.data
 
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.offline.ReplaySessionContext
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
@@ -21,6 +23,9 @@ import kotlin.time.Duration.Companion.seconds
 /** One organisation's `users` (top-level `users` where `organizationId` is it), read from the server once. */
 fun interface OrganizationUsersQuery {
     suspend fun users(organizationId: String): QueryRead
+
+    /** Every document of the company's own collection [name], for whether somebody of another company is active here. */
+    suspend fun list(organizationId: String, name: String): QueryRead = QueryRead.Failed(IllegalStateException("not read"))
 }
 
 /** [OrganizationUsersQuery] on Firestore: the query the roster listener runs, from the server, at most [limit]. Read only. */
@@ -28,8 +33,12 @@ class FirestoreOrganizationUsersQuery(
     private val db: FirebaseFirestore,
     private val limit: Duration = 8.seconds,
 ) : OrganizationUsersQuery {
-    override suspend fun users(organizationId: String): QueryRead = try {
-        withTimeoutOrNull(limit) { db.collection("users").whereEqualTo("organizationId", organizationId).get(Source.SERVER).await() }
+    override suspend fun users(organizationId: String): QueryRead = read(db.collection("users").whereEqualTo("organizationId", organizationId))
+
+    override suspend fun list(organizationId: String, name: String): QueryRead = read(db.collection("organizations/$organizationId/$name"))
+
+    private suspend fun read(asked: Query): QueryRead = try {
+        withTimeoutOrNull(limit) { asked.get(Source.SERVER).await() }
             ?.let { snap -> QueryRead.Found(snap.documents.map { it.id to it.data.orEmpty() }) }
             ?: QueryRead.Failed(IllegalStateException("took longer than $limit"))
     } catch (e: CancellationException) {
@@ -74,22 +83,40 @@ class SessionNoticeRosters(
     }
 
     /**
-     * The people on [org]'s roster whom [listed] does not give, at their level and with their line manager there
-     * ([personHere], `withOrganizationLineManager`). One that cannot be read is left out, so the others are still told, as on
-     * iOS. Null: no answer.
+     * The people on [org]'s roster whom [listed] does not give, at their level, with their line manager and whether they are
+     * active there ([AnchoredPeople], `withOrganizationLineManager`). One that cannot be read is left out, so the others are
+     * still told, as on iOS. Null: no answer.
      */
     private suspend fun unlisted(org: String, listed: List<StoredDocument>, organization: JsonObject?, uid: String): List<StoredDocument>? {
-        val people = engine.unlistedPeople(org, unlistedAsk(listed, organization ?: return emptyList()), uid.ifEmpty { null }) ?: return null
-        val here = people.roles.mapNotNull { (id, role) ->
-            val person = read("users/$id") ?: return@mapNotNull null
-            (engine.personHere(org, StoredDocument(id, person), role, people.creatorUserId) ?: return null).document
-        }
+        // A company's document that names nobody, or could not be read, has nobody else to look for.
+        val named = organization?.takeIf { !(it["members"] as? JsonObject).isNullOrEmpty() || !it.text("creatorUserId").isNullOrBlank() } ?: return emptyList()
+        val own = listed.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
+        val here = (AnchoredPeople(engine, visitors, org).readEach(own, named, uid) ?: return null).documents
         if (here.isEmpty()) return here
         val records = here.mapNotNull { person ->
             val path = engine.memberLineManagerPath(org, person.id) ?: return@mapNotNull null
             read(path)?.let { StoredDocument(person.id, it) }
         }
         return engine.withOrganizationLineManagers(here, org, records)
+    }
+
+    /** [AnchoredPeople]'s reads through this source's own: a document from the server, else this phone's copy. */
+    private val visitors = object : UserDeleteReads {
+        override suspend fun document(path: String): ServerRead<JsonObject?> = when (val read = reader.serverThenCache(path)) {
+            is DocumentRead.Found -> ServerRead.Found(FirestoreJson.document(read.data))
+            DocumentRead.Missing -> ServerRead.Found(null)
+            is DocumentRead.Failed -> ServerRead.Failed(if (read.refused) "permission-denied" else null, read.error.toString())
+        }
+
+        override suspend fun query(
+            collectionPath: String, equals: List<Pair<String, String>>, inField: String?, inValues: List<String>, limit: Long?,
+        ): ServerRead<List<StoredDocument>> {
+            val (organizationId, name) = collectionPath.removePrefix("organizations/").split('/')
+            return when (val read = query.list(organizationId, name)) {
+                is QueryRead.Found -> ServerRead.Found(read.documents.map { (id, data) -> StoredDocument(id, FirestoreJson.document(data)) })
+                is QueryRead.Failed -> ServerRead.Failed(null, read.error.toString())
+            }
+        }
     }
 
     private suspend fun read(path: String): JsonObject? =

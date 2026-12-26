@@ -1,6 +1,9 @@
 package us.projectplanner.android.data
 
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.CompanyStaff
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StaffRow
@@ -17,6 +20,16 @@ import us.projectplanner.android.rulebook.parseUserEmailClaims
 internal const val STAFF_OPERATIVES = "operatives"
 internal const val STAFF_MANAGERS = "managers"
 internal const val STAFF_EMAIL_CLAIMS = "userEmails"
+
+/**
+ * [person], whose own company is another one, as `ownStaffRows` and `staffRowsActiveWrites` take them (the contract's
+ * samples): `organizationId` is the open company and `homeOrganizationId` theirs. An entry with their link, or an email claim
+ * of theirs, counts only for an account of the open company, so with their own company there only the same email would find it.
+ */
+internal fun asStaffOf(organizationId: String, person: StoredDocument) = StoredDocument(
+    person.id,
+    JsonObject(person.data + mapOf("organizationId" to JsonPrimitive(organizationId), "homeOrganizationId" to (homeOrganizationOf(person.data) ?: JsonNull))),
+)
 
 /**
  * The two lists' entries and the company's own people and email claims as the rules take them. [claims]: the `userEmails`

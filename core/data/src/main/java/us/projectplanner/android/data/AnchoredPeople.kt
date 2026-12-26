@@ -149,7 +149,7 @@ class AnchoredPeople(
             if (!person.visiting) return@mapNotNull document
             if (document.id in unread) return@mapNotNull null
             val membership = memberships[document.id]
-            val rows = company?.takeIf { membership == null }?.let { engine.ownStaffRows(organizationId, document, it) ?: return null }.orEmpty()
+            val rows = company?.takeIf { membership == null }?.let { engine.ownStaffRows(organizationId, asStaffOf(organizationId, document), it) ?: return null }.orEmpty()
             val active = engine.isActiveHere(organizationId, JsonObject(document.data + ("id" to JsonPrimitive(document.id))), membership, rows.map { it.document.data }) ?: return null
             StoredDocument(document.id, JsonObject(document.data + ("isActive" to JsonPrimitive(active))))
         }

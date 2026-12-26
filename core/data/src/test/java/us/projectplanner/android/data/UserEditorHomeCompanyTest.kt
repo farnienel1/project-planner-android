@@ -384,6 +384,15 @@ class UserEditorHomeCompanyTest {
         assertEquals("the entries, not the status again", listOf(3), sink.batches.map { it.size })
     }
 
+    /** Somebody of another company is not only an operative here: a save that fails later still says their entries are not updated, so Try again stays. */
+    @Test fun aSaveThatFailsLaterKeepsSayingTheirEntriesAreNotUpdated() = runTest {
+        sink.answerAtOnce = Result.failure(Refusal("unavailable"))
+        suspend fun saved(edit: UserEdit) = editor(reads = entries()).save(session, edit) as UserEditSave.Failed
+        val edit = UserEdit(loaded(away).copy(active = false), name = NameEdit("Samira", "Lee"))
+        assertTrue(saved(edit.copy(retryRow = true, retryActive = true)).rowNotUpdated)
+        assertFalse("nothing was left behind", saved(edit).rowNotUpdated)
+    }
+
     // MARK: - 1.191.0: who made the company is known first
 
     /** The company's document has not been read by the page: it is read now, and without it nothing of the save goes out. */
