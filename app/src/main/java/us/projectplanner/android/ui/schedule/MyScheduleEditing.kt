@@ -66,6 +66,7 @@ internal object MyScheduleEditing {
             canDelete = canDelete,
             // iOS MyScheduleView: no slot choice, no PAYE note; the overtime rate on labour rows only.
             options = BookingEditOptions(showsSlotChips = false, showsRate = labour),
+            dayLabel = dayLabel.orEmpty(),
         )
     }
 

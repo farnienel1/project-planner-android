@@ -17,6 +17,9 @@ enum class WarningsMessageKind {
     /** iOS: "Could not un-approve this clash. Check your connection, or ask an admin." */
     UNAPPROVE_FAILED,
 
+    /** The trash on a clash's booking was refused: why ([WarningsMessage.text]), else "This booking could not be deleted." */
+    BOOKING_NOT_DELETED,
+
     /** The rulebook's `WARNING_DISMISS_COPY.failed` ([WarningsMessage.text]): "Could not dismiss this warning. Try again." */
     DISMISS_FAILED,
 
