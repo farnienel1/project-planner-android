@@ -10,13 +10,16 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.storage.FirebaseStorage
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.ProxySelector
 import java.net.SocketAddress
 import java.net.URI
+import java.net.URL
+import java.net.URLConnection
+import java.net.URLStreamHandler
+import java.net.URLStreamHandlerFactory
 
 /**
  * Starts the real app against the Firebase emulators, for [WholeAppWalkTest] only (`-PwholeAppWalk`).
@@ -30,6 +33,7 @@ import java.net.URI
 class WalkRunner : AndroidJUnitRunner() {
     override fun newApplication(cl: ClassLoader, className: String, context: Context): Application {
         ProxySelector.setDefault(OnlyTheEmulators)
+        URL.setURLStreamHandlerFactory(StorageOfTheEmulators(URL("https://$STORAGE/")))
         val app = super.newApplication(cl, className, context)
         check(PROJECT.startsWith("demo-"))
         FirebaseApp.initializeApp(
@@ -39,7 +43,6 @@ class WalkRunner : AndroidJUnitRunner() {
         requireDemo(app)
         FirebaseAuth.getInstance().useEmulator(HOST, 9099)
         FirebaseFirestore.getInstance().useEmulator(HOST, 8080)
-        FirebaseStorage.getInstance().useEmulator(HOST, 9199)
         return app
     }
 
@@ -82,12 +85,32 @@ class WalkRunner : AndroidJUnitRunner() {
         override fun connectFailed(uri: URI?, address: SocketAddress?, error: IOException?) = Unit
     }
 
+    /**
+     * Every connection to Google's file store goes to the Storage emulator instead. The emulator's own links are `http:` ones,
+     * which the rulebook rightly never opens (`safeExternalUrl`), so with `useEmulator` no stored photo or file could be shown.
+     * This way the links are as in real use. Were it not in place, [OnlyTheEmulators] stops the connection: the real store is
+     * not one of [ALLOWED_HOSTS]. [builtIn] was made before this, so it keeps the phone's own way for every other address.
+     */
+    private class StorageOfTheEmulators(private val builtIn: URL) : URLStreamHandlerFactory {
+        override fun createURLStreamHandler(protocol: String): URLStreamHandler? = if (protocol.equals("https", ignoreCase = true)) Https() else null
+
+        private inner class Https : URLStreamHandler() {
+            private fun real(url: URL) = if (url.host.equals(STORAGE, ignoreCase = true)) URL("http://$HOST:9199${url.file}") else URL(builtIn, url.toExternalForm())
+            override fun openConnection(url: URL): URLConnection = real(url).openConnection()
+            override fun openConnection(url: URL, proxy: Proxy): URLConnection = real(url).openConnection(proxy)
+            override fun getDefaultPort() = 443
+        }
+    }
+
     companion object {
         const val TAG = "WALK"
         const val PROJECT = "demo-pp-walk"
 
         /** The runner machine, as the phone emulator reaches it. */
         const val HOST = "10.0.2.2"
+
+        /** Where a stored file's link points; see [StorageOfTheEmulators]. */
+        const val STORAGE = "firebasestorage.googleapis.com"
 
         /** The emulators, and two public read-only services the app asks (bank holidays, map pictures). */
         private val ALLOWED_HOSTS = setOf(HOST, "localhost", "127.0.0.1", "date.nager.at", "tile.openstreetmap.org")
