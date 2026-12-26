@@ -205,7 +205,7 @@ sealed interface EditUserState {
         val canChangePhoto: Boolean = false,
         /**
          * The mobile number is typed here (iOS `canEditIdentityDetails`): [canEdit], and somebody with the app. Of somebody
-         * whose own company is another one the save refuses it (`homeCompanyEditRefusal`, [UserEditor]), as the iPhone's does.
+         * whose own company is another one it is this company's own (1.195.0, [UserEditor]).
          */
         val canChangeMobile: Boolean = false,
         /**
@@ -227,6 +227,8 @@ sealed interface EditUserState {
          * is only this and Retry, and nothing is saved ([UserEditor]): what is not known is never "no rate" or "Not set".
          */
         val payNotRead: String? = null,
+        /** What the page shows filled in from the person's invitation, and does not have saved ([InvitationDetails.filledIn], 1.195.0). */
+        val fromInvitation: InvitationFill? = null,
     ) : EditUserState
 }
 
@@ -330,8 +332,8 @@ internal fun sensitiveRead(engine: RulebookEngine, listener: PlannedListener, se
  * Somebody at home in another company opens too, as on web and iPhone (`editUserAccess`: an admin and the company's creator
  * edit them, others view): their name, line managers, user type and Active are this company's own to change ([UserEditor]), and
  * the people list says whether they are active here ([activeHere]). What is on their one account stays with their own company
- * (`homeCompanyEditRefusal`, 1.179.0, P796): the toggles, trade, leave settings and mobile are refused at save, the photo
- * before its upload ([ProfilePhotoSaver]). `userDeleteRefusal` keeps Delete away. Their pay is [editPay]'s, this company's own
+ * (`homeCompanyEditRefusal`, 1.179.0, P796): their email. The toggles, trade, leave settings, mobile and photo are this company's
+ * own too (1.195.0; [UserEditor], [ProfilePhotoSaver]). `userDeleteRefusal` keeps Delete away. Their pay is [editPay]'s, this company's own
  * (P811, 1.189.0), and their email is to read, with the same words ([emailRefusal]). Not on the page: their VAT and UTR
  * (`sensitiveProfileBoxesShown`, 1.187.0).
  */

@@ -243,6 +243,20 @@ class EditUserContentTest {
         assertEquals(listOf("save"), actions.calls.takeLast(1))
     }
 
+    /** 1.195.0: what was typed when somebody of another company was invited is filled in; the page says so, and Save keeps it. */
+    @Test fun whatWasFilledInFromTheInvitationIsSaid() {
+        val actions = Recorder()
+        val notice = "The details typed when this person was invited are filled in below. Check them and save to keep them for this company."
+        rule.showUnderEachCondition(content = { EditUserContent(PageState.Ready(ui(hasChanges = true).copy(invitationNotice = notice)), actions, onCancel = {}) }) { _ ->
+            rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.fromInvitation"))
+            rule.onNodeWithTag("editUser.fromInvitation").assertTextContains(notice)
+            rule.textOf("editUser.fromInvitation").assertTextNotCut()
+            rule.onNodeWithTag("editUser.saveFooter").assertUsable()
+        }
+        rule.onNodeWithTag("editUser.saveFooter").performClick()
+        assertEquals(listOf("save"), actions.calls.takeLast(1))
+    }
+
     /** 1.146.0 (P303): the trade is picked from the rulebook's list where `sections.trade`, with "Other"'s own words. */
     @Test fun theTradeIsPickedFromTheRulebooksList() {
         val actions = Recorder()
@@ -412,6 +426,7 @@ class EditUserContentTest {
             "the phone came online" to page.copy(online = true),
             "the phone went offline" to page.copy(online = false),
             "the user type is out of step" to page.copy(loaded = own.copy(outOfSyncMessage = "Only partly saved.", repairLevel = "manager")),
+            "their invitation was read" to page.copy(invitationNotice = "Filled in."),
         ).forEach { (what, next) ->
             page = next
             rule.waitForIdle()

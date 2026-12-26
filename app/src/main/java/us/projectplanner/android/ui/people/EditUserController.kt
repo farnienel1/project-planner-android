@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -22,6 +23,8 @@ import kotlinx.serialization.json.booleanOrNull
 import us.projectplanner.android.data.EditPay
 import us.projectplanner.android.data.EditPayChange
 import us.projectplanner.android.data.EditUserState
+import us.projectplanner.android.data.InvitationFill
+import us.projectplanner.android.data.InvitationFilling
 import us.projectplanner.android.data.LeaveEntitlement
 import us.projectplanner.android.data.LeaveEntitlementChange
 import us.projectplanner.android.data.LateReason
@@ -119,6 +122,8 @@ data class EditUserDraft(
     val rowActive: Boolean = false,
     /** That save changed their email: the one the row may still be on ([UserEdit.retryEmail]). */
     val rowEmail: String? = null,
+    /** That save changed their mobile number: the one the row may still have ([UserEdit.retryMobile]). */
+    val rowMobile: String? = null,
 )
 
 /** What Edit user asks before a change is saved (iOS `EditUserDialogModifier`): nearly always about their pay. */
@@ -373,6 +378,8 @@ data class EditUserUi(
     val email: String? = null,
     /** The question before a pay change is saved. */
     val question: PayQuestion? = null,
+    /** The details typed when they were invited are filled in and not saved ([InvitationFill.message], 1.195.0). */
+    val invitationNotice: String? = null,
 ) {
     /**
      * iOS Edit user's "Delete user" row: shown when [EditUserState.Ready.canDelete] (not the Super Admin,
@@ -486,6 +493,8 @@ class EditUserController(
     private val ownEmail: OwnEmailAsking? = null,
     /** False once the page has closed: this controller outlives it. */
     private val pageOpen: () -> Boolean = { true },
+    /** What was typed when somebody of another company was invited, for the page to fill in; null: nothing is. */
+    private val invitations: InvitationFilling? = null,
 ) : EditUserActions {
     private val draft = MutableStateFlow(EditUserDraft())
     private val saving = MutableStateFlow(false)
@@ -499,6 +508,13 @@ class EditUserController(
     val closed: StateFlow<Boolean> = _closed.asStateFlow()
 
     private val latest = MutableStateFlow<EditUserState>(EditUserState.Loading)
+
+    /** Read once, when the page first has the person; gone once it is saved. */
+    private val invited = MutableStateFlow<InvitationFill?>(null)
+
+    /** The page with [invited] in it; as it is when the rulebook does not answer, and then nothing of that is saved either. */
+    private suspend fun withInvitation(state: EditUserState, fill: InvitationFill?): EditUserState =
+        if (state is EditUserState.Ready && fill != null) invitations?.filledIn(session, state, fill) ?: state else state
 
     /** What was not saved or deleted, for the app to say once the page has closed ([us.projectplanner.android.ui.nav.SaysWhatFailed]). */
     val failed: Flow<LateReason?> = refusal.map { words ->
@@ -528,7 +544,7 @@ class EditUserController(
     private val chrome: Flow<Chrome> = combine(saving, refusal, note, sheet, confirmDeactivate) { s, r, n, t, c -> Chrome(s, r, n, t, c) }
         .combine(asking) { c, pay -> c.copy(pay = pay) }
 
-    val ui: StateFlow<PageState<EditUserUi>?> = combine(states, draft, chrome, editing.connection, delete) { state, d, c, online, del -> Quad(state, d, c, online, del) }
+    val ui: StateFlow<PageState<EditUserUi>?> = combine(combine(states, invited, ::Pair).mapLatest { (state, fill) -> withInvitation(state, fill) }, draft, chrome, editing.connection, delete) { state, d, c, online, del -> Quad(state, d, c, online, del) }
         .mapLatest<_, PageState<EditUserUi>?> { (state, d, c, online, del) ->
             latest.value = state
             when (state) {
@@ -546,6 +562,7 @@ class EditUserController(
     init {
         // The Change user type sheet's rows, while they had no answer.
         if (asked != null) scope.launch { asked.collect { askRowsAgain() } }
+        if (invitations != null) scope.launch { invited.value = invitations.read(session, latest.first { it is EditUserState.Ready } as EditUserState.Ready) }
     }
 
     private data class Quad(val state: EditUserState, val draft: EditUserDraft, val chrome: Chrome, val online: Boolean, val delete: DeleteChrome)
@@ -593,6 +610,7 @@ class EditUserController(
             mobile = if (loaded.canChangeMobile) d.mobile ?: storedMobile(loaded) else null,
             email = if (loaded.canChangeEmail || changesOwnEmail(loaded)) d.email ?: storedEmail(loaded) else null,
             question = c.pay.question,
+            invitationNotice = loaded.fromInvitation?.message,
         )
     }
 
@@ -661,6 +679,8 @@ class EditUserController(
             retryRow = d.rowLeft != null,
             retryActive = d.rowLeft != null && d.rowActive,
             retryEmail = d.rowEmail.takeIf { d.rowLeft != null },
+            retryMobile = d.rowMobile.takeIf { d.rowLeft != null },
+            fromInvitation = loaded.fromInvitation?.details,
             pay = loaded.pay?.takeIf { it.canChange }?.let { pay ->
                 EditPayChange(
                     // Chosen for the first time in this company, self-employed is a change too (1.189.0).
@@ -709,7 +729,7 @@ class EditUserController(
         val trade: String?, val tradeWords: String, val leaveDays: String?, val leaveStart: Int?, val leaveEnd: Int?, val carriesOver: Boolean?,
         val startDayPicked: Boolean, val startDay: String?, val firstName: String?, val surname: String?, val mobile: String?, val rowLeft: String?,
         val vatRemoved: Boolean, val utrRemoved: Boolean, val vat: Boolean, val utr: Boolean, val employmentType: Boolean, val rate: Boolean,
-        val rowActive: Boolean = false, val email: String? = null, val rowEmail: String? = null,
+        val rowActive: Boolean = false, val email: String? = null, val rowEmail: String? = null, val rowMobile: String? = null,
     )
 
     /** What the page keeps; null while nothing is changed, and while it is being saved or saved. */
@@ -722,7 +742,7 @@ class EditUserController(
                 leave.daysText, leave.startMonth, leave.endMonth, leave.carriesOver, leave.startDay != null, leave.startDay?.value, firstName, surname, mobile, rowLeft,
                 vatRemoved = vat.removed, utrRemoved = utr.removed, vat = vat.typed.isNotBlank() || lost?.vat == true, utr = utr.typed.isNotBlank() || lost?.utr == true,
                 employmentType = employmentType != null || lost?.employmentType == true, rate = rateText != null || lost?.rate == true,
-                rowActive = rowActive, email = email, rowEmail = rowEmail,
+                rowActive = rowActive, email = email, rowEmail = rowEmail, rowMobile = rowMobile,
             ).asFilled()
         }
     }
@@ -736,7 +756,7 @@ class EditUserController(
                 lineManagers = lineManagers?.let { LineManagerPick(it, noLineManager) }, toggles = toggles, annualLeave = annualLeave, active = active,
                 vat = SensitiveDraft(removed = vatRemoved), utr = SensitiveDraft(removed = utrRemoved), trade = trade?.let { TradePick(it, tradeWords) },
                 leave = LeaveEntitlementChange(leaveDays, leaveStart, leaveEnd, carriesOver, if (startDayPicked) Answered(startDay) else null),
-                firstName = firstName, surname = surname, mobile = mobile, rowLeft = rowLeft, rowActive = rowActive, email = email, rowEmail = rowEmail,
+                firstName = firstName, surname = surname, mobile = mobile, rowLeft = rowLeft, rowActive = rowActive, email = email, rowEmail = rowEmail, rowMobile = rowMobile,
             )
         }
         if (before.run { vat || utr || employmentType || rate }) {
@@ -955,7 +975,7 @@ class EditUserController(
         if (saving.value || !loaded.sections.activeAction || !editing.connection.value) return
         val left = draft.value
         val again = left.rowLeft != null
-        run(UserEdit(loaded.copy(repairLevel = null), active = active, retryRow = again, retryActive = again && left.rowActive, retryEmail = left.rowEmail.takeIf { again }), closeOnSave = true)
+        run(UserEdit(loaded.copy(repairLevel = null), active = active, retryRow = again, retryActive = again && left.rowActive, retryEmail = left.rowEmail.takeIf { again }, retryMobile = left.rowMobile.takeIf { again }), closeOnSave = true)
     }
 
     private fun run(edit: UserEdit, closeOnSave: Boolean) {
@@ -996,9 +1016,11 @@ class EditUserController(
             // The leave figures went with the person's record: from here the page shows what is stored, whoever changes it.
             val leaveSaved = edit.leave != null && (result is UserEditSave.Saved || result is UserEditSave.SavedRowNotUpdated)
             val wrote = result is UserEditSave.Saved || result is UserEditSave.SavedRowNotUpdated
+            if (wrote && edit.fromInvitation != null) invited.value = null
             draft.update { d ->
                 d.copy(rowLeft = rowLeft, rowActive = rowLeft != null && (d.rowActive || edit.active != null), leave = if (leaveSaved && d.leave == sentLeave) LeaveEntitlementChange() else d.leave)
                     .copy(rowEmail = if (rowLeft == null) null else d.rowEmail ?: edit.email?.let { storedEmail(loaded) })
+                    .copy(rowMobile = if (rowLeft == null) null else d.rowMobile ?: edit.mobile?.let { storedMobile(loaded) })
                     // So did the pay, the name, the mobile and the email: a second Save (for the roster row) never asks or writes them again.
                     .let { if (wrote && edit.pay != null) it.copy(employmentType = null, rateText = null) else it }
                     .let { if (wrote && edit.name != null) it.copy(firstName = null, surname = null) else it }

@@ -347,7 +347,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
         item { Card { PayNotLoaded(refresh, tag, message) } }
         return
     }
-    // These three come and go above the cards while somebody types: each always has its place in the list (empty when there
+    // These four come and go above the cards while somebody types: each always has its place in the list (empty when there
     // is nothing to say), and each card with a box has a key, so the box being typed in is never made anew.
     item {
         // RULEBOOK §2: every Manage Users change is online only (iOS `OfflinePolicy.onlineOnlyMessage`).
@@ -364,6 +364,16 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
             Icon(Icons.Rounded.Warning, null, tint = PPInk.AmberText, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
             Text(outOfSync, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.AmberText)
+        }
+    }
+    item {
+        // RULEBOOK §11 `memberDetailsFromInvitation`: Save alone keeps what is filled in.
+        ui.invitationNotice?.let { message ->
+            Text(
+                message, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.AmberText,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                    .background(PPInk.AmberTint).padding(12.dp).spokenWhenItAppears().testTag("$tag.fromInvitation"),
+            )
         }
     }
     // iOS `editUser.payLoading` and `editUserFormSections.disabled(payRecordLoading)`: until the person's pay is read, everything
