@@ -11,6 +11,7 @@ import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import java.io.IOException
+import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.ProxySelector
@@ -28,12 +29,14 @@ import java.net.URLStreamHandlerFactory
  * provider, so the default [FirebaseApp] is made here, with a `demo-` project and invented keys, before Firebase's own
  * start-up (`FirebaseInitProvider`) looks: that one finds an app and never reads `google-services.json`. Before the app's
  * `onCreate`, every [FirebaseApp] is checked to be a `demo-` one, or the run stops ([requireDemo]). And no connection the app
- * makes itself leaves for anywhere but [ALLOWED_HOSTS]: the website and Google's servers answer as if they were not there.
+ * makes itself leaves for anywhere but [ALLOWED_HOSTS] ([OnlyTheEmulatorsAnswer]): the website and Google's servers answer as
+ * if they were not there. Every start of the walk proves that first ([requireCutOff]). This is the second lock: the phone's
+ * own firewall lets nothing but the emulators through (scripts/whole-app-walk-lock.sh).
  */
 class WalkRunner : AndroidJUnitRunner() {
     override fun newApplication(cl: ClassLoader, className: String, context: Context): Application {
         ProxySelector.setDefault(OnlyTheEmulators)
-        URL.setURLStreamHandlerFactory(StorageOfTheEmulators(URL("https://$STORAGE/")))
+        URL.setURLStreamHandlerFactory(OnlyTheEmulatorsAnswer(URL("https://$STORAGE/")))
         requireStorageOfTheEmulators()
         val app = super.newApplication(cl, className, context)
         check(PROJECT.startsWith("demo-"))
@@ -74,12 +77,16 @@ class WalkRunner : AndroidJUnitRunner() {
         }
     }
 
+    /**
+     * For what does not go through [OnlyTheEmulatorsAnswer]. Not enough by itself: when the proxies it names fail, Android's
+     * own `HttpURLConnection` goes on to try without one, so an address "blocked" here alone is still reached.
+     */
     private object OnlyTheEmulators : ProxySelector() {
         private val nowhere = listOf(Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved("127.0.0.1", 9)))
 
         override fun select(uri: URI): List<Proxy> {
             if (uri.host in ALLOWED_HOSTS) return listOf(Proxy.NO_PROXY)
-            Log.i(TAG, "blocked: ${uri.host}")
+            Log.i(TAG, "no proxy for: ${uri.host}")
             return nowhere
         }
 
@@ -87,18 +94,29 @@ class WalkRunner : AndroidJUnitRunner() {
     }
 
     /**
-     * Every connection to Google's file store goes to the Storage emulator instead. The emulator's own links are `http:` ones,
-     * which the rulebook rightly never opens (`safeExternalUrl`), so with `useEmulator` no stored photo or file could be shown.
-     * This way the links are as in real use. The app is not even made unless it is in place ([requireStorageOfTheEmulators]).
-     * [builtIn] was made before this, so it keeps the phone's own way for every other address.
+     * Every `https:` connection the app opens. An address that is not one of [ALLOWED_HOSTS] is a closed port of this phone
+     * instead, so nothing of the request leaves it and the app sees what it sees without a network. (`http:` ones go to the
+     * emulators only: the walk's network_security_config allows no other.)
+     *
+     * Google's file store is the Storage emulator. The emulator's own links are `http:` ones, which the rulebook rightly never
+     * opens (`safeExternalUrl`), so with `useEmulator` no stored photo or file could be shown. This way the links are as in
+     * real use; the app is not even made unless that is in place ([requireStorageOfTheEmulators]). [builtIn] was made before
+     * this, so it keeps the phone's own way for the addresses that may be reached.
      */
-    private class StorageOfTheEmulators(private val builtIn: URL) : URLStreamHandlerFactory {
+    private class OnlyTheEmulatorsAnswer(private val builtIn: URL) : URLStreamHandlerFactory {
         override fun createURLStreamHandler(protocol: String): URLStreamHandler? = if (protocol.equals("https", ignoreCase = true)) Https() else null
 
         private inner class Https : URLStreamHandler() {
-            private fun real(url: URL) = if (url.host.equals(STORAGE, ignoreCase = true)) URL("http://$HOST:9199${url.file}") else URL(builtIn, url.toExternalForm())
-            override fun openConnection(url: URL): URLConnection = real(url).openConnection()
-            override fun openConnection(url: URL, proxy: Proxy): URLConnection = real(url).openConnection(proxy)
+            private fun open(url: URL): URLConnection {
+                val host = url.host.lowercase()
+                if (host == STORAGE) return URL("http://$HOST:9199${url.file}").openConnection()
+                if (host in ALLOWED_HOSTS) return URL(builtIn, url.toExternalForm()).openConnection()
+                Log.i(TAG, "blocked: $host")
+                return URL(builtIn, "https://127.0.0.1:9/").openConnection(Proxy.NO_PROXY)
+            }
+
+            override fun openConnection(url: URL): URLConnection = open(url)
+            override fun openConnection(url: URL, proxy: Proxy): URLConnection = open(url)
             override fun getDefaultPort() = 443
         }
     }
@@ -110,11 +128,28 @@ class WalkRunner : AndroidJUnitRunner() {
         /** The runner machine, as the phone emulator reaches it. */
         const val HOST = "10.0.2.2"
 
-        /** Where a stored file's link points; see [StorageOfTheEmulators]. */
+        /** Where a stored file's link points; see [OnlyTheEmulatorsAnswer]. */
         const val STORAGE = "firebasestorage.googleapis.com"
 
-        /** The emulators, and two public read-only services the app asks (bank holidays, map pictures). */
-        private val ALLOWED_HOSTS = setOf(HOST, "localhost", "127.0.0.1", "date.nager.at", "tile.openstreetmap.org")
+        /** The emulators. Bank holidays and map pictures are the outside world too: here the app has to do without. */
+        private val ALLOWED_HOSTS = setOf(HOST, "localhost", "127.0.0.1")
+
+        /**
+         * Stops the run if an address that is not allowed answers. Asked of an address made for examples, never of the real
+         * website. Not on the main thread.
+         */
+        fun requireCutOff() {
+            val answer = try {
+                (URL("https://example.com/").openConnection() as HttpURLConnection).run {
+                    connectTimeout = 10_000
+                    readTimeout = 10_000
+                    responseCode
+                }
+            } catch (_: IOException) {
+                null
+            }
+            check(answer == null) { "The phone reached an address outside the walk (it answered $answer). Nothing was run." }
+        }
 
         /** Stops the run unless a link to Google's file store opens the emulator's. Looks at where it would go; nothing is sent. */
         private fun requireStorageOfTheEmulators() {
