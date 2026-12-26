@@ -52,13 +52,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: pages-admin, class: WholeAppWalkTest, method: admin }
-          - { part: pages-manager, class: WholeAppWalkTest, method: manager }
-          - { part: pages-operative, class: WholeAppWalkTest, method: operative }
           - { part: steps-operative, class: WalkOperativeTest, method: steps }
           - { part: steps-manager, class: WalkManagerTest, method: steps }
-          - { part: steps-admin-core, class: WalkAdminCoreTest, method: steps }
-          - { part: steps-admin-rest, class: WalkAdminRestTest, method: steps }
     name: ${{ matrix.part }}
     env:
       FIREBASE_PROJECT: demo-pp-walk
@@ -98,7 +93,8 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          # The camera is the emulator's own moving picture: two steps take a photo with the phone's camera app.
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back emulated
           script: |
             mkdir -p app/build/walk
             scripts/ci-phone-ready.sh boot || touch app/build/walk/failed

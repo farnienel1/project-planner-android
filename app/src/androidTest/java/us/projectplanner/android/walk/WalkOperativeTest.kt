@@ -3,9 +3,12 @@ package us.projectplanner.android.walk
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 
 /** Part 1 of docs/release/PHONE_WALKTHROUGH.md: the operative (steps 1 to 14). */
@@ -45,18 +48,9 @@ class WalkOperativeTest : WalkRig() {
             if ("Harbour Street" !in s) fault("This week's bookings are not on the page")
             s.texts.take(8).joinToString(", ")
         }
+        step("7", "Add this week to Calendar") { thisWeekInTheCalendar() }
         step("8", "Read and sign the toolbox talk") {
-            home()
-            listOf("tab.more", "menu.projects", "projects.row.${WalkSeed.PROJECT}", "job.tile.HealthSafety").forEach(::open)
-            whole("health and safety")
-            tapWords("Open to sign")
-            tap("hsSignTalk.readConfirmed")
-            sign("hsSignaturePad.canvas")
-            shot("talk signed")
-            tap("hsSignTalk.submitSignature")
-            await(30) { "View signed" in it || "healthSafety.signOutcome" in it.tags }
-            shot("talk submitted")
-            if ("healthSafety.signOutcome.ok" in seen().tags) tap("healthSafety.signOutcome.ok")
+            signTheTalk("Open to sign")
             expect("View signed", 30)
             "The talk says View signed"
         }
@@ -83,23 +77,36 @@ class WalkOperativeTest : WalkRig() {
                 "${asked.size} under Your requests"
             }
         step("11", "Timesheets, My Timesheets, the current pay run") {
-            home()
-            listOf("tab.more", "menu.timesheets", "pay.landing.mine", "pay.mine.current").forEach(::open)
+            myTimesheet()
             val s = whole("my timesheet")
             if ("Harbour Street" !in s) fault("The days worked are not on the timesheet")
             if ("pay.sheet.total" !in s.tags && "pay.sheet.grandTotal" !in s.tags) fault("No total")
             s.texts.filter { '£' in it }.take(6).joinToString(", ")
         }
+        var swipedAway = false
+        step("11a off", "Aeroplane mode on, then the app swiped away") {
+            phone.aeroplaneMode(true)
+            swipedAway = true
+            "The phone has no network"
+        }
+        if (swipedAway) swipeAway()
+        step("11a", "The app opened again, the same timesheet; aeroplane mode off; Retry") { offlineTimesheet() }
+        // Whatever step 11a found, the phone is back online for the rest.
+        if (phone.isInAeroplaneMode()) phone.aeroplaneMode(false)
+        step("12", "Under Add to this timesheet, Expenses: fill it in, Take photo, Add expense; open the photo") {
+            val camera = addAnExpense("Harbour parking", "42.50")
+            val file = whole(null).tags.firstOrNull(EXPENSE_FILE::matches) ?: throw NotThere("The expense has no file to open: ${seen().texts.takeLast(12)}")
+            tap(file)
+            val s = await(30) { "fileViewer.image.picture" in it.tags || "fileViewer.failed" in it.tags || "fileViewer.rulesUnavailable" in it.tags }
+            shot("the expense's photo")
+            if ("fileViewer.image.picture" !in s.tags) fault("The photo does not open: ${s.texts.takeLast(6)}")
+            back()
+            "Harbour parking, £42.50, with its photo ($camera)"
+        }
         step("13", "Continue to sign, sign, Confirm and send") {
-            home()
-            listOf("tab.more", "menu.timesheets", "pay.landing.mine", "pay.mine.current").forEach(::open)
-            tap("pay.sheet.sign")
-            sign("pay.sign.pad")
-            shot("timesheet signature")
-            tap("pay.sign.confirm")
-            await(30) { "pay.sign.confirm" !in it.tags }
-            home()
-            listOf("tab.more", "menu.timesheets", "pay.landing.mine").forEach(::open)
+            myTimesheet()
+            signMyTimesheet()
+            openAll("tab.more", "menu.timesheets", "pay.landing.mine")
             expect("Pending manager signature")
             shot("my timesheets")
             "Under Pending manager signature"
@@ -111,6 +118,71 @@ class WalkOperativeTest : WalkRig() {
         }
     }
 
+    /** Step 7: the file the app makes of this week, the phone's share sheet, and the calendar app if the phone has one. */
+    private fun thisWeekInTheCalendar(): String {
+        openAll("home.row.op-schedule")
+        await { !it.loading }
+        tap("schedule.addToCalendar")
+        val answer = await(30) { "schedule.calendar.notice" in it.tags || phone.appOnTop().let { top -> top.isNotEmpty() && top != app.packageName } }
+        if ("schedule.calendar.notice" in answer.tags) {
+            shot("calendar notice")
+            throw NotThere("Instead of the calendar the app says: ${answer.texts.takeLast(6)}")
+        }
+        val sheet = otherApp("share sheet")
+        Thread.sleep(2500)
+        val offered = phonePage("calendar share sheet")
+
+        val file = File(app.cacheDir, "viewer").walkTopDown().filter { it.extension == "ics" }.maxByOrNull { it.lastModified() } ?: throw NotThere("The app made no calendar file")
+        // A long line of the file goes on after a line break and a space.
+        val text = file.readText().replace("\r\n ", "")
+        val days = WalkSeed.bookedDays()
+        val events = text.split("BEGIN:VEVENT").size - 1
+        if (events != days.size) fault("${file.name} has $events bookings; this week has ${days.size}")
+        for (day in days) if ("DTSTART:${utc(day, 7, 30)}" !in text || "DTEND:${utc(day, 16, 0)}" !in text) fault("${file.name} has no booking from 07:30 to 16:00 on $day")
+        if ("Harbour Street" !in text) fault("${file.name} does not say where")
+
+        val calendars = phone.shell("cmd package query-activities --brief -a android.intent.action.VIEW -d content://walk/week.ics -t text/calendar").lines().map { it.trim() }.filter { '/' in it }
+        val calendar = offered.firstOrNull { it.isCalled(Regex("(?i)calendar")) && !it.isCalled(Regex("(?i)\\.ics")) }
+        val then = if (calendar == null) "no calendar app is offered (the phone's own apps for such a file: ${calendars.ifEmpty { listOf("none") }})" else {
+            phone.touch(calendar)
+            Thread.sleep(6000)
+            val page = phonePage("calendar app")
+            "$calendar opens ${phone.appOnTop()}: ${page.filter { it.text.isNotBlank() }.take(12)}"
+        }
+        backToTheApp()
+        return "${file.name}: $events bookings of this week, 07:30 to 16:00, sent to the share sheet ($sheet); $then"
+    }
+
+    /** Step 11a: no total from what the phone happens to hold, the reason and Retry; then the network and the figures again. */
+    private fun offlineTimesheet(): String {
+        val total = "pay.sheet.grandTotal"
+        myTimesheet()
+        val s = await(75) { "pay.sheet.retry" in it.tags || "pay.sheet.unread.retry" in it.tags }
+        shot("timesheet without a network")
+        val offline = s + whole(null)
+        if ("you may be offline" !in offline) fault("Nothing says \"you may be offline\": ${offline.texts.takeLast(15)}")
+        for (tag in listOf(total, "pay.sheet.labourTotal")) if (tag in offline.tags) fault("A total shows without a network: ${wordsOf(tag)}")
+        shot("timesheet without a network, end")
+        phone.aeroplaneMode(false)
+        var after = seen()
+        // The phone's network is there before the way through it is: a person taps Retry again.
+        repeat(3) {
+            for (retry in listOf("pay.sheet.retry", "pay.sheet.unread.retry")) if (total !in after.tags && retry in whole(null).tags) tap(retry)
+            after = await(30) { total in it.tags } + whole(null)
+        }
+        shot("timesheet with a network again")
+        if (total !in after.tags) fault("The total did not come back after Retry: ${after.texts.takeLast(15)}")
+        if ("Harbour Street" !in after) fault("The days worked did not come back")
+        return "\"${offline.texts.firstOrNull { "may be offline" in it }.orEmpty()}\"; then ${wordsOf(total)}"
+    }
+
+    private fun utc(day: LocalDate, hour: Int, minute: Int): String =
+        DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC).format(day.atTime(hour, minute).atZone(ZoneId.of("Europe/London")))
+
     /** The second [day] of next month: a working day with nothing on it. */
     private fun aWorkingDay(day: DayOfWeek) = LocalDate.now(ZoneId.of("Europe/London")).plusMonths(1).withDayOfMonth(1).with(TemporalAdjusters.dayOfWeekInMonth(2, day))
+
+    private companion object {
+        val EXPENSE_FILE = Regex("pay\\.sheet\\.expenses\\..+\\.file\\.0")
+    }
 }
