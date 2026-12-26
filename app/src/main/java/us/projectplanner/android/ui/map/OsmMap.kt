@@ -45,22 +45,32 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -83,6 +93,7 @@ import us.projectplanner.android.data.MapTile
 import us.projectplanner.android.data.MapTileSource
 import us.projectplanner.android.rulebook.MapPoint
 import us.projectplanner.android.ui.components.openOrSay
+import us.projectplanner.android.ui.components.spokenByItsRow
 import kotlin.math.floor
 import kotlin.math.log2
 import kotlin.math.pow
@@ -191,8 +202,8 @@ class OsmMapState internal constructor(x: Double, y: Double, zoom: Double, showi
 fun rememberOsmMapState(vararg keys: Any?, area: () -> OsmMapState.MapArea): OsmMapState =
     rememberSaveable(*keys, saver = OsmMapState.Saver) { OsmMapState(area()) }
 
-/** A pin on the map. [label] is what a screen reader says; [colour] the pin's. */
-data class MapPin(val id: String, val place: MapPoint, val label: String, val colour: Color)
+/** A pin on the map. [label] is what a screen reader says; [colour] the pin's; [name] is written under it, null for none. */
+data class MapPin(val id: String, val place: MapPoint, val label: String, val colour: Color, val name: String? = null)
 
 /**
  * OpenStreetMap's map, drawn in Compose (owner, 8 Dec: the iPhone's tiles, no Google Maps key): drag to move, pinch or
@@ -256,6 +267,7 @@ fun OsmMap(
                 }
             }
         }
+        PinNames(shown.asReversed().filter { !it.name.isNullOrBlank() }.sortedByDescending { it.id == selectedPin }, state, tag)
         shown.forEach { pin -> key(pin.id) { Pin(pin, state, pin.id == selectedPin, "$tag.pin.${pin.id}", onPin) } }
         if (interactive) {
             Column(Modifier.align(Alignment.TopEnd).padding(8.dp)) {
@@ -296,6 +308,48 @@ private fun BoxScope.Pin(pin: MapPin, state: OsmMapState, selected: Boolean, tag
     ) {
         Icon(Icons.Rounded.LocationOn, contentDescription = null, tint = Color.White, modifier = Modifier.size(glyph.dp))
         Icon(Icons.Rounded.LocationOn, contentDescription = null, tint = pin.colour, modifier = Modifier.padding(bottom = 3.dp).size((glyph - 5).dp))
+    }
+}
+
+/**
+ * The names under the pins (iOS `MKMarkerAnnotationView`'s title), the first of [pins] first: the chosen one, then the pins
+ * on top. A name that would stand on another is left out until the map is zoomed in, as on the iPhone. The pin itself says
+ * its name to a screen reader.
+ */
+@Composable
+private fun PinNames(pins: List<MapPin>, state: OsmMapState, tag: String) {
+    val density = LocalDensity.current.density
+    Layout(
+        content = { pins.forEach { pin -> key(pin.id) { PinName(pin.name.orEmpty(), "$tag.name.${pin.id}") } } },
+        modifier = Modifier.fillMaxSize(),
+    ) { measurables, constraints ->
+        val names = measurables.map { it.measure(Constraints(maxWidth = NAME_WIDTH.roundToPx())) }
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            val taken = mutableListOf<IntRect>()
+            names.forEachIndexed { index, name ->
+                val (x, y) = state.positionOf(pins[index].place)
+                val at = IntRect(IntOffset((x * density).toInt() - name.width / 2, (y * density).toInt() + 2.dp.roundToPx()), IntSize(name.width, name.height))
+                if (taken.none { it.overlaps(at) }) {
+                    taken += at
+                    name.place(at.topLeft)
+                }
+            }
+        }
+    }
+}
+
+private val NAME_WIDTH = 120.dp
+
+/** One name, dark with a white edge, so it can be read on any part of the map. */
+@Composable
+private fun PinName(name: String, tag: String) {
+    val style = TextStyle(fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+    Box {
+        Text(
+            name, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            style = style.copy(drawStyle = Stroke(width = with(LocalDensity.current) { 3.dp.toPx() }, join = StrokeJoin.Round)), modifier = Modifier.clearAndSetSemantics {},
+        )
+        Text(name, color = OnMap, maxLines = 2, overflow = TextOverflow.Ellipsis, style = style, modifier = Modifier.spokenByItsRow().testTag(tag))
     }
 }
 

@@ -105,6 +105,7 @@ internal val cannedOrganizationPayPerson: Pair<String, (JsonArray) -> JsonElemen
  */
 internal val rosterAnswers: Array<Pair<String, (JsonArray) -> JsonElement>> = arrayOf(
     *otherCompanyAnswers,
+    *cannedStatusHere.toList().toTypedArray(),
     "rosterMembersForOrganization" to { args ->
         val input = args[0].jsonObject
         val anchored = (input["members"] as? JsonObject)?.keys.orEmpty() + listOfNotNull((input["creatorUserId"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
@@ -155,6 +156,7 @@ internal class ReportWorld {
 
     val engine = ReportEngine(
         *rosterAnswers,
+        *figureDateAnswers.toList().toTypedArray(),
         "canOpenWeeklyReport" to { JsonPrimitive(true) },
         "weeklyReportOrganization" to { ReportContract.answer("weeklyReportOrganization", "the settings from the stored document") },
         "payRunsOverlapping" to { JsonArray(listOf(figuresObj("startDayKey" to "2026-11-15", "endDayKey" to "2026-11-30"))) },

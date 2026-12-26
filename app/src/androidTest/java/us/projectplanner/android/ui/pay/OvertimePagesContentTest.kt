@@ -90,6 +90,16 @@ class OvertimePagesContentTest {
         rule.onNodeWithTag("pay.overtimePeople.row.vi").assertIsDisplayed()
     }
 
+    /** Their change of employment type has no day any calendar has (RULEBOOK §8, 1.190.0): the website's words, under Everyone only. */
+    @Test fun somebodyWhosePayTypeCannotBeReadIsNeitherPayeNorSelfEmployed() {
+        rule.setContent { OvertimePeopleContent(PageState.Ready(listOf(people[1], PersonRow("sam", "Sam Odd", payUnread = true))), "Users' overtime", onBack = {}, onOpen = {}) }
+        rule.onNodeWithTag("pay.overtimePeople.row.sam.subtitle", useUnmergedTree = true).assertTextEquals("Pay details not loaded")
+        for (filter in 1..2) {
+            rule.onNodeWithTag("overtime.users.filter.$filter").performClick()
+            rule.onNodeWithTag("pay.overtimePeople.row.sam").assertDoesNotExist()
+        }
+    }
+
     @Test fun thePagesOfSomebodyWithNoTypeHereNeverSaySelfEmployed() {
         val none = ranges.copy(personName = "Vi Visitor", paye = false, current = null, typeNotSet = true)
         var kind by mutableStateOf("overtime")

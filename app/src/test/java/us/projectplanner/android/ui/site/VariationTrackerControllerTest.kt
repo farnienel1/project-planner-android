@@ -48,7 +48,7 @@ class VariationTrackerControllerTest {
 
     private fun tracker(rows: List<VariationTrackerRow> = listOf(v1, v2, v3)) = VariationTracker(
         jobLoaded = true, canReorder = true, orderLocked = false, lockedByName = "", lockedOn = "", rows = rows,
-        count = rows.size, hours = 0.0, materials = 0, evidence = 0, lockedMessage = "", unlockLabel = "", numberNote = "",
+        count = rows.size, hours = "0", materials = 0, evidence = 0, lockedMessage = "", unlockLabel = "", numberNote = "",
         base = VariationTrackerBase(
             VariationJob("j1", "projects", ""), rows.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "voNumber" to JsonPrimitive(it.number), "status" to JsonPrimitive(it.status))) },
             JsonObject(emptyMap()), managesJob = true,

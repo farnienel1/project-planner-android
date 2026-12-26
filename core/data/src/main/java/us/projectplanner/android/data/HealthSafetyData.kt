@@ -22,8 +22,10 @@ import us.projectplanner.android.rulebook.ToolboxSignerCopy
 import us.projectplanner.android.rulebook.dayAndTimeTextEach
 import us.projectplanner.android.rulebook.dayKeyTextEach
 import us.projectplanner.android.rulebook.flag
+import us.projectplanner.android.rulebook.healthSafetyCategoryTexts
 import us.projectplanner.android.rulebook.healthSafetyDocumentIds
 import us.projectplanner.android.rulebook.healthSafetyHubStats
+import us.projectplanner.android.rulebook.healthSafetyIssuableText
 import us.projectplanner.android.rulebook.healthSafetyIssueStatuses
 import us.projectplanner.android.rulebook.healthSafetySignedOfflineLabel
 import us.projectplanner.android.rulebook.normalizeDocumentIds
@@ -191,10 +193,13 @@ data class HsRamsView(
     val active: Boolean,
 )
 
-/** Another H&S document (safe isolation, COSHH, permits…). [uploadedText] and [uploadedTimeText] as on [HsRamsView]. */
+/**
+ * Another H&S document (safe isolation, COSHH, permits…). [uploadedText] and [uploadedTimeText] as on [HsRamsView].
+ * [categoryText]: `healthSafetyCategoryText`; [issuableLabel]: `HEALTH_SAFETY_ISSUABLE_TEXT`.
+ */
 data class HsOtherView(
     val id: String, val title: String, val trade: String?, val category: String, val uploadedAtMs: Long?, val uploadedText: String?, val fileName: String?, val url: String?,
-    val uploadedTimeText: String? = null, val issuableToClient: Boolean = false,
+    val uploadedTimeText: String? = null, val issuableToClient: Boolean = false, val categoryText: String = "", val issuableLabel: String = "",
 )
 
 /** A talk still waiting for its time: "Scheduled for 17 Dec 2026, 08:00", "3 recipients" (`toolboxScheduledTalks`). */
@@ -232,6 +237,8 @@ data class HealthSafetyPage(
     val yourTalks: HsYourTalks = HsYourTalks(),
     /** The organisation's people as a talk's PDF names them ([HsTalkPdf.users]). */
     val pdfPeople: List<JsonObject> = emptyList(),
+    /** These are the server's rows, with nothing of this phone's waiting to be sent ([ToolboxSigner.checkKept]). */
+    val serverCopy: Boolean = false,
 )
 
 /**
@@ -253,7 +260,7 @@ class HealthSafetyData(
 ) {
     private sealed interface Docs {
         data object NoAnswer : Docs
-        data class Rows(val documents: List<JsonObject>, val failed: Boolean, val pendingWrites: Boolean = false, val unread: NotRead? = null) : Docs
+        data class Rows(val documents: List<JsonObject>, val failed: Boolean, val pendingWrites: Boolean = false, val unread: NotRead? = null, val serverAnswered: Boolean = false) : Docs
     }
 
     private val docs: Flow<Docs> = flow { emit(engine.healthSafetyDocumentIds(jobId, kind == "smallWorks")) }
@@ -261,7 +268,7 @@ class HealthSafetyData(
             if (ids.isNullOrEmpty()) flowOf(Docs.NoAnswer)
             else combine(ids.map { listener.listenDocument(siteDocumentPath(session.organizationId, "settings", it)) }) { all ->
                 val documents = all.flatMap { rows -> rows.documents.map { it.data } }
-                Docs.Rows(documents, all.any { it.failedSources > 0 }, all.any { it.pendingWrites }, if (documents.isEmpty()) notReadAmong(*all) else null)
+                Docs.Rows(documents, all.any { it.failedSources > 0 }, all.any { it.pendingWrites }, if (documents.isEmpty()) notReadAmong(*all) else null, all.all { it.serverAnswered })
             }
         }
 
@@ -423,6 +430,8 @@ class HealthSafetyData(
                 reviewText = momentTexts[issues.size + uploads.size + index].ifEmpty { null },
             )
         }
+        val categoryTexts = engine.healthSafetyCategoryTexts(otherRows.map { it.text("category").orEmpty() }) ?: return Built(SiteState.RulesUnavailable)
+        val issuableLabel = if (otherRows.isEmpty()) "" else engine.healthSafetyIssuableText() ?: return Built(SiteState.RulesUnavailable)
         val otherViews = otherRows.mapIndexed { index, row ->
             HsOtherView(
                 id = row.text("id").orEmpty(),
@@ -435,6 +444,8 @@ class HealthSafetyData(
                 url = urls[ramsRows.size + index],
                 uploadedTimeText = uploadTimes[ramsRows.size + index].ifEmpty { null },
                 issuableToClient = (row["issuableToClient"] as? JsonPrimitive)?.booleanOrNull == true,
+                categoryText = categoryTexts[index],
+                issuableLabel = issuableLabel,
             )
         }
         val page = SiteState.Ready(
@@ -452,6 +463,7 @@ class HealthSafetyData(
                 storedTalks = objectsOf(merged["talks"]),
                 yourTalks = yourTalks,
                 pdfPeople = users.items.map { slim(it, PDF_USER_FIELDS) },
+                serverCopy = docs.serverAnswered && !docs.pendingWrites && !docs.failed,
             ),
             offline = docs.failed || jobs.failedSources > 0,
             unread = docs.unread,

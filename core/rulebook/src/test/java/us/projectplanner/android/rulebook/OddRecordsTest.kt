@@ -16,7 +16,7 @@ import org.junit.Test
  * Known issue #824: one stored record the reader fails on is left out of a list that feeds no figure and no check, and
  * every other one stays. A list that feeds one is not read at all then: short of a record it would be wrong and nobody
  * would see it. An engine that gave no answer is no list either way. The engine is canned: it fails on any record that carries `"odd": true`,
- * as the packed readers fail on a date no calendar has (checked on the emulator in `ReadPlanReadersTest`).
+ * as a packed reader fails on a record it cannot read. A date no calendar has is no longer one (1.190.0, `ReadPlanReadersTest`).
  */
 class OddRecordsTest {
     private class Engine(private val down: Boolean = false) : RulebookEngine {

@@ -19,7 +19,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Hiding and changing a saved site audit (`SiteAuditEditRules.kt`, RULEBOOK §29, P701, P702 and P836) from the real packed rulebook (1.184.0). */
+/** Hiding and changing a saved site audit (`SiteAuditEditRules.kt`, RULEBOOK §29, P701, P702 and P836) from the real packed rulebook (1.190.0). */
 @RunWith(AndroidJUnit4::class)
 class SiteAuditEditRulesTest {
     private val engine get() = TestEngine.engine
@@ -65,7 +65,7 @@ class SiteAuditEditRulesTest {
     }
 
     @Test fun whatStopsAChange() = runTest {
-        for ((name, args, expected) in samples("siteAuditEditError", 8)) {
+        for ((name, args, expected) in samples("siteAuditEditError", 9)) {
             val i = args[0].jsonObject
             val words = if (expected == JsonNull) null else expected.jsonPrimitive.content
             assertEquals(name, Answered(words), engine.siteAuditEditError(i.getValue("opened").jsonObject.edit(), i.getValue("next").jsonObject.edit()))
@@ -79,7 +79,8 @@ class SiteAuditEditRulesTest {
     /** With the photos (P836) and without: what is added, taken off and taken again, over what a colleague changed meanwhile. */
     @Test fun whatAChangeWrites() = runTest {
         var withPhotos = 0
-        for ((name, args, expected) in samples("siteAuditEditFields", 18)) {
+        var leftEmpty = 0
+        for ((name, args, expected) in samples("siteAuditEditFields", 20)) {
             val i = args[0].jsonObject
             val answer = engine.siteAuditEditFields(
                 i.words("auditId"), i.getValue("stored").jsonObject, i.getValue("opened").jsonObject.edit(), i.getValue("next").jsonObject.edit(), i.getValue("user").jsonObject,
@@ -88,9 +89,12 @@ class SiteAuditEditRulesTest {
             val day = expected.jsonObject.getValue("dateKey").let { if (it == JsonNull) null else it.jsonPrimitive.content }
             assertEquals(name, CanonicalJson.write(expected.jsonObject["fields"]) to day, CanonicalJson.write(answer.fields) to answer.dateKey)
             assertEquals(name, (expected.jsonObject["droppedItemIds"] as? JsonArray)?.map { it.jsonPrimitive.content }.orEmpty(), answer.droppedItemIds)
+            assertEquals(name, (expected.jsonObject["error"] as? JsonPrimitive)?.content, answer.error)
+            if (answer.error != null) leftEmpty += 1
             if ("itemsNow" in i) withPhotos += 1
         }
         assertTrue("with the photos: $withPhotos", withPhotos >= 9)
+        assertTrue("left without a photo: $leftEmpty", leftEmpty >= 1)
     }
 
     @Test fun whatIsSaidOfAnItemSomebodyElseTookOff() = runTest {

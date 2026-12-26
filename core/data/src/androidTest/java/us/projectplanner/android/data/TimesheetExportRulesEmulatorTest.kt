@@ -90,7 +90,7 @@ class TimesheetExportRulesEmulatorTest {
     }
 
     private val words = TimesheetExportWords(
-        rules = "RULES", readFailed = "READ", notSignedOff = "NOT SIGNED", payUnknown = "PAY", payUnread = { it }, unconfirmed = "IN DOUBT", exportedAlready = "EXPORTED", stampFailed = { n, why -> "$n not stamped: $why" }, pdfFailed = "NO PDF",
+        rules = "RULES", readFailed = "READ", payUnknown = "PAY", payUnread = { it }, unconfirmed = "IN DOUBT", exportedAlready = "EXPORTED", stampFailed = { n, why -> "$n not stamped: $why" }, pdfFailed = "NO PDF",
         downloadFailed = { it }, emailUnconfirmed = "UNCONFIRMED", emailStillSending = "STILL", emailNoConnection = "OFFLINE", emailNotSignedIn = "SIGN IN",
         emailNotConfigured = "NOT SET UP", personGone = "GONE",
     )

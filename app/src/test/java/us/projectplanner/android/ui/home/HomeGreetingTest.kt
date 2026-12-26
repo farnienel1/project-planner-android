@@ -64,12 +64,21 @@ class HomeGreetingTest {
     }
 
     /** Known issue #1160: the avatar is drawn from the person as they are now ([us.projectplanner.android.data.signedInPerson]), not the session's copy. */
-    @Test fun theAvatarIsThePersonsPhotoAndName() = runTest {
+    @Test fun theAvatarIsThePersonsPhotoAndLetters() = runTest {
         val before = SignedInPerson("Ada", "Lee", "Ada Lee", null)
-        assertEquals(HomeAvatar("Ada Lee", null), homeAvatar(Engine(), before, "ada@example.test"))
+        assertEquals(HomeAvatar("AL", null), homeAvatar(Engine(), before, "ada@example.test"))
         val after = before.copy(photoUrl = "https://photos.test/new.jpg")
-        assertEquals(HomeAvatar("Ada Lee", "https://photos.test/new.jpg"), homeAvatar(Engine(), after, "ada@example.test"))
-        assertEquals("no name: the email's first part", HomeAvatar("Ada", null), homeAvatar(Engine(), before.copy(displayName = " "), "ada@example.test"))
+        assertEquals(HomeAvatar("AL", "https://photos.test/new.jpg"), homeAvatar(Engine(), after, "ada@example.test"))
         assertEquals("no answer about the link: no avatar is made up", null, homeAvatar(Engine(answers = false), after, null))
+    }
+
+    /** Known issue #167: the letters of the iPhone (`HomeView.profileInitials`) and the website (`UserAvatar`). */
+    @Test fun theLettersAreTheFirstNamesAndTheSurnames() {
+        fun letters(first: String?, surname: String?, email: String? = "jo.smith@x.com") = homeInitials(SignedInPerson(first, surname, "Whatever Else", null), email)
+        assertEquals("a first name of two words", "JS", letters("John Paul", "Smith"))
+        assertEquals("A", letters(" ana ", null))
+        assertEquals("S", letters(" ", "Smith"))
+        assertEquals("no name: the email's first two", "JO", letters(null, ""))
+        assertEquals("", letters(null, null, null))
     }
 }

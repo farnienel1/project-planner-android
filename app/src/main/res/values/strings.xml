@@ -93,7 +93,6 @@
     <!-- Daily Overview (wording from iOS DailyOverviewView). -->
     <string name="close">Close</string>
     <string name="overview_title">Daily overview</string>
-    <string name="overview_today">Today</string>
     <string name="overview_today_caps">TODAY · TAP TO CHANGE</string>
     <string name="overview_day_caps">TAP TO CHANGE</string>
     <string name="overview_previous_day">Previous day</string>

@@ -253,7 +253,9 @@ private fun MapPage(ui: SiteMapUi, actions: SiteMapActions) {
                 OsmMap(
                     map,
                     pins = ready.jobs.mapNotNull { job ->
-                        job.point?.let { MapPin(job.id, it, stringResource(R.string.site_map_pin, "${job.jobNumber} ${job.siteName}".trim(), kindText(job.kind)), kindColour(job.kind)) }
+                        // Under the pin too, as the iPhone's markers have it.
+                        val name = "${job.jobNumber} ${job.siteName}".trim()
+                        job.point?.let { MapPin(job.id, it, stringResource(R.string.site_map_pin, name, kindText(job.kind)), kindColour(job.kind), name) }
                     },
                     tag = "siteMap.map",
                     // The rest of the page shows below it, so there is always somewhere to scroll from.

@@ -61,7 +61,6 @@
     <!-- Reschedule (DLRescheduleSheet) -->
     <string name="deadline_move_currently">CURRENTLY</string>
     <string name="deadline_move_to">MOVING TO</string>
-    <string name="deadline_move_pick">Pick a new date</string>
     <string name="deadline_move_reason">Reason — required</string>
     <string name="deadline_move_detail">Add detail (optional)</string>
     <string name="deadline_move_note">Add a note (required)</string>

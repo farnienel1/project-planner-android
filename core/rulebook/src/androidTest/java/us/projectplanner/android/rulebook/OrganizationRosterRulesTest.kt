@@ -5,7 +5,13 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -77,6 +83,33 @@ class OrganizationRosterRulesTest {
         assertEquals("the older key", false, active(visitor, obj("role" to "manager", "isActive" to false)))
         assertEquals("at home here", false, active(JsonObject(users[0] + ("isActive" to JsonPrimitive(false))), null, id = "A"))
         assertEquals("nobody here", false, active(users[3], null, id = "STRANGER"))
+    }
+
+    /** The contract's own samples (`cross-platform-contract.json`), each as the wrapper asks it. */
+    private fun samples(function: String): List<JsonObject> = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray
+        .map { it.jsonObject }.filter { it.getValue("function").jsonPrimitive.content == function }
+    private fun JsonObject.textOrNull(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
+
+    /** RULEBOOK §11 (1.191.0): Super Admin of the open company is who made it, never the mark of another company. */
+    @Test fun theSuperAdminHereIsTheContracts() = runTest {
+        val all = samples("isSuperAdminHere").filter { "organizationId" in it.getValue("input").jsonObject }
+        assertTrue(all.size >= 6)
+        for (one in all) {
+            val input = one.getValue("input").jsonObject
+            assertEquals(one.textOrNull("name"), one.getValue("expected").jsonPrimitive.boolean, engine.isSuperAdminHere(input.textOrNull("organizationId")!!, input.textOrNull("creatorUserId"), input.getValue("person").jsonObject))
+        }
+    }
+
+    /** RULEBOOK §11 (1.191.0): their membership here, without it this company's own entries, and for everybody else the account. */
+    @Test fun whoIsActiveHereIsTheContracts() = runTest {
+        val all = samples("isActiveHere")
+        assertTrue(all.size >= 8)
+        for (one in all) {
+            val input = one.getValue("input").jsonObject
+            val rows = (input["staffRows"] as? JsonArray).orEmpty().map { it.jsonObject }
+            val answer = engine.isActiveHere(input.textOrNull("organizationId")!!, input.getValue("person").jsonObject, input["membership"] as? JsonObject, rows)
+            assertEquals(one.textOrNull("name"), one.getValue("expected").jsonPrimitive.boolean, answer)
+        }
     }
 
     /** The toggles of a level laid over another company's admin read back as that level, also where the flags stood apart. */

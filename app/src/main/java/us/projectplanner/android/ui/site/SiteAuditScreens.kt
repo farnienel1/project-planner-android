@@ -168,6 +168,7 @@ import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.pay.claims.AuditCopyPdf
+import us.projectplanner.android.ui.pay.claims.personalAuditPdfFile
 import us.projectplanner.android.ui.pay.claims.PdfPages
 import us.projectplanner.android.ui.pay.claims.fetchAuditPhoto
 import us.projectplanner.android.ui.viewer.FileViewerDialog
@@ -275,7 +276,10 @@ class PersonalSiteAuditsViewModel @Inject constructor(
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
         data.value = PersonalSiteAuditData(shared.engine, shared.listener, session, viewModelScope)
-        val copies = AuditCopyPdf(shared.engine, fetcher, session.timeZone, folder = { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) })
+        val copies = AuditCopyPdf(
+            shared.engine, fetcher, session.timeZone,
+            folder = { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) }, copyFile = ::personalAuditPdfFile,
+        )
         _share.value = PersonalAuditShareController(viewModelScope, copies::makeChecked)
         // The photos on the page: the PDF's own fetch (`fetchAuditPhoto`) and decoder (`PdfPages.decode`), drawn small.
         _photos.value = PersonalAuditPhotos(
@@ -683,6 +687,10 @@ fun SiteAuditDetailScreen(viewModel: JobSiteAuditsViewModel, session: Session, s
     val controller by viewModel.report.collectAsStateWithLifecycle()
     val report by viewModel.reportUi.collectAsStateWithLifecycle()
     val pictures by viewModel.photos.collectAsStateWithLifecycle()
+    // iOS `buildPDFPreviewOnce` as the audit opens, and again once it has changed: "Share" has its PDF ready.
+    val page = (state as? SiteState.Ready)?.value
+    val audit = page?.audits?.firstOrNull { it.id == auditId }?.audit
+    LaunchedEffect(controller, audit, page?.reportJob) { if (audit != null) controller?.prepare(audit, page.reportJob) }
     CompositionLocalProvider(LocalFileReports provides reports) {
         SiteAuditDetailContent(
             state.asPage(),

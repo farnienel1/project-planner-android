@@ -1,6 +1,9 @@
 package us.projectplanner.android.ui.switchorg
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -9,6 +12,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.json.JsonArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -19,8 +26,20 @@ import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.R
+import us.projectplanner.android.data.DocumentRead
+import us.projectplanner.android.data.DocumentReader
+import us.projectplanner.android.data.MembershipQueries
 import us.projectplanner.android.data.MembershipRow
+import us.projectplanner.android.data.OrganizationMemberships
+import us.projectplanner.android.data.QueryRead
+import us.projectplanner.android.data.SessionRepository.SwitchCheck
+import us.projectplanner.android.data.offline.Connectivity
+import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.OrganizationSwitcherText
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
 
 /** The Switch organisation page as iOS `SwitchOrganisationView` draws it, from made-up rows (the rows are rulebook answers). */
 @RunWith(AndroidJUnit4::class)
@@ -91,6 +110,42 @@ class SwitchOrganisationContentTest {
         rule.onNodeWithTag("switchOrganisation.row.orgF.lock", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("switchOrganisation.row.orgE.locked", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithTag("switchOrganisation.row.orgA.trial", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    /** Known issue #1191: the page itself tells its view model that it was left, so a refusal that comes later is kept to be said over the app. */
+    @Test fun aRefusalIsKeptForTheAppOnlyOnceThePageIsLeft() {
+        val locked = SwitchCheck.Refused("This company is locked.")
+        val unread = UnreadSwitchRefusal()
+        var answer = CompletableDeferred<SwitchCheck>()
+        val online = object : Connectivity { override val isOnline = MutableStateFlow(true) }
+        val model = SwitchOrganisationViewModel(OrganizationMemberships(NoRules, NoDocuments, NoDocuments, { null }), { _, _ -> answer.await() }, OfflineGate(NoRules), online, unread)
+        var open by mutableStateOf(true)
+        rule.setContent { if (open) SwitchOrganisationScreen(model, "u1", "orgA", "Acme Build") }
+        rule.runOnIdle { model.choose(other) }
+        rule.runOnIdle { answer.complete(locked) }
+        rule.runOnIdle { assertEquals("read on the page", null to locked.message, unread.refusal.value to model.ui.value.refusal) }
+
+        answer = CompletableDeferred()
+        rule.runOnIdle { model.choose(other) }
+        open = false
+        rule.waitForIdle()
+        rule.runOnIdle { answer.complete(locked) }
+        rule.runOnIdle { assertEquals(UnreadSwitchRefusal.Refusal("u1", locked), unread.refusal.value) }
+    }
+
+    private object NoRules : RulebookEngine {
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = RuleAnswer.NoAnswer("not here")
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args, false) }
+    }
+
+    private object NoDocuments : DocumentReader, MembershipQueries {
+        override suspend fun serverThenCache(path: String): DocumentRead = DocumentRead.Missing
+        override suspend fun serverOnly(path: String): DocumentRead = DocumentRead.Missing
+        override suspend fun listedIn(uid: String): QueryRead = QueryRead.Found(emptyList())
+        override suspend fun createdBy(uid: String): QueryRead = QueryRead.Found(emptyList())
+        override suspend fun memberships(uid: String): QueryRead = QueryRead.Found(emptyList())
     }
 
     @Test fun whileLoadingASpinner() {

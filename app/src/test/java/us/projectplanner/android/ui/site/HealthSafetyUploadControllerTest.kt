@@ -17,8 +17,10 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.HsNewDocument
 import us.projectplanner.android.data.HsUploadOutcome
@@ -29,7 +31,10 @@ import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.components.PageState
-import us.projectplanner.android.ui.pay.claims.LocationStrip
+import us.projectplanner.android.ui.files.FakeRedraw
+import us.projectplanner.android.ui.files.PLACE
+import us.projectplanner.android.ui.files.photoWithPlace
+import us.projectplanner.android.ui.files.pickChecks
 import java.io.File
 
 /**
@@ -52,6 +57,8 @@ class HealthSafetyUploadControllerTest {
                 "STAFF_TRADE_TYPES" -> json("""[{"value":"Electrician","label":"Electrician"},{"value":"Other","label":"Other"}]""")
                 "toolboxTalkPicker" -> json("""{"countText":"2 talks","trades":["All","General","Electrical","Roofing"],"groups":[],"searchPlaceholder":"Search talks","emptyText":"No talks found"}""")
                 "dayKeyInOrganizationZone" -> JsonPrimitive("2026-12-24")
+                "healthSafetyCategoryText" -> JsonPrimitive("the words of " + args[0].jsonPrimitive.content)
+                "HEALTH_SAFETY_ISSUABLE_TEXT" -> JsonPrimitive("Issuable to client")
                 "taskDateText" -> JsonPrimitive("day " + args[0].jsonPrimitive.content)
                 else -> return RuleAnswer.NoAnswer("not canned: $function")
             })
@@ -66,7 +73,7 @@ class HealthSafetyUploadControllerTest {
         var gate: CompletableDeferred<Unit>? = null
         /** The row is on its way: cancelling no longer stops it (`HealthSafetyUploads.save`). */
         var pastStopping = false
-        override suspend fun check(source: UploadSource) = checked
+        override val picks = pickChecks { checked }
         override suspend fun isPdf(contentType: String) = contentType == "application/pdf"
         override suspend fun save(document: HsNewDocument, file: UploadSource?): HsUploadOutcome {
             saved += document to file
@@ -77,7 +84,7 @@ class HealthSafetyUploadControllerTest {
 
     private val uploads = FakeUploads()
     private val discarded = mutableListOf<UploadSource>()
-    private var strip = LocationStrip.Clean
+    private val redraw = FakeRedraw()
     private var ids = 0
 
     private fun file(name: String) = UploadSource(File(name), name, "application/pdf", photo = false)
@@ -85,7 +92,7 @@ class HealthSafetyUploadControllerTest {
     private fun TestScope.controller(engine: RulebookEngine = Canned()): HealthSafetyUploadController {
         val scope = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler))
         val controller = HealthSafetyUploadController(
-            engine, "Europe/London", scope, uploads, stripLocation = { _, _ -> strip }, discard = { discarded += it }, nowMs = { 0L }, newId = { "ID-${++ids}" },
+            engine, "Europe/London", scope, uploads, redraw = redraw, discard = { discarded += it }, nowMs = { 0L }, newId = { "ID-${++ids}" },
         )
         scope.launch { controller.page.collect {} }
         return controller
@@ -115,6 +122,8 @@ class HealthSafetyUploadControllerTest {
         val c = controller()
         c.open(HsUploadKind.Other)
         assertEquals("its trade is typed", emptyList<Any>(), c.ready.trades)
+        assertEquals(HS_DOCUMENT_CATEGORIES.map { it to "the words of $it" }, c.ready.categories.map { it.value to it.label })
+        assertEquals("Issuable to client", c.ready.issuableLabel)
         c.edit { it.copy(title = "COSHH", trade = " Electrical ", category = "site_wide", issuableToClient = false) }
         val pdf = file("coshh.pdf")
         c.pick(pdf)
@@ -149,33 +158,49 @@ class HealthSafetyUploadControllerTest {
         val c = controller()
         c.open(HsUploadKind.Talk)
         val good = file("talk.pdf").also { c.pick(it) }
-        val photo = file("photo.jpg")
+        val photo = photoWithPlace("photo.jpg")
         uploads.checked = UploadCheckResult.Allowed("image/jpeg")
         c.pick(photo)
         assertEquals(HsPickProblem.PdfNeeded, c.form.value!!.problem)
         assertEquals("the earlier file stays", good, c.form.value!!.file)
+        assertFalse(photo.file.exists())
+        assertEquals(listOf(redraw.of(photo)), discarded.map { it.file })
+        // Nor does one the phone can't read get other words: a talk takes a PDF only.
+        redraw.unreadable = { true }
+        c.pick(photoWithPlace("photo.heic"))
+        assertEquals(HsPickProblem.PdfNeeded, c.form.value!!.problem)
         uploads.checked = UploadCheckResult.Refused("This file is too large.")
-        c.pick(photo)
+        val large = photoWithPlace("photo.jpg")
+        c.pick(large)
         assertEquals(HsPickProblem.Refused("This file is too large."), c.form.value!!.problem)
-        assertEquals(listOf(photo, photo), discarded)
+        assertFalse(large.file.exists())
         c.close()
-        assertEquals("closing deletes the copy too", listOf(photo, photo, good), discarded)
+        assertEquals("closing deletes the copy too", listOf(redraw.of(photo), good.file), discarded.map { it.file })
     }
 
+    /** A photo with the place it was taken is saved without it, a HEIC's too; one the phone can't read is never taken. */
     @Test fun aPhotoThatKeepsItsLocationIsNeverTakenAndANewPickReplacesTheOld() = runTest {
-        val c = controller()
-        c.open(HsUploadKind.Rams)
-        uploads.checked = UploadCheckResult.Allowed("image/jpeg")
-        strip = LocationStrip.Failed
-        val first = file("a.jpg")
-        c.pick(first)
-        assertEquals(HsPickProblem.LocationNotRemoved to null, c.form.value!!.problem to c.form.value!!.file)
-        strip = LocationStrip.Clean
-        val second = file("b.jpg").also { c.pick(it) }
-        assertNull(c.form.value!!.problem)
-        val third = file("c.jpg").also { c.pick(it) }
-        assertEquals(third, c.form.value!!.file)
-        assertEquals(listOf(first, second), discarded)
+        for (kind in listOf(HsUploadKind.Rams, HsUploadKind.Other)) {
+            val c = controller()
+            c.open(kind)
+            c.edit { it.copy(title = "Roof") }
+            uploads.saved.clear()
+            discarded.clear()
+            uploads.checked = UploadCheckResult.Allowed("image/heic")
+            redraw.unreadable = { true }
+            val first = photoWithPlace("a.heic")
+            c.pick(first)
+            assertEquals(HsPickProblem.PhotoUnreadable to null, c.form.value!!.problem to c.form.value!!.file)
+            redraw.unreadable = { false }
+            val second = photoWithPlace("b.heic").also { c.pick(it) }
+            assertNull(c.form.value!!.problem)
+            val third = photoWithPlace("c.heic").also { c.pick(it) }
+            assertEquals("c.jpg" to redraw.of(third), c.form.value!!.file!!.let { it.fileName to it.file })
+            assertEquals(listOf(redraw.of(second)), discarded.map { it.file })
+            assertTrue("no photo as it was picked is left", listOf(first, second, third).none { it.file.exists() })
+            c.save()
+            assertFalse(PLACE in uploads.saved.single().second!!.file.readText())
+        }
     }
 
     @Test fun aPickThatArrivesAfterThePageClosedIsDeleted() = runTest {
@@ -260,9 +285,11 @@ class HealthSafetyUploadControllerTest {
     }
 
     @Test fun withoutTheRulesThePageSaysSo() = runTest {
-        for (silent in listOf("uploadAllowedHint", "STAFF_TRADE_TYPES", "dayKeyInOrganizationZone", "taskDateText")) {
+        val asked = listOf("uploadAllowedHint", "STAFF_TRADE_TYPES", "dayKeyInOrganizationZone", "taskDateText").map { it to HsUploadKind.Rams } +
+            listOf("healthSafetyCategoryText", "HEALTH_SAFETY_ISSUABLE_TEXT").map { it to HsUploadKind.Other }
+        for ((silent, kind) in asked) {
             val c = controller(Canned(setOf(silent)))
-            c.open(HsUploadKind.Rams)
+            c.open(kind)
             assertEquals(silent, PageState.RulesUnavailable, c.page.value)
             c.edit { it.copy(title = "Roof RAMS") }
             c.save()

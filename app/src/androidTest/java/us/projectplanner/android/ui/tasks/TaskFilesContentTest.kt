@@ -49,7 +49,7 @@ class TaskFilesContentTest {
 
     @androidx.compose.runtime.Composable
     private fun Section(ui: TaskFilesUi, enabled: Boolean = true) =
-        TaskFilesSection(ui, enabled, { events += "add $it" }, { events += "remove $it" }, { events += "retry $it" }) { events += "remove audit" }
+        TaskFilesSection(ui, enabled, { events += "add $it" }, { events += "remove $it" }, { events += "retry $it" }, { events += "remove audit" }, { events += "stop" })
 
     @Test fun filesAreAddedRetriedAndRemoved() {
         var enabled by mutableStateOf(true)
@@ -72,6 +72,9 @@ class TaskFilesContentTest {
         rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) { Section(files.copy(coming = coming)) } }
         rule.onNodeWithTag("taskFiles.coming").performScrollTo().assertTextEquals("Preparing\u2026")
         rule.onNodeWithTag("taskFiles.add.camera").performScrollTo().assertIsEnabled()
+        // Known issue #1131: one out of the cloud may never come, so the form can go on without it.
+        rule.onNodeWithTag("taskFiles.coming.stop").performScrollTo().performClick()
+        assertEquals(listOf("stop"), events)
         coming = false
         rule.onNodeWithTag("taskFiles.coming").assertDoesNotExist()
     }

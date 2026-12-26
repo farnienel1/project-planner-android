@@ -13,6 +13,7 @@ import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.MarkEmailUnread
 import androidx.compose.material.icons.rounded.WorkspacePremium
+import us.projectplanner.android.data.SignUpPerson
 import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -252,6 +253,7 @@ class AccountActionsController(
 
     override fun resendSignUpEmail() {
         val page = loaded.value ?: return
+        val id = page.person.text("id") ?: return
         val email = page.person.text("email")?.trim()?.ifEmpty { null } ?: return
         val resending = signUp ?: return
         val row = ui.value.signUpEmail ?: return
@@ -260,7 +262,7 @@ class AccountActionsController(
             var passedOn = false
             // Once started it finishes, as the iPhone's; the page left meanwhile, a failure is told over the page the person is on.
             val problem = withContext(NonCancellable) {
-                signUpProblem(resending.resendSignUpEmail(session, email) { passedOn = true }).also { why -> if (!passedOn) tellIfLeft(page, why, null) }
+                signUpProblem(resending.resendSignUpEmail(session, SignUpPerson(id, email)) { passedOn = true }).also { why -> if (!passedOn) tellIfLeft(page, why, null) }
             }
             Feedback.saved(problem == null)
             it.copy(note = problem ?: words.signUpSent(email, row), unsent = null)
@@ -393,9 +395,9 @@ class AccountActionsController(
     }
 }
 
-/** The rows, in the iPhone's order: password reset or the sign-up email, Change Super Admin, Annual leave report, Give app access (Change user type follows). */
-internal fun LazyListScope.accountActionRows(ui: AccountActionsUi, actions: AccountActions, tag: String, onLeaveReport: () -> Unit) {
-    val enabled = ui.online && !ui.busy
+/** The rows, in the iPhone's order: password reset or the sign-up email, Change Super Admin, Annual leave report, Give app access (Change user type follows). [held]: the page is not to be used yet, so every one is grey. */
+internal fun LazyListScope.accountActionRows(ui: AccountActionsUi, actions: AccountActions, tag: String, onLeaveReport: () -> Unit, held: Boolean = false) {
+    val enabled = ui.online && !ui.busy && !held
     if (ui.passwordReset) item(key = "account.passwordReset") {
         ActionButton(
             Icons.Rounded.Key, PPInk.Blue, PPInk.BlueTint, stringResource(R.string.account_actions_password_reset), stringResource(R.string.account_actions_password_reset_note),
@@ -423,7 +425,7 @@ internal fun LazyListScope.accountActionRows(ui: AccountActionsUi, actions: Acco
     if (ui.leaveReport) item(key = "account.leaveReport") {
         ActionButton(
             Icons.AutoMirrored.Rounded.TrendingUp, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.account_actions_leave_report), null,
-            enabled = true, chevron = true, tag = "$tag.leaveReport", onClick = onLeaveReport,
+            enabled = !held, chevron = true, tag = "$tag.leaveReport", onClick = onLeaveReport,
         )
     }
     ui.appAccess?.let { words ->

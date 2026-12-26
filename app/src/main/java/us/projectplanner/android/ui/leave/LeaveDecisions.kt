@@ -51,6 +51,8 @@ data class LeaveDecisionsUi(
     val offers: Map<String, LeaveDecisionKind?> = emptyMap(),
     /** Record ids the rulebook gave no answer for: "Couldn't load the rules — try again", asked again on Try again. */
     val undecided: Set<String> = emptySet(),
+    /** What stands under the Decline sheet's reason ([LeaveDeciding.noteHint]). */
+    val noteHint: String? = null,
 ) {
     /** A decision may be made now. */
     val enabled: Boolean get() = busyId == null && blocked == null && !rulesUnavailable
@@ -67,18 +69,18 @@ sealed interface LeaveDecisionAlert {
      */
     data object Removed : LeaveDecisionAlert
 
-    /** Read again, the record no longer waits for this person's decision (decided, withdrawn or changed elsewhere). */
-    data object NoLongerWaiting : LeaveDecisionAlert
-
-    /** Offline, or the server refused it: [message] the rulebook's or Firestore's words. */
+    /** Offline, somebody else decided or changed it first, or the server refused it: [message] the rulebook's or Firestore's words. */
     data class Failed(val message: String) : LeaveDecisionAlert
 
     /** No rulebook answer: "Couldn't load the rules — try again". Nothing was written. */
     data object RulesUnavailable : LeaveDecisionAlert
 }
 
-/** The Decline sheet (iOS `HolidayView` `declineDraft`): whose request, its dates, and the optional reason typed. */
-data class DeclineDraft(val id: String, val name: String, val dates: String, val reason: String = "")
+/**
+ * The Decline sheet (iOS `HolidayView` `declineDraft`): whose request, its dates, and the optional reason typed. [seen]: the
+ * request as it was shown when the sheet opened, which is what is declined (`leaveDecisionState`).
+ */
+data class DeclineDraft(val id: String, val name: String, val dates: String, val reason: String = "", val seen: JsonObject? = null)
 
 /**
  * Approve, Decline, Approve Cancellation and Keep Booking on Annual leave → Team → "Waiting for you" (iOS
@@ -110,8 +112,10 @@ class LeaveDecisionsController(
 
     private suspend fun refreshBlocked() {
         val blocked = deciding.blocked()
+        val hint = deciding.noteHint()
         _ui.update {
             it.copy(
+                noteHint = hint ?: it.noteHint,
                 blocked = (blocked as? LeaveDecisionResult.OnlineOnly)?.message,
                 rulesUnavailable = blocked == LeaveDecisionResult.RulesUnavailable,
             )
@@ -165,7 +169,7 @@ class LeaveDecisionsController(
 
     /** "Waiting for you" › "Decline": the sheet with an optional reason (iOS `declineDraft`). */
     fun openDecline(id: String, name: String, dates: String) {
-        _decline.value = DeclineDraft(id, name, dates)
+        _decline.value = DeclineDraft(id, name, dates, seen = records[id])
     }
 
     fun changeReason(reason: String) = _decline.update { it?.copy(reason = reason) }
@@ -178,7 +182,7 @@ class LeaveDecisionsController(
     fun confirmDecline() {
         val draft = _decline.value ?: return
         _decline.value = null
-        run(draft.id, LeaveDecision.Decline(draft.reason))
+        run(draft.id, LeaveDecision.Decline(draft.reason), draft.seen)
     }
 
     fun alertShown() {
@@ -195,7 +199,8 @@ class LeaveDecisionsController(
     /** Counts the page's visits: "Request approved." is said on the one it was tapped on, or not at all. */
     private var visit = 0
 
-    private fun run(id: String, decision: LeaveDecision) {
+    /** [seen]: the record as the person saw it when they tapped (`leaveDecisionState`: other days are shown first). */
+    private fun run(id: String, decision: LeaveDecision, seen: JsonObject? = records[id]) {
         if (!_ui.value.enabled) return
         val tapped = visit
         _ui.update { it.copy(busyId = id) }
@@ -204,7 +209,7 @@ class LeaveDecisionsController(
             val result = try {
                 withContext(NonCancellable) {
                     val b = basis() ?: return@withContext LeaveDecisionResult.RulesUnavailable
-                    deciding.decide(session, b, id, decision)
+                    deciding.decide(session, b, id, decision, seen)
                 }
             } finally {
                 _ui.update { it.copy(busyId = null) }
@@ -235,9 +240,9 @@ class LeaveDecisionsController(
                 LeaveDecision.Approve -> LeaveDecisionAlert.Done(approved = true)
                 is LeaveDecision.Decline, LeaveDecision.KeepBooking -> LeaveDecisionAlert.Done(approved = false)
             }
-            LeaveDecisionResult.NoLongerWaiting -> LeaveDecisionAlert.NoLongerWaiting
             LeaveDecisionResult.RulesUnavailable -> LeaveDecisionAlert.RulesUnavailable
             is LeaveDecisionResult.OnlineOnly -> LeaveDecisionAlert.Failed(result.message)
+            is LeaveDecisionResult.Closed -> LeaveDecisionAlert.Failed(result.message)
             is LeaveDecisionResult.Failed -> LeaveDecisionAlert.Failed(result.message)
         }
     }
@@ -256,7 +261,6 @@ class LeaveDecisionsViewModel @Inject constructor(private val decider: LeaveDeci
         get() = _controller.flatMapLatest { it?.alert ?: flowOf(null) }.map { alert ->
             when (alert) {
                 is LeaveDecisionAlert.Failed -> LateReason.Words(alert.message)
-                LeaveDecisionAlert.NoLongerWaiting -> LateReason.Own(R.string.leave_decision_no_longer_waiting)
                 LeaveDecisionAlert.RulesUnavailable -> LateReason.NoRules()
                 is LeaveDecisionAlert.Done, LeaveDecisionAlert.Removed, null -> null
             }

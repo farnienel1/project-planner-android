@@ -25,6 +25,7 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.TextOrNone
 import us.projectplanner.android.ui.auth.SignedOutNotice
 
 /** The sign-out the app makes by itself for a locked company or a second trial ([signOutBlocked], RULEBOOK §29). */
@@ -79,6 +80,22 @@ class SignOutBlockedTest {
         assertTrue("the app lock knows that it is on its way", out.running.value)
         out.running.first { !it }
         assertEquals("no draft is deleted: nobody chose this", listOf("signed out"), done)
+    }
+
+    /** RULEBOOK §2 "Signed out by the app": under the reason, what stays on this phone; said once for each sign-out. */
+    @Test fun theSignInPageAlsoSaysWhatIsKept() {
+        val notice = SignedOutNotice()
+        notice.say("One free trial")
+        notice.sayKept(TextOrNone(null))
+        assertEquals("One free trial", notice.message.value)
+        notice.sayKept(null)
+        assertEquals("no answer is never silence", "One free trial\n\nCouldn't load the rules — try again", notice.message.value)
+        notice.sayKept(TextOrNone("3 KEPT"))
+        notice.sayKept(TextOrNone("2 KEPT"))
+        notice.sayKept(null)
+        assertEquals("One free trial\n\n3 KEPT", notice.message.value)
+        notice.clear()
+        assertEquals(null, notice.message.value)
     }
 
     /** "Sign Out", and Delete my account after the server deleted the login. */

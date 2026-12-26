@@ -16,6 +16,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.R
 import us.projectplanner.android.data.offline.OutboxEntry
 import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.data.offline.QueuedBookingChange
@@ -37,6 +38,15 @@ class OfflineSyncUiTest {
         val ui = OfflineSyncUi(changes = listOf(change("a"), change("b", "unavailable", stuck = true), change("c", "x")))
         assertEquals(3, ui.pendingCount)
         assertEquals(2, ui.failedCount)
+    }
+
+    /** The sync list and "Not synced" name a change alike (iOS `OfflineOutboxEntry.displayTitle`); one without a title has none to give. */
+    @Test fun everyChangeAPersonQueuesOfTheirOwnHasATitle() {
+        val titles = mapOf(
+            "profile.own_fields" to R.string.sync_change_profile, "notifications.own_toggles" to R.string.sync_change_notifications,
+            "annual_leave.request" to R.string.sync_change_annual_leave, "works.my_list" to R.string.sync_change_my_list, "anything.else" to null,
+        )
+        assertEquals(titles, titles.mapValues { ownChangeTitle(it.key) })
     }
 
     @Test fun theBannerShowsOfflineSendingOrWithSomethingQueued() {

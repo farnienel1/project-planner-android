@@ -92,6 +92,7 @@ class PersonalSiteAuditEditorTest {
         "detectUploadContentType" to { _ -> JsonPrimitive("image/jpeg") },
         "uploadAllowed" to { a ->
             if (a[0].jsonObject["kind"]?.jsonPrimitive?.content != "personal_site_audit") obj("allowed" to false, "reason" to "kind", "message" to "wrong kind")
+            else if (a[0].jsonObject["sizeBytes"]!!.jsonPrimitive.long > 4) obj("allowed" to false, "reason" to "too_large", "message" to "This file is too large.")
             else obj("allowed" to true, "contentType" to "image/jpeg")
         },
         "uploadFileExtension" to { _ -> JsonPrimitive("jpg") },
@@ -147,12 +148,52 @@ class PersonalSiteAuditEditorTest {
 
     private val draft = PersonalAuditDraft("J-1", "Shop", "", "2026-12-11", "Pat Paye", listOf(photo("p1"), photo("p2", "Window")))
 
+    /** The photo is redrawn before it is kept (iOS), so the cap is for the photo as it is sent, not as it was picked. */
+    @Test
+    fun aPhotoOverTheCapMayBePickedButNotSent() = runTest {
+        val r = rig()
+        val large = File.createTempFile("photo", ".jpg").apply { deleteOnExit(); writeBytes(byteArrayOf(-1, -40, -1, -32, 0)) }
+        val source = UploadSource(large, "camera.jpg", null, photo = true)
+        assertEquals(UploadCheckResult.Allowed("image/jpeg"), r.editor.checkPhoto(source))
+        assertEquals(null, r.editor.checkPhotoBeforeCopy("camera.jpg", "image/jpeg", 5))
+        assertEquals(PersonalAuditOutcome.Refused("This file is too large."), r.editor.save(session, draft.copy(photos = listOf(photo("p1").copy(source = source)))))
+        assertTrue(r.store.puts.isEmpty())
+    }
+
     @Test
     fun offlineNothingIsUploadedOrWritten() = runTest {
         val r = rig(online = false)
         assertEquals(PersonalAuditOutcome.Offline("Connect to the internet to change this"), r.editor.save(session, draft))
         assertTrue(r.store.puts.isEmpty())
         assertTrue(r.sink.written.isEmpty())
+    }
+
+    /** RULEBOOK §2 (1.190.0, point 64): a personal audit waits for a signal under the same name as a job's. */
+    @Test
+    fun withoutASignalItIsCheckedThenKeptWithItsPhotos() = runTest {
+        val asked = mutableListOf<JsonElement>()
+        val engine = CannedEngine(answers() + ("offlineAvailability" to { a: JsonArray -> asked += a[0]; JsonPrimitive("allowedOffline") }))
+        val sink = FakeSink()
+        val store = FakeStore()
+        val kept = mutableListOf<Pair<SiteAuditDraft, Map<String, File>>>()
+        var room = true
+        val editor = PersonalSiteAuditEditor(
+            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), StorageUploader(engine, store, Dispatchers.IO), OfflineGate(engine), MutableStateFlow(false),
+            nowMs = { 1_000L }, newId = { "audit1" }, afterwards = cancelledAtEnd(CoroutineScope(SupervisorJob() + Dispatchers.Default)), keep = { _, audit, photos -> if (room) kept += audit to photos; room },
+        )
+        assertEquals(PersonalAuditOutcome.Kept, editor.save(session, draft))
+        assertEquals("site_audit.submit", asked.distinct().single().jsonPrimitive.content)
+        val (audit, photos) = kept.single()
+        assertEquals(draft.photos.associate { it.id to it.source.file }, photos)
+        assertTrue(audit.personal && audit.submitted)
+        assertEquals(listOf("audit1", "J-1", "Shop", "2026-12-11", "Pat Paye", 1_000L), audit.run { listOf(id, job!!.jobNumber, job!!.siteName, date, authorName, createdAtMs) })
+        assertEquals(listOf(0 to "Door", 1 to "Window"), audit.items.map { it.place to it.title })
+        assertEquals(listOf(1_796_000_000_000L), audit.items.map { it.takenAtMs }.distinct())
+        room = false
+        assertEquals(PersonalAuditOutcome.NotKept, editor.save(session, draft))
+        limitError = "Title can be up to 120 characters (130 now)."
+        assertTrue(editor.save(session, draft) is PersonalAuditOutcome.Refused)
+        assertTrue(store.puts.isEmpty() && sink.written.isEmpty())
     }
 
     @Test

@@ -18,6 +18,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -118,6 +119,18 @@ class ExportedListContentTest {
         assertEquals(listOf("timesheet_ollie_0" to "", "timesheet_ollie" to "REV 1"), downloaded)
         to("pay.users.row.timesheet_ollie.versions").performClick()
         none("pay.users.row.timesheet_ollie.versionList")
+    }
+
+    /** A date of a version or the person's pay could not be read (RULEBOOK §7, 1.190.0): "—" for the money, as on the website; the PDF stays. */
+    @Test fun aPayRunThatCannotBeReadShowsADashForTheMoney() {
+        val downloaded = mutableListOf<String>()
+        show(users.copy(exported = listOf(ollie.copy(versions = versions.map { it.copy(total = null, difference = null) }), ann))) { downloaded += it.documentId }
+        to("pay.users.row.timesheet_ollie.versions").performClick()
+        to("pay.users.version.timesheet_ollie.pdf").assertUsable().performClick()
+        assertEquals(listOf("timesheet_ollie"), downloaded)
+        assertEquals("one for each version", 2, rule.onAllNodesWithText("—", useUnmergedTree = true).fetchSemanticsNodes().size)
+        rule.onNodeWithText("£1,250.00", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithText("Difference not available (older export)", useUnmergedTree = true).assertDoesNotExist()
     }
 
     /** iOS: a deleted person's row carries the "Former person" chip and opens no page; its PDF stays. */

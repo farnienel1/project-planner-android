@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -19,6 +20,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.rulebook.StoredDocument
@@ -130,6 +132,8 @@ class WeeklyReportGeneratorTest {
     private fun withVi() = ReportWorld().apply {
         organization.value = rows(figuresObj("name" to "Raccord", "creatorUserId" to "ada", "members" to figuresObj("ada" to "admin", "ollie" to "operative", "vi" to "operative")))
         reads.documents["users/vi"] = figuresObj("email" to "vi@x.test", "firstName" to "Vi", "surname" to "Visitor", "organizationId" to "org-2", "role" to "admin", "adminAccess" to true, "isActive" to false, "dayRate" to 999)
+        // Off in their own company, on in this one (1.191.0).
+        reads.documents["users/vi/orgMemberships/org-1"] = figuresObj("role" to "operative", "accountActive" to true)
         reads.collections["${ReportWorld.ORG}/payProfiles"] = listOf(profile, StoredDocument("vi", figuresObj("dayRate" to 300)))
         reads.collections["${ReportWorld.ORG}/settings?userId=vi"] = listOf(StoredDocument("timesheet_vi_1", figuresObj("userId" to "vi")))
         // The rule's own question: everyone it is given.
@@ -141,10 +145,12 @@ class WeeklyReportGeneratorTest {
     @Test fun somebodyWhoOpenedTheirOtherCompanyLastIsInTheReport() = runTest {
         val world = withVi()
         assertTrue(world.generate() is WeeklyReportResult.Ready)
-        // Read by id, once; Ollie and Ada, whom the list holds, are not.
-        assertEquals(listOf("users/vi"), world.reads.asked.filter { it.startsWith("users/") })
+        // Read by id, once, and their membership here; Ollie and Ada, whom the list holds, are not.
+        assertEquals(listOf("users/vi", "users/vi/orgMemberships/org-1"), world.reads.asked.filter { it.startsWith("users/") })
         val sheets = world.engine.input("weeklyReportTimesheetInputs")
         assertTrue("timesheet_vi_1" in sheets.ids("storedSheets"))
+        // Whose own company is another one is said to the rule that names the sheets nobody has signed (1.191.0, known issue #594).
+        assertEquals(listOf(null, null, JsonPrimitive(true)), sheets.getValue("users").jsonArray.map { it.jsonObject["otherCompanyPerson"] })
         val figures = world.engine.input("weeklyReportFigures")
         assertEquals(listOf("ollie", "ada", "vi"), figures.ids("users"))
         // This company's level and pay profile; everything else as stored, as web and iPhone.
@@ -153,7 +159,7 @@ class WeeklyReportGeneratorTest {
         assertEquals(JsonPrimitive(false), vi["adminAccess"])
         assertEquals(JsonPrimitive(300), vi["dayRate"])
         assertEquals(JsonPrimitive("org-2"), vi["organizationId"])
-        assertEquals(JsonPrimitive(false), vi["isActive"])
+        assertEquals("their status here", JsonPrimitive(true), vi["isActive"])
         val asked = world.engine.input("organizationLevelFor")
         assertEquals(JsonPrimitive("operative"), asked["membersRole"])
         assertEquals(JsonPrimitive("ada"), asked["creatorUserId"])
@@ -697,7 +703,7 @@ class WeeklyReportGeneratorTest {
             "weeklyReportOrganization", "payRunsOverlapping", "rosterMembersForOrganization", "parseUserDocument", "rosterPeople", "timesheetSelfSigned", "weeklyReportTimesheetReads",
             "reportReadsCheck", "resolvedWarningKeys", "securitySwitchOn", "payKeptInCompanyProfile", "personPayProfile", "overlayPayProfile", "organizationPayPerson", "parsePayRateHistoryDocuments",
             "parseFormerPersonDocument", "weeklyReportGenerateCheck", "weeklyReportSheetRows", "weeklyReportGeneratedLabel", "weeklyReportFileName",
-            "WEEKLY_REPORT_PDF_FAILED_MESSAGE",
+            "WEEKLY_REPORT_PDF_FAILED_MESSAGE", "recordDatesOffCalendar", "employmentTypeChangeUnread",
         )) {
             val broken = ReportWorld()
             broken.engine.answers -= function
@@ -721,10 +727,37 @@ class WeeklyReportGeneratorTest {
             WeeklyReportTimesheetRead("one", listOf("a", "b"), 80),
             WeeklyReportTimesheetRead("two", listOf("a"), 80),
         )
-        val answer = readTimesheetsOf(reads, "org-1", people)
+        val engine = ReportEngine(*figureDateAnswers.toList().toTypedArray())
+        val answer = readTimesheetsOf(engine, reads, "org-1", people)!!
         assertEquals(2, reads.asked.size)
         assertEquals(listOf("one"), answer.failedPersonIds)
         assertEquals(listOf("s"), answer.documents.map { it.id })
+        assertNull("no answer about its dates", readTimesheetsOf(ReportEngine(), reads, "org-1", people))
+    }
+
+    /** RULEBOOK §7, 1.190.0: a list is read past a stored date no calendar has, a figure is not: that read failed, by its own name. */
+    @Test fun aStoredDateNoCalendarHasIsAReadThatFailed() = runTest {
+        val odd = StoredDocument("odd", figuresObj("date" to ODD_DATE))
+        fun Live?.withOdd() = (this as Live.Rows).copy(stored = listOf(odd))
+        val spoiled: List<Triple<String, JsonElement, ReportWorld.() -> Unit>> = listOf(
+            Triple("bookingsFailed", JsonPrimitive(true)) { bookings.value = bookings.value.withOdd() },
+            Triple("bookingsFailed", JsonPrimitive(true)) { managerBookings.value = managerBookings.value.withOdd() },
+            Triple("bookingsFailed", JsonPrimitive(true)) { subcontractorBookings.value = subcontractorBookings.value.withOdd() },
+            Triple("leaveFailed", JsonPrimitive(true)) { leave.value = leave.value.withOdd() },
+            Triple("payRateHistoryFailed", JsonPrimitive(true)) { reads.collections["${ReportWorld.ORG}/operativeDayRateHistory"] = listOf(odd) },
+            Triple("timesheetsFailedNames", strings("Ollie Op")) { reads.collections["${ReportWorld.ORG}/settings?userId=twin"] = listOf(odd) },
+            Triple("payFailedNames", strings("Ollie Op")) { reads.collections["${ReportWorld.ORG}/payProfiles"] = listOf(StoredDocument("inv-ollie", figuresObj("dayRate" to 240, "employmentTypeTransitionFrom" to "paye", "employmentTypeEffectiveAt" to ODD_DATE))) },
+        )
+        for ((i, case) in spoiled.withIndex()) {
+            val (field, value, spoil) = case
+            val broken = ReportWorld().apply(spoil)
+            val result = broken.generate()
+            assertTrue("$i $field: $result", result is WeeklyReportResult.Stopped)
+            val check = broken.engine.input("reportReadsCheck")
+            assertEquals("$i $field", value, check[field])
+            assertEquals("$i only that one", 1, check.values.count { it == JsonPrimitive(true) || (it as? JsonArray)?.isNotEmpty() == true })
+            assertTrue("$i $field", broken.engine.called("weeklyReportFigures").isEmpty())
+        }
     }
 
     @Test fun nullsInTheOrganisationAreNotARefusal() = runTest {

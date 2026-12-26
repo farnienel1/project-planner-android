@@ -15,7 +15,6 @@
     <string name="hsd_category">Category</string>
     <string name="hsd_uploaded">Uploaded</string>
     <string name="hsd_review_date">Review date</string>
-    <string name="hsd_issuable">Issuable to client</string>
     <string name="hsd_yes">Yes</string>
     <string name="hsd_no">No</string>
     <string name="hsd_file">File</string>
@@ -26,7 +25,5 @@
     <string name="hsd_share">Download / share</string>
     <string name="hsd_more">More</string>
 
-    <string name="hsd_approved">Approved</string>
-    <string name="hsd_draft">Draft</string>
     <string name="hsd_your_upload">Your upload</string>
 </resources>

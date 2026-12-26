@@ -38,7 +38,6 @@ import us.projectplanner.android.rulebook.timesheetOwnerCanAddLateExtras
 import us.projectplanner.android.rulebook.timesheetOwnerEntriesNext
 import us.projectplanner.android.rulebook.timesheetPersonMaySign
 import us.projectplanner.android.rulebook.timesheetSignaturesFrozen
-import us.projectplanner.android.rulebook.timesheetSavePlan
 
 /** The person's own sheet whose price work and expenses change. The stored sheet is read fresh by the saver. */
 data class OwnEntriesRequest(
@@ -60,6 +59,8 @@ data class OwnEntriesRequest(
     val shown: JsonObject?,
     /** The page said the change takes a signature off (`timesheetEntryChangeWarning`), so the save need not say it again. */
     val warned: Boolean = false,
+    /** The organisation's currency (`resolveOrganizationCurrency`), for the words of [DeclinedEntryNotices]. */
+    val currency: String? = null,
 )
 
 /** One entry: its [kind] ([TimesheetEntryKinds]) and id, and whether it was added after sign-off ([late]). */
@@ -179,6 +180,9 @@ class OwnTimesheetEntriesSaver(
     private val nowMs: () -> Long = System::currentTimeMillis,
     /** Who is signed in now (Firebase Auth's uid), read before a file is deleted. Null: not checked (JVM tests). */
     signedInUid: (() -> String?)? = null,
+    /** What a save could not keep, for the page to show until it is closed. */
+    private val notSaved: TimesheetNotSaved = TimesheetNotSaved(engine),
+    private val declined: DeclinedEntryNotices = DeclinedEntryNotices.None,
 ) : NoteSaver {
     private val files = ClaimEvidenceFiles(engine, uploader, nowMs, signedInUid)
     private val saving = AtomicBoolean(false)
@@ -215,6 +219,12 @@ class OwnTimesheetEntriesSaver(
         @Volatile var before: List<JsonObject> = emptyList()
 
         @Volatile var after: JsonObject? = null
+
+        /** The last run's plan that was written, or had nothing to write. */
+        @Volatile var planned: PlannedSave? = null
+
+        /** The page's sheet, and the same with the change on it, once a run handed it to the server ([DeclinedEntryNotices]). */
+        @Volatile var change: Pair<JsonObject, JsonObject>? = null
     }
 
     /** Whether an entry may be saved now (`offlineAvailability("timesheets.save")`). */
@@ -347,7 +357,10 @@ class OwnTimesheetEntriesSaver(
         val gone = engine.textConstant("EDIT_OF_MISSING_DOCUMENT_MESSAGE") ?: return OwnEntryOutcome.RulesUnavailable.also { files.discardUploads(session, uploads) }
         val outcome = transact(session, request, runs) { fresh -> entryChange(session, request, entry, isNew, gone, runs, fresh, change) }
         when (outcome) {
-            is OwnEntryOutcome.Saved -> scope.launch { deleteRemoved(session, runs) }
+            is OwnEntryOutcome.Saved -> {
+                runs.change?.let { (before, after) -> declined.changed(session, ChangedTimesheetEntries(request.personId, request.startDayKey, request.currency, before, after)) }
+                scope.launch { deleteRemoved(session, runs) }
+            }
             // It may be saved and name them: they stay.
             OwnEntryOutcome.Unconfirmed -> Unit
             else -> files.discardUploads(session, uploads)
@@ -365,6 +378,7 @@ class OwnTimesheetEntriesSaver(
         }
         val step = (result as? TransactionResult.Committed)?.value
         if (step == Step.Written) {
+            notSaved.saved(session, request.documentId, runs.planned)
             val message = if (runs.signatureRemoved && !request.warned) engine.textConstant("TIMESHEET_SIGNATURE_REMOVED_MESSAGE") else null
             return OwnEntryOutcome.Saved(message)
         }
@@ -391,7 +405,7 @@ class OwnTimesheetEntriesSaver(
             is Edit.To -> edited
         }
         val next = engine.timesheetOwnerEntriesNext(before = change.before, sheet = change.sheet, selfSigned = request.selfSigned) ?: noAnswer()
-        val plan = engine.timesheetSavePlan(JsonObject(mapOf(
+        val planned = notSaved.plan(session, request.documentId, mapOf(
             "stored" to (stored ?: JsonNull),
             "loaded" to (change.loaded ?: JsonNull),
             "next" to next.sheet,
@@ -406,12 +420,13 @@ class OwnTimesheetEntriesSaver(
             "period" to JsonObject(mapOf("startDayKey" to JsonPrimitive(request.startDayKey), "endDayKey" to JsonPrimitive(request.endDayKey))),
             "nowMs" to JsonPrimitive(at),
             "makingChanges" to JsonPrimitive(false),
-        ))) ?: noAnswer()
+        )) ?: noAnswer()
+        val plan = planned.plan
         val action = plan.text("action")
         when (action) {
             "create", "update" -> Unit
             // Saved with nothing changed, or an earlier run already wrote it.
-            "none" -> return Step.Written
+            "none" -> return Step.Written.also { runs.planned = planned }
             "refused" -> return Step.Refused(plan.text("refusal") ?: noAnswer())
             else -> noAnswer()
         }
@@ -425,6 +440,8 @@ class OwnTimesheetEntriesSaver(
         } else {
             update(path, write.write, withMetadata = metadata, tokens = write.tokens, serverTimeFields = write.serverTimeFields)
         }
+        runs.planned = planned
+        runs.change = change.before to next.sheet
         runs.before += sheet
         runs.after = JsonObject(sheet + write.write.set.filterKeys { it in ENTRY_LISTS } - write.write.remove.toSet())
         runs.signatureRemoved = runs.signatureRemoved || signatureRemoved

@@ -16,7 +16,6 @@
 
     <!-- What the export says when the rulebook has no words for it. -->
     <string name="timesheet_export_read_failed">Couldn\'t check older timesheets — try again.</string>
-    <string name="timesheet_export_not_signed_off">Not exported — no longer signed off.</string>
     <!-- iPhone: "pay details could not be loaded, so not exported. Try again." The rulebook's words name a Retry button only web has (P654). -->
     <string name="timesheet_export_pay_unknown">Not exported — their pay details couldn\'t be loaded. Try again.</string>
     <string name="timesheet_export_pay_unread">Couldn\'t load %1$s\'s pay details, so their PDF can\'t be built yet. Try again.</string>

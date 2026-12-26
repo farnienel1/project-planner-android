@@ -129,6 +129,12 @@
     <string name="site_audit_item_location_hint">e.g. Front entrance courtyard</string>
     <string name="site_audit_save_item">Save</string>
     <string name="site_audit_report">Site audit report</string>
+    <!-- iOS SiteAuditPreviewStepView: the capsules beside the author and the number of items. -->
+    <string name="site_audit_author_manager">Manager</string>
+    <string name="site_audit_items_ready">Ready</string>
+    <!-- iOS SiteAuditSubmitSuccessView. -->
+    <string name="site_audit_download">Download</string>
+    <string name="site_audit_done_note">Tap Done to return to audits list</string>
     <string name="site_audit_edit">Edit</string>
     <string name="site_audit_submit">Submit &amp; generate PDF</string>
     <string name="site_audit_clear">Clear %1$s</string>

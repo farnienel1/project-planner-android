@@ -197,7 +197,10 @@ class PersonLeaveContentTest {
         rule.onNodeWithText("Pending requests").assertIsDisplayed()
         scrollTo("personLeave.request.h2")
         rule.onNodeWithTag("personLeave.request.h2.title").assertTextEquals("Fri 18 Dec · AM")
-        rule.onNodeWithTag("personLeave.request.h2.status").assertTextEquals("Pending approval")
+        rule.onNodeWithTag("personLeave.request.h2.slot").assertTextEquals("AM")
+        // Known issue #483: a plain line, as the iPhone's; the list's title says it is waiting.
+        rule.onNodeWithTag("personLeave.request.h2.status").assertDoesNotExist()
+        rule.onNodeWithTag("personLeave.booked.h1.status").assertDoesNotExist()
         rule.onNodeWithTag("personLeave.page").performScrollToNode(hasText("Upcoming booked annual leave"))
         rule.onNodeWithText("Upcoming booked annual leave").assertIsDisplayed()
         scrollTo("personLeave.upcoming.h1")
@@ -424,6 +427,7 @@ class PersonLeaveContentTest {
             "Adjust leave for this year", "Add days", "Take off days", "Reason (required)", "Save adjustment", "Saving\u2026",
             "That adjustment could not be saved.", "Success",
         ),
+        noteHint = "Please don't write medical details here.",
     )
 
     @Test fun theClosedFormOpensAndIsOffOffline() {
@@ -457,6 +461,7 @@ class PersonLeaveContentTest {
         // The rest of the form may sit below the fold on a small screen: scroll to Save first (review L8).
         rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.adjust.save"))
         rule.onNodeWithTag("personLeave.adjust.reason").assertTextContains("Long service")
+        rule.onNodeWithTag("personLeave.adjust.reason.hint", useUnmergedTree = true).assertTextEquals("Please don't write medical details here.")
         rule.onNodeWithText("Remaining becomes \u22120.5 days \u2014 below zero.").assertIsDisplayed()
         rule.onNodeWithText("Add a reason for this change.").assertIsDisplayed()
         rule.onNodeWithTag("personLeave.adjust.plus").performClick()

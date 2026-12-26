@@ -99,8 +99,10 @@ sealed interface ToolboxSignOutcome {
     /**
      * A signature kept to sync ([PendingSync]) that the server refused later (iOS `queueOfflineSignature`'s "Your
      * signature made offline was not saved. … Please sign again."); [message] is Firestore's, null when it gave none.
+     * [lost]: kept before the app was closed, and the server's copy does not have it (iOS `applyPendingSignatures`' "A
+     * signature you made while offline did not reach the server.").
      */
-    data class LateFailed(val message: String?) : ToolboxSignOutcome
+    data class LateFailed(val message: String?, val lost: Boolean = false) : ToolboxSignOutcome
 
     /** This row's signature is already being saved (a second tap on Submit): nothing written, and nothing to say. */
     data object AlreadySigning : ToolboxSignOutcome
@@ -132,6 +134,7 @@ class ToolboxSigner(
     private val online: StateFlow<Boolean>,
     /** Outlives the page, so the status save after a late confirmation is never cut. */
     private val scope: CoroutineScope,
+    private val kept: KeptSignatures = KeptSignatures.None,
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
     private val gate = OfflineGate(engine)
@@ -140,27 +143,50 @@ class ToolboxSigner(
     private val signing = ConcurrentHashMap.newKeySet<ToolboxSignRequest>()
 
     /** A late refusal of a signature on [jobId]'s talk or RAMS that [uid] has not been told of yet. */
-    private class Untold(val uid: String, val jobId: String, val failure: ToolboxSignOutcome.LateFailed)
+    private class Untold(val uid: String, val jobId: String, val failure: ToolboxSignOutcome.LateFailed, val kept: KeptSignature? = null)
 
     private val untold = MutableStateFlow<List<Untold>>(emptyList())
 
     /**
      * [uid]'s signatures on [jobId] kept to sync that the server refused later ([ToolboxSignOutcome.LateFailed]), each told
-     * once: on that job's Health & Safety page if it is open, else when it is next opened while the app runs (iOS
-     * `PendingToolboxSignatureStore.entries(organizationId:jobId:)`, which also outlasts the app).
+     * once: on that job's Health & Safety page if it is open, else when it is next opened (iOS
+     * `PendingToolboxSignatureStore.entries(organizationId:jobId:)`). One refused with the app closed: [checkKept].
      */
     fun lateFailures(uid: String, jobId: String): Flow<ToolboxSignOutcome.LateFailed> = untold.transform { waiting ->
-        for (one in waiting) if (one.uid == uid && one.jobId == jobId && one in untold.getAndUpdate { it - one }) emit(one.failure)
+        for (one in waiting) if (one.uid == uid && one.jobId == jobId && one in untold.getAndUpdate { it - one }) {
+            one.kept?.let { kept.remove(setOf(it)) }
+            emit(one.failure)
+        }
     }
 
-    private val _unconfirmed = MutableStateFlow<Set<PendingSignature>>(emptySet())
+    /** What an earlier run of the app left unanswered: no answer to it can reach this one. */
+    private val fromBefore = kept.all()
+
+    private val _unconfirmed = MutableStateFlow(fromBefore.map { PendingSignature(it.issueId, it.signatureId) }.toSet())
 
     /**
      * The signatures this phone has sent and the server has not confirmed yet (iOS `pendingSyncSignatureKeys`), by
-     * issue id and the signed row's id, so only those show `HEALTH_SAFETY_SIGNED_OFFLINE_LABEL`. Kept while the app
-     * runs, as iOS's set; Firestore keeps the write itself.
+     * issue id and the signed row's id, so only those show `HEALTH_SAFETY_SIGNED_OFFLINE_LABEL`. Kept after the app
+     * closes too ([KeptSignatures]); Firestore keeps the write itself.
      */
     val unconfirmed: StateFlow<Set<PendingSignature>> = _unconfirmed.asStateFlow()
+
+    /**
+     * The person's signatures on [jobId]'s page as the server has them ([signed]: whether each row is signed), read with
+     * nothing of this phone's still waiting. What an earlier run of the app kept is answered by that (iOS
+     * `PendingToolboxSignatureRules.overlay`): signed there, it is no longer marked; not signed there, it never arrived and
+     * is told ([lateFailures]); a talk that is gone is told to nobody. This run's own have their answer coming.
+     */
+    fun checkKept(session: Session, jobId: String, signed: Map<PendingSignature, Boolean>) {
+        val answered = fromBefore.filter { it.organizationId == session.organizationId && it.uid == session.uid && it.jobId == jobId }
+            .toSet().intersect(kept.all())
+        if (answered.isEmpty()) return
+        kept.remove(answered)
+        val marks = answered.map { PendingSignature(it.issueId, it.signatureId) }.toSet()
+        _unconfirmed.update { it - marks }
+        val lost = marks.filter { signed[it] == false }
+        if (lost.isNotEmpty()) untold.update { it + Untold(session.uid, jobId, ToolboxSignOutcome.LateFailed(null, lost = true)) }
+    }
 
     suspend fun sign(session: Session, request: ToolboxSignRequest): ToolboxSignOutcome {
         val row = request.copy(signatureImageBase64 = "")
@@ -208,15 +234,18 @@ class ToolboxSigner(
         tokens[ARRAY_UNION_TOKEN] = union
 
         val sent = PendingSignature(request.issueId, request.signatureId)
+        val keep = KeptSignature(session.organizationId, session.uid, request.jobId, request.issueId, request.signatureId)
         val afterConfirmed: (Throwable?) -> Unit = { error ->
             _unconfirmed.update { it - sent }
+            // A refusal stays kept until it is told, so closing the app first does not lose it.
+            if (error == null) kept.remove(setOf(keep))
             if (error == null) scope.launch { saveIssueStatuses(session, path, request.jobId) }
             else scope.launch {
                 // Read as the writer reads any refusal (`editOfMissingDocumentIsRefused`), so a deleted document is
                 // worded by the rulebook; otherwise Firestore's own words (iOS `error.localizedDescription`).
                 val words = (writer.outcomeOf(error) as? WriteResult.Refused)?.message ?: error.localizedMessage
                 val failure = ToolboxSignOutcome.LateFailed(words?.trim()?.ifEmpty { null })
-                untold.update { it + Untold(session.uid, request.jobId, failure) }
+                untold.update { it + Untold(session.uid, request.jobId, failure, keep) }
             }
         }
         val update = RulebookWrite(
@@ -224,6 +253,7 @@ class ToolboxSigner(
         )
         // Marked before the write is handed over, so a late answer that comes at once still clears it.
         _unconfirmed.update { it + sent }
+        kept.add(keep)
         val result = writer.update(
             path = path,
             write = update,
@@ -235,7 +265,10 @@ class ToolboxSigner(
             wait = if (online.value) writer.waitMillis else 0,
             onSettledAfterTimeout = afterConfirmed,
         )
-        if (result != WriteResult.PendingSync) _unconfirmed.update { it - sent }
+        if (result != WriteResult.PendingSync) {
+            _unconfirmed.update { it - sent }
+            kept.remove(setOf(keep))
+        }
         return when (result) {
             WriteResult.Saved, WriteResult.NothingToWrite -> {
                 scope.launch { saveIssueStatuses(session, path, request.jobId) }

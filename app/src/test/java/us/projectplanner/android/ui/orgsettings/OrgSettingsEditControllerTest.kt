@@ -161,6 +161,8 @@ class OrgSettingsEditControllerTest {
 
         /** What each page last sent to be written. */
         val written = mutableMapOf<OrgSettingsSave, Any>()
+        /** What each save was told the page had shown before anything was changed on it. */
+        val opened = mutableMapOf<OrgSettingsSave, Any?>()
         private suspend fun saved(name: String): SettingsSave {
             calls += name
             hold?.await()
@@ -168,7 +170,8 @@ class OrgSettingsEditControllerTest {
         }
         /** The address being looked up, before anything is written. */
         var lookup: CompletableDeferred<Unit>? = null
-        override suspend fun saveCompany(session: Session, saved: JsonObject, draft: CompanyDraft, beforeWrite: () -> Unit): SettingsSave {
+        override suspend fun saveCompany(session: Session, saved: JsonObject, draft: CompanyDraft, opened: CompanyDraft?, beforeWrite: () -> Unit): SettingsSave {
+            this.opened[OrgSettingsSave.Company] = opened
             lookup?.await()
             beforeWrite()
             written[OrgSettingsSave.Company] = draft
@@ -182,12 +185,14 @@ class OrgSettingsEditControllerTest {
         override suspend fun scheduleHours(session: Session, base: JsonObject, previous: JsonObject, policy: JsonObject, effectiveFrom: String) = saved("schedule:$effectiveFrom")
         override suspend fun cancelScheduledHours(session: Session, base: JsonObject) = saved("cancel")
         var optionsHold: CompletableDeferred<Unit>? = null
-        override suspend fun saveScheduleOptions(session: Session, draft: ScheduleOptionsDraft): SettingsSave {
+        override suspend fun saveScheduleOptions(session: Session, draft: ScheduleOptionsDraft, opened: ScheduleOptionsDraft?): SettingsSave {
+            this.opened[OrgSettingsSave.Schedule] = opened
             written[OrgSettingsSave.Schedule] = draft
             optionsHold?.await()
             return saved("scheduleOptions")
         }
-        override suspend fun saveCutOff(session: Session, stored: JsonObject, draft: CutOffDraft): SettingsSave {
+        override suspend fun saveCutOff(session: Session, stored: JsonObject, draft: CutOffDraft, opened: CutOffDraft?): SettingsSave {
+            this.opened[OrgSettingsSave.CutOff] = opened
             written[OrgSettingsSave.CutOff] = draft
             return saved("cutOff")
         }
@@ -203,11 +208,13 @@ class OrgSettingsEditControllerTest {
         override suspend fun withDeadlineReset(draft: PayRunsDraft, index: Int) = draft.copy(timesheetSubmission = JsonArray(listOf(JsonPrimitive("reset $index")))).takeIf { leaveMonths }
         override suspend fun withLeaveStart(draft: LeaveDefaultsDraft, month: Int) = draft.copy(startMonth = month, endMonth = if (month == 1) 12 else month - 1).takeIf { leaveMonths }
         override suspend fun withLeaveEnd(draft: LeaveDefaultsDraft, month: Int) = draft.copy(startMonth = month % 12 + 1, endMonth = month).takeIf { leaveMonths }
-        override suspend fun saveLeaveDefaults(session: Session, draft: LeaveDefaultsDraft): SettingsSave {
+        override suspend fun saveLeaveDefaults(session: Session, draft: LeaveDefaultsDraft, opened: LeaveDefaultsDraft?): SettingsSave {
+            this.opened[OrgSettingsSave.Leave] = opened
             written[OrgSettingsSave.Leave] = draft
             return saved("leave:${draft.days}:${draft.startMonth}-${draft.endMonth}")
         }
-        override suspend fun savePayRuns(session: Session, draft: PayRunsDraft, reminderChanged: Boolean, payeChanged: Boolean): SettingsSave {
+        override suspend fun savePayRuns(session: Session, draft: PayRunsDraft, opened: PayRunsDraft?, reminderChanged: Boolean, payeChanged: Boolean): SettingsSave {
+            this.opened[OrgSettingsSave.PayRuns] = opened
             payRunsCall = Triple(draft, reminderChanged, payeChanged)
             return saved("payRuns")
         }
@@ -221,7 +228,8 @@ class OrgSettingsEditControllerTest {
             return WarningsPreview("2026-12-20", "2026-12-26", null, shown, CoverDraft(true, "07:30", "13:00"), CoverDraft(true, "07:30", "16:00"))
         }
         override suspend fun excludablePeople(users: List<JsonObject>) = listOf(ExcludablePerson("u2", "Bea", "bea@example.test", setOf("u2")))
-        override suspend fun saveWarnings(session: Session, draft: WarningsDraft): SettingsSave {
+        override suspend fun saveWarnings(session: Session, draft: WarningsDraft, opened: WarningsDraft?): SettingsSave {
+            this.opened[OrgSettingsSave.Warnings] = opened
             warningsCall = draft
             return saved("warnings")
         }
@@ -610,6 +618,16 @@ class OrgSettingsEditControllerTest {
         assertTrue(saves.calls.isEmpty())
     }
 
+    /** iOS `addCustomItem`: the list is put in order as an item is added (known issue #73). */
+    @Test fun anAddedItemTakesItsPlaceInOrder() = scope {
+        val (c, _) = controller()
+        for (item in listOf("Yard", " Depot", "Shop")) {
+            c.newItem(item)
+            c.addItem()
+        }
+        assertEquals(listOf("Depot", "Shop", "Yard"), c.state.value.schedule!!.customItems)
+    }
+
     /** iOS ignores a name already there: its switch stays as it was. */
     @Test fun addingANameAlreadyThereLeavesItsSwitchAlone() = scope {
         val (c, _) = controller()
@@ -984,6 +1002,140 @@ class OrgSettingsEditControllerTest {
         c.baseChanged(base().copy(scheduleOptions = ScheduleOptionsDraft(showSiteSurvey = false)))
         assertEquals(ScheduleOptionsDraft(showOffice = false, showSiteSurvey = false), c.state.value.schedule)
         assertTrue(c.state.value.dirty(OrgSettingsSave.Schedule, base()))
+    }
+
+    // What a save writes when two people changed the same thing, as `settingsWithMyChanges` answers: what differs from what the
+    // page was opened with is taken, a list of people or places one by one, and the rest stays as it is stored now.
+
+    private fun <V> kept(opened: V, stored: V, draft: V): V = if (draft == opened) stored else draft
+
+    private fun keptEach(opened: List<String>, stored: List<String>, draft: List<String>) =
+        stored.filter { it in draft || it !in opened } + draft.filter { it !in opened && it !in stored }
+
+    private fun FakeSaves.placesWritten(stored: ScheduleOptionsDraft) =
+        keptEach((opened[OrgSettingsSave.Schedule] as ScheduleOptionsDraft).customItems, stored.customItems, (written[OrgSettingsSave.Schedule] as ScheduleOptionsDraft).customItems)
+
+    private fun places(vararg names: String) = ScheduleOptionsDraft(customItems = names.toList(), customItemEnabled = names.associateWith { true })
+
+    /** Fails without the cure: the colleague's Barn read as a place taken off here, and Save deleted it. */
+    @Test fun aPlaceAColleagueAddsWhileMineIsUnsavedStays() = scope {
+        val (c, saves) = controller(edit = base().copy(scheduleOptions = places("Yard", "Shed")))
+        c.schedule(places("Yard", "Depot"))
+        c.baseChanged(base().copy(scheduleOptions = places("Yard", "Shed", "Barn")))
+        // And again, before this page is saved.
+        val now = places("Yard", "Shed", "Barn", "Mill")
+        c.baseChanged(base().copy(scheduleOptions = now))
+        c.save(OrgSettingsSave.Schedule)
+        assertEquals("mine added and taken off, theirs kept", listOf("Yard", "Barn", "Mill", "Depot"), saves.placesWritten(now))
+    }
+
+    /** What was chosen is still chosen after the server refused it, and what a colleague saved meanwhile is still theirs. */
+    @Test fun aRefusedSaveTriedAgainKeepsTheColleaguesPlace() = scope {
+        val (c, saves) = controller(edit = base().copy(scheduleOptions = places("Yard")))
+        val hold = CompletableDeferred<Unit>().also { saves.optionsHold = it }
+        saves.answer = SettingsSave.Failed("Missing or insufficient permissions.", "permission-denied")
+        c.schedule(places("Yard", "Depot"))
+        c.save(OrgSettingsSave.Schedule)
+        c.baseChanged(base().copy(scheduleOptions = places("Yard", "Depot")))
+        hold.complete(Unit)
+        val now = places("Yard", "Barn")
+        c.baseChanged(base().copy(scheduleOptions = now))
+        c.save(OrgSettingsSave.Schedule)
+        assertEquals(listOf("Yard", "Barn", "Depot"), saves.placesWritten(now))
+        // Accepted this time: the next change starts from what is saved, a colleague's later removal included.
+        saves.answer = SettingsSave.Saved
+        c.save(OrgSettingsSave.Schedule)
+        assertNull(c.state.value.schedule)
+        c.baseChanged(base().copy(scheduleOptions = places("Yard", "Barn", "Depot")))
+        c.schedule(places("Yard", "Barn", "Depot", "Mill"))
+        c.baseChanged(base().copy(scheduleOptions = places("Yard", "Depot")))
+        c.save(OrgSettingsSave.Schedule)
+        assertEquals(listOf("Yard", "Depot", "Mill"), saves.placesWritten(places("Yard", "Depot")))
+    }
+
+    /** An item added as a save began joins the page as it is stored once that save is through, a colleague's place with it. */
+    @Test fun anItemAddedAsASaveBeginsKeepsTheColleaguesPlace() = scope {
+        val (c, saves) = controller(edit = base().copy(scheduleOptions = places("Yard")))
+        saves.scheduleHold = CompletableDeferred()
+        saves.optionsHold = CompletableDeferred()
+        c.newItem("Depot")
+        c.addItem()
+        c.schedule(places("Yard", "Mill"))
+        c.save(OrgSettingsSave.Schedule)
+        saves.scheduleHold!!.complete(Unit)
+        testScheduler.runCurrent()
+        val now = places("Yard", "Barn", "Mill")
+        c.baseChanged(base().copy(scheduleOptions = now))
+        saves.optionsHold!!.complete(Unit)
+        testScheduler.runCurrent()
+        c.save(OrgSettingsSave.Schedule)
+        assertEquals(listOf("Yard", "Barn", "Mill", "Depot"), saves.placesWritten(now))
+    }
+
+    /** Fails without the cure: a person the colleague had just left out of the warnings was warned about again. */
+    @Test fun aPersonAColleagueLeavesOutOfTheWarningsStaysOut() = scope {
+        val start = base().warnings!!.copy(excluded = listOf("u1", "u2"))
+        val (c, saves) = controller(edit = base().copy(warnings = start))
+        c.excluded(listOf("u1", "u3"))
+        val now = start.copy(excluded = listOf("u1", "u2", "u4"))
+        c.baseChanged(base().copy(warnings = now))
+        c.save(OrgSettingsSave.Warnings)
+        val opened = saves.opened[OrgSettingsSave.Warnings] as WarningsDraft
+        assertEquals(listOf("u1", "u4", "u3"), keptEach(opened.excluded, now.excluded, saves.warningsCall!!.excluded))
+    }
+
+    private fun FakeSaves.addressWritten(stored: CompanyDraft): List<String> {
+        val opened = opened[OrgSettingsSave.Company] as CompanyDraft
+        val draft = written[OrgSettingsSave.Company] as CompanyDraft
+        return listOf(CompanyDraft::line1, CompanyDraft::line2, CompanyDraft::city, CompanyDraft::postcode).map { kept(it.get(opened), it.get(stored), it.get(draft)) }
+    }
+
+    /** Fails without the cure: the old first line went back over the colleague's. Also with Android closing the app in between. */
+    @Test fun anAddressLineAColleagueSavesStays() = scope {
+        val start = base().company.copy(hasOfficeAddress = true, line1 = "1 High St", city = "Leeds", postcode = "LS1 1AA")
+        val (c, saves) = controller(edit = base().copy(company = start))
+        c.company(start.copy(postcode = "LS2 2BB"))
+        val once = start.copy(line1 = "2 High St")
+        c.baseChanged(base().copy(company = once))
+        val now = once.copy(line2 = "Unit 3")
+        val (back, again) = again(c, base().copy(company = now))
+        for ((page, sent, stored) in listOf(Triple(c, saves, once), Triple(back, again, now))) {
+            page.save(OrgSettingsSave.Company)
+            assertEquals(listOf(stored.line1, stored.line2, "Leeds", "LS2 2BB"), sent.addressWritten(stored))
+        }
+    }
+
+    /** Fails without the cure: the colleague's payment date and range went back to what they were when the page was opened. */
+    @Test fun aPaymentRunAColleagueChangesStays() = scope {
+        val (c, saves) = controller(edit = base(payRuns = twoRuns))
+        c.payRuns(twoRuns.copy(paymentDates = listOf("22", "5")))
+        val now = twoRuns.copy(ranges = listOf("1" to "14", "15" to "31"), paymentDates = listOf("20", "7"))
+        c.baseChanged(base(payRuns = now))
+        c.save(OrgSettingsSave.PayRuns)
+        val opened = saves.opened[OrgSettingsSave.PayRuns] as PayRunsDraft
+        val draft = saves.payRunsCall!!.first
+        assertEquals(listOf("22", "7"), now.paymentDates.indices.map { kept(opened.paymentDates[it], now.paymentDates[it], draft.paymentDates[it]) })
+        assertEquals(now.ranges, now.ranges.indices.map { kept(opened.ranges[it], now.ranges[it], draft.ranges[it]) })
+    }
+
+    /** Point 44: each save is told what the page showed before the change, with what somebody else saved while it was open. */
+    @Test fun aSaveSaysWhatThePageHadShown() = scope {
+        val runs = PayRunsDraft(ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("20", "5"), note = "Old")
+        val (c, saves) = controller(edit = base(payRuns = runs))
+        val now = base(payRuns = runs.copy(note = "Theirs"))
+        c.payRuns(runs.copy(paymentDates = listOf("22", "5")))
+        c.baseChanged(now)
+        c.save(OrgSettingsSave.PayRuns)
+        assertEquals(runs.copy(note = "Theirs"), saves.opened[OrgSettingsSave.PayRuns])
+        c.schedule(now.scheduleOptions.copy(showOffice = false))
+        c.save(OrgSettingsSave.Schedule)
+        assertEquals(now.scheduleOptions, saves.opened[OrgSettingsSave.Schedule])
+        c.cutOff(now.cutOff.copy(saturday = !now.cutOff.saturday))
+        c.save(OrgSettingsSave.CutOff)
+        assertEquals(now.cutOff, saves.opened[OrgSettingsSave.CutOff])
+        c.company(now.company.copy(name = "New name"))
+        c.save(OrgSettingsSave.Company)
+        assertEquals(now.company, saves.opened[OrgSettingsSave.Company])
     }
 
     @Test fun switchingBackBeforeSaveIsWhateverTheRulebookGives() = scope {

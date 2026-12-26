@@ -334,10 +334,11 @@ private fun SegmentCapsule(selected: RosterSegment, onSelect: (RosterSegment) ->
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
                 color = if (on) PPColor.Navy else Color.White.copy(alpha = 0.82f),
-                // iOS `OperativeTabButton` (OperativesView.swift:1327–1331): `lineLimit(1)` in a third of the capsule, then "…".
+                // iOS `OperativeTabButton` (OperativesView.swift:1327–1331): `lineLimit(1)` in a third of the capsule, then "…";
+                // 34 high (a line of 20 with 7 over and under it), taller with larger text so it stays whole.
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).clip(CircleShape).background(if (on) Color.White else Color.Transparent)
-                    .selectable(on, role = Role.Tab) { onSelect(segment) }.padding(vertical = 8.dp).testTag("$tag.segment.${segment.key}"),
+                    .selectable(on, role = Role.Tab) { onSelect(segment) }.padding(vertical = 7.dp).testTag("$tag.segment.${segment.key}"),
             )
         }
     }

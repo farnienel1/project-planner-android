@@ -53,17 +53,39 @@ class OvertimeReopenNotifierTest {
     private val otherCompany = otherCompanyAnswers.toMap()
     private val silent = mutableSetOf<String>()
     private val unanswered = mutableListOf<String>()
-    private val engine = object : RulebookEngine {
+    private val engine: RulebookEngine = object : RulebookEngine {
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
             if (function in silent) return RuleAnswer.NoAnswer("silent: $function")
             (cannedWriteRules[function] ?: otherCompany[function])?.let { return RuleAnswer.Value(it(args)) }
+            if (function == "overtimeReopenedNotifications") return reopened(args.single().jsonObject)
             val hit = answers[function to args]
             if (hit == null) unanswered += "$function $args"
             return hit?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer("not canned: $function $args")
         }
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args, false) }
+    }
+
+    /** The change ids the rule was given, one per question. */
+    private val changeIds = mutableListOf<String?>()
+
+    /**
+     * The recorded answer, asked without a change id, with the row ids the rule gives when it has one (web
+     * `overtimeReopenNotice.ts`: `overtimeReopened|{changeId}|{booking}|{user}`), themselves recorded.
+     */
+    private suspend fun reopened(input: JsonObject): RuleAnswer {
+        val changeId = input["changeId"]?.jsonPrimitive?.content.also(changeIds::add)
+        val plainInput = JsonArray(listOf(JsonObject(input - "changeId")))
+        val rows = answers["overtimeReopenedNotifications" to plainInput]?.jsonArray
+            ?: return RuleAnswer.NoAnswer("not canned: overtimeReopenedNotifications").also { unanswered += "overtimeReopenedNotifications $plainInput" }
+        if (changeId == null) return RuleAnswer.Value(rows)
+        val booking = input.getValue("before").jsonObject.getValue("id").jsonPrimitive.content
+        return RuleAnswer.Value(JsonArray(rows.map { row ->
+            val key = "overtimeReopened|$changeId|$booking|" + row.jsonObject.getValue("userId").jsonPrimitive.content
+            val id = engine.call("notificationDocumentId", JsonArray(listOf(JsonPrimitive(key))), false) as? RuleAnswer.Value
+            JsonObject(row.jsonObject + id?.let { mapOf("id" to it.json) }.orEmpty())
+        }))
     }
 
     private fun rows(name: String) = canned.getValue(name).jsonArray.map { it.jsonObject }
@@ -201,6 +223,8 @@ class OvertimeReopenNotifierTest {
         assertEquals(NoticeReport(written = 2), notifier.send(once))
         assertEquals(NoticeReport(alreadyStored = 2), notifier.send(once))
         assertEquals(listOf(personRow, lineManagerRow), sink.written.map { it.first })
+        // The rule makes the row ids, from the change's own id each time.
+        assertEquals(listOf<String?>(once.changeId, once.changeId), changeIds)
     }
 
     @Test fun aChangeThatDoesNotTouchTheHoursTellsNobody() = runTest {

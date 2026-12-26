@@ -36,13 +36,16 @@ class WorksListAnswerCacheTest {
             this.calls += calls
             return calls.map { c ->
                 if (c.function in failing) return@map RuleAnswer.NoAnswer("failing: ${c.function}")
-                val id = ((c.args.firstOrNull() as? JsonObject)?.get("id") as? JsonPrimitive)?.content
                 val answer: JsonElement = when (c.function) {
-                    "jobWorkStatus" -> JsonPrimitive("status-$id-$stamp")
-                    "worksCardProgress" -> JsonPrimitive(stamp)
-                    "worksCardDeadline" -> JsonObject(mapOf("label" to JsonPrimitive("days-$id-$stamp"), "tone" to JsonPrimitive("ok")))
-                    "jobTypeDisplay" -> JsonObject(mapOf("label" to JsonPrimitive("type-$id-$stamp"), "swatch" to JsonPrimitive("proj")))
-                    "jobManagerDisplayName" -> JsonPrimitive("manager-$id-$stamp")
+                    "worksCards" -> JsonArray(jobIds(c).map { id ->
+                        JsonObject(mapOf(
+                            "status" to JsonPrimitive("status-$id-$stamp"),
+                            "progress" to JsonPrimitive(stamp),
+                            "deadline" to JsonObject(mapOf("label" to JsonPrimitive("days-$id-$stamp"), "tone" to JsonPrimitive("ok"))),
+                            "type" to JsonObject(mapOf("label" to JsonPrimitive("type-$id-$stamp"), "swatch" to JsonPrimitive("proj"))),
+                            "managerName" to JsonPrimitive("manager-$id-$stamp"),
+                        ))
+                    })
                     "worksTabCounts" -> JsonObject(mapOf("all" to JsonPrimitive((c.args[0] as JsonArray).size)))
                     "worksInTab" -> c.args[0]
                     else -> return@map RuleAnswer.NoAnswer("not canned: ${c.function}")
@@ -56,8 +59,11 @@ class WorksListAnswerCacheTest {
             calls.clear()
         }
 
-        fun jobsAsked(function: String): List<String> =
-            calls.filter { it.function == function }.map { ((it.args[0] as JsonObject)["id"] as JsonPrimitive).content }
+        private fun jobIds(call: RuleCall): List<String> =
+            ((call.args[0] as JsonObject)["jobs"] as JsonArray).map { ((it as JsonObject)["id"] as JsonPrimitive).content }
+
+        /** The jobs whose card was asked for, in every call. */
+        fun cardsAsked(): List<String> = calls.filter { it.function == "worksCards" }.flatMap(::jobIds)
     }
 
     private fun job(id: String, vararg extra: Pair<String, String>) =
@@ -73,7 +79,7 @@ class WorksListAnswerCacheTest {
         val engine = CountingEngine()
         val cache = WorksListAnswerCache()
         val first = engine.worksCards(jobs, today, zone, roster, cache)!!
-        val before = engine.trips
+        assertEquals("the whole list in one call", 1, engine.calls.size)
         engine.reset()
         engine.stamp = 2
 
@@ -81,11 +87,9 @@ class WorksListAnswerCacheTest {
         val changed = jobs.map { if (it == jobs[6]) job("job-7", "siteName" to "Site 7", "endDate" to "2027-01-31") else it }
         val second = engine.worksCards(changed, today, zone, roster, cache)!!
 
-        assertEquals(listOf("job-7"), engine.jobsAsked("jobWorkStatus"))
-        assertEquals(listOf("job-7"), engine.jobsAsked("jobTypeDisplay"))
-        assertEquals(listOf("job-7"), engine.jobsAsked("jobManagerDisplayName"))
-        assertEquals(5, engine.calls.size)
-        assertEquals("one trip for the card, one for its manager line (was $before)", 2, engine.trips)
+        assertEquals(listOf("job-7"), engine.cardsAsked())
+        assertEquals(1, engine.calls.size)
+        assertEquals(1, engine.trips)
         assertEquals("status-job-7-2", second[6].status)
         assertEquals(first.filterIndexed { i, _ -> i != 6 }, second.filterIndexed { i, _ -> i != 6 })
         assertEquals(200, cache.cardsKept())
@@ -100,8 +104,7 @@ class WorksListAnswerCacheTest {
         // A new booking puts job-201 on an operative's list.
         engine.worksCards(jobs + job("job-201"), today, zone, roster, cache)!!
 
-        assertEquals(listOf("job-201"), engine.jobsAsked("jobWorkStatus"))
-        assertEquals(listOf("job-201"), engine.jobsAsked("jobManagerDisplayName"))
+        assertEquals(listOf("job-201"), engine.cardsAsked())
     }
 
     @Test fun theSameInputsMakeNoTrip() = runTest {
@@ -130,22 +133,16 @@ class WorksListAnswerCacheTest {
         val next = engine.worksCards(jobs, tomorrow, zone, roster, cache)!!
         engine.worksTabs(jobs, tomorrow, zone, cache)!!
 
-        // Status, ring and days chip read the day: asked again for every card, with the new moment.
-        assertEquals(200, engine.jobsAsked("jobWorkStatus").size)
-        assertEquals(200, engine.jobsAsked("worksCardProgress").size)
-        assertEquals(200, engine.jobsAsked("worksCardDeadline").size)
-        assertEquals(setOf(tomorrow), engine.calls.filter { it.function == "jobWorkStatus" }.map { (it.args[1] as JsonPrimitive).content }.toSet())
-        // The type chip and the manager line take no date: kept.
-        assertEquals(emptyList<String>(), engine.jobsAsked("jobTypeDisplay"))
-        assertEquals(emptyList<String>(), engine.jobsAsked("jobManagerDisplayName"))
+        // Status, ring and days chip read the day: every card is asked again, in one call with the new moment.
+        assertEquals(200, engine.cardsAsked().size)
+        assertEquals(listOf(tomorrow), engine.calls.filter { it.function == "worksCards" }.map { ((it.args[0] as JsonObject)["now"] as JsonPrimitive).content })
         assertEquals("status-job-1-2", next[0].status)
-        assertEquals("type-job-1-1", next[0].typeLabel)
         // The tabs move at midnight too.
         assertEquals(1, engine.calls.count { it.function == "worksTabCounts" })
         assertEquals(3, engine.calls.count { it.function == "worksInTab" })
     }
 
-    @Test fun anotherRosterAsksTheManagerLinesAgainOnly() = runTest {
+    @Test fun anotherRosterAsksTheCardsAgain() = runTest {
         val engine = CountingEngine()
         val cache = WorksListAnswerCache()
         engine.worksCards(jobs, today, zone, roster, cache)!!
@@ -154,8 +151,8 @@ class WorksListAnswerCacheTest {
         val renamed = jobManagerRoster(listOf(JsonObject(mapOf("id" to JsonPrimitive("m1"), "name" to JsonPrimitive("Bo")))), emptyList(), "org-1")
         engine.worksCards(jobs, today, zone, renamed, cache)!!
 
-        assertEquals(200, engine.jobsAsked("jobManagerDisplayName").size)
-        assertEquals(200, engine.calls.size)
+        assertEquals(200, engine.cardsAsked().size)
+        assertEquals("in one call, with the new roster", listOf(renamed), engine.calls.map { (it.args[0] as JsonObject)["roster"] })
     }
 
     @Test fun anotherOrganisationOrSignOutStartsEmpty() = runTest {
@@ -173,9 +170,7 @@ class WorksListAnswerCacheTest {
         assertEquals(0, cache.tabListsKept())
         engine.worksCards(jobs, today, zone, roster, cache)!!
         engine.worksTabs(jobs, today, zone, cache)!!
-        assertEquals(200, engine.jobsAsked("jobWorkStatus").size)
-        assertEquals(200, engine.jobsAsked("jobTypeDisplay").size)
-        assertEquals(200, engine.jobsAsked("jobManagerDisplayName").size)
+        assertEquals(200, engine.cardsAsked().size)
         assertEquals(1, engine.calls.count { it.function == "worksTabCounts" })
 
         cache.clear()
@@ -190,7 +185,7 @@ class WorksListAnswerCacheTest {
         engine.reset()
 
         val changed = jobs.map { if (it == jobs[6]) job("job-7", "endDate" to "2027-01-31") else it }
-        engine.failing += "worksCardDeadline"
+        engine.failing += "worksCards"
         assertNull(engine.worksCards(changed, today, zone, roster, cache))
         // Without a cache the same failure gives the same answer: no list.
         assertNull(engine.worksCards(changed, today, zone, roster))
@@ -201,7 +196,7 @@ class WorksListAnswerCacheTest {
         engine.stamp = 3
         val after = engine.worksCards(changed, today, zone, roster, cache)
         assertNotNull(after)
-        assertEquals(listOf("job-7"), engine.jobsAsked("jobWorkStatus"))
+        assertEquals(listOf("job-7"), engine.cardsAsked())
         assertEquals("days-job-7-3", after!![6].deadlineLabel)
 
         engine.failing += "worksInTab"
@@ -213,7 +208,7 @@ class WorksListAnswerCacheTest {
         val engine = CountingEngine()
         engine.worksCards(jobs, today, zone, roster)!!
         engine.worksCards(jobs, today, zone, roster)!!
-        assertEquals(400, engine.jobsAsked("jobWorkStatus").size)
+        assertEquals(400, engine.cardsAsked().size)
     }
 
     @Test fun theCacheHoldsOnlyTheLastListAndAFewTabLists() = runTest {

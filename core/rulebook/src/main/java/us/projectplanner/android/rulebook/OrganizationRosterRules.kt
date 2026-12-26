@@ -81,7 +81,7 @@ suspend fun RulebookEngine.organizationLevelFor(
  * `organizationMemberActive({ organizationId, userId, organization, user, membership }).active` (RULEBOOK §14, §16,
  * 1.12.0): whether [userId] is active in [organizationId]. A person at home in another company is inactive here only when
  * their membership here says so; their account's own `isActive` is that other company's. Null: no answer. iOS and web call
- * it for push notifications only (their Edit user shows the account's `isActive`).
+ * it for push notifications only; what the pages show is [isActiveHere], which asks it itself.
  *
  * @param organization the company's document, [user] the person's users document, [membership]
  *   `users/{uid}/orgMemberships/{orgId}` as stored, null when there is none.
@@ -101,6 +101,42 @@ suspend fun RulebookEngine.organizationMemberActive(
         "membership" to (membership ?: JsonNull),
     ))
     return (call("organizationMemberActive", JsonArray(listOf(input))).valueOrNull() as? JsonObject)?.flag("active")
+}
+
+/**
+ * `isActiveHere({ organizationId, person, membership, staffRows })` (RULEBOOK §11, 1.191.0): whether [person] is active in
+ * [organizationId], the open company, for the people lists, the pickers, the profile and Edit user. Somebody whose own company
+ * is another one: their [membership] here (`users/{uid}/orgMemberships/{orgId}` as stored; null when there is none or this
+ * viewer may not read it), without it [staffRows], this company's own entries for them ([ownStaffRows], as stored). Everybody
+ * else, and an account that names no company: the account's own status. iOS: `CanonicalBusinessEngine.isActiveHere`. Null: no answer.
+ *
+ * @param person the users document with its `id`, naming the person's own company.
+ */
+suspend fun RulebookEngine.isActiveHere(organizationId: String, person: JsonObject, membership: JsonObject?, staffRows: List<JsonObject>): Boolean? {
+    val input = JsonObject(mapOf(
+        "organizationId" to JsonPrimitive(organizationId),
+        "person" to person,
+        "membership" to (membership ?: JsonNull),
+        "staffRows" to JsonArray(staffRows),
+    ))
+    return JsonObject(mapOf("answer" to (call("isActiveHere", JsonArray(listOf(input))).valueOrNull() ?: return null))).flag("answer")
+}
+
+/**
+ * `isSuperAdminHere({ organizationId, creatorUserId, person })` (RULEBOOK §11, 1.191.0): whether [person] is Super Admin of the
+ * open company. Its creator is; the mark on an account is its own company's, so of somebody whose own company is another one it
+ * says nothing here. While [creatorUserId] is not known the mark counts, so nobody is opened up before that is read. iOS:
+ * `CanonicalBusinessEngine.isSuperAdminHere`. Null: no answer.
+ *
+ * @param person as [isActiveHere]'s.
+ */
+suspend fun RulebookEngine.isSuperAdminHere(organizationId: String, creatorUserId: String?, person: JsonObject): Boolean? {
+    val input = JsonObject(mapOf(
+        "organizationId" to JsonPrimitive(organizationId),
+        "creatorUserId" to (creatorUserId?.let(::JsonPrimitive) ?: JsonNull),
+        "person" to person,
+    ))
+    return JsonObject(mapOf("answer" to (call("isSuperAdminHere", JsonArray(listOf(input))).valueOrNull() ?: return null))).flag("answer")
 }
 
 /**

@@ -42,7 +42,7 @@ class TeamTimesheetFactsTest {
     private fun seen(name: String, answer: (JsonObject) -> JsonElement): Pair<String, (JsonArray) -> JsonElement> =
         name to { a -> asked += name to a[0].jsonObject; answer(a[0].jsonObject) }
 
-    private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
+    private val rules: Map<String, (JsonArray) -> JsonElement> = figureDateAnswers + mapOf<String, (JsonArray) -> JsonElement>(
         *otherCompanyAnswers,
         "TIMESHEET_CHANGE_SCAN_RUNS" to { JsonPrimitive(2) },
         "timesheetPaymentRunPeriodsFromWindow" to { a ->
@@ -52,7 +52,7 @@ class TeamTimesheetFactsTest {
         "dayKeyInOrganizationZone" to { a -> s(a[0].jsonPrimitive.content.take(10)) },
         "rosterPeople" to { a -> JsonObject(mapOf("people" to a[0], "userIdAliases" to json("{}"))) },
         "isOrganizationSuperAdmin" to { JsonPrimitive(false) },
-        "parseUserDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
+        "parseUserDocument" to { a -> JsonObject(mapOf("id" to a[0]) + readEmploymentChange(a[1].jsonObject)) },
         "overlayPayProfile" to { a -> if (a[1] is JsonNull) a[0] else JsonObject(a[0].jsonObject + a[1].jsonObject.getValue("fields").jsonObject) },
         "parsePayrollTimePolicyState" to { json("""{"policy":1}""") },
         "parsePayrunSnapshotSheet" to { a -> JsonObject(mapOf("documentId" to a[0], "userId" to (a[1].jsonObject["userId"] ?: JsonNull))) },
@@ -145,6 +145,17 @@ class TeamTimesheetFactsTest {
         assertEquals("a list needs no signature pictures", "false", totals.getValue("sheet").word("read"))
     }
 
+    /** 1.190.0: a sheet with a day no calendar has, and somebody whose pay type is not known, have no figures; nor is their change asked about. */
+    @Test fun whatHasNoReadableDayHasNoFigures() = runTest(UnconfinedTestDispatcher()) {
+        val odd = facts(rules + ("timesheetLoadedSheet" to { a: JsonArray -> JsonObject(a[0].jsonObject + ("datesUnread" to JsonPrimitive(true))) }))
+        assertEquals(emptyMap<String, String>(), odd.figures(base, live, listOf(sheet("a", "2026-11-30")), "GBP"))
+        val unread = live.copy(payUnread = setOf("ollie"))
+        asked.clear()
+        assertEquals(emptyMap<String, String>(), facts().figures(base, unread, listOf(sheet("a", "2026-11-30")), "GBP"))
+        assertEquals(emptyMap<String, JsonObject>(), facts().changes(base, unread, listOf(sheet("moved", "2026-12-07")), "2026-11-30"))
+        assertTrue("nothing is worked out from it", asked.isEmpty())
+    }
+
     /** Whoever this viewer was given no pay for: nothing is asked about their sheets, and everybody else's are as always. */
     @Test fun nothingIsWorkedOutForSomebodyWhosePayWasNotGiven() = runTest(UnconfinedTestDispatcher()) {
         val sheets = listOf(sheet("a", "2026-12-07"), sheet("b", "2026-12-07", "pat"))
@@ -175,7 +186,7 @@ class TeamTimesheetFactsTest {
             "bookingLoadStart" to { json("""{"startDayKey":null,"reload":false}""") },
             "bookingQueryPlan" to { json("""{"queries":[{"kind":"all","collection":"bookings"}]}""") },
         ))
-        assertEquals(TeamBookings.Waiting(failed = false), facts.reads(base, MutableStateFlow(RosterPayProfiles.Loading)).first())
+        assertEquals(TeamBookings.Waiting(failed = false, everyPayUnread = true), facts.reads(base, MutableStateFlow(RosterPayProfiles.Loading)).first())
     }
 
     /** What the company's bookings and jobs, none of them here, ask on their way in. */
@@ -200,6 +211,23 @@ class TeamTimesheetFactsTest {
         "payProfilePath" to { a -> s("organizations/${a[0].jsonPrimitive.content}/payProfiles/${a[1].jsonPrimitive.content}") },
         "parsePayProfileDocument" to { a -> JsonObject(mapOf("subjectId" to a[0], "fields" to a[1])) },
     )
+
+    /** Web `payProfilesStatusFor`: while the pay is still coming, and when that whole read failed, nobody's is known. Failed before: everybody's was. */
+    @Test fun nobodysPayIsKnownUntilItIsRead() = runTest(UnconfinedTestDispatcher()) {
+        val pay = MutableStateFlow<RosterPayProfiles>(RosterPayProfiles.SwitchLoading)
+        val seen = mutableListOf<TeamBookings>()
+        backgroundScope.launch { facts(rules + listRules).reads(base, pay).collect { seen += it } }
+        val states = listOf(
+            RosterPayProfiles.SwitchLoading to true, RosterPayProfiles.Loading to true, RosterPayProfiles.Unavailable(offline = true) to true,
+            RosterPayProfiles.RulesUnavailable to true, RosterPayProfiles.Off to false, RosterPayProfiles.Read(emptyMap()) to false,
+        )
+        for ((state, unread) in states) {
+            pay.value = state
+            runCurrent()
+            assertEquals("$state", unread to unread, seen.last().payUnreadOf("ollie") to seen.last().payUnreadOf("somebody who has left"))
+        }
+        assertTrue("before anything is read", seen.first().payUnreadOf("ollie"))
+    }
 
     /**
      * Private pay is off and Vi's own company is another one, so theirs is the only pay asked for (`kept`), and the read of it

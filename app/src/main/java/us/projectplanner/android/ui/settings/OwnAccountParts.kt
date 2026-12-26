@@ -72,8 +72,10 @@ fun StickySaveBar(
      * False only for a page whose Save on the iPhone is its own (Working hours, Currency).
      */
     tellsWhatSaveDoes: Boolean = true,
+    /** The button at the end of the page itself (iOS `SettingsHubChrome.saveButton`): on the page's colour, not a bar. */
+    inPage: Boolean = false,
 ) {
-    Column(Modifier.fillMaxWidth().background(PPInk.Card).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
+    Column(Modifier.fillMaxWidth().then(if (inPage) Modifier else Modifier.background(PPInk.Card).navigationBarsPadding()).padding(horizontal = 16.dp, vertical = 10.dp)) {
         if (tellsWhatSaveDoes && !WindowInsets.isImeVisible) {
             Text(
                 stringResource(if (dirty) R.string.save_bar_unsaved else R.string.save_bar_nothing_to_save),

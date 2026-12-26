@@ -22,10 +22,11 @@ import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.rulebook.SubcontractorDocument
 import us.projectplanner.android.ui.files.FilledFile
+import us.projectplanner.android.ui.files.PreparedPick
+import us.projectplanner.android.ui.files.preparePick
 import us.projectplanner.android.ui.files.asFilled
 import us.projectplanner.android.ui.files.readFilled
-import us.projectplanner.android.ui.pay.claims.LocationStrip
-import java.io.File
+import us.projectplanner.android.ui.orgsettings.LogoRedraw
 
 /**
  * The words the page uses that the rulebook has no export for yet. They are iOS's own, from
@@ -38,12 +39,13 @@ data class DocumentWords(
     val notSaved: String,
     /** "Couldn't load the rules — try again". */
     val rulesUnavailable: String,
-    /** A JPEG, PNG or WebP whose location could not be removed: never uploaded (Android only, known issue #76). */
-    val locationNotRemoved: String,
+    /** A photo the phone cannot read or draw again: never uploaded as picked (iOS `StorageUploadPolicy.photoReadFailedMessage`). */
+    val photoUnreadable: String,
 )
 
 /**
- * One picked file, copied into the app's cache: [source] to upload, [name] as picked (stored and shown). [name] is
+ * One picked file, copied into the app's cache: [source] to upload, [name] as picked (stored and shown; a redrawn photo's
+ * ends as the photo now is, iOS `subcontractorDocumentDisplayName`). [name] is
  * empty when the picker gave none: the rulebook's builder then names the entry itself (`subcontractorDocumentAddWriteFields`).
  */
 data class PendingFile(val source: UploadSource, val name: String)
@@ -77,11 +79,8 @@ class SubcontractorDocumentsController(
     private val editor: SubcontractorDocumentEditor,
     private val scope: CoroutineScope,
     private val words: DocumentWords,
-    /**
-     * [us.projectplanner.android.ui.pay.claims.stripPhotoLocation] off the main thread in the app (as the claim form);
-     * a fake in tests. Given the copy and the type `uploadAllowed` read from its bytes.
-     */
-    private val stripLocation: suspend (file: File, contentType: String) -> LocationStrip,
+    /** Draws a picked photo again, so where it was taken does not go up with it ([preparePick]). */
+    private val redraw: LogoRedraw,
     private val discard: (PendingFile) -> Unit = { it.source.file.delete() },
 ) {
     private val mutable = MutableStateFlow(DocumentsUiState())
@@ -161,11 +160,9 @@ class SubcontractorDocumentsController(
     }
 
     /**
-     * Files were picked and copied for [kind]. Each one is checked (`uploadAllowed` on its bytes) and has its location
-     * removed before the upload sheet offers it, failing closed as the claim form does: a JPEG, PNG or WebP whose
-     * location could not be removed ([LocationStrip.Failed]) is deleted and never uploaded; a type that cannot be
-     * rewritten (HEIC, PDF: [LocationStrip.NotRewritable]) is kept as picked (known issue #71). A refused file, or one
-     * with no rulebook answer, is deleted too. [refusals] are files already refused before copying ("name: reason"); all
+     * Files were picked and copied for [kind]. Each one is made ready before the upload sheet offers it ([preparePick]:
+     * `uploadAllowed` on its bytes, a photo drawn again). A refused file, a photo that cannot be read and one
+     * with no rulebook answer are deleted. [refusals] are files already refused before copying ("name: reason"); all
      * of them are named under the section, as iOS shows a failed upload. The pick replaces the files already waiting on
      * the sheet, and their copies are deleted. Files no longer [wanted] ([pick]: [copying]'s answer) are deleted, and
      * nothing is said of them.
@@ -174,16 +171,16 @@ class SubcontractorDocumentsController(
         val kept = mutableListOf<PendingFile>()
         val refused = refusals.toMutableList()
         for (file in files) {
-            val reason = when (val check = editor.check(file.source)) {
-                is UploadCheckResult.Allowed -> if (stripLocation(file.source.file, check.contentType) == LocationStrip.Failed) words.locationNotRemoved else null
-                is UploadCheckResult.Refused -> check.message
-                UploadCheckResult.RulesUnavailable -> words.rulesUnavailable
-            }
-            if (reason == null) {
-                kept += file
-            } else {
+            // Nobody waits for the rest: a large photo takes a while to draw.
+            if (!wanted(pick)) {
                 discard(file)
-                refused += line(file.name, reason)
+                continue
+            }
+            when (val made = preparePick(file.source, editor.picks, redraw)) {
+                is PreparedPick.Ready -> kept += PendingFile(made.source, if (file.name.isBlank()) file.name else made.source.fileName)
+                is PreparedPick.Refused -> refused += line(file.name, made.message)
+                PreparedPick.Unreadable -> refused += line(file.name, words.photoUnreadable)
+                PreparedPick.RulesUnavailable -> refused += line(file.name, words.rulesUnavailable)
             }
         }
         if (!wanted(pick)) return kept.forEach(discard)

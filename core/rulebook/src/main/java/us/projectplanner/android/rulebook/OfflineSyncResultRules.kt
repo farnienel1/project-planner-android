@@ -27,6 +27,12 @@ object OfflineSyncResultReason {
     const val CHANGED = "changed"
     const val PERMISSION = "permission"
     const val MISSING = "missing"
+
+    /** Kept through a sign-out for longer than `KEPT_ON_DEVICE_DAYS` (`waitingChangesPlan`, 1.190.0). */
+    const val WAITED_TOO_LONG = "waitedTooLong"
+
+    /** For a company they are no longer in (`waitingChangesPlan`, 1.190.0). */
+    const val LEFT_COMPANY = "leftCompany"
 }
 
 /** One row of the page, exactly as `offlineSyncResultRows` returns it. iOS `RulebookOfflineSyncResultRow`. */

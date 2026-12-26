@@ -13,8 +13,12 @@
     <string name="task_edit_trade">Trade</string>
     <string name="task_edit_all_trades">All trades</string>
     <string name="task_edit_no_one_matches">No one matches.</string>
-    <string name="task_edit_tap_to_select">Tap to select</string>
-    <string name="task_edit_selected">%1$d selected</string>
+    <!-- The line that opens the list of people, and the list (iOS assigneePickerRow, TaskPeoplePickerSheet) -->
+    <string name="task_edit_people">Managers &amp; operatives</string>
+    <string name="task_edit_people_none">Tap to choose people — search and trade filters inside</string>
+    <string name="task_edit_people_count">%1$d manager(s), %2$d operative(s)</string>
+    <string name="task_edit_people_hint">Tick people below — selected names appear here and you can remove them.</string>
+    <string name="task_edit_people_done">Done</string>
     <string name="task_edit_choose_day">Choose a day</string>
     <string name="task_edit_ok">OK</string>
     <string name="task_edit_add_item">Add checklist item</string>

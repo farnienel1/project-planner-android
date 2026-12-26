@@ -9,6 +9,8 @@
     <string name="deadline_form_attach">Attach</string>
     <string name="deadline_form_no_file">None — tap to upload</string>
     <string name="deadline_form_no_audit">None — tap to attach one</string>
+    <!-- An audit on the deadline with no title stored (web DeadlinePanels). -->
+    <string name="deadline_form_kept_audit">Attached site audit</string>
     <string name="deadline_file_not_attached">The file could not be attached, so the deadline was not saved. Check your connection and try again.</string>
 
     <string name="attach_audit_title">Attach site audit</string>

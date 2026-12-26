@@ -114,7 +114,8 @@ data class BookLabourSnapshot(
     /** The day, or the first of [dayKeys]. */
     val dayKey: String,
     /**
-     * `englishDayKeyText(dayKey, "weekdayDayShortMonth")`: "Wednesday 16 Dec" (iOS `bookFlowDayLine`). For several days
+     * `englishDayKeyText(dayKey, "weekdayDayShortMonth")`: "Wednesday 16 Dec" (iOS `bookFlowDayLine`); Book yourself in
+     * says "16 Dec 2026" (`dayShortMonthYear`). For several days
      * (Book yourself in's "Book more than one day"), each day's `timesheetChangeDayLabel` ("Wed 16 Dec"), comma-separated.
      */
     val dayLine: String,
@@ -326,7 +327,7 @@ class BookLabourData(
         val settings = daySettings[dayKey] ?: return unavailable
         if (days.any { it !in daySettings }) return unavailable
         val dayLine = if (days.size == 1) {
-            engine.englishDayKeyText(dayKey, DAY_LINE) ?: return unavailable
+            engine.englishDayKeyText(dayKey, if (selfBooking) SELF_DAY_LINE else DAY_LINE) ?: return unavailable
         } else {
             days.map { engine.timesheetChangeDayLabel(it) ?: return unavailable }.joinToString(", ")
         }
@@ -681,6 +682,9 @@ class BookLabourData(
         fun requestId(userId: String, dayKey: String) = "$userId|$dayKey"
 
         private const val DAY_LINE = "weekdayDayShortMonth"
+
+        /** "16 Dec 2026": Book yourself in's day (iOS `ManagerSelfBookingLocationPickerSheet`, `.abbreviated`). */
+        private const val SELF_DAY_LINE = "dayShortMonthYear"
         private const val OPERATIVE_KIND = "operative"
         private const val PROJECTS = "projects"
         private const val SMALL_WORKS = "smallWorks"

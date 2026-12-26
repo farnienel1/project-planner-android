@@ -162,7 +162,7 @@ fun FileReportMenu(menu: FileReportMenuState, tag: String, onReport: (FileReport
     }
 }
 
-/** Keeps an open report sheet's file across a rotation (the choice in the sheet starts again). */
+/** Keeps an open report sheet's file across a rotation (what was chosen in it is kept by its own view model). */
 val FileReportTargetSaver: Saver<FileReportTarget?, Any> = listSaver(
     save = { target -> target?.let { listOf(it.surface, it.parentId, it.fileRef, it.fileName) } ?: emptyList() },
     restore = { saved -> if (saved.size < 4) null else FileReportTarget(saved[0], saved[1], saved[2], saved[3]) },

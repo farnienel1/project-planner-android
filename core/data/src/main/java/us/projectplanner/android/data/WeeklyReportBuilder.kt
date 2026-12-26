@@ -73,8 +73,9 @@ sealed interface WeeklyReportResult {
  *
  * @property users the roster, one row per person (`rosterPeople`), as `parseUserDocument` reads them.
  * @property operatives the Operatives list.
+ * @property visitors the ids of those whose own company is another one ([WeeklyReportBuilder.visitors]).
  */
-class WeeklyReportPeople(val users: List<JsonObject>, val operatives: List<JsonObject>, val userIdAliases: JsonObject)
+class WeeklyReportPeople(val users: List<JsonObject>, val operatives: List<JsonObject>, val userIdAliases: JsonObject, val visitors: Set<String> = emptySet())
 
 /** Everything read for one report but the timesheets. Lists are the readers' rows ([OrganizationData]). */
 class WeeklyReportSources(
@@ -149,6 +150,7 @@ class WeeklyReportBuilder(private val engine: RulebookEngine, private val zone: 
             users = folded.people ?: return null,
             operatives = engine.parseOperatives(laid(operatives, profiles.takeIf { privatePay })?.documents ?: return null, zone) ?: return null,
             userIdAliases = folded.userIdAliases ?: return null,
+            visitors = visitors,
         )
     }
 
@@ -168,17 +170,25 @@ class WeeklyReportBuilder(private val engine: RulebookEngine, private val zone: 
         return Laid(documents.mapIndexed { i, document -> StoredDocument(document.id, data[i]) }, chosen)
     }
 
-    /** The roster with whether each person signs their own timesheet, for the timesheet reads and inputs. */
-    suspend fun timesheetUsers(users: List<JsonObject>): List<JsonObject>? {
-        val selfSigned = engine.timesheetSelfSignedAll(users) ?: return null
-        return users.mapIndexed { i, user -> JsonObject(user + ("timesheetSelfSigned" to JsonPrimitive(selfSigned[i]))) }
+    /**
+     * The roster with whether each person signs their own timesheet, for the timesheet reads and inputs. Somebody whose own
+     * company is another one says so (`otherCompanyPerson`, 1.191.0): their signed sheet then shows the amounts they signed, as
+     * the timesheet page does, never today's rate here.
+     */
+    suspend fun timesheetUsers(people: WeeklyReportPeople): List<JsonObject>? {
+        val selfSigned = engine.timesheetSelfSignedAll(people.users) ?: return null
+        return people.users.mapIndexed { i, user ->
+            val more = mapOf("timesheetSelfSigned" to JsonPrimitive(selfSigned[i])) +
+                if (user.text("id") in people.visitors) mapOf("otherCompanyPerson" to JsonPrimitive(true)) else emptyMap()
+            JsonObject(user + more)
+        }
     }
 
     /** The report for [range], or why there is none. */
     suspend fun build(range: DayKeyRange, sources: WeeklyReportSources, nowMs: Long): WeeklyReportResult {
         val words = WeeklyReportWords.entries.associateWith { engine.weeklyReportWords(it) ?: return WeeklyReportResult.RulesUnavailable }
         val organization = sources.organization
-        val users = timesheetUsers(sources.people.users) ?: return WeeklyReportResult.RulesUnavailable
+        val users = timesheetUsers(sources.people) ?: return WeeklyReportResult.RulesUnavailable
         val history = JsonArray(engine.parsePayRateHistoryDocuments(sources.payRateHistory, zone) ?: return WeeklyReportResult.RulesUnavailable)
         val formerPeople = engine.parseFormerPeople(sources.formerPeople) ?: return WeeklyReportResult.RulesUnavailable
         // Two rows on one email: the newest counts (`operativesOnePerEmail` reads `updatedAt`), so its rate does too.

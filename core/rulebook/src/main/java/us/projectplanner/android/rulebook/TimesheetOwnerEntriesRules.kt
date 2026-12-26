@@ -206,10 +206,12 @@ data class TimesheetDecisionsApply(val onLines: Boolean, val inTotals: Boolean)
 /**
  * `timesheetDecisionsApply(sheet)` (1.171.0, P764) of the stored sheet: they count as soon as they are made, but not on a
  * sheet exported with neither a line manager's signature nor a signed copy. iOS has no wrapper yet: its pages count them once
- * the line manager signed (`MyTimesheetView`'s `managerHasSigned`) or while one reviews (`reviewTotals`).
+ * the line manager signed (`MyTimesheetView`'s `managerHasSigned`) or while one reviews (`reviewTotals`). 1.190.0 (point 8):
+ * with [viewerIsReviewer] the totals of a reviewer's page count them too; its lines ask without it.
  */
-suspend fun RulebookEngine.timesheetDecisionsApply(sheet: JsonObject): TimesheetDecisionsApply? {
-    val apply = call("timesheetDecisionsApply", args(sheet)).valueOrNull() as? JsonObject ?: return null
+suspend fun RulebookEngine.timesheetDecisionsApply(sheet: JsonObject, viewerIsReviewer: Boolean = false): TimesheetDecisionsApply? {
+    val asked = if (viewerIsReviewer) args(sheet, options("viewerIsReviewer" to JsonPrimitive(true))) else args(sheet)
+    val apply = call("timesheetDecisionsApply", asked).valueOrNull() as? JsonObject ?: return null
     return TimesheetDecisionsApply(apply["onLines"].asFlag() ?: return null, apply["inTotals"].asFlag() ?: return null)
 }
 

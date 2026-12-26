@@ -21,7 +21,6 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.TimesheetAmountEditLists
 import us.projectplanner.android.rulebook.TimesheetSnapshotActions
-import us.projectplanner.android.rulebook.TypedAmount
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.personSignatureName
@@ -36,11 +35,10 @@ import us.projectplanner.android.rulebook.timesheetLineManagerSigned
 import us.projectplanner.android.rulebook.timesheetLoadedSheet
 import us.projectplanner.android.rulebook.timesheetManagerSignOffFields
 import us.projectplanner.android.rulebook.timesheetReviewAmountEdit
-import us.projectplanner.android.rulebook.timesheetSavePlan
+import us.projectplanner.android.rulebook.timesheetReviewAmountTyped
 import us.projectplanner.android.rulebook.timesheetSheetChangedByReviewer
 import us.projectplanner.android.rulebook.timesheetSignedSnapshot
 import us.projectplanner.android.rulebook.timesheetSnapshotStep
-import us.projectplanner.android.rulebook.typedMoney
 
 /** What a reviewer does to a sheet on Review Timesheet. */
 sealed interface ManagerAction {
@@ -149,6 +147,8 @@ class ManagerTimesheetSaver(
     private val scope: CoroutineScope,
     private val notices: TimesheetSignedNotices = TimesheetSignedNotices.None,
     private val nowMs: () -> Long = System::currentTimeMillis,
+    /** What a save could not keep, for the page to show until it is closed. */
+    private val notSaved: TimesheetNotSaved = TimesheetNotSaved(engine),
 ) {
     private val saving = AtomicBoolean(false)
 
@@ -170,6 +170,9 @@ class ManagerTimesheetSaver(
         /** A run found this press's own signature stored. */
         @Volatile var found: Step.Written? = null
         @Volatile var signed: SignedTimesheet? = null
+
+        /** The last run's plan that was written, or had nothing to write. */
+        @Volatile var planned: PlannedSave? = null
     }
 
     /** Everything worked out before the sheet is read: nothing here depends on it. */
@@ -180,7 +183,7 @@ class ManagerTimesheetSaver(
         /** The id the document is filed under (web `timesheetSaveTarget`); the person's own when it names none. */
         val subjectId: String,
         val at: Long,
-        /** The ⚙ box as `typedMoney` read it ([asNewAmount]); "" for every other action, which never asks for it. */
+        /** The ⚙ box as `timesheetReviewAmountTyped` read it; "" for every other action, which never asks for it. */
         val newAmount: JsonPrimitive,
     )
 
@@ -206,9 +209,11 @@ class ManagerTimesheetSaver(
         if (!request.who.reviewer || inputs.person.text("id") != request.personId) return ManagerSaveOutcome.NotNow
         if (action is ManagerAction.SignOff && action.signaturePngBase64.isBlank()) return ManagerSaveOutcome.NotNow
         val gone = engine.textConstant("EDIT_OF_MISSING_DOCUMENT_MESSAGE") ?: return unavailable
-        // The ⚙ box is read before the transaction (1.181.0, P778): a text `typedMoney` cannot read is refused in its words.
-        val typed = if (action is ManagerAction.Amount) engine.typedMoney(action.text) ?: return unavailable else TypedAmount.Nothing
-        if (typed is TypedAmount.Refused) return ManagerSaveOutcome.Refused(typed.message)
+        // The ⚙ box is read before the transaction (1.190.0, point 6): an empty box or a text that is no amount is refused in the rule's words.
+        val newAmount = if (action is ManagerAction.Amount) {
+            val typed = engine.timesheetReviewAmountTyped(action.text) ?: return unavailable
+            JsonPrimitive(typed.amount ?: return ManagerSaveOutcome.Refused(typed.error ?: return unavailable))
+        } else JsonPrimitive("")
         val lines = when (val read = engine.reviewLines(request, session.timeZone)) {
             is ReviewLinesRead.Not -> return read.outcome
             is ReviewLinesRead.Ready -> read.lines
@@ -219,18 +224,19 @@ class ManagerTimesheetSaver(
             personName = engine.personSignatureName(inputs.person) ?: return unavailable,
             subjectId = (engine.timesheetDocumentSubjectId(request.documentId) ?: return unavailable).ifBlank { request.personId },
             at = nowMs(),
-            newAmount = typed.asNewAmount(),
+            newAmount = newAmount,
         )
         val path = "organizations/${session.organizationId}/settings/${request.documentId}"
         val runs = Runs()
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) { run(session, request, action, prepared, path, runs) }
         fun saved(step: Step.Written): ManagerSaveOutcome {
+            notSaved.saved(session, request.documentId, runs.planned)
             step.signed?.let { notices.signed(session, it) }
             return ManagerSaveOutcome.Saved
         }
         if (result is TransactionResult.Committed) return when (val step = result.value) {
             is Step.Written -> saved(step)
-            Step.Unchanged -> ManagerSaveOutcome.AlreadySaved
+            Step.Unchanged -> ManagerSaveOutcome.AlreadySaved.also { notSaved.saved(session, request.documentId, runs.planned) }
             Step.Gone -> ManagerSaveOutcome.Gone(gone)
             Step.NotNow -> ManagerSaveOutcome.NotNow
             Step.Pending -> ManagerSaveOutcome.DecisionsPending
@@ -300,7 +306,7 @@ class ManagerTimesheetSaver(
         }
         val signing = action is ManagerAction.SignOff
         val signed = withSignedCopy(session, request, prepared, next, signing, standing, exportedAtStored)
-        val plan = engine.timesheetSavePlan(JsonObject(mapOf(
+        val planned = notSaved.plan(session, request.documentId, mapOf(
             "stored" to stored,
             "loaded" to shown,
             "next" to signed,
@@ -316,12 +322,16 @@ class ManagerTimesheetSaver(
             "nowMs" to JsonPrimitive(prepared.at),
             // Make changes on the signed-off sheet: each decision is recorded, so Cancel changes can put it back (1.90.0).
             "makingChanges" to JsonPrimitive(standing.makingChanges(request, sheet)),
-        ))) ?: noAnswer()
+        )) ?: noAnswer()
+        val plan = planned.plan
         when (plan.text("action")) {
             "update" -> Unit
             // The decision is already on the sheet: an earlier run of this press put it there, or it was so before. A new
             // signature always changes it, so `none` is no answer to one.
-            "none" -> if (signing) noAnswer() else return if (runs.sent > 0) Step.Written(null) else Step.Unchanged
+            "none" -> if (signing) noAnswer() else {
+                runs.planned = planned
+                return if (runs.sent > 0) Step.Written(null) else Step.Unchanged
+            }
             "refused" -> return Step.Changed(plan.text("refusal") ?: noAnswer())
             // A stored sheet is never created again.
             else -> noAnswer()
@@ -339,6 +349,7 @@ class ManagerTimesheetSaver(
             payChanged = standing.payChanged,
         )
         update(path, write.write, withMetadata = metadata, tokens = write.tokens, serverTimeFields = write.serverTimeFields)
+        runs.planned = planned
         runs.signed = notice
         runs.sent++
         return Step.Written(notice)

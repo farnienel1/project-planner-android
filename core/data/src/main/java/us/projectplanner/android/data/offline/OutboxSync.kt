@@ -5,10 +5,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -28,6 +29,10 @@ import kotlinx.coroutines.launch
  * @param rulesReady true once the rulebook engine answers; a pass before that would only stop at once.
  * @param changes [OutboxStore.changes].
  * @param entries [OutboxStore.entries], for the retry timer; with none (the default) the timer never runs.
+ * @param openOrganizationId the company open now ([ReplaySessionContext.openOrganization]): opening one starts a pass, for the
+ *   changes kept for it (RULEBOOK §2 "Signed out by the app").
+ * @param others what else of theirs waits on this phone (their site audits), counted for [onKept].
+ * @param onKept told how many of a person's changes stay on this phone when they are signed out without choosing it.
  * @param retryDelayMillis the retry timer's wait before pass n, in milliseconds (`offlineRetryDelaySeconds(n)`); null
  *   without an answer. The default never answers, so the timer never runs.
  */
@@ -38,6 +43,9 @@ class OutboxSync(
     private val changes: Flow<Int>,
     private val replayer: OutboxReplayer,
     private val entries: Flow<List<OutboxEntry>> = emptyFlow(),
+    private val openOrganizationId: Flow<String?> = flowOf(null),
+    private val others: AlsoWaiting = AlsoWaiting.None,
+    private val onKept: suspend (count: Int) -> Unit = {},
     private val retryDelayMillis: suspend (pass: Int) -> Long? = { null },
 ) {
     /** Bumped each time the app returns to the foreground: a new value is a new reason to send. */
@@ -51,7 +59,7 @@ class OutboxSync(
         foregrounds.update { it + 1 }
     }
 
-    private data class Trigger(val userId: String, val changes: Int, val foregrounds: Int)
+    private data class Trigger(val userId: String, val changes: Int, val foregrounds: Int, val organizationId: String?)
 
     fun start(scope: CoroutineScope) {
         // The retry timer (iOS `OutboxRetryPolicy`): a pass after each of the rulebook's waits while a change can still
@@ -69,18 +77,26 @@ class OutboxSync(
         // Apart from the passes, so a sign-out reaches a pass that is running.
         scope.launch {
             var previous: String? = null
+            var first = true
             signedInUserId.collect { uid ->
                 val now = uid?.trim()?.takeIf { it.isNotEmpty() }
-                // Every sign-out, forced ones too (a revoked or expired session): the queue goes, as on iOS.
-                if (previous != null && now != previous) {
+                val before = previous
+                // Whoever is not here any more (a revoked or expired session, a locked company, one that ended while the app was
+                // closed): their changes wait for them, out of everybody else's sight. A sign-out they chose has already removed
+                // theirs ([OfflineSyncControl.clearOnSignOut]).
+                if (first || now != before) {
+                    // Hidden first, so the next person never sees them for a moment.
+                    if (before != null) replayer.signedIn(null)
                     try {
-                        replayer.forgetAccount()
+                        val kept = replayer.putAside(before, now) + if (before == null) 0 else others.waitingFor(before)
+                        if (now == null && kept > 0) onKept(kept)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
                         // The file couldn't be saved; the replayer still never sends it for another account.
                     }
                 }
+                first = false
                 replayer.signedIn(now)
                 previous = now
             }
@@ -88,8 +104,9 @@ class OutboxSync(
         scope.launch {
             combine(online, signedInUserId, rulesReady, changes, foregrounds) { isOnline, uid, ready, count, back ->
                 val who = uid?.takeIf { it.isNotBlank() }
-                if (isOnline && ready && who != null) Trigger(who, count, back) else null
+                if (isOnline && ready && who != null) Trigger(who, count, back, organizationId = null) else null
             }
+                .combine(openOrganizationId) { trigger, open -> trigger?.copy(organizationId = open) }
                 .distinctUntilChanged()
                 // `collect`, not `collectLatest`: a pass is never cancelled half way, so a change Firestore already holds
                 // is never left in the queue to be sent again.

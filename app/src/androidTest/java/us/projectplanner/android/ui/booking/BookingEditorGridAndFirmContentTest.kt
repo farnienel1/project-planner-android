@@ -17,9 +17,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.ui.OnPhone
+import us.projectplanner.android.ui.SmallPhoneSize
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
@@ -134,6 +137,23 @@ class BookingEditorGridAndFirmContentTest {
             rule.assertTextsNotCut("subcontractorBookingEdit.bookedOperativesSection", except = hasText("sam.steele@acmesparks.test"))
             assertEquals("$condition", listOf("person:c1", "person:c2"), presses)
         }
+    }
+
+    /** Known issue #492 (6): the people stay in sight while the hours scroll, and a long list leaves room for the hours. */
+    @Test fun theFirmsPeopleStayAboveTheHours() {
+        var ui by mutableStateOf(firm.copy(onSite = steeles))
+        rule.setContent { OnPhone(1f, dark = false, size = SmallPhoneSize) { BookingHoursEditorContent(ui, actions) } }
+        val person = "subcontractorBookingEdit.row.c1.bookedOperativesSection"
+        fun top(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top
+        val before = top(person)
+        assertTrue("above the header", before < top("bookingEditor.title"))
+        rule.onNodeWithTag("bookingEditor.payeNote").performScrollTo().assertIsDisplayed()
+        assertEquals(before, top(person), 0.5f)
+        rule.onNodeWithTag(person).assertIsDisplayed()
+        ui = firm.copy(onSite = OnSite("Acme Sparks", (1..30).map { OnSitePerson("p$it", "Person $it", null, picked = false) }))
+        rule.onNodeWithTag("subcontractorBookingEdit.row.p30.bookedOperativesSection").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("bookingEditor.payeNote").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("bookingEditor.save").assertIsDisplayed()
     }
 
     @Test fun offlineTheTrashIsGreyedOutWithTheRulebooksMessage() {

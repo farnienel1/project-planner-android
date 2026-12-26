@@ -43,6 +43,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.files.AttachAuditSheet
+import us.projectplanner.android.ui.files.PreparingLine
 import us.projectplanner.android.ui.files.rememberAttachmentPicker
 
 /** [ui] wired to [c]: the camera, the photo library, the phone's files and the job's site audits. */
@@ -60,7 +61,7 @@ internal fun TaskFilesHost(c: TaskFilesController, ui: TaskFilesUi, enabled: Boo
                 TaskFilesController.AUDIT -> auditing = true
             }
         },
-        onRemove = c::remove, onRetry = c::retry, onRemoveAudit = { c.pickAudit(null) },
+        onRemove = c::remove, onRetry = c::retry, onRemoveAudit = { c.pickAudit(null) }, onStopWaiting = c::stopWaiting,
     )
     if (auditing) c.audits?.let { audits ->
         AttachAuditSheet(audits.collectAsStateWithLifecycle().value, ui.audit?.id, stringResource(R.string.attach_audit_task_note), c::pickAudit) { auditing = false }
@@ -70,7 +71,7 @@ internal fun TaskFilesHost(c: TaskFilesController, ui: TaskFilesUi, enabled: Boo
 /** "Attachments" (iOS `AddProjectTaskView`) or "Proof of work" (`TaskCompletionPopupView.proofOfWorkBlock`): the ways to add one, then what is there. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun TaskFilesSection(ui: TaskFilesUi, enabled: Boolean, onSource: (String) -> Unit, onRemove: (String) -> Unit, onRetry: (String) -> Unit, onRemoveAudit: () -> Unit) {
+internal fun TaskFilesSection(ui: TaskFilesUi, enabled: Boolean, onSource: (String) -> Unit, onRemove: (String) -> Unit, onRetry: (String) -> Unit, onRemoveAudit: () -> Unit, onStopWaiting: () -> Unit = {}) {
     Column(Modifier.fillMaxWidth().testTag("taskFiles")) {
         SectionTitle(ui.title)
         FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -93,7 +94,7 @@ internal fun TaskFilesSection(ui: TaskFilesUi, enabled: Boolean, onSource: (Stri
                 AttachedRow(Icons.AutoMirrored.Rounded.Assignment, audit.title, "taskFiles.audit", ui.remove, enabled, onRemoveAudit)
             }
         }
-        if (ui.coming) HelperText(stringResource(R.string.site_audit_preparing), "taskFiles.coming")
+        if (ui.coming) PreparingLine("taskFiles.coming", onStop = onStopWaiting)
         ui.progress?.let { HelperText(it, "taskFiles.progress") }
     }
 }

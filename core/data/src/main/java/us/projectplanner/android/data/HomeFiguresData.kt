@@ -1,5 +1,7 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -22,6 +24,7 @@ import us.projectplanner.android.rulebook.isAdminOutsideOperativeMode
 import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.visibleTasksForViewer
+import java.util.concurrent.atomic.AtomicReference
 
 /** Where Home's warnings count stands (the same scan as the Warnings page, [WarningsData]). */
 sealed interface HomeWarningsCount {
@@ -88,6 +91,20 @@ data class HomeChips(
 
 /** The figures and the chips built from one read of the inputs. */
 data class HomeHeader(val figures: HomeFiguresState, val chips: HomeChips)
+
+/**
+ * The figures last worked out stand while the same lists are read again, as [answerStands]: when the app was away for some
+ * seconds Home does not go back to its first look, and the open ⚙ sheet stays open (known issue #1241). Never over
+ * "Couldn't load the rules", and never the Warnings chip: an "All clear" from before could be untrue by now (known issue #360).
+ * Right before a `shareIn`: it remembers over its starts.
+ */
+internal fun Flow<HomeHeader>.figuresStand(): Flow<HomeHeader> {
+    val last = AtomicReference<HomeHeader?>(null)
+    return map { next ->
+        if (next.figures == HomeFiguresState.Loading) last.get()?.let { it.copy(chips = it.chips.copy(warnings = next.chips.warnings)) } ?: next
+        else next.also { last.set(it.takeIf { h -> h.figures is HomeFiguresState.Ready }) }
+    }
+}
 
 /**
  * What this phone stored for an admin's chosen figures, under the rulebook's key (`homeOverviewMetricsStorageKey`).

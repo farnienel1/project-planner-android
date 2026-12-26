@@ -90,6 +90,21 @@ class OrganisationSettingsEditorTest {
         "scheduleOptionsWriteFields" to { _ ->
             json("""{"showOffice":true,"showWorkingFromHome":false,"showSiteSurvey":true,"customItems":["Yard"],"customItemEnabled":{"Yard":true}}""")
         },
+        // The contract's `settingsWithMyChanges` cases (1.190.0): what the page changed, field by field, over what is stored.
+        "settingsWithMyChanges" to { a ->
+            val o = a[0].jsonObject
+            val sets = (o["sets"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content }.toSet()
+            if (o["opened"] == JsonNull) o.getValue("draft") else laidOver(o["opened"], o["stored"], o["draft"], sets, "") ?: JsonNull
+        },
+        "parseCompanyDetails" to { a -> a[0] },
+        "parseAnnualLeaveDefaults" to { a -> a[0] as? JsonObject ?: json("""{"daysPerYear":25,"startMonth":1,"endMonth":12,"carriesOver":false,"maxCarryOverDays":null}""") },
+        "resolveMaterialCutOffClock" to { a ->
+            (a[0].jsonObject["organizationSettings"] as? JsonObject)?.get("materialCutOff") ?: json("""{"materialOrderCutOff":true,"materialCutOffHour":14,"materialCutOffMinute":30,"materialCutOffOnSaturday":false,"materialCutOffOnSunday":false}""")
+        },
+        "resolveWarningDetectionRaw" to { a -> a[0] },
+        "parseWarningDetection" to { a ->
+            JsonObject(json("""{"clashLookaheadMode":"numberOfDays","clashLookaheadDays":7,"detectClashes":true,"includeWeekendsForUnbookedLabour":false,"excludedUserIdsFromUnbookedWarnings":[]}""") + (a[0] as? JsonObject).orEmpty())
+        },
         "materialCutOffToFirestore" to { a -> a[0] },
         "parseMaterialCutOff" to { a -> a[0] },
         "SETTINGS_CLOCK_OPTIONS" to { _ -> JsonArray((0..1410 step 30).map { JsonPrimitive(it) }) },
@@ -209,7 +224,7 @@ class OrganisationSettingsEditorTest {
         return CannedEngine(all.mapValues { (name, answer) -> { a: JsonArray -> asked.getOrPut(name) { mutableListOf() } += a; answer(a) } })
     }
 
-    private val sink = FakeSink()
+    private val sink = FakeSink().apply { docs["organizations/o1"] = json("""{"name":"Acme","countryCode":"GB","bankHolidayRegionId":"GB-ENG-WLS"}""") }
     private val online = MutableStateFlow(true)
 
     private fun editor(e: CannedEngine = engine()) =
@@ -349,9 +364,9 @@ class OrganisationSettingsEditorTest {
     // MARK: who, and the connection
 
     @Test fun aManagerSavesNothing() = runTest {
-        assertEquals(SettingsSave.NotAllowed, editor().saveCompany(session(admin = false), saved, company))
+        assertEquals(SettingsSave.NotAllowed, editor().saveCompany(session(admin = false), saved, company, null))
         assertEquals(SettingsSave.NotAllowed, editor().saveCurrency(session(admin = false), "EUR"))
-        assertTrue(sink.written.isEmpty())
+        assertTrue(sink.committedUpdates.isEmpty())
         assertEquals(0, sink.transactionRuns)
     }
 
@@ -375,8 +390,8 @@ class OrganisationSettingsEditorTest {
     // MARK: company details
 
     @Test fun companyDetailsIsOnePartialUpdateOfTheBuildersFields() = runTest {
-        assertEquals(SettingsSave.Saved, editor().saveCompany(session(), saved, company))
-        val (path, fields) = sink.written.single()
+        assertEquals(SettingsSave.Saved, editor().saveCompany(session(), saved, company, null))
+        val (path, fields) = sink.committedUpdates.single()
         assertEquals("organizations/o1", path)
         assertEquals("Acme", fields["name"])
         assertEquals("GB-ENG-WLS", fields["settings.bankHolidayRegionId"])
@@ -413,22 +428,22 @@ class OrganisationSettingsEditorTest {
     private fun centreGiven() = asked.getValue("companyDetailsWriteFields").single()[0].jsonObject.let { it["defaultLatitude"] to it["defaultLongitude"] }
 
     @Test fun theOfficeAddressIsLookedUpInTheCompanysCountryAndItsPlaceGoesToTheBuilder() = runTest {
-        assertEquals(SettingsSave.Saved, mapEditor(mapRules(), FoundPlace(53.79, -1.54)).saveCompany(session(), saved, company))
+        assertEquals(SettingsSave.Saved, mapEditor(mapRules(), FoundPlace(53.79, -1.54)).saveCompany(session(), saved, company, null))
         assertEquals(listOf("1 High St, Leeds, LS1 1AA" to "GB"), asksFor)
         assertEquals(JsonPrimitive(53.79) to JsonPrimitive(-1.54), centreGiven())
     }
 
     @Test fun anAddressNotFoundOrNoneAtAllGivesTheRulebooksCapital() = runTest {
-        mapEditor(mapRules(), null).saveCompany(session(), saved, company)
+        mapEditor(mapRules(), null).saveCompany(session(), saved, company, null)
         assertEquals(JsonPrimitive(51.5074) to JsonPrimitive(-0.1278), centreGiven())
         asked.clear(); asksFor.clear()
-        mapEditor(mapRules(query = null), FoundPlace(1.0, 1.0)).saveCompany(session(), saved, company)
+        mapEditor(mapRules(query = null), FoundPlace(1.0, 1.0)).saveCompany(session(), saved, company, null)
         assertTrue("nothing to look up", asksFor.isEmpty())
         assertEquals(JsonPrimitive(51.5074) to JsonPrimitive(-0.1278), centreGiven())
     }
 
     @Test fun aSaveThatLeavesTheAddressAloneLooksNothingUpAndLeavesTheMap() = runTest {
-        assertEquals(SettingsSave.Saved, mapEditor(mapRules(stays = true), FoundPlace(53.79, -1.54)).saveCompany(session(), saved, company))
+        assertEquals(SettingsSave.Saved, mapEditor(mapRules(stays = true), FoundPlace(53.79, -1.54)).saveCompany(session(), saved, company, null))
         assertTrue(asksFor.isEmpty())
         assertEquals(null to null, centreGiven())
     }
@@ -436,24 +451,24 @@ class OrganisationSettingsEditorTest {
     /** The page can stop the save until then ([OrgSettingsSaves.saveCompany]'s `beforeWrite`). */
     @Test fun thePageIsToldAfterTheAddressIsLookedUpAndBeforeAnythingIsWritten() = runTest {
         var told = 0
-        assertEquals(SettingsSave.Saved, mapEditor(mapRules(), FoundPlace(53.79, -1.54)).saveCompany(session(), saved, company) {
+        assertEquals(SettingsSave.Saved, mapEditor(mapRules(), FoundPlace(53.79, -1.54)).saveCompany(session(), saved, company, null) {
             told++
             assertEquals("looked up already", 1, asksFor.size)
-            assertTrue("nothing written yet", sink.written.isEmpty())
+            assertTrue("nothing written yet", sink.committedUpdates.isEmpty())
         })
         assertEquals(1, told)
-        assertEquals(1, sink.written.size)
+        assertEquals(1, sink.committedUpdates.size)
     }
 
     @Test fun withoutAnAnswerAboutTheMapNothingIsSaved() = runTest {
         for (rule in mapRules().keys) {
-            assertEquals(rule, SettingsSave.RulesUnavailable, mapEditor(mapRules() - rule, FoundPlace(53.79, -1.54)).saveCompany(session(), saved, company))
+            assertEquals(rule, SettingsSave.RulesUnavailable, mapEditor(mapRules() - rule, FoundPlace(53.79, -1.54)).saveCompany(session(), saved, company, null))
         }
-        assertTrue(sink.written.isEmpty())
+        assertTrue(sink.committedUpdates.isEmpty())
     }
 
     @Test fun theBuilderGetsThePostcodeAsTypedAndTheSavedCountryAsPrevious() = runTest {
-        editor().saveCompany(session(), saved, company)
+        editor().saveCompany(session(), saved, company, null)
         val input = asked.getValue("companyDetailsWriteFields").single()[0].jsonObject
         assertEquals(" ls1 1aa ", input["officePostcode"]!!.jsonPrimitive.content)
         assertEquals("GB-ENG-WLS", input["bankHolidayRegionId"]!!.jsonPrimitive.content)
@@ -512,7 +527,7 @@ class OrganisationSettingsEditorTest {
     }
 
     @Test fun withoutAnOfficeAddressNoAddressGoesIn() = runTest {
-        editor().saveCompany(session(), saved, company.copy(hasOfficeAddress = false))
+        editor().saveCompany(session(), saved, company.copy(hasOfficeAddress = false), null)
         val input = asked.getValue("companyDetailsWriteFields").single()[0].jsonObject
         assertFalse("officeAddressLine1" in input)
         assertFalse("officePostcode" in input)
@@ -521,14 +536,14 @@ class OrganisationSettingsEditorTest {
     @Test fun aRefusedDraftIsTheRulebooksSentenceAndNothingIsWritten() = runTest {
         assertEquals(
             SettingsSave.Invalid("Name, country, address line 1 and town are required."),
-            editor().saveCompany(session(), saved, company.copy(name = " ")),
+            editor().saveCompany(session(), saved, company.copy(name = " "), null),
         )
-        assertTrue(sink.written.isEmpty())
+        assertTrue(sink.committedUpdates.isEmpty())
     }
 
     @Test fun aServerRefusalIsFailedWithItsCode() = runTest {
-        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
-        val result = editor().saveCompany(session(), saved, company)
+        sink.transactionErrors += Refusal("permission-denied")
+        val result = editor().saveCompany(session(), saved, company, null)
         assertEquals("permission-denied", (result as SettingsSave.Failed).code)
     }
 
@@ -628,17 +643,17 @@ class OrganisationSettingsEditorTest {
 
     @Test fun scheduleOptionsAreWrittenWholeAtTheirFieldPath() = runTest {
         val draft = ScheduleOptionsDraft(showWorkingFromHome = false, customItems = listOf(" Yard ", "yard"), customItemEnabled = mapOf(" Yard " to true))
-        assertEquals(SettingsSave.Saved, editor().saveScheduleOptions(session(), draft))
-        val fields = sink.written.single().second
+        assertEquals(SettingsSave.Saved, editor().saveScheduleOptions(session(), draft, null))
+        val fields = sink.committedUpdates.single().second
         assertEquals(listOf("Yard"), (fields["settings.myScheduleOptions"] as Map<*, *>)["customItems"])
         assertEquals(false, (fields["settings.myScheduleOptions"] as Map<*, *>)["showWorkingFromHome"])
-        assertEquals(listOf(" Yard ", "yard"), (asked.getValue("scheduleOptionsWriteFields").single()[0].jsonObject["customItems"] as JsonArray).map { it.jsonPrimitive.content })
+        assertEquals(listOf(" Yard ", "yard"), (asked.getValue("scheduleOptionsWriteFields").last()[0].jsonObject["customItems"] as JsonArray).map { it.jsonPrimitive.content })
     }
 
     @Test fun cutOffWritesTheSwitchesAndKeepsTheStoredTime() = runTest {
         val clock = json("""{"materialOrderCutOff":true,"materialCutOffHour":14,"materialCutOffMinute":30,"materialCutOffOnSaturday":false,"materialCutOffOnSunday":false}""")
-        assertEquals(SettingsSave.Saved, editor().saveCutOff(session(), clock, CutOffDraft(on = false, saturday = true, sunday = false)))
-        val map = sink.written.single().second["settings.materialCutOff"] as Map<*, *>
+        assertEquals(SettingsSave.Saved, editor().saveCutOff(session(), clock, CutOffDraft(on = false, saturday = true, sunday = false), null))
+        val map = sink.committedUpdates.single().second["settings.materialCutOff"] as Map<*, *>
         assertEquals(false, map["materialOrderCutOff"])
         assertEquals(true, map["materialCutOffOnSaturday"])
         assertEquals(14L, map["materialCutOffHour"])
@@ -648,16 +663,16 @@ class OrganisationSettingsEditorTest {
     /** A chosen time is written as its hour and minute, through the rulebook's own reading of it. */
     @Test fun cutOffWritesAChosenTime() = runTest {
         val clock = json("""{"materialOrderCutOff":true,"materialCutOffHour":14,"materialCutOffMinute":30,"materialCutOffOnSaturday":false,"materialCutOffOnSunday":false}""")
-        assertEquals(SettingsSave.Saved, editor().saveCutOff(session(), clock, CutOffDraft(minutes = 9 * 60 + 30)))
-        val map = sink.written.single().second["settings.materialCutOff"] as Map<*, *>
+        assertEquals(SettingsSave.Saved, editor().saveCutOff(session(), clock, CutOffDraft(minutes = 9 * 60 + 30), null))
+        val map = sink.committedUpdates.single().second["settings.materialCutOff"] as Map<*, *>
         assertEquals(9L, map["materialCutOffHour"])
         assertEquals(30L, map["materialCutOffMinute"])
         assertEquals(JsonPrimitive(9), asked.getValue("parseMaterialCutOff").single()[0].jsonObject["materialCutOffHour"])
     }
 
     @Test fun cutOffWithoutTheRulebooksReadingWritesNothing() = runTest {
-        assertEquals(SettingsSave.RulesUnavailable, editor(engine(silent = setOf("parseMaterialCutOff"))).saveCutOff(session(), json("{}"), CutOffDraft(minutes = 60)))
-        assertTrue(sink.written.isEmpty())
+        assertEquals(SettingsSave.RulesUnavailable, editor(engine(silent = setOf("parseMaterialCutOff"))).saveCutOff(session(), json("{}"), CutOffDraft(minutes = 60), null))
+        assertTrue(sink.committedUpdates.isEmpty())
     }
 
     /** The rulebook's times (P677), each named by the rulebook; no list or no names is no answer, never the app's own list. */
@@ -675,8 +690,8 @@ class OrganisationSettingsEditorTest {
 
     /** Exactly the rulebook's fields, with who and when: nothing else on the organisation is touched. */
     @Test fun leaveDefaultsWriteTheRulebooksFields() = runTest {
-        assertEquals(SettingsSave.Saved, editor().saveLeaveDefaults(session(), leave))
-        val fields = sink.written.single().second
+        assertEquals(SettingsSave.Saved, editor().saveLeaveDefaults(session(), leave, null))
+        val fields = sink.committedUpdates.single().second
         assertEquals(mapOf("daysPerYear" to 27.5, "startMonth" to 4L, "endMonth" to 3L, "carriesOver" to true, "maxCarryOverDays" to 5.0), fields["annualLeaveDefaults"])
         assertEquals("GB-ENG-WLS", fields["bankHolidayRegionId"])
         assertEquals("GB-ENG-WLS", fields["settings.bankHolidayRegionId"])
@@ -686,9 +701,9 @@ class OrganisationSettingsEditorTest {
 
     /** Carrying over off, or a blank cap, writes "no cap" (null), so an old cap never stays behind. */
     @Test fun noCapIsWrittenAsNone() = runTest {
-        assertEquals(SettingsSave.Saved, editor().saveLeaveDefaults(session(), leave.copy(carriesOver = false)))
-        assertEquals(SettingsSave.Saved, editor().saveLeaveDefaults(session(), leave.copy(maxCarry = " ")))
-        for ((_, fields) in sink.written) {
+        assertEquals(SettingsSave.Saved, editor().saveLeaveDefaults(session(), leave.copy(carriesOver = false), null))
+        assertEquals(SettingsSave.Saved, editor().saveLeaveDefaults(session(), leave.copy(maxCarry = " "), null))
+        for ((_, fields) in sink.committedUpdates) {
             val map = fields["annualLeaveDefaults"] as Map<*, *>
             assertTrue("maxCarryOverDays" in map)
             assertNull(map["maxCarryOverDays"])
@@ -697,31 +712,31 @@ class OrganisationSettingsEditorTest {
 
     /** Known issue #662 (b): 400 days used to be saved here, while the website refused them. */
     @Test fun moreThanTheMostDaysAreRefusedInTheRulebooksWords() = runTest {
-        for (days in listOf("366", "400")) assertEquals(days, SettingsSave.Invalid(daysRefused), editor().saveLeaveDefaults(session(), leave.copy(days = days)))
-        assertTrue(sink.written.isEmpty())
-        assertEquals(SettingsSave.Saved, editor().saveLeaveDefaults(session(), leave.copy(days = "365")))
-        assertEquals(365.0, (sink.written.single().second["annualLeaveDefaults"] as Map<*, *>)["daysPerYear"])
+        for (days in listOf("366", "400")) assertEquals(days, SettingsSave.Invalid(daysRefused), editor().saveLeaveDefaults(session(), leave.copy(days = days), null))
+        assertTrue(sink.committedUpdates.isEmpty())
+        assertEquals(SettingsSave.Saved, editor().saveLeaveDefaults(session(), leave.copy(days = "365"), null))
+        assertEquals(365.0, (sink.committedUpdates.single().second["annualLeaveDefaults"] as Map<*, *>)["daysPerYear"])
     }
 
     /** An empty box is refused: it is never written, and never saved as the 25 a missing figure is read as. */
     @Test fun aBlankBoxNeverSavesTheDefault() = runTest {
-        for (days in listOf("", "   ")) assertEquals("[$days]", SettingsSave.Invalid(daysRefused), editor().saveLeaveDefaults(session(), leave.copy(days = days)))
+        for (days in listOf("", "   ")) assertEquals("[$days]", SettingsSave.Invalid(daysRefused), editor().saveLeaveDefaults(session(), leave.copy(days = days), null))
         assertEquals("exactly as typed", listOf("", "   "), asked.getValue("annualLeaveDaysPerYearCheck").map { (it[0] as JsonPrimitive).content })
         assertFalse("the days are asked first", "annualLeaveDefaultsWriteFields" in asked)
-        assertTrue(sink.written.isEmpty())
+        assertTrue(sink.committedUpdates.isEmpty())
     }
 
     @Test fun leaveDefaultsNeedDaysAboveZeroAndTwelveMonths() = runTest {
-        for (days in listOf("0", "-3", "twenty", "NaN")) assertEquals(days, SettingsSave.Invalid(daysRefused), editor().saveLeaveDefaults(session(), leave.copy(days = days)))
+        for (days in listOf("0", "-3", "twenty", "NaN")) assertEquals(days, SettingsSave.Invalid(daysRefused), editor().saveLeaveDefaults(session(), leave.copy(days = days), null))
         assertEquals(
             SettingsSave.Invalid("The leave year must be 12 months: it ends the month before it starts."),
-            editor().saveLeaveDefaults(session(), leave.copy(endMonth = 12)),
+            editor().saveLeaveDefaults(session(), leave.copy(endMonth = 12), null),
         )
-        assertEquals(SettingsSave.NotAllowed, editor().saveLeaveDefaults(session(admin = false), leave))
+        assertEquals(SettingsSave.NotAllowed, editor().saveLeaveDefaults(session(admin = false), leave, null))
         for (rule in listOf("annualLeaveDaysPerYearCheck", "annualLeaveDefaultsWriteFields")) {
-            assertEquals(rule, SettingsSave.RulesUnavailable, editor(engine(silent = setOf(rule))).saveLeaveDefaults(session(), leave))
+            assertEquals(rule, SettingsSave.RulesUnavailable, editor(engine(silent = setOf(rule))).saveLeaveDefaults(session(), leave, null))
         }
-        assertTrue(sink.written.isEmpty())
+        assertTrue(sink.committedUpdates.isEmpty())
     }
 
     /** The leave year stays 12 months whichever month is chosen. */
@@ -745,7 +760,7 @@ class OrganisationSettingsEditorTest {
     /** No `invoicing` map yet: read as an empty one and written as the same field paths (web `saveInvoicingSettings`). */
     @Test fun withNoInvoicingMapOnTheServerTheSaveMakesIt() = runTest {
         sink.docs["organizations/o1"] = json("""{"name":"Acme"}""")
-        assertEquals(SettingsSave.Saved, editor().savePayRuns(session(), payRuns, reminderChanged = false, payeChanged = false))
+        assertEquals(SettingsSave.Saved, editor().savePayRuns(session(), payRuns, null, reminderChanged = false, payeChanged = false))
         assertEquals(JsonObject(emptyMap()), asked.getValue("parseInvoicing").first()[0])
         val written = sink.committedUpdates.single().toString()
         assertTrue(written, "invoicing.noteToUsers=Hello" in written && "invoicing.paymentRunMode=date_ranges" in written)
@@ -753,7 +768,7 @@ class OrganisationSettingsEditorTest {
 
     @Test fun paymentRunsAreFieldPathsUnderInvoicingWithMetadata() = runTest {
         sink.docs["organizations/o1"] = JsonObject(mapOf("invoicing" to invoicing))
-        assertEquals(SettingsSave.Saved, editor().savePayRuns(session(), payRuns, reminderChanged = false, payeChanged = false))
+        assertEquals(SettingsSave.Saved, editor().savePayRuns(session(), payRuns, null, reminderChanged = false, payeChanged = false))
         val fields = sink.committedUpdates.single().second
         assertEquals("Hello", fields["invoicing.noteToUsers"])
         assertEquals("date_ranges", fields["invoicing.paymentRunMode"])
@@ -773,7 +788,7 @@ class OrganisationSettingsEditorTest {
         assertEquals("recurring_timeframe" to "recurring_date", switched.runMode to switched.payDateMode)
         assertEquals("the page keeps the reminders while editing", rows, switched.timesheetSubmission)
 
-        assertEquals(SettingsSave.Saved, editor().savePayRuns(session(), switched, reminderChanged = false, payeChanged = false))
+        assertEquals(SettingsSave.Saved, editor().savePayRuns(session(), switched, null, reminderChanged = false, payeChanged = false))
         val fields = sink.committedUpdates.single().second
         // Exactly what is written: the pair together, the one reminder of a set period, nothing half-changed.
         assertEquals(
@@ -895,14 +910,14 @@ class OrganisationSettingsEditorTest {
         assertEquals("days as numbers", JsonPrimitive(30), (given["paymentRunDateRanges"] as JsonArray)[1].jsonObject["endDay"])
         assertEquals("date_ranges" to "specific_dates", given["paymentRunMode"]!!.jsonPrimitive.content to given["paymentDateMode"]!!.jsonPrimitive.content)
         assertNull(editor(engine(silent = setOf("validateInvoicingSettings"))).payRunCheck(payRuns))
-        assertTrue("nothing is written", sink.written.isEmpty())
+        assertTrue("nothing is written", sink.committedUpdates.isEmpty())
     }
 
     @Test fun anUnswitchedSaveStillWritesTheRulebooksSavedSettings() = runTest {
         // Review of #372 (L1): web's Save always writes the reminders rebuilt for the mode, a switch or not; before,
         // an unswitched Save skipped the rulebook and wrote the page's reminders as they were.
         sink.docs["organizations/o1"] = JsonObject(mapOf("invoicing" to invoicing))
-        assertEquals(SettingsSave.Saved, editor().savePayRuns(session(), payRuns, reminderChanged = false, payeChanged = false))
+        assertEquals(SettingsSave.Saved, editor().savePayRuns(session(), payRuns, null, reminderChanged = false, payeChanged = false))
         val ask = asked.getValue("paymentRunSettingsAfterModeChange").single()
         assertEquals(JsonPrimitive("date_ranges"), ask[1])
         val fields = sink.committedUpdates.single().second
@@ -918,14 +933,15 @@ class OrganisationSettingsEditorTest {
         val e = engine(silent = setOf("paymentRunSettingsAfterModeChange"))
         assertNull(editor(e).withRunMode(payRuns, "recurring_timeframe"))
         val switched = payRuns.copy(runMode = "recurring_timeframe", payDateMode = "recurring_date")
-        assertEquals(SettingsSave.RulesUnavailable, editor(e).savePayRuns(session(), switched, reminderChanged = false, payeChanged = false))
+        assertEquals(SettingsSave.RulesUnavailable, editor(e).savePayRuns(session(), switched, null, reminderChanged = false, payeChanged = false))
         assertTrue(sink.committedUpdates.isEmpty())
     }
 
     @Test fun aMissingOrganisationIsTheRulebooksMessage() = runTest {
+        sink.docs.clear()
         assertEquals(
             SettingsSave.Failed("This was deleted on another device.", "not-found"),
-            editor().savePayRuns(session(), payRuns, reminderChanged = false, payeChanged = false),
+            editor().savePayRuns(session(), payRuns, null, reminderChanged = false, payeChanged = false),
         )
         assertEquals(
             SettingsSave.Failed("This was deleted on another device.", "not-found"),
@@ -937,7 +953,7 @@ class OrganisationSettingsEditorTest {
     @Test fun theReminderAndPayeDayGoInTheSameUpdateWhenChanged() = runTest {
         sink.docs["organizations/o1"] = JsonObject(mapOf("invoicing" to invoicing))
         val draft = payRuns.copy(reminderDays = 3, payePayday = "25")
-        assertEquals(SettingsSave.Saved, editor().savePayRuns(session(), draft, reminderChanged = true, payeChanged = true))
+        assertEquals(SettingsSave.Saved, editor().savePayRuns(session(), draft, null, reminderChanged = true, payeChanged = true))
         val fields = sink.committedUpdates.single().second
         assertEquals(3L, fields["invoicing.lineManagerReminderDaysBeforePayday"])
         assertEquals(25L, fields["invoicing.payePayday"])
@@ -948,11 +964,11 @@ class OrganisationSettingsEditorTest {
         sink.docs["organizations/o1"] = JsonObject(mapOf("invoicing" to invoicing))
         assertEquals(
             SettingsSave.Invalid("Payment run 2 must end on day 31 so all days of the month are covered."),
-            editor().savePayRuns(session(), payRuns.copy(ranges = listOf("1" to "15", "16" to "30")), reminderChanged = false, payeChanged = false),
+            editor().savePayRuns(session(), payRuns.copy(ranges = listOf("1" to "15", "16" to "30")), null, reminderChanged = false, payeChanged = false),
         )
         assertEquals(
             SettingsSave.Invalid("Choose a PAYE payday between the 1st and the 31st."),
-            editor().savePayRuns(session(), payRuns.copy(payePayday = "x"), reminderChanged = false, payeChanged = true),
+            editor().savePayRuns(session(), payRuns.copy(payePayday = "x"), null, reminderChanged = false, payeChanged = true),
         )
         assertTrue(sink.committedUpdates.isEmpty())
     }
@@ -973,8 +989,8 @@ class OrganisationSettingsEditorTest {
     private val warnings = WarningsDraft(mode = "endOfWorkingWeek", days = 400, detectClashes = false, includeWeekends = true, excluded = listOf("u2"))
 
     @Test fun warningsAreTheBuildersKeysAsWarningDetectionPaths() = runTest {
-        assertEquals(SettingsSave.Saved, editor().saveWarnings(session(), warnings))
-        val (path, fields) = sink.written.single()
+        assertEquals(SettingsSave.Saved, editor().saveWarnings(session(), warnings, null))
+        val (path, fields) = sink.committedUpdates.single()
         assertEquals("organizations/o1", path)
         assertEquals("endOfWorkingWeek", fields["warningDetection.clashLookaheadMode"])
         assertEquals(365L, (fields["warningDetection.clashLookaheadDays"] as Number).toLong())
@@ -988,10 +1004,10 @@ class OrganisationSettingsEditorTest {
 
     @Test fun aChangedCoverageGoesInThroughTheRulebooksReader() = runTest {
         val typed = warnings.copy(coverage = WeekendCoverDraft(CoverDraft(true, "8:00", "13:00"), CoverDraft(false, "nine", "17:00")))
-        editor().saveWarnings(session(), typed)
+        editor().saveWarnings(session(), typed, null)
         val input = asked.getValue("parseWeekendCoverage").single()
         assertEquals(typed.coverage!!.json(), input[0])
-        val fields = sink.written.single().second
+        val fields = sink.committedUpdates.single().second
         @Suppress("UNCHECKED_CAST")
         val coverage = fields["warningDetection.weekendCoverage"] as Map<String, Map<String, Any?>>
         assertEquals("08:00", coverage.getValue("saturday")["start"])
@@ -999,9 +1015,9 @@ class OrganisationSettingsEditorTest {
     }
 
     @Test fun aManagerOrNoAnswerSavesNoWarnings() = runTest {
-        assertEquals(SettingsSave.NotAllowed, editor().saveWarnings(session(admin = false), warnings))
-        assertEquals(SettingsSave.RulesUnavailable, editor(engine(silent = setOf("warningDetectionToFirestore"))).saveWarnings(session(), warnings))
-        assertTrue(sink.written.isEmpty())
+        assertEquals(SettingsSave.NotAllowed, editor().saveWarnings(session(admin = false), warnings, null))
+        assertEquals(SettingsSave.RulesUnavailable, editor(engine(silent = setOf("warningDetectionToFirestore"))).saveWarnings(session(), warnings, null))
+        assertTrue(sink.committedUpdates.isEmpty())
     }
 
     @Test fun theExclusionListIsTheCurrentActivePeopleWithEveryIdTheyGoBy() = runTest {
@@ -1058,4 +1074,93 @@ class OrganisationSettingsEditorTest {
         assertEquals(listOf<JsonElement?>(JsonPrimitive("thursday")), weekly.timesheetSubmission.map { it.jsonObject["timesheetDeadlineWeekday"] })
         assertNull(editor(engine(silent = setOf("defaultTimesheetSubmissionFromPaymentDay"))).withDeadlineReset(own, 0))
     }
+
+    // MARK: only what was changed here is saved (1.190.0, point 44)
+
+    /** What somebody else saved while the page was open, beside the one thing changed on it. */
+    private fun storedNow(fields: String) {
+        sink.docs["organizations/o1"] = JsonObject(sink.docs.getValue("organizations/o1") + json(fields))
+    }
+
+    private fun saved(): Map<String, Any?> = sink.committedUpdates.last().second
+
+    @Test fun companyDetailsKeepWhatSomebodyElseSavedMeanwhile() = runTest {
+        val opened = company.copy(name = "Acme", postcode = "LS1 1AA", regionId = "GB-ENG-WLS")
+        storedNow("""{"name":"Acme Ltd","documentAbbreviation":"AL","countryCode":"IE","bankHolidayRegionId":"IE","hasOfficeAddress":false}""")
+        assertEquals(SettingsSave.Saved, editor().saveCompany(session(), saved, opened.copy(line1 = "2 High St"), opened))
+        val given = asked.getValue("companyDetailsWriteFields").single()[0].jsonObject
+        assertEquals(listOf("Acme Ltd", "AL", "IE", "IE"), listOf("name", "documentAbbreviation", "countryCode", "bankHolidayRegionId").map { given.getValue(it).jsonPrimitive.content })
+        assertEquals("an address edited here is there, though somebody took it off", "true" to "2 High St", given.getValue("hasOfficeAddress").jsonPrimitive.content to given.getValue("officeAddressLine1").jsonPrimitive.content)
+        // The country and its region are one answer.
+        asked.clear()
+        assertEquals(SettingsSave.Saved, editor().saveCompany(session(), saved, opened.copy(regionId = "GB-SCT"), opened))
+        val place = asked.getValue("companyDetailsWriteFields").single()[0].jsonObject
+        assertEquals("GB", place.getValue("countryCode").jsonPrimitive.content)
+        assertEquals("the address nobody touched here stays off", "false", place.getValue("hasOfficeAddress").jsonPrimitive.content)
+    }
+
+    @Test fun ownPlacesAddedByTwoPeopleAreBothKept() = runTest {
+        storedNow("""{"settings":{"myScheduleOptions":{"showOffice":false,"showWorkingFromHome":true,"showSiteSurvey":true,"customItems":["Yard","Theirs"],"customItemEnabled":{"Yard":true,"Theirs":true}}}}""")
+        val opened = ScheduleOptionsDraft(customItems = listOf("Yard"), customItemEnabled = mapOf("Yard" to true))
+        // The stored options read as they are, then what is saved.
+        val e = CannedEngine((cannedOfflineRules + builders + ("scheduleOptionsWriteFields" to { a: JsonArray -> asked.getOrPut("options") { mutableListOf() } += a; a[0] })))
+        assertEquals(SettingsSave.Saved, editor(e).saveScheduleOptions(session(), opened.copy(customItems = listOf("Yard", "Mine"), customItemEnabled = mapOf("Yard" to true, "Mine" to true)), opened))
+        val options = saved().getValue("settings.myScheduleOptions") as Map<*, *>
+        assertEquals(listOf("Yard", "Theirs", "Mine"), options["customItems"])
+        assertEquals("the switch somebody else turned off stays off", false, options["showOffice"])
+        assertEquals(setOf("Yard", "Theirs", "Mine"), (options["customItemEnabled"] as Map<*, *>).keys)
+    }
+
+    @Test fun theCutOffTimeSomebodyElseChoseStays() = runTest {
+        val clock = json("""{"materialOrderCutOff":true,"materialCutOffHour":14,"materialCutOffMinute":30,"materialCutOffOnSaturday":false,"materialCutOffOnSunday":false}""")
+        storedNow("""{"settings":{"materialCutOff":{"materialOrderCutOff":true,"materialCutOffHour":11,"materialCutOffMinute":0,"materialCutOffOnSaturday":false,"materialCutOffOnSunday":true}}}""")
+        assertEquals(SettingsSave.Saved, editor().saveCutOff(session(), clock, CutOffDraft(saturday = true), CutOffDraft()))
+        val map = saved().getValue("settings.materialCutOff") as Map<*, *>
+        assertEquals(listOf(11L, true, true), listOf(map["materialCutOffHour"], map["materialCutOffOnSaturday"], map["materialCutOffOnSunday"]))
+    }
+
+    @Test fun leaveDefaultsKeepTheOtherBoxesAndTheRegion() = runTest {
+        storedNow("""{"annualLeaveDefaults":{"daysPerYear":30,"startMonth":1,"endMonth":12,"carriesOver":true,"maxCarryOverDays":5}}""")
+        assertEquals(SettingsSave.Saved, editor().saveLeaveDefaults(session(), leave.copy(maxCarry = "3"), leave))
+        val map = saved().getValue("annualLeaveDefaults") as Map<*, *>
+        assertEquals(listOf(30L, 1L, 12L, 3.0), listOf(map["daysPerYear"], map["startMonth"], map["endMonth"], map["maxCarryOverDays"]))
+        assertEquals("the region was not changed here", "", asked.getValue("annualLeaveDefaultsWriteFields").last()[1].jsonPrimitive.content)
+    }
+
+    @Test fun paymentRunsKeepTheNoteAndTheRunNobodyChangedHere() = runTest {
+        storedNow("""{"invoicing":{"paymentRunMode":"date_ranges","paymentDateMode":"specific_dates","paymentRunDateRanges":[{"startDay":1,"endDay":10},{"startDay":11,"endDay":31}],"paymentDates":["20","5"],"noteToUsers":"Theirs"}}""")
+        assertEquals(SettingsSave.Saved, editor().savePayRuns(session(), payRuns.copy(paymentDates = listOf("22", "5")), payRuns, reminderChanged = false, payeChanged = false))
+        val given = asked.getValue("invoicingToFirestore").last()[0].jsonObject
+        assertEquals("Theirs", given.getValue("noteToUsers").jsonPrimitive.content)
+        assertEquals(listOf("22", "5"), (given["paymentDates"] as JsonArray).map { it.jsonPrimitive.content })
+        assertEquals("10", (given["paymentRunDateRanges"] as JsonArray)[0].jsonObject.getValue("endDay").jsonPrimitive.content)
+    }
+
+    @Test fun peopleLeftOutByTwoAdminsAreBothLeftOut() = runTest {
+        storedNow("""{"warningDetection":{"clashLookaheadMode":"numberOfDays","clashLookaheadDays":21,"excludedUserIdsFromUnbookedWarnings":["u2","theirs"]}}""")
+        val opened = WarningsDraft(excluded = listOf("u2"))
+        assertEquals(SettingsSave.Saved, editor().saveWarnings(session(), opened.copy(excluded = listOf("u2", "mine")), opened))
+        assertEquals(listOf("u2", "theirs", "mine"), saved()["warningDetection.excludedUserIdsFromUnbookedWarnings"])
+        assertEquals(21L, (saved().getValue("warningDetection.clashLookaheadDays") as Number).toLong())
+        // No answer: nothing is saved.
+        val before = sink.committedUpdates.size
+        assertEquals(SettingsSave.RulesUnavailable, editor(engine(silent = setOf("settingsWithMyChanges"))).saveWarnings(session(), warnings, opened))
+        assertEquals(before, sink.committedUpdates.size)
+    }
+}
+
+/** What the contract's `settingsWithMyChanges` cases answer: the draft where the page changed it, else what is stored. */
+private fun laidOver(opened: JsonElement?, stored: JsonElement?, draft: JsonElement?, sets: Set<String>, key: String): JsonElement? {
+    if ((opened ?: JsonNull) == (draft ?: JsonNull)) return stored
+    if (opened is JsonObject && stored is JsonObject && draft is JsonObject) {
+        return JsonObject((stored.keys + draft.keys).mapNotNull { k -> laidOver(opened[k], stored[k], draft[k], sets, k)?.let { k to it } }.toMap())
+    }
+    if (opened is JsonArray && stored is JsonArray && draft is JsonArray) {
+        if (key in sets) {
+            val kept = stored.filter { it in draft || it !in opened }
+            return JsonArray(kept + draft.filter { it !in opened && it !in kept })
+        }
+        if (opened.size == draft.size && stored.size == draft.size) return JsonArray(draft.indices.map { laidOver(opened[it], stored[it], draft[it], sets, "")!! })
+    }
+    return draft
 }

@@ -92,6 +92,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.spokenWhenItAppears
+import us.projectplanner.android.ui.files.PreparingLine
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
 import us.projectplanner.android.ui.files.rememberFilledForm
@@ -243,6 +244,7 @@ private fun PersonalAuditForm(viewModel: PersonalSiteAuditCreateViewModel, form:
             }
         },
         onChoosePhoto = { form.pickerOpened(); library.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        onStopWaiting = form::stopWaiting,
         onSave = form::save,
     )
 }
@@ -263,6 +265,8 @@ internal fun PersonalSiteAuditCreateContent(
     onRemovePhoto: (String) -> Unit,
     onTakePhoto: () -> Unit,
     onChoosePhoto: () -> Unit,
+    /** "Stop waiting" for a photo on its way. */
+    onStopWaiting: () -> Unit = {},
     onSave: () -> Unit,
 ) {
     val words = ui?.words
@@ -337,11 +341,18 @@ internal fun PersonalSiteAuditCreateContent(
                 }
             }
         }
-        if (ui.photosComing > 0) item { AuditLine(stringResource(R.string.site_audit_preparing), "personalAuditCreate.photoComing", PPInk.Ink2) }
+        if (ui.photosComing > 0) item { PreparingLine("personalAuditCreate.photoComing", onStop = onStopWaiting) }
         ui.photoError?.let { item { AuditLine(it, "personalAuditCreate.photoError", PPInk.Red) } }
         if (ui.photosGone > 0) item { AuditLine(pluralStringResource(R.plurals.files_picked_gone, ui.photosGone, ui.photosGone), "personalAuditCreate.photosGone", PPInk.Red) }
         ui.offlineMessage?.let { item { AuditLine(it, "personalAuditCreate.offline", PPInk.Ink2) } }
         ui.notice?.let { item { AuditNotice(it) } }
+        if (ui.kept) {
+            item { AuditLine(stringResource(R.string.site_audit_kept_note), "personalAuditCreate.kept", PPInk.Ink2) }
+            item {
+                Button(onClick = onClose, modifier = Modifier.fillMaxWidth().padding(16.dp).testTag("personalAuditCreate.done")) { Text(stringResource(R.string.done)) }
+            }
+            return@PPPage
+        }
         ui.serverWait?.let { item { ServerWaitNote(it, "personalAuditCreate", Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) } }
         item {
             Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -505,6 +516,7 @@ private fun AuditNotice(notice: PersonalAuditNotice?) {
             TextButton(onClick = notice.retry, modifier = Modifier.testTag("personalAuditCreate.retry")) { Text(stringResource(R.string.try_again)) }
         }
         PersonalAuditNotice.NotSaveable -> AuditLine(stringResource(R.string.personal_audit_cannot_save), "personalAuditCreate.notice", PPInk.Red)
+        PersonalAuditNotice.NotKept -> AuditLine(stringResource(R.string.site_audit_not_kept), "personalAuditCreate.notice", PPInk.Red)
         PersonalAuditNotice.Failed -> AuditLine(stringResource(R.string.personal_audit_failed), "personalAuditCreate.notice", PPInk.Red)
         null -> Unit
     }

@@ -20,20 +20,24 @@ import us.projectplanner.android.data.DailyOverviewInput
 import us.projectplanner.android.data.HEALTH_SAFETY_UPLOAD_KIND
 import us.projectplanner.android.data.HsNewDocument
 import us.projectplanner.android.data.HsUploadOutcome
-import us.projectplanner.android.data.UploadCheckResult
+import us.projectplanner.android.data.PickChecks
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StaffTradeType
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.dayKeyTextEach
+import us.projectplanner.android.rulebook.healthSafetyCategoryTexts
+import us.projectplanner.android.rulebook.healthSafetyIssuableText
 import us.projectplanner.android.rulebook.staffTradeTypes
 import us.projectplanner.android.rulebook.toolboxTalkPicker
 import us.projectplanner.android.rulebook.uploadAllowedHint
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.files.FilledFile
+import us.projectplanner.android.ui.files.PreparedPick
+import us.projectplanner.android.ui.files.preparePick
 import us.projectplanner.android.ui.files.asFilled
 import us.projectplanner.android.ui.files.readFilled
-import us.projectplanner.android.ui.pay.claims.LocationStrip
+import us.projectplanner.android.ui.orgsettings.LogoRedraw
 import java.util.Locale
 import java.util.UUID
 
@@ -50,8 +54,8 @@ sealed interface HsPickProblem {
     data object RulesUnavailable : HsPickProblem
     /** The picked file could not be read. */
     data object Unreadable : HsPickProblem
-    /** A photo whose location could not be removed: never uploaded (as every other upload page). */
-    data object LocationNotRemoved : HsPickProblem
+    /** A photo the phone cannot read or draw again: never uploaded as picked (iOS `StorageUploadPolicy.photoReadFailedMessage`). */
+    data object PhotoUnreadable : HsPickProblem
     /** A toolbox talk takes a PDF only (iOS picks `.pdf`). */
     data object PdfNeeded : HsPickProblem
 }
@@ -90,6 +94,9 @@ data class HsUploadPage(
     /** The review date chosen, or today on the organisation's calendar. */
     val reviewDay: String,
     val reviewText: String,
+    /** "Add H&S Document": the categories as stored and as shown (`healthSafetyCategoryText`), and the switch's label. */
+    val categories: List<StaffTradeType> = emptyList(),
+    val issuableLabel: String = "",
 )
 
 /**
@@ -106,15 +113,15 @@ class HealthSafetyUploadController(
     private val timeZone: String,
     private val scope: CoroutineScope,
     private val uploads: Uploads,
-    /** Removes a picked photo's location, as the other upload pages (`stripPhotoLocation`). */
-    private val stripLocation: suspend (UploadSource, contentType: String) -> LocationStrip,
+    /** Draws a picked photo again, so where it was taken does not go up with it ([preparePick]). */
+    private val redraw: LogoRedraw,
     private val discard: (UploadSource) -> Unit = { it.file.delete() },
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString().uppercase(Locale.ROOT) },
 ) {
     /** What the page asks of `HealthSafetyUploads` for its job. */
     interface Uploads {
-        suspend fun check(source: UploadSource): UploadCheckResult
+        val picks: PickChecks
         suspend fun isPdf(contentType: String): Boolean?
         suspend fun save(document: HsNewDocument, file: UploadSource?): HsUploadOutcome
     }
@@ -134,12 +141,15 @@ class HealthSafetyUploadController(
 
     private var saveJob: Job? = null
 
-    private data class Fixed(val hint: String, val trades: List<StaffTradeType>)
+    private data class Fixed(val hint: String, val trades: List<StaffTradeType>, val categories: List<StaffTradeType> = emptyList(), val issuableLabel: String = "")
 
     private suspend fun askFixed(kind: HsUploadKind): Fixed? {
         val hint = engine.uploadAllowedHint(HEALTH_SAFETY_UPLOAD_KIND) ?: return null
         val trades = when (kind) {
-            HsUploadKind.Other -> emptyList()
+            HsUploadKind.Other -> {
+                val shown = engine.healthSafetyCategoryTexts(HS_DOCUMENT_CATEGORIES) ?: return null
+                return Fixed(hint, emptyList(), HS_DOCUMENT_CATEGORIES.zip(shown, ::StaffTradeType), engine.healthSafetyIssuableText() ?: return null)
+            }
             HsUploadKind.Rams -> listOf(StaffTradeType(GENERAL, GENERAL)) + (engine.staffTradeTypes() ?: return null)
             HsUploadKind.Talk -> talkTrades() ?: return null
         }
@@ -155,7 +165,7 @@ class HealthSafetyUploadController(
             val fixed = askFixed(kind) ?: return@mapLatest PageState.RulesUnavailable
             val day = reviewDay ?: today() ?: return@mapLatest PageState.RulesUnavailable
             val text = engine.dayKeyTextEach(listOf(day))?.singleOrNull() ?: return@mapLatest PageState.RulesUnavailable
-            PageState.Ready(HsUploadPage(fixed.hint, fixed.trades, day, text))
+            PageState.Ready(HsUploadPage(fixed.hint, fixed.trades, day, text, fixed.categories, fixed.issuableLabel))
         }
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
@@ -213,38 +223,37 @@ class HealthSafetyUploadController(
     fun pickFailed(formId: String, problem: HsPickProblem) =
         edit { if (it.id == formId) it.copy(reading = false, problem = problem) else it }
 
-    /** The copy picked for page [formId]: checked (`uploadAllowed`), a talk's for being a PDF, and a photo's location removed. */
+    /** The copy picked for page [formId], made ready to upload ([preparePick]: checked, a photo drawn again); a talk's must be a PDF. */
     suspend fun picked(formId: String, source: UploadSource) {
-        val open = _form.value?.takeIf { it.id == formId }
+        val open = _form.value?.takeIf { it.id == formId } ?: return discard(source)
+        val made = preparePick(source, uploads.picks, redraw)
+        val ready = (made as? PreparedPick.Ready)?.source
         val problem = try {
-            open?.let { problemWith(source, it.kind) }
+            problemWith(made, open.kind)
         } catch (e: CancellationException) {
-            discard(source)
+            ready?.let(discard)
             throw e
         }
-        var replaced: UploadSource? = source
+        var replaced: UploadSource? = ready
         _form.update { form ->
             // The page was closed, or another opened, while the file was copied and read.
-            replaced = source
+            replaced = ready
             if (form == null || form.id != formId) return@update form
             if (problem != null) return@update form.copy(reading = false, problem = problem)
             replaced = form.file
-            form.copy(file = source, reading = false, problem = null)
+            form.copy(file = ready, reading = false, problem = null)
         }
         replaced?.let(discard)
     }
 
-    private suspend fun problemWith(source: UploadSource, kind: HsUploadKind): HsPickProblem? = when (val checked = uploads.check(source)) {
-        is UploadCheckResult.Refused -> HsPickProblem.Refused(checked.message)
-        UploadCheckResult.RulesUnavailable -> HsPickProblem.RulesUnavailable
-        is UploadCheckResult.Allowed -> when {
-            kind == HsUploadKind.Talk -> when (uploads.isPdf(checked.contentType)) {
-                true -> null
-                false -> HsPickProblem.PdfNeeded
-                null -> HsPickProblem.RulesUnavailable
-            }
-            stripLocation(source, checked.contentType) == LocationStrip.Failed -> HsPickProblem.LocationNotRemoved
-            else -> null
+    private suspend fun problemWith(made: PreparedPick, kind: HsUploadKind): HsPickProblem? = when (made) {
+        is PreparedPick.Refused -> HsPickProblem.Refused(made.message)
+        PreparedPick.Unreadable -> if (kind == HsUploadKind.Talk) HsPickProblem.PdfNeeded else HsPickProblem.PhotoUnreadable
+        PreparedPick.RulesUnavailable -> HsPickProblem.RulesUnavailable
+        is PreparedPick.Ready -> if (kind != HsUploadKind.Talk) null else when (uploads.isPdf(made.contentType)) {
+            true -> null
+            false -> HsPickProblem.PdfNeeded
+            null -> HsPickProblem.RulesUnavailable
         }
     }
 

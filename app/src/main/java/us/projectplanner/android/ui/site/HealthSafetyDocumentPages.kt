@@ -116,9 +116,9 @@ internal fun OtherDocumentContent(doc: HsOtherView, actions: HsDocumentActions) 
     name = doc.title, fileName = doc.fileName, noFileName = stringResource(R.string.hsd_other_page), badge = null,
     details = listOfNotNull(
         stringResource(R.string.hsd_trade) to (doc.trade ?: stringResource(R.string.hs_general)),
-        stringResource(R.string.hsd_category) to categoryText(doc.category),
+        stringResource(R.string.hsd_category) to doc.categoryText,
         doc.uploadedTimeText?.let { stringResource(R.string.hsd_uploaded) to it },
-        stringResource(R.string.hsd_issuable) to stringResource(if (doc.issuableToClient) R.string.hsd_yes else R.string.hsd_no),
+        doc.issuableLabel to stringResource(if (doc.issuableToClient) R.string.hsd_yes else R.string.hsd_no),
     ),
     url = doc.url, documentId = doc.id, noFile = stringResource(R.string.hsd_no_file_other), shareName = "HS-Document.pdf",
     preview = stringResource(R.string.hsd_preview_document), noun = stringResource(R.string.viewer_noun_document), actions = actions,
@@ -206,7 +206,7 @@ private fun DocumentPage(
 @Composable
 private fun SendForSignaturesButton(label: String, onClick: () -> Unit) = Row(
     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp).clip(RoundedCornerShape(14.dp)).background(HS.TealButton)
-        .clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp).testTag("hsDocument.sign"),
+        .clickable(role = Role.Button, onClick = hsTap(onClick)).heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp).testTag("hsDocument.sign"),
     horizontalArrangement = Arrangement.Center,
     verticalAlignment = Alignment.CenterVertically,
 ) {

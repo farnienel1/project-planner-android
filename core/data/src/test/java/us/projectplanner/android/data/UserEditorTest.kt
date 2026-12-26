@@ -25,6 +25,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.FakeSink
+import us.projectplanner.android.data.write.cannedTaxNumberChange
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
@@ -51,7 +52,7 @@ import us.projectplanner.android.rulebook.personAccessChange
  * `editOfMissingDocumentIsRefused` for a refused private document.
  * Nothing here decides what is written: the tests check that the editor writes what the builders answer
  * (`userProfileWriteFields`, `memberLineManagerWriteFields`, `userActiveWrites`, `accountTypeChangeWrites`,
- * `sensitiveProfileWriteFields`), where they say, in the order web and iOS write them, and nothing when a rule refuses.
+ * `sensitiveProfileChangeFields`), where they say, in the order web and iOS write them, and nothing when a rule refuses.
  * The real engine is tested on the emulator (`UserEditRulesTest`).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -71,8 +72,10 @@ class UserEditorTest {
             // RULEBOOK §11: every save then looks for the person's own roster row; these people have none, so nothing
             // is copied (the copy itself is `UserEditorTradeTest`'s).
             if (hit == null && function == "linkedRosterRowFor") return RuleAnswer.Value(JsonNull)
-            // RULEBOOK §11 (1.174.0): every profile write asks it (`UserEditorHomeCompanyTest`).
-            if (hit == null && function == "homeCompanyEditRefusal") return RuleAnswer.Value(cannedWriteRules.getValue(function)(args))
+            // The numbers are read in the save's own transaction (1.190.0, point 43).
+            if (hit == null && function == cannedTaxNumberChange.first) return RuleAnswer.Value(cannedTaxNumberChange.second(args))
+            // RULEBOOK §11 (1.174.0, 1.191.0): every write asks whose account it is (`UserEditorHomeCompanyTest`).
+            if (hit == null && function in setOf("homeCompanyEditRefusal", "isHomeOrganization", "ownCompanyIsAnother")) return RuleAnswer.Value(cannedWriteRules.getValue(function)(args))
             if (hit == null) {
                 missed += "$function $args"
                 return RuleAnswer.NoAnswer("not canned: $function")
@@ -348,29 +351,43 @@ class UserEditorTest {
         val shown = SensitiveFields.Shown(vat = "", utr = "", vatMasked = "", utrMasked = "", maxLength = 20)
         val edit = UserEdit(loaded(s.engine, operative, sensitive = shown), sensitive = "GB123" to "999")
         assertEquals(UserEditSave.Saved(), s.editor.save(session(), edit))
-        val (path, fields, merge) = s.sink.sets.single()
+        val (path, written) = s.sink.committed.single().single()
+        val fields = written!!
         assertEquals("users/o1/private/taxIds", path)
-        assertFalse(merge)
+        assertTrue(s.sink.committedMerges.isEmpty())
         assertEquals("GB123", fields["vatNumber"])
         assertEquals("999", fields["utrNumber"])
         assertEquals("a1", fields["updatedByUserId"])
         assertFalse(fields.containsKey("updatedFrom"))
         // Known issue #718: then the copies an older app left on THAT person's users document go.
-        assertEquals(listOf("users/o1/private/taxIds", "users/o1"), s.sink.written.map { it.first })
+        assertEquals(listOf("users/o1"), s.sink.written.map { it.first })
         val old = s.sink.written.last().second
         assertEquals("DELETE", old["utrNumber"])
         assertEquals("DELETE", old["vatNumber"])
         assertEquals("a1", old["updatedBy"])
     }
 
+    /** 1.190.0, point 43: the number that was not typed here stays as somebody else has it stored, or as an older app left it. */
+    @Test
+    fun onlyTheTypedNumberChanges() = runTest {
+        val shown = SensitiveFields.Shown(vat = "GB1", utr = "", vatMasked = "", utrMasked = "", maxLength = 20)
+        for (at in listOf("users/o1/private/taxIds", "users/o1")) {
+            val s = setup()
+            s.sink.docs[at] = json("""{"vatNumber":"GB-THEIRS","utrNumber":"111"}""")
+            assertEquals(UserEditSave.Saved(), s.editor.save(session(), UserEdit(loaded(s.engine, operative, sensitive = shown), sensitive = null to "999")))
+            val fields = s.sink.committed.single().single().second!!
+            assertEquals(at, "GB-THEIRS" to "999", fields["vatNumber"] to fields["utrNumber"])
+        }
+    }
+
     @Test
     fun aRefusedVatSaveLeavesTheOldCopies() = runTest {
         val s = setup()
-        s.sink.onUpdate = { path -> s.sink.answerAtOnce = if ("/private/" in path) Result.failure(Refusal("permission-denied")) else Result.success(Unit) }
+        s.sink.transactionErrors += Refusal("permission-denied")
         val shown = SensitiveFields.Shown(vat = "", utr = "", vatMasked = "", utrMasked = "", maxLength = 20)
         val out = s.editor.save(session(), UserEdit(loaded(s.engine, operative, sensitive = shown), sensitive = "GB123" to "999"))
         assertTrue("$out", out is UserEditSave.Failed)
-        assertEquals(listOf("users/o1/private/taxIds"), s.sink.written.map { it.first })
+        assertTrue(s.sink.committed.isEmpty() && s.sink.written.isEmpty())
     }
 
     @Test

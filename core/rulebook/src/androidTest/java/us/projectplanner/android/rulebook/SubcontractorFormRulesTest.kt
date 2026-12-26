@@ -79,6 +79,11 @@ class SubcontractorFormRulesTest {
         assertEquals("tradeTypeInventory", engine.textConstant("TRADE_TYPE_INVENTORY_DOCUMENT_ID"))
     }
 
+    @Test fun theCompanysTradesAreReadInTheirOrderEachOnce() = runTest {
+        assertEquals(listOf("Electrical", "Plumbing"), engine.parseTradeTypeInventory(obj("""{"trades":["Electrical"," electrical ","Plumbing"]}""")))
+        assertEquals(emptyList<String>(), engine.parseTradeTypeInventory(null))
+    }
+
     @Test fun anEditKeepsAnOperativeAddedElsewhere() = runTest {
         val stored = obj("""{"id":"f1","name":"Bolt","subcontractorType":"Electrical","contacts":[{"id":"c1","name":"Al Ash","webNote":"kept"},{"id":"c2","name":"Cy Cole"}]}""")
         val al = obj("""{"id":"c1","name":"Al Ash","email":"","contactNumber":"","position":"Installer","tradeType":null,"createdAtMs":null}""")

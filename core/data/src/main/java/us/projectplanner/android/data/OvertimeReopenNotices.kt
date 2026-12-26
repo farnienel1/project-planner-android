@@ -17,7 +17,6 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.normalizeEmploymentType
-import us.projectplanner.android.rulebook.notificationDocumentId
 import us.projectplanner.android.rulebook.notificationRecipientAccountId
 import us.projectplanner.android.rulebook.overlayPayProfile
 import us.projectplanner.android.rulebook.overtimeReopenedNotifications
@@ -120,8 +119,8 @@ class FirestoreOvertimeRecords(
  * - **Their overtime records** ([records]), read only when somebody could be told at all (`overtimeReopenedRecipients`),
  *   and passed as null when this viewer may not read them: the rule then takes any overtime change as reopened.
  *
- * Rows are written by the app's notice writer ([rows], `notificationCreateDocument`, `createdAt` the server time) at a row
- * id made from the change ([ChangedBooking.changeId]), the booking and the recipient, and created once. Best effort: no
+ * Rows are written by the app's notice writer ([rows], `notificationCreateDocument`, `createdAt` the server time) at the
+ * id the rule gives each one from [ChangedBooking.changeId], so every retry of one change writes the same row once. Best effort: no
  * answer, no roster or a failed write changes nothing.
  */
 class OvertimeReopenNotifier(
@@ -190,15 +189,12 @@ class OvertimeReopenNotifier(
             actorUserId = change.actorUid,
             reviews = reviews,
             requests = requests,
+            changeId = change.changeId,
         ) ?: return NoticeReport(rulesUnavailable = true)
         if (notices.isEmpty()) return NoticeReport()
-        val inputs = notices.map { notice ->
-            val userId = notice.text("userId").orEmpty()
-            val rowId = engine.notificationDocumentId("overtimeReopened|${change.changeId}|$id|$userId")
-                ?: return NoticeReport(rulesUnavailable = true)
-            JsonObject(notice + ("id" to JsonPrimitive(rowId)))
-        }
-        return rows.rows(org, change.actorUid, inputs, change.trigger)
+        // A row without its own id would be written again by a retry.
+        if (notices.any { it.text("id").isNullOrBlank() }) return NoticeReport(rulesUnavailable = true)
+        return rows.rows(org, change.actorUid, notices, change.trigger)
     }
 
     /** The rulebook's `OvertimeBookingInput` of a stored copy. Null without an answer, or when the reader rejects it. */

@@ -37,6 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
@@ -146,7 +147,8 @@ private fun BookedHours(ui: ScheduleHoursUi) {
             }
         },
     )
-    HoursTimeline(ui.pieces, ui.breakPiece)
+    // iOS `centerLabel`: the total once more, small, at the start of the bar; none on a day with no hours.
+    HoursTimeline(ui.pieces, ui.breakPiece, stringResource(R.string.schedule_hours_on_bar, hours.totalText).takeIf { ui.pieces.isNotEmpty() })
     ui.unpaidBreak?.let {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(14.dp, 4.dp).background(BreakOrange, RoundedCornerShape(2.dp)))
@@ -223,9 +225,19 @@ private fun HoursTitle(leave: Boolean, standard: String) {
 
 /** iOS `ScheduleHoursTimelineBar` with its hours under it ("Total hours", and Book yourself in's hours page). */
 @Composable
-internal fun HoursTimeline(pieces: List<ScheduleHoursPiece>, breakPiece: ScheduleHoursPiece?) {
+internal fun HoursTimeline(pieces: List<ScheduleHoursPiece>, breakPiece: ScheduleHoursPiece?, total: String? = null) {
     Column {
-        HoursBar(pieces, breakPiece)
+        Box(contentAlignment = Alignment.CenterStart) {
+            HoursBar(pieces, breakPiece)
+            // iOS writes it in white with a soft shadow, which can't be read where the day starts later: the page's ink there.
+            total?.let {
+                val onBlue = pieces.any { p -> !p.overtime && p.start <= HoursWindow.start && p.end >= HoursWindow.start + 2 * 60 }
+                Text(
+                    it, fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Medium, color = if (onBlue) Color.White else PPInk.Ink,
+                    maxLines = 1, modifier = Modifier.padding(start = 6.dp).testTag("schedule.hours.onBar"),
+                )
+            }
+        }
         ClashAxis(HoursWindow, HoursLabels)
     }
 }

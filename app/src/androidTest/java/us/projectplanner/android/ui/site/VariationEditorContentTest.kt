@@ -125,6 +125,17 @@ class VariationEditorContentTest {
         assertTrue(calls.isEmpty())
     }
 
+    /** Known issue #1131: a photo out of the cloud may never come, so the page says it waits and can go on without it. */
+    @Test fun aPhotoOnItsWayIsSaidAndCanBeLetGo() {
+        var ui by mutableStateOf(full.copy(checkingFiles = true))
+        rule.setContent { VariationEditorContent(ui, actions, picker) }
+        reach("variationEditor.evidence.coming").assertTextEquals("Preparing\u2026")
+        reach("variationEditor.evidence.coming.stop").performClick()
+        assertEquals(listOf("stopWaiting()"), calls)
+        ui = full
+        rule.onNodeWithTag("variationEditor.evidence.coming").assertDoesNotExist()
+    }
+
     @Test fun filesAreListedAndRemoved() {
         var ui by mutableStateOf(full.copy(evidenceNotice = "The file itself is kept."))
         rule.setContent { VariationEditorContent(ui, actions, picker) }
@@ -400,6 +411,14 @@ class VariationEditorContentTest {
             listOf("setMaterial(${MaterialComposer("Cab", "", "m")})", "setMaterial(${MaterialComposer("Cab", "2", "no")})", "pickMaterial(${VariationMaterialHit("Cabinet", "box")})", "commitMaterial()"),
             calls,
         )
+    }
+
+    /** Failed before: no answer looked like no suggestions. */
+    @Test fun withoutTheRulesTheMaterialSaysSoAndOffersTryAgain() {
+        show(empty.copy(materialComposer = MaterialComposer("Cab", "", "no"), suggestionsUnavailable = true))
+        reach("variationEditor.material.suggestions.rulesUnavailable").assertTextEquals("Couldn't load the rules — try again")
+        reach("variationEditor.material.suggestions.retry").performClick()
+        assertEquals(listOf("retry()"), calls)
     }
 
     @Test fun aSubcontractorIsPickedFromTheOrganisationsList() {

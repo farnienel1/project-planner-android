@@ -61,6 +61,9 @@ sealed interface PersonalAuditNotice {
     /** `personalSiteAuditWriteFields` gave no document: Android's "This audit cannot be saved." (P130 (e)). */
     data object NotSaveable : PersonalAuditNotice
 
+    /** No signal, and the phone could not keep it: Android's line. */
+    data object NotKept : PersonalAuditNotice
+
     /** A save failed with no words: Android's generic line. */
     data object Failed : PersonalAuditNotice
 }
@@ -83,15 +86,17 @@ data class PersonalAuditFormUi(
     val photosGone: Int = 0,
     val progress: PersonalAuditProgress? = null,
     val notice: PersonalAuditNotice? = null,
-    /** `OFFLINE_ONLINE_ONLY_MESSAGE` while `offlineAvailability("personal_site_audits.save")` blocks Save. */
+    /** `OFFLINE_ONLINE_ONLY_MESSAGE` while `offlineAvailability("site_audit.submit")` blocks Save. */
     val offlineMessage: String? = null,
     /** The saved audit's id, once saved: the form closes. */
     val savedId: String? = null,
+    /** Kept on this phone until there is a signal (1.190.0, point 64): the form is locked and says so. */
+    val kept: Boolean = false,
     /** Saved on this phone, waiting for the server (known issue #128): the form is locked and says so. */
     val serverWait: ServerWaitState? = null,
 ) {
-    val canSave: Boolean get() = words != null && progress == null && offlineMessage == null && savedId == null && serverWait == null && photosComing == 0
-    val canEdit: Boolean get() = progress == null && savedId == null && serverWait == null
+    val canSave: Boolean get() = words != null && progress == null && offlineMessage == null && savedId == null && !kept && serverWait == null && photosComing == 0
+    val canEdit: Boolean get() = progress == null && savedId == null && !kept && serverWait == null
 
     companion object {
         /** The counter key of a top-level field, or of a photo's field ([photoId] given). */
@@ -134,6 +139,8 @@ class PersonalAuditFormController(
 
     /** Bumped by [close]: an [addPhoto] answer for an earlier form is not added to a later one. */
     private var generation = 0
+    /** Counts "Stop waiting", so a photo that was no longer waited for is not added when it comes. */
+    private var stops = 0
 
     /** Picked copies not in the draft yet (being checked, or waiting on Try again): deleted when the form closes. */
     private val unplaced = mutableSetOf<File>()
@@ -228,7 +235,7 @@ class PersonalAuditFormController(
         if (synchronously) files.forEach { it.delete() } else deleteFiles(files)
     }
 
-    /** Asks `offlineAvailability("personal_site_audits.save")` again (call when the connection changes). */
+    /** Asks `offlineAvailability("site_audit.submit")` again (call when the connection changes). */
     fun refreshGate() {
         scope.launch {
             val gate = editor.gate()
@@ -314,6 +321,7 @@ class PersonalAuditFormController(
     /** [standsForGone]: known already for a photo tried again; null reads [forGone] once the form is open. */
     private fun add(standsForGone: Boolean?, pick: suspend (refused: (String) -> Unit) -> UploadSource?) {
         val asked = generation
+        val stop = stops
         scope.launch {
             // After Android closed the app behind the camera, the photo is here before the form is open again.
             _ui.first { it != null }
@@ -321,15 +329,21 @@ class PersonalAuditFormController(
             val stands = standsForGone ?: forGone
             _ui.update { it?.copy(photosComing = it.photosComing + 1) }
             try {
-                pick { message -> if (asked == generation) photoRefused(message) }?.let { place(it, asked, stands) }
+                pick { message -> if (asked == generation && stop == stops) photoRefused(message) }?.let { place(it, asked, stop, stands) }
             } finally {
                 // A form opened since counts its own.
-                if (asked == generation) _ui.update { it?.copy(photosComing = it.photosComing - 1) }
+                if (asked == generation && stop == stops) _ui.update { it?.copy(photosComing = it.photosComing - 1) }
             }
         }
     }
 
-    private suspend fun place(source: UploadSource, asked: Int, forGone: Boolean) {
+    /** "Stop waiting": the form goes on without the photos on their way; each is deleted when it comes. */
+    fun stopWaiting() {
+        stops++
+        _ui.update { it?.copy(photosComing = 0) }
+    }
+
+    private suspend fun place(source: UploadSource, asked: Int, stop: Int, forGone: Boolean) {
         if (asked == generation) unplaced += source.file
         val takenAtMs = nowMs()
         val checked = when (val answer = editor.checkPhoto(source)) {
@@ -342,8 +356,8 @@ class PersonalAuditFormController(
             }
             else -> answer
         }
-        // The form closed (or closed and opened again) meanwhile: this copy belongs to no form now.
-        if (asked != generation || _ui.value == null) {
+        // The form closed (or closed and opened again) meanwhile, or no longer waits: this copy belongs to no form now.
+        if (asked != generation || stop != stops || _ui.value == null) {
             unplaced -= source.file
             deleteFile(source.file)
             return
@@ -420,8 +434,10 @@ class PersonalAuditFormController(
             it?.copy(
                 progress = null,
                 savedId = (outcome as? PersonalAuditOutcome.Saved)?.id,
+                kept = outcome == PersonalAuditOutcome.Kept,
                 notice = when (outcome) {
-                    is PersonalAuditOutcome.Saved -> null
+                    is PersonalAuditOutcome.Saved, PersonalAuditOutcome.Kept -> null
+                    PersonalAuditOutcome.NotKept -> PersonalAuditNotice.NotKept
                     is PersonalAuditOutcome.Offline -> PersonalAuditNotice.Text(outcome.message)
                     is PersonalAuditOutcome.Refused -> PersonalAuditNotice.Text(outcome.message)
                     PersonalAuditOutcome.RulesUnavailable -> PersonalAuditNotice.RulesUnavailable { save() }

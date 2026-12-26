@@ -22,6 +22,8 @@ internal class AddressReads(
     private val documents: Map<String, JsonObject> = emptyMap(),
     /** The documents the security rules will not show. */
     private val refused: Set<String> = emptySet(),
+    /** The company's email claims (`userEmails`), as stored. */
+    private val claims: List<StoredDocument> = emptyList(),
 ) : UserDeleteReads {
     /** Each read: the collection and what its documents must equal. */
     val asked = mutableListOf<Pair<String, List<Pair<String, String>>>>()
@@ -42,6 +44,7 @@ internal class AddressReads(
             "users" -> users
             "operatives" -> operatives
             "managers" -> managers
+            "userEmails" -> claims
             else -> error("not read: $collectionPath")
         }
         return ServerRead.Found(rows.filter { row -> equals.all { (key, value) -> row.data.text(key) == value } })

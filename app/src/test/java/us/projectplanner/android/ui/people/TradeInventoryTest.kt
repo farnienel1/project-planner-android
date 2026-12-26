@@ -13,6 +13,12 @@ class TradeInventoryTest {
         assertEquals("one trade once, whatever its case", listOf("Plumber"), of("plum", "PLUMBER", " plumber "))
     }
 
+    /** Known issue #682 (2), iOS `SubcontractorOperativeEditorSheet.tradeSuggestions`: eight at most, a trade typed whole among them. */
+    @Test fun anOperativesTradeOffersEightAndTheWholeTradeToo() {
+        assertEquals(listOf("Roofer"), TradeInventory.suggestions("roofer", emptyList(), most = 8, whole = true))
+        assertEquals(8, TradeInventory.suggestions("e", emptyList(), most = 8, whole = true).size)
+    }
+
     @Test fun sixAtMostAndNoneForAnEmptyBoxOrAWholeTrade() {
         assertEquals(6, of("e").size)
         assertEquals(emptyList<String>(), of("  "))

@@ -46,11 +46,15 @@ suspend fun RulebookEngine.taskFields(input: JsonObject): JsonObject? =
 suspend fun RulebookEngine.taskWriteFields(before: JsonObject?, next: JsonObject): JsonElement? =
     call("taskWriteFields", twArgs(before ?: JsonNull, next)).valueOrNull()
 
-/** [taskEditFields]: the fields for [taskWriteFields] (its `next`), and what the person is told in place of "Changes saved" (null: nothing). */
-data class TaskEditAnswer(val fields: JsonObject, val message: String?)
+/**
+ * [taskEditFields]: the fields for [taskWriteFields] (its `next`), and what the person is told in place of "Changes saved"
+ * (null: nothing). [refusal] (1.190.0, point 38): they completed a task whose checklist changed meanwhile and is not all
+ * ticked; nothing is written, and these words are said.
+ */
+data class TaskEditAnswer(val fields: JsonObject, val message: String?, val refusal: String? = null)
 
 /**
- * `taskEditFields({ stored, opened, next })` → `{ fields, message }` (RULEBOOK §34 "Two people on one task", 1.174.0): the
+ * `taskEditFields({ stored, opened, next })` → `{ fields, message, refusal? }` (RULEBOOK §34 "Two people on one task", 1.174.0): the
  * save of one task two people have open. Only what this person changed since their screen opened is in `fields`, laid over
  * the task as it is [stored] now; [opened] and [next] are [taskFields] of the task as the screen opened it and as they save
  * it. iOS: `taskEditFields(stored:opened:next:)` beside `taskFields`, the name web's v1.174.0 note proposes (iOS main has
@@ -59,10 +63,11 @@ data class TaskEditAnswer(val fields: JsonObject, val message: String?)
 suspend fun RulebookEngine.taskEditFields(stored: JsonObject, opened: JsonObject, next: JsonObject): TaskEditAnswer? {
     val answer = call("taskEditFields", twArgs(JsonObject(mapOf("stored" to stored, "opened" to opened, "next" to next)))).valueOrNull() as? JsonObject ?: return null
     val fields = answer["fields"] as? JsonObject ?: return null
-    return when (val message = answer["message"]) {
-        null, JsonNull -> TaskEditAnswer(fields, null)
-        else -> TaskEditAnswer(fields, message.twText() ?: return null)
+    fun words(name: String): TextOrNone? = when (val value = answer[name]) {
+        null, JsonNull -> TextOrNone(null)
+        else -> value.twText()?.let { TextOrNone(it) }
     }
+    return TaskEditAnswer(fields, (words("message") ?: return null).text, (words("refusal") ?: return null).text)
 }
 
 /**

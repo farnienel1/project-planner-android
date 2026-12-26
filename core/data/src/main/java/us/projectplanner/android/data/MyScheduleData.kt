@@ -64,6 +64,8 @@ data class ScheduleDay(
     val hours: DayTotalHours? = null,
     /** The day's other leave bookings after [leave], in `leaveDayKind`'s order (iOS lists each one). */
     val moreLeave: List<ScheduleLeave> = emptyList(),
+    /** What [hours] were worked out from: the bookings the server has, never one still waiting on this phone (RULEBOOK §2). */
+    val hoursFrom: List<PricedBooking> = attendance + onSite,
 )
 
 sealed interface MyScheduleState {
@@ -214,6 +216,8 @@ class MyScheduleData(
         val inputs: List<Flow<Any?>> = listOf(
             org.viewer, sources.organizationDocument, org.users, org.operatives, org.bookings, org.managerBookings,
             org.leave, org.jobs, org.managers, sources.decisions, sources.midnight, holidays, org.downloadStartUnanswered,
+            // The same two lists with this phone's waiting changes over them: the rows shown.
+            sources.bookings, sources.managerBookings,
         )
         val built = combine(inputs) { it.toList() }
             .mapLatest { values -> build(dayKey, values) }
@@ -240,7 +244,10 @@ class MyScheduleData(
         val unavailable = MyScheduleState.RulesUnavailable
         if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable } || decisions is DecisionsState.RulesUnavailable) return unavailable
         if (viewer !is ViewerState.Ready) return MyScheduleState.Loading
+        val overlaid = values.subList(13, 15).map { it as Live? }
+        if (overlaid.any { it is Live.RulesUnavailable }) return unavailable
         val rows = ScheduleSources.ready(*lists.toTypedArray()) ?: return MyScheduleState.Loading
+        val (shownBookings, shownManagerBookings) = ScheduleSources.ready(*overlaid.toTypedArray()) ?: return MyScheduleState.Loading
         val (orgDoc, users, operatives, bookings, managerBookings, leave, jobs) = Seven(rows)
         val managers = rows[7]
         val orgData = orgDoc.items.firstOrNull()
@@ -264,23 +271,20 @@ class MyScheduleData(
 
         // Mine: labour bookings under my booking ids, manager schedule bookings under my ids.
         val viewerIds = (read.viewer["ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content } ?: return unavailable
-        val labour = sources.onDays(bookings.items, dayBefore, weekEnd) ?: return unavailable
-        val mineLabour = labour.filter { row ->
-            val occupies = engine.bookingOccupiesDay(row["status"]) ?: return unavailable
-            occupies && (sources.idIn(row.text("operativeId"), read.allOwnBookingIds) ?: return unavailable)
-        }
-        val schedule = sources.onDays(managerBookings.items, dayBefore, weekEnd) ?: return unavailable
-        val mineSchedule = schedule.filter { row -> sources.idIn(row.text("userId"), viewerIds) ?: return unavailable }
-
         fun policyOn(key: String) = settings.getValue(key)["payrollPolicy"] ?: JsonNull
-        val pricedLabour = mineLabour.map { sources.price(it, it.text("dayKey")!!, policyOn(it.text("dayKey")!!)) ?: return unavailable }
-        val pricedSchedule = mineSchedule.map { sources.price(it, it.text("dayKey")!!, policyOn(it.text("dayKey")!!)) ?: return unavailable }
+        suspend fun own(labour: Live.Rows, schedule: Live.Rows) = ownRows(labour.items, schedule.items, dayBefore..weekEnd, read, viewerIds, ::policyOn)
+        // The rows shown have this phone's waiting changes in them. The day's hours and the clash marks are worked out from
+        // what the server has only (RULEBOOK §2, 1.190.0: "still not worked out from them").
+        val shown = own(shownBookings, shownManagerBookings) ?: return unavailable
+        val synced = if (shownBookings == bookings && shownManagerBookings == managerBookings) shown else own(bookings, managerBookings) ?: return unavailable
+        val mineLabour = (shown.labour + synced.labour).distinctBy { it.text("id") }
+        val mineSchedule = (shown.schedule + synced.schedule).distinctBy { it.text("id") }
 
         // Where each booking is (display only): the job's number and site name, or the location's name.
         val places = HashMap<String, String>()
         // Who may change it goes by the job the booking itself names, as Daily Overview: the label keeps the project.
-        val labourDocuments = storedOf(bookings, mineLabour)
-        val managerDocuments = storedOf(managerBookings, mineSchedule)
+        val labourDocuments = storedOf(shownBookings, shown.labour)
+        val managerDocuments = storedOf(shownManagerBookings, shown.schedule)
         val bookingJobs = HashMap<String, JsonObject>()
         for (b in mineLabour) {
             val id = b.text("id").orEmpty()
@@ -317,16 +321,17 @@ class MyScheduleData(
                 isToday = key == today,
                 leave = onLeave.firstOrNull(),
                 moreLeave = onLeave.drop(1),
-                attendance = pricedSchedule.filter { it.dayKey == key },
-                onSite = pricedLabour.filter { it.dayKey == key },
+                attendance = shown.pricedSchedule.filter { it.dayKey == key },
+                onSite = shown.pricedLabour.filter { it.dayKey == key },
+                hoursFrom = (synced.pricedSchedule + synced.pricedLabour).filter { it.dayKey == key },
             )
         }
 
         // "Total hours" for each day, asked for the whole week at once.
-        val hours = engine.scheduleDayHours(plainDays.map { hoursInput(it, policyOn(it.dayKey) as? JsonObject ?: return unavailable) }, zone) ?: return unavailable
+        val hours = engine.scheduleDayHours(dayKeys.map { hoursInput(it, synced, policyOn(it) as? JsonObject ?: return unavailable) }, zone) ?: return unavailable
         val days = plainDays.zip(hours) { day, h -> day.copy(hours = h) }
 
-        val markers = markers(orgData, settings.getValue(weekStart), mineLabour, mineSchedule, places, users.items, operatives.items, jobs.items, managers.items, decisions, read, viewerIds, now)
+        val markers = markers(orgData, settings.getValue(weekStart), synced.labour, synced.schedule, places, users.items, operatives.items, jobs.items, managers.items, decisions, read, viewerIds, now)
             ?: return unavailable
         return MyScheduleState.Ready(
             todayKey = today,
@@ -373,19 +378,41 @@ class MyScheduleData(
         }
     }
 
+    /** The person's own bookings of the days asked for, and what each is worth. */
+    private class OwnRows(val labour: List<JsonObject>, val schedule: List<JsonObject>, val pricedLabour: List<PricedBooking>, val pricedSchedule: List<PricedBooking>)
+
+    /** Mine of [labour] and [schedule] in [days]: labour bookings under my booking ids, manager schedule bookings under my ids. Null: no answer. */
+    private suspend fun ownRows(
+        labour: List<JsonObject>, schedule: List<JsonObject>, days: ClosedRange<String>, read: ReadViewer, viewerIds: List<String>, policyOn: (String) -> JsonElement,
+    ): OwnRows? {
+        val mineLabour = (sources.onDays(labour, days.start, days.endInclusive) ?: return null).filter { row ->
+            val occupies = engine.bookingOccupiesDay(row["status"]) ?: return null
+            occupies && (sources.idIn(row.text("operativeId"), read.allOwnBookingIds) ?: return null)
+        }
+        val mineSchedule = (sources.onDays(schedule, days.start, days.endInclusive) ?: return null)
+            .filter { row -> sources.idIn(row.text("userId"), viewerIds) ?: return null }
+        return OwnRows(
+            mineLabour, mineSchedule,
+            mineLabour.map { sources.price(it, it.text("dayKey")!!, policyOn(it.text("dayKey")!!)) ?: return null },
+            mineSchedule.map { sources.price(it, it.text("dayKey")!!, policyOn(it.text("dayKey")!!)) ?: return null },
+        )
+    }
+
     /**
-     * What [scheduleDayHours] is asked for [day]: the bookings shown on it, each under the id it is stored with (the
-     * rulebook said they are the viewer's), and what the pay rule said of each, for the day's overtime line.
+     * What [scheduleDayHours] is asked for [dayKey]: the bookings the server has on it, each under the id it is stored with
+     * (the rulebook said they are the viewer's), and what the pay rule said of each, for the day's overtime line.
      */
-    private fun hoursInput(day: ScheduleDay, policy: JsonObject): ScheduleDayHoursInput {
-        val rows = day.onSite.map { ScheduleQuickAddData.dayRow(it.booking, "operativeId", day.dayKey) } +
-            day.attendance.map { ScheduleQuickAddData.dayRow(it.booking, "userId", day.dayKey) }
+    private fun hoursInput(dayKey: String, synced: OwnRows, policy: JsonObject): ScheduleDayHoursInput {
+        val onSite = synced.pricedLabour.filter { it.dayKey == dayKey }
+        val attendance = synced.pricedSchedule.filter { it.dayKey == dayKey }
+        val rows = onSite.map { ScheduleQuickAddData.dayRow(it.booking, "operativeId", dayKey) } +
+            attendance.map { ScheduleQuickAddData.dayRow(it.booking, "userId", dayKey) }
         return ScheduleDayHoursInput(
-            dayKey = day.dayKey,
+            dayKey = dayKey,
             personIds = rows.mapNotNull { it.text("personId") }.distinct(),
             bookings = rows,
             policy = policy,
-            results = (day.onSite + day.attendance).map { it.result },
+            results = (onSite + attendance).map { it.result },
         )
     }
 

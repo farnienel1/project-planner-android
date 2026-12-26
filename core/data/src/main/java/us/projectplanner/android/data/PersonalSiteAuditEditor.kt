@@ -1,5 +1,8 @@
 package us.projectplanner.android.data
 
+import java.io.File
+import java.time.Instant
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.StateFlow
@@ -13,8 +16,8 @@ import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.LateServerAnswer
 import us.projectplanner.android.data.write.ServerConfirmation
-import us.projectplanner.android.data.write.afterwardsScope
 import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.data.write.afterwardsScope
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
@@ -27,23 +30,12 @@ import us.projectplanner.android.rulebook.personalSiteAuditsCollection
 import us.projectplanner.android.rulebook.siteAuditFieldLimitError
 import us.projectplanner.android.rulebook.siteAuditPhotoObjectPath
 import us.projectplanner.android.rulebook.taskViewerRole
-import java.time.Instant
-import java.util.UUID
-
-/**
- * The stable offline action id of saving a personal site audit (wave 7 plan, P141). The rulebook does not list it in
- * `OFFLINE_ACTIONS` yet, so `offlineAvailability` answers online only, as iOS (online only; owner decision 10 queues
- * project site audits only, with P10).
- */
-object PersonalSiteAuditActions {
-    const val SAVE = "personal_site_audits.save"
-}
 
 /** The Storage upload kind of a personal site audit photo (`STORED_FILE_KINDS`): photos only, 10 MB. */
 const val PERSONAL_SITE_AUDIT_KIND = "personal_site_audit"
 
 /** `siteAuditPhotoObjectPath`'s kind for a personal audit's photos. */
-private const val PERSONAL_PHOTO_PATH_KIND = "personal"
+internal const val PERSONAL_PHOTO_PATH_KIND = "personal"
 
 /**
  * One photo of a new personal audit (iOS `PersonalSiteAuditDraftPhoto`): the picked bytes on disk ([source], location
@@ -87,7 +79,13 @@ sealed interface PersonalAuditOutcome {
     /** Saved as `personalSiteAudits/{id}`. */
     data class Saved(val id: String) : PersonalAuditOutcome
 
-    /** Offline: [message] is `OFFLINE_ONLINE_ONLY_MESSAGE`. Nothing uploaded or written. */
+    /** No signal: kept on this phone with its photos, and sent when there is one ([SiteAuditSender.keepPersonal]). */
+    data object Kept : PersonalAuditOutcome
+
+    /** No signal, and the phone could not keep it (no space). Nothing uploaded or written. */
+    data object NotKept : PersonalAuditOutcome
+
+    /** Offline and the rulebook says online only: [message] is its words. Nothing uploaded or written. */
     data class Offline(val message: String) : PersonalAuditOutcome
 
     /** No rulebook answer: "Couldn't load the rules — try again". */
@@ -119,7 +117,8 @@ sealed interface PersonalAuditOutcome {
  * (`PersonalSiteAuditViews.swift` :452–495) and `FirebaseBackend+PayeClaims.swift` (`uploadPersonalSiteAuditPhoto`,
  * `discardPersonalSiteAuditPhotos`, `savePersonalSiteAudit`).
  *
- * 1. Online only (`offlineAvailability("personal_site_audits.save")`, `OFFLINE_ONLINE_ONLY_MESSAGE`).
+ * 1. `offlineAvailability("site_audit.submit")`, the one name for a new audit, a job's or a personal one (§2, 1.190.0 point
+ *    64). Without a signal it is checked, then kept on this phone and sent by [SiteAuditSender]; the rest is with one.
  * 2. Before any upload: `personalSiteAuditValidationError` on the shape (items as `{ id, title }`), then
  *    `siteAuditFieldLimitError` of the title and of each photo's title, location and comments.
  * 3. A new random id for the audit and one created moment ([nowMs], UTC); each photo goes to
@@ -150,16 +149,21 @@ class PersonalSiteAuditEditor(
      * person who saved (known issue #128). Null: not checked (JVM tests).
      */
     private val signedInUid: (() -> String?)? = null,
+    /** [SiteAuditSender.keepPersonal]: keeps an audit, with each item's photo file, until there is a signal; false when it could not. */
+    private val keep: suspend (session: Session, audit: SiteAuditDraft, photos: Map<String, File>) -> Boolean = { _, _, _ -> false },
 ) {
     /** Whether Save may be pressed now. */
-    suspend fun gate(): ActionGate = gate.gate(PersonalSiteAuditActions.SAVE, online.value)
+    suspend fun gate(): ActionGate = gate.gate(SiteAuditSender.OFFLINE_ACTION, online.value)
 
-    /** The pick-time check of one photo (`photoPrepareRefusal`, `uploadAllowed` for `personal_site_audit`). */
-    suspend fun checkPhoto(source: UploadSource): UploadCheckResult = uploader.check(PERSONAL_SITE_AUDIT_KIND, source)
+    /**
+     * The pick-time check of one photo, which is redrawn before it is kept: its type and bytes (`uploadAllowed` for
+     * `personal_site_audit`) and `photoPrepareRefusal`. The cap is for the photo as it is sent ([StorageUploader.upload]).
+     */
+    suspend fun checkPhoto(source: UploadSource): UploadCheckResult = uploader.checkPick(PERSONAL_SITE_AUDIT_KIND, source)
 
     /** Before a picked photo is copied, when the picker told its size: `uploadAllowed` without bytes. Null: go on. */
     suspend fun checkPhotoBeforeCopy(fileName: String, declaredType: String?, sizeBytes: Long): UploadCheckResult? =
-        uploader.checkBeforeCopy(PERSONAL_SITE_AUDIT_KIND, fileName, declaredType, sizeBytes)
+        uploader.checkPickBeforeCopy(PERSONAL_SITE_AUDIT_KIND, fileName, declaredType, sizeBytes)
 
     /**
      * The checks before any upload, as iOS `submit`: `personalSiteAuditValidationError` of the shape (no path context),
@@ -189,6 +193,7 @@ class PersonalSiteAuditEditor(
         }
         val check = draftError(draft) ?: return PersonalAuditOutcome.RulesUnavailable
         check.value?.let { return PersonalAuditOutcome.Refused(it) }
+        if (!online.value) return keepForLater(session, draft)
         val collection = engine.personalSiteAuditsCollection()?.takeIf { it.isNotBlank() } ?: return PersonalAuditOutcome.RulesUnavailable
         val org = session.organizationId
         val uid = session.uid
@@ -214,13 +219,7 @@ class PersonalSiteAuditEditor(
                     UploadOutcome.RulesUnavailable -> return PersonalAuditOutcome.RulesUnavailable
                     is UploadOutcome.Failed -> return PersonalAuditOutcome.Failed(outcome.message)
                 }
-                items += JsonObject(
-                    mapOf(
-                        "id" to JsonPrimitive(photo.id), "title" to JsonPrimitive(photo.title),
-                        "location" to JsonPrimitive(photo.location), "comments" to JsonPrimitive(photo.comments),
-                        "imagePath" to JsonPrimitive(path), "takenAtMs" to JsonPrimitive(photo.takenAtMs),
-                    ),
-                )
+                items += personalAuditItem(photo.id, photo.title, photo.location, photo.comments, path, photo.takenAtMs)
             }
             onProgress(PersonalAuditProgress.Saving)
             val full = shape(draft, items)
@@ -256,6 +255,22 @@ class PersonalSiteAuditEditor(
         }
     }
 
+    /** Kept under the id and the moment it will be saved with, so sending it twice can only write the same audit. */
+    private suspend fun keepForLater(session: Session, draft: PersonalAuditDraft): PersonalAuditOutcome {
+        val now = nowMs()
+        val audit = SiteAuditDraft(
+            newId(), draft.type, draft.date, draft.authorName, SiteAuditDraftJob("", PERSONAL_AUDIT, draft.jobNumber, draft.jobName), draft.customTitle,
+            draft.photos.mapIndexed { index, photo ->
+                SiteAuditDraftItem(
+                    photo.id, photo = "", fileName = photo.source.fileName, declaredType = photo.source.declaredType, takenAtMs = photo.takenAtMs,
+                    place = index, title = photo.title, comments = photo.comments, location = photo.location,
+                )
+            },
+            nextPlace = draft.photos.size, updatedAtMs = now, createdAtMs = now, submittedAtMs = now,
+        )
+        return if (keep(session, audit, draft.photos.associate { it.id to it.source.file })) PersonalAuditOutcome.Kept else PersonalAuditOutcome.NotKept
+    }
+
     /**
      * The server's late answer to a held audit; a refusal deletes its photos where `fileDeletePermission` allows. The
      * answer is returned first and the photos dealt with after it, app-wide.
@@ -288,15 +303,26 @@ class PersonalSiteAuditEditor(
         uploader.deleteEach(allowed) { stillSignedIn(session) }
     }
 
-    /** The draft as the rulebook reads it (iOS `draft(_:)`). */
-    private fun shape(draft: PersonalAuditDraft, items: List<JsonObject>): JsonObject = JsonObject(
-        mapOf(
-            "jobNumber" to JsonPrimitive(draft.jobNumber), "jobName" to JsonPrimitive(draft.jobName),
-            "type" to JsonPrimitive(draft.type), "customTitle" to JsonPrimitive(draft.customTitle), "date" to JsonPrimitive(draft.date),
-            "authorName" to JsonPrimitive(draft.authorName), "items" to JsonArray(items),
-        ),
-    )
+    private fun shape(draft: PersonalAuditDraft, items: List<JsonObject>): JsonObject =
+        personalAuditShape(draft.jobNumber, draft.jobName, draft.type, draft.customTitle, draft.date, draft.authorName, items)
 }
+
+/** The draft as the rulebook reads it (iOS `draft(_:)`). */
+internal fun personalAuditShape(jobNumber: String, jobName: String, type: String, customTitle: String, date: String, authorName: String, items: List<JsonObject>) = JsonObject(
+    mapOf(
+        "jobNumber" to JsonPrimitive(jobNumber), "jobName" to JsonPrimitive(jobName),
+        "type" to JsonPrimitive(type), "customTitle" to JsonPrimitive(customTitle), "date" to JsonPrimitive(date),
+        "authorName" to JsonPrimitive(authorName), "items" to JsonArray(items),
+    ),
+)
+
+/** One uploaded photo of it. */
+internal fun personalAuditItem(id: String, title: String, location: String, comments: String, imagePath: String, takenAtMs: Long) = JsonObject(
+    mapOf(
+        "id" to JsonPrimitive(id), "title" to JsonPrimitive(title), "location" to JsonPrimitive(location), "comments" to JsonPrimitive(comments),
+        "imagePath" to JsonPrimitive(imagePath), "takenAtMs" to JsonPrimitive(takenAtMs),
+    ),
+)
 
 /**
  * The "Taken" text of each moment (UTC ms; null for none): `dayKeyInOrganizationZone(iso, zone)` then `taskDateText`,

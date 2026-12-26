@@ -10,6 +10,9 @@
     <!-- Android only: every record, whatever its status (known issue #483). -->
     <string name="person_leave_records_title">All annual leave</string>
     <string name="person_leave_records_empty">No annual leave booked or requested.</string>
+    <!-- iOS `leaveListCard` and `futureApprovedList`: what the red ✕ on a line is called aloud. -->
+    <string name="person_leave_remove_row">Remove annual leave booking</string>
+    <string name="person_leave_delete_row">Delete annual leave</string>
     <string name="person_leave_report">Annual leave report</string>
     <!-- A Team person's balance (iOS OperativeAnnualLeaveCalendarView: AnnualLeaveBalanceHero, pendingCaption "Awaiting approval"). -->
     <string name="person_leave_balance_awaiting">Awaiting approval</string>

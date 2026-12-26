@@ -58,9 +58,9 @@ class OwnPayTypeTest {
     }
     private val profiles = types.mapValues { (_, type) -> json("""{"employmentType":"$type"}""") }
 
-    private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
+    private val rules: Map<String, (JsonArray) -> JsonElement> = figureDateAnswers + mapOf<String, (JsonArray) -> JsonElement>(
         *otherCompanyAnswers,
-        "parseUserDocument" to { a -> JsonObject(mapOf("id" to a[0], "employmentType" to JsonPrimitive("self_employed")) + a[1].jsonObject) },
+        "parseUserDocument" to { a -> JsonObject(mapOf("id" to a[0], "employmentType" to JsonPrimitive("self_employed")) + readEmploymentChange(a[1].jsonObject)) },
         "securitySwitchOn" to { a -> JsonPrimitive(((a[0] as? JsonObject)?.get(a[2].jsonPrimitive.content) as? JsonPrimitive)?.content == "true") },
         "operativeOwnLeaveEnabled" to { JsonPrimitive(false) },
         "dayKeyInOrganizationZone" to { JsonPrimitive("2026-12-08") },
@@ -144,6 +144,7 @@ class OwnPayTypeTest {
         "timesheetVersionsForPeriod" to { empty },
         "timesheetDocumentId" to { JsonPrimitive("timesheet_1") },
         "selectableTimesheetPaymentRunPeriods" to { empty },
+        "payRunListStartDayKey" to { JsonNull },
         "parsePayeClaimReportDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
         "payeClaimReportRows" to { json("""{"period":"26 Oct – 25 Nov","totalAmount":"£120.00","itemCount":1,"generated":"11 Dec 2026, 12:00 by Pia"}""") },
         "parseOvertimeReportDocument" to { a -> JsonObject(mapOf("id" to a[0], "start" to JsonPrimitive("2026-10-26"), "end" to JsonPrimitive("2026-11-25"))) },

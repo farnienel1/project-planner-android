@@ -402,6 +402,7 @@ class AnnualLeaveData(
      */
     private val payRecord: Flow<LeavePayRecord> = reads
         .payRecord(listOf(session.uid) + ((session.user["formerUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.trim()?.ifEmpty { null } }.orEmpty()))
+        .answerStands(LeavePayRecord.Loading) { it != LeavePayRecord.RulesUnavailable }
         .shareIn(scope, sharing, 1)
 
     /**
@@ -412,6 +413,7 @@ class AnnualLeaveData(
      */
     private val adjustments: Flow<LeaveAdjustments> = reads.adjustments(listOf(session.uid))
         .onStart { emit(LeaveAdjustments.Loading) }
+        .answerStands(LeaveAdjustments.Loading) { it is LeaveAdjustments.Rows }
         .shareIn(scope, sharing, 1)
 
     private val organizationDocument: Flow<Live> = listener.listenOrganization(session.organizationId)

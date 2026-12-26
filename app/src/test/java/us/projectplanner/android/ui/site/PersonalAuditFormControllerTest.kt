@@ -154,6 +154,7 @@ class PersonalAuditFormControllerTest {
         drawable: Boolean = true,
         online: Boolean = true,
         redrawHold: CompletableDeferred<Unit>? = null,
+        keeps: Boolean = true,
     ): Rig {
         val engine = Engine(answers(extra).let { if (uploadRules) it else it - "uploadAllowed" })
         val sink = Sink()
@@ -161,6 +162,7 @@ class PersonalAuditFormControllerTest {
         val editor = PersonalSiteAuditEditor(
             engine, FirestoreWriter(engine, sink, PendingWrites()), StorageUploader(engine, store, io = Dispatchers.Unconfined),
             OfflineGate(engine), MutableStateFlow(online), nowMs = { 5_000L }, newId = { "a1" }, afterwards = afterwards(),
+            keep = { _, _, _ -> keeps },
         )
         var ids = 0
         val form = PersonalAuditFormController(engine, editor, session, this, redraw = { _, spec, stamp -> redrawHold?.await(); redrawn += spec to stamp; drawable }, unreadable = UNREADABLE, nowMs = { 1_000L }, newId = { "p${++ids}" })
@@ -195,6 +197,25 @@ class PersonalAuditFormControllerTest {
         assertEquals("1970-01-01T00:00:01Z", today[0].jsonPrimitive.content)
         assertEquals("Europe/London", today[1].jsonPrimitive.content)
         assertTrue(ui.canSave)
+    }
+
+    /** 1.190.0, point 64: without a signal Save keeps it on the phone; the form says so, locked, until it is closed. */
+    @Test
+    fun withoutASignalSaveKeepsItAndSaysSo() = runTest {
+        for (keeps in listOf(true, false)) {
+            val r = rig(extra = mapOf("offlineAvailability" to { _ -> s("allowedOffline") }), online = false, keeps = keeps)
+            r.form.open()
+            advanceUntilIdle()
+            assertTrue(r.form.ui.value!!.canSave)
+            r.form.save()
+            advanceUntilIdle()
+            val ui = r.form.ui.value!!
+            assertEquals(keeps, ui.kept)
+            assertEquals("changed and saved again only when it was not kept", !keeps, ui.canEdit && ui.canSave)
+            assertEquals(if (keeps) null else PersonalAuditNotice.NotKept, ui.notice)
+            assertNull(ui.savedId)
+            assertTrue(r.sink.sets.isEmpty() && r.store.puts.isEmpty())
+        }
     }
 
     /** P79 (a): the author of a person with no name is their email (`personSignatureName`; iOS `fullName`, else email). */
@@ -484,6 +505,28 @@ class PersonalAuditFormControllerTest {
         advanceUntilIdle()
         assertEquals(listOf("Hall.jpg"), r.form.ui.value!!.draft.photos.map { it.source.fileName })
         assertTrue(r.form.ui.value!!.canSave)
+    }
+
+    /** "Stop waiting" (known issue #1131): the form goes on without the photo, which is not added when it comes after all. */
+    @Test
+    fun aPhotoOnItsWayCanBeLetGo() = runTest {
+        val r = rig()
+        r.form.open()
+        advanceUntilIdle()
+        val copied = CompletableDeferred<File?>()
+        r.form.libraryPhoto(UNREADABLE, { PickedFacts("Hall.jpg", 4, "image/jpeg") }) { copied.await() }
+        advanceUntilIdle()
+        assertFalse(r.form.ui.value!!.canSave)
+        r.form.stopWaiting()
+        assertEquals(0, r.form.ui.value!!.photosComing)
+        assertTrue(r.form.ui.value!!.canSave)
+        // One picked after it is waited for by itself.
+        r.form.libraryPhoto(UNREADABLE, { PickedFacts("Roof.jpg", 4, "image/jpeg") }) { photoFile().file }
+        copied.complete(photoFile().file)
+        advanceUntilIdle()
+        assertEquals(listOf("Roof.jpg"), r.form.ui.value!!.draft.photos.map { it.source.fileName })
+        assertEquals(0, r.form.ui.value!!.photosComing)
+        assertEquals(null, r.form.ui.value!!.photoError)
     }
 
     /** One that cannot be read or copied, and one over the cap (never copied), say so and hold Save up no longer. */

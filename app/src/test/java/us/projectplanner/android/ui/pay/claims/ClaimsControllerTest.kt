@@ -771,6 +771,30 @@ class ClaimsControllerTest {
         awaitDeleted(file)
     }
 
+    /** "Stop waiting" (known issue #1131): Save is there again without the photo, which is deleted when it comes after all. */
+    @Test
+    fun aPhotoOnItsWayCanBeLetGo() = runTest {
+        val engine = Engine(allowedAs("image/jpeg"))
+        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "priceWork", claims), this, asPicked, photoName, NOT_CHECKED)
+        readyPriceWork(form)
+        val late = CompletableDeferred<File>()
+        val none = CompletableDeferred<Unit>()
+        form.addEvidence { PendingClaimEvidence(UploadSource(late.await(), "camera.jpg", null, true), "Photo 1", "photo") }
+        form.addEvidence { refused -> none.await(); refused("unreadable"); null }
+        advanceUntilIdle()
+        assertTrue(!form.ui.value!!.canSave)
+        form.stopWaiting()
+        assertTrue(form.ui.value!!.canSave)
+        val file = pick(".jpg")
+        late.complete(file)
+        none.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(form.ui.value!!.pending.isEmpty())
+        assertEquals(null, form.ui.value!!.evidenceError)
+        assertEquals(0, form.ui.value!!.addingEvidence)
+        awaitDeleted(file)
+    }
+
     /** The count goes back down when the screen's work throws or is cancelled, so Save never stays off for good. */
     @Test
     fun theCountGoesBackWhenTheScreensWorkFailsOrIsCancelled() = runTest {

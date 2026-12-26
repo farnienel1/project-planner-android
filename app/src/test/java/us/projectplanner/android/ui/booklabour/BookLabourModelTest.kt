@@ -75,7 +75,6 @@ import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
-import us.projectplanner.android.R
 
 /**
  * Book labour without Android (S7; iOS `BookLabourFlowView`): the list's states, single and multi-select, Other's gate,
@@ -962,20 +961,20 @@ class BookLabourModelTest {
         assertEquals("the refusal with its reason, not the booking made", listOf<LateReason>(LateReason.Words("Max is on leave")), refusals)
     }
 
-    /** A Replace that worked on a day of a signed timesheet: its warning was the page's only, so it was lost with the page. */
+    /** "Cancel" on the question before a Replace on a signed timesheet: that nothing was saved is said wherever the person is. */
     @Test
-    fun aReplacesSignedTimesheetWarningIsSaidOverTheAppOnceThePageHasClosed() = runTest(UnconfinedTestDispatcher()) {
+    fun aReplaceStoppedAtItsQuestionIsSaidOverTheAppOnceThePageHasClosed() = runTest(UnconfinedTestDispatcher()) {
         for (closes in listOf(true, false)) {
             val told = mutableListOf<LateReason>()
             var open = true
-            val saver = Saver(plan = { plan() }, report = { BookingSaveReport(CONFIRMED, replaceWarning = "This day is on a signed timesheet.") })
+            val saver = Saver(plan = { plan() }, report = { BookingSaveReport(outcome(BookingSaveOutcomeText.NOT_SAVED, "Booking not saved", "Not replaced — nothing was saved.")) })
                 .apply { hold = CompletableDeferred() }
             val h = backgroundScope.harness(Source(snapshot()), saver, pageOpen = { open }) { told += it }
             bookMaxToTheOffice(h)
             open = !closes
             saver.hold!!.complete(Unit)
             advanceUntilIdle()
-            assertEquals("closed $closes", if (closes) listOf<LateReason>(LateReason.Warning(R.string.booking_deleted, "This day is on a signed timesheet.")) else emptyList(), told)
+            assertEquals("closed $closes", if (closes) listOf<LateReason>(LateReason.Words("Not replaced — nothing was saved.")) else emptyList(), told)
             assertEquals("closed $closes: the page says it itself while it is open", !closes, h.model.alert.value != null)
         }
     }
@@ -1913,7 +1912,7 @@ class BookLabourModelTest {
         val reports = listOf(
             BookingSaveReport(outcome(BookingSaveOutcomeText.PENDING_SYNC, "Booking saved — Pending sync", "Saved on this phone.")),
             BookingSaveReport(outcome(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "Some bookings not saved", "Max is on leave")),
-            BookingSaveReport(CONFIRMED, replaceWarning = "The old booking is still there."),
+            BookingSaveReport(CONFIRMED),
         )
         for (report in reports) {
             val saver = Saver(plan = { plan() }, report = { report })

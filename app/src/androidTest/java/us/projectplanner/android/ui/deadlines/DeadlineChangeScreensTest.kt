@@ -34,6 +34,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.DeadlinePerson
 import us.projectplanner.android.data.DeadlineSave
 import us.projectplanner.android.rulebook.DeadlineListChoices
 import us.projectplanner.android.ui.AskedKeyboard
@@ -44,6 +45,10 @@ import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.dates.OrgCalendarForTests
+import us.projectplanner.android.ui.dates.WithOrgCalendar
+import us.projectplanner.android.ui.dates.assertCalendarFits
+import us.projectplanner.android.ui.dates.waitForDayGrid
 import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.tapOnceStillAfter
@@ -343,6 +348,19 @@ class DeadlineChangeScreensTest {
         rule.onNodeWithTag("deadlineForm.due.value", useUnmergedTree = true).assertTextEquals("Choose a day")
     }
 
+    /** `deadlineFormKept` (1.190.0, points 39 and 40): somebody the list no longer offers stays ticked, says why, and can be taken off. */
+    @Test fun somebodyKeptOnAnEditedDeadlineSaysSo() {
+        val gone = DeadlinePerson("u-gone", "Gil Gone", "Already on this deadline", isLive = false)
+        var ui by mutableStateOf(DeadlineSample.form(edit = true).let { it.copy(people = listOf(gone) + it.people, fields = it.fields.copy(people = listOf("u-al", "u-gone"))) })
+        rule.setContent { DeadlineFormContent(ui, onClose = {}, onChange = { ui = ui.copy(fields = it) }, onStart = {}, onRefresh = {}, onSave = {}) }
+        rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag("deadlineForm.people"))
+        rule.onNodeWithTag("deadlineForm.person.u-gone").performScrollTo().assertIsOn()
+        rule.onNodeWithText("Already on this deadline", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("deadlineForm.person.u-gone").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("u-al"), ui.fields.people)
+    }
+
     @Test fun rescheduleShowsThePreviewAndWaitsForAReason() {
         var ui by mutableStateOf(DeadlineSample.move(hold = DeadlineSave.Refused("Choose a reason for the new date.")))
         rule.setContent { DeadlineRescheduleContent(ui, { events += "close" }, { events += "day $it" }, { events += it }, { events += it }, {}, { events += "confirm" }) }
@@ -359,6 +377,15 @@ class DeadlineChangeScreensTest {
         ui = ui.copy(hold = null)
         rule.onNodeWithTag("deadlineMove.confirm").performClick()
         assertEquals(listOf("Access", "confirm"), events)
+    }
+
+    /** Known issue #930 (2): iOS has the calendar open on the page; a tap on a day is the day it moves to. */
+    @Test fun rescheduleHasItsCalendarOnThePage() {
+        rule.setContent { WithOrgCalendar(OrgCalendarForTests.calendar()) { DeadlineRescheduleContent(DeadlineSample.move(), {}, { events += "day $it" }, {}, {}, {}, {}) } }
+        rule.onNodeWithTag("deadlineMove.page").performScrollToNode(hasTestTag("deadlineMove.calendar"))
+        rule.waitForDayGrid("December 2026")
+        rule.onNodeWithTag("deadlineMove.calendar.day.2026-12-17").performScrollTo().performClick()
+        assertEquals(listOf("day 2026-12-17"), events)
     }
 
     /** iOS `impactWarning`: only while the day picked is later than the day it has. */
@@ -612,6 +639,17 @@ class DeadlineChangeScreensTest {
             if (condition.dark) rule.textOf("deadlineMove.waiting").assertStandsOutInDark()
             body.performScrollToNode(hasTestTag("deadlineMove.reason.Other"))
             rule.assertTextsNotCut("deadlineMove.reason.Preceding trade")
+        }
+    }
+
+    /** Known issue #930 (2): the calendar on the page itself, whole on every phone (the check above has no organisation, so none). */
+    @Test fun reschedulesCalendarIsWholeOnEveryPhone() {
+        val calendar = OrgCalendarForTests.calendar()
+        rule.showUnderEachCondition(content = { WithOrgCalendar(calendar) { DeadlineRescheduleContent(DeadlineSample.move(), {}, {}, {}, {}, {}, {}) } }) { condition ->
+            rule.onNodeWithTag("deadlineMove.page").performScrollToNode(hasTestTag("deadlineMove.calendar"))
+            rule.assertCalendarFits("deadlineMove.calendar")
+            rule.onNodeWithTag("deadlineMove.calendar.day.2026-12-12").assertUsable()
+            if (condition.dark) rule.textOf("deadlineMove.calendar.day.2026-12-12").assertStandsOutInDark()
         }
     }
 

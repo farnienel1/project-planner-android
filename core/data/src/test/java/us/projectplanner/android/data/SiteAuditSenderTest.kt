@@ -31,6 +31,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.FakeSink
@@ -49,6 +50,7 @@ import us.projectplanner.android.data.write.cannedWriteRules
 class SiteAuditSenderTest {
     private class FakeStore : ObjectStore {
         val puts = mutableListOf<String>()
+        val bytes = mutableListOf<List<Byte>>()
         val deletes = mutableListOf<String>()
         var failing: String? = null
         var hangs = false
@@ -56,6 +58,7 @@ class SiteAuditSenderTest {
         var stuck: CompletableDeferred<Unit>? = null
         override suspend fun put(path: String, file: File, contentType: String) {
             puts += path
+            bytes += file.readBytes().toList()
             stuck?.let { withContext(NonCancellable) { it.await() } }
             if (hangs) awaitCancellation()
             failing?.let { if (path.endsWith(it)) throw IllegalStateException("Storage refused") }
@@ -89,10 +92,13 @@ class SiteAuditSenderTest {
         "imageDimensionsFromHeader" to { _ -> JsonNull },
         "photoPrepareRefusal" to { _ -> JsonNull },
         "UPLOAD_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
-        "detectUploadContentType" to { _ -> text("image/jpeg") },
+        "detectUploadContentType" to { a -> text(if ((a[0] as JsonArray).firstOrNull()?.jsonPrimitive?.content == "71") "image/heic" else "image/jpeg") },
+        "SITE_AUDIT_PHOTO_SPEC" to { _ -> obj("maxLongEdge" to JsonPrimitive(1920), "quality" to JsonPrimitive(0.85)) },
+        "siteAuditPhotoStampText" to { a -> text("stamp ${a[0].jsonPrimitive.content} ${a[1].jsonPrimitive.content}") },
         "uploadAllowed" to { a ->
             val kind = a[0].jsonObject["kind"]!!.jsonPrimitive.content
-            if (kind == "site_audit_photo" && a[0].jsonObject["sizeBytes"]!!.jsonPrimitive.long > cap) obj("allowed" to JsonPrimitive(false), "reason" to text("size"), "message" to text("This file is too large."))
+            if (kind == "personal_site_audit") obj("allowed" to JsonPrimitive(true), "contentType" to text("image/jpeg"))
+            else if (kind == "site_audit_photo" && a[0].jsonObject["sizeBytes"]!!.jsonPrimitive.long > cap) obj("allowed" to JsonPrimitive(false), "reason" to text("size"), "message" to text("This file is too large."))
             else if (kind == "site_audit_photo") obj("allowed" to JsonPrimitive(true), "contentType" to text("image/jpeg"))
             else obj("allowed" to JsonPrimitive(false), "reason" to text("kind"), "message" to text("wrong kind $kind"))
         },
@@ -114,6 +120,11 @@ class SiteAuditSenderTest {
                 else -> JsonNull
             }
         },
+        "PERSONAL_SITE_AUDITS_COLLECTION" to { _ -> text("personalSiteAudits") },
+        "personalSiteAuditWriteFields" to { a ->
+            val i = a[0].jsonObject
+            if (builds) obj("ownerUserId" to i["ownerUserId"]!!, "jobName" to i["draft"]!!.jsonObject["jobName"]!!, "items" to i["draft"]!!.jsonObject["items"]!!) else JsonNull
+        },
         "siteAuditFieldLimitError" to { a ->
             a[0].jsonObject.entries.firstOrNull { (_, v) -> v.jsonPrimitive.content.length > 20 }?.let { text("${it.key} is too long.") } ?: JsonNull
         },
@@ -134,7 +145,14 @@ class SiteAuditSenderTest {
         "canEditSiteAudit" to { a -> JsonPrimitive(mayEdit && a[0].jsonObject["createdByUserId"] == text("u1")) },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> text("Connect to the internet to change this") },
         "EDIT_OF_MISSING_DOCUMENT_MESSAGE" to { _ -> text("This was deleted on another device.") },
-        "siteAuditEditError" to { a -> if (a[0].jsonObject["next"]!!.jsonObject["items"]!!.jsonArray.any { it.jsonObject["title"] == text("") }) text("Each photo needs a title before the audit can be saved.") else JsonNull },
+        "siteAuditEditError" to { a ->
+            val (opened, next) = listOf("opened", "next").map { a[0].jsonObject[it]!!.jsonObject["items"]!!.jsonArray }
+            when {
+                next.isEmpty() && opened.isNotEmpty() -> text(noPhotos)
+                next.any { it.jsonObject["title"] == text("") } -> text("Each photo needs a title before the audit can be saved.")
+                else -> JsonNull
+            }
+        },
         // As the contract samples "with the photos: …" (web `siteAuditEdit.samples.ts`), for the title and the photo of an item.
         "siteAuditEditFields" to { a ->
             val i = a[0].jsonObject.also { changesAsked += it }
@@ -162,7 +180,11 @@ class SiteAuditSenderTest {
                 if (title != i["opened"]!!.jsonObject["customTitle"]) put("customTitle", title)
                 if (before.keys.any { it !in now } || changes.values.any { it.isNotEmpty() }) put("items", JsonArray(kept + added))
             }
-            obj("fields" to JsonObject(fields), "dateKey" to if (day == i["opened"]!!.jsonObject["dateKey"]) JsonNull else day, "droppedItemIds" to JsonArray(dropped))
+            val emptied = (fields["items"] as? JsonArray)?.isEmpty() == true && stored.isNotEmpty()
+            JsonObject(
+                obj("fields" to JsonObject(fields), "dateKey" to if (day == i["opened"]!!.jsonObject["dateKey"]) JsonNull else day, "droppedItemIds" to JsonArray(dropped)) +
+                    if (emptied) mapOf("error" to text(noPhotos)) else emptyMap(),
+            )
         },
         "siteAuditDroppedItemsText" to { a -> if (a[0].jsonArray.isEmpty()) JsonNull else text(tookOff) },
     ) - unanswered
@@ -171,6 +193,7 @@ class SiteAuditSenderTest {
 
     /** What `siteAuditEditFields` was asked. */
     private val changesAsked = mutableListOf<JsonObject>()
+    private val noPhotos = "Add at least one photo."
     private val tookOff = "Somebody else took off an item you changed, so your change to it was not saved. The rest was saved."
 
     /** The functions the rulebook gives no answer for. */
@@ -183,6 +206,9 @@ class SiteAuditSenderTest {
         val objects = FakeStore()
         val online = MutableStateFlow(online)
         val drafts = SiteAuditDraftStore({ folder }, dispatcher)
+        /** Whether the phone can draw a photo again, and the dates it was asked to put on them. */
+        var drawable = true
+        val stamps = mutableListOf<String>()
         /** Only opening an audit may be shown the phone's copy; deleting a photo waits for the server's word. */
         var opens = false
         /** What the server says of the audit's document; null: the read fails. */
@@ -197,6 +223,7 @@ class SiteAuditSenderTest {
             },
             StorageUploader(engine, objects, dispatcher), { link(it) ?: throw IllegalStateException("no such object") }, OfflineGate(engine), this.online,
             drafts, CoroutineScope(test.backgroundScope.coroutineContext + dispatcher), { signedIn }, nowMs = { 5_000L }, photoLimitMs = photoLimitMs, retryDelayMs = retry,
+            redraw = { file, _, stamp -> stamps += stamp; drawable.also { if (it) file.writeBytes(byteArrayOf(-1, -40, 7)) } }, photoUnreadable = { number, title -> "#$number $title: This photo could not be read." },
         )
 
         fun state(id: String = "A1") = sender.states.value[id]
@@ -258,6 +285,34 @@ class SiteAuditSenderTest {
         assertEquals(emptyList<String>(), r.objects.puts)
     }
 
+    /** Known issue #693: a photo kept before photos were redrawn is a HEIC with the place it was taken. It never goes up like that. */
+    @Test fun aPhotoKeptAsItWasPickedIsDrawnAgainBeforeItIsSent() = runTest {
+        val r = Rig(this)
+        val old = File.createTempFile("photo", ".heic").apply { deleteOnExit(); writeText("GPS 51.5") }
+        val name = r.drafts.addPhoto(owner, "A1", "I1", old)!!
+        val new = r.item("I2", 0, "Door")
+        val kept = new.copy(id = "I1", photo = name, fileName = "wall.heic", declaredType = "image/heic", place = 1, title = "Window")
+        r.drawable = false
+        r.sender.submit(session, r.draft(new, kept))
+        assertEquals("which photo is said", SiteAuditSendState.NotSent("#2 Window: This photo could not be read."), r.state())
+        assertEquals(listOf("u1_5000.jpg"), r.objects.puts.map { it.substringAfterLast('/') })
+        assertEquals("the photo is still on the phone", "GPS 51.5", r.drafts.photo(owner, "A1", name).readText())
+        r.drawable = true
+        r.sender.retry(session, "A1")
+        assertEquals(SiteAuditSendState.Saved, r.state())
+        assertEquals("only the old one is drawn", List(2) { "stamp 1798100000000 Europe/London" }, r.stamps)
+        assertEquals(listOf("u1_5000.jpg", "u1_5001.jpg"), r.objects.puts.map { it.substringAfterLast('/') })
+        assertEquals(listOf<Byte>(-1, -40, 7), r.objects.bytes.last())
+        assertEquals("nothing of it stays on the phone", 0, folder.walkTopDown().count { it.isFile })
+
+        unanswered = setOf("SITE_AUDIT_PHOTO_SPEC")
+        val silent = Rig(this)
+        val old2 = silent.drafts.addPhoto(owner, "A1", "I1", File.createTempFile("photo", ".heic").apply { deleteOnExit(); writeText("GPS 51.5") })!!
+        silent.sender.submit(session, silent.draft(kept.copy(photo = old2)))
+        assertEquals(SiteAuditSendState.NotSent(rulesUnavailable = true), silent.state())
+        assertEquals(emptyList<String>(), silent.objects.puts)
+    }
+
     @Test fun whatTheRulebookRefusesIsNeitherKeptAsSubmittedNorSent() = runTest {
         val r = Rig(this)
         val good = r.twoPhotos()
@@ -288,6 +343,57 @@ class SiteAuditSenderTest {
         r.online.value = true
         assertEquals(SiteAuditSendState.Saved, r.state())
         assertEquals(1, r.sink.committed.size)
+    }
+
+    private fun photoFile() = File.createTempFile("photo", ".jpg").apply { deleteOnExit(); writeBytes(byteArrayOf(-1, -40, -1, -32)) }
+
+    /** A personal audit as [PersonalSiteAuditEditor] hands it over. */
+    private val personal = SiteAuditDraft(
+        "A1", "General", "2026-12-24", "Pat Paye", SiteAuditDraftJob("", PERSONAL_AUDIT, "J-1", "Shop"), "",
+        listOf(SiteAuditDraftItem("I1", "", "camera.jpg", takenAtMs = 7_000, place = 0, title = "Door"), SiteAuditDraftItem("I2", "", "camera.jpg", takenAtMs = 8_000, place = 1, title = "Window")),
+        nextPlace = 2, updatedAtMs = 4_000, createdAtMs = 4_000, submittedAtMs = 4_000,
+    )
+
+    /** 1.190.0, point 64 (`site_audit.submit`): a personal audit waits with its photos and goes to its owner's own place. */
+    @Test fun aPersonalAuditWaitsForASignalAndIsWrittenOnceAsItsOwn() = runTest {
+        // Whoever may not add job audits may still keep their own.
+        mayAdd = JsonPrimitive(false)
+        val r = Rig(this, online = false)
+        val picked = personal.items.associate { it.id to photoFile() }
+        assertTrue(r.sender.keepPersonal(session, personal, picked))
+        assertEquals(SiteAuditSendState.Waiting, r.state())
+        assertEquals("counted at sign-out", 1, r.sender.waiting.value)
+        assertTrue("the form's own photos stay with the form", picked.values.all { it.exists() })
+        assertEquals(SiteAuditForReport.Gone, r.sender.forReport(session, "A1", ::photoFile))
+        r.online.value = true
+        assertEquals(SiteAuditSendState.Saved, r.state())
+        val names = listOf("organizations/org1/siteAudits/personal/A1/u1_4000.jpg", "organizations/org1/siteAudits/personal/A1/u1_4001.jpg")
+        assertEquals(names, r.objects.puts)
+        val (path, fields) = r.sink.committed.single().single()
+        assertEquals("organizations/org1/personalSiteAudits/A1", path)
+        assertEquals("the moment it was made", "TIMESTAMP(4000)", fields!!["createdAt"])
+        assertEquals(listOf("u1", "Shop", "u1", "android"), listOf("ownerUserId", "jobName", "updatedBy", "updatedFrom").map { fields[it] })
+        assertEquals(names, (fields["items"] as List<*>).map { (it as Map<*, *>)["imagePath"] })
+        assertEquals(emptyList<SiteAuditDraft>(), r.kept())
+    }
+
+    /** Its answer was lost, or it is discarded: never written twice, and its photos go only if it was never saved. */
+    @Test fun aPersonalAuditIsNeverWrittenTwiceAndDiscardTakesItsPhotos() = runTest {
+        val r = Rig(this)
+        r.sink.docs["organizations/org1/personalSiteAudits/A1"] = obj("ownerUserId" to text("u1"))
+        r.sender.keepPersonal(session, personal, personal.items.associate { it.id to photoFile() })
+        assertEquals(SiteAuditSendState.Saved, r.state())
+        assertTrue(r.sink.committed.flatten().isEmpty())
+        builds = false
+        r.sink.docs.clear()
+        r.sender.keepPersonal(session, personal.copy(id = "A2"), personal.items.associate { it.id to photoFile() })
+        assertEquals(SiteAuditSendState.NotSent(), r.state("A2"))
+        assertEquals(listOf("A2"), r.kept().map { it.id })
+        r.sender.discard(session, "A2")
+        assertEquals(listOf("organizations/org1/siteAudits/personal/A2/u1_4000.jpg", "organizations/org1/siteAudits/personal/A2/u1_4001.jpg"), r.objects.deletes)
+        // A photo that could not be copied: none of it is kept, and the form still has it all.
+        assertEquals(false, r.sender.keepPersonal(session, personal.copy(id = "A3"), mapOf("I1" to photoFile(), "I2" to File("/nowhere/at/all.jpg"))))
+        assertEquals(emptyList<SiteAuditDraft>(), r.kept())
     }
 
     /** The app was closed meanwhile: opening it again as that person sends what waits, and leaves a draft being written alone. */
@@ -367,6 +473,7 @@ class SiteAuditSenderTest {
         assertEquals(1 to 0, r.sender.waiting.value to r.sender.draftCount())
         r.sender.sendWaiting(session.copy(organizationId = "org2"))
         assertEquals(0 to 1, r.sender.waiting.value to r.sender.draftCount())
+        assertEquals("it stays for them all the same when the app signs them out", 1, r.sender.waitingFor("u1"))
         r.sender.sendAll()
         assertEquals("Sync now never sends it from here", 1, r.objects.puts.size)
         r.sender.sendWaiting(session)
@@ -389,6 +496,7 @@ class SiteAuditSenderTest {
         r.signedIn = "u1"
         r.sender.sendWaiting(session)
         assertEquals("the first person's audit is still kept for them", 1 to 0, r.sender.waiting.value to r.sender.draftCount())
+        assertEquals("said when the app signs them out: only what they submitted", listOf(1, 0, 0), listOf("u1", "u2", "").map { r.sender.waitingFor(it) })
     }
 
     /** Storage refuses a second photo at a name: when that very photo is there, the first answer was only lost. */
@@ -649,6 +757,22 @@ class SiteAuditSenderTest {
         val next = form.copy(items = listOf(form.items[0].copy(title = "Fire door"), form.items[1].copy(title = "Skylight")))
         assertEquals(SiteAuditSubmit.SavedExcept(tookOff), words.sender.change(session, openedAudit, next))
         assertEquals(listOf("I1" to "Fire door"), words.writtenItems().map { it["id"] to it["title"] })
+    }
+
+    /**
+     * 1.190.0: a saved audit keeps at least one photo. The form cannot take off its last one, and two people who each take off
+     * a different one of the last two are told instead of leaving an audit with none; nothing is written.
+     */
+    @Test fun anAuditIsNeverLeftWithoutAPhoto() = runTest {
+        val r = changing(this)
+        val emptied = form.copy(items = emptyList())
+        assertEquals(Answered<String>(noPhotos), r.sender.problem(emptied, openedAudit))
+        assertEquals(SiteAuditSubmit.Refused(noPhotos), r.sender.change(session, openedAudit, emptied))
+        assertTrue("refused before anything is read", changesAsked.isEmpty())
+        // A colleague took off I2 meanwhile, and this person I1.
+        val both = changing(this, savedRow)
+        assertEquals(SiteAuditSubmit.Refused(noPhotos), both.sender.change(session, openedAudit, form.copy(items = form.items.drop(1))))
+        assertTrue(both.sink.committedUpdates.isEmpty() && r.sink.committedUpdates.isEmpty())
     }
 
     /** The rule is given every item as the form opened and as it stands: a photo's time only for one taken in this form. */

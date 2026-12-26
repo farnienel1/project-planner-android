@@ -240,7 +240,9 @@ class OrgSettingsCompanyPostcodeTest {
         assertEquals(listOf("EUR"), picked)
         rule.onNodeWithTag("orgSettings.currency.footer").assertTextEquals("Used for rates, reports, and invoicing defaults. Country and address are set in Company details.")
         edit = first.copy(currency = "EUR")
-        rule.onNodeWithTag("orgSettings.currency.save").performClick()
+        // iOS: "Save currency" at the end of the page itself (known issue #73).
+        rule.onNodeWithTag("orgSettings.currency.page").performScrollToNode(hasTestTag("orgSettings.currency.save"))
+        rule.onNodeWithTag("orgSettings.currency.save").assertTextEquals("Save currency").performClick()
         edit = first.copy(notes = mapOf(OrgSettingsSave.Currency to OrgNote.Saved))
         rule.waitUntil(5_000) { closed == 1 }
     }

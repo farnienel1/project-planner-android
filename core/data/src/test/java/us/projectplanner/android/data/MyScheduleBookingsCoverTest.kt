@@ -98,7 +98,10 @@ class MyScheduleBookingsCoverTest {
             "jobQueryPlan" -> if (namedJobs) a[1].jsonObject.getValue("documentIds").jsonArray.let { ids ->
                 obj("queries" to if (ids.isEmpty()) emptyList<Any>() else listOf("projects", "smallWorks").map { obj("collection" to it, "kind" to "documents", "ids" to ids) })
             } else obj("queries" to listOf(obj("collection" to "projects", "kind" to "all"), obj("collection" to "smallWorks", "kind" to "all")))
-            "operativeJobIds" -> json(emptyList<Any>())
+            "jobReadIds" -> a[1].jsonObject.let { held ->
+                json((held.getValue("bookings").jsonArray.mapNotNull { it.jsonObject.text("projectId") } + held.getValue("managerSiteBookings").jsonArray.mapNotNull { it.jsonObject.text("locationId") })
+                    .distinct().sorted())
+            }
             "liveCollection" -> obj("path" to "organizations/{orgId}/tasks")
             "DEADLINE_ASSIGNMENTS_DOCUMENT_ID" -> JsonPrimitive("deadlineAssignments")
             "deadlineAssignedProjectIds" -> json(emptyList<Any>())

@@ -14,6 +14,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -23,6 +24,7 @@ import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.data.offline.PartialUpdatePayload
 import us.projectplanner.android.data.offline.RefusedReplay
+import us.projectplanner.android.data.offline.before
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
@@ -33,7 +35,7 @@ import us.projectplanner.android.rulebook.myWorksPicksPath
 import us.projectplanner.android.rulebook.myWorksPicksWriteFields
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.sensitiveProfileDocPath
-import us.projectplanner.android.rulebook.sensitiveProfileWriteFields
+import us.projectplanner.android.rulebook.sensitiveProfileChangeFields
 import us.projectplanner.android.rulebook.userNotificationPreferenceFieldPatch
 import us.projectplanner.android.rulebook.userProfileWriteFields
 import java.util.UUID
@@ -136,43 +138,60 @@ class OwnAccountWriter(
         val write = RulebookWrite.fromAnswer(answer) ?: return OwnSave.RulesUnavailable
         if (write.isEmpty) return OwnSave.NothingToSave
         if (queuedMobile != null) {
-            return queue(session, PROFILE_ACTION, PartialUpdatePayload(userPath(session), write.set, write.remove, withMetadata = true))
+            return queue(session, PROFILE_ACTION, PartialUpdatePayload(userPath(session), write.set, write.remove, withMetadata = true, before = write.before(before)))
         }
-        return partial(session, PROFILE_ACTION, userPath(session), write, withMetadata = true, onConfirmedLater)
+        return partial(session, PROFILE_ACTION, userPath(session), write, withMetadata = true, write.before(before), onConfirmedLater)
     }
 
     /**
      * My notifications' Save (iOS `AppSettingsStore.updateNotifications`): only the switches that changed, as
      * `userNotificationPreferenceFieldPatch(changed)` gives them (dotted `notificationPreferences.<key>`), a partial
      * update of `users/{uid}` with the write metadata. Allowed offline (`notifications.own_toggles`).
+     *
+     * @param storedUser the `users/{uid}` document the page showed, for a change kept through a sign-out; null: not known.
      */
-    suspend fun saveNotificationToggles(session: Session, changed: Map<String, Boolean>): OwnSave {
+    suspend fun saveNotificationToggles(session: Session, changed: Map<String, Boolean>, storedUser: JsonObject? = null): OwnSave {
         if (changed.isEmpty()) return OwnSave.NothingToSave
         val patch = engine.userNotificationPreferenceFieldPatch(changed) ?: return OwnSave.RulesUnavailable
         val write = RulebookWrite(patch)
         if (write.isEmpty) return OwnSave.NothingToSave
-        return partial(session, TOGGLES_ACTION, userPath(session), write, withMetadata = true)
+        return partial(session, TOGGLES_ACTION, userPath(session), write, withMetadata = true, before = storedUser?.let { write.before(it) })
     }
 
     /**
      * My Profile's billing details (iOS `UserStore.updateUserBillingProfile` / `queueOwnBillingProfile`):
-     * `sensitiveProfileWriteFields({ utrNumber, vatNumber, updatedByUserId })` written whole to
-     * `sensitiveProfileDocPath(uid)` with `updatedAt` as the server time and **no write metadata**: web
+     * `sensitiveProfileChangeFields` with only the number that was typed (1.190.0, point 43; null: not touched here, "":
+     * taken off), over the stored document read in the same transaction ([TaxIdsSave.change]), so the other number stays as
+     * somebody else left it. `updatedAt` is the server time and there is **no write metadata**: web
      * `firestore.rules` (`users/{uid}/private/taxIds`) allows only `utrNumber`, `vatNumber`, `updatedByUserId` and
-     * `updatedAt`, and iOS and web write it so. Blank values clear. Allowed offline (`profile.own_fields`), queued whole;
-     * online too while an older one is still queued, so the older numbers never land over these ([throughQueue]).
-     * Once the server has it, and never before, the old copies on `users/{uid}` are removed ([TaxIdsSave]); for a queued
-     * one the queue does that after it is sent ([us.projectplanner.android.data.offline.OutboxReplayer]).
+     * `updatedAt`, and iOS and web write it so. Allowed offline (`profile.own_fields`): the typed number alone is queued and
+     * the same transaction runs when it is sent; online too while an older one is still queued ([throughQueue]).
+     * Once the server has it, and never before, the old copies on `users/{uid}` are removed ([TaxIdsSave]).
+     *
+     * @param shownVat what the page showed as stored ([shownUtr] too): what a change kept through a sign-out is compared with.
      */
-    suspend fun saveBillingDetails(session: Session, vatNumber: String, utrNumber: String): OwnSave {
+    suspend fun saveBillingDetails(session: Session, vatNumber: String?, utrNumber: String?, shownVat: String? = null, shownUtr: String? = null): OwnSave {
         val path = engine.sensitiveProfileDocPath(session.uid) ?: return OwnSave.RulesUnavailable
-        val fields = when (val built = engine.sensitiveProfileWriteFields(utrNumber, vatNumber, session.uid)) {
+        // Too long, say: told before anything is queued or sent. What is written is worked out over the stored numbers.
+        when (val built = engine.sensitiveProfileChangeFields(null, null, utrNumber, vatNumber, session.uid)) {
             null -> return OwnSave.RulesUnavailable
             is SensitiveProfileWrite.Refused -> return OwnSave.Invalid(built.error)
-            is SensitiveProfileWrite.Fields -> built.fields
+            is SensitiveProfileWrite.Fields -> Unit
         }
-        val whole = PartialUpdatePayload(path, fields, withMetadata = false, replacesDocument = true, serverTimeFields = listOf(UPDATED_AT))
-        return throughQueue(session, PROFILE_ACTION, whole) ?: outcome(taxIds.save(session.uid, path, fields, session.uid))
+        fun numbers(vat: String?, utr: String?) = JsonObject(listOfNotNull(vat?.let { "vatNumber" to JsonPrimitive(it) }, utr?.let { "utrNumber" to JsonPrimitive(it) }).toMap())
+        val shown = numbers(shownVat.takeIf { vatNumber != null }, shownUtr.takeIf { utrNumber != null }).takeIf { it.isNotEmpty() }
+        val typed = PartialUpdatePayload(
+            path, numbers(vatNumber, utrNumber), withMetadata = false, replacesDocument = true, serverTimeFields = listOf(UPDATED_AT), taxNumbersOnly = true, before = shown,
+        )
+        return throughQueue(session, PROFILE_ACTION, typed)
+            ?: when (val change = taxIds.change(session.uid, path, vatNumber, utrNumber, session.uid, SyncWriteTrigger.USER_ACTION)) {
+                TaxIdsChange.Saved -> OwnSave.Saved
+                is TaxIdsChange.Refused -> OwnSave.Invalid(change.error)
+                TaxIdsChange.RulesUnavailable -> OwnSave.RulesUnavailable
+                is TaxIdsChange.Failed -> OwnSave.Failed(change.message)
+                // A trigger the rulebook refuses is a programming mistake, and only a kept change is overtaken; nothing was written.
+                TaxIdsChange.NotAllowed, is TaxIdsChange.Overtaken -> OwnSave.Failed(NOT_SENT)
+            }
     }
 
     /**
@@ -197,8 +216,12 @@ class OwnAccountWriter(
      * @param onHandedOver called once, when Firestore or the phone's queue holds the list (iOS `MyWorksPicksModel.save`
      *   returning): the ⚙ picker closes here. Never called when nothing was handed over (no rulebook answer, online only
      *   while offline), so the picker can stay open and say so, as iOS's throwing `save` does.
+     * @param storedIds the list as the picker had it stored, for a change kept through a sign-out (`keptChangeDecision`); null:
+     *   not known.
      */
-    suspend fun saveMyWorksPicks(session: Session, kind: String, ids: List<String>, onHandedOver: () -> Unit = {}): OwnSave {
+    suspend fun saveMyWorksPicks(
+        session: Session, kind: String, ids: List<String>, storedIds: List<String>? = null, onHandedOver: () -> Unit = {},
+    ): OwnSave {
         val path = engine.myWorksPicksPath(session.organizationId, session.uid) ?: return OwnSave.RulesUnavailable
         val fields = engine.myWorksPicksWriteFields(kind, ids) ?: return OwnSave.RulesUnavailable
         val serverTime = listOf(UPDATED_AT)
@@ -206,7 +229,10 @@ class OwnAccountWriter(
         if (!isOnline || myListQueued(session, path)) {
             val (queued, id) = queueWithId(
                 session, MY_LIST_ACTION,
-                PartialUpdatePayload(path, fields, withMetadata = false, serverTimeFields = serverTime, mergesDocument = true),
+                PartialUpdatePayload(
+                    path, fields, withMetadata = false, serverTimeFields = serverTime, mergesDocument = true,
+                    before = storedIds?.let { stored -> JsonObject(fields.mapValues { if (stored.isEmpty()) JsonNull else JsonArray(stored.map(::JsonPrimitive)) }) },
+                ),
             )
             if (queued == OwnSave.Queued) onHandedOver()
             if (!isOnline) return queued
@@ -281,9 +307,10 @@ class OwnAccountWriter(
         path: String,
         write: RulebookWrite,
         withMetadata: Boolean,
+        before: JsonObject? = null,
         onConfirmedLater: () -> Unit = {},
     ): OwnSave {
-        throughQueue(session, actionId, PartialUpdatePayload(path, write.set, write.remove, withMetadata))?.let { return it }
+        throughQueue(session, actionId, PartialUpdatePayload(path, write.set, write.remove, withMetadata, before = before))?.let { return it }
         return outcome(
             writer.update(
                 path = path,

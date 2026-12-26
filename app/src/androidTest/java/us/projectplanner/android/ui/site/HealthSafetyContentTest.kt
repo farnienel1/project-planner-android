@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.site
 import android.os.Parcel
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.SaverScope
@@ -42,11 +43,13 @@ import us.projectplanner.android.rulebook.ToolboxPickerGroup
 import us.projectplanner.android.rulebook.ToolboxPickerTalk
 import us.projectplanner.android.rulebook.ToolboxSignerCopy
 import us.projectplanner.android.rulebook.ToolboxTalkPicker
+import us.projectplanner.android.rulebook.ToolboxTalkRowFacts
 import us.projectplanner.android.ui.OnPhone
 import us.projectplanner.android.ui.SmallPhoneSize
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.feedback.AndroidHaptics
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -81,7 +84,7 @@ class HealthSafetyContentTest {
         operativeMode = false,
         issues = listOf(HsIssueView("I1", "Ladders", "T1", null, false, "2026-12-07", null, "7 Dec 2026", null, "complete", 2)),
         rams = listOf(HsRamsView("R1", "Roof RAMS", "Roofing", "2", "Active", 1796115600000, "1 Dec 2026", null, "https://files.test/rams.pdf", active = true)),
-        others = listOf(HsOtherView("O1", "COSHH", null, "site_wide", null, null, null, null)),
+        others = listOf(HsOtherView("O1", "COSHH", null, "site_wide", null, null, null, null, categoryText = "Site Wide")),
         signerCopy = ToolboxSignerCopy("Open to sign", "View signed", "Assigned to me", "Sign now"),
     )
 
@@ -214,7 +217,7 @@ class HealthSafetyContentTest {
         }
         rule.onNodeWithText("Toolbox (1)").assertIsDisplayed()
         rule.onNodeWithText("1 toolbox talk to sign").assertIsDisplayed()
-        rule.onNodeWithText("Your talks").assertIsDisplayed()
+        rule.onNodeWithText("YOUR TALKS").assertIsDisplayed()
         rule.onNodeWithTag("healthSafety.mine.I3").assertDoesNotExist()
         rule.onNodeWithTag("healthSafety.mine.I1.status", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithText("Awaiting").assertIsDisplayed()
@@ -282,7 +285,7 @@ class HealthSafetyContentTest {
         // The operative "N toolbox talks to sign" card is not on the manager tabs (iOS `managerTracking`).
         rule.onNodeWithTag("healthSafety.toSign").assertDoesNotExist()
         rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.assigned.header"))
-        rule.onNodeWithText("Assigned to me").assertIsDisplayed()
+        rule.onNodeWithText("ASSIGNED TO ME").assertIsDisplayed()
         rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.assigned.I1"))
         rule.onNodeWithText("1 of 3 operatives signed").assertIsDisplayed()
         rule.onNodeWithTag("healthSafety.assigned.I1.openToSign", useUnmergedTree = true).assertIsDisplayed()
@@ -456,7 +459,7 @@ class HealthSafetyContentTest {
         }
         rule.onNodeWithTag("healthSafety.hub.access").assertIsDisplayed()
         rule.onNodeWithText("Manager access").assertIsDisplayed()
-        rule.onNodeWithText("My toolbox talks").assertIsDisplayed()
+        rule.onNodeWithText("MY TOOLBOX TALKS").assertIsDisplayed()
         rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.hubMine.I1"))
         rule.onNodeWithTag("healthSafety.hubMine.I1.openToSign", useUnmergedTree = true).performClick()
         rule.onNodeWithTag("healthSafety.hubMine.I1.details", useUnmergedTree = true).performClick()
@@ -464,7 +467,7 @@ class HealthSafetyContentTest {
         assertEquals(listOf("I1"), signing)
         assertEquals(listOf("I1"), tracking)
         rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.hub.stats"))
-        rule.onNodeWithText("This small work").assertIsDisplayed()
+        rule.onNodeWithText("THIS SMALL WORK").assertIsDisplayed()
         rule.onNodeWithTag("healthSafety.hub.stat.issued.value", useUnmergedTree = true).assertTextEquals("5")
         rule.onNodeWithTag("healthSafety.hub.stat.awaiting.value", useUnmergedTree = true).assertTextEquals("4")
         rule.onNodeWithTag("healthSafety.hub.stat.rams.value", useUnmergedTree = true).assertTextEquals("1")
@@ -495,6 +498,32 @@ class HealthSafetyContentTest {
         rule.onNodeWithTag("healthSafety.hubMine.I5").assertIsDisplayed()
     }
 
+    /** Known issue #370 (5): iOS's section titles are small capitals. */
+    @Test fun theSectionTitlesAreSmallCapitals() {
+        var tab by mutableStateOf<String?>("tracking")
+        rule.setContent { HealthSafetyContent(PageState.Ready(page), "projects", tab, onTab = { tab = it }, onBack = {}, onOpenFile = {}) }
+        rule.onNodeWithText("ISSUED TALKS").assertIsDisplayed()
+        rule.runOnIdle { tab = "rams" }
+        rule.onNode(hasText("RAMS") and hasAnyAncestor(hasTestTag("healthSafety.rams.title"))).assertIsDisplayed()
+        rule.runOnIdle { tab = "other" }
+        rule.onNodeWithText("OTHER H&S DOCUMENTS").assertIsDisplayed()
+    }
+
+    /** Known issue #127: iOS's `HSHaptic.tap()` on a button and `select()` on a tab, once each. */
+    @Test fun buttonsAndTabsTick() {
+        val ticks = mutableListOf<Int>()
+        rule.setContent {
+            CompositionLocalProvider(LocalHsTick provides { ticks += it }) {
+                HealthSafetyContent(PageState.Ready(page), "projects", "tracking", onTab = {}, onBack = {}, onOpenFile = {})
+            }
+        }
+        rule.onNodeWithTag("healthSafety.tab.rams").performClick()
+        assertEquals(listOf(AndroidHaptics.SELECT), ticks)
+        rule.onNodeWithTag("healthSafety.issue.I1").performClick()
+        rule.onNodeWithTag("healthSafety.issue.I1.open", useUnmergedTree = true).performClick()
+        assertEquals(listOf(AndroidHaptics.SELECT, AndroidHaptics.TAP, AndroidHaptics.TAP), ticks)
+    }
+
     // MARK: The Library tab
 
     private val ladders = ToolboxPickerTalk("TBT-GEN-001", "TBT-GEN-001", "Ladders", "TBT-GEN-001 · library · General")
@@ -508,7 +537,7 @@ class HealthSafetyContentTest {
     @Composable
     private fun Library(list: ToolboxTalkPicker = picker, incomplete: Boolean = false, facts: Map<String, ToolboxTalkRowFacts> = emptyMap()) = HealthSafetyContent(
         PageState.Ready(managerPage), "projects", "library", onTab = {}, onBack = {}, onOpenFile = {},
-        library = HsLibraryTab(PageState.Ready(ToolboxLibraryPage(list, incomplete, facts)), browse, onBrowse = { browse = it(browse) }, onIssue = { issuedFromLibrary += it.id }),
+        library = HsLibraryTab(PageState.Ready(ToolboxLibraryPage(list.copy(facts = facts), incomplete)), browse, onBrowse = { browse = it(browse) }, onIssue = { issuedFromLibrary += it.id }),
     )
 
     /** iOS `managerLibrary`: search, a chip a trade, the talks under their headings, each opening its page or issued from its row. */
@@ -528,8 +557,8 @@ class HealthSafetyContentTest {
     }
 
     private val rowFacts = mapOf(
-        "TBT-GEN-001" to ToolboxTalkRowFacts("Use ladders safely", "General", approved = true, uploaded = false),
-        "up-1" to ToolboxTalkRowFacts("Our own rules for hot works", "Roofing", approved = false, uploaded = true),
+        "TBT-GEN-001" to ToolboxTalkRowFacts("Use ladders safely", "General", "Approved", approved = true, uploaded = false),
+        "up-1" to ToolboxTalkRowFacts("Our own rules for hot works", "Roofing", "Draft", approved = false, uploaded = true),
     )
 
     /** iOS `HSLibraryRow`: the purpose, the reference, the trade, "Approved" or "Draft" and "Your upload". */
@@ -580,7 +609,7 @@ class HealthSafetyContentTest {
         rule.setContent { HealthSafetyContent(PageState.Ready(operativePage), "projects", "library", onTab = {}, onBack = {}, onOpenFile = {}) }
         rule.onNodeWithTag("healthSafety.tab.library").assertDoesNotExist()
         rule.onNodeWithTag("healthSafety.library.search").assertDoesNotExist()
-        rule.onNodeWithText("Your talks").assertIsDisplayed()
+        rule.onNodeWithText("YOUR TALKS").assertIsDisplayed()
     }
 
     @Test fun theLibraryTabStaysUsableUnderEachCondition() {

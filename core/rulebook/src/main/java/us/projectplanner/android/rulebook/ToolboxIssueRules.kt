@@ -94,11 +94,11 @@ suspend fun RulebookEngine.toolboxIssueOutcomeCopy(): ToolboxIssueOutcomeCopy? {
 }
 
 /**
- * `toolboxTalkNotNotifiedText(count, { scheduled })` (1.166.0) for each of [counts]: saved, but that many people's notices could
- * not be written ("" for none).
+ * `toolboxTalkNotNotifiedText(count, { scheduled, rams })` (1.166.0; [rams], a RAMS sent for signatures: 1.191.0) for each of
+ * [counts]: saved, but that many people's notices could not be written ("" for none).
  */
-suspend fun RulebookEngine.toolboxTalkNotNotifiedTexts(counts: List<Int>, scheduled: Boolean): List<String>? {
-    val options = JsonObject(mapOf("scheduled" to JsonPrimitive(scheduled)))
+suspend fun RulebookEngine.toolboxTalkNotNotifiedTexts(counts: List<Int>, scheduled: Boolean, rams: Boolean): List<String>? {
+    val options = JsonObject(mapOf("scheduled" to JsonPrimitive(scheduled), "rams" to JsonPrimitive(rams)))
     return batchInTrips(counts.map { RuleCall("toolboxTalkNotNotifiedText", args(JsonPrimitive(it), options)) }).map { it.valueOrNull().asText() ?: return null }
 }
 
@@ -125,6 +125,8 @@ data class ToolboxTalkPicker(
     val groups: List<ToolboxPickerGroup>,
     val searchPlaceholder: String,
     val emptyText: String,
+    /** What each talk's row says besides its title, by the talk's id. */
+    val facts: Map<String, ToolboxTalkRowFacts> = emptyMap(),
 )
 
 private fun libraryInput(platformTalks: JsonArray, storedTalks: JsonArray, vararg more: Pair<String, JsonElement>) =
@@ -141,6 +143,7 @@ suspend fun RulebookEngine.toolboxTalkPicker(platformTalks: JsonArray, storedTal
         "search" to JsonPrimitive(search), "trade" to (trade?.let(::JsonPrimitive) ?: JsonNull),
     )
     val answer = call("toolboxTalkPicker", args(input)).valueOrNull() as? JsonObject ?: return null
+    val facts = HashMap<String, ToolboxTalkRowFacts>()
     return ToolboxTalkPicker(
         countText = answer.text("countText") ?: return null,
         trades = answer["trades"].asStrings() ?: return null,
@@ -149,22 +152,18 @@ suspend fun RulebookEngine.toolboxTalkPicker(platformTalks: JsonArray, storedTal
             ToolboxPickerGroup(
                 category = group.text("category") ?: return null,
                 talks = (group["talks"] as? JsonArray)?.map { item ->
-                    val talk = item as? JsonObject ?: return null
-                    ToolboxPickerTalk(
-                        id = talk.text("id") ?: return null,
-                        reference = talk.text("reference").orEmpty(),
-                        title = talk.text("title") ?: return null,
-                        detailText = talk.text("detailText").orEmpty(),
-                    )
+                    val row = toolboxTalkRowOf(item as? JsonObject ?: return null) ?: return null
+                    row.talk.also { facts[it.id] = row.facts }
                 } ?: return null,
             )
         } ?: return null,
         searchPlaceholder = answer.text("searchPlaceholder") ?: return null,
         emptyText = answer.text("emptyText") ?: return null,
+        facts = facts,
     )
 }
 
-/** `toolboxTalksForJob({ platformTalks, storedTalks })`: every talk [toolboxTalkPicker] lists, whole, for what its rows leave out. */
+/** `toolboxTalksForJob({ platformTalks, storedTalks })`: every talk [toolboxTalkPicker] lists, whole. */
 suspend fun RulebookEngine.toolboxTalksForJob(platformTalks: JsonArray, storedTalks: JsonArray): List<JsonObject>? =
     (call("toolboxTalksForJob", args(libraryInput(platformTalks, storedTalks))).valueOrNull() as? JsonArray)?.map { it as? JsonObject ?: return null }
 

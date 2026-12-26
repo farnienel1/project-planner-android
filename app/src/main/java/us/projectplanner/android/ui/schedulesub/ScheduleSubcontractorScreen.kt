@@ -191,11 +191,12 @@ internal fun SubAlertHost(alert: SubAlert?, onDone: () -> Unit) {
     val (title, message) = when (alert) {
         is SubAlert.DateSelection -> stringResource(R.string.schedule_booking_date_alert) to alert.message
         is SubAlert.NotSaved -> if (alert.message == null) stringResource(R.string.engine_failed) to null else stringResource(R.string.schedule_sub_title) to alert.message
+        is SubAlert.NotKnown -> null to alert.message
         is SubAlert.Outcome -> return
     }
     AlertDialog(
         onDismissRequest = onDone,
-        title = { Text(title) },
+        title = title?.let { { Text(it) } },
         text = message?.let { { Text(it) } },
         confirmButton = { TextButton(onClick = onDone, modifier = Modifier.testTag("scheduleSubcontractor.ok")) { Text(stringResource(R.string.ok)) } },
         modifier = Modifier.testTag("scheduleSubcontractor.alert"),

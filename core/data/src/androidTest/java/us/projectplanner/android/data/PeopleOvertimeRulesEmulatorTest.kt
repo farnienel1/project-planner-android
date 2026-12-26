@@ -419,6 +419,7 @@ class PeopleOvertimeRulesEmulatorTest {
             assertEquals("Vicky", stored("organizations/${r.org}/memberNames/${vic.uid}")!!.text("firstName"))
             assertEquals(max.uid, stored("organizations/${r.org}/memberLineManagers/${vic.uid}")!!.text("assignedManagerUserId"))
             assertEquals(JsonPrimitive(false), row(row)["isActive"])
+            assertEquals("which entry went off is noted (1.191.0)", JsonArray(listOf(JsonPrimitive("operatives/$row"))), stored(membership)!!["entriesTurnedOff"])
 
             // The page now says so, and a name saved later leaves them off on this company's Operatives list.
             val off = edit(vic.uid) { !it.active && it.selectedLineManagerIds == listOf(max.uid) }
@@ -427,12 +428,17 @@ class PeopleOvertimeRulesEmulatorTest {
             assertTrue(editor().save(session, UserEdit(off, trade = TradePick("electrician", ""))) is UserEditSave.Refused)
             // 1.179.0 (P796): refused in the rulebook's words, before the security rules would (their account is their own company's).
             assertEquals(who.key, UserEditSave.Refused("Change this in ${off.person.text("firstName")}'s own company."), editor().save(session, UserEdit(off, mobile = "07700 900199")))
+            // On again: the entry that was noted, and the note goes.
+            assertEquals(who.key, UserEditSave.Saved(), editor().save(session, UserEdit(edit(vic.uid) { !it.active }, active = true)))
+            assertEquals(JsonPrimitive(true) to JsonPrimitive(true), stored(membership)!!["accountActive"] to row(row)["isActive"])
+            assertFalse("entriesTurnedOff" in stored(membership)!!)
             assertEquals("nothing of their account changed", account, stored("users/${vic.uid}"))
         }
-        // A manager with Operatives sees the page only, and the rules keep the membership from her.
+        // A manager with Operatives sees the page only, the rules keep the membership from her, and this company's entry says it.
+        r.seed("organizations/${r.org}/operatives", row, rigObj("name" to "Vic Tester", "email" to vic.email, "isActive" to false))
         signedIn(mia) {
-            val page = edit(vic.uid)
-            assertEquals(false to false, page.canEdit to page.activeKnown)
+            val page = edit(vic.uid) { !it.active }
+            assertEquals(false to true, page.canEdit to page.activeKnown)
             val asked = found("the membership", listener.listenDocument(membership)) { it.takeIf { rows -> rows.failedSources > 0 || !rows.fromCache } }
             assertEquals(1, asked.failedSources)
         }
@@ -761,7 +767,7 @@ class PeopleOvertimeRulesEmulatorTest {
         val draft = WarningsDraft(days = 10, includeWeekends = true, excluded = listOf(lee.uid))
         for (who in listOf(admin, sam)) signedIn(who) {
             val editor = OrganisationSettingsEditor(engine, writer, OfflineGate(engine), MutableStateFlow(true))
-            assertEquals(who.key, SettingsSave.Saved, editor.saveWarnings(session, draft))
+            assertEquals(who.key, SettingsSave.Saved, editor.saveWarnings(session, draft, null))
             val after = stored("organizations/${r.org}")!!
             assertEquals("10", (after["warningDetection"] as JsonObject)["clashLookaheadDays"].toString())
             // The older place is left as it was: it is read only while the new one is missing.
@@ -769,7 +775,7 @@ class PeopleOvertimeRulesEmulatorTest {
         }
         for (who in listOf(mia, lee)) signedIn(who) {
             val editor = OrganisationSettingsEditor(engine, writer, OfflineGate(engine), MutableStateFlow(true))
-            assertEquals(who.key, SettingsSave.NotAllowed, editor.saveWarnings(session, draft))
+            assertEquals(who.key, SettingsSave.NotAllowed, editor.saveWarnings(session, draft, null))
             val sent = writer.update("organizations/${r.org}", RulebookWrite(rigObj("warningDetection.detectClashes" to false)), who.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true)
             assertEquals(who.key, "permission-denied", (sent as WriteResult.Failed).code)
         }

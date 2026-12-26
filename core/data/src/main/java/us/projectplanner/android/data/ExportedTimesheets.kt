@@ -9,6 +9,8 @@ import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.documentInstantsMs
 import us.projectplanner.android.rulebook.formatMoneyEach
 import us.projectplanner.android.rulebook.paymentRunPeriodTexts
+import us.projectplanner.android.rulebook.payRunListStartDayKey
+import us.projectplanner.android.rulebook.recordDatesOffCalendarEach
 import us.projectplanner.android.rulebook.selectableTimesheetPaymentRunPeriods
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
@@ -30,9 +32,12 @@ data class ExportedVersion(
     val invoiceNumber: String,
     /** The line manager's signature, else the person's (`documentInstantMs`). */
     val signedAtMs: Double?,
-    /** Its total, or `TIMESHEET_REVISION_TOTAL_UNKNOWN` when it was exported without a signed copy (`timesheetExportedTotal`'s null). */
-    val total: String,
-    /** `timesheetRevisionCopy.differenceText`: "+£44.12" from the version before; null for the original. */
+    /**
+     * Its total, or `TIMESHEET_REVISION_TOTAL_UNKNOWN` when it was exported without a signed copy (`timesheetExportedTotal`'s
+     * null). Null, for every version of the pay run, when a date of one of them or the person's pay could not be read: "—".
+     */
+    val total: String?,
+    /** `timesheetRevisionCopy.differenceText`: "+£44.12" from the version before; null for the original, and without a [total]. */
     val difference: String?,
     /** `timesheetRevisionLabel`: "REV 1", '' for the original. */
     val revisionLabel: String = "",
@@ -66,9 +71,11 @@ internal class ExportedTimesheets(private val engine: RulebookEngine) {
 
     /**
      * The versions of every pay run in [chains] that has more than one, oldest first, by the shown version's document id.
-     * The caller passes only the pay runs whose money the viewer may see (`canViewPersonPay`).
+     * The caller passes only the pay runs whose money the viewer may see (`canViewPersonPay`). One in [payUnread] (by the same
+     * id: the person's pay is not known), or with a stored date no calendar has on any version, has no totals and no
+     * differences (web `TimesheetsScreen` `payKnown`, `sheetPayStatus`; 1.190.0).
      */
-    suspend fun versions(chains: List<ExportedChain>, currency: String): Map<String, List<ExportedVersion>>? {
+    suspend fun versions(chains: List<ExportedChain>, currency: String, payUnread: Set<String> = emptySet()): Map<String, List<ExportedVersion>>? {
         val many = chains.filter { it.versions.size > 1 }
         if (many.isEmpty()) return emptyMap()
         val earlier = engine.timesheetEarlierVersionsEach(many.map { JsonArray(it.versions) }) ?: return null
@@ -84,6 +91,8 @@ internal class ExportedTimesheets(private val engine: RulebookEngine) {
                 "currency" to JsonPrimitive(currency),
             ))
         }) ?: return null
+        val datesOff = engine.recordDatesOffCalendarEach("settings", rows.zip(datas) { (_, version), data -> StoredDocument(version.text("documentId").orEmpty(), data) }) ?: return null
+        val unread = rows.filterIndexed { i, (chain, _) -> datesOff[i] || chain.shown.text("documentId") in payUnread }.map { it.first }.toSet()
         val signed = engine.documentInstantsMs(datas.flatMap { listOf(it["managerSignedAt"], it["operativeSignedAt"]) }) ?: return null
         val money = engine.formatMoneyEach(totals.mapNotNull { it.value }, currency)?.iterator() ?: return null
         val original = engine.textConstant("TIMESHEET_ORIGINAL_VERSION_LABEL") ?: return null
@@ -92,14 +101,15 @@ internal class ExportedTimesheets(private val engine: RulebookEngine) {
             val shownId = chain.shown.text("documentId") ?: return null
             val id = version.text("documentId") ?: return null
             val revision = copies[i].text("label").orEmpty()
+            val total = if (totals[i].value == null) noTotal else money.next()
             shownId to ExportedVersion(
                 documentId = id,
                 label = revision.ifBlank { original },
                 latest = id == shownId,
                 invoiceNumber = copies[i].text("invoiceNumber").orEmpty(),
                 signedAtMs = (signed[2 * i].value ?: signed[2 * i + 1].value)?.toDouble(),
-                total = if (totals[i].value == null) noTotal else money.next(),
-                difference = copies[i].text("differenceText"),
+                total = total.takeIf { chain !in unread },
+                difference = copies[i].text("differenceText").takeIf { chain !in unread },
                 revisionLabel = revision,
             )
         }.groupBy({ it.first }, { it.second })
@@ -112,10 +122,26 @@ internal class ExportedTimesheets(private val engine: RulebookEngine) {
         return rows.map { it.copy(periodText = texts.getValue(it.startDayKey to it.endDayKey)) }
     }
 
-    /** The payment runs the list may be narrowed to: the organisation's runs, and those of the sheets listed. */
-    suspend fun runs(invoicing: JsonObject, listed: List<SheetRow>, today: String, timeZone: String): List<RunChoice>? =
-        engine.selectableTimesheetPaymentRunPeriods(invoicing, listed.map { it.startDayKey to it.endDayKey }.distinct(), today, timeZone)
-            ?.map { RunChoice(it.text("startDayKey") ?: return null, it.text("endDayKey") ?: return null) }
+    /** The payment runs the list may be narrowed to: the organisation's runs since it was made ([since]), and those of the sheets listed. */
+    suspend fun runs(invoicing: JsonObject, organization: JsonObject?, listed: List<SheetRow>, today: String, timeZone: String): List<RunChoice>? {
+        val stored = listed.map { it.startDayKey to it.endDayKey }.distinct()
+        val runs = engine.selectableTimesheetPaymentRunPeriods(invoicing, stored, today, timeZone)
+            ?.map { (it.text("startDayKey") ?: return null) to (it.text("endDayKey") ?: return null) } ?: return null
+        return since(engine, runs, organization, stored, stored.map { it.first }, timeZone)?.map { (start, end) -> RunChoice(start, end) }
+    }
+
+    companion object {
+        /**
+         * [runs] without those that ended before the list's first day, `payRunListStartDayKey` (1.190.0, point 24: the day the
+         * organisation was made, else the earliest of [storedDayKeys]); a run of a [stored] sheet always stays. Null: no answer.
+         */
+        suspend fun since(
+            engine: RulebookEngine, runs: List<Pair<String, String>>, organization: JsonObject?, stored: Collection<Pair<String, String>>, storedDayKeys: List<String>, timeZone: String,
+        ): List<Pair<String, String>>? {
+            val from = (engine.payRunListStartDayKey(organization?.get("createdAt"), storedDayKeys, timeZone) ?: return null).value ?: return runs
+            return runs.filter { it in stored || it.second >= from }
+        }
+    }
 }
 
 /** How the Exported list is ordered (iOS / web: the four "Sort" choices, newest export first to begin with). */

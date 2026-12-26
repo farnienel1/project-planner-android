@@ -102,8 +102,10 @@ class TimesheetOwnerEntriesRulesTest {
                 )
             }
         }
-        every("timesheetDecisionsApply", 5) { a ->
-            engine.timesheetDecisionsApply(a[0] as? JsonObject ?: JsonObject(emptyMap()))?.let { obj("onLines" to JsonPrimitive(it.onLines), "inTotals" to JsonPrimitive(it.inTotals)) }
+        // 1.190.0 (point 8): a reviewer's totals count the decisions on a sheet nobody has signed too; the lines are as they were.
+        every("timesheetDecisionsApply", 12) { a ->
+            val reviewer = ((a.getOrNull(1) as? JsonObject)?.get("viewerIsReviewer") as? JsonPrimitive)?.booleanOrNull == true
+            engine.timesheetDecisionsApply(a[0] as? JsonObject ?: JsonObject(emptyMap()), viewerIsReviewer = reviewer)?.let { obj("onLines" to JsonPrimitive(it.onLines), "inTotals" to JsonPrimitive(it.inTotals)) }
         }
         every("timesheetEntryListTitles", 2) { a ->
             engine.timesheetEntryListTitles(a[0].jsonPrimitive.booleanOrNull!!)?.let { obj("priceWork" to text(it.priceWork), "expenses" to text(it.expenses)) }

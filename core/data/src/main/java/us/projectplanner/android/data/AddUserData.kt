@@ -43,6 +43,7 @@ import us.projectplanner.android.rulebook.canManageOperatives
 import us.projectplanner.android.rulebook.canViewSensitiveProfile
 import us.projectplanner.android.rulebook.currencySymbol
 import us.projectplanner.android.rulebook.formerPeopleForEmail
+import us.projectplanner.android.rulebook.formerPersonLinkEntry
 import us.projectplanner.android.rulebook.formerPersonLinkFailedNote
 import us.projectplanner.android.rulebook.formerPersonLinkWriteFields
 import us.projectplanner.android.rulebook.formerPersonOffer
@@ -378,8 +379,8 @@ interface AppAccessGiving {
  * An admin who invites somebody on the email of a deleted person is asked first whether their old records go to the new
  * person (§11, 1.59.0, web's Add User): `formerPeopleForEmail` over `deletedPeople`, `formerPersonLinkOfferMessage`. The link is
  * one write on the new person's own document, `formerPersonLinkWriteFields`: no booking is changed, the old ids are added to
- * the logins they go by. An id a colleague goes by since is not (1.187.0): the company's people are read whole from the server
- * for it, and when they could not be nothing is linked. As web's, the link follows the invitation, and one that fails is told
+ * the logins they go by. An id a colleague goes by since is not (1.187.0), nor one that is a colleague's Operatives entry
+ * (1.192.0): the company's people and entries are read whole from the server for it, and when they could not be nothing is linked. As web's, the link follows the invitation, and one that fails is told
  * with the success, never instead of it (`FORMER_PERSON_LINK_FAILED_NOTE`).
  */
 class UserAdder(
@@ -458,7 +459,7 @@ class UserAdder(
             }
             FormerLink.KeepSeparate -> null
             // Only who still matches the email as it is now, and has an id nobody took meanwhile.
-            is FormerLink.Link -> (engine.formerPeopleForEmail(invite.email, former.offer.people, context.roster) ?: return rules)
+            is FormerLink.Link -> (engine.formerPeopleForEmail(invite.email, former.offer.people, context.roster, operativeEntries(session.organizationId)) ?: return rules)
                 .takeIf { it.isNotEmpty() && context.viewerIsAdmin }?.let { former.offer.copy(people = it) }
         }
 
@@ -582,9 +583,13 @@ class UserAdder(
             listener.listen(organizationId, listOf(PlannedQuery.All(collection))).firstOrNull { !it.fromCache || it.failedSources > 0 }
         }?.takeIf { it.failedSources == 0 } ?: return Answered(null)
         if (rows.documents.isEmpty()) return Answered(null)
-        val people = engine.formerPeopleForEmail(email, engine.parseFormerPeople(rows.documents) ?: return null, roster) ?: return null
+        val people = engine.formerPeopleForEmail(email, engine.parseFormerPeople(rows.documents) ?: return null, roster, operativeEntries(organizationId)) ?: return null
         return Answered(if (people.isEmpty()) null else engine.formerPersonOffer(people) ?: return null)
     }
+
+    /** Every Operatives entry of the company, with whose it is, as the server has them now. Null: not read. */
+    private suspend fun operativeEntries(organizationId: String): List<JsonObject>? =
+        (reads.query("organizations/$organizationId/$STAFF_OPERATIVES") as? ServerRead.Found)?.value?.map(::formerPersonLinkEntry)
 
     override suspend fun linkOldRecords(session: Session, unlinked: UnlinkedRecords): UnlinkedRecords? =
         if (!connection.value) unlinked else withContext(NonCancellable) { link(session, unlinked.userId, unlinked.offer) }
@@ -594,8 +599,9 @@ class UserAdder(
         suspend fun notLinked() = UnlinkedRecords(userId, offer, engine.formerPersonLinkFailedNote() ?: RULES_MESSAGE)
         // Without an answer from the rules the note is said too: "Couldn't load the rules" alone reads as if nobody was added.
         val roster = wholeRoster(session) ?: return notLinked()
-        val built = engine.formerPersonLinkWriteFields(userId, offer.people, roster.value, session.uid) ?: return notLinked()
-        val write = built.value ?: return if (roster.value == null) notLinked() else null
+        val entries = operativeEntries(session.organizationId)
+        val built = engine.formerPersonLinkWriteFields(userId, offer.people, roster.value, entries, session.uid) ?: return notLinked()
+        val write = built.value ?: return if (roster.value == null || entries == null) notLinked() else null
         val tokens = write.arrayUnion.entries.associate { (field, ids) -> "$ARRAY_UNION_TOKEN$field" to writer.arrayUnion(ids) }
         val set = JsonObject(write.set + write.arrayUnion.keys.associateWith { JsonPrimitive("$ARRAY_UNION_TOKEN$it") })
         // The builder's `set` already carries `writeMetadataFields(uid, 'android')`.
@@ -622,7 +628,7 @@ class UserAdder(
         val organization = (company.await() as? ServerRead.Found)?.value
         if (listed == null || organization == null) return@coroutineScope Answered(null)
         val rows = listed.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
-        val others = AnchoredPeople(engine, reads, organizationId).readEach(rows, organization, session.uid) ?: return@coroutineScope null
+        val others = AnchoredPeople(engine, reads, organizationId, readsStatus = false).readEach(rows, organization, session.uid) ?: return@coroutineScope null
         if (others.unread.isNotEmpty()) return@coroutineScope Answered(null)
         val everyone = listed + others.documents
         val people = engine.parseUsers(everyone, null, session.timeZone) ?: return@coroutineScope null

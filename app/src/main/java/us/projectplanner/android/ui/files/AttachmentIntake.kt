@@ -20,25 +20,28 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import us.projectplanner.android.R
 import us.projectplanner.android.data.AttachmentUploads
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.UploadCheckResult
 import us.projectplanner.android.data.UploadSource
-import us.projectplanner.android.ui.pay.claims.LocationStrip
-import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
+import us.projectplanner.android.ui.orgsettings.LogoRedraw
+import us.projectplanner.android.ui.orgsettings.PhoneLogoRedraw
 import java.io.File
 import java.util.UUID
 
 /*
  * Picking a file or photo for a deadline, a task or a variation (parity A42, A43, A52): the camera, the photo library and the phone's files,
  * each copied into the app's own folder, checked by the rulebook (`uploadAllowed`, `photoPrepareRefusal`) and, for a photo,
- * with where it was taken removed. Nothing is uploaded here.
+ * drawn again, so where it was taken does not go up with it ([preparePick]). Nothing is uploaded here.
  */
 
-/** A picked file, checked and ready to upload: [source] is the app's own copy, [contentType] what the rulebook read from it. */
+/** A picked file, checked and ready to upload: [source] is the app's own copy (of a photo: its redraw), [contentType] what the rulebook read from it. */
 data class PickedFile(val source: UploadSource, val contentType: String) {
     val name: String get() = source.fileName
     val isImage: Boolean get() = contentType.startsWith("image/")
@@ -48,7 +51,7 @@ data class PickedFile(val source: UploadSource, val contentType: String) {
 sealed interface PickResult {
     data class Ready(val file: PickedFile) : PickResult
 
-    /** The rulebook's words, or that a photo's location could not be removed. The copy is gone. */
+    /** The rulebook's words, or that a photo could not be read. The copy is gone. */
     data class Refused(val message: String) : PickResult
 
     /** "Couldn't load the rules — try again". The copy is kept, to try again with. */
@@ -59,11 +62,13 @@ sealed interface PickResult {
 class AttachmentIntake(
     private val uploads: AttachmentUploads,
     private val kind: String,
-    /** [stripPhotoLocation] in the app; a fake in tests. */
-    private val strip: (File, String) -> LocationStrip,
-    /** What is said of a photo whose location can't be removed (`pay_claims_location_not_removed`). */
-    private val locationRefused: String,
+    /** [PhoneLogoRedraw] in the app; a fake in tests. */
+    private val redraw: LogoRedraw,
+    /** What is said of a photo that can't be redrawn (`upload_photo_unreadable`). */
+    private val unreadable: String,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** Every photo becomes a JPEG, a PNG too (a variation's, as on the iPhone). */
+    private val jpegOnly: Boolean = false,
 ) {
     /** Why a file of this size and type is not even copied; null: go on. */
     suspend fun before(name: String, type: String?, sizeBytes: Long): PickResult? = when (val checked = uploads.checkBeforeCopy(kind, name, type, sizeBytes)) {
@@ -72,17 +77,12 @@ class AttachmentIntake(
         UploadCheckResult.RulesUnavailable -> PickResult.RulesUnavailable
     }
 
-    suspend fun take(source: UploadSource): PickResult = when (val checked = uploads.check(kind, source)) {
-        is UploadCheckResult.Allowed ->
-            if (withContext(io) { strip(source.file, checked.contentType) } != LocationStrip.Failed) PickResult.Ready(PickedFile(source, checked.contentType))
-            else refused(source, locationRefused)
-        is UploadCheckResult.Refused -> refused(source, checked.message)
-        UploadCheckResult.RulesUnavailable -> PickResult.RulesUnavailable
-    }
-
-    private suspend fun refused(source: UploadSource, message: String): PickResult {
-        drop(source)
-        return PickResult.Refused(message)
+    /** [source] made ready ([preparePick]). A photo's own copy is then gone, and the answer holds its redraw. */
+    suspend fun take(source: UploadSource): PickResult = when (val made = preparePick(source, uploads.picks(kind), redraw, jpegOnly, keepUnanswered = true)) {
+        is PreparedPick.Ready -> PickResult.Ready(PickedFile(made.source, made.contentType))
+        is PreparedPick.Refused -> PickResult.Refused(made.message)
+        PreparedPick.Unreadable -> PickResult.Refused(unreadable)
+        PreparedPick.RulesUnavailable -> PickResult.RulesUnavailable
     }
 
     /** Deletes the app's copy of a file no longer wanted. */
@@ -90,9 +90,18 @@ class AttachmentIntake(
         withContext(io) { source.file.delete() }
     }
 
+    /** [drop] of [source] once [take] answered [taken]: its redraw too. */
+    suspend fun drop(source: UploadSource, taken: PickResult) {
+        drop(source)
+        if (taken is PickResult.Ready) drop(taken.file.source)
+    }
+
     companion object {
-        fun forApp(context: Context, uploads: AttachmentUploads, kind: String) =
-            AttachmentIntake(uploads, kind, { file, type -> stripPhotoLocation(file, type) }, context.getString(R.string.pay_claims_location_not_removed))
+        fun forApp(context: Context, uploads: AttachmentUploads, kind: String, jpegOnly: Boolean = false): AttachmentIntake {
+            // The page's own context would be kept by what runs on after it.
+            val app = context.applicationContext
+            return AttachmentIntake(uploads, kind, PhoneLogoRedraw({ pickedFolder(app) }, shrinkPng = false), context.getString(R.string.upload_photo_unreadable), jpegOnly = jpegOnly)
+        }
     }
 }
 
@@ -130,6 +139,37 @@ class ComingFiles(private val scope: CoroutineScope, private val changed: (Int) 
         count = 0
         changed(0)
     }
+
+    /** "Stop waiting": the form goes on without what is on its way, which is given up. */
+    fun stopWaiting() = formClosed()
+}
+
+/** [work]'s answer, or null and [work] stopped as soon as its file is no longer [wanted]: it would hold a slow line beside the next one. */
+private suspend fun <T : Any> whileWanted(wanted: () -> Boolean, work: suspend () -> T?): T? = coroutineScope {
+    val made = async { work() }
+    while (made.isActive && wanted()) withTimeoutOrNull(WANTED_LOOK_MS) { made.join() }
+    if (made.isActive) null.also { made.cancel() } else made.await()
+}
+
+private const val WANTED_LOOK_MS = 250L
+
+/**
+ * One picked file for the form it was picked for: its [facts], [before] asked of them, then its [copy], given with [give]. As
+ * soon as the file is no longer [wanted] either is stopped, and nothing is said; [failed] when it could not be read.
+ */
+internal suspend fun takePicked(
+    wanted: () -> Boolean,
+    facts: suspend () -> PickedFacts?,
+    before: suspend (name: String, type: String?, size: Long) -> Boolean,
+    copy: suspend (name: String) -> File?,
+    give: suspend (UploadSource) -> Unit,
+    failed: () -> Unit,
+) {
+    fun unread() { if (wanted()) failed() }
+    val picked = whileWanted(wanted, facts) ?: return unread()
+    if (!wanted() || (picked.size != null && !before(picked.name, picked.type, picked.size))) return
+    val file = whileWanted(wanted) { copy(picked.name) } ?: return unread()
+    give(UploadSource(file, picked.name.ifEmpty { file.name }, picked.type, photo = picked.type?.startsWith("image/") == true))
 }
 
 /** Opens the camera, the photo library or the phone's files. */
@@ -184,13 +224,10 @@ fun rememberAttachmentPicker(
             if (file != null) give(UploadSource(file, cameraName, null, photo = true, takenAtMs = takenAt), wanted) else if (taken && wanted()) fails(unreadable)
         }
     }
-    suspend fun take(uri: Uri, wanted: () -> Boolean) {
-        fun failed() { if (wanted()) fails(unreadable) }
-        val picked = pickedFacts(app, uri) ?: return failed()
-        if (!wanted() || (picked.size != null && !asks(picked.name, picked.type, picked.size))) return
-        val copy = copyPicked(app, uri, { pickedFolder(app) }, "attachment", picked.name) ?: return failed()
-        give(UploadSource(copy, picked.name.ifEmpty { copy.name }, picked.type, photo = picked.type?.startsWith("image/") == true), wanted)
-    }
+    suspend fun take(uri: Uri, wanted: () -> Boolean) = takePicked(
+        wanted, facts = { pickedFacts(app, uri) }, before = { name, type, size -> asks(name, type, size) },
+        copy = { name -> copyPicked(app, uri, { pickedFolder(app) }, "attachment", name) }, give = { give(it, wanted) }, failed = { fails(unreadable) },
+    )
     fun adopt(uris: List<Uri>) {
         val taken = uris.take(room?.takeIf { uris.isNotEmpty() }?.invoke(uris.size) ?: 1)
         if (taken.isEmpty()) return

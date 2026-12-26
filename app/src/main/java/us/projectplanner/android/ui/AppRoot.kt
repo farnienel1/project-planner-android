@@ -35,6 +35,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.booking.ReplaceQuestionHost
 import us.projectplanner.android.ui.offline.LateRefusalAlertHost
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SessionGate
@@ -58,6 +59,8 @@ import us.projectplanner.android.ui.subcontractors.SubcontractorsViewModel
 import us.projectplanner.android.ui.switchorg.OtherOrganisationsViewModel
 import us.projectplanner.android.ui.switchorg.SwitchOrganisationScreen
 import us.projectplanner.android.ui.switchorg.SwitchOrganisationViewModel
+import us.projectplanner.android.ui.switchorg.UnreadSwitchRefusalHost
+import us.projectplanner.android.ui.switchorg.UnreadSwitchRefusalViewModel
 import us.projectplanner.android.ui.gates.ForcedUpdateScreen
 import us.projectplanner.android.ui.gates.OpeningScreen
 import us.projectplanner.android.ui.gates.OrganizationNotFoundScreen
@@ -150,6 +153,7 @@ fun AppRoot(startup: StartupViewModel = hiltViewModel()) {
                         ForcedUpdateOverlay()
                         // A booking write refused after its wait ran out (iOS's app-wide "Change not saved").
                         LateRefusalAlertHost()
+                        ReplaceQuestionHost()
                     }
                 }
             }
@@ -217,14 +221,25 @@ private fun SessionScreens(ui: SessionUi, lockFor: String?, viewModel: SessionVi
             DropPushTaps()
             SignedOutFlow()
         }
-        // Nothing of the company is drawn before the first unlock, the gates' own pages and questions included, nor while
-        // somebody signs out: the lock lets go a moment before the session says so.
-        is SessionUi.SignedIn -> HeldUntilFirstUnlock(lockIsTheirs = lockFor == s.user.uid, signingOut = { SigningOutScreen() }) {
-            SignedInScreens(s, viewModel, sync)
+        is SessionUi.SignedIn -> {
             val signingOut by viewModel.signingOut.collectAsStateWithLifecycle()
-            if (signingOut) SigningOutCover()
+            SignedInApp(s.user.uid, lockIsTheirs = lockFor == s.user.uid, signingOut) { SignedInScreens(s, viewModel, sync) }
         }
     }
+}
+
+/**
+ * [screens], all that [uid] has open, with what is said over every page and gate of it. Nothing of the company is drawn before
+ * the first unlock, the gates' own pages and questions included, nor while somebody signs out: the lock lets go a moment before
+ * the session says so.
+ */
+@Composable
+internal fun SignedInApp(
+    uid: String, lockIsTheirs: Boolean, signingOut: Boolean, refusals: UnreadSwitchRefusalViewModel = hiltViewModel(key = "switch.refusal"), screens: @Composable () -> Unit,
+) = HeldUntilFirstUnlock(lockIsTheirs, signingOut = { SigningOutScreen() }) {
+    screens()
+    UnreadSwitchRefusalHost(uid, refusals)
+    if (signingOut) SigningOutCover()
 }
 
 @Composable

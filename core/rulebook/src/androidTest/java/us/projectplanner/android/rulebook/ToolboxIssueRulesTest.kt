@@ -344,9 +344,10 @@ class ToolboxIssueRulesTest {
         assertTrue(samples.size >= 3)
         for (sample in samples) {
             val args = sample["args"] as? JsonArray ?: JsonArray(listOf(sample.getValue("input")))
-            val scheduled = (args.getOrNull(1) as? JsonObject)?.get("scheduled")?.jsonPrimitive?.boolean ?: false
-            assertEquals(sample.name(), listOf(sample.getValue("expected").jsonPrimitive.content), engine.toolboxTalkNotNotifiedTexts(listOf(args[0].jsonPrimitive.int), scheduled))
+            fun said(key: String) = (args.getOrNull(1) as? JsonObject)?.get(key)?.jsonPrimitive?.boolean ?: false
+            assertEquals(sample.name(), listOf(sample.getValue("expected").jsonPrimitive.content), engine.toolboxTalkNotNotifiedTexts(listOf(args[0].jsonPrimitive.int), said("scheduled"), said("rams")))
         }
+        assertTrue("a RAMS is among them (1.191.0)", samples.any { "RAMS" in it.getValue("expected").jsonPrimitive.content })
     }
 
     /** Issuing is on no offline list, so it is online only (RULEBOOK §2), as every action the rulebook does not name. */

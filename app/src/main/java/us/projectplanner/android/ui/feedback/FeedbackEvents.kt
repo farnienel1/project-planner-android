@@ -127,7 +127,9 @@ object FeedbackDecision {
     /** The same for a whole save: nothing once the account that asked for it is gone. */
     fun bookingSave(report: BookingSaveReport): FeedbackEvent? = if (report.accountChanged) null else bookingSave(report.outcome)
 
-    fun bookingSave(report: SubcontractorSaveReport): FeedbackEvent? = if (report.accountChanged) null else bookingSave(report.outcome)
+    /** Nothing either while the server has not said whether it was saved. */
+    fun bookingSave(report: SubcontractorSaveReport): FeedbackEvent? =
+        if (report.accountChanged || report.notKnown != null) null else bookingSave(report.outcome)
 
     /** iOS `warningResolved(remainingActiveCount:)`: the person's own list now empty → `ALL_WARNINGS_CLEAR`. */
     fun warningResolved(remainingActiveCount: Int): FeedbackEvent =

@@ -303,7 +303,6 @@ private val Orange: Color get() = PPSystem.Orange
 @Composable
 internal fun HomeAvatarButton(avatar: HomeAvatar?, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val label = stringResource(R.string.home_profile_open)
-    val name = avatar?.name.orEmpty()
     Row(
         modifier.size(40.dp).clip(CircleShape).border(0.5.dp, Color.White.copy(alpha = 0.22f), CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
@@ -311,12 +310,11 @@ internal fun HomeAvatarButton(avatar: HomeAvatar?, onClick: () -> Unit, modifier
             .testTag("home.profile"),
     ) {
         RemotePhoto(avatar?.photoUrl, 40.dp) {
-            // iOS Home has its own letters here (`HomeView.profileInitials`), which no rulebook function gives (known issue
-            // #167, P258). Drawn as there: 13 points, medium, not growing with the phone's text size.
+            // Drawn as on the iPhone (`HomeView.profileInitials`): 13 points, medium, not growing with the phone's text size.
             val points = with(LocalDensity.current) { 13.dp.toSp() }
             Box(Modifier.size(40.dp).background(PPInk.Blue), contentAlignment = Alignment.Center) {
                 Text(
-                    name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() },
+                    avatar?.initials.orEmpty(),
                     fontSize = points, lineHeight = with(LocalDensity.current) { 16.dp.toSp() }, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1,
                     modifier = Modifier.spokenByItsRow().testTag("home.profile.initials"),
                 )

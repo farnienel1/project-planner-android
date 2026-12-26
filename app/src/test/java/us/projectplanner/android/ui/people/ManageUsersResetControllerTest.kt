@@ -36,7 +36,7 @@ class ManageUsersResetControllerTest {
     private val signedUp = mutableListOf<String>()
 
     private fun TestScope.start(online: Boolean = true, signUp: suspend () -> SignUpEmailResult = { SignUpEmailResult.Sent }, answer: suspend () -> AuthResult = { AuthResult.Done }) = ManageUsersResetController(
-        backgroundScope, flowOf(setOf("o1", "o2")), { asked += it; answer() }, flowOf(setOf("p1")), { email, _ -> signedUp += email; signUp() }, MutableStateFlow(online), Words, SharingStarted.Eagerly,
+        backgroundScope, flowOf(setOf("o1", "o2")), { asked += it; answer() }, flowOf(setOf("p1")), { person, _ -> assertEquals("p1", person.id); signedUp += person.email; signUp() }, MutableStateFlow(online), Words, SharingStarted.Eagerly,
     ).also { runCurrent() }
 
     @Test

@@ -117,6 +117,86 @@ suspend fun RulebookEngine.linkedRowSelfFields(): List<String>? {
 private const val EMAIL_CLAIMS = "emailClaims"
 private const val LINKED_ROW_SELF_FIELDS = "LINKED_ROW_SELF_FIELDS"
 
+/** An entry of this company's `operatives` or `managers` list as stored: what [ownStaffRows] and [staffRowsActiveWrites] look at. */
+data class StaffRow(val collection: String, val document: StoredDocument)
+
+/**
+ * What of the open company [ownStaffRows] and [staffRowsActiveWrites] need beside the person: every entry of the `operatives`
+ * and `managers` lists, the users documents that name this company, and the email claims (`userEmails`) as email to users id
+ * (null: they could not be read).
+ */
+data class CompanyStaff(val rows: List<StaffRow>, val users: List<StoredDocument>, val emailClaims: Map<String, String>?)
+
+private fun StoredDocument.asRow(collection: String? = null) = JsonObject(buildMap {
+    collection?.let { put("collection", JsonPrimitive(it)) }
+    put("id", JsonPrimitive(id))
+    put("data", data)
+})
+
+private fun staffInput(organizationId: String, user: StoredDocument, staff: CompanyStaff): Map<String, JsonElement> = mapOf(
+    "organizationId" to JsonPrimitive(organizationId),
+    "user" to user.asRow(),
+    "rows" to JsonArray(staff.rows.map { it.document.asRow(it.collection) }),
+    "users" to JsonArray(staff.users.map { it.asRow() }),
+    "emailClaims" to (staff.emailClaims?.let { claims -> JsonObject(claims.mapValues { JsonPrimitive(it.value) }) } ?: JsonNull),
+)
+
+/**
+ * `ownStaffRows({ organizationId, user, rows, users, emailClaims })` (RULEBOOK §11, 1.191.0): the entries of the open company's
+ * Operatives and Managers lists that are [user]'s, the ones that are on first. One linked or claimed by another account is never
+ * theirs, whatever its email. iOS: `CanonicalBusinessEngine.ownStaffRows`. Null: no answer.
+ */
+suspend fun RulebookEngine.ownStaffRows(organizationId: String, user: StoredDocument, staff: CompanyStaff): List<StaffRow>? {
+    val rows = call("ownStaffRows", args(JsonObject(staffInput(organizationId, user, staff)))).valueOrNull() as? JsonArray ?: return null
+    return rows.map { row ->
+        val one = row as? JsonObject ?: return null
+        StaffRow(one["collection"].asText() ?: return null, StoredDocument(one["id"].asText() ?: return null, one["data"] as? JsonObject ?: return null))
+    }
+}
+
+/** One entry [staffRowsActiveWrites] turns on or off. */
+data class StaffRowActive(val collection: String, val id: String, val isActive: Boolean)
+
+/** `staffRowsActiveWrites`' answer: [entries], and in the same batch [set] and [remove] on the person's membership here. */
+data class StaffRowsActive(val entries: List<StaffRowActive>, val set: JsonObject, val remove: List<String>)
+
+/**
+ * `staffRowsActiveWrites({ organizationId, homeOrganizationId, user, rows, users, emailClaims, membership, isActive, level })`
+ * (RULEBOOK §11, 1.191.0): what turning somebody whose own company is another one on or off here writes on this company's own
+ * entries for them, so that a manager, who may not read their membership, sees it. Which entries went off is noted on the
+ * membership (`entriesTurnedOff`), so that turning them on again brings back those and no others. For everybody else nothing.
+ * iOS: `CanonicalBusinessEngine.staffRowsActiveWrites`. Null: no answer.
+ *
+ * @param membership their membership here as stored; null when there is none or it may not be read: the entries only.
+ * @param level their level in the open company.
+ */
+suspend fun RulebookEngine.staffRowsActiveWrites(
+    organizationId: String,
+    homeOrganizationId: JsonElement?,
+    user: StoredDocument,
+    staff: CompanyStaff,
+    membership: JsonObject?,
+    isActive: Boolean,
+    level: String,
+): StaffRowsActive? {
+    val input = staffInput(organizationId, user, staff) + mapOf(
+        "homeOrganizationId" to (homeOrganizationId ?: JsonNull),
+        "membership" to (membership ?: JsonNull),
+        "isActive" to JsonPrimitive(isActive),
+        "level" to JsonPrimitive(level),
+    )
+    val plan = call("staffRowsActiveWrites", args(JsonObject(input))).valueOrNull() as? JsonObject ?: return null
+    val note = plan["membership"] as? JsonObject ?: return null
+    return StaffRowsActive(
+        entries = (plan["entries"] as? JsonArray ?: return null).map { entry ->
+            val one = entry as? JsonObject ?: return null
+            StaffRowActive(one["collection"].asText() ?: return null, one["id"].asText() ?: return null, one.flag("isActive") ?: return null)
+        },
+        set = note["set"] as? JsonObject ?: return null,
+        remove = (note["remove"] as? JsonArray ?: return null).map { it.asText() ?: return null },
+    )
+}
+
 /** The step after a saved profile that failed ([profileSaveStepFailedText]). */
 enum class ProfileSaveStep(val token: String) {
     OPERATIVES_RECORD("operativesRecord"),
@@ -154,6 +234,16 @@ suspend fun RulebookEngine.userEmailClaimPath(organizationId: String, email: Str
  */
 suspend fun RulebookEngine.parseUserEmailClaim(data: JsonObject?): Answered<String>? =
     textOrNull("parseUserEmailClaim", args(data ?: JsonNull))
+
+/** [parseUserEmailClaim] of each of [documents], in order. Null: no answer. */
+suspend fun RulebookEngine.parseUserEmailClaims(documents: List<JsonObject>): List<Answered<String>>? =
+    batchInTrips(documents.map { RuleCall("parseUserEmailClaim", args(it)) }).map { answer ->
+        when (val value = answer.valueOrNull()) {
+            null -> return null
+            is JsonNull -> Answered(null)
+            else -> Answered(value.asText() ?: return null)
+        }
+    }
 
 private suspend fun RulebookEngine.textOrNull(function: String, args: JsonArray): Answered<String>? =
     when (val value = call(function, args).valueOrNull()) {

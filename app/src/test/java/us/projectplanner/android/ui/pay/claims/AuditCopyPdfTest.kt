@@ -18,6 +18,7 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.text
 import java.io.File
 import java.io.IOException
 
@@ -62,14 +63,18 @@ class AuditCopyPdfTest {
     private var sheet: Sheet? = null
     private val viewer get() = File(temp.root, "viewer")
 
-    private suspend fun made(engine: Engine = Engine(), offline: String? = null, photo: (String) -> Boolean = { true }): AuditCopyMade {
+    private suspend fun made(
+        engine: Engine = Engine(), offline: String? = null,
+        copyFile: (File, JsonObject) -> File = { dir, audit -> auditCopyFile(dir, audit.text("id")) },
+        photo: (String) -> Boolean = { true },
+    ): AuditCopyMade {
         val fetcher = StoredFileFetcher(engine, { error("no link is asked for") }, { url, into ->
             if (url == offline) throw IOException("offline")
             into.writeText(url)
             DownloadAnswer(200, "image/jpeg")
         }, { viewer })
-        return AuditCopyPdf(engine, fetcher, "Europe/London", { File(temp.root, "copies") }) { _, edge -> Sheet(edge, photo).also { sheet = it } }
-            .makeChecked(JsonObject(mapOf("id" to JsonPrimitive("a1"))))
+        return AuditCopyPdf(engine, fetcher, "Europe/London", { File(temp.root, "copies") }, copyFile) { _, edge -> Sheet(edge, photo).also { sheet = it } }
+            .makeChecked(JsonObject(mapOf("id" to JsonPrimitive("a1"), "date" to JsonPrimitive("2026-12-08"))))
     }
 
     private fun drawn(crack: String, paint: String) = listOf(
@@ -82,6 +87,13 @@ class AuditCopyPdfTest {
         assertEquals(drawn("photo audits/crack.jpg", "photo audits/paint.jpg"), sheet!!.drawn)
         assertEquals("`SITE_AUDIT_PDF_PHOTO_SPEC`", 1280, sheet!!.maxLongEdge)
         assertTrue("the fetched photos are gone", viewer.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test fun theCopyIsWrittenToTheFileItsPageAsksFor() = runTest {
+        assertTrue("a claim's own copy", (made() as AuditCopyMade.Made).file.name.startsWith("site-audit-a1-"))
+        val shared = (made(copyFile = ::personalAuditPdfFile) as AuditCopyMade.Made).file
+        assertEquals("personal-site-audit-2026-12-08.pdf", shared.name)
+        assertEquals("pdf", shared.readText())
     }
 
     @Test fun aPhotoThatCannotBeReadHasTheRulebooksNoteInItsPlace() = runTest {

@@ -185,12 +185,12 @@ class OrganisationSettingsEmulatorTest {
         suspend fun savedNow() = TestEngine.engine.parseCompanyDetails(FirestoreJson.document(stored(db).data.orEmpty()))!!
         suspend fun centre() = stored(db).let { it.getDouble("defaultLatitude") to it.getDouble("defaultLongitude") }
         val company = CompanyDraft(name = "Settings rules", hasOfficeAddress = true, line1 = "2 Deansgate", city = "Manchester", postcode = "M3 1AZ", countryCode = "GB", regionId = "GB-ENG-WLS")
-        assertEquals(SettingsSave.Saved, step("saving an address") { e.saveCompany(admin, savedNow(), company) })
+        assertEquals(SettingsSave.Saved, step("saving an address") { e.saveCompany(admin, savedNow(), company, null) })
         assertEquals(53.4808 to -2.2426, centre())
-        assertEquals(SettingsSave.Saved, step("saving a new name") { e.saveCompany(admin, savedNow(), company.copy(name = "Settings rules Ltd")) })
+        assertEquals(SettingsSave.Saved, step("saving a new name") { e.saveCompany(admin, savedNow(), company.copy(name = "Settings rules Ltd"), null) })
         assertEquals("the address was not looked up again", listOf("2 Deansgate, Manchester, M3 1AZ (GB)"), asked)
         found = null
-        assertEquals(SettingsSave.Saved, step("saving an address nobody finds") { e.saveCompany(admin, savedNow(), company.copy(line1 = "9 Nowhere")) })
+        assertEquals(SettingsSave.Saved, step("saving an address nobody finds") { e.saveCompany(admin, savedNow(), company.copy(line1 = "9 Nowhere"), null) })
         assertEquals("London", 51.5074 to -0.1278, centre())
     }
 
@@ -201,17 +201,17 @@ class OrganisationSettingsEmulatorTest {
         val saved = Json.parseToJsonElement("""{"countryCode":"GB","bankHolidayRegionId":"GB-ENG-WLS"}""").jsonObject
 
         val company = CompanyDraft(name = "Settings rules Ltd", abbreviation = "srl", hasOfficeAddress = true, line1 = "1 High St", city = "Leeds", postcode = "ls1 1aa", countryCode = "GB", regionId = "GB-ENG-WLS")
-        assertEquals(SettingsSave.Saved, step("saving the company page") { e.saveCompany(admin, saved, company) })
+        assertEquals(SettingsSave.Saved, step("saving the company page") { e.saveCompany(admin, saved, company, null) })
         assertEquals(SettingsSave.Saved, step("saving the currency") { e.saveCurrency(admin, "EUR") })
-        assertEquals(SettingsSave.Saved, step("saving the schedule options") { e.saveScheduleOptions(admin, ScheduleOptionsDraft(customItems = listOf("Yard"), customItemEnabled = mapOf("Yard" to true))) })
+        assertEquals(SettingsSave.Saved, step("saving the schedule options") { e.saveScheduleOptions(admin, ScheduleOptionsDraft(customItems = listOf("Yard"), customItemEnabled = mapOf("Yard" to true)), null) })
         val clock = Json.parseToJsonElement("""{"materialOrderCutOff":true,"materialCutOffHour":14,"materialCutOffMinute":30,"materialCutOffOnSaturday":false,"materialCutOffOnSunday":false}""").jsonObject
-        assertEquals(SettingsSave.Saved, step("saving the cut-off") { e.saveCutOff(admin, clock, CutOffDraft(on = true, saturday = true, sunday = false)) })
+        assertEquals(SettingsSave.Saved, step("saving the cut-off") { e.saveCutOff(admin, clock, CutOffDraft(on = true, saturday = true, sunday = false), null) })
         assertEquals("the stored time goes back", 14L, stored(db).getLong("settings.materialCutOff.materialCutOffHour"))
-        assertEquals(SettingsSave.Saved, step("saving a cut-off time") { e.saveCutOff(admin, clock, CutOffDraft(on = true, saturday = true, sunday = false, minutes = 9 * 60 + 30)) })
+        assertEquals(SettingsSave.Saved, step("saving a cut-off time") { e.saveCutOff(admin, clock, CutOffDraft(on = true, saturday = true, sunday = false, minutes = 9 * 60 + 30), null) })
         val leave = LeaveDefaultsDraft(days = "27.5", startMonth = 4, endMonth = 3, carriesOver = true, maxCarry = "5", regionId = "GB-SCT")
-        assertEquals(SettingsSave.Saved, step("saving the leave defaults") { e.saveLeaveDefaults(admin, leave) })
+        assertEquals(SettingsSave.Saved, step("saving the leave defaults") { e.saveLeaveDefaults(admin, leave, null) })
         val runs = PayRunsDraft(ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("22", "5"), note = "Hello", reminderDays = 3, payePayday = "28")
-        assertEquals(SettingsSave.Saved, step("saving the pay runs") { e.savePayRuns(admin, runs, reminderChanged = true, payeChanged = true) })
+        assertEquals(SettingsSave.Saved, step("saving the pay runs") { e.savePayRuns(admin, runs, null, reminderChanged = true, payeChanged = true) })
         val base = created(admin.uid)
         val now = policy(base)
         assertEquals(SettingsSave.Saved, step("saving the working hours") { e.applyHoursNow(admin, base, now, JsonObject(now + ("standardDayEnd" to JsonPrimitive("16:30")))) })
@@ -249,7 +249,7 @@ class OrganisationSettingsEmulatorTest {
         val (admin, _, _) = setUp(auth, db)
         step("removing the payment runs") { db.document(path).update("invoicing", FieldValue.delete()).await() }
         val runs = PayRunsDraft(ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("22", "5"), note = "Hello", reminderDays = 3, payePayday = "28")
-        assertEquals(SettingsSave.Saved, step("saving the pay runs") { editor(db).savePayRuns(admin, runs, reminderChanged = true, payeChanged = true) })
+        assertEquals(SettingsSave.Saved, step("saving the pay runs") { editor(db).savePayRuns(admin, runs, null, reminderChanged = true, payeChanged = true) })
         val doc = stored(db)
         assertEquals("Hello", doc.getString("invoicing.noteToUsers"))
         assertEquals("date_ranges", doc.getString("invoicing.paymentRunMode"))

@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.subcontractors
 
+import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -33,6 +34,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -53,7 +55,11 @@ import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.people.TradeInventory
 import us.projectplanner.android.ui.showUnderEachCondition
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
+import org.junit.Assert.assertNotEquals
 
 /** The sub contractor list's search, trades and "+", a firm's Edit, Add and rows, and the two sheets (parity A46). Words as iOS `SubcontractorsView`. */
 @RunWith(AndroidJUnit4::class)
@@ -71,6 +77,9 @@ class SubcontractorFirmEditContentTest {
         firm = obj("""{"id":"f1"}"""), firmName = "Bolt Ltd", editing = false, form = SubcontractorContactForm("n1", "", "", "", "", "Installer", ""),
         positions = listOf("Supervisor", "Installer"), trades = listOf("Electrical"),
     )
+
+    /** "sup" typed in the operative's trade. */
+    private val typedTrade = operative.copy(form = operative.form.copy(tradeType = "sup"))
 
     @Test fun theListSearchesPicksATradeAndAdds() {
         val typed = mutableListOf<String>()
@@ -111,6 +120,7 @@ class SubcontractorFirmEditContentTest {
         override fun newContactId() = "new"
         override suspend fun contactsWith(contacts: List<JsonObject>, form: SubcontractorContactForm): List<JsonObject>? = null
         override suspend fun save(session: Session, opened: JsonObject?, input: SubcontractorFirmInput): SubcontractorFirmSave = SubcontractorFirmSave.RulesUnavailable
+        override suspend fun companyTrades(session: Session): List<String>? = null
     }
 
     /** iOS presents New sub contractor over the list, which stays where it was scrolled to. */
@@ -163,6 +173,18 @@ class SubcontractorFirmEditContentTest {
         text("al.ash@bolt.co.uk").assertTextNotCut()
     }
 
+    /** Known issue #963 (1), iOS `contactRow(family:)`: Website and Address have a tile colour each. */
+    @Test fun aFirmsWebsiteAndAddressHaveTheirOwnColours() {
+        rule.setContent { FirmContent(PageState.Ready(bolt), {}, onEdit = null, onAddOperative = null, onOperative = null) }
+        val (website, address) = listOf("firm.website", "firm.address").map { tag ->
+            rule.onNodeWithTag("firm.page").performScrollToNode(hasTestTag(tag))
+            val image = rule.onNodeWithTag(tag).captureToImage().toPixelMap()
+            // Inside the tile, beside its symbol.
+            image[with(rule.density) { 18.dp.roundToPx() }, image.height / 2]
+        }
+        assertNotEquals(website, address)
+    }
+
     @Test fun aFirmOpensItsSheetsOnlyForWhoMayChangeIt() {
         val did = mutableListOf<String>()
         var may by mutableStateOf(true)
@@ -189,7 +211,13 @@ class SubcontractorFirmEditContentTest {
         var save by mutableStateOf(FirmSaveState())
         rule.setContent { FirmEditorContent(ui, save, {}, { saves++ }, { changes += it }, {}, { removed += it }, {}) }
         rule.onNodeWithText("Edit sub contractor").assertExists()
-        rule.onNodeWithTag("firmEditor.trades.Roofing").performScrollTo().performClick()
+        // Known issue #682 (2), iOS `tradeSuggestions`: nothing until something is typed, then only what holds it.
+        ui = editor.copy(input = input.copy(trade = ""))
+        rule.onNodeWithTag("firmEditor.trade.suggestions").assertDoesNotExist()
+        ui = editor.copy(input = input.copy(trade = "roof"))
+        rule.onNodeWithTag("firmEditor.trade.suggestion.Electrical").assertDoesNotExist()
+        rule.onNodeWithTag("firmEditor.trade.suggestion.Roofer").assertExists()
+        rule.onNodeWithTag("firmEditor.trade.suggestion.Roofing").performScrollTo().performClick()
         assertEquals("Roofing", changes.single().trade)
         rule.onNodeWithTag("firmEditor.page").performScrollToNode(hasTestTag("firmEditor.person.c1.remove"))
         rule.onNodeWithTag("firmEditor.person.c1.remove").performClick()
@@ -206,6 +234,31 @@ class SubcontractorFirmEditContentTest {
         rule.onNodeWithTag("firmEditor.offline").assertTextEquals("Connect to the internet to change this")
     }
 
+    /** Known issue #682 (2): the company's trades kept on this phone are suggested in its own sheets and in no other company's. */
+    @Test fun aCompanysTradesAreSuggestedInThatCompanyOnly() {
+        TradeInventory.remember(rule.activity, "org1", listOf("Thatching", "roofer"))
+        var ui by mutableStateOf(editor.copy(input = input.copy(trade = "that"), company = "org1"))
+        rule.setContent { FirmEditorContent(ui, FirmSaveState(), {}, {}, {}, {}, {}, {}) }
+        rule.onNodeWithTag("firmEditor.trade.suggestion.Thatching").assertExists()
+        ui = ui.copy(company = "org2")
+        rule.onNodeWithTag("firmEditor.trade.suggestions").assertDoesNotExist()
+        // One that comes while the sheet is open is there from the next letter on.
+        rule.runOnIdle { TradeInventory.remember(rule.activity, "org2", listOf("Thatch cutter")) }
+        ui = ui.copy(input = input.copy(trade = "thatc"))
+        rule.onNodeWithTag("firmEditor.trade.suggestion.Thatch cutter").assertExists()
+        rule.onNodeWithTag("firmEditor.trade.suggestion.Thatching").assertDoesNotExist()
+        assertEquals("in the app's list already", setOf("Thatching"), TradeInventory.typedBefore(rule.activity, "org1"))
+        // What Save keeps goes to the company of the sheet.
+        ui = ui.copy(input = input.copy(trade = "Cobbling"))
+        rule.onNodeWithTag("firmEditor.save").performClick()
+        assertEquals(setOf("Thatching"), TradeInventory.typedBefore(rule.activity, "org1"))
+        assertEquals(setOf("Thatch cutter", "Cobbling"), TradeInventory.typedBefore(rule.activity, "org2"))
+    }
+
+    @After fun noTradesKept() {
+        rule.activity.getSharedPreferences("trade_type_inventory", Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
     /** The iPhone's bar stays on both sheets: at the end of the form Save is still there. */
     @Test fun saveStaysInSightDownBothSheets() {
         val saved = mutableListOf<String>()
@@ -213,7 +266,7 @@ class SubcontractorFirmEditContentTest {
         rule.setContent {
             Box(Modifier.height(300.dp)) {
                 if (firmSheet) FirmEditorContent(editor, FirmSaveState(), {}, { saved += "firm" }, {}, {}, {}, {})
-                else OperativeEditorContent(operative.copy(ready = true), FirmSaveState(), {}, { saved += "operative" }, {}, {}, {})
+                else OperativeEditorContent(typedTrade.copy(ready = true), FirmSaveState(), {}, { saved += "operative" }, {}, {}, {})
             }
         }
         rule.onNodeWithTag("firmEditor.page").performScrollToNode(hasTestTag("firmEditor.addOperative"))
@@ -222,8 +275,8 @@ class SubcontractorFirmEditContentTest {
         rule.onNodeWithTag("firmEditor.save").assertIsDisplayed().performClick()
         firmSheet = false
         rule.waitForIdle()
-        rule.onNodeWithTag("operativeEditor.page").performScrollToNode(hasTestTag("operativeEditor.trades"))
-        rule.onNodeWithTag("operativeEditor.trades").assertIsDisplayed()
+        rule.onNodeWithTag("operativeEditor.page").performScrollToNode(hasTestTag("operativeEditor.trade.suggestions"))
+        rule.onNodeWithTag("operativeEditor.trade.suggestions").assertIsDisplayed()
         rule.onNodeWithTag("operativeEditor.cancel").assertIsDisplayed()
         rule.onNodeWithTag("operativeEditor.save").assertIsDisplayed().performClick()
         assertEquals(listOf("firm", "operative"), saved)
@@ -257,13 +310,14 @@ class SubcontractorFirmEditContentTest {
     @Test fun theOperativeSheet() {
         val forms = mutableListOf<SubcontractorContactForm>()
         val trades = mutableListOf<String>()
-        rule.setContent { OperativeEditorContent(operative, FirmSaveState(), {}, {}, { forms += it }, { trades += it }, {}) }
+        rule.setContent { OperativeEditorContent(typedTrade, FirmSaveState(), {}, {}, { forms += it }, { trades += it }, {}) }
         rule.onNodeWithTag("operativeEditor.save").assertIsNotEnabled()
         rule.onNodeWithText("Adding to this firm's roster").assertExists()
         rule.onNodeWithTag("operativeEditor.firstName").performTextInput("Dee")
         assertEquals("Dee", forms.single().firstName)
-        rule.onNodeWithTag("operativeEditor.page").performScrollToNode(hasTestTag("operativeEditor.trades"))
-        rule.onNodeWithTag("operativeEditor.trades.Supervisor").performClick()
+        rule.onNodeWithTag("operativeEditor.page").performScrollToNode(hasTestTag("operativeEditor.trade.suggestions"))
+        rule.onNodeWithTag("operativeEditor.trade.suggestion.Installer").assertDoesNotExist()
+        rule.onNodeWithTag("operativeEditor.trade.suggestion.Supervisor").performClick()
         assertEquals(listOf("Supervisor"), trades)
     }
 
@@ -282,7 +336,7 @@ class SubcontractorFirmEditContentTest {
                 "list" -> SubcontractorsContent(PageState.Ready(SubcontractorsUi(listOf(bolt), canManage = true, trades = listOf("Electrical"), allTrades = "All")), {}, {}, onAdd = {})
                 "firm" -> FirmContent(PageState.Ready(bolt), {}, onEdit = {}, onAddOperative = {}, onOperative = {})
                 "editor" -> FirmEditorContent(editor, FirmSaveState(), {}, {}, {}, {}, {}, {})
-                else -> OperativeEditorContent(operative.copy(ready = true), FirmSaveState(), {}, {}, {}, {}, {})
+                else -> OperativeEditorContent(typedTrade.copy(ready = true), FirmSaveState(), {}, {}, {}, {}, {})
             }
         }) {
             fun shows(name: String, vararg tags: String) {
@@ -297,7 +351,7 @@ class SubcontractorFirmEditContentTest {
             listOf("firmEditor.details", "firmEditor.addOperative").forEach { rule.onNodeWithTag("firmEditor.page").performScrollToNode(hasTestTag(it)) }
             rule.onNodeWithTag("firmEditor.addOperative").assertUsable()
             shows("operative", "operativeEditor.cancel", "operativeEditor.save")
-            rule.onNodeWithTag("operativeEditor.page").performScrollToNode(hasTestTag("operativeEditor.trades"))
+            rule.onNodeWithTag("operativeEditor.page").performScrollToNode(hasTestTag("operativeEditor.trade.suggestions"))
             rule.runOnIdle { page = "list" }
         }
     }

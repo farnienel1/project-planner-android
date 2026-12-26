@@ -24,7 +24,6 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.timesheetLineReviewActionsAllowed
 import us.projectplanner.android.rulebook.timesheetLoadedSheet
-import us.projectplanner.android.rulebook.timesheetSavePlan
 
 /** The entry kinds as the rulebook names them (`timesheetEntryId`, `timesheetEntryFingerprint`). */
 object TimesheetEntryKinds {
@@ -150,13 +149,18 @@ internal fun JsonObject.decided(list: String, entryId: String, decision: String)
 
 /** What [writeEntryReview] did. */
 internal sealed interface EntryReviewWrite {
-    data object Written : EntryReviewWrite
+    /** What `timesheetSavePlan` said, for its `notSaved` ([TimesheetNotSaved]); null when it refused. */
+    val planned: PlannedSave?
+
+    class Written(override val planned: PlannedSave) : EntryReviewWrite
 
     /** The sheet already said so. */
-    data object Unchanged : EntryReviewWrite
+    class Unchanged(override val planned: PlannedSave) : EntryReviewWrite
 
     /** The plan refused it: the sheet changed after the page showed it. */
-    data class Changed(val message: String) : EntryReviewWrite
+    data class Changed(val message: String) : EntryReviewWrite {
+        override val planned: PlannedSave? get() = null
+    }
 }
 
 /**
@@ -165,8 +169,9 @@ internal sealed interface EntryReviewWrite {
  */
 internal suspend fun TransactionWriter.writeEntryReview(
     engine: RulebookEngine, session: Session, request: EntryReviewRequest, path: String, stored: JsonObject, next: JsonObject, at: Long,
+    notSaved: TimesheetNotSaved,
 ): EntryReviewWrite {
-    val plan = engine.timesheetSavePlan(JsonObject(mapOf(
+    val planned = notSaved.plan(session, request.documentId, mapOf(
         "stored" to stored,
         "loaded" to request.shown,
         "next" to next,
@@ -181,10 +186,11 @@ internal suspend fun TransactionWriter.writeEntryReview(
         "period" to JsonObject(mapOf("startDayKey" to JsonPrimitive(request.startDayKey), "endDayKey" to JsonPrimitive(request.endDayKey))),
         "nowMs" to JsonPrimitive(at),
         "makingChanges" to JsonPrimitive(false),
-    ))) ?: noAnswer()
+    )) ?: noAnswer()
+    val plan = planned.plan
     when (plan.text("action")) {
         "update" -> Unit
-        "none" -> return EntryReviewWrite.Unchanged
+        "none" -> return EntryReviewWrite.Unchanged(planned)
         "refused" -> return EntryReviewWrite.Changed(plan.text("refusal") ?: noAnswer())
         // A stored sheet is never created again; any other answer is not one this save can write.
         else -> noAnswer()
@@ -192,7 +198,7 @@ internal suspend fun TransactionWriter.writeEntryReview(
     val write = SavePlanWrite.from(plan, { ms -> timestampOf(ms) }) { s, n -> timestamp(s, n) } ?: noAnswer()
     val metadata = (plan["withWriteMetadata"] as? JsonPrimitive)?.booleanOrNull ?: noAnswer()
     update(path, write.write, withMetadata = metadata, tokens = write.tokens, serverTimeFields = write.serverTimeFields)
-    return EntryReviewWrite.Written
+    return EntryReviewWrite.Written(planned)
 }
 
 /**
@@ -215,6 +221,8 @@ class TimesheetEntryReviewer(
     private val gate: OfflineGate,
     private val online: StateFlow<Boolean>,
     private val nowMs: () -> Long = System::currentTimeMillis,
+    /** What a save could not keep, for the page to show until it is closed. */
+    private val notSaved: TimesheetNotSaved = TimesheetNotSaved(engine),
 ) {
     private sealed interface Step {
         data class Done(val write: EntryReviewWrite) : Step
@@ -238,13 +246,13 @@ class TimesheetEntryReviewer(
             val sheet = engine.timesheetLoadedSheet(stored, request.documentId, session.timeZone, request.ownerUserIds, at) ?: noAnswer()
             if (sheet.entryRow(list, entryId) == null) return@transaction Step.Gone
             val next = request.shown.decided(list, entryId, decision) ?: noAnswer()
-            Step.Done(writeEntryReview(engine, session, request, path, stored, next, at))
+            Step.Done(writeEntryReview(engine, session, request, path, stored, next, at, notSaved))
         }
         return when (result) {
             is TransactionResult.Committed -> when (val step = result.value) {
-                is Step.Done -> when (val write = step.write) {
-                    EntryReviewWrite.Written -> EntryReviewOutcome.Saved
-                    EntryReviewWrite.Unchanged -> EntryReviewOutcome.AlreadySaved
+                is Step.Done -> when (val write = step.write.also { notSaved.saved(session, request.documentId, it.planned) }) {
+                    is EntryReviewWrite.Written -> EntryReviewOutcome.Saved
+                    is EntryReviewWrite.Unchanged -> EntryReviewOutcome.AlreadySaved
                     is EntryReviewWrite.Changed -> EntryReviewOutcome.Changed(write.message)
                 }
                 Step.Gone -> EntryReviewOutcome.Gone(gone)

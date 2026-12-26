@@ -204,6 +204,15 @@ fun ValueRow(title: String, value: String?, tag: String? = null, valueColor: Col
     }
 }
 
+/** A line of its own with nothing at its end (iOS's plain `Text` in a card): never the "—" of a value that is missing. */
+@Composable
+fun TitleRow(title: String, tag: String) {
+    Text(
+        title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),
+    )
+}
+
 /** A title, an optional subtitle, and a switch that shows the stored value. Read only this round: it can't be changed. */
 @Composable
 fun ReadOnlySwitchRow(title: String, on: Boolean, tag: String, subtitle: String? = null) {
@@ -260,17 +269,20 @@ fun RemotePhoto(
     inset: Dp = 0.dp,
     /** What the photo is, spoken once it shows; null where the words beside it say so. */
     description: String? = null,
+    /** Shown once a try has failed (it goes on being tried again); the [placeholder] without it. */
+    failed: (@Composable () -> Unit)? = null,
     placeholder: @Composable () -> Unit,
 ) {
     val targetPx = with(LocalDensity.current) { size.roundToPx() }
     val crop = contentScale == ContentScale.Crop
     val key = "$url#$targetPx#$crop"
     var image by remember(key) { mutableStateOf(recentPhotos[key]) }
+    var notLoaded by remember(key) { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(key, lifecycle) {
         if (url == null || image != null) return@LaunchedEffect
         val loaded = loadPhotoWithRetries({ lifecycle.currentStateFlow.awaitBackInFront() }) {
-            photoLinks.open(url) { loadImage(it, targetPx, crop) }
+            photoLinks.open(url) { loadImage(it, targetPx, crop) }.also { notLoaded = it == null }
         }
         recentPhotos[key] = loaded
         image = loaded
@@ -280,6 +292,8 @@ fun RemotePhoto(
         val shown = image
         if (shown != null) {
             Image(shown, contentDescription = description, contentScale = contentScale, modifier = Modifier.size(size).padding(inset))
+        } else if (notLoaded && failed != null) {
+            failed()
         } else {
             placeholder()
         }

@@ -26,7 +26,6 @@ import us.projectplanner.android.data.offline.ReplaySessionContext
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.parseJobs
 import us.projectplanner.android.rulebook.parseTasks
-import us.projectplanner.android.rulebook.taskCompleteStep
 import us.projectplanner.android.rulebook.taskCopy
 import us.projectplanner.android.rulebook.text
 
@@ -211,7 +210,7 @@ class TaskMaterialNoticeRulesEmulatorTest {
 
         val refused = tasks(operative, id) { it.complete(ollie, onHisPhone, listOf("i1"), "Done", isAssignee = true) }
         assertTrue("got $refused", refused is TaskSave.NotReady)
-        assertEquals(engine.taskCompleteStep(listOf("i1", "i2").map { JsonObject(mapOf("id" to JsonPrimitive(it))) }, listOf("i1"))!!.hint, (refused as TaskSave.NotReady).hint)
+        assertEquals("the rulebook's own words since 1.190.0 (point 38)", engine.taskCopy("errors", "checklistChanged"), (refused as TaskSave.NotReady).hint)
         assertEquals(listOf("First fix", "Second fix"), (refused.task!!["items"] as JsonArray).map { (it as JsonObject).text("title") })
         assertEquals("nothing was written", "To Do", onScreen(manager, id).text("status"))
 

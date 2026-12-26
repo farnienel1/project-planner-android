@@ -26,7 +26,6 @@ import us.projectplanner.android.rulebook.canViewRemovedEvidence
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.formatMoneyEach
-import us.projectplanner.android.rulebook.formatOverviewHoursEach
 import us.projectplanner.android.rulebook.mergeVariationSources
 import us.projectplanner.android.rulebook.openVariationCount
 import us.projectplanner.android.rulebook.parseVariationDocuments
@@ -40,15 +39,16 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.variationDateTextEach
 import us.projectplanner.android.rulebook.variationHourShortcuts
+import us.projectplanner.android.rulebook.variationHoursTextEach
 import us.projectplanner.android.rulebook.variationLabourTextEach
 import us.projectplanner.android.rulebook.variationLineTotalEach
 import us.projectplanner.android.rulebook.variationListTotals
+import us.projectplanner.android.rulebook.variationNewLabourHours
 import us.projectplanner.android.rulebook.variationParentIdForms
 import us.projectplanner.android.rulebook.variationParentName
 import us.projectplanner.android.rulebook.variationPreviousNumbersEach
 import us.projectplanner.android.rulebook.variationTotalsEach
 import us.projectplanner.android.rulebook.variationTrackerOrder
-import us.projectplanner.android.rulebook.weekdayPaidHours
 
 /** A labour line: trade and the rulebook's "2 × 4h = 8h" (`variationLabourText`). */
 data class VariationLabour(val trade: String, val text: String)
@@ -86,7 +86,7 @@ data class VariationView(
     val description: String,
     /** `variationPreviousNumbers`. */
     val previousNumbers: List<String>,
-    /** `variationTotals.labourHours` as the rulebook writes hours (`formatOverviewHours`): "8", "7.25". */
+    /** `variationTotals.labourHours` as the rulebook writes hours (`variationHoursText`): "8", "7.25". */
     val hours: String,
     val materialsCount: Int,
     val evidenceCount: Int,
@@ -137,7 +137,7 @@ data class VariationsPage(
     /** `parseVariationTrackerDocument`'s `prefix` and `padding`: how the next number is written (iOS `VariationStore.tracker`). */
     val numberPrefix: String = "",
     val numberPadding: Int = 0,
-    /** Today's paid weekday (`weekdayPaidHours`), the hours a new labour line starts with; null while it is not known. */
+    /** `variationNewLabourHours`: the hours a new labour line starts with, today's "Full day"; 0 or null leaves the box empty. */
     val fullDayHours: Double? = null,
     /** `variationHourShortcuts`: the buttons under the labour form's "Hours each", in the rule's order; empty while no paid day is known. */
     val hourShortcuts: List<VariationHourShortcut> = emptyList(),
@@ -292,7 +292,7 @@ class VariationsData(
         }.distinct()
         val money = amounts.zip(engine.formatMoneyEach(amounts, currency) ?: return SiteState.RulesUnavailable).toMap()
         // Every hours figure, written by the rulebook: a quarter hour stays a quarter.
-        val worked = engine.formatOverviewHoursEach((totals + listTotals).map { it.siteNumber("labourHours") ?: 0.0 }) ?: return SiteState.RulesUnavailable
+        val worked = engine.variationHoursTextEach((totals + listTotals).map { it.siteNumber("labourHours") ?: 0.0 }) ?: return SiteState.RulesUnavailable
         fun hasCostLines(t: JsonObject) = (t.siteNumber("customCount") ?: 0.0) + (t.siteNumber("subcontractorCount") ?: 0.0) > 0
 
         val names = users.items.associate { (it.text("id") ?: "").lowercase() to (it.text("displayName")?.takeIf { n -> n.isNotBlank() } ?: it.text("email").orEmpty()) }
@@ -378,7 +378,7 @@ class VariationsData(
                 tracker = tracker,
                 numberPrefix = trackerRow.text("prefix") ?: return SiteState.RulesUnavailable,
                 numberPadding = trackerRow.siteNumber("padding")?.toInt() ?: return SiteState.RulesUnavailable,
-                fullDayHours = policy?.let { engine.weekdayPaidHours(it) },
+                fullDayHours = engine.variationNewLabourHours(shortcuts) ?: return SiteState.RulesUnavailable,
                 hourShortcuts = shortcuts,
                 jobStoredName = jobStoredName,
             ),

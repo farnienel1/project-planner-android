@@ -106,7 +106,7 @@ sealed interface TaskSave {
     data class Invalid(val errors: Map<String, String>) : TaskSave
 
     /**
-     * The complete step is not ready (`taskCompleteStep.completeEnabled` false): [hint] is its words. Nothing was written.
+     * The complete step is not ready: [hint] is `taskCompleteStep`'s words, or `taskEditFields`' refusal. Nothing was written.
      * [task]: the task as it would have been stored (a `parseTaskDocument` row), when a colleague added or unticked a line
      * since the step opened; null: the lines the screen has. [stored]: that row's `items` and `completedItemIds` as they are
      * stored now, and nothing else of it: the next save is judged against these two.
@@ -169,7 +169,8 @@ interface TaskEditing {
  *   as the person's screen opened it, `next` the same task with their change on it, both through `taskFields`: what a
  *   colleague saved meanwhile stays, and a task they completed stays completed by them. A missing document is refused
  *   with `EDIT_OF_MISSING_DOCUMENT_MESSAGE`, never re-created. No rulebook answer: nothing is written. A task is completed
- *   only when `taskCompleteStep` says so of the checklist as it will be stored, a line a colleague just added included.
+ *   only when `taskEditFields` does not refuse it: the checklist as it will be stored, a line a colleague just added
+ *   included, is all ticked (1.190.0, point 38).
  * - **Leaving**: a write runs in [scope], not in the page's own: the person may leave while it is sent, and it still ends
  *   with its notice (iOS saves in a `Task` of its own, and Cancel stays on). [scope] outlives a sign-out too, so a write
  *   goes out only while [signedIn] is still the person who made it (as [AttachmentUploader.takeBack]).
@@ -326,8 +327,8 @@ class TaskEditor(
     /** The task is not there any more. */
     private data object Gone : Run
 
-    /** Not completed: `taskCompleteStep` of [task], the task as it would have been stored, says [hint]. [stored]: its lines and ticks now. */
-    private class NotReadyYet(val hint: String?, val task: JsonObject, val stored: JsonObject) : Run
+    /** Not completed: `taskEditFields` refused it with [hint]. [task]: the task as it would have been stored. [stored]: its lines and ticks now. */
+    private class NotReadyYet(val hint: String, val task: JsonObject, val stored: JsonObject) : Run
 
     private class Written(
         val fields: JsonObject,
@@ -366,9 +367,9 @@ class TaskEditor(
             val after = if (undone != null) JsonObject(stored - write.remove.toSet() + write.set + ("id" to JsonPrimitive(taskId))) else null
             if (undone != null && after != null) {
                 // §34: every line ticked, of the checklist as it will be stored: a colleague may have added one meanwhile.
-                val task = asRead(session, taskId, after)
-                val step = engine.taskCompleteStep(task.items(), task.strings("completedItemIds")) ?: noAnswer()
-                if (!step.completeEnabled) return@transaction NotReadyYet(step.hint, task, JsonObject(undone.filterKeys { it in CHECKLIST }))
+                edit.refusal?.let { words ->
+                    return@transaction NotReadyYet(words, asRead(session, taskId, after), JsonObject(undone.filterKeys { it in CHECKLIST }))
+                }
             }
             val (set, times) = StoredRows.tokenized(write.set) { seconds, nanos -> Timestamp(seconds, nanos) }
             update(path, RulebookWrite(set as JsonObject, write.remove), withMetadata = true, tokens = times)
