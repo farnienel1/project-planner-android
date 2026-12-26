@@ -59,6 +59,8 @@
     <string name="schedule_hours_standard">Standard %1$s–%2$s</string>
     <string name="schedule_hours_standard_paid">Standard %1$s–%2$s · %3$s hrs</string>
     <string name="schedule_hours_unit">hrs</string>
+    <!-- iOS `ScheduleHoursTimelineBar.centerLabel`: "8h", small on the bar. -->
+    <string name="schedule_hours_on_bar">%1$sh</string>
     <string name="schedule_hours_break">%1$s-minute unpaid break (%2$s–%3$s)</string>
     <string name="schedule_booking_subtitle">%1$s – %2$s · %3$s</string>
     <string name="schedule_ot_chip">OT %1$s</string>

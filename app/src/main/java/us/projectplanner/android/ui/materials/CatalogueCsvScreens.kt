@@ -483,7 +483,7 @@ private fun UploadResult(outcome: CatalogueUploadOutcome, onClose: () -> Unit, o
 private fun Summary(counts: CatalogueUploadCounts, onDone: () -> Unit) {
     Dialog(onDismissRequest = onDone) {
         Column(
-            Modifier.clip(RoundedCornerShape(18.dp)).background(PPInk.Card).padding(20.dp).testTag("catalogueCsv.summary"),
+            Modifier.clip(RoundedCornerShape(18.dp)).background(PPInk.Card).verticalScroll(rememberScrollState()).padding(20.dp).testTag("catalogueCsv.summary"),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

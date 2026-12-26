@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import us.projectplanner.android.ui.components.AlertDialog
@@ -277,10 +278,14 @@ internal fun AnnualLeaveContent(
                 item { Header(ui, onPage, onBack) }
                 when (ui) {
                     LeaveUi.Loading -> item {
-                        Row(Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                            Spacer(Modifier.width(10.dp))
-                            Text(stringResource(R.string.leave_loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        // iOS `ProgressView("Loading…")` with its Retry under it (`leave.retry`).
+                        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(10.dp))
+                                Text(stringResource(R.string.leave_loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Button(onClick = onRetry, modifier = Modifier.testTag("leave.retry")) { Text(stringResource(R.string.leave_sync_failed_retry)) }
                         }
                     }
                     LeaveUi.RulesUnavailable -> item { RulesUnavailableRow("leave", modifier = Modifier.padding(24.dp)) }

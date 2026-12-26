@@ -4,6 +4,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -54,6 +56,18 @@ class SiteMapVisitTest {
             endAll(listOf(model))
             Dispatchers.resetMain()
         }
+    }
+
+    /** Known issue #1241: the card's figures are worked out again after some seconds away, and do not blink back to loading. */
+    @Test fun theSameJobsFiguresStandWhileTheyAreWorkedOutAgain() = runTest {
+        val last = LastAnswer<Any, String>()
+        val first = PageState.Ready("9:00")
+        assertEquals(listOf(PageState.Loading, first), last.over("j1", flowOf(first)).toList())
+        assertEquals(first, last.of("j1"))
+        assertEquals(listOf(first, first, PageState.Ready("9:15")), last.over("j1", flowOf(PageState.Loading, PageState.Ready("9:15"))).toList())
+        assertEquals("another job", listOf(PageState.Loading), last.over("j2", flowOf(PageState.Loading)).toList().distinct())
+        last.over("j1", flowOf(PageState.RulesUnavailable)).toList()
+        assertEquals(PageState.Loading, last.of("j1"))
     }
 
     private object NoAnswers : RulebookEngine {

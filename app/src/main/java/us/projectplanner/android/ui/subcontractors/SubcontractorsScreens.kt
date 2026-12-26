@@ -723,9 +723,9 @@ internal fun FirmContent(
             item { GroupTitle(stringResource(R.string.firm_contact_section)) }
             item {
                 PPCard(tag = "$tag.contact") {
-                    ContactRow(Icons.Rounded.Language, stringResource(R.string.firm_website), value.website ?: stringResource(R.string.firm_not_set), "$tag.website")
+                    ContactRow(Icons.Rounded.Language, PPFamily.Plan, stringResource(R.string.firm_website), value.website ?: stringResource(R.string.firm_not_set), "$tag.website")
                     RowDivider()
-                    ContactRow(Icons.Rounded.LocationOn, stringResource(R.string.firm_address), value.address ?: stringResource(R.string.firm_not_set), "$tag.address")
+                    ContactRow(Icons.Rounded.LocationOn, PPFamily.Sites, stringResource(R.string.firm_address), value.address ?: stringResource(R.string.firm_not_set), "$tag.address")
                 }
             }
             // RULEBOOK 1.80.0 §30, §35: Insurance and RAMS documents, for whoever has the page ([firmDocumentsState]), iOS `SubcontractorDocumentsSection`.
@@ -735,11 +735,9 @@ internal fun FirmContent(
 }
 
 @Composable
-private fun ContactRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, value: String, tag: String) {
+private fun ContactRow(icon: androidx.compose.ui.graphics.vector.ImageVector, family: PPFamily, title: String, value: String, tag: String) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(PPInk.BlueTint), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = PPColor.Brand, modifier = Modifier.size(18.dp))
-        }
+        IconTile(icon, family, 34.dp)
         Spacer(Modifier.width(12.dp))
         Column {
             Text(title, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2)

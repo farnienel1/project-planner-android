@@ -195,6 +195,22 @@ class WorksListContentTest {
         assertTrue("+ at the end", rule.onNodeWithTag("smallWorks.add").fetchSemanticsNode().boundsInRoot.left > bar.right)
     }
 
+    /** Known issue #531 (1), iOS's toolbar: Back and "+" stay in sight at the end of a long list, on every phone. */
+    @Test fun theBarStaysOverALongList() {
+        val long = (1..30).map { row.copy(id = "p$it") }
+        var back = 0
+        var created = 0
+        rule.showUnderEachCondition(content = {
+            WorksListContent(WorksKind.Projects, ready(rows = long).copy(canCreate = true), onChoose = {}, onCreate = { created++ }, onBack = { back++ })
+        }) {
+            rule.onNodeWithTag("projects.list").performScrollToNode(hasTestTag("projects.row.p30"))
+            rule.onNodeWithTag("projects.title").assertDoesNotExist()
+            rule.onNodeWithTag("projects.back").assertUsable().performClick()
+            rule.onNodeWithTag("projects.add").assertUsable().performClick()
+        }
+        assertEquals(PhoneCondition.entries.size to PhoneCondition.entries.size, back to created)
+    }
+
     @Test fun noPlusWithoutTheRulebooksYes() {
         show(ready())
         rule.onNodeWithTag("projects.add").assertDoesNotExist()

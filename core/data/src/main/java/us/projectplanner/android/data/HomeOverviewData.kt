@@ -356,6 +356,7 @@ class HomeOverviewData(
         ),
     ) { it.toList() }
         .mapLatest { buildHeader(it) }
+        .figuresStand()
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
 

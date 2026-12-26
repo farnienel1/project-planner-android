@@ -240,7 +240,10 @@ class PersonLeaveData(
         data class Open(val access: PersonBalanceAccess) : Access
     }
 
-    /** The balance's own reads for a person, kept across month taps (the listeners and their waits are not restarted). */
+    /**
+     * The balance's own reads for a person, kept across month taps (the listeners and their waits are not restarted). When the
+     * page was away for some seconds they start again, and what they last answered stands until then ([answerStands], #1241).
+     */
     private class BalanceReads(val access: Flow<Access>, val pay: Flow<LeavePayRecord>, val adjustments: Flow<LeaveAdjustments>)
 
     private val balanceReads = ConcurrentHashMap<String, BalanceReads>()
@@ -251,6 +254,7 @@ class PersonLeaveData(
             .mapLatest { (viewer, users, operatives) -> accessOf(personId, viewer, users, operatives) }
             .startedAgain(org.asked) { it == Access.RulesUnavailable }
             .distinctUntilChanged()
+            .answerStands(Access.Waiting) { it != Access.RulesUnavailable }
             .shareIn(scope, sharing, 1)
         val pay = access.map { (it as? Access.Open)?.access?.payIds to (it is Access.Open) }
             .distinctUntilChanged()
@@ -262,6 +266,7 @@ class PersonLeaveData(
                     else -> reads.payRecord(ids)
                 }
             }
+            .answerStands(LeavePayRecord.Loading) { it != LeavePayRecord.RulesUnavailable }
             .shareIn(scope, sharing, 1)
         val adjustments = access.map { (it as? Access.Open)?.access?.adjustmentIds to (it is Access.Open) }
             .distinctUntilChanged()
@@ -273,6 +278,7 @@ class PersonLeaveData(
                     else -> reads.adjustments(ids)
                 }
             }
+            .answerStands(LeaveAdjustments.Loading) { it is LeaveAdjustments.Rows }
             .shareIn(scope, sharing, 1)
         BalanceReads(access, pay, adjustments)
     }

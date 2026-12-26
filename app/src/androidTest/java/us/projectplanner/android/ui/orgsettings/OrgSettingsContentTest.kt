@@ -91,6 +91,8 @@ import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 
 @RunWith(AndroidJUnit4::class)
 class OrgSettingsContentTest {
@@ -907,6 +909,49 @@ class OrgSettingsContentTest {
             rule.onNodeWithTag("orgSettings.schedule.save.sentence").assertTextNotCut()
             rule.onNodeWithTag("orgSettings.schedule.page").performScrollToNode(hasText("Yard"))
         }
+    }
+
+    /** Known issue #942: these pages say nothing once saved, as the iPhone's; a refused save still gives its reason. */
+    @Test fun aSavedPageOnlyGreysItsSave() {
+        var section by mutableStateOf(OrgSection.Leave)
+        var note by mutableStateOf<OrgNote>(OrgNote.Saved)
+        rule.setContent {
+            OrgSettingsEditContent(section, settings.copy(edit = leaveBase), OrgEditState(mayEdit = true, notes = mapOf(section.save to note)), OrgEditActions(), onBack = {})
+        }
+        for (page in listOf(OrgSection.Leave, OrgSection.CutOff, OrgSection.Schedule)) {
+            section = page
+            note = OrgNote.Saved
+            rule.waitForIdle()
+            rule.onNodeWithTag("orgSettings.${page.id}.save").assertIsNotEnabled()
+            repeat(4) { rule.onNodeWithTag("orgSettings.${page.id}.page").performTouchInput { swipeUp() } }
+            rule.onNodeWithTag("orgSettings.${page.id}.note").assertDoesNotExist()
+            note = OrgNote.NotAllowed
+            rule.waitForIdle()
+            rule.onNodeWithTag("orgSettings.${page.id}.page").performScrollToNode(hasTestTag("orgSettings.${page.id}.note"))
+            rule.onNodeWithTag("orgSettings.${page.id}.note").assertIsDisplayed()
+        }
+    }
+
+    /** Known issue #880 (c), iOS `HStack`: "Starts" and "Ends" beside each other; under each other where large text needs the width. */
+    @Test fun theLeaveYearsMonthsStandSideBySide() {
+        rule.showUnderEachCondition(content = {
+            OrgSettingsEditContent(OrgSection.Leave, settings.copy(edit = leaveBase), OrgEditState(mayEdit = true), OrgEditActions(), onBack = {})
+        }) { condition ->
+            scrollLeave("orgSettings.leave.start")
+            scrollLeave("orgSettings.leave.end")
+            val (start, end) = listOf("start", "end").map { rule.onNodeWithTag("orgSettings.leave.$it").assertUsable().fetchSemanticsNode().boundsInRoot }
+            rule.assertTextsNotCut("orgSettings.leave.start")
+            rule.assertTextsNotCut("orgSettings.leave.end")
+            if (condition.fontScale > 1.3f) assertTrue("one under the other", end.top >= start.bottom)
+            else assertTrue("side by side", end.left >= start.right && end.top == start.top)
+        }
+    }
+
+    /** Known issue #963 (2): a row that is only a line has no "—" at its end. */
+    @Test fun aReadOnlyLineHasNoDash() {
+        rule.setContent { OrgSettingsPageContent(OrgSection.Currency, AccountLoad.Ready(settings), onBack = {}) }
+        rule.onNodeWithTag("orgSettings.currency.option").assertIsDisplayed()
+        rule.onNodeWithText("—", useUnmergedTree = true).assertDoesNotExist()
     }
 
     private fun scrollLeave(tag: String) = rule.onNodeWithTag("orgSettings.leave.page").performScrollToNode(hasTestTag(tag))

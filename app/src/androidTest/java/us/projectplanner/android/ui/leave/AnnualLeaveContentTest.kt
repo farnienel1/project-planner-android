@@ -145,6 +145,17 @@ class AnnualLeaveContentTest {
         }
     }
 
+    /** Known issue #1163 (1), iOS `leave.retry`: Retry stands under the wheel while the leave first loads, on both tabs' page. */
+    @Test fun retryStandsUnderTheFirstLoad() {
+        var retries = 0
+        rule.showUnderEachCondition(content = { AnnualLeaveContent(LeaveUi.Loading, onPage = {}, onMonth = {}, onRetry = { retries++ }) }) {
+            val before = retries
+            rule.onNodeWithTag("leave.retry").assertUsable().performClick()
+            rule.assertTextsNotCut("leave.retry")
+            assertEquals(before + 1, retries)
+        }
+    }
+
     /** Parity A61, iOS `ownRequestsSection`: what waits and what was declined, in the rulebook's words, with no buttons. */
     @Test fun yourRequestsShowsWhatWaitsAndWhatWasDeclined() {
         show(ready())

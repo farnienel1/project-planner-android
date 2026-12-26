@@ -27,6 +27,13 @@ import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
 import java.io.File
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.test.junit4.StateRestorationTester
 
 /** Choosing the square of a profile photo (iOS's picker with `allowsEditing`): moved, chosen, cut and left. */
 @RunWith(AndroidJUnit4::class)
@@ -49,6 +56,31 @@ class ProfilePhotoCropContentTest {
         repeat(3) { rule.onNodeWithTag("profilePhoto.crop.picture").performTouchInput { swipeRight() } }
         rule.onNodeWithTag("profilePhoto.crop.choose").performClick()
         assertEquals("dragged right as far as it goes: the left edge", Triple(0, 0, 200), chosen.last().pixels(400, 200))
+    }
+
+    /** Known issue #980: the phone is turned, the photo is read again, and the square stays where it was moved to. */
+    @Test fun theSquareStaysWhenThePhoneIsTurned() {
+        val chosen = mutableListOf<PhotoSquare>()
+        val turn = StateRestorationTester(rule)
+        turn.setContent {
+            var image by remember { mutableStateOf<ImageBitmap?>(null) }
+            LaunchedEffect(Unit) { image = picture().asImageBitmap() }
+            ProfilePhotoCropContent(image, onCancel = {}, onChoose = { chosen += it })
+        }
+        rule.waitForIdle()
+        repeat(3) { rule.onNodeWithTag("profilePhoto.crop.picture").performTouchInput { swipeRight() } }
+        turn.emulateSavedInstanceStateRestore()
+        rule.waitForIdle()
+        rule.onNodeWithTag("profilePhoto.crop.choose").performClick()
+        assertEquals(Triple(0, 0, 200), chosen.single().pixels(400, 200))
+    }
+
+    /** The other side up gives the picture another size: the same part of the photo is in the square. */
+    @Test fun theSameSquareInAFrameOfAnotherSize() {
+        val moved = PhotoFraming.centred(400, 200, 100f).moved(20f, 0f, 2f, 50f, 50f)
+        val turned = moved.at(300f)
+        assertEquals(moved.square.pixels(400, 200), turned.square.pixels(400, 200))
+        assertEquals(300f, turned.frame)
     }
 
     @Test fun chooseWaitsForThePhotoAndCancelDoesNot() {

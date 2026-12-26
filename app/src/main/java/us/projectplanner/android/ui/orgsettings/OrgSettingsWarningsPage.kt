@@ -426,8 +426,8 @@ private fun CoverageRow(
 private fun TimeField(label: String, value: String, tag: String, enabled: Boolean, onChange: (String) -> Unit) {
     val keyboard = LocalFocusManager.current
     var focused by remember { mutableStateOf(false) }
-    // Only while the field has the keyboard; else the field shows [value].
-    var typed by remember { mutableStateOf<String?>(null) }
+    // Only while the field has the keyboard, and after the phone was turned (known issue #980); else the field shows [value].
+    var typed by rememberSaveable { mutableStateOf<String?>(null) }
     val shown = typed ?: value
     val style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, color = if (enabled) PPInk.Ink else PPInk.Ink2)
     // 72 at the phone's normal text; larger text widens it with the time.
