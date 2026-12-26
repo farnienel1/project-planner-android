@@ -89,7 +89,7 @@ import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.PPRefreshBox
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.RulesUnavailableRow
-import us.projectplanner.android.ui.components.StatusBarNavy
+import us.projectplanner.android.ui.components.BelowStatusBarNavy
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.spokenAsChosen
 import us.projectplanner.android.ui.components.spokenAsHeading
@@ -273,7 +273,7 @@ internal fun AnnualLeaveContent(
     var teamDay by rememberSaveable { mutableStateOf<String?>(null) }
     Box(Modifier.fillMaxSize()) {
         PPRefreshBox(refresh, "leave", Modifier.fillMaxSize()) {
-            LazyColumn(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("leave.screen")) {
+            BelowStatusBarNavy(Modifier.fillMaxSize()) { LazyColumn(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("leave.screen")) {
                 item { Header(ui, onPage, onBack) }
                 when (ui) {
                     LeaveUi.Loading -> item {
@@ -294,9 +294,8 @@ internal fun AnnualLeaveContent(
                         item { Spacer(Modifier.padding(bottom = 28.dp)) }
                     }
                 }
-            }
+            } }
         }
-        StatusBarNavy()
         (message as? BookMessage.Done)?.let { done -> DoneToast(done, onMessageShown, Modifier.align(Alignment.BottomCenter)) }
         OwnLeaveChangeOverlays(changes, changeActions, Modifier.align(Alignment.BottomCenter))
     }

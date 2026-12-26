@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -451,13 +454,14 @@ fun PPPage(
     // over the list on a phone upright than on its side ([keepsMoreThanTheBar]), and a turn must not lose what is open in a row,
     // nor the place it is scrolled to.
     Column(Modifier.fillMaxSize().background(PPInk.Page).clearOfTheSides()) {
-        if (barStays) top(true, headerStays != false)
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            LazyColumn(Modifier.fillMaxSize().testTag("$tag.page"), state = listState) {
-                item { if (!barStays) top(true, true) else if (headerStays == false) top(false, true) }
-                rows()
-            }
-            if (!barStays) StatusBarNavy()
+        // The list starts below the clock's navy, not behind it, so a row that is scrolled to is in sight ([BelowStatusBarNavy]).
+        if (barStays) top(true, headerStays != false) else StatusBarNavy()
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth().then(if (barStays) Modifier else Modifier.consumeWindowInsets(WindowInsets.statusBars)).testTag("$tag.page"),
+            state = listState,
+        ) {
+            item { if (!barStays) top(true, true) else if (headerStays == false) top(false, true) }
+            rows()
         }
     }
 }
