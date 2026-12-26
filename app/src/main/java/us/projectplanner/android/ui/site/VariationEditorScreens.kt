@@ -1042,6 +1042,7 @@ internal val VariationAlert.title: Int
         VariationAlert.About.STATUS -> R.string.variation_status_failed
         VariationAlert.About.EDIT -> R.string.variation_editor_edit
         VariationAlert.About.SAVE -> R.string.variation_editor_save_variation
+        VariationAlert.About.SAVED -> R.string.variation_saved_title
     }
 
 /** iOS alert "Could not update status" / OK; the same for a variation that cannot be opened to edit, or a save whose form was closed. */

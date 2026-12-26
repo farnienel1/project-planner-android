@@ -87,7 +87,7 @@ class VariationRulesEmulatorTest {
         val job = VariationJob("job-" + UUID.randomUUID().toString().take(8), "projects", "J-1 · Station Road")
         val told = mutableListOf<JsonObject>()
         val editor = VariationEditor(
-            engine, rig().writer(who.db), FirestoreDocumentReader(who.db), OfflineGate(engine), MutableStateFlow(true),
+            engine, rig().writer(who.db), FirestoreDocumentReader(who.db), FirestoreUserDeleteReads(engine, who.db), OfflineGate(engine), MutableStateFlow(true),
             { _, _, row -> told += row },
         )
 

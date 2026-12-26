@@ -524,7 +524,8 @@ object DataModule {
         gate: OfflineGate,
         connectivity: Connectivity,
         notices: VariationNotices,
-    ): VariationEditor = VariationEditor(engine, writer, reader, gate, connectivity.isOnline, notices)
+        reads: UserDeleteReads,
+    ): VariationEditor = VariationEditor(engine, writer, reader, reads, gate, connectivity.isOnline, notices)
 
     /**
      * Changing a job's deadlines (parity A43, RULEBOOK §23; iOS `ProjectDeadlinesView.persistDeadlines`): one transaction

@@ -55,6 +55,8 @@ internal data class EvidenceSent(
     val dropped: Set<String> = emptySet(),
     /** Null: every file is on it. */
     val error: VariationEditorError? = null,
+    /** As [VariationSave.Saved.copyNote]. */
+    val copyNote: String? = null,
 )
 
 /** Sends the files of one saved variation (iOS `uploadQueuedEvidence`; web `NewVariationSheet`'s background upload). */
@@ -89,6 +91,7 @@ internal class VariationEvidenceSender(
             linked = linked.map { it.id }.toSet(),
             dropped = if (link.overLimit > 0) off.map { it.id }.toSet() else emptySet(),
             error = without(missed, why),
+            copyNote = link.copyNote,
         )
     }
 

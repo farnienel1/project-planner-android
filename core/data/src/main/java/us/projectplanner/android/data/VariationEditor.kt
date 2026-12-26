@@ -25,6 +25,7 @@ import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.VariationActor
 import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.VariationSaveFields
+import us.projectplanner.android.rulebook.VariationTrackerText
 import us.projectplanner.android.rulebook.VariationWrite
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.mergeVariationSources
@@ -45,6 +46,7 @@ import us.projectplanner.android.rulebook.variationItemCopyFields
 import us.projectplanner.android.rulebook.variationLogEntryFields
 import us.projectplanner.android.rulebook.variationLogItems
 import us.projectplanner.android.rulebook.variationLogSave
+import us.projectplanner.android.rulebook.variationParentIdForms
 import us.projectplanner.android.rulebook.variationRowWithCounters
 import us.projectplanner.android.rulebook.variationRowWithStatus
 import us.projectplanner.android.rulebook.variationSaveRow
@@ -84,8 +86,11 @@ data class VariationFormInput(
 
 /** What a variation save came to. */
 sealed interface VariationSave {
-    /** The variation and both its copies are saved. */
-    data class Saved(val variationId: String) : VariationSave
+    /**
+     * The variation and both its copies are saved. [copyNote]: all but its entry in the job's log, which has no room left
+     * ([savingWithLog]); the rulebook's words for that, to be shown.
+     */
+    data class Saved(val variationId: String, val copyNote: String? = null) : VariationSave
 
     /** Nothing had changed: nothing was written (RULEBOOK §1). */
     data object Unchanged : VariationSave
@@ -181,6 +186,8 @@ data class VariationEvidenceLink(
     val overLimit: Int = 0,
     /** Why they could not be put on it. */
     val problem: VariationSave? = null,
+    /** As [VariationSave.Saved.copyNote]. */
+    val copyNote: String? = null,
 )
 
 /** The evidence of a saved variation, as the editor uses it (a fake in its tests). */
@@ -193,15 +200,43 @@ interface VariationEvidenceSaving {
 }
 
 /**
+ * RULEBOOK §22 "Two saves at once" (1.168.0), web `savingWithLog`: Firestore refuses a document over 1 MiB as
+ * `invalid-argument`, and with it everything saved with it. A job's log with no room for the entry never stops the save
+ * itself: [save] runs again without the entry (its argument `full`), and says that the copy did not update.
+ */
+internal suspend fun <T> savingWithLog(save: suspend (full: Boolean) -> TransactionResult<T>): TransactionResult<T> {
+    val result = save(false)
+    return if ((result as? TransactionResult.Failed)?.code == LOG_FULL) save(true) else result
+}
+
+/** Firestore's code for a document that is too big, as [us.projectplanner.android.data.write.WriteSink.errorCode] gives it. */
+internal const val LOG_FULL = "invalid-argument"
+
+/**
+ * All a save writes on the job's log at [path] when it has no room (web `writeLogIn`): its `updatedAt`, so that another
+ * save of the job at the same moment still runs again. Only a [stored] one is replaced: a new field would not fit either.
+ */
+internal fun TransactionWriter.touchLog(path: String, stored: JsonObject?) {
+    if ((stored?.get("updatedAt") ?: JsonNull) !is JsonNull) update(path, RulebookWrite(JsonObject(emptyMap())), withMetadata = false, serverTimeFields = listOf("updatedAt"))
+}
+
+/**
+ * Every variation of the job as the server has it, one stored under its old id form too (`variationParentIdForms`): its
+ * number counts. Null without an answer.
+ */
+internal suspend fun UserDeleteReads.jobVariations(engine: RulebookEngine, organizationId: String, jobId: String): ServerRead<List<StoredDocument>>? =
+    engine.variationParentIdForms(jobId)?.let { query("organizations/$organizationId/variations", inField = "parentId", inValues = it) }
+
+/**
  * Adds, edits and changes the status of a variation (parity A52, RULEBOOK §22 "Saving a variation" 1.146.0). iOS:
  * `FirebaseBackend.saveVariation`, `VariationEditorSheet.save`, `VariationDetailView.applyStatus`; web:
  * `variationStorage.ts` `createVariation`, `updateVariation`, `setVariationStatus`.
  *
  * Each save is one Firestore transaction on the three documents a variation lives in: `variations/{id}`, its copy
  * `settings/variationItem_{id}` and its entry in the job's log `settings/variations_{jobId}`. All three or none: web
- * and iOS write the copies after the variation and warn when one fails, which cannot happen here (P132 (c) is not
- * needed). A variation made before `variations/{id}` existed is only in the copies: it opens from the newest one and its
- * first save writes the whole document beside them ([changeCopies], known issue #511).
+ * and iOS write the copies after the variation and warn when one fails, which happens here only for a log with no room
+ * left ([savingWithLog]). A variation made before `variations/{id}` existed is only in the copies: it opens from the
+ * newest one and its first save writes the whole document beside them ([changeCopies], known issue #511).
  *
  * Every document, partial update, date path and message is the rulebook's; the writer adds
  * `writeMetadataFields(uid, 'android')` and the server's `updatedAt`.
@@ -213,6 +248,8 @@ class VariationEditor(
     private val engine: RulebookEngine,
     private val writer: FirestoreWriter,
     private val reader: DocumentReader,
+    /** The job's variations, read from the server before one is added. */
+    private val reads: UserDeleteReads,
     private val gate: OfflineGate,
     override val online: StateFlow<Boolean>,
     private val notices: VariationNotices,
@@ -317,29 +354,38 @@ class VariationEditor(
         }
         val paths = paths(org, id, job.id) ?: return VariationSave.RulesUnavailable
         var earlier: JsonObject? = null
-        val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
-            // The item copy first: web's rules refuse a read of a `variations` document that is not there, and allow one
-            // of a missing settings document. The copy is created with the variation, so it is there only after a save.
-            earlier = if (read(paths.item) != null) read(paths.variation) else null
-            if (earlier != null) return@transaction VariationSave.Saved(id)
-            val log = read(paths.log)
-            // Asked again with what the job's log holds now: a number someone else was given since the page loaded is
-            // refused, never issued twice, and the place comes after theirs. Every save writes the log, so the
-            // transaction runs again when one lands in between.
-            val logged = log?.let { engine.parseVariationLogDocument(job.id, it) ?: noAnswer() }.orEmpty()
-            val others = (shown + logged.filterNot { it.text("id").equals(id, ignoreCase = true) }.map(::numberRow)).distinct()
-            row = when (val made = engine.newVariationRow(input(others))) {
-                null -> noAnswer()
-                is NewVariation.Refused -> return@transaction VariationSave.Refused(made.message)
-                is NewVariation.Row -> made.row
+        val result = savingWithLog { full ->
+            // A number can be missing from both the page and the log (a full log, an older app whose copy did not save). A
+            // transaction cannot ask for a list, so the job's variations are read from the server just before it.
+            val listed = when (val read = reads.jobVariations(engine, org, job.id)) {
+                null -> return@savingWithLog TransactionResult.RulesUnavailable
+                is ServerRead.Failed -> return@savingWithLog TransactionResult.Failed(read.message, read.code)
+                is ServerRead.Found -> engine.parseVariationDocuments(read.value) ?: return@savingWithLog TransactionResult.RulesUnavailable
             }
-            val whole = engine.variationFields(row) ?: noAnswer()
-            val entry = engine.variationLogEntryFields(null, row) ?: noAnswer()
-            val copy = engine.variationItemCopyFields(row, org) ?: noAnswer()
-            createWhole(paths.variation, whole)
-            createWhole(paths.item, whole.copy(fields = JsonObject(whole.fields + copy)))
-            saveLog(paths.log, log, entry, job.id, job.parentType, org)
-            VariationSave.Saved(id)
+            writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
+                // The item copy first: web's rules refuse a read of a `variations` document that is not there, and allow one
+                // of a missing settings document. The copy is created with the variation, so it is there only after a save.
+                earlier = if (read(paths.item) != null) read(paths.variation) else null
+                if (earlier != null) return@transaction VariationSave.Saved(id)
+                val log = read(paths.log)
+                // Asked again with what the job's log holds now: a number someone else was given since the page loaded is
+                // refused, never issued twice, and the place comes after theirs. Every save writes the log, so the
+                // transaction runs again when one lands in between.
+                val logged = log?.let { engine.parseVariationLogDocument(job.id, it) ?: noAnswer() }.orEmpty()
+                val others = (shown + (listed + logged).filterNot { it.text("id").equals(id, ignoreCase = true) }.map(::numberRow)).distinct()
+                row = when (val made = engine.newVariationRow(input(others))) {
+                    null -> noAnswer()
+                    is NewVariation.Refused -> return@transaction VariationSave.Refused(made.message)
+                    is NewVariation.Row -> made.row
+                }
+                val whole = engine.variationFields(row) ?: noAnswer()
+                val entry = engine.variationLogEntryFields(null, row) ?: noAnswer()
+                val copy = engine.variationItemCopyFields(row, org) ?: noAnswer()
+                createWhole(paths.variation, whole)
+                createWhole(paths.item, whole.copy(fields = JsonObject(whole.fields + copy)))
+                saveLog(paths.log, log, entry, job.id, job.parentType, org, full)
+                saved(id, full)
+            }
         }
         val saved = outcome(result)
         if (saved !is VariationSave.Saved) return saved
@@ -348,7 +394,7 @@ class VariationEditor(
         val since = stored?.let { edit(session, it, form) }
         if (since != null && since !is VariationSave.Saved && since != VariationSave.Unchanged) return since
         if (told.add(id)) notices.added(session, job, stored?.let { JsonObject(row + ("voNumber" to (it["voNumber"] ?: JsonNull))) } ?: row)
-        return saved
+        return since as? VariationSave.Saved ?: saved
     }
 
     override suspend fun edit(session: Session, opened: JsonObject, form: VariationFormInput): VariationSave {
@@ -416,7 +462,7 @@ class VariationEditor(
                 evidenceChange(session, variationId, stored, add.set) { copy -> (engine.variationEvidenceAddWriteFields(copy, entries) ?: noAnswer()).set }
             }
             val done = link
-            if (done != null && (result is VariationSave.Saved || result == VariationSave.Unchanged)) return done
+            if (done != null && (result is VariationSave.Saved || result == VariationSave.Unchanged)) return done.copy(copyNote = (result as? VariationSave.Saved)?.copyNote)
             problem = result
         }
         // Neither attempt answered. From the server, never the phone's copy, which could miss a link that did land.
@@ -459,6 +505,14 @@ class VariationEditor(
         else -> emptyList()
     }
 
+    /** One transaction, run again without the log's entry when that has no room ([savingWithLog]). */
+    private suspend fun saving(session: Session, body: suspend TransactionWriter.(full: Boolean) -> VariationSave): TransactionResult<VariationSave> =
+        savingWithLog { full -> writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) { body(full) } }
+
+    /** [id] is saved; [full]: without its entry in the job's log, and the rulebook's words for that. */
+    private suspend fun TransactionWriter.saved(id: String, full: Boolean) =
+        VariationSave.Saved(id, if (full) engine.textConstant(VariationTrackerText.COPIES_FAILED_TEXT) ?: noAnswer() else null)
+
     private class Change(
         val base: JsonObject,
         val next: JsonObject,
@@ -476,11 +530,11 @@ class VariationEditor(
         val org = session.organizationId
         val gone = engine.textConstant("EDIT_OF_MISSING_DOCUMENT_MESSAGE") ?: return VariationSave.RulesUnavailable
         var there = false
-        val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
+        val result = saving(session) { full ->
             there = false
-            val stored = read(variation(org, id)) ?: return@transaction VariationSave.Refused(gone)
+            val stored = read(variation(org, id)) ?: return@saving VariationSave.Refused(gone)
             there = true
-            val change = work(stored) ?: return@transaction VariationSave.Unchanged
+            val change = work(stored) ?: return@saving VariationSave.Unchanged
             val parentId = change.next.text("parentId") ?: noAnswer()
             val paths = paths(org, id, parentId) ?: noAnswer()
             val item = read(paths.item)
@@ -489,8 +543,8 @@ class VariationEditor(
             val partial = converted(change.write.set, change.write.remove, change.write.timestampFields)
             update(paths.variation, partial.write, withMetadata = true, tokens = partial.tokens)
             saveItem(org, paths.item, item, change, partial) { wholeAfter(id, stored, change) }
-            saveLog(paths.log, log, entry, parentId, change.next.text("parentType") ?: noAnswer(), org)
-            VariationSave.Saved(id)
+            saveLog(paths.log, log, entry, parentId, change.next.text("parentType") ?: noAnswer(), org, full)
+            saved(id, full)
         }
         val missing = !there && (result as? TransactionResult.Failed)?.code == PERMISSION_DENIED
         return if (missing && jobId != null) changeCopies(session, id, jobId, work) ?: outcome(result) else outcome(result)
@@ -506,7 +560,7 @@ class VariationEditor(
     private suspend fun changeCopies(session: Session, id: String, jobId: String, work: suspend TransactionWriter.(JsonObject) -> Change?): VariationSave? {
         val org = session.organizationId
         var none = false
-        val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
+        val result = saving(session) { full ->
             none = false
             val paths = paths(org, id, jobId) ?: noAnswer()
             val item = read(paths.item)
@@ -514,17 +568,17 @@ class VariationEditor(
             val copy = (newestCopy(org, id, jobId, item, log) ?: noAnswer()).value
             if (copy == null || copy.document.flag("isDeleted") == true) {
                 none = true
-                return@transaction VariationSave.Unchanged
+                return@saving VariationSave.Unchanged
             }
-            val change = work(copy.document) ?: return@transaction VariationSave.Unchanged
+            val change = work(copy.document) ?: return@saving VariationSave.Unchanged
             val partial = converted(change.write.set, change.write.remove, change.write.timestampFields)
             val whole = wholeAfter(id, copy.document, change)
             // A log without it gets the whole entry, as a new variation's.
             val entry = (if (copy.inLog) engine.variationLogEntryFields(change.base, change.next) else engine.variationLogEntryFields(null, whole.row)) ?: noAnswer()
             createWhole(paths.variation, whole.document)
             saveItem(org, paths.item, item.takeIf { copy.fromItem }, change, partial) { whole }
-            saveLog(paths.log, log, entry, jobId, whole.row.text("parentType") ?: noAnswer(), org)
-            VariationSave.Saved(id)
+            saveLog(paths.log, log, entry, jobId, whole.row.text("parentType") ?: noAnswer(), org, full)
+            saved(id, full)
         }
         return if (none) null else outcome(result)
     }
@@ -594,8 +648,9 @@ class VariationEditor(
         create(path, whole.write.set, withMetadata = true, tokens = whole.tokens)
     }
 
-    /** The job's log with [entry] laid over its stored one: a partial update, or the first log of the job. */
-    private suspend fun TransactionWriter.saveLog(path: String, stored: JsonObject?, entry: VariationSaveFields, parentId: String, parentType: String, organizationId: String) {
+    /** The job's log with [entry] laid over its stored one: a partial update, or the first log of the job. [full]: it has no room for it. */
+    private suspend fun TransactionWriter.saveLog(path: String, stored: JsonObject?, entry: VariationSaveFields, parentId: String, parentType: String, organizationId: String, full: Boolean) {
+        if (full) return touchLog(path, stored)
         val save = engine.variationLogSave(stored, entry, parentId, parentType, organizationId) ?: noAnswer()
         val log = converted(save.fields, emptyList(), save.timestampFields)
         if (stored == null) create(path, log.write.set, withMetadata = true, tokens = log.tokens)

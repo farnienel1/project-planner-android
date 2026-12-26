@@ -156,9 +156,12 @@ sealed interface VariationEditorError {
     data class TradeNotSaved(val trade: String, val why: VariationEditorError) : VariationEditorError
 }
 
-/** The alert over the page: [error] of a status, of a variation that did not open to edit, or of a save whose form was closed. */
+/**
+ * The alert over the page: [error] of a status, of a variation that did not open to edit, or of a save whose form was closed.
+ * [About.SAVED]: it did go through, and [error] is what to know of it ([VariationSave.Saved.copyNote]).
+ */
 data class VariationAlert(val about: About, val error: VariationEditorError) {
-    enum class About { STATUS, EDIT, SAVE }
+    enum class About { STATUS, EDIT, SAVE, SAVED }
 }
 
 /** iOS `VariationUndoNotice`: five seconds at the foot of the form. */
@@ -1008,9 +1011,12 @@ class VariationEditorController(
             val removed = withContext(NonCancellable) { sender.remove(variationId, row, page?.job?.id) }
             Feedback.saved(FeedbackOutcomes.variation(removed.result))
             when (removed) {
-                is EvidenceRemoved.Off -> if (removed.fileKept && sheet == mine) {
-                    val kept = engine.textConstant("FILE_KEPT_ON_REMOVE_COPY")
-                    if (sheet == mine) _editor.update { it?.copy(evidenceNotice = kept) }
+                is EvidenceRemoved.Off -> {
+                    showCopyNote(removed.result)
+                    if (removed.fileKept && sheet == mine) {
+                        val kept = engine.textConstant("FILE_KEPT_ON_REMOVE_COPY")
+                        if (sheet == mine) _editor.update { it?.copy(evidenceNotice = kept) }
+                    }
                 }
                 is EvidenceRemoved.Not -> {
                     val error = VariationEditorError.FileNotRemoved(removed.error)
@@ -1118,6 +1124,7 @@ class VariationEditorController(
                 sent == null || saved == null -> _editor.update { it?.copy(busy = false, error = error) }
                 else -> savedWithoutFiles(saved, sent, error)
             }
+            if (error == null) showCopyNote(result, sent?.copyNote)
             if (sheet != mine) sender.forget(scope, files)
             // Last, as on web: a list that cannot be saved holds up neither the variation nor its files.
             if (error(result) == null) withContext(NonCancellable) { saveTypedTrades(trades) }
@@ -1169,7 +1176,13 @@ class VariationEditorController(
             Feedback.saved(FeedbackOutcomes.variation(result))
             _statusBusy.value = false
             error(result)?.let { show(VariationAlert.About.STATUS, it) }
+            showCopyNote(result)
         }
+    }
+
+    /** The variation is saved, but the job's log older builds read did not update (web's "Saved, but the copy …"): said once, over the page. */
+    private fun showCopyNote(result: VariationSave, ofFiles: String? = null) {
+        ((result as? VariationSave.Saved)?.copyNote ?: ofFiles)?.let { show(VariationAlert.About.SAVED, VariationEditorError.Words(it)) }
     }
 
     private fun show(about: VariationAlert.About, error: VariationEditorError) {
