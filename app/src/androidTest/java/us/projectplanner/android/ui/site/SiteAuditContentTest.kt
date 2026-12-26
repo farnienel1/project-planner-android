@@ -235,15 +235,15 @@ class SiteAuditContentTest {
         rule.onNodeWithText("Couldn't load the rules — try again").assertExists()
     }
 
-    /** The reference its report prints (`siteAuditReferenceCode`), each photo's day (`siteAuditItemTakenMs`) and its annotations. */
+    /** The reference its report prints (`siteAuditReferenceCode`), when each photo was taken (`siteAuditItemTakenMs`) and its annotations. */
     @Test fun theDetailShowsTheReferenceAndWhenEachPhotoWasTaken() {
-        val dated = audit.copy(reference = "SA-P1-1796634000", items = listOf(audit.items.first().copy(takenText = "7 Dec 2026", annotations = "Left of the door")))
+        val dated = audit.copy(reference = "SA-P1-1796634000", items = listOf(audit.items.first().copy(takenText = "7 Dec 2026, 14:05", annotations = "Left of the door")))
         rule.setContent { SiteAuditDetailContent(PageState.Ready(page.copy(audits = listOf(dated))), "a1", onBack = {}, onOpenPhoto = {}) }
         reachDetail("siteAuditDetail.summary")
         rule.onNodeWithText("SA-P1-1796634000").assertExists()
         reachDetail("siteAuditDetail.item.i1")
         rule.onNodeWithTag("siteAuditDetail.item.i1.taken", useUnmergedTree = true).assertExists()
-        rule.onNodeWithText("Taken 7 Dec 2026").assertExists()
+        rule.onNodeWithText("Taken 7 Dec 2026, 14:05").assertExists()
         rule.onNodeWithText("Left of the door").assertExists()
     }
 
@@ -380,7 +380,7 @@ class SiteAuditContentTest {
     private val personalPage = PersonalAuditsPage(
         "Personal", "Only you can see your personal site audits.",
         listOf(PersonalAuditView("pa1", "Site audit (General) · J-1 Shop · Fri 11 Dec", "General", "J-1", "Shop", "", "2026-12-11", "11 Dec 2026", "Bo",
-            listOf(PersonalAuditItemView("it1", "Door", "Front", "Sticks", "", 1796000000000, takenText = "11 Dec 2026")),
+            listOf(PersonalAuditItemView("it1", "Door", "Front", "Sticks", "", 1796000000000, takenText = "11 Dec 2026, 14:05")),
             audit = JsonObject(mapOf("id" to JsonPrimitive("pa1"))))),
         createLabel = "Create Personal Site Audit",
     )
@@ -458,7 +458,7 @@ class SiteAuditContentTest {
     }
 
     @Test fun aSavedAuditStaysUsableUnderEachCondition() {
-        val item = audit.items.first().copy(comments = "The frame has moved and the door sticks", takenText = "7 Dec 2026")
+        val item = audit.items.first().copy(comments = "The frame has moved and the door sticks", takenText = "7 Dec 2026, 14:05")
         val shown = page.copy(audits = listOf(audit.copy(reference = "SA-P1-1796634000", items = listOf(item), mayChange = true)))
         rule.showUnderEachCondition(content = { SiteAuditDetailContent(PageState.Ready(shown), "a1", onBack = {}, onOpenPhoto = {}) }) { condition ->
             for (tag in listOf("siteAuditDetail.card", "siteAuditDetail.share", "siteAuditDetail.edit", "siteAuditDetail.summary", "siteAuditDetail.item.i1")) {
@@ -488,13 +488,13 @@ class SiteAuditContentTest {
         rule.onNodeWithTag("personalAudits.create").assertDoesNotExist()
     }
 
-    /** iOS `PersonalSiteAuditDetailView`: "Share PDF" hands the parsed audit over; the Taken line is the organisation's day. */
-    @Test fun personalDetailSharesThePdfAndShowsTheTakenDay() {
+    /** iOS `PersonalSiteAuditDetailView`: "Share PDF" hands the parsed audit over; the Taken line is the moment, with its time. */
+    @Test fun personalDetailSharesThePdfAndShowsWhenEachPhotoWasTaken() {
         val shared = mutableListOf<JsonObject>()
         rule.setContent { PersonalSiteAuditContent(PageState.Ready(personalPage), "pa1", onBack = {}, onShare = { shared += it }) }
         rule.onNodeWithText("Share PDF").assertIsDisplayed()
         rule.onNodeWithTag("personalAudit.item.it1.taken").assertExists()
-        rule.onNodeWithText("Taken 11 Dec 2026").assertExists()
+        rule.onNodeWithText("Taken 11 Dec 2026, 14:05").assertExists()
         rule.onNodeWithTag("personalAudit.share").performClick()
         assertEquals(listOf(personalPage.audits.first().audit), shared)
     }

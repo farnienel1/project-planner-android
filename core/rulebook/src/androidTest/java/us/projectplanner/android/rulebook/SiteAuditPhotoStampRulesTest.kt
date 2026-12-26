@@ -18,4 +18,9 @@ class SiteAuditPhotoStampRulesTest {
         // 2026-07-01T23:30:00Z: summer time, so the next day in London.
         assertEquals("2 Jul 2026, 00:30", engine.siteAuditPhotoStampText(1_782_948_600_000, "Europe/London"))
     }
+
+    @Test fun eachMomentOfAListHasItsOwnWords() = runTest {
+        assertEquals(listOf("21 Dec 2026, 14:05", "2 Jul 2026, 00:30"), engine.siteAuditPhotoStampTexts(listOf(1_797_861_900_000, 1_782_948_600_000), "Europe/London"))
+        assertEquals(emptyList<String>(), engine.siteAuditPhotoStampTexts(emptyList(), "Europe/London"))
+    }
 }
