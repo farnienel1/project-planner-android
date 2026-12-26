@@ -371,6 +371,16 @@ class PeopleContentTest {
         rule.onNodeWithText("1 self-employed person needs a pay rate").assertIsDisplayed()
     }
 
+    /** Web's title while nobody has chosen the type of one of them here: they are not called self-employed. */
+    @Test fun somebodyWhoseTypeIsNotChosenIsNotCalledSelfEmployed() {
+        var people by mutableStateOf(listOf(NoticePerson("vi", "Vi Visitor")))
+        rule.setContent { ManageUsersContent(PageState.Ready(manage().copy(payRate = PayRateUi.Shown(payMessage, people, typeNotSet = true))), {}, {}, {}, {}) }
+        rule.onNodeWithText("1 person needs a pay rate").assertIsDisplayed()
+        people = people + NoticePerson("sam", "Sam Self")
+        rule.waitForIdle()
+        rule.onNodeWithText("2 people need a pay rate").assertIsDisplayed()
+    }
+
     @Test fun noRulesForThePayRateNoticeSaysSo() {
         rule.setContent { ManageUsersContent(PageState.Ready(manage().copy(payRate = PayRateUi.RulesUnavailable)), {}, {}, {}, {}) }
         rule.onNodeWithTag("manageUsers.usersMissingPayRate.rulesUnavailable").assertIsDisplayed()
@@ -467,14 +477,17 @@ class PeopleContentTest {
         rule.onNodeWithTag("userProfile.detail.employment").assertDoesNotExist()
     }
 
-    /** 1.184.0 (P811): a rate that is another company's is not shown; the page says where it is changed, whole on every phone. */
-    @Test fun aRateOfAnotherCompanyIsNotShownAndThePageSaysWhereItIsChanged() {
-        val words = "Change this in Christopher's own company."
-        rule.showUnderEachCondition(content = { PersonContent(PageState.Ready(profile(ProfilePay.Shown("self_employed", "day", null, words))), {}) }) {
-            rule.onNodeWithTag("userProfile.page").performScrollToNode(hasTestTag("userProfile.detail.payElsewhere"))
-            rule.onNodeWithText("Pay rate").assertIsDisplayed()
-            rule.onNodeWithText(words).assertTextNotCut()
-            rule.onNodeWithTag("userProfile.detail.rate").assertDoesNotExist()
+    /** 1.189.0: this company has chosen no type and set no rate for somebody of another one. Both are said, whole on every phone. */
+    @Test fun payThisCompanyHasNotSetSaysSo() {
+        rule.showUnderEachCondition(content = {
+            PersonContent(PageState.Ready(profile(ProfilePay.Shown("self_employed", "day", null, typeNotSet = "Not set", rateNotSet = "Rate not set"))), {})
+        }) {
+            rule.onNodeWithTag("userProfile.page").performScrollToNode(hasTestTag("userProfile.detail.employment"))
+            rule.onNodeWithText("Not set").assertTextNotCut()
+            rule.onNodeWithText("Self-Employed").assertDoesNotExist()
+            rule.onNodeWithTag("userProfile.page").performScrollToNode(hasTestTag("userProfile.detail.rate"))
+            rule.onNodeWithText("Pay rate").assertExists()
+            rule.onNodeWithText("Rate not set").assertTextNotCut()
         }
     }
 

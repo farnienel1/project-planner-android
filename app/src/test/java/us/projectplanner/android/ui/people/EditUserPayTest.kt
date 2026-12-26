@@ -52,6 +52,7 @@ class EditUserPayTest {
     private val required = "Set a day rate or hourly rate — self-employed people are paid from it."
     private val unclear = "Type the amount like 1250, 1,250 or 1,250.50."
     private val noRules = "Couldn't load the rules — try again"
+    private val chooseFirst = "Choose PAYE or self-employed. The rate is saved together with it."
 
     private fun pay(type: String = "self_employed", amount: Double? = 200.0, basis: String = "day", canChange: Boolean = true, shown: Double? = amount) = EditPay(
         terms = EmploymentTerms(type), employmentDate = "Effective immediately", amount = PayAmount(amount, basis), rateShown = shown, canChange = canChange,
@@ -116,6 +117,8 @@ class EditUserPayTest {
         override suspend fun rateRequired(pay: EditPay?, change: EditPayChange?): Answered<String> {
             val typed = change?.rate
             val amount = if (typed != null) typed.value else pay?.amount?.amount
+            // Opened with neither a type nor a rate: a type may be saved without a rate, never the other way round (1.189.0).
+            if (pay?.typeNotSet != null) return Answered(chooseFirst.takeIf { amount != null && change?.employmentType == null })
             val type = change?.employmentType ?: pay?.terms?.type
             return Answered(required.takeIf { type == "self_employed" && amount == null })
         }
@@ -154,12 +157,79 @@ class EditUserPayTest {
         assertFalse(start(ready(pay(canChange = false))).ui.pay!!.canChange)
         assertNull(start(ready(canWriteName = false)).ui.name)
         assertNull(start(ready(canEdit = false)).ui.name)
-        // Another company's person while the pay is on their account: read only, with the rulebook's sentence (1.179.0, P796).
-        val elsewhere = start(ready(pay(canChange = false).copy(elsewhereMessage = "Change this in Olly's own company."))).ui
-        assertEquals(false to "Change this in Olly's own company.", elsewhere.pay!!.let { it.canChange to it.elsewhereMessage })
         val readOnly = start(ready(pay(canChange = false)))
         act(readOnly) { setRate("300"); setEmploymentType("paye"); setFirstName("Olly") }
         assertFalse(readOnly.ui.canSave)
+    }
+
+    // MARK: Somebody of another company, paid by this one (1.189.0)
+
+    /** Nobody has chosen their type here and they have no rate. */
+    private val notSet = pay(amount = null).copy(typeNotSet = "Not set", employmentDate = "Not set", privatePay = true)
+
+    @Test fun aTypeNobodyHasChosenSaysNotSetAndIsNeverSavedByItself() = runTest {
+        val run = start(ready(notSet))
+        assertEquals("" to "Not set", run.ui.pay!!.let { it.employmentType to it.typeNotSet })
+        act(run) { setSurname("Opp") }
+        act(run) { save() }
+        assertNull("no type goes along with a name", run.editing.saves.single().pay)
+        assertTrue("and no rate is asked for", run.controller.closed.value)
+    }
+
+    @Test fun selfEmployedIsAChoiceToo() = runTest {
+        val run = start(ready(notSet))
+        act(run) { setEmploymentType("self_employed") }
+        assertEquals("self_employed", run.ui.pay!!.employmentType)
+        assertTrue(run.ui.canSave)
+        act(run) { setEmploymentType("") }
+        assertEquals("Not set again", "" to false, run.ui.let { it.pay!!.employmentType to it.canSave })
+        act(run) { setEmploymentType("self_employed"); setRate("220") }
+        act(run) { save() }
+        // Nothing they were paid by changes, so only the rate's day is asked, as on the website.
+        assertEquals(PayQuestion.RateStart(StartDays("2026-12-31", "2027-01-01")), run.ui.question)
+        act(run) { startPayChange("2026-12-31") }
+        assertEquals(EditPayChange(employmentType = "self_employed", rate = Answered(220.0), rateStartDay = "2026-12-31"), run.editing.saves.single().pay)
+    }
+
+    @Test fun aTypeIsSavedWithoutARateAndPayeIsConfirmedFirst() = runTest {
+        val alone = start(ready(notSet))
+        act(alone) { setEmploymentType("self_employed") }
+        act(alone) { save() }
+        assertNull(alone.ui.question)
+        assertEquals(EditPayChange(employmentType = "self_employed"), alone.editing.saves.single().pay)
+
+        val run = start(ready(notSet))
+        act(run) { setEmploymentType("paye") }
+        act(run) { save() }
+        assertEquals(PayQuestion.ConfirmEmployment("paye"), run.ui.question)
+        act(run) { confirmEmployment() }
+        act(run) { startPayChange("2027-01-04") }
+        assertEquals(EditPayChange("paye", "2027-01-04", null, null), run.editing.saves.single().pay)
+    }
+
+    @Test fun aFirstRateWithNoTypeAsksForTheTypeFirst() = runTest {
+        val run = start(ready(notSet))
+        act(run) { setRate("220") }
+        act(run) { save() }
+        assertEquals(chooseFirst, run.ui.pay!!.rateError)
+        assertNull(run.ui.question)
+        assertTrue(run.editing.saves.isEmpty())
+    }
+
+    /** 7c: their pay here could not be read. Nothing is saved, and what was typed waits for it. */
+    @Test fun whileTheirPayCouldNotBeReadNothingIsSaved() = runTest {
+        val run = start(ready(notSet))
+        act(run) { setSurname("Opp") }
+        assertTrue(run.ui.canSave)
+        run.states.value = ready(pay = null).copy(payNotRead = "NOT READ")
+        runCurrent()
+        assertFalse(run.ui.canSave)
+        act(run) { save() }
+        assertTrue(run.editing.saves.isEmpty())
+        run.states.value = ready(notSet)
+        runCurrent()
+        assertTrue(run.ui.canSave)
+        assertEquals(NameEdit("Olly", "Opp"), run.ui.name)
     }
 
     @Test fun theSameRateTypedAnotherWayIsNoChange() = runTest {

@@ -133,6 +133,28 @@ class OrganizationVisitorsTest {
         assertEquals(listOf("ann admin null", "sam operative null"), seen.last())
     }
 
+    /**
+     * 1.189.0 step 7: Sam's account is saved while the list is open (his mobile, or his level in his own company). The document
+     * that comes back has the other company's level again; the list keeps the one he has here.
+     */
+    @Test fun aSaveOnTheirAccountNeverBringsTheOtherCompanysLevelBack() = runTest {
+        val seen = seen()
+        listener.users.value = rows(ann)
+        listener.organization.value = company("ann" to "admin", "sam" to "operative")
+        listener.person("sam").value = rows(sam)
+        runCurrent()
+        val changed = mutableListOf<JsonObject>()
+        backgroundScope.launch { organization().users.collect { live -> (live as? Live.Rows)?.items?.firstOrNull { it.text("id") == "sam" }?.let(changed::add) } }
+        listener.person("sam").value = rows(StoredDocument("sam", obj("organizationId" to "org-2", "role" to "manager", "mobileNumber" to "07700 900123")))
+        runCurrent()
+        assertEquals(listOf("ann admin null", "sam operative none"), seen.last())
+        assertEquals("the change itself is there", "operative" to "07700 900123", changed.last().let { it.text("role") to it.text("mobileNumber") })
+        // A new level here is this company's list's.
+        listener.organization.value = company("ann" to "admin", "sam" to "manager")
+        runCurrent()
+        assertEquals(listOf("ann admin null", "sam manager none"), seen.last())
+    }
+
     /** The server refuses one, another's account is gone: both left out, the others stay (as web). */
     @Test fun someoneRefusedOrGoneIsLeftOut() = runTest {
         val seen = seen()
@@ -299,7 +321,7 @@ class OrganizationVisitorsTest {
         listener.person("sam").value = rows(sam)
         listener.person("noco").value = rows(StoredDocument("noco", obj("role" to "manager")))
         runCurrent()
-        assertEquals(listOf("ann admin null", "sam manager none", "noco manager none"), seen.last())
+        assertEquals("with no company on the account the level is the one on this company's list (1.189.0)", listOf("ann admin null", "sam manager none", "noco operative none"), seen.last())
         assertEquals("a document that names no company is at home here", setOf("sam"), stored.last().visitingIds)
     }
 }

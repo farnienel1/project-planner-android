@@ -119,6 +119,25 @@ class PeopleFinderTest {
         }
     }
 
+    /** 1.189.0: with private pay off somebody of another company is found by what this one pays them, on its own profile. */
+    @Test fun aVisitorIsFoundByTheRateHere() = runTest {
+        val rules = payRules + mapOf<String, (JsonArray) -> JsonElement>(
+            "personPayProfile" to { args -> args[1].jsonArray.firstOrNull { it.jsonObject["subjectId"] == args[0].jsonObject["id"] } ?: JsonNull },
+            // Joann's own company is another one: only this company's profile counts for her.
+            "organizationPayPerson" to { args ->
+                val input = args[0].jsonObject
+                if (input.getValue("person").jsonObject["organizationId"] == null) input.getValue("person") else (input["payProfile"] as? JsonObject)?.get("fields") ?: JsonObject(emptyMap())
+            },
+        )
+        val documents = stored.map { if (it.id == "joann") StoredDocument(it.id, JsonObject(it.data + ("organizationId" to s("orgB")))) else it }
+        suspend fun joann(visitors: VisitorsPay) = (finder(rules).rates(rows.take(2).map { it.person }, documents, RosterPayProfiles.Off, visitors) as FilterFacts.Read).byPerson
+            .also { assertEquals("Ann is paid as on her account", JsonPrimitive(100), it.getValue("ann")["dayRate"]) }.getValue("joann")["dayRate"]
+        assertEquals(JsonPrimitive(180), joann(VisitorsPay.Known(mapOf("joann" to JsonObject(profile(180) + ("subjectId" to s("joann")))), read = true)))
+        assertEquals("never the 100 on her account", JsonNull, joann(VisitorsPay.Known(emptyMap(), read = true)))
+        assertEquals(FilterFacts.Loading, finder(rules).rates(rows.map { it.person }, documents, RosterPayProfiles.Off, VisitorsPay.Loading))
+        assertEquals(FilterFacts.RulesUnavailable, finder(rules).rates(rows.map { it.person }, documents, RosterPayProfiles.Off, VisitorsPay.RulesUnavailable))
+    }
+
     /** Somebody with an old staff row and a current one: the start date is the row's that `preferredOperativeRow` picks, whatever order they come in. */
     @Test fun theStartDateIsThePreferredStaffRows() = runTest {
         fun staff(id: String, day: String?) = JsonObject(mapOf("id" to s(id), "startDayKey" to (day?.let(::s) ?: JsonNull)))

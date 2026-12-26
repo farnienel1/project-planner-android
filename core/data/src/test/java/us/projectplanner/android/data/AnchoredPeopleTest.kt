@@ -3,6 +3,9 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -58,11 +61,19 @@ class AnchoredPeopleTest {
         assertEquals(reads.documents["users/wes"], (read(organization("wes" to "operative")) as AnchoredPeopleRead.Read).documents.single().data)
     }
 
-    /** A document that stores no company is this company's, as on web and iPhone: its own level and toggles stay. */
-    @Test fun somebodyWithNoCompanyStoredIsAtHomeHere() = runTest {
-        reads.documents["users/wes"] = JsonObject(stored("wes") - "organizationId")
-        assertEquals(reads.documents["users/wes"], (read(organization("wes" to "operative")) as AnchoredPeopleRead.Read).documents.single().data)
-        assertEquals(PersonHere(StoredDocument("wes", reads.documents.getValue("users/wes")), visiting = false), engine.personHere("org-1", StoredDocument("wes", reads.documents.getValue("users/wes")), "operative", "ada"))
+    /**
+     * A document that stores no company is this company's, as on web and iPhone: its pay stays. Its level is the one on this
+     * company's own list (1.189.0): the flags on the account say Super Admin, and nobody is that here because of them.
+     */
+    @Test fun somebodyWithNoCompanyStoredIsAtHomeHereAtTheLevelOnThisCompanysList() = runTest {
+        val wes = JsonObject(stored("wes") - "organizationId")
+        reads.documents["users/wes"] = wes
+        val here = (read(organization("wes" to "operative")) as AnchoredPeopleRead.Read).documents.single().data
+        assertEquals(listOf("operative", false, false, 999), listOf("role", "isSuperAdmin", "adminAccess", "dayRate").map { key ->
+            (here.getValue(key) as JsonPrimitive).let { it.booleanOrNull ?: it.intOrNull ?: it.content }
+        })
+        assertEquals(JsonPrimitive(true), here.getValue("permissions").jsonObject["operativeMode"])
+        assertEquals(PersonHere(StoredDocument("wes", here), visiting = false), engine.personHere("org-1", StoredDocument("wes", wes), "operative", "ada"))
         assertEquals(true, engine.personHere("org-1", StoredDocument("vi", stored("vi")), "operative", "ada")?.visiting)
     }
 

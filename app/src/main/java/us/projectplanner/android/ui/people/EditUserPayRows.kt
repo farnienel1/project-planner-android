@@ -100,17 +100,27 @@ internal fun EmailRow(email: String, draft: EditUserDraft, enabled: Boolean, act
     }
 }
 
-/** "Employment type" (a menu for whoever may change it) and "Employment date". */
+/**
+ * "Employment type" (a menu for whoever may change it) and "Employment date". Somebody of another company whose type nobody has
+ * chosen here has "Not set", in the menu too: a type is chosen, never assumed (1.189.0).
+ */
 @Composable
 internal fun EmploymentRows(pay: EditPayUi, enabled: Boolean, actions: EditUserActions, tag: String) {
     if (pay.canChange) {
         var open by remember { mutableStateOf(false) }
         Box {
             ChevronRow(
-                Icons.Rounded.Work, PPInk.Blue, PPInk.BlueTint, stringResource(R.string.edit_user_employment_type), employmentTitle(pay.employmentType),
+                Icons.Rounded.Work, PPInk.Blue, PPInk.BlueTint, stringResource(R.string.edit_user_employment_type), pay.employmentTitle(),
                 enabled = enabled, tag = "$tag.detail.employment",
             ) { open = true }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                pay.typeNotSet?.let { label ->
+                    DropdownMenuItem(
+                        text = { Text(label) },
+                        onClick = { open = false; actions.setEmploymentType("") },
+                        modifier = Modifier.testTag("$tag.employment.notSet"),
+                    )
+                }
                 listOf(AddUserForm.PAYE, AddUserForm.SELF_EMPLOYED).forEach { type ->
                     DropdownMenuItem(
                         text = { Text(employmentTitle(type)) },
@@ -121,7 +131,7 @@ internal fun EmploymentRows(pay: EditPayUi, enabled: Boolean, actions: EditUserA
             }
         }
     } else {
-        StaticRow(Icons.Rounded.Work, PPInk.Blue, PPInk.BlueTint, stringResource(R.string.edit_user_employment_type), employmentTitle(pay.employmentType), "$tag.detail.employment")
+        StaticRow(Icons.Rounded.Work, PPInk.Blue, PPInk.BlueTint, stringResource(R.string.edit_user_employment_type), pay.employmentTitle(), "$tag.detail.employment")
     }
     RowDivider(start = 58.dp)
     StaticRow(Icons.Rounded.CalendarMonth, PPInk.Amber, PPInk.AmberTint, stringResource(R.string.edit_user_employment_date), pay.employmentDate, "$tag.detail.employmentDate")
@@ -129,17 +139,18 @@ internal fun EmploymentRows(pay: EditPayUi, enabled: Boolean, actions: EditUserA
 
 /**
  * The person's private pay could not be read: said in place of the employment type and the rate, which can then not be
- * changed (a blank would read as "no rate"). Retry asks again; the page fills in by itself once the pay is in.
+ * changed (a blank would read as "no rate"). Retry asks again; the page fills in by itself once the pay is in. [message]: the
+ * rulebook's words, on the page of somebody of another company (`EditUserState.Ready.payNotRead`).
  */
 @Composable
-internal fun PayNotLoaded(refresh: PageRefresh?, tag: String) {
+internal fun PayNotLoaded(refresh: PageRefresh?, tag: String, message: String? = null) {
     // Retry goes under the words: beside them, the largest text on a small phone had to split a word.
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp).testTag("$tag.payNotLoaded"), verticalAlignment = Alignment.Top) {
         IconChip(Icons.Rounded.Payments, PPInk.RedText, PPInk.RedTint)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                stringResource(R.string.edit_user_pay_not_loaded), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
+                message ?: stringResource(R.string.edit_user_pay_not_loaded), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
                 modifier = Modifier.testTag("$tag.payNotLoaded.text"),
             )
             refresh?.let {
@@ -150,6 +161,9 @@ internal fun PayNotLoaded(refresh: PageRefresh?, tag: String) {
         }
     }
 }
+
+@Composable
+private fun EditPayUi.employmentTitle(): String = if (employmentType.isEmpty()) typeNotSet.orEmpty() else employmentTitle(employmentType)
 
 @Composable
 private fun employmentTitle(type: String): String =

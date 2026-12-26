@@ -665,22 +665,61 @@ class EditUserContentTest {
         rule.onNodeWithText("Inactive").assertIsDisplayed()
     }
 
-    /**
-     * The sentence in the place of a rate that is another company's to change (`homeCompanyEditRefusal`, while private pay is
-     * off): no rate (1.184.0, P811), nothing to type, and the words whole on a small phone with the largest text, and readable in the dark.
-     */
-    @Test fun whosePayItIsToChangeIsSaidWhole() {
+    /** 1.189.0: nobody has chosen this person's type in this company. The picker says so and offers it, and either type can be chosen. */
+    @Test fun aTypeNobodyHasChosenIsNotSetInThePicker() {
         val pay = EditPayUi(
-            "paye", "", hourly = false, rateText = "180.00", currencySymbol = "£", canChange = false, saveNote = "", rateError = null, previousRates = emptyList(),
-            elsewhereMessage = "Change this in Olly's own company.",
+            "", "Not set", hourly = false, rateText = "", currencySymbol = "£", canChange = true, saveNote = "", rateError = null, previousRates = emptyList(), typeNotSet = "Not set",
         )
-        rule.showUnderEachCondition(content = { EditUserContent(PageState.Ready(ui().copy(pay = pay)), NoEditUserActions, onCancel = {}) }) { condition ->
-            rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.payElsewhere"))
-            rule.onNodeWithTag("editUser.payElsewhere").assertTextEquals("Change this in Olly's own company.").assertTextNotCut()
-            rule.onNodeWithText("Pay rate").assertExists()
-            rule.onNodeWithTag("editUser.dayRate.field").assertDoesNotExist()
-            rule.onNodeWithTag("editUser.dayRate").assertDoesNotExist()
-            if (condition.dark) rule.textOf("editUser.payElsewhere").assertStandsOutInDark()
+        var shown by mutableStateOf(pay)
+        val picked = mutableListOf<String>()
+        val actions = object : EditUserActions by NoEditUserActions {
+            override fun setEmploymentType(type: String) { picked += type }
+        }
+        rule.showUnderEachCondition(content = { EditUserContent(PageState.Ready(ui().copy(pay = shown)), actions, onCancel = {}) }) { condition ->
+            rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.detail.employment"))
+            rule.onNodeWithTag("editUser.detail.employment").assertUsable().assertTextContains("Not set").performClick()
+            for (type in listOf("notSet", "paye", "self_employed")) rule.onNodeWithTag("editUser.employment.$type").assertUsable()
+            if (condition.dark) rule.textOf("editUser.employment.notSet").assertStandsOutInDark()
+            rule.onNodeWithTag("editUser.employment.self_employed").performClick()
+        }
+        rule.onNodeWithTag("editUser.detail.employment").performClick()
+        rule.onNodeWithTag("editUser.employment.notSet").performClick()
+        assertEquals(listOf("self_employed", ""), picked.distinct())
+        // Once one is stored there is no way back to none.
+        shown = pay.copy(employmentType = "paye", typeNotSet = null)
+        rule.waitForIdle()
+        rule.onNodeWithTag("editUser.detail.employment").assertTextContains("PAYE").performClick()
+        rule.onNodeWithTag("editUser.employment.notSet").assertDoesNotExist()
+    }
+
+    /** 1.189.0 (7c): their pay here could not be read. The page is the rulebook's sentence and Retry: nothing to type, nothing to save. */
+    @Test fun payOfAnotherCompanysPersonThatCouldNotBeReadIsAllThePageSays() {
+        var asked = 0
+        val words = "This person's pay here could not be read. Check your connection and try again."
+        val unread = ui(loaded(canDelete = true).let { it.copy(payNotRead = words, summary = it.summary.copy(pay = ProfilePay.NotLoaded)) }, hasChanges = true)
+        rule.showUnderEachCondition(content = {
+            EditUserContent(PageState.Ready(unread), NoEditUserActions, onCancel = {}, refresh = PageRefresh(refreshing = false) { asked++ })
+        }) { condition ->
+            rule.textOf("editUser.payNotLoaded.text").assertTextEquals(words).assertTextNotCut()
+            if (condition.dark) rule.textOf("editUser.payNotLoaded.text").assertStandsOutInDark()
+            val before = asked
+            rule.onNodeWithTag("editUser.payNotLoaded.retry").assertUsable().performClick()
+            assertEquals(before + 1, asked)
+            for (tag in listOf("editUser.detail.employment", "editUser.dayRate", "editUser.lineManagers", "editUser.activeAction", "editUser.delete")) {
+                rule.onNodeWithTag(tag).assertDoesNotExist()
+            }
+            rule.onNodeWithTag("editUser.save").assertDoesNotExist()
+        }
+    }
+
+    /** 1.189.0 (7c): their pay here is not this viewer's to see. The rest of the page is there to change, without rate, history and type. */
+    @Test fun refusedPayOfAnotherCompanysPersonLeavesTheRestToEdit() {
+        val refused = ui(loaded().let { it.copy(summary = it.summary.copy(pay = ProfilePay.Hidden)) }, hasChanges = true)
+        rule.setContent { EditUserContent(PageState.Ready(refused), NoEditUserActions, onCancel = {}) }
+        fun scrollTo(tag: String) = rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag(tag))
+        listOf("editUser.trade", "editUser.lineManagers").forEach(::scrollTo)
+        for (tag in listOf("editUser.detail.employment", "editUser.dayRate.field", "editUser.dayRate", "editUser.payNotLoaded")) {
+            assertThrows(tag, AssertionError::class.java) { scrollTo(tag) }
         }
     }
 

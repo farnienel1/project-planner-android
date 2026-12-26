@@ -176,6 +176,7 @@ class QualificationsEditorTest {
         "resolveOrganizationCurrency" to { _ -> JsonPrimitive("GBP") },
         "permissionLevelOf" to { a -> a[0].jsonObject.getValue("role") },
         "canManageOperatives" to { a -> JsonPrimitive("operatives" in a[0].jsonObject) },
+        "ownCompanyIsAnother" to { a -> a[0].jsonObject.let { JsonPrimitive((it["homeOrganizationId"].string() ?: "org1") != it["organizationId"].string()) } },
         "canChangePersonPay" to { a -> payAsked += a; JsonPrimitive(mayChangePay) },
         "qualificationRowCreateDocument" to { a ->
             val asked = a[0].jsonObject
@@ -489,8 +490,8 @@ class QualificationsEditorTest {
         rig(document = null).editor.save(session, "op1", firstAid, newRowFor = pat)
         rig(document = null).editor.save(session.copy(userDocument = json("""{"role":"manager"}""")), "u1", firstAid, newRowFor = ann)
         val expected = Json.parseToJsonElement(
-            """[[{"userId":"u1","isAdmin":false,"isManager":true,"hasOperativesAccess":true,"isOperativeMode":false},{"userId":"op1","isOperative":true}],
-                [{"userId":"u1","isAdmin":false,"isManager":true,"hasOperativesAccess":false,"isOperativeMode":false},{"userId":"u1","isOperative":false}]]""",
+            """[[{"userId":"u1","isAdmin":false,"isManager":true,"hasOperativesAccess":true,"isOperativeMode":false},{"userId":"op1","isOperative":true,"otherCompanyPerson":false}],
+                [{"userId":"u1","isAdmin":false,"isManager":true,"hasOperativesAccess":false,"isOperativeMode":false},{"userId":"u1","isOperative":false,"otherCompanyPerson":false}]]""",
         )
         assertEquals(expected, JsonArray(payAsked))
     }
@@ -514,7 +515,7 @@ class QualificationsEditorTest {
         val other = rig(document = null)
         assertTrue(other.editor.save(session, "op1", firstAid, newRowFor = JsonObject(pat + ("id" to JsonPrimitive("op2")))) is QualificationOutcome.Failed)
         val silent = listOf(
-            "qualificationRowCreateDocument", "securitySwitchOn", "resolveOrganizationCurrency", "permissionLevelOf", "canManageOperatives", "canChangePersonPay",
+            "qualificationRowCreateDocument", "securitySwitchOn", "resolveOrganizationCurrency", "permissionLevelOf", "canManageOperatives", "ownCompanyIsAnother", "canChangePersonPay",
         ).map { rig(without = it, document = null) }
         for (r in silent) assertEquals(QualificationOutcome.RulesUnavailable, r.editor.save(session, "op1", firstAid, newRowFor = pat))
         assertTrue((silent + nothing + other).all { it.sink.docs.isEmpty() && it.sink.committed.flatten().isEmpty() })
