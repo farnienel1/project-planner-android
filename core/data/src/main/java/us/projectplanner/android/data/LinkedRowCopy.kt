@@ -233,8 +233,8 @@ class LinkedRowCopier(
         // A staff save asks about somebody of another company as somebody of this one: an entry linked to them, or on an email this
         // company gave them, is theirs too (web `copyProfileOntoOperativeRow`). Their own save stays as it was: the security rules decide it.
         val asked = if (visitor == null) profile else document(personId, JsonObject(profileData + ("organizationId" to JsonPrimitive(organizationId))))
-        val onEntries = if (visitor == null) emptyList()
-        else visitor.emailsGivenHere + inputs.rows.filter { it.text(LINKED_USER_ID).equals(personId, ignoreCase = true) }.map { it.text(EMAIL) }
+        val linkedToThem = inputs.rows.filter { it.text(LINKED_USER_ID).equals(personId, ignoreCase = true) }
+        val onEntries = if (visitor == null) emptyList() else visitor.emailsGivenHere + linkedToThem.map { it.text(EMAIL) }
         val claims = when (val read = reads.emailClaims(organizationId, claimEmails(listOf(signedIn, profileData.text(EMAIL), previousEmail) + onEntries))) {
             is LinkedRowClaims.Read -> read.claims
             LinkedRowClaims.RulesUnavailable -> return LinkedRowCopyResult.RulesUnavailable
