@@ -31,6 +31,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.rulebook.OfflineSyncResultRow
+import us.projectplanner.android.ui.components.DarkStatusBarIconsWhile
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.nav.LocalNavigator
@@ -79,6 +80,7 @@ fun NotSyncedPage(
     onGotIt: (String) -> Unit,
     onDone: () -> Unit,
 ) {
+    DarkStatusBarIconsWhile(true)
     Surface(color = PPSystem.GroupedBackground, modifier = Modifier.fillMaxSize().testTag("notSynced")) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             OfflineListBar((ui as? NotSyncedUi.Ready)?.texts?.title.orEmpty(), "notSynced.title") {

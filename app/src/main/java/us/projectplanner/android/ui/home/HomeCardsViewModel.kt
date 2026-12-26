@@ -12,12 +12,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import us.projectplanner.android.R
 import us.projectplanner.android.data.HomeCardsData
 import us.projectplanner.android.data.HomeCardsState
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.OnboardingDismisser
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SignedInPerson
@@ -27,6 +30,7 @@ import us.projectplanner.android.rulebook.safeExternalUrl
 import us.projectplanner.android.rulebook.settingsHeaderText
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
 
@@ -37,6 +41,12 @@ enum class HideProblem {
 
     /** No rulebook answer: "Couldn't load the rules — try again". Nothing was written. */
     RulesUnavailable,
+}
+
+/** The card's own words, for the app to say. */
+internal fun HideProblem.late(): LateReason = when (this) {
+    HideProblem.NotHidden -> LateReason.Own(R.string.home_getting_started_hide_failed)
+    HideProblem.RulesUnavailable -> LateReason.NoRules()
 }
 
 /** The Home avatar: the person's name (for initials) and safe photo URL, as the Settings header shows them. */
@@ -72,7 +82,7 @@ internal suspend fun homeAvatar(engine: RulebookEngine, person: SignedInPerson, 
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class HomeCardsViewModel @Inject constructor(private val dismisser: OnboardingDismisser) : ViewModel() {
+class HomeCardsViewModel @Inject constructor(private val dismisser: OnboardingDismisser) : ViewModel(), SaysWhatFailed {
     private val data = MutableStateFlow<HomeCardsData?>(null)
 
     /** [signedInPerson] of the open session, with what [homeAvatar] needs beside it. */
@@ -86,6 +96,13 @@ class HomeCardsViewModel @Inject constructor(private val dismisser: OnboardingDi
 
     /** The last Hide's problem, null when there is none (cleared by the next Hide). */
     val hideProblem: StateFlow<HideProblem?> = _hideProblem.asStateFlow()
+
+    /** Said over the app when it comes once another tab is open ([SaysWhatFailed]): Hide's line, under the card that came back. */
+    override val failed: Flow<LateReason?> get() = _hideProblem.map { it?.late() }
+
+    override fun failedTold() {
+        _hideProblem.value = null
+    }
 
     val cards: StateFlow<HomeCardsState> = data
         .flatMapLatest { it?.state ?: flowOf(HomeCardsState.Loading) }

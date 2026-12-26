@@ -38,6 +38,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.auth.SignInGround
+import us.projectplanner.android.ui.components.DarkStatusBarIconsWhile
 
 /**
  * While the rules start: a spinner on the sign-in page's dark ground, without words. The iPhone has no such page (it
@@ -126,6 +127,7 @@ private const val WEBVIEW_PACKAGE = "com.google.android.webview"
 
 @Composable
 private fun CenteredMessage(content: @Composable () -> Unit) {
+    DarkStatusBarIconsWhile(true)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             // Scrolls, so at the largest text on a small phone the last button can still be reached, clear of the phone's own

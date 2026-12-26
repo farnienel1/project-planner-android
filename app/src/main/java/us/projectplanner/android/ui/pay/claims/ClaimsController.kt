@@ -7,6 +7,7 @@ import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -298,6 +299,8 @@ class ClaimsController(
      */
     fun startAgain() {
         visits++
+        // Nothing is saved by it: the PDF is drawn anew when it is asked for again.
+        sharing?.takeIf { it.isActive }?.let { drawing -> drawing.cancel(); _ui.update { it.copy(busy = false, sharing = null) } }
         _ui.update { if (it.busy) it.copy(confirmDelete = null, share = null) else ClaimsUi(blocked = it.blocked) }
     }
 
@@ -353,8 +356,11 @@ class ClaimsController(
         if (_ui.value.busy) return
         _ui.update { it.copy(busy = true, sharing = row.id, notice = null) }
         val visit = visits
-        scope.launch { draw(row.report, row.generatedByName, words, visit) }
+        sharing = scope.launch { draw(row.report, row.generatedByName, words, visit) }
     }
+
+    /** The saved report being drawn ([share]). */
+    private var sharing: Job? = null
 
     private suspend fun draw(report: JsonObject, generatedByName: String?, words: ClaimWords, visit: Int) = made(pdf.make(report, generatedByName, words), visit)
 

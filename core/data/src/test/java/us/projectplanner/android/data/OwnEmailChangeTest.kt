@@ -36,7 +36,8 @@ class OwnEmailChangeTest {
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
     private fun address(value: JsonElement?) = (value as? JsonPrimitive)?.content.orEmpty().trim().lowercase()
 
-    private val answers: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf(
+    private val answers: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + cannedAccountRules + mapOf(
+        "newEmailRefusal" to { a -> refusalAsked += a.single().jsonObject; cannedNewEmailRefusal(a) },
         "organizationIdFromValue" to { a -> JsonPrimitive((a[0] as? JsonPrimitive)?.content.orEmpty().substringAfterLast('/')) },
         "SELF_EMAIL_INVALID_MESSAGE" to { _ -> JsonPrimitive("Enter a valid email address.") },
         "selfEmailChangeAction" to { a ->
@@ -51,8 +52,8 @@ class OwnEmailChangeTest {
             if (input["tokenEmailVerified"]!!.jsonPrimitive.booleanOrNull != true || token == stored) JsonNull
             else json("""{"userFields":{"email":"$token"},"claimSet":{"path":"organizations/$org/userEmails/$token","fields":{"userId":"${input.text("userId")}"}},"claimDelete":"organizations/$org/userEmails/$stored"}""")
         },
-        "parseUserEmailClaim" to { a -> (a.single() as? JsonObject)?.get("userId") ?: JsonNull },
     )
+    private val refusalAsked = mutableListOf<JsonObject>()
 
     private class Account(var user: SignedInUser?, var answer: AuthResult = AuthResult.Done) : SignInEmailAccount {
         val asked = mutableListOf<Pair<String, String>>()
@@ -69,9 +70,11 @@ class OwnEmailChangeTest {
     }
 
     private class Documents(val docs: MutableMap<String, JsonObject>, var failing: Map<String, String> = emptyMap()) : UserDeleteReads {
+        /** The accounts that name the company. */
+        var users = emptyList<StoredDocument>()
         override suspend fun document(path: String): ServerRead<JsonObject?> = failing[path]?.let { ServerRead.Failed(it, "not read") } ?: ServerRead.Found(docs[path])
         override suspend fun query(collectionPath: String, equals: List<Pair<String, String>>, inField: String?, inValues: List<String>, limit: Long?): ServerRead<List<StoredDocument>> =
-            error("nothing is searched")
+            failing[collectionPath]?.let { ServerRead.Failed(it, "not read") } ?: ServerRead.Found(users.filter { collectionPath == "users" && equals == listOf("organizationId" to "org1") })
     }
 
     private val sam = SignedInUser("U", "new@x.test", emailVerified = true)
@@ -106,8 +109,24 @@ class OwnEmailChangeTest {
         assertTrue(account.asked.isEmpty() && noted.asked.isEmpty())
     }
 
+    /** 1.186.0: a colleague has it, or who has it could not be read: the rule's words, and no email goes out. */
+    @Test fun anAddressAColleagueHasIsNotAskedFor() = runTest {
+        val kim = json("""{"organizationId":"org1","email":"New@x.test","firstName":"Kim","passwordSet":true}""")
+        documents.users = listOf(StoredDocument("kim", kim))
+        assertEquals(OwnEmailRequest.Refused("A user with email new@x.test already exists in this organisation."), change().ask(session, "old@x.test", "new@x.test"))
+        val told = refusalAsked.single()
+        assertEquals(listOf("U", "old@x.test", "new@x.test"), listOf(told.getValue("person").jsonObject.text("id"), address(told.getValue("before").jsonObject["email"]), address(told.getValue("next").jsonObject["email"])))
+        documents.failing = mapOf("users" to "unavailable")
+        assertEquals(OwnEmailRequest.Refused(EMAIL_UNREAD), change().ask(session, "old@x.test", "new@x.test"))
+        assertTrue(account.asked.isEmpty() && noted.asked.isEmpty())
+        // Their own other login, which names this one as its old id.
+        documents.failing = emptyMap()
+        documents.users = listOf(StoredDocument("kim", JsonObject(kim + ("formerUserIds" to JsonArray(listOf(JsonPrimitive("U")))))))
+        assertEquals(OwnEmailRequest.Sent("We sent a link to new@x.test."), change().ask(session, "old@x.test", "new@x.test"))
+    }
+
     @Test fun withoutTheRulesNothingIsSent() = runTest {
-        for (missing in listOf("selfEmailChangeAction", "selfEmailChangeSentMessage")) {
+        for (missing in listOf("selfEmailChangeAction", "selfEmailChangeSentMessage", "newEmailRefusal", "otherAccountsOnEmail")) {
             assertEquals(missing, OwnEmailRequest.RulesUnavailable, change(answers - missing).ask(session, "old@x.test", "new@x.test"))
         }
         assertEquals(OwnEmailRequest.RulesUnavailable, change(answers - "SELF_EMAIL_INVALID_MESSAGE").ask(session, "old@x.test", "new"))

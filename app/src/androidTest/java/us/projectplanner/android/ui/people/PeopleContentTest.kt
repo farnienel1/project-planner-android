@@ -634,6 +634,18 @@ class PeopleContentTest {
         rule.onNodeWithTag("manageUsers.deleteError").assertDoesNotExist()
     }
 
+    /** Rulebook 1.186.0: it is not known yet whether they were deleted. The words stand alone, never under "Could not delete" or "Deleted". */
+    @Test fun aDeleteNobodyKnowsTheEndOfIsNotCalledFailed() {
+        val words = "It is not known yet whether Ollie Op was deleted. Check your connection, then press Delete again: it carries on where it stopped."
+        var read = 0
+        rule.showUnderEachCondition(content = { ManageUsersDeleteNotice(words, unsure = true) { read++ } }) { _ ->
+            rule.onNodeWithTag("manageUsers.deleteNotice").assertTextEquals(words).assertUsable().assertTextNotCut()
+            for (title in listOf("Could not delete", "Deleted")) rule.onNodeWithText(title).assertDoesNotExist()
+            rule.onNodeWithTag("manageUsers.deleteNoticeOk").assertUsable().performClick()
+        }
+        assertEquals(PhoneCondition.entries.size, read)
+    }
+
     /** The question while offline: Delete is greyed out, as iOS `.disabled(!smartCache.isOnline)`. */
     @Test fun theDeleteAlertsDeleteIsGreyedOutOffline() {
         val driver = DeleteDriver(question).apply { online = false; ui = RowDeleteUi(confirm = RowDeleteTarget("ollie", question)) }

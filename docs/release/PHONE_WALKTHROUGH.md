@@ -59,7 +59,7 @@ delete things.**
 | 9 | Home, **Annual leave** | **Allowance**, **Taken** and the days left are the same as the iPhone | 7.5, 6.10 | ☐ |
 | 10 | Under **Book time off**, tap a working day next month, then **Submit request**. Do it again for another day, with **AM** | "Annual leave request submitted" each time, and two requests under **Your requests** | 7.5 | ☐ |
 | 11 | Home, **Timesheets**, **My Timesheets**, then the current pay run | The same days, hours and total as the iPhone | 7.6 | ☐ |
-| 11a | Can be skipped. Turn on *aeroplane mode*, swipe the app away, open it and go to the same timesheet. Wait half a minute. Turn *aeroplane mode* off and tap **Retry** | A line that says "you may be offline", with **Retry**, and no total. Then the hours and the total come back [Likely] | Known issues 401 and 793 | ☐ |
+| 11a | Can be skipped. Turn on *aeroplane mode*, swipe the app away, open it and go to the same timesheet. Wait half a minute. Turn *aeroplane mode* off and tap **Retry** | A line that says "you may be offline", or "Couldn't check older timesheets — try again." when that week has no signed timesheet yet, with **Retry**, and no total. Then the hours and the total come back | Known issues 401 and 793 | ☐ |
 | 12 | Under **Add to this timesheet**, tap **Expenses**. Fill it in, tap **Take photo**, photograph anything, then tap **Add expense** | The expense is on the timesheet, and its photo opens when you tap it | 7.6, 6.14 | ☐ |
 | 13 | Tap **Continue to sign**, sign in the box, then tap **Confirm and send to line managers** | Back on **My Timesheets**, it is under **Pending manager signature** | 7.6 | ☐ |
 | 14 | **More**, **Sign out** | It asks first, then shows the sign-in page | 6.4 | ☐ |

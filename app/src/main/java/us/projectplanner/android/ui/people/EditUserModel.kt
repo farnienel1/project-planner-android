@@ -94,12 +94,27 @@ class EditUserViewModel @Inject constructor(
 ) : ViewModel(), SaysWhatFailed {
     private val controller = MutableStateFlow<EditUserController?>(null)
 
-    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]). */
-    override val failed: Flow<LateReason?> get() = controller.flatMapLatest { it?.failed ?: flowOf(null) }
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]): the person's photo, else their details. */
+    override val failed: Flow<LateReason?>
+        get() = combine(photoFailed, controller.flatMapLatest { it?.failed ?: flowOf(null) }) { photo, details -> photo ?: details }
 
     override fun failedTold() {
-        controller.value?.failedTold()
+        if (!photoChange.failedTold()) controller.value?.failedTold()
     }
+
+    /** The photo's alert, until its OK. */
+    override val unread: Flow<LateReason?> get() = photoFailed
+
+    private val photoFailed: Flow<LateReason?>
+        get() = photoChange.failed.map { why ->
+            val person = controller.value?.personName()
+            when (why) {
+                is LateReason.Words -> why.copy(about = person)
+                is LateReason.Own -> why.copy(about = person)
+                is LateReason.NoRules -> why.copy(about = person)
+                else -> why
+            }
+        }
 
     val ui: StateFlow<PageState<EditUserUi>?> = controller
         .flatMapLatest { it?.ui ?: flowOf<PageState<EditUserUi>?>(PageState.Loading) }
@@ -161,9 +176,9 @@ class EditUserViewModel @Inject constructor(
             invitations = SentInvitations(shared.engine, serverReads),
         )
         val state = data.state(id).shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1)
-        controller.value = EditUserController(viewModelScope, session, editor, EngineEditUserRules(shared.engine), state, deleter, deleteNotices, sharing, asked = shared.listener.retryAsks, ownEmail = ownEmail)
-            .also(kept::made)
         val stillOpen = pageOpen.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+        controller.value = EditUserController(viewModelScope, session, editor, EngineEditUserRules(shared.engine), state, deleter, deleteNotices, sharing, asked = shared.listener.retryAsks, ownEmail = ownEmail, pageOpen = { stillOpen.value })
+            .also(kept::made)
         viewModelScope.launch { stillOpen.collect { if (!it) photoChange.leave() } }
         accountController.value = AccountActionsController(
             viewModelScope, session, shared.engine, state, adder, { passwordResets.send(session.organizationId, it) }, connectivity.isOnline, ResourceAccountActionWords(context.resources), sharing, superAdmins,

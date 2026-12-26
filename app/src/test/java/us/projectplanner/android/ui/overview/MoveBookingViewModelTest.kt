@@ -1,0 +1,264 @@
+package us.projectplanner.android.ui.overview
+
+import java.time.Instant
+import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import us.projectplanner.android.data.BookingEditor
+import us.projectplanner.android.data.BookingMoveJobs
+import us.projectplanner.android.data.BookingPersonPay
+import us.projectplanner.android.data.DailyOverviewState
+import us.projectplanner.android.data.DocumentRead
+import us.projectplanner.android.data.DocumentReader
+import us.projectplanner.android.data.HolidayStatus
+import us.projectplanner.android.data.LateRefusals
+import us.projectplanner.android.data.PersonTimesheetReads
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SignedTimesheetSheets
+import us.projectplanner.android.data.SiteAuditJob
+import us.projectplanner.android.data.offline.Connectivity
+import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.offline.OutboxFile
+import us.projectplanner.android.data.offline.OutboxStore
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.SinkOp
+import us.projectplanner.android.data.write.TransactionScope
+import us.projectplanner.android.data.write.WriteSink
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.OfflineAvailability
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.ui.booking.EditSlotAnswers
+import us.projectplanner.android.ui.booking.LeaveDecision
+import us.projectplanner.android.ui.components.PageState
+
+/**
+ * A booking moved to another job from Daily Overview, through the page's own view model: the jobs reach the editor, the person's
+ * other bookings are asked about, and the move is saved on a job the person may book on. With no signal, so what is written is
+ * what waits in the queue. The figures of the editor are `booking-editor-canned.json`'s; the other answers stand in for the
+ * rulebook's (the emulator's `BookingMoveJobsTest` and `BookingLeaveCheckTest` ask the real one).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class MoveBookingViewModelTest {
+    @Before fun main() = Dispatchers.setMain(UnconfinedTestDispatcher())
+    @After fun reset() = Dispatchers.resetMain()
+
+    private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
+
+    private val canned = json(javaClass.getResource("/booking-editor-canned.json")!!.readText())
+
+    private inner class Engine : RulebookEngine {
+        val unanswered = mutableSetOf<String>()
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun batch(calls: List<RuleCall>) = calls.map { call(it.function, it.args, false) }
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
+            answer(function, args)?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer(function).also { unanswered += function }
+
+        private fun JsonObject.str(key: String) = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        private fun on(section: String, key: String): JsonElement = canned[section]!!.jsonObject[key]!!
+
+        private fun answer(function: String, a: JsonArray): JsonElement? = when (function) {
+            // The editor's own.
+            "isWeekendDayKey" -> on("weekendDay", DAY)
+            "unpaidBreakAppliesOnDay" -> on("breakApplies", DAY)
+            "bookingBreakText" -> on("breakText", DAY)
+            "payrollBreakOnDay" -> on("dayBreak", DAY)
+            "weekendBookingNotes" -> on("notes", DAY)
+            "bookingWheelTimes" -> on("wheel", "${a[0].jsonPrimitive.content}|${a[1].jsonPrimitive.content}")
+            "editSlotChoices", "editSlotSave" -> EditSlotAnswers.answer(function, a)
+            "bookingOnSiteHours" -> on("onSite", "${a[0].jsonPrimitive.content}|${a[1].jsonPrimitive.content}")
+            "payrollHoursResult" -> canned["result"]
+            "payrollMultipliedHours" -> canned["multiplied"]
+            "bookingHoursCountText" -> canned["count"]
+            "saveHoursLabel" -> canned["save"]
+            "bookingHoursTiles" -> canned["tiles"]
+            "bookingBreakDeductionText" -> canned["deduction"]
+            "bookingHoursBreakdownDays" -> canned["breakdown"]
+            "formatOverviewHours" -> canned["overviewHours"]!!.jsonObject.entries.first { it.key.toDouble() == a[0].jsonPrimitive.content.toDouble() }.value
+            "customHoursBreakWarning" -> JsonNull
+            "overtimeRateCreateControl" -> canned["createControl"]
+            "overtimeMultiplierMoveFields" -> canned["moveKeep"]
+            // Who may, and what is stored.
+            "parseBookingDocument" -> json("""{"ok":true}""").let { JsonObject(it + ("booking" to row(a[0].jsonPrimitive.content, a[1].jsonObject))) }
+            "canWriteBooking", "bookingRemoveAction" -> {
+                val may = (a[2] as? JsonObject)?.get("managerIds")?.jsonArray.orEmpty().any { it == a[0].jsonObject["uid"] } &&
+                    (a[2] as JsonObject)["id"] == a[1].jsonObject["projectId"]
+                if (function == "canWriteBooking") JsonPrimitive(may) else JsonPrimitive(if (may) "delete" else "none")
+            }
+            "bookingJobId" -> a[0].jsonObject["projectId"]
+            "bookingUpdateWriteFields" -> JsonObject(mapOf(
+                "set" to JsonObject(a[1].jsonObject.filter { (key, value) -> value !is JsonNull && a[0].jsonObject[key] != value }), "remove" to JsonArray(emptyList()),
+            ))
+            "bookingDeleteFingerprint" -> JsonPrimitive("bookings|b1")
+            "offlineAvailability" -> JsonPrimitive(OfflineAvailability.ALLOWED_OFFLINE)
+            // The jobs.
+            "worksListMembership" -> JsonArray(a[0].jsonArray.filter { it.jsonObject["collection"] == a[1] })
+            "bookableJobs", "worksInTab" -> a[0]
+            "worksTabCounts" -> json("""{"all":0,"active":0,"upcoming":0,"completed":0}""")
+            "bookingJobCollectionFields" -> JsonObject(mapOf("jobCollection" to a[0].jsonObject["jobCollection"]!!))
+            // The question before a move.
+            "timesheetChangeDayLabel" -> JsonPrimitive("Wed 9 Dec")
+            "rosterPeople" -> json("""{"people":[],"mergedIds":{}}""")
+            "leaveCheckPersonForBooking" -> json("""{"id":"op1","userId":null,"operativeIds":["op1"],"email":null}""")
+            "bookingLeaveConflicts" -> JsonArray(emptyList())
+            "addCalendarDayKeys" -> JsonPrimitive(LocalDate.parse(a[0].jsonPrimitive.content).plusDays(a[1].jsonPrimitive.content.toLong()).toString())
+            "organizationDayStartMs" -> JsonPrimitive(Instant.parse("${a[0].jsonPrimitive.content}T00:00:00Z").toEpochMilli())
+            "dayKeyInOrganizationZone" -> JsonPrimitive(a[0].jsonPrimitive.content.take(10))
+            "normalizeDocumentId" -> JsonPrimitive(a[0].jsonPrimitive.content.trim().lowercase())
+            "bookingRequestClashIds" -> JsonArray(a[0].jsonObject["existing"]!!.jsonArray.map { it.jsonObject["id"]!! })
+            "bookingClashRowText" -> json("""{"lines":[],"detail":"Already booked · 13:00–16:00 · J300 Old Rd"}""")
+            "BOOKING_CONFLICTS_HEADING" -> JsonPrimitive("Some selected days clash.")
+            "BOOKING_ALREADY_BOOKED_LABEL" -> JsonPrimitive("Already booked")
+            else -> null
+        }
+
+        private fun row(id: String, stored: JsonObject) = JsonObject(stored + mapOf("id" to JsonPrimitive(id), "dateMs" to JsonPrimitive(DAY_MS)))
+    }
+
+    private object NoSink : WriteSink {
+        override val serverTimestamp: Any = "SERVER_TIME"
+        override val deleteField: Any = "DELETE"
+        override fun timestamp(epochMs: Long): Any = epochMs
+        override fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit) = error("no write here")
+        override fun update(path: String, fields: Map<String, Any?>, onComplete: (Throwable?) -> Unit) = error("no write here")
+        override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) = error("no write here")
+        override fun commitBatch(ops: List<SinkOp>, onComplete: (Throwable?) -> Unit) = error("no write here")
+        override fun errorCode(error: Throwable): String? = null
+    }
+
+    private object NoFile : OutboxFile {
+        override fun read(): String? = null
+        override fun write(text: String) = Unit
+        override fun keepAside(text: String) = Unit
+    }
+
+    private object NoReads : PersonTimesheetReads, DocumentReader {
+        override suspend fun documents(organizationId: String, userIds: List<String>, prefix: String): List<StoredDocument> = emptyList()
+        override suspend fun serverThenCache(path: String): DocumentRead = error("nothing is read here")
+        override suspend fun serverOnly(path: String): DocumentRead = error("nothing is read here")
+    }
+
+    private val session = Session("m1", null, "o1", "Acme", "Europe/London", "manager", JsonObject(emptyMap()), JsonObject(emptyMap()))
+
+    private fun job(id: String, number: String, name: String) =
+        json("""{"id":"$id","collection":"projects","jobNumber":"$number","siteName":"$name","managerIds":["m1"]}""")
+
+    private val booked = json("""{"timeSlot":"AM","isBreakRemoved":false,"operativeId":"op1","projectId":"job-1","jobCollection":"projects","status":"Confirmed"}""")
+
+    /** One morning on J100, and, [elsewhere], the same person on another job at the time. */
+    private fun day(elsewhere: Boolean): DailyOverviewState.Ready {
+        fun row(id: String) = JsonObject(booked + mapOf("id" to JsonPrimitive(id), "dateMs" to JsonPrimitive(DAY_MS)))
+        return DailyOverviewState.Ready(
+            DAY,
+            json("""{"jobCards":[{"jobId":"job-1","jobNumber":"J100","siteName":"High St","people":[{"id":"op-b1","kind":"operative","bookingId":"b1","name":"Sam Lee"}]}]}"""),
+            JsonObject(mapOf("payrollPolicy" to canned["policy"]!!)), emptyList(), emptyList(), emptyList(),
+            bankHolidayDayKeys = emptyList(), bankHolidayStatus = HolidayStatus.Loaded, fromCache = false, failedSources = 0,
+            labourDocuments = mapOf("b1" to booked),
+            labourRows = listOfNotNull(row("b1"), if (elsewhere) row("b2") else null),
+            jobs = listOf(job("job-1", "J100", "High St"), job("job-2", "J200", "Low Rd")),
+            viewer = json("""{"uid":"m1"}"""), organization = JsonObject(mapOf("payrollTimePolicy" to JsonObject(emptyMap()))),
+        )
+    }
+
+    private inner class Rig(elsewhere: Boolean = false) {
+        val engine = Engine()
+        private val offline = object : Connectivity { override val isOnline = MutableStateFlow(false) }
+        val outbox = OutboxStore(engine, NoFile, Dispatchers.Unconfined)
+        private val editor = BookingEditor(engine, FirestoreWriter(engine, NoSink, PendingWrites()), outbox, offline.isOnline)
+        val model = DailyOverviewViewModel(
+            engine, editor, OfflineGate(engine), offline, SignedTimesheetSheets(engine, NoReads), BookingPersonPay(engine, NoReads), outbox, PendingWrites(), LateRefusals(),
+        ).also {
+            it.shown = session to day(elsewhere)
+            it.moveJobs = BookingMoveJobs(engine, session.organizationId, session.timeZone, { DAY_MS }) { null }
+        }
+
+        /** What waits in the queue for the booking: the job it is written on, and the place its "Pending sync" line names. */
+        val waiting get() = outbox.entries.value.map { it.payload["set"]!!.jsonObject["projectId"]?.jsonPrimitive?.content to it.payload["summary"]!!.jsonObject["place"]?.jsonPrimitive?.content }
+    }
+
+    private fun TestScope.openEditor(rig: Rig) = run {
+        rig.model.openEditor("op-b1", "Site survey")
+        runCurrent()
+        rig.model.editor.value ?: error("no editor: ${rig.model.notice.value}, not answered: ${rig.engine.unanswered}")
+    }
+
+    private fun TestScope.move(rig: Rig, to: String) {
+        val editor = openEditor(rig)
+        val jobs = (editor.ui.value.job?.jobs as? PageState.Ready)?.value?.projects?.jobs ?: error("no jobs: ${editor.ui.value.job}, not answered: ${rig.engine.unanswered}")
+        editor.pickJob(jobs.first { it.id == to })
+        editor.save()
+        runCurrent()
+    }
+
+    @Test fun theJobsReachTheEditorAndTheMoveIsSaved() = runTest {
+        val rig = Rig()
+        assertEquals(listOf("job-1", "job-2"), (openEditorJobs(rig)).map { it.id })
+        rig.model.editor.value!!.cancel()
+        runCurrent()
+        move(rig, "job-2")
+        assertEquals("${rig.model.notice.value} ${rig.engine.unanswered}", listOf("job-2" to "J200 Low Rd"), rig.waiting)
+    }
+
+    private fun TestScope.openEditorJobs(rig: Rig): List<SiteAuditJob> =
+        (openEditor(rig).ui.value.job?.jobs as? PageState.Ready)?.value?.projects?.jobs.orEmpty()
+
+    /** The move waits; opened again the booking is on the new job, so the old one is a move back and not "no move". */
+    @Test fun aMoveThatStillWaitsIsUndoneByPickingTheOldJob() = runTest {
+        val rig = Rig()
+        move(rig, "job-2")
+        val again = openEditor(rig)
+        assertEquals("J200 Low Rd", again.ui.value.job?.place)
+        assertEquals("Wed 9 Dec · J200 Low Rd", again.ui.value.subtitle)
+        // Only something else changed: the waiting change keeps naming the new job.
+        again.cancel()
+        runCurrent()
+        move(rig, "job-1")
+        assertEquals("${rig.model.notice.value} ${rig.engine.unanswered}", listOf("job-1" to "J100 High St"), rig.waiting)
+    }
+
+    /** The person's other booking at that time is asked about before anything is kept. */
+    @Test fun anotherBookingAtThatTimeIsAskedAboutFirst() = runTest {
+        val rig = Rig(elsewhere = true)
+        move(rig, "job-2")
+        assertTrue(rig.waiting.isEmpty())
+        val asked = rig.model.leaveGate.ui.value ?: error("not asked: ${rig.model.notice.value} ${rig.engine.unanswered}")
+        assertEquals("Already booked · 13:00–16:00 · J300 Old Rd", asked.rows.single().label)
+        rig.model.leaveGate.decide(asked.id, asked.rows.single().id, LeaveDecision.CONFIRM)
+        rig.model.leaveGate.book(asked.id)
+        runCurrent()
+        assertNull(rig.model.leaveGate.ui.value)
+        assertEquals(listOf("job-2" to "J200 Low Rd"), rig.waiting)
+    }
+
+    private companion object {
+        const val DAY = "2026-12-09"
+        val DAY_MS = Instant.parse("${DAY}T00:00:00Z").toEpochMilli()
+    }
+}

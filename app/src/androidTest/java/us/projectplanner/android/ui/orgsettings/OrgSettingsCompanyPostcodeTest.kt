@@ -7,6 +7,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -230,6 +233,8 @@ class OrgSettingsCompanyPostcodeTest {
         var edit by mutableStateOf(first)
         rule.setContent { OrgSettingsEditContent(OrgSection.Currency, settings, edit, OrgEditActions(currency = { picked += it }), onBack = { closed++ }) }
         rule.onNodeWithText("ORGANISATION CURRENCY").assertExists()
+        // The row says the value after its title; TalkBack does not say it again (known issue #1332).
+        rule.onNode(hasText("£ GBP — British pound"), useUnmergedTree = true).assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility))
         rule.onNodeWithTag("orgSettings.currency.option").assertTextEquals("£ GBP — British pound").assertContentDescriptionEquals("Currency, £ GBP — British pound").performClick()
         rule.onNodeWithTag("orgSettings.currency.option.EUR").performClick()
         assertEquals(listOf("EUR"), picked)

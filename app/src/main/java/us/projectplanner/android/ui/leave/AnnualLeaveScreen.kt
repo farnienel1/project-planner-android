@@ -89,10 +89,12 @@ import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.PPRefreshBox
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.RulesUnavailableRow
+import us.projectplanner.android.ui.components.StatusBarNavy
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.spokenAsChosen
 import us.projectplanner.android.ui.components.spokenAsHeading
 import us.projectplanner.android.ui.components.spokenByItsRow
+import us.projectplanner.android.ui.components.spokenTogether
 import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Routes
@@ -294,6 +296,7 @@ internal fun AnnualLeaveContent(
                 }
             }
         }
+        StatusBarNavy()
         (message as? BookMessage.Done)?.let { done -> DoneToast(done, onMessageShown, Modifier.align(Alignment.BottomCenter)) }
         OwnLeaveChangeOverlays(changes, changeActions, Modifier.align(Alignment.BottomCenter))
     }
@@ -711,7 +714,7 @@ private fun HeroStat(value: String?, label: String, tag: String, modifier: Modif
     val unknown = stringResource(R.string.leave_team_figure_unknown)
     // iOS `teamHeroTile` (HolidayView.swift:734–748): the words at least 72 high (:746) inside padding 10 (:747), so the
     // tile is at least 92; the name at most two lines (`lineLimit(2)`, :743) shrinking to 70 % (:744), then "…".
-    Column(modifier.clip(RoundedCornerShape(15.dp)).background(PPColor.OnNavyFill).border(0.5.dp, PPColor.OnNavyStroke, RoundedCornerShape(15.dp)).padding(10.dp).heightIn(min = 72.dp)) {
+    Column(modifier.spokenTogether().clip(RoundedCornerShape(15.dp)).background(PPColor.OnNavyFill).border(0.5.dp, PPColor.OnNavyStroke, RoundedCornerShape(15.dp)).padding(10.dp).heightIn(min = 72.dp)) {
         // `.title3` rounded bold (HolidayView.swift:736–739).
         Text(
             value ?: "–", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White,

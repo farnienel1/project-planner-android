@@ -28,7 +28,7 @@ import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.StoredDocument
 
 /**
- * Another person's email on Edit user, and what a name, email or mobile takes with it (RULEBOOK §11, 1.182.0, P776):
+ * Another person's email on Edit user, and what a name, email or mobile takes with it (RULEBOOK §11, 1.182.0, 1.186.0, P776):
  * [UserEditor] reads who else is on the address, asks `personIdentityWrites` and sends its answer in the save's one batch.
  */
 class UserEditorIdentityTest {
@@ -55,7 +55,7 @@ class UserEditorIdentityTest {
     private val previousEmails = mutableListOf<JsonElement?>()
     private val rowUsers = mutableListOf<JsonObject>()
 
-    private val answers: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf(
+    private val answers: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + cannedAccountRules + mapOf(
         "lineManagerRequiredError" to { _ -> JsonNull },
         "memberNameValidationError" to { _ -> JsonNull },
         "memberNameWriterManagesOperative" to { _ -> JsonPrimitive(false) },
@@ -98,11 +98,14 @@ class UserEditorIdentityTest {
 
     private val sink = FakeSink()
     private val rows = Rows()
-    /** Kim is on the address Sam gets, Pat on the one he had; an Operatives and a Managers row on each. */
+    /**
+     * Kim is on the address Sam gets, an invitation that was taken back (never signed in, no claim: it refuses nobody, 1.186.0);
+     * Pat on the one he had; an Operatives and a Managers row on each.
+     */
     private val reads = AddressReads(
         users = listOf(
             doc("U1", """{"organizationId":"org1","email":"sam@x.test"}"""),
-            doc("kim", """{"organizationId":"org1","email":"sam.lee@x.test","passwordSet":true}"""),
+            doc("kim", """{"organizationId":"org1","email":"sam.lee@x.test","passwordSet":false}"""),
             doc("pat", """{"organizationId":"org1","email":"sam@x.test","passwordSet":true}"""),
             doc("elsewhere", """{"organizationId":"org2","email":"sam.lee@x.test","passwordSet":true}"""),
         ),
@@ -139,17 +142,20 @@ class UserEditorIdentityTest {
         for (path in listOf("users/kim", "organizations/org1/operatives/op2", "organizations/org1/managers/m1")) assertEquals(path, names, fields(path))
     }
 
-    /** What the rule is told: only the accounts on the new address, every row, the person as the page opened them. */
+    /** What the rule is told: only the others on the new address, with what tells them apart (1.186.0), every row, the person as the page opened them. */
     @Test fun theRuleIsGivenWhoIsOnTheNewAddress() = runTest {
         save(UserEdit(loaded(), email = "Sam.Lee@x.test"))
-        assertEquals(listOf("organizationId" to "org1", "email" to "sam.lee@x.test"), reads.asked.first { it.first == "users" }.second)
+        assertEquals("every account of the company", listOf("organizationId" to "org1"), reads.asked.first { it.first == "users" }.second)
         val input = asked!!
-        assertEquals(json("""{"id":"U1","formerUserIds":["old-sam"],"ghost":null}"""), input["person"])
+        val name = """{"firstName":"Sam","surname":"Lee","lastName":"Lee","name":"Sam Lee","displayName":"Sam Lee"}"""
+        assertEquals(json("""{"id":"U1","formerUserIds":["old-sam"],"ghost":null,"accountName":$name}"""), input["person"])
         assertEquals(json("""{"firstName":"Sam","surname":"Lee","email":"sam@x.test","mobileNumber":"07700 900001"}"""), input["opened"])
         assertEquals(json("""{"firstName":"Sam","surname":"Lee","email":"Sam.Lee@x.test","mobileNumber":"07700 900001"}"""), input["next"])
         assertEquals(json("""{"userId":"a1","isAdmin":true,"managesOperative":false,"platform":"android"}"""), input["writer"])
         assertEquals(JsonPrimitive("org1") to JsonPrimitive("org1"), input["organizationId"] to input["homeOrganizationId"])
-        assertEquals(JsonArray(listOf(json("""{"id":"kim","email":"sam.lee@x.test","passwordSet":true}"""))), input["sameEmailAccounts"])
+        assertEquals(JsonArray(listOf(json("""{"id":"kim","email":"sam.lee@x.test","formerUserIds":[],"passwordSet":false,"companyName":null}"""))), input["sameEmailAccounts"])
+        assertEquals("nobody has the claim on it", JsonNull, input["emailClaimUserId"])
+        assertFalse("emailUnread" in input)
         assertEquals(5, input.getValue("staffRows").jsonArray.size)
     }
 
@@ -167,10 +173,80 @@ class UserEditorIdentityTest {
         assertEquals(listOf(JsonPrimitive("sam@x.test"), JsonNull), previousEmails.drop(1))
     }
 
+    private val claim = "organizations/org1/userEmails/sam.lee@x.test"
+    /** Kim as she is on the address Sam asks for: [data] beside it. */
+    private fun kim(data: String) = doc("kim", """{"organizationId":"org1","email":"sam.lee@x.test",$data}""")
+
+    /** 1.186.0: one email belongs to one user of the company. The rule is told who has it with their names and links, and its words are shown. */
+    @Test fun aColleaguesEmailIsRefusedInTheRulesWords() = runTest {
+        val taken = AddressReads(
+            users = listOf(kim(""""passwordSet":true,"firstName":"Kim","surname":"Roe","formerUserIds":["old-kim"]""")),
+            operatives = listOf(doc("op2", """{"email":"sam.lee@x.test","linkedUserId":"kim","firstName":"Kim","lastName":"Roe","dayRate":100}""")),
+            documents = mapOf(claim to json("""{"userId":"kim"}"""), "organizations/org1/memberNames/old-kim" to json("""{"firstName":"Kimberley","surname":"Roe"}""")),
+        )
+        assertEquals(
+            UserEditSave.Refused("A user with email sam.lee@x.test already exists in this organisation."),
+            save(UserEdit(loaded(), email = "Sam.Lee@x.test", annualLeaveEnabled = false), reads = taken),
+        )
+        assertTrue(sink.written.isEmpty())
+        val input = asked!!
+        assertEquals(
+            JsonArray(listOf(json("""{"id":"kim","email":"sam.lee@x.test","firstName":"Kim","surname":"Roe","formerUserIds":["old-kim"],"passwordSet":true,"companyName":{"firstName":"Kimberley","surname":"Roe"}}"""))),
+            input["sameEmailAccounts"],
+        )
+        assertEquals(JsonPrimitive("kim"), input["emailClaimUserId"])
+        assertEquals(JsonArray(listOf(json("""{"collection":"operatives","id":"op2","email":"sam.lee@x.test","linkedUserId":"kim","firstName":"Kim","lastName":"Roe"}"""))), input["staffRows"])
+    }
+
+    /** Their own second login, which names this one as its old id, is no colleague. */
+    @Test fun theirOwnOtherLoginRefusesNothing() = runTest {
+        val own = AddressReads(users = listOf(kim(""""passwordSet":true,"formerUserIds":["U1"]""")), documents = mapOf(claim to json("""{"userId":"kim"}""")))
+        assertEquals(UserEditSave.Saved(), save(UserEdit(loaded(), email = "Sam.Lee@x.test"), reads = own))
+        assertEquals(JsonArray(listOf(JsonPrimitive("U1"))), asked!!.getValue("sameEmailAccounts").jsonArray.single().jsonObject["formerUserIds"])
+    }
+
+    /** The company's people whose own company is another one, and the one the claim names, are on no list of it: read one by one. */
+    @Test fun aMemberOfAnotherCompanyWithTheEmailRefusesItToo() = runTest {
+        val company = "organizations/org1" to json("""{"members":{"U1":"operative","kim":"manager","gone":"operative"},"creatorUserId":"boss"}""")
+        val account = json("""{"organizationId":"org2","email":"Sam.Lee@x.test","passwordSet":true}""")
+        val edit = UserEdit(loaded(), email = "Sam.Lee@x.test")
+        val words = UserEditSave.Refused("A user with email sam.lee@x.test already exists in this organisation.")
+        val member = AddressReads(documents = mapOf(company, "users/kim" to account))
+        assertEquals(words, save(edit, reads = member))
+        assertTrue("${member.opened}", member.opened.containsAll(listOf("users/U1", "users/kim", "users/gone", "users/boss")))
+        assertEquals("the claim names somebody no list has", words, save(edit, reads = AddressReads(documents = mapOf("users/kim" to account, claim to json("""{"userId":"kim"}""")))))
+        // The rules do not show the member: nobody knows their email, unless the claim says it is this one.
+        val hidden = setOf("users/kim")
+        assertEquals(words, save(edit, reads = AddressReads(documents = mapOf(company, claim to json("""{"userId":"kim"}""")), refused = hidden)))
+        assertEquals(json("""{"id":"kim","email":"sam.lee@x.test","companyName":null}"""), asked!!.getValue("sameEmailAccounts").jsonArray.single())
+        assertTrue(sink.written.isEmpty())
+        assertEquals("a refused read is no failure", UserEditSave.Saved(), save(edit, reads = AddressReads(documents = mapOf(company), refused = hidden)))
+        assertEquals(JsonArray(emptyList()), asked!!["sameEmailAccounts"])
+    }
+
+    /** 1.186.0: who has the address could not be read. The rule refuses a new one. It would let another change go on, with this name on the row
+     * of a colleague who shares the address: that save stops as any whose reads failed.
+     */
+    @Test fun anAddressThatCouldNotBeCheckedIsRefusedByTheRule() = runTest {
+        val documents = mapOf(claim to json("""{"userId":"kim"}"""), "organizations/org1" to json("""{"members":{"far":"manager"}}"""))
+        val kims = listOf(kim(""""passwordSet":true"""))
+        for (failing in listOf("users", "organizations/org1", claim, "users/far", "organizations/org1/memberNames/kim")) {
+            val unread = AddressReads(users = kims, documents = documents, failing = setOf(failing))
+            assertEquals(failing, UserEditSave.Refused(EMAIL_UNREAD), save(UserEdit(loaded(), email = "Sam.Lee@x.test"), reads = unread))
+            assertEquals(failing, JsonPrimitive(true) to null, asked!!["emailUnread"] to asked!!["emailClaimUserId"])
+        }
+        for (edit in listOf(UserEdit(loaded(), mobile = "07700 900002"), UserEdit(loaded(), name = NameEdit("Samuel", "Lee")))) {
+            assertEquals(UserEditSave.Failed(UserEditor.ADDRESS_UNREAD), save(edit, reads = AddressReads(failing = setOf("users"))))
+        }
+        assertTrue(sink.written.isEmpty() && sink.batches.isEmpty())
+    }
+
     /** A read that fails is never "nobody": nothing at all is saved, and the page says so. */
     @Test fun whoIsOnTheAddressUnreadSavesNothing() = runTest {
         val all = UserEdit(loaded(), email = "Sam.Lee@x.test", annualLeaveEnabled = false)
-        for (failing in listOf("users", "operatives", "managers")) {
+        // Who has the address: the rule's own refusal since 1.186.0.
+        assertEquals(UserEditSave.Refused(EMAIL_UNREAD), save(all, reads = AddressReads(failing = setOf("users"))))
+        for (failing in listOf("operatives", "managers")) {
             assertEquals(failing, UserEditSave.Failed(UserEditor.ADDRESS_UNREAD), save(all, reads = AddressReads(failing = setOf(failing))))
         }
         assertEquals(UserEditSave.Failed(UserEditor.ADDRESS_UNREAD), save(all, reads = null))
@@ -190,7 +266,7 @@ class UserEditorIdentityTest {
 
     @Test fun noAnswerOrAViewerWhoMayNotWritesNothing() = runTest {
         val edit = UserEdit(loaded(), email = "Sam.Lee@x.test")
-        for (missing in listOf("memberNameWriterManagesOperative", "personIdentityWrites")) assertEquals(missing, UserEditSave.RulesUnavailable, save(edit, answers - missing))
+        for (missing in listOf("memberNameWriterManagesOperative", "personIdentityWrites") + cannedAccountRules.keys) assertEquals(missing, UserEditSave.RulesUnavailable, save(edit, answers - missing))
         // An answer this app does not know is no answer.
         val odd = "personIdentityWrites" to { _: JsonArray -> json("""{"refusal":null,"account":{"set":{},"remove":[]},"writes":[{"op":"merge","path":"users/kim"}]}""") }
         assertEquals(UserEditSave.RulesUnavailable, save(edit, answers + odd))
@@ -198,12 +274,11 @@ class UserEditorIdentityTest {
         assertTrue(sink.written.isEmpty())
     }
 
-    /** No address: nobody shares one, so nobody is looked for. */
+    /** No address: nobody shares one, so nobody is looked for, and the rule refuses it (1.186.0; it was saved before). */
     @Test fun withNoAddressNobodyIsLookedFor() = runTest {
-        assertEquals(UserEditSave.Saved(), save(UserEdit(loaded(), email = " ")))
-        assertFalse(reads.asked.any { it.first == "users" })
-        assertEquals(listOf("users/U1"), sink.batches.single().map { it.path })
-        assertEquals("", fields("users/U1")["email"])
+        assertEquals(UserEditSave.Refused("Email cannot be empty."), save(UserEdit(loaded(), email = " ")))
+        assertTrue(reads.asked.none { it.first == "users" } && reads.opened.isEmpty())
+        assertTrue(sink.written.isEmpty())
     }
 
     /** One update of their record, whatever else the save changes on it. */

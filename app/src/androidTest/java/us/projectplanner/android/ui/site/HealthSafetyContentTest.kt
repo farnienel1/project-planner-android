@@ -175,6 +175,7 @@ class HealthSafetyContentTest {
     @Test fun noTalksToSignSaysSo() {
         rule.setContent { HealthSafetyContent(PageState.Ready(operativePage.copy(issues = emptyList(), pendingMine = 0, yourTalks = yourTalks(emptyList(), emptyList()))), "projects", null, onTab = {}, onBack = {}, onOpenFile = {}) }
         rule.onNodeWithTag("healthSafety.weeks").assertDoesNotExist()
+        rule.onNodeWithTag("healthSafety.toSign").assertDoesNotExist()
         rule.onNodeWithText("No talks this week").assertIsDisplayed()
     }
 

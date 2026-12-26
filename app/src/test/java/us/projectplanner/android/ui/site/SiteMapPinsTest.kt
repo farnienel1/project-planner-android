@@ -3,12 +3,16 @@ package us.projectplanner.android.ui.site
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.JobSaveOutcome
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.SiteMapUnplacedJob
 import us.projectplanner.android.rulebook.MapPoint
+import us.projectplanner.android.ui.nav.LeftPage
 
 /** The site map's "Set pin": what its page shows while a pin is being saved and after (parity: iOS `OrgSitesMapView.savePin`). */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -43,5 +47,40 @@ class SiteMapPinsTest {
         assertEquals(listOf("j2"), sent)
         pins.dismissNotSaved()
         assertEquals(SiteMapPinState(SiteMapPinDraft(high)), pins.state.value)
+    }
+
+    /** Known issue #1341: "Use this place", then Back off the map, and only then the answer. */
+    @Test fun aPinNotSavedAfterThePageWasLeftIsSaidOverTheApp() = runTest(UnconfinedTestDispatcher()) {
+        for ((late, said) in listOf(
+            JobSaveOutcome.Refused("This was deleted on another device.") to LateReason.Words("This was deleted on another device.", "Low Road"),
+            JobSaveOutcome.RulesUnavailable to LateReason.NoRules("Low Road"),
+        )) {
+            val slow = CompletableDeferred<JobSaveOutcome>()
+            val pins = SiteMapPins(backgroundScope) { _, _ -> slow.await() }
+            val page = LeftPage(this, pins.failed, pins.unread, pins::failedTold)
+            pins.ask(low)
+            pins.use(place)
+            page.leave()
+            pins.close()
+            slow.complete(late)
+            runCurrent()
+            assertEquals(listOf<LateReason>(said), page.said)
+            assertEquals("not a second time on the page", SiteMapPinState(), pins.state.value)
+        }
+        // Said on the pin's own page while that is open; a late one's alert, not read before Back, over the app.
+        val answers = ArrayDeque(listOf(CompletableDeferred<JobSaveOutcome>(JobSaveOutcome.Refused("No.")), CompletableDeferred()))
+        val pins = SiteMapPins(backgroundScope) { _, _ -> answers.first().await() }
+        val page = LeftPage(this, pins.failed, pins.unread, pins::failedTold)
+        pins.ask(low)
+        pins.use(place)
+        assertEquals(SiteMapPinError.Message("No."), pins.state.value.draft?.error)
+        answers.removeFirst()
+        pins.use(place)
+        pins.close()
+        answers.first().complete(JobSaveOutcome.Refused("Not now."))
+        runCurrent()
+        assertTrue(page.said.isEmpty())
+        page.leave()
+        assertEquals(listOf<LateReason>(LateReason.Words("Not now.", "Low Road")), page.said)
     }
 }

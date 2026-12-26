@@ -250,19 +250,25 @@ class MaterialCatalogueUpload(
  * it runs). The page shows [run]; a second start while one runs is refused (a double tap).
  */
 class CatalogueUploadRunner(private val upload: CatalogueUploading, private val scope: CoroutineScope) {
-    /** The upload under way or just finished, for [organizationId]. */
+    /** The upload under way or just finished, for [organizationId], started by the account [uid]. */
     sealed interface Run {
         val organizationId: String
+        val uid: String
         val mode: CatalogueUploadMode
+
+        /** Shown and told only to who started it, in the company it was for: another account can sign in on this phone meanwhile. */
+        fun isOf(session: Session?): Boolean = session != null && session.organizationId == organizationId && session.uid == uid
 
         data class Running(
             override val organizationId: String,
+            override val uid: String,
             override val mode: CatalogueUploadMode,
             val progress: CatalogueUploadProgress,
         ) : Run
 
         data class Finished(
             override val organizationId: String,
+            override val uid: String,
             override val mode: CatalogueUploadMode,
             val outcome: CatalogueUploadOutcome,
         ) : Run
@@ -278,14 +284,14 @@ class CatalogueUploadRunner(private val upload: CatalogueUploading, private val 
         val org = session.organizationId
         synchronized(lock) {
             if (_run.value is Run.Running) return false
-            _run.value = Run.Running(org, mode, CatalogueUploadProgress(CatalogueUploadPhase.Preparing, 0, 1))
+            _run.value = Run.Running(org, session.uid, mode, CatalogueUploadProgress(CatalogueUploadPhase.Preparing, 0, 1))
         }
         scope.launch {
             var last = CatalogueUploadProgress(CatalogueUploadPhase.Preparing, 0, 1)
             val outcome = try {
                 upload.save(session, rows, unreadRows, duplicatesSkipped, mode) { progress ->
                     last = progress
-                    _run.value = Run.Running(org, mode, progress)
+                    _run.value = Run.Running(org, session.uid, mode, progress)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -297,7 +303,7 @@ class CatalogueUploadRunner(private val upload: CatalogueUploading, private val 
                     e.localizedMessage?.ifBlank { null },
                 )
             }
-            _run.value = Run.Finished(org, mode, outcome)
+            _run.value = Run.Finished(org, session.uid, mode, outcome)
         }
         return true
     }

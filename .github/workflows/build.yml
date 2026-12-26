@@ -46,6 +46,10 @@ jobs:
         run: |
           bash scripts/test-check-no-rulebook-bypass.sh
           bash scripts/check-no-rulebook-bypass.sh
+      - name: Every rulebook name Kotlin asks for is in the packed rulebook
+        # A name that is not there gives "Couldn't load the rules" on the phone, and the JVM tests cannot see it: their
+        # stand-in engine answers anything. The script first proves on its own sample that it reads a call.
+        run: bash scripts/check-rulebook-names.sh
       - name: No small text in the faint grey Ink3
         # Ink3 is under 4.5:1 as small text in light mode (known issue #23). The self-test first proves Ink3 text is
         # caught and icon tints, comments and "// ink3-ok: <reason>" lines are not.

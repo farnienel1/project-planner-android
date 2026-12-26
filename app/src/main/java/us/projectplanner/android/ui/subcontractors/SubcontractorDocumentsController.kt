@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import us.projectplanner.android.data.DocumentOutcome
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SubcontractorDocumentEditor
 import us.projectplanner.android.data.UploadCheckResult
@@ -85,6 +86,20 @@ class SubcontractorDocumentsController(
 ) {
     private val mutable = MutableStateFlow(DocumentsUiState())
     val state: StateFlow<DocumentsUiState> = mutable.asStateFlow()
+
+    private val _failed = MutableStateFlow<LateReason?>(null)
+
+    /**
+     * A document not uploaded, removed or changed, for the app to say once the page has closed
+     * ([us.projectplanner.android.ui.nav.SaysWhatFailed]). Not a picked file that was refused: nothing was being saved yet.
+     */
+    val failed: StateFlow<LateReason?> = _failed.asStateFlow()
+
+    /** [failed] is said over the app instead. */
+    fun failedTold() {
+        _failed.value = null
+        mutable.update { it.copy(message = null, editing = it.editing?.copy(error = null)) }
+    }
 
     private var session: Session? = null
     private var firmId: String? = null
@@ -223,6 +238,7 @@ class SubcontractorDocumentsController(
         val session = session ?: return
         val firm = firmId ?: return
         if (mutable.value.uploading) return
+        _failed.value = null
         mutable.update { it.copy(uploading = true, busyKind = pending.kind) }
         scope.launch {
             val failures = mutableListOf<String>()
@@ -235,14 +251,9 @@ class SubcontractorDocumentsController(
                 Feedback.saved(failures.isEmpty())
             } finally {
                 pending.files.forEach(discard)
-                mutable.update {
-                    it.copy(
-                        uploading = false,
-                        busyKind = null,
-                        pending = null,
-                        message = if (failures.isEmpty()) null else words.notUploadedPrefix + failures.joinToString(" · "),
-                    )
-                }
+                val message = if (failures.isEmpty()) null else words.notUploadedPrefix + failures.joinToString(" · ")
+                mutable.update { it.copy(uploading = false, busyKind = null, pending = null, message = message) }
+                _failed.value = message?.let { LateReason.Words(it) }
             }
         }
     }
@@ -263,6 +274,7 @@ class SubcontractorDocumentsController(
         val firm = firmId ?: return
         if (edit.saving) return
         val saving = edit.copy(saving = true, error = null)
+        _failed.value = null
         mutable.update { it.copy(editing = saving) }
         scope.launch {
             // Once started, the save finishes even if the sheet and its page close (Cancel, then Back) meanwhile.
@@ -278,6 +290,7 @@ class SubcontractorDocumentsController(
                     else -> it.copy(message = line(edit.document.name, error))
                 }
             }
+            _failed.value = error?.let { LateReason.Words(it, edit.document.name) }
         }
     }
 
@@ -285,8 +298,10 @@ class SubcontractorDocumentsController(
     fun remove(kind: String, document: SubcontractorDocument) {
         val session = session ?: return
         val firm = firmId ?: return
+        _failed.value = null
         scope.launch {
-            val outcome = editor.remove(session, firm, kind, document)
+            // Once started, the remove finishes even if the page goes meanwhile: the list first, then the file.
+            val outcome = withContext(NonCancellable) { editor.remove(session, firm, kind, document) }
             Feedback.saved(FeedbackOutcomes.document(outcome))
             val message = when (outcome) {
                 // No `FILE_KEPT_ON_REMOVE_COPY` answer: the rulebook's words are missing, never a blank line.
@@ -294,6 +309,7 @@ class SubcontractorDocumentsController(
                 else -> wordsFor(outcome)
             }
             mutable.update { it.copy(message = message) }
+            _failed.value = wordsFor(outcome)?.let { LateReason.Words(it, document.name) }
         }
     }
 

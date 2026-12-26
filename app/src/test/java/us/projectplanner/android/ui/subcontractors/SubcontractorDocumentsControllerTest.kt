@@ -4,9 +4,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -22,6 +24,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.DocumentRead
 import us.projectplanner.android.data.DocumentReader
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.ObjectStore
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.StorageUploader
@@ -39,6 +42,7 @@ import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SubcontractorDocument
+import us.projectplanner.android.ui.nav.LeftPage
 import us.projectplanner.android.ui.pay.claims.LocationStrip
 import java.io.File
 
@@ -61,6 +65,8 @@ class SubcontractorDocumentsControllerTest {
     /** Transactions read the firm and commit its update. */
     private class Sink : WriteSink {
         val updates = mutableListOf<Pair<String, Map<String, Any?>>>()
+        /** A slow server: when set, a transaction's answer is handed to it instead of given at once. */
+        var hold: ((() -> Unit) -> Unit)? = null
         override val serverTimestamp: Any = "SERVER_TIME"
         override val deleteField: Any = "DELETE"
         override fun timestamp(epochMs: Long): Any = "TIMESTAMP($epochMs)"
@@ -82,7 +88,7 @@ class SubcontractorDocumentsControllerTest {
                 return
             }
             updates += staged
-            onComplete(null)
+            hold?.invoke { onComplete(null) } ?: onComplete(null)
         }
         override fun commitBatch(ops: List<SinkOp>, onComplete: (Throwable?) -> Unit) = onComplete(null)
         override fun errorCode(error: Throwable): String? = null
@@ -163,7 +169,7 @@ class SubcontractorDocumentsControllerTest {
     private val session = Session("u1", null, "org1", "Acme", "Europe/London", "manager", obj("id" to "u1"), obj())
     private val document = SubcontractorDocument("d1", "organizations/org1/subcontractors/s1/documents/u9_5.pdf", "Old.pdf", "application/pdf", 5, "u9", null)
 
-    private class Rig(val controller: SubcontractorDocumentsController, val sink: Sink, val store: Store, val online: MutableStateFlow<Boolean>, val discarded: MutableList<String>)
+    private class Rig(val page: CoroutineScope, val controller: SubcontractorDocumentsController, val sink: Sink, val store: Store, val online: MutableStateFlow<Boolean>, val discarded: MutableList<String>)
 
     private fun kotlinx.coroutines.test.TestScope.rig(withoutKeptWords: Boolean = false, withoutUploadCheck: Boolean = false): Rig {
         var canned = answers()
@@ -188,7 +194,7 @@ class SubcontractorDocumentsControllerTest {
         }
         val controller = SubcontractorDocumentsController(editor, scope, words, strip) { discarded += it.name }
         controller.open(session, "s1")
-        return Rig(controller, sink, store, online, discarded)
+        return Rig(scope, controller, sink, store, online, discarded)
     }
 
     /** Each cache copy's picked name, so the fake strip can answer by name. */
@@ -481,5 +487,44 @@ class SubcontractorDocumentsControllerTest {
         assertNull("they could be sent twice", r.controller.filled())
         advanceUntilIdle()
         assertEquals(1, r.store.puts.size)
+    }
+
+    /** Known issue #1341: Upload, then Back, and only then the answer. A line that stood on the page is not said again. */
+    @Test
+    fun aDocumentNotUploadedAfterThePageWasLeftIsSaidOverTheApp() = runTest {
+        val r = rig()
+        val page = LeftPage(this, r.controller.failed) { r.controller.failedTold() }
+        r.controller.picked("insurance", "Insurance", listOf(file("Empty.pdf", ByteArray(0)), file("full.pdf")))
+        r.controller.upload("2027-01-01")
+        page.leave()
+        r.controller.pageClosed()
+        advanceUntilIdle()
+        runCurrent()
+        assertEquals("only what was being saved", listOf<LateReason>(LateReason.Words("Not uploaded — full.pdf: Full.")), page.said)
+        assertNull("not a second time on the page", r.controller.state.value.message)
+
+        page.open()
+        r.controller.picked("insurance", "Insurance", listOf(file("full.pdf")))
+        r.controller.upload("2027-01-01")
+        advanceUntilIdle()
+        runCurrent()
+        page.leave()
+        assertEquals("the page has said it", emptyList<LateReason>(), page.said)
+    }
+
+    /** A changed access or another company takes the page while a document is removed: its file is still deleted after the list. */
+    @Test
+    fun aRemoveFinishesWhenThePageGoesMeanwhile() = runTest {
+        val r = rig()
+        var answer: () -> Unit = {}
+        r.sink.hold = { answer = it }
+        r.controller.remove("rams", document)
+        runCurrent()
+        r.page.cancel()
+        runCurrent()
+        assertTrue(r.store.deletes.isEmpty())
+        answer()
+        advanceUntilIdle()
+        assertEquals(listOf(document.path), r.store.deletes)
     }
 }

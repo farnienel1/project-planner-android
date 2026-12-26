@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.nav
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -152,6 +153,45 @@ class OpenPagesTest {
         assertNull("and not again on the page", model.alert.value)
         step { model.alert.value = refused }
         assertEquals("the next one too", 2, said.size)
+    }
+
+    /** A line that stays on its page, under a later failure (My Profile's number, then the photo): said by the page, so not over the app. */
+    @Test fun aLineTheLeftPageStillHasIsNotSaidAgainAfterALaterFailure() = runTest {
+        val profile = Profile()
+        val said = mutableListOf<LateReason>()
+        step { nav.open(Routes.MY_PROFILE) }
+        pages.sayWhatFailed(profile, backgroundScope, Page(Routes.MY_PROFILE)) { said += it }
+        step { profile.line.value = mobile }
+        step { nav.back() }
+        step { profile.photo.value = photo }
+        assertEquals(listOf<LateReason>(photo), said)
+        assertEquals("the page's line stays on it", mobile, profile.failed.first())
+    }
+
+    /** The photo failed on the page too and was read; sent again, and the page left: the same words are a new failure. */
+    @Test fun theSameFailureAgainIsSaidThoughAnEarlierLineStillStands() = runTest {
+        val profile = Profile()
+        val said = mutableListOf<LateReason>()
+        step { nav.open(Routes.MY_PROFILE) }
+        pages.sayWhatFailed(profile, backgroundScope, Page(Routes.MY_PROFILE)) { said += it }
+        step { profile.line.value = mobile }
+        step { profile.photo.value = photo }
+        step { profile.photo.value = null }
+        step { nav.back() }
+        assertTrue(said.isEmpty())
+        step { profile.photo.value = photo }
+        assertEquals(listOf<LateReason>(photo), said)
+    }
+
+    private val mobile = LateReason.Words("Mobile number not saved")
+    private val photo = LateReason.Words("Upload failed")
+
+    /** A page with an alert ([photo]) over a line that stays ([line]). */
+    private class Profile : SaysWhatFailed {
+        val photo = MutableStateFlow<LateReason?>(null)
+        val line = MutableStateFlow<LateReason?>(null)
+        override val failed = combine(photo, line) { alert, stays -> alert ?: stays }
+        override fun failedTold() { if (photo.value != null) photo.value = null else line.value = null }
     }
 
     /** An alert that stays until its OK: a notification opened over it closes its page, and it was read by nobody. */

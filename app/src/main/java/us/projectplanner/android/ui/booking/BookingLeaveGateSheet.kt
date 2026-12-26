@@ -44,7 +44,7 @@ fun BookingLeaveGateHost(gate: BookingLeaveGate) {
 
 /**
  * The question for one state, with no live data (tests): the same "Check these days" page as every other booking save
- * ([CheckDaysContent], as iOS's one `BookingConflictSheet`), with leave rows only: ✕ and ✓, never Replace. Shape only:
+ * ([CheckDaysContent], as iOS's one `BookingConflictSheet`), with ✕ and ✓, never Replace. Shape only:
  * the heading and each row's label are the rulebook's.
  */
 @Composable
@@ -55,6 +55,7 @@ fun LeaveGateContent(
     onCancel: () -> Unit,
 ) {
     val rows = ui.rows.map { row ->
+        if (row.booked) return@map ConflictRowUi(row.id, ConflictKind.DOUBLE_BOOKING, row.personName, row.dayLabel, row.label)
         val slot = if (row.leaveSlot == BookingLeaveConflict.FULL_DAY) stringResource(R.string.leave_gate_full_day) else row.leaveSlot
         ConflictRowUi(
             id = row.id,
@@ -73,7 +74,7 @@ fun LeaveGateContent(
                 if (decision == LeaveDecision.DROP) BookingConflictDecision.DROP else BookingConflictDecision.CONFIRM
             },
             canBook = ui.canBook,
-            // Leave rows never offer Replace, so its words are never shown.
+            // No row here offers Replace, so its words are never shown.
             replaceLabel = "", replaceHelp = "", replaceChosenText = "",
             bookedLegend = ui.bookedLabel,
         ),

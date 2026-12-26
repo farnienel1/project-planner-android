@@ -102,7 +102,16 @@ data class AccountActionsUi(
     val any: Boolean get() = passwordReset || signUpEmail != null || appAccess != null || leaveReport || superAdmin != null || note != null
 }
 
-interface AccountActions {
+/** "Change Super Admin": the list of who may take over, and the question ([SuperAdminDialogs]). */
+interface SuperAdminChoosing {
+    fun openSuperAdminPicker() = Unit
+    fun closeSuperAdminPicker() = Unit
+    fun pickSuperAdmin(successor: SuperAdminSuccessor) = Unit
+    fun cancelSuperAdminChange() = Unit
+    fun changeSuperAdmin() = Unit
+}
+
+interface AccountActions : SuperAdminChoosing {
     fun sendPasswordReset() = Unit
     fun resendSignUpEmail() = Unit
     fun openAppAccess() = Unit
@@ -110,11 +119,6 @@ interface AccountActions {
     fun closeAppAccess() = Unit
     fun giveAppAccess() = Unit
     fun sendSetupEmailAgain() = Unit
-    fun openSuperAdminPicker() = Unit
-    fun closeSuperAdminPicker() = Unit
-    fun pickSuperAdmin(successor: SuperAdminSuccessor) = Unit
-    fun cancelSuperAdminChange() = Unit
-    fun changeSuperAdmin() = Unit
 }
 
 object NoAccountActions : AccountActions
@@ -356,7 +360,7 @@ class AccountActionsController(
         val passing = superAdmins ?: return
         chrome.update { it.copy(nextSuperAdmin = null) }
         once {
-            val result = passing.transfer(session, page, next.id)
+            val result = passing.transfer(session, page.storedRoster, next.id)
             Feedback.saved(result == SuperAdminTransferResult.Changed)
             val said = when (result) {
                 SuperAdminTransferResult.Changed -> words.superAdminPassedOn(next.shownName)

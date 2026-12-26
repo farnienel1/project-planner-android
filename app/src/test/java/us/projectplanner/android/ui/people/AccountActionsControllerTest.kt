@@ -123,7 +123,7 @@ class AccountActionsControllerTest {
     private class Passing(var answer: SuperAdminTransferResult) : SuperAdminTransferring {
         val passed = mutableListOf<String>()
         var hold: CompletableDeferred<Unit>? = null
-        override suspend fun transfer(session: Session, loaded: EditUserState.Ready, successorId: String): SuperAdminTransferResult {
+        override suspend fun transfer(session: Session, storedRoster: List<JsonObject>, successorId: String): SuperAdminTransferResult {
             passed += successorId
             hold?.await()
             return answer

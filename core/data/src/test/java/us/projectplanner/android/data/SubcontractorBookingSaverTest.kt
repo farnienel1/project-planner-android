@@ -140,6 +140,10 @@ class SubcontractorBookingSaverTest {
         assertEquals(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, report.outcome.kind)
         assertEquals(listOf("2026-12-16"), report.keptDays)
         assertEquals(1, sink.sets.size)
+        assertTrue("nobody is there to tell", report.accountChanged)
+        signedIn = "u1"
+        sink.onUpdate = null
+        assertFalse(saver(engine()).save(session, request(fullDay)).accountChanged)
     }
 
     /** A finish of 24:00 (offered only when it is already the finish) is stored as "24:00", on the booking's own day. */

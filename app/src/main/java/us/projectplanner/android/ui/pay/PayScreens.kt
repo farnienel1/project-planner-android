@@ -98,6 +98,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
 import us.projectplanner.android.R
 import us.projectplanner.android.data.ManagerAction
 import us.projectplanner.android.data.MyTimesheets
@@ -335,6 +336,7 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
         Routes.PAYE_PAST_PAYRUNS -> {
             val kind = page.arg("kind") ?: "overtime"
             val state by vm.state("ranges|$person") { it.ranges(person) }.collectAsStateWithLifecycle()
+            LaunchedEffect(vm) { shared.openPages.startAgainAfter(vm.savedReports, vm.viewModelScope) { it.route == Routes.PAYE_PAST_PAYRUNS } }
             // The saved reports of the kind follow the payruns (iOS `OvertimePastPayrunsView`, `PayeClaimsPastPayrunsView`).
             val reports = if (kind == "overtime") rememberOvertimeReportItems(vm, person) else rememberClaimReportItems(vm, person, kind)
             PastPayrunsContent(state, kind, onBack = nav::back, onRange = { start, end -> openRange(kind, start, end) }, reports = reports)

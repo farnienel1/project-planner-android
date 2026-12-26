@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.filereport
 
+import us.projectplanner.android.ui.components.DarkStatusBarIconsWhile
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -230,6 +231,7 @@ data class FileReportActions(
 @Composable
 fun FileReportContent(phase: FileReportPhase, actions: FileReportActions) {
     val form = phase as? FileReportPhase.Form
+    DarkStatusBarIconsWhile(true)
     Surface(Modifier.fillMaxSize().testTag("fileReport"), color = PPInk.Page) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
             // UIKit's bar title and buttons do not grow with the phone's text size, so nor do these: at large text "Send
