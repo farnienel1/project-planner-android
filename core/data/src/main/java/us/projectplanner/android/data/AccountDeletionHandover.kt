@@ -90,7 +90,8 @@ class AccountDeletionHandover(
         return deleter.start(
             uid = session.uid,
             viewer = roster.firstOrNull { it.text("id") == session.uid } ?: return null,
-            viewerDocument = JsonObject(own + ("id" to JsonPrimitive(session.uid))),
+            // An account that names no company says so: the open one is not put in its place.
+            viewerDocument = JsonObject(mapOf("organizationId" to JsonPrimitive("")) + own + ("id" to JsonPrimitive(session.uid))),
             roster = roster,
             organizationId = org,
             organizationName = session.organizationName,

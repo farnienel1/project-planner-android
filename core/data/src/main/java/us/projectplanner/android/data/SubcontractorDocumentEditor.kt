@@ -166,7 +166,8 @@ class SubcontractorDocumentEditor(
         val (path, type) = when (uploaded) {
             null -> {
                 discardStalled(started) { discard(session, it, ms) }
-                return DocumentOutcome.Failed(engine.uploadStalledWords(name), named = true)
+                val words = engine.uploadStalledWords(name)
+                return DocumentOutcome.Failed(words, named = words != null)
             }
             is UploadOutcome.Uploaded -> uploaded.path to uploaded.contentType
             is UploadOutcome.Refused -> return DocumentOutcome.Refused(uploaded.message)
