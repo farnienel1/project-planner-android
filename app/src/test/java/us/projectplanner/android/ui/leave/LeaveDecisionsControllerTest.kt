@@ -38,6 +38,7 @@ class LeaveDecisionsControllerTest {
         var offer: (JsonObject) -> Answered<LeaveDecisionKind>? = { Answered(LeaveDecisionKind.REQUEST) }
         var asked = 0
         override suspend fun blocked(): LeaveDecisionResult? = blockedAnswer
+        override suspend fun noteHint() = "HINT"
         override suspend fun basis(session: Session, org: OrganizationData): LeaveDecisionBasis? = null
         override suspend fun offers(basis: LeaveDecisionBasis, record: JsonObject): Answered<LeaveDecisionKind>? {
             asked++
@@ -85,6 +86,7 @@ class LeaveDecisionsControllerTest {
         val c = controller(deciding)
         c.openDecline("h1", "Ollie Op", "18 Dec 2026")
         assertEquals(DeclineDraft("h1", "Ollie Op", "18 Dec 2026"), c.decline.value)
+        assertEquals("under the reason", "HINT", c.ui.value.noteHint)
         c.changeReason("Busy week")
         c.confirmDecline()
         assertNull(c.decline.value)

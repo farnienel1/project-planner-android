@@ -159,7 +159,9 @@ private fun DecisionButton(
  * out offline, iOS `.disabled(!smartCache.isOnline)`).
  */
 @Composable
-internal fun DeclineRequestDialog(draft: DeclineDraft, enabled: Boolean, onReason: (String) -> Unit, onCancel: () -> Unit, onConfirm: () -> Unit) {
+internal fun DeclineRequestDialog(
+    draft: DeclineDraft, enabled: Boolean, onReason: (String) -> Unit, onCancel: () -> Unit, onConfirm: () -> Unit, noteHint: String? = null,
+) {
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text(stringResource(R.string.leave_decline_title)) },
@@ -174,6 +176,7 @@ internal fun DeclineRequestDialog(draft: DeclineDraft, enabled: Boolean, onReaso
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     minLines = 3,
                     maxLines = 5,
+                    supportingText = noteHint?.let { { Text(it, color = LeavePalette.Ink2, modifier = Modifier.testTag("leave.reason.hint")) } },
                     modifier = Modifier.fillMaxWidth().testTag("leave.reason"),
                 )
             }
@@ -304,6 +307,6 @@ internal fun LeaveDecisionDialogs(controller: LeaveDecisionsController, toast: B
     val ui by controller.ui.collectAsStateWithLifecycle()
     val draft by controller.decline.collectAsStateWithLifecycle()
     val alert by controller.alert.collectAsStateWithLifecycle()
-    draft?.let { DeclineRequestDialog(it, enabled = ui.enabled, onReason = controller::changeReason, onCancel = controller::cancelDecline, onConfirm = controller::confirmDecline) }
+    draft?.let { DeclineRequestDialog(it, enabled = ui.enabled, onReason = controller::changeReason, onCancel = controller::cancelDecline, onConfirm = controller::confirmDecline, noteHint = ui.noteHint) }
     LeaveDecisionAlertDialog(alert, controller::alertShown, toast)
 }

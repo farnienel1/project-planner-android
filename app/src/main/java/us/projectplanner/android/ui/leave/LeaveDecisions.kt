@@ -51,6 +51,8 @@ data class LeaveDecisionsUi(
     val offers: Map<String, LeaveDecisionKind?> = emptyMap(),
     /** Record ids the rulebook gave no answer for: "Couldn't load the rules — try again", asked again on Try again. */
     val undecided: Set<String> = emptySet(),
+    /** What stands under the Decline sheet's reason ([LeaveDeciding.noteHint]). */
+    val noteHint: String? = null,
 ) {
     /** A decision may be made now. */
     val enabled: Boolean get() = busyId == null && blocked == null && !rulesUnavailable
@@ -110,8 +112,10 @@ class LeaveDecisionsController(
 
     private suspend fun refreshBlocked() {
         val blocked = deciding.blocked()
+        val hint = deciding.noteHint()
         _ui.update {
             it.copy(
+                noteHint = hint ?: it.noteHint,
                 blocked = (blocked as? LeaveDecisionResult.OnlineOnly)?.message,
                 rulesUnavailable = blocked == LeaveDecisionResult.RulesUnavailable,
             )

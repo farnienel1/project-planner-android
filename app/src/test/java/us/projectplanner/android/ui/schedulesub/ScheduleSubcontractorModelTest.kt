@@ -631,6 +631,29 @@ class ScheduleSubcontractorModelTest {
         assertNull(ui.blocked)
     }
 
+    /** RULEBOOK §37, 1.192.0: "It is not known yet …, confirm it again": everything picked stays, and Confirm works again. */
+    @Test
+    fun aSaveNobodyKnowsAboutKeepsEverythingToConfirmAgain() = runTest(UnconfinedTestDispatcher()) {
+        val pending = finished(BookingSaveOutcomeText.PENDING_SYNC, "Booking saved — Pending sync", "NOT KNOWN", clears = true)
+        var saves = 0
+        val h = backgroundScope.harness(saver = { _, request ->
+            if (saves++ == 0) SubcontractorSaveReport(pending, request.days.map { it.dayKey }, notKnown = "NOT KNOWN")
+            else SubcontractorSaveReport(CONFIRMED, request.days.map { it.dayKey })
+        })
+        h.model.ready()
+        h.model.selectFirm("F1")
+        advanceUntilIdle()
+        h.model.confirm()
+        advanceUntilIdle()
+        assertEquals(SubAlert.NotKnown("NOT KNOWN"), h.model.alert.value)
+        h.model.alertDone()
+        assertTrue(h.closed.isEmpty())
+        assertEquals("Acme Roofing" to listOf(MONDAY), h.model.ready().let { it.firmName to it.selectedDays })
+        h.model.confirm()
+        advanceUntilIdle()
+        assertEquals(listOf(listOf(MONDAY)), h.closed)
+    }
+
     @Test
     fun noRulebookAnswerKeepsTheScreenAndSaysSo() = runTest(UnconfinedTestDispatcher()) {
         val h = backgroundScope.harness(saver = Saver(BookingSaveOutcome.RulesUnavailable))

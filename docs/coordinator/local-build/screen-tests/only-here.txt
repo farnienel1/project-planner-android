@@ -102,3 +102,7 @@ ProfilePhotoKeptTest.aLibraryPhotoOnItsWayWhenThePageGoesStillComes
 # Making the file's content address throws IllegalArgumentException under Robolectric (commit 68166f84: failed here,
 # passed on GitHub's emulator, 26 Dec 2026):
 FileViewerContentTest.theOtherAppMayReadTheFileAndNothingMore
+# The Decline sheet's box for the reason, in a dialog, never comes to rest under Robolectric. The first failed here on
+# commit 96e72208 and passes on GitHub's emulator (d71a17ab, 26 Dec 2026); the second draws the same sheet:
+TurnedPhoneTest.declineRequestScrolls
+LeaveDecisionsContentTest.theReasonAsksForNoMedicalDetails

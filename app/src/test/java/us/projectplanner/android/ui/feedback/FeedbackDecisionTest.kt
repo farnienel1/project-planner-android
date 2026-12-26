@@ -372,5 +372,6 @@ class FeedbackDecisionTest {
         val firm = SubcontractorSaveReport(finished(BookingSaveOutcomeText.NOT_SAVED))
         assertEquals(FeedbackEvent.ACTION_REFUSED, FeedbackDecision.bookingSave(firm))
         assertNull("a sub contractor's booking too", FeedbackDecision.bookingSave(firm.copy(accountChanged = true)))
+        assertNull("not known yet: neither saved nor refused", FeedbackDecision.bookingSave(firm.copy(notKnown = "NOT KNOWN")))
     }
 }

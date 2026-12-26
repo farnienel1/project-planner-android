@@ -1239,11 +1239,11 @@ class OperativeSheetReadsTest {
     }
 
     /**
-     * The versions of an exported pay run have no totals while the person's pay is not known (web `payKnown`): their change of
-     * employment type has no day any calendar has, also when the bookings failed, or the server refused Mia their pay. Nobody's is
-     * while it is still coming, or when the read of it failed. Failed before: the money stood beside a pay type nobody could read.
+     * The versions of an exported pay run have what each was signed at (`timesheetExportedTotal`), whatever is known of the
+     * person's pay: it is still coming, the read of it failed or was refused, their change of employment type has no day any
+     * calendar has. Failed before: they said "—" until it was here. Whose pay this viewer may not see has no versions at all.
      */
-    @Test fun anExportedPayRunsVersionsHaveNoTotalsWhileThePayIsNotKnown() = runTest(UnconfinedTestDispatcher()) {
+    @Test fun anExportedPayRunsVersionsHaveTheirTotalsWithoutThePay() = runTest(UnconfinedTestDispatcher()) {
         val sheets = listOf("sam", "pia").flatMap { person ->
             val first = sheet(person, "2026-11-30", "2026-12-06", "exported")
             listOf(first, StoredDocument("${first.id}_rev1", first.data))
@@ -1267,20 +1267,24 @@ class OperativeSheetReadsTest {
         fun totals(sam: JsonObject, refused: Set<String> = emptySet(), rules: Rules = Rules("mia", true), failed: Set<String> = emptySet()): Map<String, List<Pair<String?, String?>>> =
             onceRead(pages("mia", PayByPerson(rules, mapOf("sam" to sam), refused, sheets, failed), true, answers, privatePay = true, level = "manager").pay.userTimesheets).value.totals()
         val known = List(2) { "£255.00" to "+£1.00" }
-        val none = List(2) { null to null }
         val odd = changedType(ODD_DATE).second.single().data
         assertEquals(mapOf("sam" to known, "pia" to known), totals(json("""{"employmentType":"self_employed"}""")))
-        assertEquals("only his are left out", mapOf("sam" to none, "pia" to known), totals(odd))
-        assertEquals("the bookings failed too", mapOf("sam" to none, "pia" to known), totals(odd, rules = Rules("mia", true, refused = setOf("bookings"))))
-        assertEquals("his pay was refused", mapOf("sam" to none, "pia" to known), totals(json("{}"), refused = setOf("sam")))
-        assertEquals("the read of it failed", mapOf("sam" to none, "pia" to none), totals(json("{}"), failed = setOf("mia", "sam", "pia")))
+        assertEquals("his change of employment type", mapOf("sam" to known, "pia" to known), totals(odd))
+        assertEquals("the bookings failed too", mapOf("sam" to known, "pia" to known), totals(odd, rules = Rules("mia", true, refused = setOf("bookings"))))
+        assertEquals("his pay was refused", mapOf("sam" to known, "pia" to known), totals(json("{}"), refused = setOf("sam")))
+        assertEquals("the read of it failed", mapOf("sam" to known, "pia" to known), totals(json("{}"), failed = setOf("mia", "sam", "pia")))
 
         val seen = mutableListOf<Map<String, List<Pair<String?, String?>>>>()
         val slow = SlowServer(PayByPerson(Rules("mia", true), mapOf("sam" to json("{}")), emptySet(), sheets), setOf("payProfiles"))
         backgroundScope.launch { pages("mia", slow, true, answers, privatePay = true, level = "manager").pay.userTimesheets.collect { page -> (page as? PayLoad.Ready)?.let { seen += it.value.totals() } } }
+        advanceTimeBy(400)
+        assertEquals("while it is coming", mapOf("sam" to known, "pia" to known), seen.lastOrNull())
         advanceTimeBy(60_000)
-        // Between the two, whoever's pay came first has their totals and the other still has none.
-        assertEquals("while it is coming, and once it is here", listOf(mapOf("sam" to none, "pia" to none), mapOf("sam" to known, "pia" to known)), listOf(seen.first(), seen.last()))
+        assertEquals("and once it is here", listOf(mapOf("sam" to known, "pia" to known)), seen.distinct())
+
+        val notHis = answers + mapOf<String, (JsonArray) -> JsonElement>("canViewPersonPay" to { a -> JsonPrimitive(a[1].jsonObject["id"] != JsonPrimitive("sam")) })
+        val page = onceRead(pages("mia", PayByPerson(Rules("mia", true), mapOf("sam" to json("{}")), emptySet(), sheets, emptySet()), true, notHis, privatePay = true, level = "manager").pay.userTimesheets).value
+        assertEquals("whose pay she may not see", mapOf("sam" to emptyList(), "pia" to known), page.totals())
     }
 
     /**

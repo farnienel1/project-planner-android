@@ -1,9 +1,11 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -18,6 +20,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.offline.cannedBookingRules
@@ -28,6 +31,7 @@ import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.data.write.cannedWriteRules
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
+import us.projectplanner.android.rulebook.StoredDocument
 
 /**
  * [SubcontractorBookingSaver] (slice S8, iOS `ScheduleSubcontractorView.save`) asks the rulebook everything. Every rule
@@ -54,6 +58,35 @@ class SubcontractorBookingSaverTest {
     private var lateRefusals = 0
     private var signedIn: String? = "u1"
 
+    /** What the server has on the days asked for, and what it was asked. */
+    private var onServer: ServerRead<List<ServerFirmBooking>> = ServerRead.Found(emptyList())
+    private val asked = mutableListOf<Triple<String, Long, Long>>()
+    private val askedById = mutableListOf<List<String>>()
+    private var whileReading: (() -> Unit)? = null
+    private val reads = SubcontractorBookingReads { organizationId, fromMs, beforeMs, ids ->
+        asked += Triple(organizationId, fromMs, beforeMs)
+        askedById += ids
+        whileReading?.invoke()
+        onServer
+    }
+
+    /**
+     * Shapes only, not the rule (SubcontractorBookingRepeatRulesTest has it against the pack): a booking with the same id is
+     * already saved, one of the same firm on the same day is a repeat.
+     */
+    private val onceOnly: List<Pair<String, (JsonArray) -> JsonElement>> = listOf(
+        "SUBCONTRACTOR_BOOKING_UNKNOWN_MESSAGE" to { _ -> JsonPrimitive("NOT KNOWN") },
+        "parseSubcontractorBookingDocument" to { a -> JsonObject(a[1].jsonObject + ("id" to a[0])) },
+        "subcontractorBookingSavePlan" to { a ->
+            val existing = a[0].jsonObject.getValue("existing") as JsonArray
+            val (mine, others) = (a[0].jsonObject.getValue("requests") as JsonArray).map { it.jsonObject }.partition { r -> existing.any { it.jsonObject["id"] == r["id"] } }
+            val (same, create) = others.partition { r -> existing.any { e -> listOf("subcontractorId", "dayKey").all { e.jsonObject[it] == r[it] } } }
+            fun ids(rows: List<JsonObject>) = JsonArray(rows.map { it.getValue("id") })
+            val message = if (create.isEmpty() && mine.isEmpty()) JsonPrimitive("ALREADY BOOKED") else JsonNull
+            JsonObject(mapOf("create" to ids(create), "alreadySaved" to ids(mine), "skipSame" to ids(same), "message" to message))
+        },
+    )
+
     private fun engine(vararg overrides: Pair<String, (JsonArray) -> JsonElement>): CannedEngine {
         val calls = SUB_RULE_CALLS + SAVER_RULE_CALLS.filter { it.first == "bookingWriteWaitSeconds" || it.first == "bookingSaveOutcome" }
         val byCall = calls.groupBy({ it.first }, { canonical(Json.parseToJsonElement(it.second)) to Json.parseToJsonElement(it.third) })
@@ -65,6 +98,7 @@ class SubcontractorBookingSaverTest {
             }
         }
         SAVER_CONSTANTS.forEach { (name, value) -> answers[name] = { _ -> Json.parseToJsonElement(value) } }
+        answers += onceOnly
         overrides.forEach { (k, v) -> answers[k] = v }
         return CannedEngine(answers)
     }
@@ -72,7 +106,7 @@ class SubcontractorBookingSaverTest {
     private fun TestScope.saver(engine: CannedEngine, newIds: List<String> = listOf("ID-1", "ID-2", "ID-3")): SubcontractorBookingSaver {
         val ids = ArrayDeque(newIds)
         return SubcontractorBookingSaver(
-            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 15_000), online,
+            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 15_000), online, reads,
             now = { 1_765_700_000_000L }, newId = { ids.removeFirst() }, lateRefusal = { lateRefusals++ },
             signedInUid = { signedIn },
         )
@@ -125,13 +159,13 @@ class SubcontractorBookingSaverTest {
     /** The page left while it was saving, and another booking confirmed: the second writes nothing until the first has ended. */
     @Test fun twoSavesAreMadeOneAfterTheOther() = runTest {
         sink.answerAtOnce = null
-        val saver = saver(engine(), newIds = listOf("ID-1", "ID-2", "ID-1", "ID-2"))
+        val saver = saver(engine(*pressed))
         val first = launch { saver.save(session, request(custom, fullDay)) }
         val second = launch { saver.save(session, request(custom, fullDay)) }
         runCurrent()
         assertEquals("only the first is writing", 1, sink.sets.size)
         joinAll(first, second)
-        assertEquals(listOf("ID-1", "ID-2", "ID-1", "ID-2"), sink.sets.map { it.first.substringAfterLast('/') })
+        assertEquals("the second is the same press: it waits for the first's answers and sends nothing", listOf("ID-1", "ID-2"), sink.sets.map { it.first.substringAfterLast('/') })
     }
 
     @Test fun anotherAccountSignedInWhileSavingSavesNoMoreDaysInTheFirstsName() = runTest {
@@ -253,12 +287,216 @@ class SubcontractorBookingSaverTest {
         assertEquals(listOf("2026-12-16"), report.keptDays)
     }
 
-    @Test fun aWriteTheServerDoesNotConfirmInTimeIsPendingSync() = runTest {
+    /** The outcome's kind from the results, with the first refusal's or wait's words. */
+    private val wording: (JsonArray) -> JsonElement = { a ->
+        val results = (a[0].jsonObject.getValue("results") as JsonArray).map { it.jsonObject }
+        fun of(status: String) = results.firstOrNull { it["status"] == JsonPrimitive(status) }
+        val refused = of("refused")
+        val kind = if (refused != null) { if (results.size > 1) "savedWithProblem" else "notSaved" } else if (of("queued") != null) "pendingSync" else "confirmed"
+        val kept = JsonPrimitive(kind != "notSaved")
+        JsonObject(mapOf(
+            "kind" to JsonPrimitive(kind), "title" to JsonPrimitive("T"), "message" to JsonPrimitive(((refused ?: of("queued"))?.get("message") as? JsonPrimitive)?.takeIf { it.isString }?.content ?: "M"),
+            "clearsSelection" to kept, "closesScreen" to kept,
+        ))
+    }
+
+    /** The outcome in [wording]'s words, and any id's document as the pack builds the full day's. */
+    private val pressed = arrayOf<Pair<String, (JsonArray) -> JsonElement>>(
+        "bookingSaveOutcome" to wording,
+        "subcontractorBookingCreateDocument" to { a ->
+            val (id, full) = a[0].jsonObject.getValue("id") to SUB_FULL_DAY_DOCUMENT.jsonObject
+            val set = JsonObject(full.getValue("set").jsonObject + ("id" to id) + ("timeSlot" to a[0].jsonObject.getValue("timeSlot")))
+            JsonObject(full + ("documentId" to id) + ("set" to set))
+        },
+    )
+
+    private fun stored(id: String, dayKey: String, onItsWay: Boolean = false) =
+        ServerFirmBooking(StoredDocument(id, JsonObject(mapOf("subcontractorId" to JsonPrimitive("F1"), "dayKey" to JsonPrimitive(dayKey)))), onItsWay)
+
+    /** Point 65: the server is read for the days and one either side, and an exact repeat is not booked again. */
+    @Test fun aBookingThatIsThereAlreadyIsNotMadeAgain() = runTest {
+        onServer = ServerRead.Found(listOf(stored("OTHER", "2026-12-16")))
+        val saver = saver(engine(*pressed))
+        val report = saver.save(session, request(fullDay))
+        assertOutcome(BookingSaveOutcomeText.NOT_SAVED, "ALREADY BOOKED", report.outcome)
+        assertTrue(sink.written.isEmpty() && report.keptDays.isEmpty() && report.notKnown == null)
+        assertEquals(listOf(Triple("o1", 1797379200000 - 86_400_000, 1797379200000 + 2 * 86_400_000)), asked)
+        // With another day: that one is booked, and both days are booked now.
+        val both = saver.save(session, request(custom, fullDay))
+        assertEquals(BookingSaveOutcomeText.CONFIRMED, both.outcome.kind)
+        assertEquals(listOf("2026-12-16", "2026-12-17"), both.keptDays)
+        assertEquals(listOf("CUSTOM_HOURS"), sink.sets.map { it.second["timeSlot"] })
+    }
+
+    /** The answer was lost: the same press again finds its own booking, by the id it was given, and writes nothing. */
+    @Test fun theSamePressAfterALostAnswerIsTheSameBooking() = runTest {
         sink.answerAtOnce = null
-        val engine = engine()
+        val saver = saver(engine(*pressed))
+        assertEquals("NOT KNOWN", saver.save(session, request(fullDay)).notKnown)
+        // Not reached: still not known, and never called "not saved".
+        onServer = ServerRead.Failed("unavailable", "x")
+        assertEquals("NOT KNOWN", saver.save(session, request(fullDay)).notKnown)
+        // A colleague has moved it to another day since: it is looked for by its id too, and is not put back.
+        onServer = ServerRead.Found(listOf(stored("ID-1", "2026-12-30")))
+        val again = saver.save(session, request(fullDay))
+        assertEquals(BookingSaveOutcomeText.CONFIRMED to null, again.outcome.kind to again.notKnown)
+        assertEquals(listOf("2026-12-16"), again.keptDays)
+        assertEquals(1, sink.sets.size)
+        assertEquals("only one that was sent", listOf(emptyList(), listOf("ID-1"), listOf("ID-1")), askedById)
+        // Seen: the next press is a new booking, and the same one is refused as a repeat.
+        onServer = ServerRead.Found(listOf(stored("ID-1", "2026-12-16")))
+        assertOutcome(BookingSaveOutcomeText.NOT_SAVED, "ALREADY BOOKED", saver.save(session, request(fullDay)).outcome)
+    }
+
+    /** The server does not show it and has not answered: the phone may still be sending it, so it is waited for and not sent again. */
+    @Test fun aWriteNobodyAnsweredIsNeverSentTwice() = runTest {
+        sink.answerAtOnce = null
+        val saver = saver(engine(*pressed))
+        saver.save(session, request(fullDay))
+        sink.answerAtOnce = Result.success(Unit)
+        assertEquals("NOT KNOWN", saver.save(session, request(fullDay)).notKnown)
+        assertEquals(listOf("ID-1"), sink.sets.map { it.first.substringAfterLast('/') })
+    }
+
+    /** The answer came after the press had ended: the next press says "saved", also with no connection to look. */
+    @Test fun aLateSavedIsToldByTheNextPress() = runTest {
+        sink.answerAtOnce = null
+        val saver = saver(engine(*pressed))
+        saver.save(session, request(fullDay))
+        sink.finish!!(null)
+        onServer = ServerRead.Failed("unavailable", "x")
+        val again = saver.save(session, request(fullDay))
+        assertEquals(BookingSaveOutcomeText.CONFIRMED to null, again.outcome.kind to again.notKnown)
+        assertEquals(1 to listOf("2026-12-16"), sink.sets.size to again.keptDays)
+    }
+
+    /** Saved late, then deleted by somebody: the same days again are a new booking. The old id would be refused for good. */
+    @Test fun aBookingDeletedSinceIsMadeAsANewOne() = runTest {
+        sink.answerAtOnce = null
+        val saver = saver(engine(*pressed), newIds = listOf("ID-1", "ID-2"))
+        saver.save(session, request(fullDay))
+        sink.finish!!(null)
+        sink.answerAtOnce = Result.success(Unit)
+        assertEquals(BookingSaveOutcomeText.CONFIRMED, saver.save(session, request(fullDay)).outcome.kind)
+        assertEquals(listOf("ID-1", "ID-2"), sink.sets.map { it.first.substringAfterLast('/') })
+    }
+
+    /** Refused after the press had ended: it is said once, and nothing is kept of it. */
+    @Test fun aLateRefusalKeepsNothing() = runTest {
+        sink.answerAtOnce = null
+        val saver = saver(engine(*pressed), newIds = listOf("ID-1", "ID-2"))
+        saver.save(session, request(fullDay))
+        sink.finish!!(Refusal("permission-denied"))
+        assertEquals(1, lateRefusals)
+        onServer = ServerRead.Failed("unavailable", "x")
+        assertNull("nothing is unknown any more", saver.save(session, request(fullDay)).notKnown)
+        assertEquals(listOf(emptyList<String>(), emptyList()), askedById)
+    }
+
+    /** Refused while the next press is looking: that press writes the booking again and says how it went, and nothing else does. */
+    @Test fun aRefusalWhileAPressLooksIsThatPresses() = runTest {
+        sink.answerAtOnce = null
+        val saver = saver(engine(*pressed))
+        saver.save(session, request(fullDay))
+        whileReading = {
+            sink.finish!!(Refusal("permission-denied"))
+            sink.answerAtOnce = Result.success(Unit)
+        }
+        assertEquals(BookingSaveOutcomeText.CONFIRMED, saver.save(session, request(fullDay)).outcome.kind)
+        assertEquals("no alert beside it", 0, lateRefusals)
+        assertEquals(listOf("ID-1", "ID-1"), sink.sets.map { it.first.substringAfterLast('/') })
+    }
+
+    /** Only the phone's own copy was seen, and the server refuses it during the look: it is not called saved. */
+    @Test fun aRefusalWhileThePhonesOwnCopyIsSeenIsSaid() = runTest {
+        sink.answerAtOnce = null
+        val saver = saver(engine(*pressed))
+        saver.save(session, request(fullDay))
+        onServer = ServerRead.Found(listOf(stored("ID-1", "2026-12-16", onItsWay = true)))
+        whileReading = { sink.finish!!(Refusal("permission-denied")) }
+        val again = saver.save(session, request(fullDay))
+        assertEquals(BookingSaveOutcomeText.NOT_SAVED to null, again.outcome.kind to again.notKnown)
+        assertEquals("said by the press, once", 0 to 1, lateRefusals to sink.sets.size)
+    }
+
+    /** "Saved" comes during a look that does not show it yet: saved, not deleted, and no second booking. */
+    @Test fun aSavedDuringALookThatDoesNotShowItIsSaved() = runTest {
+        sink.answerAtOnce = null
+        val saver = saver(engine(*pressed), newIds = listOf("ID-1", "ID-2"))
+        saver.save(session, request(fullDay))
+        whileReading = { sink.finish!!(null) }
+        val again = saver.save(session, request(fullDay))
+        assertEquals(BookingSaveOutcomeText.CONFIRMED to 1, again.outcome.kind to sink.sets.size)
+    }
+
+    /** An earlier write may be saved, so a read the server refuses does not make it "not saved". */
+    @Test fun aRefusedReadDoesNotMakeAnEarlierWriteNotSaved() = runTest {
+        sink.answerAtOnce = null
+        val saver = saver(engine(*pressed))
+        saver.save(session, request(fullDay))
+        onServer = ServerRead.Failed("permission-denied", "x")
+        assertEquals("NOT KNOWN", saver.save(session, request(fullDay)).notKnown)
+    }
+
+    /** A slow server: each day's own short wait runs out, and all of them are waited for together before anything is not known. */
+    @Test fun slowAnswersAreWaitedForTogether() = runTest {
+        sink.answerAtOnce = null
+        sink.onUpdate = { launch { sink.finish!!.let { answer -> delay(6_000); answer(null) } } }
+        val report = saver(engine(*pressed)).save(session, request(fullDay, custom))
+        assertEquals(BookingSaveOutcomeText.CONFIRMED to null, report.outcome.kind to report.notKnown)
+        assertEquals(2 to listOf("2026-12-16", "2026-12-17"), sink.sets.size to report.keptDays)
+        assertTrue("$currentTime", currentTime < 10_000)
+    }
+
+    /** Somebody else signed in on the phone makes the same booking: it is theirs, and never the first person's try. */
+    @Test fun theSamePressOfAnotherAccountIsItsOwn() = runTest {
+        sink.answerAtOnce = null
+        val saver = saver(engine(*pressed), newIds = listOf("ID-1", "ID-2"))
+        saver.save(session, request(fullDay))
+        signedIn = "u2"
+        saver.save(session.copy(uid = "u2"), request(fullDay))
+        assertEquals(listOf("ID-1", "ID-2"), sink.sets.map { it.first.substringAfterLast('/') })
+        assertEquals(listOf(emptyList<String>(), emptyList()), askedById)
+    }
+
+    /** The phone still holds the first write: the press waits for its answer, sends nothing, and says a refusal itself. */
+    @Test fun aWriteStillOnItsWayIsWaitedForAndNotSentAgain() = runTest {
+        sink.answerAtOnce = null
+        val saver = saver(engine(*pressed))
+        saver.save(session, request(fullDay))
+        onServer = ServerRead.Found(listOf(stored("ID-1", "2026-12-16", onItsWay = true)))
+        assertEquals("still no answer", "NOT KNOWN", saver.save(session, request(fullDay)).notKnown)
+        var refused: SubcontractorSaveReport? = null
+        val press = launch { refused = saver.save(session, request(fullDay)) }
+        runCurrent()
+        sink.finish!!(Refusal("permission-denied"))
+        press.join()
+        assertEquals(BookingSaveOutcomeText.NOT_SAVED to null, refused!!.outcome.kind to refused!!.notKnown)
+        assertEquals("said once", 0, lateRefusals)
+        assertEquals(1, sink.sets.size)
+    }
+
+    /** Nothing was sent, so nothing is unknown: a booking needs a connection. A refusal is a refusal. */
+    @Test fun daysThatCannotBeReadAreNotBooked() = runTest {
+        val saver = saver(engine(*pressed))
+        onServer = ServerRead.Failed(null, "x")
+        val offline = Json.parseToJsonElement(SAVER_CONSTANTS.getValue("OFFLINE_ONLINE_ONLY_MESSAGE")).jsonPrimitive.content
+        assertOutcome(BookingSaveOutcomeText.NOT_SAVED, offline, saver.save(session, request(fullDay)).outcome)
+        onServer = ServerRead.Failed("permission-denied", "x")
+        assertEquals(BookingSaveOutcomeText.NOT_SAVED, saver.save(session, request(fullDay)).outcome.kind)
+        for (missing in listOf("SUBCONTRACTOR_BOOKING_UNKNOWN_MESSAGE", "subcontractorBookingSavePlan")) {
+            onServer = ServerRead.Found(emptyList())
+            assertEquals(missing, BookingSaveOutcome.RulesUnavailable, saver(engine(missing to { _ -> JsonNull })).save(session, request(fullDay)).outcome)
+        }
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun aWriteTheServerDoesNotConfirmInTimeIsNotKnownYet() = runTest {
+        sink.answerAtOnce = null
+        val engine = engine(*pressed)
         val report = saver(engine).save(session, request(fullDay, custom))
-        val message = Json.parseToJsonElement(SAVER_CONSTANTS.getValue("WRITE_TIMED_OUT_MESSAGE")).jsonPrimitive.content
-        assertOutcome(BookingSaveOutcomeText.PENDING_SYNC, message, report.outcome)
+        assertEquals("NOT KNOWN", report.notKnown)
+        assertOutcome(BookingSaveOutcomeText.PENDING_SYNC, "NOT KNOWN", report.outcome)
         assertEquals(listOf("2026-12-16", "2026-12-17"), report.keptDays)
         assertEquals(2, sink.sets.size)
         assertEquals(2, engine.calls.count { it == "bookingWriteWaitSeconds" })

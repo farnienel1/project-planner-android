@@ -186,7 +186,7 @@ class TeamTimesheetFactsTest {
             "bookingLoadStart" to { json("""{"startDayKey":null,"reload":false}""") },
             "bookingQueryPlan" to { json("""{"queries":[{"kind":"all","collection":"bookings"}]}""") },
         ))
-        assertEquals(TeamBookings.Waiting(failed = false, everyPayUnread = true), facts.reads(base, MutableStateFlow(RosterPayProfiles.Loading)).first())
+        assertEquals(TeamBookings.Waiting(failed = false), facts.reads(base, MutableStateFlow(RosterPayProfiles.Loading)).first())
     }
 
     /** What the company's bookings and jobs, none of them here, ask on their way in. */
@@ -212,21 +212,22 @@ class TeamTimesheetFactsTest {
         "parsePayProfileDocument" to { a -> JsonObject(mapOf("subjectId" to a[0], "fields" to a[1])) },
     )
 
-    /** Web `payProfilesStatusFor`: while the pay is still coming, and when that whole read failed, nobody's is known. Failed before: everybody's was. */
-    @Test fun nobodysPayIsKnownUntilItIsRead() = runTest(UnconfinedTestDispatcher()) {
+    /** Web `payProfilesStatusFor`: while the pay is still coming, and when that whole read failed, nothing is worked out for anybody. */
+    @Test fun nobodyHasFiguresUntilThePayIsRead() = runTest(UnconfinedTestDispatcher()) {
+        val listener = object : PlannedListener by Nothing() {}
         val pay = MutableStateFlow<RosterPayProfiles>(RosterPayProfiles.SwitchLoading)
         val seen = mutableListOf<TeamBookings>()
-        backgroundScope.launch { facts(rules + listRules).reads(base, pay).collect { seen += it } }
+        backgroundScope.launch { facts(rules + listRules, listener).reads(base, pay).collect { seen += it } }
+        assertEquals("before anything is read", TeamBookings.Waiting(failed = false), seen.first())
         val states = listOf(
-            RosterPayProfiles.SwitchLoading to true, RosterPayProfiles.Loading to true, RosterPayProfiles.Unavailable(offline = true) to true,
-            RosterPayProfiles.RulesUnavailable to true, RosterPayProfiles.Off to false, RosterPayProfiles.Read(emptyMap()) to false,
+            RosterPayProfiles.Off to true, RosterPayProfiles.SwitchLoading to false, RosterPayProfiles.Loading to false, RosterPayProfiles.Read(emptyMap()) to true,
+            RosterPayProfiles.Unavailable(offline = true) to false, RosterPayProfiles.RulesUnavailable to false,
         )
-        for ((state, unread) in states) {
+        for ((state, known) in states) {
             pay.value = state
             runCurrent()
-            assertEquals("$state", unread to unread, seen.last().payUnreadOf("ollie") to seen.last().payUnreadOf("somebody who has left"))
+            assertEquals("$state", known, seen.last() is TeamBookings.Ready)
         }
-        assertTrue("before anything is read", seen.first().payUnreadOf("ollie"))
     }
 
     /**

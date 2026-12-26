@@ -290,7 +290,7 @@ private fun ExportedVersionRow(row: SheetRow, version: ExportedVersion, timeZone
                 Text(stringResource(R.string.exported_version_signed, PayFormat.stamp(it, timeZone, todayKey)), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                // The person's pay, or a date of a version, could not be read: "—", as web.
+                // A date of a version could not be read: "—", as web.
                 Text(version.total ?: "—", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
                 version.difference?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
             }

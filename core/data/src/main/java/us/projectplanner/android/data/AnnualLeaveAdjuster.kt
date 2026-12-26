@@ -35,6 +35,7 @@ import us.projectplanner.android.rulebook.annualLeaveAdjustmentTitle
 import us.projectplanner.android.rulebook.annualLeaveAdjustmentValidationError
 import us.projectplanner.android.rulebook.annualLeaveAdjustmentsCollection
 import us.projectplanner.android.rulebook.annualLeaveBalance
+import us.projectplanner.android.rulebook.leaveNoteHint
 import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.parseAnnualLeaveAdjustments
@@ -75,7 +76,11 @@ data class LeaveAdjustPreview(val label: String, val text: String, val belowZero
  * `annualLeaveAdjustmentTitle(personName)` ("Adjust Jo's leave") and the stepper's `ANNUAL_LEAVE_ADJUSTMENT_STEP_DAYS` /
  * `_MIN_DAYS` / `_MAX_DAYS`.
  */
-data class LeaveAdjustWords(val copy: AnnualLeaveAdjustmentCopy, val title: String, val steps: AnnualLeaveAdjustmentSteps)
+data class LeaveAdjustWords(
+    val copy: AnnualLeaveAdjustmentCopy, val title: String, val steps: AnnualLeaveAdjustmentSteps,
+    /** `LEAVE_NOTE_HINT`, under the reason (1.192.0). */
+    val noteHint: String,
+)
 
 /** What saving an adjustment did ([AnnualLeaveAdjuster.save]). */
 sealed interface LeaveAdjustResult {
@@ -189,7 +194,7 @@ class AnnualLeaveAdjuster(
         val copy = engine.annualLeaveAdjustmentCopy() ?: return null
         val title = engine.annualLeaveAdjustmentTitle(personName) ?: return null
         val steps = engine.annualLeaveAdjustmentSteps() ?: return null
-        return LeaveAdjustWords(copy, title, steps)
+        return LeaveAdjustWords(copy, title, steps, engine.leaveNoteHint() ?: return null)
     }
 
     /**

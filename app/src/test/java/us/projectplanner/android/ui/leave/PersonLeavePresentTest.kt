@@ -204,7 +204,7 @@ class PersonLeavePresentTest {
         "Adjust leave for this year", "Add days", "Take off days", "Reason (required)", "Save adjustment", "Saving\u2026",
         "That adjustment could not be saved.", "Success",
     )
-    private val words = AdjustWords.Answer(LeaveAdjustWords(copy, "Adjust Ollie Op's leave", AnnualLeaveAdjustmentSteps(0.5, 0.5, 365.0)))
+    private val words = AdjustWords.Answer(LeaveAdjustWords(copy, "Adjust Ollie Op's leave", AnnualLeaveAdjustmentSteps(0.5, 0.5, 365.0), "HINT"))
 
     private fun withForm(
         state: PersonLeaveState,
@@ -224,6 +224,7 @@ class PersonLeavePresentTest {
         assertEquals("The rulebook's note.", form.note)
         assertEquals(false, form.open)
         // The form's words are the rulebook's (P281).
+        assertEquals("HINT", form.noteHint)
         assertEquals("Adjust Ollie Op's leave", form.title)
         assertEquals(copy, form.copy)
         assertEquals(false, form.wordsMissing)

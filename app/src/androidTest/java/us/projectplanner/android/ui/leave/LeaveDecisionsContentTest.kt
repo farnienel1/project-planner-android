@@ -1,6 +1,9 @@
 package us.projectplanner.android.ui.leave
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
@@ -145,5 +148,21 @@ class LeaveDecisionsContentTest {
         openPendingDay()
         rule.onNodeWithTag("personLeave.pending.notYours").assertIsDisplayed()
         rule.onNodeWithTag("personLeave.pending.approve").assertDoesNotExist()
+    }
+
+    /** 1.192.0: the rulebook's hint is under the reason; without its words the sheet is as it was. */
+    @Test fun theReasonAsksForNoMedicalDetails() {
+        val hint = "Please don't write medical details here."
+        var words by mutableStateOf<String?>(hint)
+        rule.showUnderEachCondition(content = {
+            DeclineRequestDialog(DeclineDraft("h2", "Ollie Op", "Fri 18 Dec · AM", "Busy"), enabled = true, onReason = {}, onCancel = {}, onConfirm = { calls += "confirm" }, noteHint = words)
+        }) { _ ->
+            rule.onNodeWithTag("leave.reason.hint", useUnmergedTree = true).assertUsable().assertTextEquals(hint)
+        }
+        words = null
+        rule.waitForIdle()
+        rule.onNodeWithTag("leave.reason.hint", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("leave.decline.confirm").performClick()
+        assertEquals(listOf("confirm"), calls)
     }
 }

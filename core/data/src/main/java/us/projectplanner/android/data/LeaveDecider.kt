@@ -33,6 +33,7 @@ import us.projectplanner.android.rulebook.leaveDecisionClosedMessage
 import us.projectplanner.android.rulebook.leaveDecisionPeerNotices
 import us.projectplanner.android.rulebook.leaveDecisionRequester
 import us.projectplanner.android.rulebook.leaveDecisionState
+import us.projectplanner.android.rulebook.leaveNoteHint
 import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.parseHolidays
@@ -100,6 +101,9 @@ interface LeaveDeciding {
     /** Null when a decision may be made now; otherwise why not ([LeaveDecisionResult.OnlineOnly], or no answer). */
     suspend fun blocked(): LeaveDecisionResult?
 
+    /** What stands under the Decline sheet's reason (`LEAVE_NOTE_HINT`); null without an answer. */
+    suspend fun noteHint(): String? = null
+
     /** The viewer and roster [org] has loaded; null without an answer (or not within a few seconds). */
     suspend fun basis(session: Session, org: OrganizationData): LeaveDecisionBasis?
 
@@ -162,6 +166,8 @@ class LeaveDecider(
         if (availability == OfflineAvailability.ALLOWED_OFFLINE || online.value) return null
         return LeaveDecisionResult.OnlineOnly(engine.offlineOnlineOnlyMessage() ?: return LeaveDecisionResult.RulesUnavailable)
     }
+
+    override suspend fun noteHint(): String? = engine.leaveNoteHint()
 
     override suspend fun basis(session: Session, org: OrganizationData): LeaveDecisionBasis? = withTimeoutOrNull(basisWaitMs) {
         val viewer = org.viewer.first { it !is ViewerState.Loading } as? ViewerState.Ready ?: return@withTimeoutOrNull null

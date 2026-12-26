@@ -102,6 +102,8 @@ class UserAdderTest {
     /** The company's people as the server gives them once ([UserDeleteReads]): its own list, its document, and people by id. */
     private class Company(people: List<JsonObject>) : UserDeleteReads {
         var users: ServerRead<List<StoredDocument>> = ServerRead.Found(people.map { StoredDocument(it["id"]!!.jsonPrimitive.content, it) })
+        /** Its Operatives entries. */
+        var entries: ServerRead<List<StoredDocument>> = ServerRead.Found(emptyList())
         val documents = mutableMapOf<String, ServerRead<JsonObject?>>()
         val asked = mutableListOf<String>()
         override suspend fun document(path: String): ServerRead<JsonObject?> {
@@ -110,7 +112,7 @@ class UserAdderTest {
         }
         override suspend fun query(collectionPath: String, equals: List<Pair<String, String>>, inField: String?, inValues: List<String>, limit: Long?): ServerRead<List<StoredDocument>> {
             asked += "$collectionPath $equals"
-            return users
+            return if (collectionPath == "organizations/org1/operatives") entries else users
         }
     }
 
@@ -348,9 +350,11 @@ class UserAdderTest {
     private val janesRecord = StoredDocument("old1", json("""{"displayName":"Jane Smith","email":"nia@x.test"}"""))
     private val offer = FormerPersonOffer(listOf(jane), "TITLE", "Jane Smith used this email", "LINK", "SEPARATE")
 
-    private fun formerRules(write: String? = """{"arrayUnion":{"formerUserIds":["old1","OLD2"]},"set":{"updatedBy":"a1","updatedFrom":"android"}}""", matches: String = "[$jane]") = listOfNotNull(
+    private fun formerRules(write: String? = """{"arrayUnion":{"formerUserIds":["old1","OLD2"]},"set":{"updatedBy":"a1","updatedFrom":"android"}}""", matches: String = "[$jane]", withEntries: String = matches) = listOfNotNull(
         """{"function":"parseFormerPersonDocument","args":["old1",${janesRecord.data}],"answer":$jane}""",
+        // Asked without the Operatives entries first, and with them only when somebody matches.
         """{"function":"formerPeopleForEmail","args":[{"email":"Nia@X.test ","formerPeople":[$jane],"roster":${JsonArray(roster)}}],"answer":$matches}""",
+        """{"function":"formerPeopleForEmail","args":[{"email":"Nia@X.test ","formerPeople":[$jane],"roster":${JsonArray(roster)},"operatives":[]}],"answer":$withEntries}""",
         """{"function":"formerPersonLinkOfferMessage","args":[[$jane]],"answer":"Jane Smith used this email"}""",
         """{"function":"FORMER_PERSON_LINK_TITLE","args":[],"answer":"TITLE"}""",
         """{"function":"FORMER_PERSON_LINK_ACTION","args":[],"answer":"LINK"}""",
@@ -362,8 +366,8 @@ class UserAdderTest {
     ).map(::json)
 
     /** The rule's answer for exactly these people of the company; [people] null: they were not read whole. */
-    private fun linkRule(answer: String, people: List<JsonObject>?) =
-        """{"function":"formerPersonLinkWriteFields","args":[{"person":{"id":"id1"},"formerPeople":[$jane],"roster":${JsonArray(people.orEmpty())},"rosterUnread":${people == null},"actorUserId":"a1","platform":"android"}],"answer":$answer}"""
+    private fun linkRule(answer: String, people: List<JsonObject>?, entries: String? = "[]") =
+        """{"function":"formerPersonLinkWriteFields","args":[{"person":{"id":"id1"},"formerPeople":[$jane],"roster":${JsonArray(people.orEmpty())},"rosterUnread":${people == null || entries == null},"actorUserId":"a1","platform":"android"${if (entries == null) "" else ""","operatives":$entries"""}}],"answer":$answer}"""
 
     private fun formerSetup(rules: List<JsonObject> = formerRules(), rows: PlannedRows = PlannedRows(listOf(janesRecord), fromCache = false, failedSources = 0)) =
         setup(first = rules).also { it.server.former = flowOf(rows) }
@@ -392,7 +396,10 @@ class UserAdderTest {
             s.links.single().second,
         )
         assertEquals(1, s.emails.sent.size)
-        assertEquals("the open company's people, from the server", listOf("users [(organizationId, org1)]", "organizations/org1"), s.company.asked)
+        assertEquals(
+            "the open company's entries for the check, then its people and entries for the link, from the server",
+            listOf("organizations/org1/operatives []", "users [(organizationId, org1)]", "organizations/org1", "organizations/org1/operatives []"), s.company.asked,
+        )
     }
 
     /** An id a colleague goes by since is theirs: the rule is given every account, each its own row, also of somebody whose home is another company. */
@@ -414,6 +421,27 @@ class UserAdderTest {
             assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), s.press(FormerLink.Link(offer)))
             assertEquals(ArrayUnionMarker(listOf("old1")), s.links.single().second["formerUserIds"])
         }
+    }
+
+    /** 1.192.0: every Operatives entry goes to both rules as stored, with its document's own id. Not read: offered all the same, never linked. */
+    @Test
+    fun aColleaguesOperativesEntryIsGivenToTheRules() = runTest {
+        val given = """[{"email":"cal@x.test","linkedUserId":"c1","id":"OLD2"},{"id":"P3"}]"""
+        val oneLeft = """{"arrayUnion":{"formerUserIds":["old1"]},"set":{"updatedBy":"a1","updatedFrom":"android"}}"""
+        val matching = """{"function":"formerPeopleForEmail","args":[{"email":"Nia@X.test ","formerPeople":[$jane],"roster":${JsonArray(roster)},"operatives":$given}],"answer":[$jane]}"""
+        val s = formerSetup(formerRules(write = null) + json(linkRule(oneLeft, roster, given)) + json(matching))
+        s.company.entries = ServerRead.Found(listOf(
+            StoredDocument("OLD2", json("""{"id":"other","email":"cal@x.test","linkedUserId":"c1","firstName":"Cal"}""")), StoredDocument("P3", json("{}")),
+        ))
+        assertEquals(s.engine.missed.toString(), AddUserResult.FormerPerson(offer), s.press())
+        assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), s.press(FormerLink.Link(offer)))
+        assertEquals(ArrayUnionMarker(listOf("old1")), s.links.single().second["formerUserIds"])
+
+        val unread = formerSetup(formerRules() + json(linkRule("null", roster, null)))
+        unread.company.entries = ServerRead.Failed("unavailable", "offline")
+        assertEquals(unread.engine.missed.toString(), AddUserResult.FormerPerson(offer), unread.press())
+        assertEquals(unread.engine.missed.toString(), AddUserResult.Created(null, notLinked = UnlinkedRecords("id1", offer, "NOTE")), unread.press(FormerLink.Link(offer)))
+        assertTrue(unread.links.isEmpty())
     }
 
     /** All of them are somebody's now: nothing to write, and nothing went wrong. */
@@ -548,6 +576,10 @@ class UserAdderTest {
         val refused = formerSetup(rows = PlannedRows(emptyList(), fromCache = true, failedSources = 1, refused = true))
         val nobody = formerSetup(formerRules(matches = "[]"))
         for (s in listOf(refused, nobody)) assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), s.press())
+        assertEquals("nobody waits for the Operatives list without a match", emptyList<String>(), nobody.company.asked)
+        val colleagues = formerSetup(formerRules(withEntries = "[]"))
+        assertEquals("every old id is a colleague's entry", AddUserResult.Created(null), colleagues.press())
+        assertEquals(listOf("organizations/org1/operatives []"), colleagues.company.asked)
         val silent = formerSetup().also { it.server.former = flow { kotlinx.coroutines.awaitCancellation() } }
         assertEquals("the server did not say in time", AddUserResult.Created(null), silent.press())
         val manager = formerSetup()

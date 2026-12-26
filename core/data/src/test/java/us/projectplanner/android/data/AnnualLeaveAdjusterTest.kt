@@ -90,6 +90,7 @@ class AnnualLeaveAdjusterTest {
         "ANNUAL_LEAVE_ADJUSTMENT_COPY" to { _ ->
             JsonObject(listOf("heading", "addDays", "takeOffDays", "reasonLabel", "save", "saving", "failed", "successTitle").associateWith { JsonPrimitive("w-$it") })
         },
+        "LEAVE_NOTE_HINT" to { _ -> JsonPrimitive("HINT") },
         "ANNUAL_LEAVE_ADJUSTMENT_STEP_DAYS" to { _ -> JsonPrimitive(0.5) },
         "ANNUAL_LEAVE_ADJUSTMENT_MIN_DAYS" to { _ -> JsonPrimitive(0.5) },
         "ANNUAL_LEAVE_ADJUSTMENT_MAX_DAYS" to { _ -> JsonPrimitive(365) },
@@ -271,6 +272,7 @@ class AnnualLeaveAdjusterTest {
         assertEquals("w-takeOffDays", words.copy.takeOffDays)
         assertEquals(0.5, words.steps.step, 0.0)
         assertEquals(365.0, words.steps.max, 0.0)
+        assertEquals("HINT", words.noteHint)
         val silent = AnnualLeaveAdjuster(
             CannedEngine(rules - "ANNUAL_LEAVE_ADJUSTMENT_COPY"), records(engine), online, notices, this,
         )

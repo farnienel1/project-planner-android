@@ -23,8 +23,8 @@ internal const val STAFF_EMAIL_CLAIMS = "userEmails"
 
 /**
  * [person], whose own company is another one, as `ownStaffRows` and `staffRowsActiveWrites` take them (the contract's
- * samples): `organizationId` is the open company and `homeOrganizationId` theirs. An entry with their link, or an email claim
- * of theirs, counts only for an account of the open company, so with their own company there only the same email would find it.
+ * samples): `organizationId` is the open company and `homeOrganizationId` theirs. Since 1.192.0 the rules find the same entries
+ * for the account as it is stored.
  */
 internal fun asStaffOf(organizationId: String, person: StoredDocument) = StoredDocument(
     person.id,

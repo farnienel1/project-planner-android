@@ -20,16 +20,14 @@ private fun JsonObject.away(open: JsonElement?): Boolean {
 }
 
 /**
- * `ownStaffRows`: an entry is a person's by its link or the claim on its email **only when the person is given as one of the
- * open company** (`organizationId`; `operativeRowAccount`); else by its id, or an email nobody else here has. The ones that
- * are on first, then the most cards, the newest and the lowest id.
+ * `ownStaffRows`: an entry is a person's by its link or the claim on its email, whichever company they are given with (1.192.0);
+ * else by its id, or an email nobody else here has. The ones that are on first, then the most cards, the newest and the lowest id.
  */
 private fun ownRows(ask: JsonObject): List<JsonObject> {
     val user = ask.getValue("user").jsonObject
     val id = user.text("id")
     val account = user.getValue("data").jsonObject
     val email = account.text("email")
-    val here = company(account["organizationId"]) == company(ask["organizationId"])
     val shared = (ask["users"] as? JsonArray).orEmpty().map { it.jsonObject }.any { other ->
         val data = other.getValue("data").jsonObject
         !same(other.text("id"), id) && same(data.text("email"), email) && company(data["organizationId"]) == company(ask["organizationId"]) && !data.isOff("isActive")
@@ -41,7 +39,7 @@ private fun ownRows(ask: JsonObject): List<JsonObject> {
         val claim = rowEmail?.let { (ask["emailClaims"] as? JsonObject)?.text(it) }?.ifBlank { null }
         return when {
             listOfNotNull(link, claim).any { !same(it, id) } -> false
-            (link != null || claim != null) && here -> true
+            link != null || claim != null -> true
             same(row.text("id"), id) -> rowEmail == null || same(rowEmail, email)
             else -> same(rowEmail, email) && !shared
         }
