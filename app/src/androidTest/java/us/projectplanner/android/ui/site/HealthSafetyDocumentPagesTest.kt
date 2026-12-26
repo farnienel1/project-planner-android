@@ -6,7 +6,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
@@ -88,6 +91,17 @@ class HealthSafetyDocumentPagesTest {
         reach("hsDocument.preview").performClick()
         reach("hsDocument.share").performClick()
         assertEquals(listOf("open https://files.test/rams.pdf Roof RAMS RAMS", "share https://files.test/rams.pdf RAMS roof.pdf"), done)
+    }
+
+    /** `ramsDocumentStatus(...).active`: green, else amber (iOS `HSBadge` tone). Fails without the fix: it was green whatever the rules said. */
+    @Test fun aRamsThatIsNotInUseHasAnAmberStatus() {
+        var doc by mutableStateOf(rams)
+        rule.setContent { Reporting { RamsDocumentContent(doc, actions) } }
+        fun edge() = rule.onNodeWithTag("hsDocument.status", useUnmergedTree = true).captureToImage().toPixelMap().let { it[2, it.height / 2] }
+        assertEquals(HS.GreenBg.toArgb(), edge().toArgb())
+        doc = rams.copy(status = "Superseded", active = false)
+        rule.waitForIdle()
+        assertEquals(HS.AmberBg.toArgb(), edge().toArgb())
     }
 
     /** iOS: a document whose record holds no file name is shared as "RAMS.pdf" or "HS-Document.pdf". */

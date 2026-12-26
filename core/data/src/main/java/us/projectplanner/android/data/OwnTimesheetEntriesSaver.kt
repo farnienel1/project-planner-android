@@ -83,6 +83,8 @@ data class OwnEntryInput(
     val agreedManagerName: String = "",
     /** An older expense's stored receipt name, kept when it is edited. */
     val receiptName: String? = null,
+    /** Edit: the amount as stored. While [amount] still shows it, it is kept as it is, however many decimals it has (`moneyFieldValue`). */
+    val storedAmount: Double? = null,
 )
 
 /** `timesheetEntryDraft` for the form [input] of [entry]: the entry to store, or the words under each field. */
@@ -93,7 +95,7 @@ suspend fun RulebookEngine.ownEntryDraft(entry: OwnEntryRef, input: OwnEntryInpu
         "title" to JsonPrimitive(input.title),
         "details" to JsonPrimitive(input.details),
         "jobNumber" to JsonPrimitive(input.jobNumber),
-        "amount" to JsonPrimitive(input.amount),
+        "amount" to (input.storedAmount.let { if (it == null) JsonPrimitive(input.amount) else moneyFieldValue(input.amount, JsonPrimitive(it)) } ?: return null),
         "dateKey" to JsonPrimitive(input.dateKey),
         "includeEndDate" to JsonPrimitive(input.endDateKey != null),
         "endDateKey" to (input.endDateKey?.let(::JsonPrimitive) ?: JsonNull),

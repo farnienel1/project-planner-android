@@ -371,21 +371,27 @@ data class VariationCostInput(
     val quoteNumber: String = "",
     val quantity: String = "1",
     val cost: String = "",
+    /** The cost a stored line opened with; null on a new line. While [cost] still shows it, it is kept as it is (`moneyFieldValue`). */
+    val storedCost: Double? = null,
 ) {
-    internal val json: JsonObject get() = obj(
+    internal fun json(cost: JsonPrimitive): JsonObject = obj(
         "id" to JsonPrimitive(id), "name" to JsonPrimitive(name), "description" to JsonPrimitive(description),
         "subcontractorId" to JsonPrimitive(subcontractorId), "quoteNumber" to JsonPrimitive(quoteNumber),
-        "quantity" to JsonPrimitive(quantity), "cost" to JsonPrimitive(cost),
+        "quantity" to JsonPrimitive(quantity), "cost" to cost,
     )
 }
 
+/** The cost of [line] as the rules read it: the stored number while nobody edited it, else what was typed. iOS: `costValue`. */
+suspend fun RulebookEngine.variationCostValue(line: VariationCostInput): JsonPrimitive? =
+    line.storedCost.let { if (it == null) JsonPrimitive(line.cost) else moneyFieldValue(line.cost, JsonPrimitive(it)) }
+
 /** `variationCustomLineError` / `variationSubcontractorLineError`: why the line is refused, [Answered.value] null when it is fine. iOS: same names. */
 suspend fun RulebookEngine.variationCostLineError(line: VariationCostInput, subcontractor: Boolean): Answered<String>? =
-    refusal(call(if (subcontractor) "variationSubcontractorLineError" else "variationCustomLineError", args(line.json)).valueOrNull())
+    refusal(call(if (subcontractor) "variationSubcontractorLineError" else "variationCustomLineError", args(line.json(variationCostValue(line) ?: return null))).valueOrNull())
 
 /** `variationCustomLineFields` / `variationSubcontractorLineFields`: the stored line. iOS: same names. */
 suspend fun RulebookEngine.variationCostLineFields(line: VariationCostInput, subcontractor: Boolean): JsonObject? =
-    call(if (subcontractor) "variationSubcontractorLineFields" else "variationCustomLineFields", args(line.json)).valueOrNull() as? JsonObject
+    call(if (subcontractor) "variationSubcontractorLineFields" else "variationCustomLineFields", args(line.json(variationCostValue(line) ?: return null))).valueOrNull() as? JsonObject
 
 private fun refusal(answer: JsonElement?): Answered<String>? = when (answer) {
     null -> null

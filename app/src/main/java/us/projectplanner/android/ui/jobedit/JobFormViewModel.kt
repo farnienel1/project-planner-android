@@ -37,7 +37,7 @@ import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WorkCatalogueData
-import us.projectplanner.android.data.officePin
+import us.projectplanner.android.data.officePlace
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.JobFormProgress
@@ -217,7 +217,7 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
 
     private val officeSource = MutableStateFlow<Flow<MapPoint?>>(flowOf(null))
 
-    /** The office's pin (`parseCompanyDetails`): where "Set pin on map" opens for a job without one. */
+    /** The office's pin (`parseCompanyDetails`), else the country's capital: where "Set pin on map" opens for a job without one. */
     val office: StateFlow<MapPoint?> = officeSource.flatMapLatest { it }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val duration: StateFlow<Int?> = input.filterNotNull()
@@ -268,7 +268,7 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
         this.session = session
         engine = shared.engine
         creating.value = jobId == null
-        officeSource.value = officePin(shared.engine, shared.listener, session)
+        officeSource.value = officePlace(shared.engine, shared.listener, session).map { it?.point }
         _clientEditor.value = ClientEditorController(
             clients, viewModelScope, session,
             user = { signedInSubject(shared.engine, shared.listener, session) },

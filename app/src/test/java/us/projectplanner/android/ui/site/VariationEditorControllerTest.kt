@@ -113,7 +113,13 @@ class VariationEditorControllerTest {
                 "rankMaterialRecords" -> JsonArray(listOf(0, 1).map { row("index" to JsonPrimitive(it), "score" to JsonPrimitive(1)) })
                 "variationMaterialLineFields" -> JsonObject(o + ("quantity" to text(o.text("quantity") + o.text("unit"))))
                 "variationMaterialQuantity" -> row("quantity" to (o["quantity"] ?: JsonNull), "quantityValue" to JsonPrimitive(3), "unit" to text("box"))
-                "variationCustomLineError", "variationSubcontractorLineError" -> if (o.text("cost").isNullOrEmpty()) text("Enter a cost.") else JsonNull
+                "variationCustomLineError", "variationSubcontractorLineError" -> when {
+                    // `typedMoney`: a typed text has pennies at most; a number is one that was stored before.
+                    (o["cost"] as JsonPrimitive).isString && o.text("cost").orEmpty().substringAfter('.', "").length > 2 -> text("Type the amount like 1250.")
+                    (o["cost"] as JsonPrimitive).content.isEmpty() -> text("Enter a cost.")
+                    else -> JsonNull
+                }
+                "moneyFieldValue" -> if ((first as JsonPrimitive).content.trim() == (args[1] as JsonPrimitive).content) args[1] else first
                 "variationCustomLineFields", "variationSubcontractorLineFields" -> JsonObject(o + ("quantity" to JsonPrimitive(num(o["quantity"]))) + ("cost" to JsonPrimitive(num(o["cost"]))))
                 else -> return RuleAnswer.NoAnswer("not expected: $function")
             }
@@ -790,6 +796,24 @@ class VariationEditorControllerTest {
         c.setSubcontractor(c.ui.subcontractorComposer.copy(cost = "80"))
         c.commitSubcontractor()
         assertEquals(80.0, c.ui.subcontractorLines.single().number("cost"))
+    }
+
+    /** A cost from before with parts of a penny stays as it is until somebody changes it (`moneyFieldValue`, iOS `costValue`). */
+    @Test fun anOldCostWithPartsOfAPennyIsKeptWhileItsDescriptionChanges() = test {
+        assertEquals(listOf("8", "12.5", "18.375", "18.3755"), listOf(8.0, 12.5, 18.375, 18.3755).map(::costText))
+        val old = JsonObject(mapOf("id" to JsonPrimitive("C1"), "name" to JsonPrimitive("Skip"), "quantity" to JsonPrimitive(1), "cost" to JsonPrimitive(18.375)))
+        val kept = VariationCostInput(id = "C1", name = "Skip", cost = costText(18.375), storedCost = old.number("cost"))
+        val c = controller()
+        c.openNew()
+        c.setCustom(kept.copy(description = "Eight yard"))
+        c.commitCustom()
+        assertEquals(null, c.ui.error)
+        assertEquals(18.375, c.ui.customLines.single().number("cost"))
+        c.editCustom("C1")
+        assertEquals("the line opens with its stored cost beside its text", "18.375" to 18.375, c.ui.customComposer.let { it.cost to it.storedCost })
+        c.setCustom(c.ui.customComposer.copy(cost = "18.376"))
+        c.commitCustom()
+        assertEquals("once changed it is read as typed", VariationEditorError.Words("Type the amount like 1250."), c.ui.error)
     }
 
     @Test fun whereCostsAreHiddenNoneAreWorkedOut() = test {

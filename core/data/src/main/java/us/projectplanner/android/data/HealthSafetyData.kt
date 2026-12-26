@@ -168,6 +168,8 @@ data class HsYourTalks(
 data class HsRamsView(
     val id: String, val title: String, val trade: String, val version: String, val status: String, val uploadedAtMs: Long?, val uploadedText: String?, val fileName: String?, val url: String?,
     val uploadedTimeText: String? = null, val reviewText: String? = null,
+    /** `ramsDocumentStatus(...).active`: green, else amber (iOS `shownStatus.active`). */
+    val active: Boolean = true,
 )
 
 /** Another H&S document (safe isolation, COSHH, permits…). [uploadedText] and [uploadedTimeText] as on [HsRamsView]. */
@@ -390,6 +392,7 @@ class HealthSafetyData(
                 trade = row.text("trade").orEmpty(),
                 version = sitePlainNumber(row.siteNumber("version") ?: 1.0),
                 status = ramsStatuses[index].text,
+                active = ramsStatuses[index].active,
                 uploadedAtMs = row.siteLong("uploadedAtMs"),
                 uploadedText = momentTexts[issues.size + index].ifEmpty { null },
                 fileName = row.text("fileName"),
