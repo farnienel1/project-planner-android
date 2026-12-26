@@ -27,12 +27,14 @@ class DeleteHandoverControllerTest {
     private inner class Run(scope: TestScope, var answer: HandoverAnswer, var looked: DeletionStart? = null) {
         val state = MutableStateFlow(PassingOn())
         val passed = mutableListOf<String>()
+        /** Who had to be made an administrator first. */
+        val madeAdmin = mutableListOf<String>()
         val started = mutableListOf<DeletionStart>()
         var checks = 0
         var hold: CompletableDeferred<Unit>? = null
         val controller = DeleteHandoverController(
             scope.backgroundScope, state,
-            passOn = { passed += it; hold?.await(); answer },
+            passOn = { passed += it.id; if (it.makeAdmin) madeAdmin += it.id; hold?.await(); answer },
             check = { checks++; hold?.await(); looked },
         ) { started += it }
 
@@ -64,6 +66,19 @@ class DeleteHandoverControllerTest {
         assertEquals(listOf("b1"), run.passed)
         assertEquals(PassingOn(note = PassingOn.Note.PassedOn("Bea Boss", checked = true)), run.state.value)
         assertTrue(run.page.canPress)
+    }
+
+    /** 1.196.0: a member picked from the second list is passed on as one to be made an administrator first, an administrator is not. */
+    @Test fun aMemberIsToBeMadeAnAdministratorFirst() = runTest {
+        val run = Run(this, HandoverAnswer(SuperAdminTransferResult.Changed, DeletionStart.Delete))
+        run.choose(SuperAdminSuccessor("m1", "Mel Crew", "mel@x.test", makeAdmin = true))
+        runCurrent()
+        assertEquals(listOf("m1"), run.madeAdmin)
+        assertEquals(PassingOn(note = PassingOn.Note.PassedOn("Mel Crew", checked = true)), run.state.value)
+        run.choose(bea)
+        runCurrent()
+        assertEquals(listOf("m1"), run.madeAdmin)
+        assertEquals(listOf("m1", "b1"), run.passed)
     }
 
     @Test fun aSecondPressWhileItIsSentDoesNothing() = runTest {
@@ -141,6 +156,8 @@ class DeleteHandoverControllerTest {
             HandoverAnswer(SuperAdminTransferResult.RulesUnavailable, null) to PassingOn.Note.RulesUnavailable,
             HandoverAnswer(SuperAdminTransferResult.Failed("refused"), null) to PassingOn.Note.NotPassedOn("refused"),
             HandoverAnswer(SuperAdminTransferResult.Failed("refused"), handOver) to PassingOn.Note.NotPassedOn("refused"),
+            HandoverAnswer(SuperAdminTransferResult.Refused, null) to PassingOn.Note.Refused,
+            HandoverAnswer(SuperAdminTransferResult.Refused, handOver) to PassingOn.Note.Refused,
             HandoverAnswer(SuperAdminTransferResult.NoLongerASuccessor, null) to PassingOn.Note.ChooseAnAdministrator,
             HandoverAnswer(SuperAdminTransferResult.NoLongerASuccessor, handOver) to PassingOn.Note.ChooseAnAdministrator,
             HandoverAnswer(SuperAdminTransferResult.Unconfirmed, handOver) to PassingOn.Note.StillSuperAdmin,

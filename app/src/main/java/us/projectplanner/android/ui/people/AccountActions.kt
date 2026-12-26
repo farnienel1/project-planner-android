@@ -138,6 +138,7 @@ interface AccountActionWords {
     val superAdminUnconfirmed: String
     val onlyTheSuperAdmin: String
     val chooseAnAdministrator: String
+    val superAdminRefused: String
     val rules: String
 }
 
@@ -154,6 +155,7 @@ internal class ResourceAccountActionWords(private val resources: android.content
     override val superAdminUnconfirmed get() = resources.getString(R.string.super_admin_unconfirmed)
     override val onlyTheSuperAdmin get() = resources.getString(R.string.super_admin_only)
     override val chooseAnAdministrator get() = resources.getString(R.string.super_admin_choose_administrator)
+    override val superAdminRefused get() = resources.getString(R.string.super_admin_refused)
     override val rules get() = resources.getString(R.string.engine_failed)
 }
 
@@ -368,6 +370,7 @@ class AccountActionsController(
                 SuperAdminTransferResult.Changed -> engine.superAdminChangedText(JsonObject(mapOf("firstName" to JsonPrimitive(next.name), "email" to JsonPrimitive(next.email)))) ?: words.rules
                 SuperAdminTransferResult.Offline -> offlineWords
                 SuperAdminTransferResult.RulesUnavailable -> words.rules
+                SuperAdminTransferResult.Refused -> words.superAdminRefused
                 SuperAdminTransferResult.NoLongerSuperAdmin -> words.onlyTheSuperAdmin
                 SuperAdminTransferResult.NoLongerASuccessor -> words.chooseAnAdministrator
                 SuperAdminTransferResult.Unconfirmed -> words.superAdminUnconfirmed

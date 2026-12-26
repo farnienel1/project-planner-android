@@ -48,19 +48,21 @@ data class PassingOn(
         data object CheckFailed : Note
         data object ChooseAnAdministrator : Note
         data object RulesUnavailable : Note
+        /** The rulebook refused it: nothing was changed. */
+        data object Refused : Note
         data class NotPassedOn(val why: String) : Note
     }
 }
 
 /**
- * The next Super Admin, chosen on Delete my account (A22, web's `HandoverSuperAdminDialog`). [passOn] is the transfer and a
- * look at the server after it, [check] that look alone. The Delete button comes only through [started], with what the server
+ * The next Super Admin, chosen on Delete my account (A22, web's `HandoverSuperAdminDialog`). [passOn] is the transfer (after
+ * making them an administrator, for [SuperAdminSuccessor.makeAdmin]) and a look at the server after it, [check] that look alone. The Delete button comes only through [started], with what the server
  * has; while it could not be asked the page is [PassingOn.unsure], also on the next visit.
  */
 class DeleteHandoverController(
     private val scope: CoroutineScope,
     private val state: MutableStateFlow<PassingOn>,
-    private val passOn: suspend (successorId: String) -> HandoverAnswer,
+    private val passOn: suspend (next: SuperAdminSuccessor) -> HandoverAnswer,
     private val check: suspend () -> DeletionStart?,
     private val started: (DeletionStart) -> Unit,
 ) : SuperAdminChoosing {
@@ -76,7 +78,7 @@ class DeleteHandoverController(
         val next = state.value.next ?: return
         if (state.value.unsure) return
         once {
-            val answer = passOn(next.id)
+            val answer = passOn(next)
             Feedback.saved(answer.result == SuperAdminTransferResult.Changed)
             after(answer, next.shownName)
         }
@@ -107,6 +109,7 @@ class DeleteHandoverController(
         val (result, start) = answer
         val why = when (result) {
             SuperAdminTransferResult.RulesUnavailable -> PassingOn.Note.RulesUnavailable
+            SuperAdminTransferResult.Refused -> PassingOn.Note.Refused
             SuperAdminTransferResult.NoLongerASuccessor -> PassingOn.Note.ChooseAnAdministrator
             is SuperAdminTransferResult.Failed -> PassingOn.Note.NotPassedOn(result.message)
             else -> null
@@ -188,5 +191,6 @@ private fun noteText(note: PassingOn.Note): String = when (note) {
     PassingOn.Note.CheckFailed -> stringResource(R.string.delete_account_check_failed)
     PassingOn.Note.ChooseAnAdministrator -> stringResource(R.string.super_admin_choose_administrator)
     PassingOn.Note.RulesUnavailable -> stringResource(R.string.engine_failed)
+    PassingOn.Note.Refused -> stringResource(R.string.super_admin_refused)
     is PassingOn.Note.NotPassedOn -> stringResource(R.string.super_admin_not_passed_on, note.why)
 }

@@ -139,6 +139,44 @@ class DeleteMyAccountContentTest {
         rule.onNodeWithTag("deleteMyAccount.submit").assertIsEnabled()
     }
 
+    /** 1.196.0: the members who can be made an administrator stand under their own words, and each has the question of its own. */
+    @Test fun aMemberCanBeMadeTheNextSuperAdmin() {
+        val question = SuperAdminQuestion("Change Super Admin?", "Mel Crew will become an administrator and the Super Admin.", "Cancel", "Change Super Admin")
+        val mel = SuperAdminSuccessor("m1", "Mel Crew", "mel@x.test", question, makeAdmin = true)
+        val words = "You need another administrator first."
+        var form by mutableStateOf(DeleteAccountForm().withStart(DeletionStart.Handover(handover, SuperAdminChange(listOf(bea), words, "The rulebook's line.", listOf(mel)))))
+        val passed = mutableListOf<SuperAdminSuccessor>()
+        val actions = object : SuperAdminChoosing {
+            override fun openSuperAdminPicker() { form = form.copy(passing = PassingOn(picking = true)) }
+            override fun pickSuperAdmin(successor: SuperAdminSuccessor) { form = form.copy(passing = PassingOn(next = successor)) }
+            override fun changeSuperAdmin() { passed += form.passing.next!! }
+        }
+        val picker = "deleteMyAccount.superAdminPicker"
+        rule.setContent { DeleteMyAccountContent(form, blocked = null, onBack = {}, actions = DeleteAccountActions(superAdmin = actions)) }
+        scrollTo("deleteMyAccount.changeSuperAdminRow")
+        rule.onNodeWithTag("deleteMyAccount.changeSuperAdminRow").performClick()
+        rule.onNodeWithText("MAKE ONE OF THESE ADMINS THE SUPER ADMIN").assertIsDisplayed()
+        rule.onNodeWithTag("$picker.person.b1").assertIsDisplayed()
+        rule.onNodeWithText("OR MAKE A MEMBER AN ADMIN AND THE SUPER ADMIN").assertIsDisplayed()
+        rule.onNodeWithTag("$picker.person.m1").assertTextEquals("Mel Crew", "mel@x.test").performClick()
+        rule.onNodeWithTag("deleteMyAccount.changeSuperAdmin.message").assertTextEquals(question.message)
+        rule.onNodeWithTag("deleteMyAccount.changeSuperAdmin").performClick()
+        rule.runOnIdle { assertEquals(listOf(mel), passed) }
+
+        // No administrator: it says so, and the members are still there. Nobody at all: the sentence alone, as before.
+        rule.runOnIdle { form = DeleteAccountForm().withStart(DeletionStart.Handover(handover, SuperAdminChange(emptyList(), words, "", listOf(mel)))).copy(passing = PassingOn(picking = true)) }
+        rule.onNodeWithTag("$picker.empty").assertTextEquals(words)
+        rule.onNodeWithTag("$picker.person.m1").assertIsDisplayed()
+        rule.runOnIdle { form = DeleteAccountForm().withStart(DeletionStart.Handover(handover, SuperAdminChange(emptyList(), words, ""))).copy(passing = PassingOn(picking = true)) }
+        rule.onNodeWithTag("$picker.empty").assertTextEquals(words)
+        rule.onNodeWithText("OR MAKE A MEMBER AN ADMIN AND THE SUPER ADMIN").assertDoesNotExist()
+
+        // Refused by the rulebook: nothing was changed, and it says so.
+        rule.runOnIdle { form = form.copy(passing = PassingOn(note = PassingOn.Note.Refused)) }
+        scrollTo("deleteMyAccount.handoverNote")
+        rule.onNodeWithTag("deleteMyAccount.handoverNote").assertTextEquals("Could not change super admin. You are still the Super Admin.")
+    }
+
     /** Another of their companies has to be handed over first: it is named, and nothing is chosen for it here. */
     @Test fun anotherCompanyToHandOverIsNamed() {
         var form by mutableStateOf(DeleteAccountForm("o1").withStart(DeletionStart.Delete).after(DeletionOutcome.Handover(handover, "o2", "Second Co")))
