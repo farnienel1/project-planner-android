@@ -53,6 +53,8 @@ import us.projectplanner.android.rulebook.warningsEmptyTitle
 import us.projectplanner.android.rulebook.warningsPriorityLegendText
 import us.projectplanner.android.rulebook.warningsWeakSignalSeconds
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /** One booking on a clash card, in the rulebook's words (`WarningCard.entries`). */
 data class ClashBooking(
@@ -479,19 +481,16 @@ class WarningsData(
      * [online] has no default: a caller that left it out would be treated as always online.
      * [cards]: also build the page's cards and their Dismiss ([WarningCards]); Home only counts, so it does not ask.
      *
-     * Once a whole list is out, changes that come together are scanned once ([changesTogether]): every row that lands in a
-     * list would otherwise start the scan again. An approval or a dismissal is answered at once, as before.
+     * Once a whole list is out, changes that come together are scanned once ([scannedTogether]).
      */
-    fun clashes(direction: String, online: Flow<Boolean>, cards: Boolean = false): Flow<WarningsState> = flow {
-        val inputs: List<Flow<Any?>> = listOf(
+    fun clashes(direction: String, online: Flow<Boolean>, cards: Boolean = false): Flow<WarningsState> = scannedTogether(
+        listOf(
             org.viewer, sources.organizationDocument, org.users, org.operatives, org.managers, org.bookings,
             org.managerBookings, org.jobs, sources.decisions, sources.midnight, sources.dismissedWarnings, materials,
             org.leave, bankHolidays,
-        )
-        // For this collection: written where the list is shown, read where the scan runs.
-        val listed = AtomicBoolean(false)
-        val scan = combine(inputs) { it.toList() }
-            .changesTogether(listed::get) { before, now -> before[DECISIONS] !== now[DECISIONS] || before[DISMISSED] !== now[DISMISSED] }
+        ),
+    ) { inputs ->
+        val scan = inputs
             .mapLatest { values -> build(direction, values, cards) }
             // A large organisation's scan (hundreds of people over a payment run) stays off the main thread.
             .flowOn(Dispatchers.Default)
@@ -502,7 +501,7 @@ class WarningsData(
             .let { if (cards) WarningCards.with(engine, it, listener.retryAsks) else it }
             .distinctUntilChanged()
         val seconds = flow { emit(engine.warningsWeakSignalSeconds()) }.startedAgain(listener.retryAsks) { it == null }
-        emitAll(waitForServer(scan, online, seconds).onEach { if (wholeList(it)) listed.set(true) })
+        waitForServer(scan, online, seconds)
     }
 
     /** What [build] made, and `materialCutOffWarningRows`' input without `now` (null: nothing to ask). */
@@ -896,23 +895,35 @@ class WarningsData(
         private const val DECISIONS = 8
         private const val DISMISSED = 10
 
-        /** How close together changes count as one. Timing only: what the scan says is the rulebook's. */
+        /** How close together changes count as one, and how long one may wait for the next. Timing only: what the scan says is the rulebook's. */
         internal const val CHANGES_TOGETHER_MS = 300L
+        internal const val CHANGES_WAIT_AT_MOST_MS = 1_000L
 
         /**
-         * This flow, with values less than [CHANGES_TOGETHER_MS] apart passed on as one, the last. Until [after] says so every
-         * value goes on at once, so a first list is never held back; so does one that is [atOnce] beside the value before it.
+         * [scan] over [inputs] ([clashes]', in its order), told of changes that come together as one, the last: every row that
+         * lands in a list would otherwise start it again. Changes that keep coming are passed on every [CHANGES_WAIT_AT_MOST_MS].
+         * At once, as if nothing were held: everything until [scan] has given a [wholeList], and an approval or a dismissal.
          */
         @OptIn(FlowPreview::class)
-        internal fun <T : Any> Flow<T>.changesTogether(after: () -> Boolean, atOnce: (before: T, now: T) -> Boolean): Flow<T> = flow {
-            var before: T? = null
-            emitAll(
-                debounce { now ->
+        internal fun scannedTogether(
+            inputs: List<Flow<Any?>>,
+            time: TimeSource = TimeSource.Monotonic,
+            scan: (Flow<List<Any?>>) -> Flow<WarningsState>,
+        ): Flow<WarningsState> = flow {
+            // For this collection: written where the list is shown, read where the scan runs.
+            val listed = AtomicBoolean(false)
+            var before: List<Any?>? = null
+            var waiting: TimeMark? = null
+            val changes = combine(inputs) { it.toList() }
+                .debounce { now ->
                     val last = before
                     before = now
-                    if (last == null || !after() || atOnce(last, now)) 0L else CHANGES_TOGETHER_MS
-                },
-            )
+                    if (last == null || !listed.get() || last[DECISIONS] !== now[DECISIONS] || last[DISMISSED] !== now[DISMISSED]) return@debounce 0L
+                    val since = waiting ?: time.markNow().also { waiting = it }
+                    (CHANGES_WAIT_AT_MOST_MS - since.elapsedNow().inWholeMilliseconds).coerceIn(0L, CHANGES_TOGETHER_MS)
+                }
+                .onEach { waiting = null }
+            emitAll(scan(changes).onEach { if (wholeList(it)) listed.set(true) })
         }
 
         /** Whether [state] is a first whole list: no check still waits for its own inputs, and it is not only this phone's copy. */
