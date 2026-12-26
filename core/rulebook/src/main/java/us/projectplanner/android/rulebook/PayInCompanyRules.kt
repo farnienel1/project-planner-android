@@ -16,14 +16,6 @@ private suspend fun RulebookEngine.ask(function: String, vararg input: Pair<Stri
         ?.takeUnless { it.isString }?.booleanOrNull
 
 /**
- * `payKeptInCompanyProfile({ organizationId, homeOrganizationId, privatePay })`: whether this company keeps the person's pay
- * on its own `payProfiles/{id}`. Its answer goes in the place of [privatePay] wherever one person's pay is read or saved
- * (`payEditorStartingValues`, `homeCompanyEditRefusal`, `sharedDocumentPayWrite`). Null: no answer.
- */
-suspend fun RulebookEngine.payKeptInCompanyProfile(organizationId: String, homeOrganizationId: JsonElement?, privatePay: Boolean): Boolean? =
-    ask("payKeptInCompanyProfile", "organizationId" to JsonPrimitive(organizationId), "homeOrganizationId" to homeOrganizationId, "privatePay" to JsonPrimitive(privatePay))
-
-/**
  * `employmentTypeNotChosen({ organizationId, homeOrganizationId, employmentType })`: nobody has chosen a type for this person
  * in this company, which is shown as [employmentTypeNotSetLabel]. [employmentType] as stored, null for none, and only once
  * this company's pay for them has been read. Null: no answer.

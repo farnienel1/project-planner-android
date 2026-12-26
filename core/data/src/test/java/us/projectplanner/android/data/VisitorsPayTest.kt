@@ -195,7 +195,7 @@ class VisitorsPayTest {
             val copy = a[0].jsonObject.getValue("sheet").jsonObject["weeklyReportOverride"] as? JsonObject
             val labour = (copy?.get("lines") ?: a[0].jsonObject.getValue("payrollLines")).jsonArray.sumOf { it.jsonObject.getValue("amount").jsonPrimitive.doubleOrNull!! }
             val totals = figuresObj("labour" to labour, "priceWork" to 0, "expenses" to 0, "extras" to 0, "submittedExtras" to 0, "total" to labour)
-            figuresObj("totals" to totals, "extrasLabel" to "Extras", "extras" to 0, "extrasWas" to null, "note" to null)
+            figuresObj("totals" to totals, "extrasLabel" to "Extras", "extras" to 0, "extrasShown" to false, "extrasWas" to null, "note" to null)
         },
         "formatMoney" to { a -> JsonPrimitive("£%.2f".format(java.util.Locale.UK, a[0].jsonPrimitive.doubleOrNull)) },
     )
