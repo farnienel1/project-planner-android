@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.settings
 import us.projectplanner.android.data.CompanyToDelete
 import us.projectplanner.android.data.DeletionOutcome
 import us.projectplanner.android.data.DeletionStart
+import us.projectplanner.android.data.SuperAdminChange
 
 /**
  * The Delete my account page (A22, iOS `DeleteMyAccountView`) for one moment: what was typed, what the rulebook said
@@ -30,19 +31,27 @@ data class DeleteAccountForm(
     val deleting: Boolean = false,
     /** iOS `showsDeleteButton`. */
     val showsDelete: Boolean = true,
+    /** Who may take over as Super Admin, under [handover]; null: not offered here. */
+    val superAdmin: SuperAdminChange? = null,
+    /** Passing Super Admin on from this page. */
+    val passing: PassingOn = PassingOn(),
 ) {
     /** iOS: the button is pressable whenever it is shown and nothing is being sent; the checks run on the press. */
-    val canPress: Boolean get() = !loading && !rulesUnavailable && showsDelete && !deleting
+    val canPress: Boolean get() = !loading && !rulesUnavailable && showsDelete && !deleting && !passing.busy && !passing.unsure
+
+    /** "Change Super Admin" is offered: not while nobody knows whether it was already passed on. */
+    val offersSuperAdmin: Boolean get() = handover != null && superAdmin != null && !passing.unsure
 
     /** Any field typed in, so typed passwords are cleared on leaving. */
     val dirty: Boolean get() = confirmation.isNotEmpty() || password.isNotEmpty() || typedNames.values.any { it.isNotEmpty() }
 
     /** iOS `loadDeletionPath`. */
     fun withStart(start: DeletionStart): DeleteAccountForm = when (start) {
-        DeletionStart.Delete -> copy(loading = false)
-        is DeletionStart.Handover -> copy(loading = false, handover = start.message, showsDelete = false)
+        // A hand-over from this page has been done: the sentence goes and the Delete button comes.
+        DeletionStart.Delete -> copy(loading = false, handover = null, superAdmin = null, showsDelete = true)
+        is DeletionStart.Handover -> copy(loading = false, handover = start.message, superAdmin = start.change, showsDelete = false)
         is DeletionStart.WithCompany -> copy(
-            loading = false,
+            loading = false, handover = null, superAdmin = null, showsDelete = true,
             companyMessage = start.message,
             companies = if (companies.any { it.orgId == start.company.orgId }) companies else companies + start.company,
         )

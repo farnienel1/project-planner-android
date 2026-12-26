@@ -9,8 +9,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import us.projectplanner.android.rulebook.EditUserSections
-import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.text
 
 /**
@@ -39,22 +37,40 @@ class SuperAdminTransferRulesEmulatorTest {
         assertEquals(listOf("Bea", "Ada"), now.map { it.text("firstName") })
     }
 
+    /** Delete my account (parity A22): the Super Admin is offered the other administrator, passes it on, and only then may go. */
+    @Test fun theAccountMayGoOnceSuperAdminIsPassedOn() = runBlocking {
+        assumeTrue(WriterRulesRig.SKIPPED, WriterRulesRig.emulatorsUp)
+        val rig = WriterRulesRig("leaving")
+        rig.organisation()
+        val ada = rig.person("ada", "admin", extra = rigObj("isSuperAdmin" to true, "passwordSet" to true))
+        val bea = rig.person("bea", "admin", extra = rigObj("passwordSet" to true))
+        rig.seed("organizations", rig.org, rigObj("name" to rig.orgName, "country" to "GB", "creatorUserId" to ada.uid))
+
+        val reads = FirestoreUserDeleteReads(TestEngine.engine, ada.db)
+        val transfers = SuperAdminTransfer(TestEngine.engine, rig.writer(ada.db), reads, MutableStateFlow(true))
+        val handover = AccountDeletionHandover(TestEngine.engine, AccountDeleter(TestEngine.engine, NoBackend), transfers, reads)
+        val session = rig.session(ada)
+        val before = handover.check(session, everyone(rig)) as DeletionStart.Handover
+        assertEquals(listOf(bea.uid), before.change!!.successors.map { it.id })
+        // The session still holds Ada as the Super Admin she was: only the server's documents count.
+        assertEquals(HandoverAnswer(SuperAdminTransferResult.Changed, DeletionStart.Delete), handover.handOver(session, everyone(rig), bea.uid))
+        assertEquals(bea.uid, creator(rig, bea))
+    }
+
+    private object NoBackend : AccountDeletionBackend {
+        override suspend fun checkPassword(password: String) = error("nothing is deleted here")
+        override suspend fun idToken() = error("nothing is deleted here")
+        override suspend fun post(token: String, body: String) = error("nothing is deleted here")
+        override suspend fun loginIsGone() = error("nothing is deleted here")
+    }
+
+    private fun everyone(rig: WriterRulesRig) = rig.people.map { JsonObject(it.document + ("id" to JsonPrimitive(it.uid))) }
+
     private suspend fun creator(rig: WriterRulesRig, who: WriterRulesRig.Person) = rig.stored(who.db, "organizations/${rig.org}")!!.text("creatorUserId")
 
     private suspend fun transfer(rig: WriterRulesRig, from: WriterRulesRig.Person, to: WriterRulesRig.Person): SuperAdminTransferResult {
         val session = rig.session(from)
         return SuperAdminTransfer(TestEngine.engine, rig.writer(from.db), FirestoreUserDeleteReads(TestEngine.engine, from.db), MutableStateFlow(true))
-            .transfer(session, page(session.userDocument, rig.people.map { JsonObject(it.document + ("id" to JsonPrimitive(it.uid))) }), to.uid)
+            .transfer(session, everyone(rig), to.uid)
     }
-
-    /** The person's own Edit user page, as far as the transfer reads it. */
-    private fun page(me: JsonObject, everyone: List<JsonObject>) = EditUserState.Ready(
-        summary = PersonState.Ready(me, "Admin", "", "active", "—", "—", ProfilePay.Hidden, emptyList(), false, 0, false),
-        stored = me, person = me, roster = everyone, storedRoster = everyone, members = null, level = "admin", isSelf = true, viewerIsAdmin = true, ghost = false,
-        superAdmin = true, canEdit = true, sections = EditUserSections(true, true, true, true, true, true, true), canChangeLineManager = false, canWriteName = true,
-        permissionRows = emptyList(), candidates = emptyList(), selectedLineManagerIds = emptyList(), hasNoLineManager = false,
-        lineManagerOptions = LineManagerOptions(required = false, allowsNoLineManager = true, noLineManagerLabel = "", noLineManagerHelp = ""),
-        outOfSyncMessage = null, repairLevel = null, allowance = AllowanceToggle("", "", "", on = true), sensitive = SensitiveFields.HeldByAdmin(""), active = true,
-        lineManagerLockedMessage = "", adminLockedMessage = "", nameRefusedMessage = "", onlineOnlyMessage = "", pendingSyncLabel = "", offline = false,
-    )
 }

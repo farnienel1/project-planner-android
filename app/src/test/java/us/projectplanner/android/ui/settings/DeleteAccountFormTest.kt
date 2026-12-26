@@ -8,6 +8,8 @@ import org.junit.Test
 import us.projectplanner.android.data.CompanyToDelete
 import us.projectplanner.android.data.DeletionOutcome
 import us.projectplanner.android.data.DeletionStart
+import us.projectplanner.android.data.SuperAdminChange
+import us.projectplanner.android.data.SuperAdminSuccessor
 
 /** The Delete my account page's state (A22) as iOS `DeleteMyAccountView` changes it. */
 class DeleteAccountFormTest {
@@ -75,6 +77,39 @@ class DeleteAccountFormTest {
         assertTrue(form.pressRulesUnavailable)
         assertTrue(form.canPress)
         assertFalse(form.after(DeletionOutcome.Refused("x")).pressRulesUnavailable)
+    }
+
+    private val change = SuperAdminChange(listOf(SuperAdminSuccessor("b1", "Bea Boss", "bea@x.test")), "Nobody yet.")
+
+    /** Handed over: the sentence and the choice go, the button comes, and what was typed stays. */
+    @Test fun afterTheHandoverTheButtonComes() {
+        val asked = DeleteAccountForm().withStart(DeletionStart.Handover("Hand over.", change)).copy(password = "secret-1")
+        assertTrue(asked.offersSuperAdmin)
+        assertFalse(asked.canPress)
+        val done = asked.withStart(DeletionStart.Delete)
+        assertNull(done.handover)
+        assertFalse(done.offersSuperAdmin)
+        assertTrue(done.canPress)
+        assertEquals("secret-1", done.password)
+        // Everybody else left meanwhile: the company goes with the account, so its name is asked for.
+        val alone = asked.withStart(DeletionStart.WithCompany("Also the organisation.", acme))
+        assertNull(alone.handover)
+        assertEquals(listOf(acme), alone.companies)
+        assertTrue(alone.canPress)
+    }
+
+    /** While it is sent, or nobody knows whether it was, the account cannot be deleted nor another one chosen. */
+    @Test fun whileTheHandoverIsNotKnownNothingCanBePressed() {
+        val asked = DeleteAccountForm().withStart(DeletionStart.Handover("Hand over.", change))
+        assertFalse(asked.copy(passing = PassingOn(unsure = true)).offersSuperAdmin)
+        val free = DeleteAccountForm().withStart(DeletionStart.Delete)
+        assertFalse(free.copy(passing = PassingOn(busy = true)).canPress)
+        assertFalse(free.copy(passing = PassingOn(unsure = true)).canPress)
+    }
+
+    @Test fun aHandoverWithoutChoicesOffersNone() {
+        assertFalse(DeleteAccountForm().withStart(DeletionStart.Handover("Hand over.")).offersSuperAdmin)
+        assertFalse(DeleteAccountForm().withStart(DeletionStart.Delete).after(DeletionOutcome.Handover("Hand over.", "o2")).offersSuperAdmin)
     }
 
     @Test fun anythingTypedIsDirty() {

@@ -12,4 +12,14 @@
     <string name="delete_account_password">Current password</string>
     <string name="delete_account_button">Delete my account</string>
     <string name="delete_account_deleting">Deleting…</string>
+    <!-- A Super Admin chooses the next one on this page; the list and the question are strings_account_actions'. -->
+    <string name="delete_account_passing_on">Changing the Super Admin…</string>
+    <string name="delete_account_checking_handover">Checking who is Super Admin…</string>
+    <string name="delete_account_passed_on">%1$s is now the Super Admin. You can delete your account now.</string>
+    <string name="delete_account_passed_on_unchecked">%1$s is now the Super Admin. Check again before you delete your account.</string>
+    <string name="delete_account_may_delete">You can delete your account now.</string>
+    <string name="delete_account_not_passed_on">You are still the Super Admin. Choose who takes over.</string>
+    <string name="delete_account_unconfirmed">The connection dropped while this was being sent, so the Super Admin may already be changed. Check again before you delete your account.</string>
+    <string name="delete_account_check_failed">Couldn\'t check who is Super Admin. Try again.</string>
+    <string name="delete_account_check_again">Check again</string>
 </resources>

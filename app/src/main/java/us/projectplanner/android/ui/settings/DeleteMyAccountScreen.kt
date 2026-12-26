@@ -55,13 +55,18 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.R
 import us.projectplanner.android.data.AccountDeleter
 import us.projectplanner.android.data.AccountDeletionRunner
+import us.projectplanner.android.data.AccountHandingOver
 import us.projectplanner.android.data.DeletionOutcome
 import us.projectplanner.android.data.DeletionStart
 import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SuperAdminSuccessor
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
@@ -72,6 +77,8 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.barButtonFontSize
 import us.projectplanner.android.ui.components.rememberTypedText
+import us.projectplanner.android.ui.people.SuperAdminChoosing
+import us.projectplanner.android.ui.people.SuperAdminDialogs
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.util.UUID
 import javax.inject.Inject
@@ -85,6 +92,9 @@ import javax.inject.Inject
  * [AccountDeletionRunner]: one at a time, shown as "Deleting…" on every visit until it answers, and after the server
  * deletes the login this phone's queue is cleared and the person is signed out (iOS `finishDeletedLogin`) even if the
  * page has gone.
+ *
+ * A Super Admin of a company with other people chooses the next one here ([DeleteHandoverController]; web's dialog), and the
+ * Delete button comes only once the server says it was passed on. A gate has no roster, so there the sentence stands alone.
  */
 @HiltViewModel
 class DeleteMyAccountViewModel @Inject constructor(
@@ -93,11 +103,16 @@ class DeleteMyAccountViewModel @Inject constructor(
     private val gate: OfflineGate,
     private val connectivity: Connectivity,
     private val engine: RulebookEngine,
+    private val handingOver: AccountHandingOver,
 ) : ViewModel() {
     private val formState = MutableStateFlow(DeleteAccountForm())
 
+    /** Choosing the next Super Admin; null at a gate, which has no roster. */
+    private var handover: DeleteHandoverController? = null
+    private val passing = MutableStateFlow(PassingOn())
+
     /** The page; "Deleting…" whenever a press is being sent, from this visit or an earlier one. */
-    val form: StateFlow<DeleteAccountForm> = combine(formState, runner.deleting) { f, sending -> f.copy(deleting = sending) }
+    val form: StateFlow<DeleteAccountForm> = combine(formState, runner.deleting, passing) { f, sending, on -> f.copy(deleting = sending, passing = on) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, formState.value.copy(deleting = runner.deleting.value))
 
     private val blockedState = MutableStateFlow<String?>(null)
@@ -106,6 +121,7 @@ class DeleteMyAccountViewModel @Inject constructor(
     val blocked: StateFlow<String?> = blockedState.asStateFlow()
 
     private var uid: String? = null
+    private var organizationId: String? = null
 
     /** What the rulebook said before anything was typed; kept so a new visit starts from it. */
     private var start: DeletionStart? = null
@@ -122,6 +138,16 @@ class DeleteMyAccountViewModel @Inject constructor(
         uid = session.uid
         watchOffline()
         val org = shared.organization(session)
+        handover = DeleteHandoverController(
+            viewModelScope, passing,
+            // Everyone who is on the roster, those at home in another company too, before anybody is left out of it.
+            passOn = { successor -> handingOver.handOver(session, org.storedPeople(), successor) },
+            check = { handingOver.check(session, org.storedPeople()) },
+        ) { answer ->
+            start = answer
+            formState.update { it.withStart(answer) }
+        }
+        organizationId = session.organizationId
         startJob = viewModelScope.launch {
             flow { emit(startOf(session, shared, org)) }
                 // "Couldn't load the rules — try again" has its Try again: the same question once more.
@@ -132,6 +158,10 @@ class DeleteMyAccountViewModel @Inject constructor(
                 }
         }
     }
+
+    private suspend fun OrganizationData.storedPeople(): List<JsonObject> =
+        (withTimeoutOrNull(WHOLE_ROSTER_WAIT_MILLIS) { storedRoster.first { it.whole } } ?: storedRoster.first())
+            .rows.documents.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
 
     private suspend fun startOf(session: Session, shared: SessionDataViewModel, org: OrganizationData): DeletionStart {
         val (users, orgRows) = combine(org.users, shared.listener.listenOrganization(session.organizationId)) { u, o -> u to o }
@@ -193,6 +223,7 @@ class DeleteMyAccountViewModel @Inject constructor(
      */
     fun discard() {
         discards++
+        handover?.leave()
         val known = start
         formState.value = if (known == null) DeleteAccountForm() else DeleteAccountForm().withStart(known)
     }
@@ -214,9 +245,30 @@ class DeleteMyAccountViewModel @Inject constructor(
             // Deleted: the runner has already cleared the queue and signed out; the page is about to go.
             if (outcome == DeletionOutcome.Deleted) formState.value = DeleteAccountForm()
             // A visit left since the press does not get the answer (its fields were cleared).
-            else if (generation == discards) formState.update { it.after(outcome) }
+            else if (generation == discards) {
+                formState.update { it.after(outcome) }
+                // The server names this company after all: who may take over is looked up. Another one is handed over from there.
+                if (outcome is DeletionOutcome.Handover && outcome.organizationId != null && outcome.organizationId.equals(organizationId, ignoreCase = true)) handover?.lookUpChoices()
+            }
         }
         if (sent) formState.update { it.copy(message = null, pressRulesUnavailable = false) }
+    }
+
+    /** "Change Super Admin" on this page. */
+    val superAdmin: SuperAdminChoosing = object : SuperAdminChoosing {
+        override fun openSuperAdminPicker() { if (form.value.offersSuperAdmin && blockedState.value == null) handover?.openSuperAdminPicker() }
+        override fun closeSuperAdminPicker() { handover?.closeSuperAdminPicker() }
+        override fun pickSuperAdmin(successor: SuperAdminSuccessor) { handover?.pickSuperAdmin(successor) }
+        override fun cancelSuperAdminChange() { handover?.cancelSuperAdminChange() }
+        override fun changeSuperAdmin() { if (form.value.offersSuperAdmin && blockedState.value == null) handover?.changeSuperAdmin() }
+    }
+
+    fun checkHandoverAgain() {
+        if (blockedState.value == null) handover?.checkAgain()
+    }
+
+    private companion object {
+        const val WHOLE_ROSTER_WAIT_MILLIS = 8_000L
     }
 }
 
@@ -226,6 +278,9 @@ data class DeleteAccountActions(
     val onPassword: (String) -> Unit = {},
     val onCompanyName: (String, String) -> Unit = { _, _ -> },
     val onDelete: () -> Unit = {},
+    val superAdmin: SuperAdminChoosing = object : SuperAdminChoosing {},
+    /** Looks up again whether Super Admin was passed on. */
+    val onCheckHandover: () -> Unit = {},
 )
 
 /** Settings › Personal › Delete my account (iOS `NavigationLink { DeleteMyAccountView() }`). */
@@ -258,7 +313,7 @@ private fun DeleteMyAccountPage(viewModel: DeleteMyAccountViewModel, onBack: () 
             viewModel.discard()
             onBack()
         },
-        actions = DeleteAccountActions(viewModel::confirmationChanged, viewModel::passwordChanged, viewModel::companyNameChanged, viewModel::delete),
+        actions = DeleteAccountActions(viewModel::confirmationChanged, viewModel::passwordChanged, viewModel::companyNameChanged, viewModel::delete, viewModel.superAdmin, viewModel::checkHandoverAgain),
         closeButton = closeButton,
     )
 }
@@ -276,6 +331,9 @@ internal fun DeleteMyAccountContent(
     // A gate draws this page outside `PageHost`, which makes the keyboard's room for every page over the tabs. Under it the
     // room is already taken, so it is never counted twice.
     Box(Modifier.imePadding(), propagateMinConstraints = true) { DeleteMyAccountList(form, blocked, onBack, actions, closeButton) }
+    if (form.offersSuperAdmin) {
+        SuperAdminDialogs(form.superAdmin, form.passing.picking, form.passing.next, enabled = blocked == null && !form.passing.busy, actions.superAdmin, "deleteMyAccount")
+    }
 }
 
 @Composable
@@ -316,6 +374,7 @@ private fun DeleteMyAccountList(
             RulesUnavailableRow("deleteMyAccount", modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = PPInk.RedText, style = SettingsText.Subheadline)
         }
         form.handover?.let { text -> item { RedLine(text, "deleteMyAccount.handoverRequired") } }
+        handoverRows(form, enabled = blocked == null, actions)
         if (form.companies.isNotEmpty()) {
             form.companyMessage?.let { text ->
                 item {
@@ -380,7 +439,7 @@ private fun DeleteMyAccountList(
 }
 
 @Composable
-private fun RedLine(text: String, tag: String) {
+internal fun RedLine(text: String, tag: String) {
     Text(
         text,
         style = SettingsText.Subheadline,

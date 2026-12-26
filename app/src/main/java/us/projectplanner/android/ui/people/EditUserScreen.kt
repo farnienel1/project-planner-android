@@ -232,7 +232,7 @@ internal fun EditUserContent(
     ready?.let { EditUserDialogs(it, actions, tag) }
     if (ready != null) {
         AppAccessDialog(account, accountActions, tag)
-        SuperAdminDialogs(account, accountActions, tag)
+        SuperAdminDialogs(account.superAdmin, account.pickingSuperAdmin, account.nextSuperAdmin, enabled = account.online && !account.busy, accountActions, tag)
     }
     ProfilePhotoDialogs(photo.state, photo.onTakePhoto, photo.onPhotoLibrary, photo.onCloseChoice, photo.onDismissAlert, "editUserDialogModifier")
 }
