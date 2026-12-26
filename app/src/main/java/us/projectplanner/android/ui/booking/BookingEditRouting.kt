@@ -107,10 +107,19 @@ object BookingEditRouting {
          * after a delete on Daily Overview, My Schedule or the job grid ([BookingDeleteWarning]).
          */
         data class DeletedWithWarning(val warning: String) : Outcome
+
+        /**
+         * A firm's booking not deleted, for [why], with its editor open: the editor stays and says what it has to say
+         * itself, so the page shows nothing. Only the app says it, once the page has closed ([lateReason]).
+         */
+        data class NotDeletedInEditor(val why: Message) : Outcome
     }
 
-    /** One notice to show once (a new [id] each time, so two identical messages both show). */
-    data class Notice(val id: Long, val outcome: Outcome)
+    /**
+     * One notice to show once (a new [id] each time, so two identical messages both show). [about]: whose booking and which
+     * day, when it is what a save or a delete came to; null for anything else the page says.
+     */
+    data class Notice(val id: Long, val outcome: Outcome, val about: String? = null)
 
     enum class MessageKind { SAVED, PENDING_SYNC, DELETED, TEXT, NOT_ALLOWED, UNREADABLE, RULES_UNAVAILABLE, NOT_SAVED }
 
@@ -135,8 +144,11 @@ object BookingEditRouting {
     fun editOutcome(result: BookingEditResult, target: BookingEditTarget): Outcome {
         val outcome = saveOutcome(result)
         if (outcome !is Outcome.Message || outcome.kind !in REFUSED) return outcome
-        return Outcome.NotSaved(listOf(target.personName, target.dayLabel).filter { it.isNotBlank() }.joinToString(", "), outcome)
+        return Outcome.NotSaved(target.about, outcome)
     }
+
+    /** Edit booking's save on Daily Overview and My Schedule that had leave to ask about and whose page had been left: nothing was saved. */
+    fun notAsked(target: BookingEditTarget): Outcome = Outcome.NotSaved(target.about, Outcome.Message(MessageKind.NOT_SAVED))
 
     /** The kinds of a save or delete the app or the server refused: nothing was changed. */
     val REFUSED = setOf(MessageKind.TEXT, MessageKind.NOT_ALLOWED, MessageKind.UNREADABLE, MessageKind.NOT_SAVED)

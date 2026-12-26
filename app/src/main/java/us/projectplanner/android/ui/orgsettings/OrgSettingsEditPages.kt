@@ -449,6 +449,12 @@ private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditB
                 EditField(stringResource(R.string.org_edit_county), d.county, "$tag.county", enabled) { actions.company(d.copy(county = it)) }
                 // iOS `UKPostcodeText.inputValue` while typing: the rulebook's `postcodeInputValue`.
                 EditField(stringResource(R.string.org_edit_postcode), d.postcode, "$tag.postcode", enabled, capitals = true) { actions.companyPostcode(it) }
+            } else choices?.mapDefault?.let {
+                CardDivider()
+                Text(
+                    it, style = SettingsText.Footnote, color = PPInk.Ink2,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("$tag.mapDefault"),
+                )
             }
         }
     }

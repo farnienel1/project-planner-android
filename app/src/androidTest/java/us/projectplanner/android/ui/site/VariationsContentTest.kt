@@ -68,7 +68,7 @@ class VariationsContentTest {
 
     private fun variation(id: String, vo: String, status: String, heading: String = "Extra socket") = VariationView(
         id = id, voNumber = vo, fromTracker = false, status = status, heading = heading, description = "Client asked for one more",
-        previousNumbers = listOf("VO-003"), hours = 8.0, materialsCount = 1, evidenceCount = 1, cost = "£300.00",
+        previousNumbers = listOf("VO-003"), hours = "8", materialsCount = 1, evidenceCount = 1, cost = "£300.00",
         raisedBy = "Bo Boss", raisedOn = "1 Dec 2026", createdAtMs = 1796115600000,
         labour = listOf(VariationLabour("Electrician", "2 × 4h = 8h")), materials = listOf(VariationMaterial("Cable", "20")),
         costLines = listOf(VariationCost("Skip", "8 yard", false, "£300.00", "2 × £150.00")),
@@ -79,7 +79,7 @@ class VariationsContentTest {
     private val page = VariationsPage(
         job = SiteJob("p1", "projects", "P1", "High Street"), allowed = true, trackerEnabled = true,
         variations = listOf(variation("v1", "VO-001", "open"), variation("v2", "VO-002", "submitted", "Moved wall").copy(previousNumbers = emptyList(), raisedBy = "Pat Lee")),
-        openCount = 1, hours = 16.0, cost = "£600.00",
+        openCount = 1, hours = "16", cost = "£600.00",
     )
 
     @Test fun theListShowsTheRulebooksTotalsAndCards() {
@@ -144,7 +144,7 @@ class VariationsContentTest {
 
     /** Hours, materials, cost and files: on to a second line rather than squeezed away. */
     @Test fun aCardsFiguresAreNotCutUnderEachCondition() {
-        val large = page.copy(variations = listOf(variation("v1", "VO-001", "open").copy(hours = 112.5, materialsCount = 12, evidenceCount = 10, cost = "£12,300.00")))
+        val large = page.copy(variations = listOf(variation("v1", "VO-001", "open").copy(hours = "112.5", materialsCount = 12, evidenceCount = 10, cost = "£12,300.00")))
         rule.showUnderEachCondition(content = { VariationsListContent(PageState.Ready(large), "all", onFilter = {}, onBack = {}, onOpen = {}) }) {
             rule.onNodeWithTag("variations.page").performScrollToNode(hasTestTag("variations.row.v1"))
             for (figure in listOf("112.5 hrs", "12 materials", "£12,300.00")) {
@@ -169,7 +169,7 @@ class VariationsContentTest {
 
     /** Known issue #1221: "No variations" and 0 hours stood here for a job this phone had never opened, without a signal. */
     @Test fun variationsThatWereNotReadAreNotNone() {
-        val none = page.copy(variations = emptyList(), openCount = 0, hours = 0.0, cost = null)
+        val none = page.copy(variations = emptyList(), openCount = 0, hours = "0", cost = null)
         rule.setContent { WithSignal(online = false) { VariationsListContent(PageState.Ready(none, unread = NotRead.WAITING), "all", onFilter = {}, onBack = {}, onOpen = {}) } }
         rule.onNodeWithTag("variations.notRead").assertIsDisplayed()
         rule.onNodeWithText("Not loaded yet").assertIsDisplayed()

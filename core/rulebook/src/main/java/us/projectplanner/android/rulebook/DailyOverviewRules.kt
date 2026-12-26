@@ -4,6 +4,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 
 // Daily Overview (RULEBOOK §6, 1.118.0, P16). iOS: `CanonicalBusinessEngine.dailyOverviewDay` /
 // `dailyOverviewSettings` (web `docs/ios-handoff/p16-daily-overview.md`). Kotlin only passes inputs and returns answers.
@@ -21,6 +22,19 @@ suspend fun RulebookEngine.dailyOverviewSettings(input: JsonObject): JsonObject?
 /** `dailyOverviewDay(input)`: the whole day, every figure and text made. Null when the engine had no answer. */
 suspend fun RulebookEngine.dailyOverviewDay(input: JsonObject): JsonObject? =
     call("dailyOverviewDay", args(input)).valueOrNull() as? JsonObject
+
+/**
+ * `dailyOverviewMayPublish({ bookingsLoading, bookingCount, managerLoading, managerBookingCount })` (RULEBOOK §6,
+ * 1.185.0): true once people may be named unbooked, and counted so, from the labour and manager bookings here. While it
+ * is false the bookings that have come still show. Null when the engine had no answer. iOS twin: none yet.
+ */
+suspend fun RulebookEngine.dailyOverviewMayPublish(bookingsLoading: Boolean, bookingCount: Int, managerLoading: Boolean, managerBookingCount: Int): Boolean? =
+    (call("dailyOverviewMayPublish", args(JsonObject(mapOf(
+        "bookingsLoading" to JsonPrimitive(bookingsLoading),
+        "bookingCount" to JsonPrimitive(bookingCount),
+        "managerLoading" to JsonPrimitive(managerLoading),
+        "managerBookingCount" to JsonPrimitive(managerBookingCount),
+    )))).valueOrNull() as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
 
 /** `addCalendarDayKeys(dayKey, days)`: the day key [days] calendar days away (Daily Overview's previous / next day). */
 suspend fun RulebookEngine.addCalendarDayKeys(dayKey: String, days: Int): String? =

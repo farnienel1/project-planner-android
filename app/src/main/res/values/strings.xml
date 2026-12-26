@@ -105,6 +105,7 @@
     <string name="overview_overtime">Overtime</string>
     <string name="overview_where_team_is">WHERE THE TEAM IS</string>
     <string name="overview_booked_unbooked">%1$d booked · %2$d unbooked</string>
+    <string name="overview_booked_unbooked_waiting">%1$d booked · … unbooked</string>
     <string name="overview_office">Office</string>
     <string name="overview_wfh">WFH</string>
     <string name="overview_on_site">On site</string>

@@ -8,6 +8,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.documentInstantsMs
 import us.projectplanner.android.rulebook.formatMoneyEach
+import us.projectplanner.android.rulebook.paymentRunPeriodTexts
 import us.projectplanner.android.rulebook.selectableTimesheetPaymentRunPeriods
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
@@ -104,6 +105,13 @@ internal class ExportedTimesheets(private val engine: RulebookEngine) {
         }.groupBy({ it.first }, { it.second })
     }
 
+    /** [rows] with each payment run's month in full, for the search ([SheetRow.periodText]). */
+    suspend fun withPeriodTexts(rows: List<SheetRow>): List<SheetRow>? {
+        val periods = rows.map { it.startDayKey to it.endDayKey }.distinct()
+        val texts = periods.zip(engine.paymentRunPeriodTexts(periods) ?: return null).toMap()
+        return rows.map { it.copy(periodText = texts.getValue(it.startDayKey to it.endDayKey)) }
+    }
+
     /** The payment runs the list may be narrowed to: the organisation's runs, and those of the sheets listed. */
     suspend fun runs(invoicing: JsonObject, listed: List<SheetRow>, today: String, timeZone: String): List<RunChoice>? =
         engine.selectableTimesheetPaymentRunPeriods(invoicing, listed.map { it.startDayKey to it.endDayKey }.distinct(), today, timeZone)
@@ -119,13 +127,14 @@ data class ExportedFilter(val search: String = "", val sort: ExportedSort = Expo
 /**
  * The rows of [rows] that match [filter], in its order. Display only, as iOS `filteredExportedHistory` and web do it on
  * the rows the rulebook gave (known issue #697, P703): it narrows and orders what is already listed, and decides nothing
- * about who may see a row. [runTitle] is how the page writes a row's payment run.
+ * about who may see a row. [runTitle] is how the page writes a row's payment run; the run with its month in full
+ * ([SheetRow.periodText]) finds it too, as on web.
  */
 fun exportedRowsShown(rows: List<SheetRow>, filter: ExportedFilter, runTitle: (SheetRow) -> String): List<SheetRow> {
     val typed = filter.search.trim()
     val matching = rows.filter { row ->
         (filter.run == null || filter.run == RunChoice(row.startDayKey, row.endDayKey).key) &&
-            (typed.isEmpty() || "${row.firstName} ${row.surname} ${row.email}".contains(typed, ignoreCase = true) || runTitle(row).contains(typed, ignoreCase = true))
+            (typed.isEmpty() || listOf("${row.firstName} ${row.surname} ${row.email}", runTitle(row), row.periodText).any { it.contains(typed, ignoreCase = true) })
     }
     return when (filter.sort) {
         ExportedSort.FirstName -> matching.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.firstName })

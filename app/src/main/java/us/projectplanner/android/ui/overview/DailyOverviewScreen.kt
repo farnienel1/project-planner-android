@@ -392,7 +392,8 @@ private fun TeamCard(view: OverviewView, modifier: Modifier = Modifier) {
     ) {
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(stringResource(R.string.overview_where_team_is), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary, letterSpacing = 1.1.sp)
-            Text(stringResource(R.string.overview_booked_unbooked, view.bookedPeopleCount, view.unbookedCount), style = MaterialTheme.typography.labelSmall, color = PPColor.OnNavyCaption)
+            val counts = if (view.unbookedKnown) stringResource(R.string.overview_booked_unbooked, view.bookedPeopleCount, view.unbookedCount) else stringResource(R.string.overview_booked_unbooked_waiting, view.bookedPeopleCount)
+            Text(counts, style = MaterialTheme.typography.labelSmall, color = PPColor.OnNavyCaption, modifier = Modifier.testTag("dailyOverview.bookedUnbooked"))
         }
         Row(
             Modifier.padding(vertical = 10.dp).fillMaxWidth().height(10.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.25f)),

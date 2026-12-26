@@ -95,7 +95,7 @@ class ScheduleBookingViewModel @Inject constructor(
             online = connectivity.isOnline,
             scope = scope,
             asked = shared.listener.retryAsks,
-            refusedAfterLeaving = { why -> lateRefusals.refusedFor(session.uid, why) },
+            refusedAfterLeaving = { why -> lateRefusals.refusedFor(session, why) },
             pageOpen = { stillOpen.value },
             onClose = { days -> _closed.value = days },
         )

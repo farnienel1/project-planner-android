@@ -19,6 +19,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,6 +35,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.CircularProgressIndicator
+import us.projectplanner.android.ui.components.barButtonFontSize
 import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -327,15 +329,16 @@ internal fun MyQualificationsContent(
                 }
             }
             if (!mine || unsaved) {
-                TextButton(onClick = if (mine) actions::cancel else onBack, modifier = Modifier.testTag("$tag.cancel")) {
-                    Text(stringResource(R.string.qualifications_edit_cancel), color = Color.White)
+                TextButton(onClick = if (mine) actions::cancel else onBack, contentPadding = BAR_WORD, modifier = Modifier.testTag("$tag.cancel")) {
+                    Text(stringResource(R.string.qualifications_edit_cancel), fontSize = barButtonFontSize(), maxLines = 1, color = Color.White)
                 }
             }
             // iOS shows Save from the start, greyed until something changes.
             if (form != null) {
-                TextButton(onClick = actions::save, enabled = form.canSave, modifier = Modifier.testTag("$tag.save")) {
+                TextButton(onClick = actions::save, enabled = form.canSave, contentPadding = BAR_WORD, modifier = Modifier.testTag("$tag.save")) {
                     Text(
                         stringResource(if (form.saving && !form.waiting) R.string.qualifications_edit_saving else R.string.qualifications_edit_save),
+                        fontSize = barButtonFontSize(), maxLines = 1,
                         color = if (form.canSave) Color.White else Color.White.copy(alpha = 0.55f), fontWeight = FontWeight.SemiBold,
                     )
                 }
@@ -369,6 +372,9 @@ internal fun MyQualificationsContent(
         },
     )
 }
+
+/** Round Cancel and Save in the bar: with "Filter list" and "+" beside them the back arrow keeps its room at the largest text. */
+private val BAR_WORD = PaddingValues(horizontal = 8.dp)
 
 /** iOS's "Filter list" sheet: one search field, then Done. */
 @Composable

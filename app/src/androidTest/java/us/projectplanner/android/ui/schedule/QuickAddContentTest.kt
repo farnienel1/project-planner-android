@@ -227,12 +227,15 @@ class QuickAddContentTest {
         rule.onNodeWithText("Loading bookings…").assertIsDisplayed()
     }
 
-    /** 48 half hours: the list opens at the time chosen now, not at 00:00. */
+    /** 96 quarter hours: the list opens at the time chosen now, not at 00:00, and the next quarter hour can be tapped. */
     @Test fun aTimeListOpensAtTheChosenTime() {
-        val day = (0 until 48).map { QuickAddTime(it * 30, "%02d:%02d".format(java.util.Locale.ROOT, it / 2, it % 2 * 30)) }
-        rule.setContent { QuickAddContent(saturday.copy(times = day, end = day[33]), QuickAddActions()) }
+        val day = (0 until 96).map { QuickAddTime(it * 15, "%02d:%02d".format(java.util.Locale.ROOT, it / 4, it % 4 * 15)) }
+        val picked = mutableListOf<Int>()
+        rule.setContent { QuickAddContent(saturday.copy(times = day, end = day[66]), QuickAddActions(onEnd = { picked += it })) }
         rule.onNodeWithTag("scheduleQuickAdd.end").performClick()
         rule.onNodeWithTag("scheduleQuickAdd.end.990").assertIsDisplayed()
+        rule.onNodeWithTag("scheduleQuickAdd.end.1005").performClick()
+        assertEquals(listOf(1005), picked)
     }
 
     @Test fun aWeekdayUnderEachCondition() {

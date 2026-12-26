@@ -182,7 +182,7 @@ class SiteMapViewModel @Inject constructor(
 
     private suspend fun figures(s: Source, id: String, state: DailyOverviewState, jobs: Live?, managers: Live?): PageState<SiteMapJobDay> {
         if (state is DailyOverviewState.RulesUnavailable || jobs is Live.RulesUnavailable || managers is Live.RulesUnavailable) return PageState.RulesUnavailable
-        if (state !is DailyOverviewState.Ready || jobs !is Live.Rows || managers !is Live.Rows) return PageState.Loading
+        if (state !is DailyOverviewState.Ready || !state.mayPublish || jobs !is Live.Rows || managers !is Live.Rows) return PageState.Loading
         val job = jobs.items.firstOrNull { it.idText() == id } ?: return PageState.Loading
         return s.engine.siteMapJobDay(state, job, managers.items, s.session)?.let { PageState.Ready(it) } ?: PageState.RulesUnavailable
     }

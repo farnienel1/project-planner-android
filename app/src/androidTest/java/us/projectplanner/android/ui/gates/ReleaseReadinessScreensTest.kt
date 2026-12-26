@@ -113,7 +113,7 @@ class ReleaseReadinessScreensTest {
                 for ((tag, where) in listOf("underneath.top" to Alignment.TopStart, "underneath.middle" to Alignment.Center, "underneath.bottom" to Alignment.BottomEnd)) {
                     Button(onClick = { taps++ }, modifier = Modifier.align(where).testTag(tag)) { Text(tag) }
                 }
-                ForcedUpdateScreen()
+                ForcedUpdateScreen(null)
             }
         }
         rule.onNodeWithTag("forcedUpdate.title").assertIsDisplayed()

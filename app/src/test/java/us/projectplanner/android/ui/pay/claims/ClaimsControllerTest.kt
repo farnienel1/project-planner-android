@@ -334,10 +334,10 @@ class ClaimsControllerTest {
         assertEquals("heading for expense", read.formEvidenceHeading)
         assertEquals("the empty page's sentence is the rulebook's, per kind", "EXPENSES_EMPTY_MESSAGE" to "PRICE_WORK_EMPTY_MESSAGE", read.emptyMessage to ClaimWords.load(rulebook, "priceWork")!!.emptyMessage)
         assertEquals(
-            listOf(ClaimCard.DETAILS, ClaimCard.DETAILS, ClaimCard.DATES, ClaimCard.APPROVER, ClaimCard.AMOUNT, ClaimCard.EVIDENCE, null),
+            listOf(ClaimCard.DETAILS, ClaimCard.DETAILS, ClaimCard.DATES, ClaimCard.APPROVER, ClaimCard.AMOUNT, ClaimCard.AMOUNT, ClaimCard.EVIDENCE, null),
             listOf(
                 "PAYE_CLAIM_TITLE_MESSAGE", "PRICE_WORK_JOB_NUMBER_REQUIRED_MESSAGE", "PRICE_WORK_DATES_MESSAGE", "PRICE_WORK_APPROVER_REQUIRED_MESSAGE",
-                "PAYE_CLAIM_AMOUNT_MESSAGE", "EXPENSE_EVIDENCE_REQUIRED_MESSAGE", "anything else",
+                "PAYE_CLAIM_AMOUNT_MESSAGE", "TYPED_MONEY_UNCLEAR_MESSAGE", "EXPENSE_EVIDENCE_REQUIRED_MESSAGE", "anything else",
             ).map(read::cardOf),
         )
         // Fails without the fix: Expenses asked for a "Generate report" label the rulebook does not have, and never got its words.

@@ -67,6 +67,9 @@ class WarningDismissModel(
         asked.getAndUpdate { null }?.question?.problem?.let(show)
     }
 
+    /** The app has said why the question's dismissal failed, once the page had closed: the question goes with it. */
+    fun problemTold() = asked.update { if (it?.question?.problem != null) null else it }
+
     /** "Dismiss permanently" ([latest]: the list now, for its newest approvals and what is left). */
     suspend fun confirm(session: Session, latest: () -> WarningsState.Ready?) {
         val open = asked.value ?: return

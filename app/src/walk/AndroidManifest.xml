@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The whole-app walk's own build only (`-PwholeAppWalk`, app/build.gradle.kts): the Firebase emulators on the runner
-     (10.0.2.2) speak plain HTTP. No other build, debug or release, contains this. -->
+     (10.0.2.2) speak plain HTTP, and WalkStart points the app at them before Firebase's own start-up (which has
+     initOrder 100). No other build, debug or release, contains this. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:networkSecurityConfig="@xml/walk_network" />
+    <application android:networkSecurityConfig="@xml/walk_network">
+        <provider
+            android:name="us.projectplanner.android.walk.WalkStart"
+            android:authorities="${applicationId}.walkstart"
+            android:exported="false"
+            android:initOrder="200" />
+    </application>
 </manifest>

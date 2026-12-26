@@ -10,6 +10,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import us.projectplanner.android.data.phoneAppCheck
 import us.projectplanner.android.data.AccountDeleter
 import us.projectplanner.android.data.AccountDeletionRunner
 import us.projectplanner.android.data.AddressSearch
@@ -576,7 +577,8 @@ object DataModule {
 
     /** Late refusals of booking writes, for the app-wide "Change not saved" alert (iOS `SDKPendingWrites.lateRefusal`). */
     @Provides @Singleton
-    fun provideLateRefusals(): LateRefusals = LateRefusals(signedInUid = { Firebase.auth.currentUser?.uid })
+    fun provideLateRefusals(replayContext: ReplaySessionContext): LateRefusals =
+        LateRefusals(signedInUid = { Firebase.auth.currentUser?.uid }, openOrganizationId = replayContext::openOrganizationId)
 
     /**
      * A booking save (S4, wired by the Schedule booking wizard, S5; iOS `ScheduleOperativeView.proceedWithBooking`):
@@ -738,7 +740,9 @@ object DataModule {
         connectivity: Connectivity,
         cancelled: BookingCancelledNotifier,
         reopened: OvertimeReopenNotifier,
-    ): BookingEditor = BookingEditor(engine, writer, store, connectivity.isOnline, cancelled = cancelled, reopened = reopened)
+    ): BookingEditor = BookingEditor(
+        engine, writer, store, connectivity.isOnline, cancelled = cancelled, reopened = reopened, signedInUid = { Firebase.auth.currentUser?.uid },
+    )
 
     /**
      * The material catalogue editor (wave 4 slice 3; parity A50): New item, Edit item and Remove, admins only
@@ -964,7 +968,7 @@ object DataModule {
             Firebase.auth,
             projectId = { runCatching { com.google.firebase.FirebaseApp.getInstance().options.projectId }.getOrNull() },
             // iOS `AppEmailClient`: the App Check token when one comes, else no header.
-            appCheckToken = { Firebase.appCheck.getAppCheckToken(false).continueWith { it.result.token } },
+            appCheck = phoneAppCheck(engine) { Firebase.appCheck.getAppCheckToken(false).continueWith { it.result.token } }::header,
         ),
         newId = { java.util.UUID.randomUUID().toString() },
         notices = notices,
@@ -1196,7 +1200,7 @@ object DataModule {
             engine,
             FirebaseAccountDeletionBackend(
                 Firebase.auth,
-                appCheckToken = { Firebase.appCheck.getAppCheckToken(false).continueWith { it.result.token } },
+                appCheck = phoneAppCheck(engine) { Firebase.appCheck.getAppCheckToken(false).continueWith { it.result.token } }::header,
             ),
         )
 

@@ -79,7 +79,7 @@ class HealthSafetyContentTest {
         job = SiteJob("p1", "projects", "P1", "High Street"),
         operativeMode = false,
         issues = listOf(HsIssueView("I1", "Ladders", "T1", null, false, "2026-12-07", null, "7 Dec 2026", null, "complete", 2)),
-        rams = listOf(HsRamsView("R1", "Roof RAMS", "Roofing", "2", "Active", 1796115600000, "1 Dec 2026", null, "https://files.test/rams.pdf")),
+        rams = listOf(HsRamsView("R1", "Roof RAMS", "Roofing", "2", "Active", 1796115600000, "1 Dec 2026", null, "https://files.test/rams.pdf", active = true)),
         others = listOf(HsOtherView("O1", "COSHH", null, "site_wide", null, null, null, null)),
         signerCopy = ToolboxSignerCopy("Open to sign", "View signed", "Assigned to me", "Sign now"),
     )

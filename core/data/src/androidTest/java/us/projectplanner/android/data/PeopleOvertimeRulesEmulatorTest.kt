@@ -195,7 +195,7 @@ class PeopleOvertimeRulesEmulatorTest {
     private fun newInvite(email: String, level: String, lineManagers: List<String>, none: Boolean = false, employment: String = "self_employed") = NewInvite(
         firstName = "New", surname = email.substringBefore('@'), email = email, mobileNumber = "07700900123", level = level, employmentType = employment,
         toggles = if (level == "operative") mapOf("operativeMode" to true, "materials" to true) else emptyMap(), lineManagerIds = lineManagers, hasNoLineManager = none,
-        dayRate = 180.0, leave = leave, vatNumber = "", utrNumber = "", tradeTypePreset = "electrician",
+        rate = 180.0, leave = leave, vatNumber = "", utrNumber = "", tradeTypePreset = "electrician",
     )
 
     /** An admin and the Super Admin invite each user type; the operative's rate, tax numbers and notice go with it. */

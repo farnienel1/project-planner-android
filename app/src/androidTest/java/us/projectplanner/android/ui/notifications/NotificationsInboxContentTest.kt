@@ -66,6 +66,27 @@ class NotificationsInboxContentTest {
         assertEquals(listOf("n1"), opened)
     }
 
+    /** Web `NotificationsPopover`: "Mark all read" is there only while a row is unread. */
+    @Test fun markAllReadShowsWhileARowIsUnread() {
+        var presses = 0
+        var rows by mutableStateOf(listOf(row, row.copy(id = "n2", isRead = true)))
+        rule.setContent { NotificationsInboxContent(AccountLoad.Ready(rows), "Europe/London", onBack = {}, onMarkAllRead = { presses++ }, onOpen = {}) }
+        rule.onNodeWithTag("notifications.markAllRead").assertIsDisplayed().performClick()
+        assertEquals(1, presses)
+        rule.runOnIdle { rows = rows.map { it.copy(isRead = true) } }
+        rule.onNodeWithTag("notifications.row.n1").assertIsDisplayed()
+        rule.onNodeWithTag("notifications.markAllRead").assertDoesNotExist()
+    }
+
+    /** No answer from the rules: nothing was marked, and the page says so under the button. */
+    @Test fun markAllReadSaysWhenTheRulesGaveNoAnswer() {
+        var noRules by mutableStateOf(false)
+        rule.setContent { NotificationsInboxContent(AccountLoad.Ready(listOf(row)), "Europe/London", onBack = {}, markAllNoRules = noRules, onOpen = {}) }
+        rule.onNodeWithTag("notifications.markAllNoRules").assertDoesNotExist()
+        rule.runOnIdle { noRules = true }
+        rule.onNodeWithTag("notifications.markAllNoRules").assertIsDisplayed()
+    }
+
     /** A long message stops at six lines with "…", and "Show more" (iOS footnote, 13) opens it whole. */
     @Test fun aLongMessageIsCutWithAnEllipsisUntilShowMore() {
         val long = row.copy(message = (1..60).joinToString(" ") { "Bring your harness on day $it." })
@@ -270,6 +291,8 @@ class NotificationsInboxContentTest {
         }) { condition ->
             rule.onNodeWithTag("notifications.done").assertUsable().performClick()
             rule.onNodeWithTag("notifications.title").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("notifications.markAllRead").assertUsable()
+            rule.textOf("notifications.markAllRead").assertTextNotCut()
             rule.onNodeWithTag("notifications.page").performScrollToNode(hasTestTag("notifications.row.n1"))
             rule.onNodeWithTag("notifications.row.n1").assertUsable().performClick()
             rule.assertTextsNotCut("notifications.row.n1")

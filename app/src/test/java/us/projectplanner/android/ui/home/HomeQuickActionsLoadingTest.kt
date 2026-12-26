@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -106,6 +107,24 @@ class HomeQuickActionsLoadingTest {
     )
 
     private fun tiles(model: HomeQuickActionsViewModel) = (model.state.value as HomeQuickActionsState.Ready).tiles.map { it.id }
+
+    /** iOS `displayTitleForQuickAction`: the tile's own words for somebody who may add operatives and not manage users. */
+    @Test fun addUsersTileSaysAddOperativeToAnOperativesManager() = runBlocking<Unit> {
+        suspend fun title(vararg may: String): String {
+            val rules = object : RulebookEngine by Engine() {
+                override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = when (function) {
+                    "HOME_QUICK_ACTION_TILES" -> RuleAnswer.Value(JsonArray(may.map { JsonObject(mapOf("id" to JsonPrimitive(it), "title" to JsonPrimitive("Add\nuser"))) }))
+                    "homeQuickActionRemovable" -> RuleAnswer.Value(JsonPrimitive(true))
+                    else -> RuleAnswer.Value(JsonArray(may.map(::JsonPrimitive)))
+                }
+                override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args, false) }
+            }
+            val ready = HomeQuickActionsViewModel.build(rules, JsonObject(emptyMap()), JsonObject(emptyMap()), saved = null) as HomeQuickActionsState.Ready
+            return ready.tiles.first { it.id == "staff-add-user" }.title
+        }
+        assertEquals("Add\noperative", title("staff-add-user"))
+        assertEquals("Add\nuser", title("staff-add-user", "staff-manage-users"))
+    }
 
     @Test fun theGridIsDrawnBeforeTheOrganisationDocumentAnswers() {
         val organization = MutableSharedFlow<PlannedRows>(extraBufferCapacity = 4)

@@ -100,7 +100,7 @@ class CatalogueContentTest {
         rule.setContent { ClientDetailContent(acme, {}, { jobs += it }) }
         rule.onNodeWithTag("clientDetails.name").assertTextEquals("Acme")
         rule.onNodeWithText("1 High Street, SW1X 9HR").assertIsDisplayed()
-        rule.onNodeWithText("Projects (2)").assertIsDisplayed()
+        rule.onNodeWithText("Projects and small works (2)").assertIsDisplayed()
         val card = "clientDetails.job.p1"
         rule.onNodeWithTag("clientDetails.page").performScrollToNode(hasTestTag(card))
         rule.onNodeWithTag(card).assertContentDescriptionContains("P100, Mill, CAT B", substring = true)

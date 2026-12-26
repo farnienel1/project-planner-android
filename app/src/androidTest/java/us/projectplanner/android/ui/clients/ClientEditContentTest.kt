@@ -243,7 +243,33 @@ class ClientEditContentTest {
         rule.onNodeWithTag("client.alert.ok").assertExists()
     }
 
-    /** iOS: swipe and Delete, no question, on every row: a default or a name on a job too, which then shows again (P566). */
+    /** Web `JobTypesScreen`: "Delete" on a row asks; Cancel leaves the name, the question's Delete takes it off. */
+    @Test fun aJobTypeIsDeletedOnlyOnceTheQuestionIsAnswered() {
+        val removed = mutableListOf<String>()
+        val editing = object : JobTypesEditing {
+            override val connection = MutableStateFlow(true)
+            override suspend fun blocked(): JobTypeSave? = null
+            override suspend fun add(session: Session, name: String, shown: List<String>): JobTypeSave = error("nothing is added here")
+            override suspend fun remove(session: Session, name: String): JobTypeSave { removed += name; return JobTypeSave.Saved }
+        }
+        val c = JobTypesController(editing, CoroutineScope(Dispatchers.Unconfined), session, shown = { listOf("CAT A", "Heritage") })
+        rule.setContent { JobTypesPage(types, c, onBack = {}) }
+        fun askToDelete() {
+            rule.onNodeWithTag("jobTypes.more.Heritage").performClick()
+            rule.onNodeWithTag("jobTypes.delete.Heritage").performClick()
+            rule.onNodeWithTag("jobTypes.deleteConfirm").assertTextEquals("Delete “Heritage”?")
+        }
+        askToDelete()
+        rule.onNodeWithTag("jobTypes.deleteConfirm.cancel").performClick()
+        rule.onNodeWithTag("jobTypes.deleteConfirm").assertDoesNotExist()
+        assertEquals(emptyList<String>(), removed)
+        askToDelete()
+        rule.onNodeWithTag("jobTypes.deleteConfirm.delete").performClick()
+        rule.onNodeWithTag("jobTypes.deleteConfirm").assertDoesNotExist()
+        assertEquals(listOf("Heritage"), removed)
+    }
+
+    /** iOS: swipe and Delete on every row: a default or a name on a job too, which then shows again (P566). */
     @Test fun aJobTypeIsDeletedFromItsRow() {
         val removed = mutableListOf<String>()
         rule.setContent { JobTypesContent(types, {}, onRemove = { removed += it }) }

@@ -244,6 +244,8 @@ data class SheetRow(
     val firstName: String = "",
     val surname: String = "",
     val email: String = "",
+    /** The Exported list: its payment run with the month in full ("16 – 30 November 2026", `paymentRunPeriodText`), for the search only. */
+    val periodText: String = "",
     /** Awaiting and Signed off: "Hrs 80 · OT 2 · PW £0.00 · Exp £0.00" (`timesheetRowFigures`); null while it is not known ([TeamTimesheetFacts]). */
     val figures: String? = null,
     /** Exported: `TIMESHEET_REVISION_DUE_STATUS` when a booking changed since and an update is due (`timesheetRevisionDue`), else null. */
@@ -1251,7 +1253,8 @@ class PayData(
                 email = row?.text("email").orEmpty(),
                 updateDue = dueText.takeIf { sheet.documentId in dueIds },
             )
-        }.sortedByDescending { it.exportedAtMs ?: Double.NEGATIVE_INFINITY } // Display order only: newest export first, as iOS.
+        }.let { exportedList.withPeriodTexts(it) ?: return unavailable }
+            .sortedByDescending { it.exportedAtMs ?: Double.NEGATIVE_INFINITY } // Display order only: newest export first, as iOS.
         val runs = exportedList.runs(b.invoicing, exported, b.today, zone) ?: return unavailable
         val rowsShown = waiting.map { it.copy(figures = figures[it.documentId]) }
         return PayLoad.Ready(

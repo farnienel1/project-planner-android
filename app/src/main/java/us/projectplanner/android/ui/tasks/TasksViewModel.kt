@@ -8,7 +8,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -458,6 +460,12 @@ class JobTasksViewModel @Inject constructor(
         filtering.value = TaskListFilters(engine, session.timeZone)
         _controller.value = cards
         viewModelScope.launch { choices.load(TaskFilterPreference(engine, filterStore), session.organizationId) }
+        // New task opened before the people lists were read: they come into the open form.
+        viewModelScope.launch {
+            combine(this@JobTasksViewModel.board, cards.form) { b, form -> (b as? TaskBoardState.Ready)?.takeIf { form?.waitsForPeople == true && !form.busy } }
+                .distinctUntilChanged()
+                .collectLatest { it?.let { ready -> cards.peopleCame(ready) } }
+        }
     }
 
     /** "New task": the form on this job, once the board is read. */

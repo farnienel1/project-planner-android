@@ -26,6 +26,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SiteMapPlacement
 import us.projectplanner.android.rulebook.SiteMapSite
 import us.projectplanner.android.rulebook.canEditJobEach
+import us.projectplanner.android.rulebook.companyMapCentre
 import us.projectplanner.android.rulebook.deadlineDayText
 import us.projectplanner.android.rulebook.formatOverviewHoursEach
 import us.projectplanner.android.rulebook.formatSiteAddressEach
@@ -93,6 +94,8 @@ data class SiteMapPage(
     val locating: Boolean = false,
     /** The office's pin (`parseCompanyDetails`), where the map opens; null when none is saved. */
     val office: MapPoint? = null,
+    /** Without an [office] pin: the capital of the company's country (`companyMapCentre`), where the map opens instead. */
+    val capital: MapPoint? = null,
     /** How much of the day's bookings has arrived, by My Schedule's own check ([bookingsArrived]). */
     val bookings: WeekBookings = WeekBookings.Loading,
 ) {
@@ -137,7 +140,7 @@ class SiteMapData(
     private val built: Flow<SiteState<SiteMapPage>> = combine(
         listOf(
             dayKey, org.viewer, org.jobs, org.bookings, org.managerBookings, org.users, org.operatives, org.managers,
-            includeCompleted, officePin(engine, listener, session), lookup.known, org.downloadStartUnanswered,
+            includeCompleted, officePlace(engine, listener, session), lookup.known, org.downloadStartUnanswered,
         ),
     ) { it.toList() }
         // "Try again" ([PlannedListener.retryAsks]) puts a day the rulebook had no answer for to it again.
@@ -229,7 +232,8 @@ class SiteMapData(
             unplaced = unplaced.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.siteName.ifEmpty { UNTITLED_SITE } }),
             unplacedText = text.value,
             locating = pending.isNotEmpty(),
-            office = values[9] as MapPoint?,
+            office = (values[9] as OfficePlace?)?.takeIf { it.saved }?.point,
+            capital = (values[9] as OfficePlace?)?.takeUnless { it.saved }?.point,
             bookings = bookingsArrived(engine, listOf(bookings, managerBookings), listOf(day), values[11] as Boolean, session.timeZone),
         )
         return Built(SiteState.Ready(page, offline = live.any { it.failedSources > 0 }), pending)
@@ -259,18 +263,28 @@ class SiteMapData(
     private fun idEmail(row: JsonObject) = JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull)))
 }
 
+/** Where a map opens: the office's [saved] pin, else the capital of the company's country. */
+data class OfficePlace(val point: MapPoint, val saved: Boolean)
+
 /**
  * The organisation's saved office pin (`parseCompanyDetails`' `defaultLatitude` / `defaultLongitude`), live: where a map
- * opens. Null when none is saved, or when the rulebook does not take it as a pin (`siteMapPlacement` kind `stored`: never 0, 0).
+ * opens. When none is saved, or the rulebook does not take it as a pin (`siteMapPlacement` kind `stored`: never 0, 0), the
+ * capital of the company's country (`companyMapCentre`; iOS `OrgSitesMapView.resolveDefaultCenter`). Null before the
+ * organisation has come, or without an answer.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-fun officePin(engine: RulebookEngine, listener: PlannedListener, session: Session): Flow<MapPoint?> =
+fun officePlace(engine: RulebookEngine, listener: PlannedListener, session: Session): Flow<OfficePlace?> =
     listener.listenOrganization(session.organizationId)
         .map { rows -> rows.documents.firstOrNull()?.data }
         .distinctUntilChanged()
         .mapLatest { document ->
             val details = document?.let { engine.parseCompanyDetails(it) }
-            details?.let { engine.siteMapStoredPin(it["defaultLatitude"], it["defaultLongitude"]) }
+            details?.let {
+                engine.siteMapStoredPin(it["defaultLatitude"], it["defaultLongitude"])?.let { pin -> OfficePlace(pin, saved = true) }
+                    ?: engine.companyMapCentre(null, it.text("countryCode").orEmpty())?.let { centre ->
+                        OfficePlace(MapPoint(centre.siteNumber("latitude") ?: return@let null, centre.siteNumber("longitude") ?: return@let null), saved = false)
+                    }
+            }
         }
         .distinctUntilChanged()
 

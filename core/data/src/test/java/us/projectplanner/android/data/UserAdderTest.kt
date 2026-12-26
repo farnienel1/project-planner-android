@@ -80,6 +80,8 @@ class UserAdderTest {
         private val users: List<StoredDocument>,
         private val docs: Map<String, StoredDocument>,
         private val unreadable: Set<String> = emptySet(),
+        /** What the security rules turn down. */
+        private val refused: Set<String> = emptySet(),
     ) : PlannedListener {
         /** A slow connection: when set, the users wait for it. */
         var hold: CompletableDeferred<Unit>? = null
@@ -90,7 +92,7 @@ class UserAdderTest {
         }
         override fun listenOrganization(organizationId: String): Flow<PlannedRows> = emptyFlow()
         override fun listenDocument(path: String): Flow<PlannedRows> =
-            flowOf(PlannedRows(listOfNotNull(docs[path]), fromCache = false, failedSources = if (path in unreadable) 1 else 0))
+            flowOf(PlannedRows(listOfNotNull(docs[path]), fromCache = false, failedSources = if (path in unreadable || path in refused) 1 else 0, refused = path in refused))
     }
 
     private class Emails : InviteEmailSender {
@@ -161,7 +163,7 @@ class UserAdderTest {
     ) = NewInvite(
         firstName = firstName, surname = "New", email = email, mobileNumber = "", level = level,
         employmentType = "self_employed", toggles = toggles, lineManagerIds = lineManagers, hasNoLineManager = false,
-        dayRate = dayRate, leave = leave, vatNumber = vat, utrNumber = "", tradeTypePreset = trade,
+        rate = dayRate, leave = leave, vatNumber = vat, utrNumber = "", tradeTypePreset = trade,
     )
 
     private class Setup(
@@ -178,6 +180,7 @@ class UserAdderTest {
         users: List<StoredDocument> = emptyList(),
         docs: Map<String, StoredDocument> = emptyMap(),
         unreadable: Set<String> = emptySet(),
+        refused: Set<String> = emptySet(),
         invitesOn: Boolean = true,
         /** Answers that come before the canned file's (the fake engine takes the first match). */
         first: List<JsonObject> = emptyList(),
@@ -188,7 +191,7 @@ class UserAdderTest {
         val online = MutableStateFlow(true)
         val ids = ArrayDeque(listOf("id1", "id2", "id3"))
         val notices = Notices()
-        val server = Server(users, docs, unreadable)
+        val server = Server(users, docs, unreadable, refused)
         val adder = UserAdder(
             engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), server, online, emails,
             { ids.removeFirst() }, readWaitMillis = 1_000, invitesOn = invitesOn, notices = notices,
@@ -544,6 +547,34 @@ class UserAdderTest {
         val result = s.adder.invite(session(), context(), invite(), nameConfirmed = false)
         assertTrue(s.engine.missed.toString(), result is AddUserResult.Refused)
         assertTrue(s.sink.written.isEmpty())
+    }
+
+    /**
+     * The security rules hide an account that is gone, so the claim left behind stopped every later invitation of that email. The
+     * rulebook is asked with nobody there, as the iPhone asks it. A claim that is itself refused still stops.
+     */
+    @Test
+    fun aClaimOnAnAccountThatIsGoneDoesNotStopTheInvite() = runTest {
+        val claim = "organizations/org1/userEmails/nia@x.test"
+        val pointer = StoredDocument("nia@x.test", json("""{"userId":"id1"}"""))
+        val left = json("""{"function":"resolveInviteEmailClaim","args":[{"inviteEmail":"nia@x.test","existingUsers":[],"emailPointer":{"exists":true,"pointedUserId":"id1","pointedUser":null}}],"answer":{"action":"allow","reuseUserId":"id1"}}""")
+        val s = setup(docs = mapOf(claim to pointer), refused = setOf("users/id1"), first = listOf(left))
+        assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), s.adder.invite(session(), context(), invite(), nameConfirmed = false))
+        assertEquals(listOf("users/id1", claim), s.sink.batches.single().map { (it as SinkOp.SetDoc).path }.drop(1))
+        val hidden = setup(docs = mapOf(claim to pointer), refused = setOf(claim), first = listOf(left))
+        assertEquals(AddUserResult.Refused(UserAdder.claimUnreadMessage("nia@x.test")), hidden.adder.invite(session(), context(), invite(), nameConfirmed = false))
+        assertTrue(hidden.sink.batches.isEmpty())
+    }
+
+    /** An hourly rate goes as `payBasis` hourly with `hourlyRate`, as the website sends it, and never as a day rate. */
+    @Test
+    fun anHourlyRateIsInvitedAsOne() = runTest {
+        val hourly = canned.map { json(it.toString().replace("\"payBasis\":\"day\"", "\"payBasis\":\"hourly\"").replace("\"dayRate\"", "\"hourlyRate\"")) }
+        val s = setup(first = hourly)
+        assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), s.adder.invite(session(), context(), invite().copy(payBasis = "hourly"), nameConfirmed = false))
+        val invitation = (s.sink.batches.single().first() as SinkOp.SetDoc).fields
+        assertEquals(listOf("hourly", null), listOf(invitation["payBasis"], invitation["dayRate"]))
+        assertEquals(150.0, (invitation["hourlyRate"] as Number).toDouble(), 0.0)
     }
 
     /**

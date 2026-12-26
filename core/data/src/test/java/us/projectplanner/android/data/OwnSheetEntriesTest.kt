@@ -65,11 +65,11 @@ class OwnSheetEntriesTest {
     @Test fun theFormOpensWithTheEntryAsStored() = runTest {
         val starts = build()!!.starts
         assertEquals(
-            OwnEntryInput("Skirting", "Plot 4", "J-1", "120.5", "2026-11-18", "2026-11-19", "Pat"),
+            OwnEntryInput("Skirting", "Plot 4", "J-1", "120.5", "2026-11-18", "2026-11-19", "Pat", storedAmount = 120.5),
             starts.getValue(OwnEntryRef("priceWork", "P1")).input,
         )
         assertEquals(
-            OwnEntryStart(OwnEntryInput("Parking", "", "", "12", "2026-11-17", receiptName = "old.pdf"), listOf(json("""{"path":"a.jpg"}"""))),
+            OwnEntryStart(OwnEntryInput("Parking", "", "", "12", "2026-11-17", receiptName = "old.pdf", storedAmount = 12.0), listOf(json("""{"path":"a.jpg"}"""))),
             starts.getValue(OwnEntryRef("expense", "E1")),
         )
         assertEquals("two late extras with one id: the first", "Boxing", starts.getValue(OwnEntryRef("priceWork", "L1", late = true)).input.title)

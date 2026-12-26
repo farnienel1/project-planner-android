@@ -41,6 +41,7 @@
     <string name="add_user_day_rate_required">Day rate *</string>
     <string name="add_user_day_rate_optional">Day rate (optional)</string>
     <string name="add_user_hourly_rate_required">Hourly rate *</string>
+    <string name="add_user_hourly_rate_optional">Hourly rate (optional)</string>
     <string name="add_user_day_rate_pill">Day rate</string>
     <string name="add_user_hourly_rate_pill">Hourly rate</string>
     <string name="add_user_rate_day_hint">e.g. 250</string>
