@@ -238,6 +238,4 @@ dependencies {
     androidTestImplementation(libs.androidx.test.espresso.core)
     // The whole-app walk points the app's own Storage at the Firebase emulator (WalkRunner).
     androidTestImplementation(libs.firebase.storage)
-    // The walk's own start-up (src/walk/java) points Storage at the emulator too; no other build has it.
-    if (wholeAppWalk) debugImplementation(libs.firebase.storage)
 }
