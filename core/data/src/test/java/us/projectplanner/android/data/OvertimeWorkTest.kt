@@ -114,7 +114,7 @@ class OvertimeWorkTest {
         val base = PayData.Base(
             nowIso = "2026-12-11T10:00:00.000Z", today = "2026-12-11", organization = JsonObject(emptyMap()), organizationLoaded = true,
             currency = "GBP", invoicing = JsonObject(emptyMap()), run = PayRun(start, end, ""), role = JsonObject(emptyMap()),
-            timesheetViewer = JsonObject(emptyMap()), users = w.roster, members = w.roster, operatives = emptyList(), bookingPlan = null, offline = false,
+            timesheetViewer = JsonObject(emptyMap()), users = w.roster, members = w.roster, operatives = emptyList(), bookingPlan = listOf(PlannedQuery.All("bookings")), offline = false,
         )
         val person = w.roster.first { it.text("id") == personId }
         val viewer = JsonObject(mapOf(
@@ -635,6 +635,10 @@ class OvertimeWorkTest {
         assertFalse("outOfDate" in read)
         assertEquals(JsonPrimitive(true), options(p.evidence.copy(organization = organization), "outOfDate")["outOfDate"])
         assertEquals(setOf("timeZone", "generatedByName", "nowMs"), options(ReportEvidence.NOTHING_READ, "checking").keys)
+        for (state in listOf(OvertimeReadState.Reading, OvertimeReadState.Failed)) {
+            val stored = p.evidence.copy(reads = p.evidence.reads.copy(workingHours = state), organization = organization)
+            assertFalse("only the phone's copy: $state", "organization" in options(stored, "unread"))
+        }
     }
 
     @Test fun onlySavedReportsOfThisRangeAreListedWithTheRulebooksOutOfDate() = runTest {

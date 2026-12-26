@@ -209,7 +209,7 @@ class OvertimeController(
      */
     fun startAgain() {
         visits++
-        if (local.value.busy && !askingEarly) return local.update { it.copy(cog = null, confirm = null, share = null) }
+        if (local.value.busy && !askingEarly) return local.update { it.copy(cog = null, confirm = null, early = null, share = null) }
         askingEarly = false
         clearMarks()
         local.value = OvertimeUi()

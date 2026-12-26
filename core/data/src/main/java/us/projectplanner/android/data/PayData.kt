@@ -852,11 +852,14 @@ class PayData(
      * before in another company stays the plan's own read, on its own, where refused means none (1.194.0, point 93). Null:
      * no rulebook answer.
      */
-    internal fun labourBookings(b: Base, personId: String, ids: List<String>): Flow<PlannedRows>? {
+    internal fun labourBookings(b: Base, personId: String, ids: List<String>): Flow<PlannedRows>? =
+        labourQueries(b, personId, ids)?.let { listener.listen(orgId, it) }
+
+    private fun labourQueries(b: Base, personId: String, ids: List<String>): List<PlannedQuery>? {
         val plan = b.bookingPlan ?: return null
         val (before, now) = (if (personId != session.uid) emptyList() else plan.filterIsInstance<PlannedQuery.Where>().filter { it.collection == LABOUR_BOOKINGS })
             .partition { it.skipRefused }
-        return listener.listen(orgId, live(LABOUR_BOOKINGS, "operativeId", now.flatMap { it.values }.ifEmpty { ids }) + before)
+        return live(LABOUR_BOOKINGS, "operativeId", now.flatMap { it.values }.ifEmpty { ids }) + before
     }
 
     /**
@@ -931,7 +934,15 @@ class PayData(
      */
     internal class KeptPage<T> {
         @Volatile var last: PayLoad.Ready<T>? = null
+
+        /** For a new visit, before it shows anything: the page as an earlier one left it, with what no longer holds taken off. */
+        fun change(value: (T) -> T) {
+            last = last?.let { it.copy(value = value(it.value)) }
+        }
     }
+
+    /** With the page as [kept] until this says something: a screen opened again would show it as it was left until then. */
+    internal fun <T> Flow<PayLoad<T>>.after(kept: KeptPage<T>): Flow<PayLoad<T>> = onStart { kept.last?.let { emit(it) } }
 
     /** `payeRangeText({ start, end })` (iOS `OvertimeScreenSupport.rangeTitle`). */
     internal suspend fun rangeTitle(start: String, end: String): String? = engine.payeRangeText(start, end)
@@ -2697,9 +2708,19 @@ class PayData(
     private fun List<OvertimeReadState>.together(): OvertimeReadState =
         listOf(OvertimeReadState.Failed, OvertimeReadState.Reading).firstOrNull { it in this } ?: OvertimeReadState.Read
 
-    /** How far each list behind a saved report of [personId] has come: [labour] from [labourBookings], [site] from [siteBookings]. */
-    internal fun reportReads(b: Base, basis: ReportBasis, personId: String, labour: PlannedRows, site: PlannedRows, requests: PlannedRows, reviews: PlannedRows) =
-        OvertimeReportReads(basis.workingHours, basis.people, labour.readState, siteReadState(b, personId, site), requests.readState, reviews.readState)
+    /** How far each list behind a saved report of [personId], who goes by [ids], has come: [labour] from [labourBookings], [site] from [siteBookings]. */
+    internal fun reportReads(b: Base, basis: ReportBasis, personId: String, ids: List<String>, labour: PlannedRows, site: PlannedRows, requests: PlannedRows, reviews: PlannedRows) =
+        OvertimeReportReads(basis.workingHours, basis.people, labourReadState(b, personId, ids, labour), siteReadState(b, personId, site), requests.readState, reviews.readState)
+
+    /**
+     * [labour] as read under every one of [ids], as the website's one read per id says. On their own page the plan leaves out a second
+     * account on their email that is not linked, and takes a refused login from before as "none" ([labourBookings]): the bookings of
+     * neither were read, and a report made where they are would look out of date.
+     */
+    private fun labourReadState(b: Base, personId: String, ids: List<String>, labour: PlannedRows): OvertimeReadState {
+        val asked = labourQueries(b, personId, ids).orEmpty().filterIsInstance<PlannedQuery.Where>().flatMapTo(HashSet()) { it.values }
+        return if (labour.skipped.isNotEmpty() || !asked.containsAll(ids)) OvertimeReadState.Failed else labour.readState
+    }
 
     /**
      * [site] as read, or, on somebody else's page of a viewer whose plan reads their own only, where nothing was asked for: an
@@ -2735,7 +2756,7 @@ class PayData(
             engine, engine.parseBookings(labour.documents, zone) ?: return null, engine.parseManagerSiteBookings(site.documents, zone) ?: return null, jobs = emptyList(), zone,
         ) ?: return null
         return ReportEvidence(
-            reportReads(b, basis, personId, labour, site, rows[2], rows[3]), ids, bookings,
+            reportReads(b, basis, personId, ids, labour, site, rows[2], rows[3]), ids, bookings,
             reviews = engine.parseOvertimeReviews(rows[3].documents) ?: return null, requests = overtimeRequests(rows[2]) ?: return null,
             organization = b.organization.takeIf { it.isNotEmpty() },
         )
@@ -2750,9 +2771,10 @@ class PayData(
     fun overtimeReports(personId: String): Flow<PayLoad<SavedReports<OvertimeReportItem>>> {
         val kept = KeptPage<ListedReports>()
         return visitWithReports { visit ->
+            kept.change { it.copy(evidence = it.evidence.ofAnEarlierVisit()) }
             base.then { b ->
                 overtimeOf(b, personId, SavedReports(emptyList()), SavedReports(emptyList(), failed = true)) {
-                    listedReports(b, personId, kept).checkedOn(visit, { it.evidence }) { listed, evidence -> listed.copy(evidence = evidence) }
+                    listedReports(b, personId, kept).after(kept).checkedOn(visit, { it.evidence }) { listed, evidence -> listed.copy(evidence = evidence) }
                         .mapLatest { load ->
                             when (load) {
                                 PayLoad.Loading -> PayLoad.Loading
