@@ -5,9 +5,14 @@ import android.view.View
 import android.view.Window
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -29,12 +34,22 @@ const val STATUS_BAR_NAVY = "statusBar.navy"
 /**
  * The navy behind the phone's clock while a page scrolls under it: iOS `.ppNavyNavigationBar()` keeps the bar navy and its icons
  * white at every scroll position. Here the header scrolls away with the list, so without this the white icons stood on the pale
- * page. Drawn last, over the list, at the top of a page whose navy header scrolls. Nothing where something above the page has
+ * page. A page whose navy header scrolls starts under it ([BelowStatusBarNavy]). Nothing where something above the page has
  * taken the status bar (an offline banner).
  */
 @Composable
 fun StatusBarNavy(modifier: Modifier = Modifier) =
     Spacer(modifier.fillMaxWidth().testTag(STATUS_BAR_NAVY).background(PPColor.Navy).statusBarsPadding())
+
+/**
+ * [StatusBarNavy] and under it a page that scrolls. The page starts below the navy, never behind it, so a row that is scrolled
+ * to (a search, TalkBack, the keyboard) is always in sight. The page's header then leaves no room for the clock itself.
+ */
+@Composable
+fun BelowStatusBarNavy(modifier: Modifier = Modifier, page: @Composable BoxScope.() -> Unit) = Column(modifier) {
+    StatusBarNavy()
+    Box(Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(WindowInsets.statusBars), content = page)
+}
 
 /**
  * The app's status bar icons are white for the navy headers (`MainActivity`, `SystemBarStyle.dark`). While [active] and

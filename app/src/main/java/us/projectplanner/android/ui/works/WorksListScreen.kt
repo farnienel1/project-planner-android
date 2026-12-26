@@ -17,7 +17,7 @@ import androidx.compose.foundation.text.TextAutoSize
 import us.projectplanner.android.ui.components.IosLineLimitShrink
 import androidx.compose.ui.platform.LocalView
 import us.projectplanner.android.ui.components.RulesUnavailableRow
-import us.projectplanner.android.ui.components.StatusBarNavy
+import us.projectplanner.android.ui.components.BelowStatusBarNavy
 import us.projectplanner.android.ui.components.spokenByItsRow
 import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.feedback.AndroidHaptics
@@ -281,7 +281,7 @@ internal fun WorksListContent(
     val bare = ui == WorksUi.Loading && !operativeMode
     // One spinner: the page's own while it shows its loading state.
     PPRefreshBox(if (ui == WorksUi.Loading) refresh?.copy(refreshing = false) else refresh, kind.tag, Modifier.fillMaxSize()) {
-        LazyColumn(
+        BelowStatusBarNavy(Modifier.fillMaxSize()) { LazyColumn(
             Modifier
                 .fillMaxSize()
                 .background(PPInk.Page)
@@ -365,8 +365,7 @@ internal fun WorksListContent(
                     item { Spacer(Modifier.height(20.dp)) }
                 }
             }
-        }
-        StatusBarNavy()
+        } }
     }
 }
 

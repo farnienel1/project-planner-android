@@ -271,12 +271,12 @@ class MaterialsDataTest {
 
     /**
      * "Draft ready to send" (iOS `MaterialsDraftSendBanner`): for staff while a line of the job is not sent on any day,
-     * opening the Send list of the day on screen, as web and the iPhone; with the company's cut-off once it is read.
+     * opening the Send list of the nearest day with a draft (1.187.0), as web; with the company's cut-off once it is read.
      */
     @Test fun theDraftBannerAndTheDayItOpens() = runTest(timeout = 120.seconds) {
         materials("ada").let { assertEquals("2026-12-08", it.draftDay); assertNull("no company settings read", it.cutOff) }
         materials("ada", dayIndex = 0).let {
-            assertEquals("a day with nothing opens its own list", "2026-12-07", it.draftDay)
+            assertEquals("a day with nothing goes to the nearest one with a draft (1.187.0)", "2026-12-08", it.draftDay)
             assertEquals(emptyList<String>(), it.dayLines.map { line -> line.row.text("id") })
         }
         assertEquals("2026-12-15", materials("ada", weekOffset = 1, dayIndex = 1).draftDay)

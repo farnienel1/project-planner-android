@@ -21,11 +21,13 @@ import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.WindowInsets
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -35,6 +37,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -103,6 +106,18 @@ class StatusBarContentTest {
                 assertNavyBehindWhiteIcons("$mode, row $row")
             }
         }
+    }
+
+    /** The navy lay over the list, and a row scrolled to was hidden behind it. */
+    @Test fun aRowScrolledToStandsBelowTheNavy() {
+        show { PPPage(title = "Title", tag = "demo", onBack = {}) { items(60) { Text("Row $it", Modifier.height(48.dp)) } } }
+        for (row in listOf("Row 30", "Row 3")) {
+            rule.onNodeWithTag("demo.page").performScrollToNode(hasText(row))
+            val top = rule.onNodeWithText(row).getUnclippedBoundsInRoot().top
+            assertTrue("$row is at $top, behind the navy of $CLOCK", top >= CLOCK - 1.dp)
+        }
+        rule.onNodeWithTag("demo.page").performScrollToIndex(0)
+        assertEquals("the header leaves room for the clock once", (CLOCK + 6.dp).value, rule.onNodeWithTag("demo.back").getUnclippedBoundsInRoot().top.value, 8f)
     }
 
     @Test fun theListsThatDrawTheirOwnHeaderHaveItToo() {

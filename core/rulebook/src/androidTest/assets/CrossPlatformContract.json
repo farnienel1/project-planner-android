@@ -32143,6 +32143,72 @@
       "expected": "59.5"
     },
     {
+      "function": "bookingShiftLabel",
+      "name": "FULL DAY",
+      "input": "FULL DAY",
+      "expected": "Full day"
+    },
+    {
+      "function": "bookingShiftLabel",
+      "name": "Full Day",
+      "input": "Full Day",
+      "expected": "Full day"
+    },
+    {
+      "function": "bookingShiftLabel",
+      "name": "full_day",
+      "input": "full_day",
+      "expected": "Full day"
+    },
+    {
+      "function": "bookingShiftLabel",
+      "name": "AM",
+      "input": "AM",
+      "expected": "Morning (AM)"
+    },
+    {
+      "function": "bookingShiftLabel",
+      "name": "PM",
+      "input": "PM",
+      "expected": "Afternoon (PM)"
+    },
+    {
+      "function": "bookingShiftLabel",
+      "name": "Morning",
+      "input": "Morning",
+      "expected": "Morning (AM)"
+    },
+    {
+      "function": "bookingShiftLabel",
+      "name": "CUSTOM HOURS",
+      "input": "CUSTOM HOURS",
+      "expected": "Custom hours"
+    },
+    {
+      "function": "bookingShiftLabel",
+      "name": "EVENING",
+      "input": "EVENING",
+      "expected": "Evening"
+    },
+    {
+      "function": "bookingShiftLabel",
+      "name": "Night_shift",
+      "input": "Night_shift",
+      "expected": "Night shift"
+    },
+    {
+      "function": "bookingShiftLabel",
+      "name": "",
+      "input": "",
+      "expected": "Full day"
+    },
+    {
+      "function": "bookingShiftLabel",
+      "name": "null",
+      "input": null,
+      "expected": "Full day"
+    },
+    {
       "function": "homeHeaderDayLabel",
       "name": "2026-12-08T09:00:00.000Z Europe/London",
       "input": null,
@@ -42433,6 +42499,19 @@
         "Pacific/Auckland"
       ],
       "expected": "22 Dec 2026, 03:05"
+    },
+    {
+      "function": "claimEvidencePhotoStampText",
+      "name": "the website, a proof photo of a task: when it was added",
+      "input": null,
+      "args": [
+        1797861900000,
+        "Europe/London",
+        {
+          "added": true
+        }
+      ],
+      "expected": "Added 21 Dec 2026, 14:05"
     },
     {
       "function": "claimEvidencePhotoStampScale",
@@ -83337,6 +83416,129 @@
       "expected": []
     },
     {
+      "function": "subcontractorWeekRow",
+      "name": "the people stored on the booking",
+      "input": null,
+      "args": [
+        {
+          "subcontractorId": "S1",
+          "bookedOperativeNames": [
+            "Dave"
+          ]
+        },
+        {
+          "id": "S1",
+          "name": " Acme Electrical ",
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Sam Steele"
+            },
+            {
+              "id": "c2",
+              "name": "Ann Steele"
+            },
+            {
+              "id": "c3",
+              "name": " "
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "personKey": "sub:S1",
+        "name": "Acme Electrical",
+        "people": [
+          "Dave"
+        ]
+      }
+    },
+    {
+      "function": "subcontractorWeekRow",
+      "name": "the firm id in another letter case, the people from its contacts",
+      "input": null,
+      "args": [
+        {
+          "subcontractorId": "s1",
+          "bookedContactIds": [
+            "c2"
+          ]
+        },
+        {
+          "id": "S1",
+          "name": " Acme Electrical ",
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Sam Steele"
+            },
+            {
+              "id": "c2",
+              "name": "Ann Steele"
+            },
+            {
+              "id": "c3",
+              "name": " "
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "personKey": "sub:S1",
+        "name": "Acme Electrical",
+        "people": [
+          "Ann Steele"
+        ]
+      }
+    },
+    {
+      "function": "subcontractorWeekRow",
+      "name": "the firm is not known",
+      "input": null,
+      "args": [
+        {
+          "subcontractorId": "S9"
+        },
+        null
+      ],
+      "expected": {
+        "personKey": "sub:S9",
+        "name": "Sub contractor",
+        "people": []
+      }
+    },
+    {
+      "function": "subcontractorDayPeopleText",
+      "name": "two bookings, each person once",
+      "input": [
+        {
+          "name": "Acme",
+          "people": [
+            "Dave",
+            "Steve"
+          ]
+        },
+        {
+          "name": "Acme",
+          "people": [
+            "dave"
+          ]
+        }
+      ],
+      "expected": "Dave, Steve"
+    },
+    {
+      "function": "subcontractorDayPeopleText",
+      "name": "nobody named: the firm",
+      "input": [
+        {
+          "name": "Acme",
+          "people": []
+        }
+      ],
+      "expected": "Acme"
+    },
+    {
       "function": "bookLabourCandidates",
       "name": "nothing booked, a half-day row by a former id, a pending invite left out",
       "input": {
@@ -102811,9 +103013,9 @@
           "Plumbing & Gas",
           "Roofing",
           "Scaffolding",
-          "Steel Fixing",
-          "electrical"
+          "Steel Fixing"
         ],
+        "tradeValue": "All trades",
         "locationOptions": [
           "All locations",
           "1st Floor",
@@ -104494,6 +104696,7 @@
           "Scaffolding",
           "Steel Fixing"
         ],
+        "tradeValue": "All trades",
         "locationOptions": [
           "All locations",
           "1st Floor",
@@ -105423,6 +105626,7 @@
           "Scaffolding",
           "Steel Fixing"
         ],
+        "tradeValue": "All trades",
         "locationOptions": [
           "All locations",
           "1st Floor",
@@ -106343,6 +106547,7 @@
           "Scaffolding",
           "Steel Fixing"
         ],
+        "tradeValue": "All trades",
         "locationOptions": [
           "All locations",
           "1st Floor",
@@ -107262,6 +107467,7 @@
           "Scaffolding",
           "Steel Fixing"
         ],
+        "tradeValue": "All trades",
         "locationOptions": [
           "All locations",
           "1st Floor",
@@ -107702,6 +107908,7 @@
           "Scaffolding",
           "Steel Fixing"
         ],
+        "tradeValue": "All trades",
         "locationOptions": [
           "All locations",
           "1st Floor",
@@ -108140,6 +108347,7 @@
           "Scaffolding",
           "Steel Fixing"
         ],
+        "tradeValue": "All trades",
         "locationOptions": [
           "All locations",
           "1st Floor",
@@ -108649,6 +108857,7 @@
           "Scaffolding",
           "Steel Fixing"
         ],
+        "tradeValue": "Electrical",
         "locationOptions": [
           "All locations",
           "1st Floor",
@@ -109090,6 +109299,7 @@
           "Scaffolding",
           "Steel Fixing"
         ],
+        "tradeValue": "All trades",
         "locationOptions": [
           "All locations",
           "1st Floor",
@@ -109663,6 +109873,7 @@
           "Scaffolding",
           "Steel Fixing"
         ],
+        "tradeValue": "All trades",
         "locationOptions": [
           "All locations",
           "1st Floor",
@@ -110228,6 +110439,7 @@
           "Scaffolding",
           "Steel Fixing"
         ],
+        "tradeValue": "All trades",
         "locationOptions": [
           "All locations",
           "1st Floor",
@@ -110491,6 +110703,7 @@
           "General",
           "Steel Fixing"
         ],
+        "tradeValue": "All trades",
         "locationOptions": [
           "All locations",
           "Basement",
@@ -111001,6 +111214,7 @@
           "General",
           "Steel Fixing"
         ],
+        "tradeValue": "All trades",
         "locationOptions": [
           "All locations",
           "Basement",
@@ -111383,6 +111597,7 @@
         "tradeOptions": [
           "All trades"
         ],
+        "tradeValue": "All trades",
         "locationOptions": [
           "All locations"
         ],
@@ -111516,6 +111731,7 @@
           "All trades",
           "General"
         ],
+        "tradeValue": "All trades",
         "locationOptions": [
           "All locations"
         ],
@@ -111728,9 +111944,9 @@
         "tradeOptions": [
           "All trades",
           "Electrical",
-          "Groundworks",
-          "electrical"
+          "Groundworks"
         ],
+        "tradeValue": "All trades",
         "locationOptions": [
           "All locations",
           "External",
@@ -112097,6 +112313,7 @@
           "Electrical",
           "Plumbing & Gas"
         ],
+        "tradeValue": "All trades",
         "locationOptions": [
           "All locations",
           "1st Floor",
@@ -113101,7 +113318,7 @@
     },
     {
       "function": "deadlineTradeOptions",
-      "name": "once each, by name",
+      "name": "once each ignoring case, by name",
       "input": [
         {
           "id": "a",
@@ -113125,6 +113342,31 @@
           "isCritical": true,
           "blockedReason": null,
           "startMs": 1794736800000,
+          "dueMs": 1795723200000,
+          "completedAtMs": null,
+          "originalDueMs": null,
+          "history": []
+        },
+        {
+          "id": "o",
+          "title": "Second fix",
+          "location": "ground floor",
+          "locations": [
+            "ground floor"
+          ],
+          "trade": "electrical",
+          "company": null,
+          "assignees": [
+            "Pat Jones"
+          ],
+          "assigneeUserIds": [
+            "u-pat"
+          ],
+          "status": "notStarted",
+          "progress": 0,
+          "isCritical": false,
+          "blockedReason": null,
+          "startMs": null,
           "dueMs": 1795723200000,
           "completedAtMs": null,
           "originalDueMs": null,
@@ -113188,6 +113430,106 @@
         "All trades",
         "Electrical",
         "Groundworks"
+      ]
+    },
+    {
+      "function": "deadlineFormTrades",
+      "name": "a new deadline",
+      "input": null,
+      "expected": [
+        "General",
+        "Electrician",
+        "Plumber",
+        "AC Engineer",
+        "Ventilation",
+        "Gas Engineer",
+        "Carpenter",
+        "Roofer",
+        "Bricklayer",
+        "Groundworker",
+        "Finance",
+        "Contract Manager",
+        "Project Manager",
+        "Site Manager",
+        "Supervisor",
+        "Installer",
+        "Commissioning Engineer",
+        "Programmer",
+        "Scaffolder",
+        "Brick & Block",
+        "Dryliner",
+        "Painter & Decorator",
+        "Demolition Operative",
+        "Steel Fixer",
+        "Plant Operator",
+        "Other"
+      ]
+    },
+    {
+      "function": "deadlineFormTrades",
+      "name": "a staff trade",
+      "input": "Electrician",
+      "expected": [
+        "General",
+        "Electrician",
+        "Plumber",
+        "AC Engineer",
+        "Ventilation",
+        "Gas Engineer",
+        "Carpenter",
+        "Roofer",
+        "Bricklayer",
+        "Groundworker",
+        "Finance",
+        "Contract Manager",
+        "Project Manager",
+        "Site Manager",
+        "Supervisor",
+        "Installer",
+        "Commissioning Engineer",
+        "Programmer",
+        "Scaffolder",
+        "Brick & Block",
+        "Dryliner",
+        "Painter & Decorator",
+        "Demolition Operative",
+        "Steel Fixer",
+        "Plant Operator",
+        "Other"
+      ]
+    },
+    {
+      "function": "deadlineFormTrades",
+      "name": "a trade that is not on the list",
+      "input": "Electrical",
+      "expected": [
+        "Electrical",
+        "General",
+        "Electrician",
+        "Plumber",
+        "AC Engineer",
+        "Ventilation",
+        "Gas Engineer",
+        "Carpenter",
+        "Roofer",
+        "Bricklayer",
+        "Groundworker",
+        "Finance",
+        "Contract Manager",
+        "Project Manager",
+        "Site Manager",
+        "Supervisor",
+        "Installer",
+        "Commissioning Engineer",
+        "Programmer",
+        "Scaffolder",
+        "Brick & Block",
+        "Dryliner",
+        "Painter & Decorator",
+        "Demolition Operative",
+        "Steel Fixer",
+        "Plant Operator",
+        "Other"
       ]
     },
     {
@@ -114986,6 +115328,7 @@
           "All trades",
           "General"
         ],
+        "tradeValue": "All trades",
         "locationOptions": [
           "All locations"
         ],
@@ -115278,6 +115621,7 @@
         "tradeOptions": [
           "All trades"
         ],
+        "tradeValue": "All trades",
         "locationOptions": [
           "All locations"
         ],
@@ -127840,6 +128184,230 @@
       }
     },
     {
+      "function": "deadlineFormSave",
+      "name": "one stored with no due date stays without",
+      "input": {
+        "existing": {
+          "id": "DL-1",
+          "title": "First fix",
+          "location": "Ground",
+          "locations": [
+            "Ground",
+            "First"
+          ],
+          "trade": "Electrical",
+          "detail": null,
+          "startMs": 1796083200000,
+          "startDayKey": "2026-12-01",
+          "dueMs": null,
+          "dueDayKey": null,
+          "completedAtMs": null,
+          "assignees": [
+            "Olly Operative"
+          ],
+          "assigneeUserIds": [
+            "u-olly"
+          ],
+          "company": null,
+          "status": "inProgress",
+          "progress": 0.4,
+          "isCritical": true,
+          "dependsOn": [],
+          "blockedReason": null,
+          "reminderDaysBefore": 2,
+          "originalDueMs": null,
+          "history": [
+            {
+              "dueMs": null,
+              "fromMs": null,
+              "toMs": null,
+              "reason": null,
+              "progress": 40,
+              "status": null,
+              "note": null,
+              "completedOnMs": null,
+              "assignedTo": null,
+              "name": null,
+              "id": "P-2",
+              "atMs": 1796893200000,
+              "author": "Olly Operative",
+              "type": "progress"
+            },
+            {
+              "dueMs": 1797552000000,
+              "fromMs": null,
+              "toMs": null,
+              "reason": null,
+              "progress": null,
+              "status": null,
+              "note": null,
+              "completedOnMs": null,
+              "assignedTo": null,
+              "name": null,
+              "id": "P-1",
+              "atMs": 1796029200000,
+              "author": "Pat Lee",
+              "type": "created"
+            }
+          ],
+          "contextKind": "Project",
+          "projectId": "JOB-1",
+          "createdByUserId": "u-pat",
+          "fileURL": null,
+          "fileName": null,
+          "siteAuditId": null,
+          "siteAuditTitle": null
+        },
+        "form": {
+          "title": " Second fix ",
+          "locations": [
+            "First",
+            "first",
+            "Roof"
+          ],
+          "trade": "Plumbing",
+          "detail": "",
+          "dueDayKey": "",
+          "startDayKey": "2026-03-27",
+          "isCritical": false,
+          "reminder": true,
+          "assignees": [
+            {
+              "id": "u-ann",
+              "name": "Ann Admin"
+            }
+          ],
+          "siteAudit": {
+            "id": "SA-1",
+            "title": "Snagging"
+          }
+        },
+        "context": {
+          "id": "DL-NEW",
+          "projectId": "JOB-1",
+          "contextKind": "Project",
+          "userId": "u-pat"
+        },
+        "by": {
+          "author": "Pat Lee",
+          "atMs": 1798034700000,
+          "newIds": [
+            "H-1",
+            "H-2",
+            "H-3"
+          ]
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": {
+        "ok": true,
+        "item": {
+          "id": "DL-1",
+          "title": "Second fix",
+          "location": "First",
+          "locations": [
+            "First",
+            "Roof"
+          ],
+          "trade": "Plumbing",
+          "detail": null,
+          "startMs": 1774569600000,
+          "startDayKey": "2026-03-27",
+          "dueMs": null,
+          "dueDayKey": null,
+          "completedAtMs": null,
+          "assignees": [
+            "Ann Admin"
+          ],
+          "assigneeUserIds": [
+            "u-ann"
+          ],
+          "company": null,
+          "status": "inProgress",
+          "progress": 0.4,
+          "isCritical": false,
+          "dependsOn": [],
+          "blockedReason": null,
+          "reminderDaysBefore": 2,
+          "originalDueMs": null,
+          "history": [
+            {
+              "id": "H-2",
+              "atMs": 1798034700000,
+              "author": "Pat Lee",
+              "dueMs": null,
+              "fromMs": null,
+              "toMs": null,
+              "reason": null,
+              "progress": null,
+              "status": null,
+              "note": null,
+              "completedOnMs": null,
+              "assignedTo": null,
+              "name": "Snagging",
+              "type": "siteAuditAttached"
+            },
+            {
+              "id": "H-1",
+              "atMs": 1798034700000,
+              "author": "Pat Lee",
+              "dueMs": null,
+              "fromMs": null,
+              "toMs": null,
+              "reason": null,
+              "progress": null,
+              "status": null,
+              "note": null,
+              "completedOnMs": null,
+              "assignedTo": "Ann Admin",
+              "name": null,
+              "type": "assigned"
+            },
+            {
+              "dueMs": null,
+              "fromMs": null,
+              "toMs": null,
+              "reason": null,
+              "progress": 40,
+              "status": null,
+              "note": null,
+              "completedOnMs": null,
+              "assignedTo": null,
+              "name": null,
+              "id": "P-2",
+              "atMs": 1796893200000,
+              "author": "Olly Operative",
+              "type": "progress"
+            },
+            {
+              "dueMs": 1797552000000,
+              "fromMs": null,
+              "toMs": null,
+              "reason": null,
+              "progress": null,
+              "status": null,
+              "note": null,
+              "completedOnMs": null,
+              "assignedTo": null,
+              "name": null,
+              "id": "P-1",
+              "atMs": 1796029200000,
+              "author": "Pat Lee",
+              "type": "created"
+            }
+          ],
+          "contextKind": "Project",
+          "projectId": "JOB-1",
+          "createdByUserId": "u-pat",
+          "fileURL": null,
+          "fileName": null,
+          "siteAuditId": "SA-1",
+          "siteAuditTitle": "Snagging"
+        },
+        "message": null
+      }
+    },
+    {
       "function": "deadlineNotAppliedMessage",
       "name": "two",
       "input": [
@@ -140278,7 +140846,7 @@
         }
       ],
       "expected": {
-        "brands": 2,
+        "brands": 1,
         "categories": 2,
         "addedToday": 1
       }
@@ -140311,14 +140879,14 @@
         }
       ],
       "expected": {
-        "brands": 2,
+        "brands": 1,
         "categories": 2,
         "addedToday": 0
       }
     },
     {
       "function": "materialDraftSend",
-      "name": "every line of the day on screen, ordered ones too",
+      "name": "the day on screen, only its drafts",
       "input": {
         "lines": [
           {
@@ -140343,14 +140911,13 @@
         "show": true,
         "dayKey": "2026-12-14",
         "lineIds": [
-          "M1",
           "M2"
         ]
       }
     },
     {
       "function": "materialDraftSend",
-      "name": "a day with nothing still shows it",
+      "name": "the nearest day with a draft, the earlier of two",
       "input": {
         "lines": [
           {
@@ -140373,8 +140940,41 @@
       },
       "expected": {
         "show": true,
-        "dayKey": "2026-12-15",
-        "lineIds": []
+        "dayKey": "2026-12-14",
+        "lineIds": [
+          "M2"
+        ]
+      }
+    },
+    {
+      "function": "materialDraftSend",
+      "name": "no day chosen: the first with a draft",
+      "input": {
+        "lines": [
+          {
+            "id": "M1",
+            "dayKey": "2026-12-14",
+            "status": "ordered"
+          },
+          {
+            "id": "M2",
+            "dayKey": "2026-12-14",
+            "status": "draft"
+          },
+          {
+            "id": "M3",
+            "dayKey": "2026-12-16",
+            "status": "draft"
+          }
+        ],
+        "selectedDayKey": null
+      },
+      "expected": {
+        "show": true,
+        "dayKey": "2026-12-14",
+        "lineIds": [
+          "M2"
+        ]
       }
     },
     {
@@ -140393,9 +140993,7 @@
       "expected": {
         "show": false,
         "dayKey": "2026-12-14",
-        "lineIds": [
-          "M1"
-        ]
+        "lineIds": []
       }
     },
     {
@@ -149609,13 +150207,24 @@
     },
     {
       "function": "fileReportAllowed",
+      "name": "evidence still uploading",
+      "input": {
+        "surface": "variation_evidence",
+        "viewerUserId": "u-1",
+        "uploadedByUserId": "u-2",
+        "uploading": true
+      },
+      "expected": false
+    },
+    {
+      "function": "fileReportAllowed",
       "name": "certificate of u-1",
       "input": {
         "surface": "qualification_certificate",
         "viewerUserId": "u-1",
         "ownerUserId": "u-1"
       },
-      "expected": false
+      "expected": true
     },
     {
       "function": "fileReportAllowed",
@@ -163937,7 +164546,7 @@
         "photos": 1,
         "notLoaded": 1
       },
-      "expected": "The PDF was made, but The photo could not be loaded and is shown as grey boxes. Check the connection and try again."
+      "expected": "The PDF was made, but the photo could not be loaded and is shown as a grey box. Check the connection and try again."
     },
     {
       "function": "siteAuditPhotosNotLoadedText",
@@ -163946,7 +164555,7 @@
         "photos": 6,
         "notLoaded": 6
       },
-      "expected": "The PDF was made, but All 6 photos could not be loaded and are shown as grey boxes. Check the connection and try again."
+      "expected": "The PDF was made, but all 6 photos could not be loaded and are shown as grey boxes. Check the connection and try again."
     },
     {
       "function": "siteAuditPhotosNotLoadedText",
@@ -163955,7 +164564,7 @@
         "photos": 6,
         "notLoaded": 1
       },
-      "expected": "The PDF was made, but 1 of 6 photos could not be loaded and is shown as grey boxes. Check the connection and try again."
+      "expected": "The PDF was made, but 1 of 6 photos could not be loaded and is shown as a grey box. Check the connection and try again."
     },
     {
       "function": "siteAuditPhotosNotLoadedText",
@@ -188047,6 +188656,22 @@
     },
     {
       "function": "homeCompanyEditRefusal",
+      "name": "1.179.0: the name",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": "A",
+        "changedFields": [
+          "firstName",
+          "surname",
+          "updatedAt"
+        ],
+        "firstName": "Sam",
+        "privatePay": false
+      },
+      "expected": null
+    },
+    {
+      "function": "homeCompanyEditRefusal",
       "name": "1.179.0: the name and email",
       "input": {
         "organizationId": "B",
@@ -188059,6 +188684,33 @@
         ],
         "firstName": "Sam",
         "privatePay": false
+      },
+      "expected": "Change this in Sam's own company."
+    },
+    {
+      "function": "homeCompanyEditRefusal",
+      "name": "1.179.0: the email, by the person themselves",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": "A",
+        "changedFields": [
+          "email"
+        ],
+        "firstName": "Sam",
+        "isSelf": true
+      },
+      "expected": null
+    },
+    {
+      "function": "homeCompanyEditRefusal",
+      "name": "1.179.0: the email in their own company",
+      "input": {
+        "organizationId": "A",
+        "homeOrganizationId": "A",
+        "changedFields": [
+          "email"
+        ],
+        "firstName": "Sam"
       },
       "expected": null
     },
@@ -193713,6 +194365,536 @@
       "expected": "Somebody else took off 2 items you changed, so your changes to them were not saved. The rest was saved."
     },
     {
+      "function": "onlineReplaceFailureMessage",
+      "name": "refused",
+      "input": {
+        "code": "permission-denied"
+      },
+      "expected": "Not replaced — you can no longer remove the existing booking."
+    },
+    {
+      "function": "onlineReplaceFailureMessage",
+      "name": "refused, the job is no longer theirs",
+      "input": {
+        "code": "firestore/permission-denied",
+        "mayWrite": false,
+        "changesBookings": true
+      },
+      "expected": "You can only change bookings on jobs you manage."
+    },
+    {
+      "function": "onlineReplaceFailureMessage",
+      "name": "refused, now an operative",
+      "input": {
+        "code": "permission-denied",
+        "mayWrite": false,
+        "changesBookings": false
+      },
+      "expected": "Only admins and the job's managers can change bookings."
+    },
+    {
+      "function": "onlineReplaceFailureMessage",
+      "name": "the booking is gone",
+      "input": {
+        "code": "not-found"
+      },
+      "expected": "The existing booking was already removed on another device — not replaced."
+    },
+    {
+      "function": "onlineReplaceFailureMessage",
+      "name": "the signal dropped",
+      "input": {
+        "code": "unavailable"
+      },
+      "expected": "Not saved — check connection. If the connection comes back, the schedule shows whether the change went through."
+    },
+    {
+      "function": "onlineReplaceFailureMessage",
+      "name": "a time limit",
+      "input": {
+        "code": "deadline-exceeded",
+        "mayWrite": false
+      },
+      "expected": "Not saved — check connection. If the connection comes back, the schedule shows whether the change went through."
+    },
+    {
+      "function": "onlineReplaceFailureMessage",
+      "name": "no code",
+      "input": {},
+      "expected": "Not saved — check connection. If the connection comes back, the schedule shows whether the change went through."
+    },
+    {
+      "function": "qualificationShownCode",
+      "name": "its own id",
+      "input": null,
+      "args": [
+        "6B04F81D-A55E-41D2-8676-ECD116AD8450",
+        "6b04f81d-a55e-41d2-8676-ecd116ad8450"
+      ],
+      "expected": null
+    },
+    {
+      "function": "qualificationShownCode",
+      "name": "a starter entry",
+      "input": null,
+      "args": [
+        "GAS-CCN1",
+        "GAS-CCN1"
+      ],
+      "expected": "GAS-CCN1"
+    },
+    {
+      "function": "qualificationShownCode",
+      "name": "a code somebody typed",
+      "input": null,
+      "args": [
+        "6B04F81D-A55E-41D2-8676-ECD116AD8450",
+        " JIB-1 "
+      ],
+      "expected": "JIB-1"
+    },
+    {
+      "function": "qualificationShownCode",
+      "name": "none",
+      "input": null,
+      "args": [
+        "6B04F81D-A55E-41D2-8676-ECD116AD8450",
+        null
+      ],
+      "expected": null
+    },
+    {
+      "function": "qualificationShownCode",
+      "name": "blank",
+      "input": null,
+      "args": [
+        "6B04F81D-A55E-41D2-8676-ECD116AD8450",
+        "  "
+      ],
+      "expected": null
+    },
+    {
+      "function": "sensitiveProfileBoxesShown",
+      "name": "an admin, a person of another company",
+      "input": {
+        "viewerRole": {
+          "isSuperAdmin": false,
+          "isAdmin": true,
+          "isManager": false,
+          "isOperativeMode": false
+        },
+        "viewerUserId": "ANN",
+        "subjectUserId": "SAM",
+        "organizationId": "B",
+        "homeOrganizationId": "A"
+      },
+      "expected": false
+    },
+    {
+      "function": "sensitiveProfileBoxesShown",
+      "name": "the person themselves, in another company",
+      "input": {
+        "viewerRole": {
+          "isSuperAdmin": false,
+          "isAdmin": true,
+          "isManager": false,
+          "isOperativeMode": false
+        },
+        "viewerUserId": "SAM",
+        "subjectUserId": "SAM",
+        "organizationId": "B",
+        "homeOrganizationId": "A"
+      },
+      "expected": true
+    },
+    {
+      "function": "sensitiveProfileBoxesShown",
+      "name": "an admin, in their own company",
+      "input": {
+        "viewerRole": {
+          "isSuperAdmin": false,
+          "isAdmin": true,
+          "isManager": false,
+          "isOperativeMode": false
+        },
+        "viewerUserId": "ANN",
+        "subjectUserId": "SAM",
+        "organizationId": "a",
+        "homeOrganizationId": "organizations/A"
+      },
+      "expected": true
+    },
+    {
+      "function": "sensitiveProfileBoxesShown",
+      "name": "an admin, an account that names no company",
+      "input": {
+        "viewerRole": {
+          "isSuperAdmin": false,
+          "isAdmin": true,
+          "isManager": false,
+          "isOperativeMode": false
+        },
+        "viewerUserId": "ANN",
+        "subjectUserId": "SAM",
+        "organizationId": "B",
+        "homeOrganizationId": null
+      },
+      "expected": true
+    },
+    {
+      "function": "sensitiveProfileBoxesShown",
+      "name": "a manager, in their own company",
+      "input": {
+        "viewerRole": {
+          "isSuperAdmin": false,
+          "isAdmin": false,
+          "isManager": true,
+          "isOperativeMode": false
+        },
+        "viewerUserId": "MIA",
+        "subjectUserId": "SAM",
+        "organizationId": "A",
+        "homeOrganizationId": "A"
+      },
+      "expected": false
+    },
+    {
+      "function": "editUserAccess",
+      "name": "an admin, a person of another company",
+      "input": null,
+      "args": [
+        {
+          "id": "ANN",
+          "email": "ann@x.test",
+          "role": "admin",
+          "adminAccess": true,
+          "organizationId": "B"
+        },
+        {
+          "id": "SAM",
+          "email": "sam@x.test",
+          "role": "manager",
+          "adminAccess": false,
+          "organizationId": "A",
+          "manager": true
+        },
+        {
+          "organizationId": "B"
+        }
+      ],
+      "expected": {
+        "canEdit": true,
+        "targetIsSuperAdmin": false,
+        "sections": {
+          "lineManagers": true,
+          "allowance": true,
+          "sensitive": false,
+          "permissions": true,
+          "changeUserType": true,
+          "activeAction": true,
+          "adminMembershipWrite": true,
+          "trade": true
+        }
+      }
+    },
+    {
+      "function": "editUserAccess",
+      "name": "an admin, somebody of their own company",
+      "input": null,
+      "args": [
+        {
+          "id": "ANN",
+          "email": "ann@x.test",
+          "role": "admin",
+          "adminAccess": true,
+          "organizationId": "B"
+        },
+        {
+          "id": "BEN",
+          "email": "ben@x.test",
+          "role": "admin",
+          "adminAccess": true,
+          "organizationId": "B"
+        },
+        {
+          "organizationId": "b"
+        }
+      ],
+      "expected": {
+        "canEdit": true,
+        "targetIsSuperAdmin": false,
+        "sections": {
+          "lineManagers": true,
+          "allowance": true,
+          "sensitive": true,
+          "permissions": true,
+          "changeUserType": true,
+          "activeAction": true,
+          "adminMembershipWrite": true,
+          "trade": true
+        }
+      }
+    },
+    {
+      "function": "editUserAccess",
+      "name": "their own page in another company",
+      "input": null,
+      "args": [
+        {
+          "id": "SAM",
+          "email": "sam@x.test",
+          "role": "admin",
+          "adminAccess": true,
+          "organizationId": "A"
+        },
+        {
+          "id": "SAM",
+          "email": "sam@x.test",
+          "role": "admin",
+          "adminAccess": true,
+          "organizationId": "A"
+        },
+        {
+          "organizationId": "B"
+        }
+      ],
+      "expected": {
+        "canEdit": true,
+        "targetIsSuperAdmin": false,
+        "sections": {
+          "lineManagers": false,
+          "allowance": true,
+          "sensitive": true,
+          "permissions": true,
+          "changeUserType": true,
+          "activeAction": false,
+          "adminMembershipWrite": true,
+          "trade": true
+        }
+      }
+    },
+    {
+      "function": "superAdminChangedText",
+      "name": "a name",
+      "input": {
+        "firstName": "Ann ",
+        "surname": "Lee",
+        "email": "ann@x.test"
+      },
+      "expected": "Ownership transferred. Ann Lee is now Super Admin."
+    },
+    {
+      "function": "superAdminChangedText",
+      "name": "no name",
+      "input": {
+        "firstName": "",
+        "email": "ann@x.test"
+      },
+      "expected": "Ownership transferred. ann@x.test is now Super Admin."
+    },
+    {
+      "function": "orgComplianceShareLinksHeading",
+      "name": "two links",
+      "input": 2,
+      "expected": "Active share links · 2"
+    },
+    {
+      "function": "variationLabourTwinWarning",
+      "name": "8 hours each",
+      "input": null,
+      "args": [
+        "Electrician",
+        8
+      ],
+      "expected": {
+        "bold": "Electrician is already on this variation",
+        "rest": " at 8 hrs each. Merge them into one line, or add a second line if this was a separate visit."
+      }
+    },
+    {
+      "function": "variationLabourTwinWarning",
+      "name": "7.5 hours each",
+      "input": null,
+      "args": [
+        "Electrician",
+        7.5
+      ],
+      "expected": {
+        "bold": "Electrician is already on this variation",
+        "rest": " at 7.5 hrs each. Merge them into one line, or add a second line if this was a separate visit."
+      }
+    },
+    {
+      "function": "variationLabourTwinWarning",
+      "name": "null hours each",
+      "input": null,
+      "args": [
+        "Electrician",
+        null
+      ],
+      "expected": {
+        "bold": "Electrician is already on this variation",
+        "rest": " at 0 hrs each. Merge them into one line, or add a second line if this was a separate visit."
+      }
+    },
+    {
+      "function": "siteAuditPhotoAnswer",
+      "name": "{\"status\":200}",
+      "input": {
+        "status": 200
+      },
+      "expected": "shown"
+    },
+    {
+      "function": "siteAuditPhotoAnswer",
+      "name": "{\"status\":200,\"drawable\":false}",
+      "input": {
+        "status": 200,
+        "drawable": false
+      },
+      "expected": "never"
+    },
+    {
+      "function": "siteAuditPhotoAnswer",
+      "name": "{\"status\":400}",
+      "input": {
+        "status": 400
+      },
+      "expected": "never"
+    },
+    {
+      "function": "siteAuditPhotoAnswer",
+      "name": "{\"status\":401}",
+      "input": {
+        "status": 401
+      },
+      "expected": "tryAgain"
+    },
+    {
+      "function": "siteAuditPhotoAnswer",
+      "name": "{\"status\":403}",
+      "input": {
+        "status": 403
+      },
+      "expected": "tryAgain"
+    },
+    {
+      "function": "siteAuditPhotoAnswer",
+      "name": "{\"status\":404}",
+      "input": {
+        "status": 404
+      },
+      "expected": "never"
+    },
+    {
+      "function": "siteAuditPhotoAnswer",
+      "name": "{\"status\":408}",
+      "input": {
+        "status": 408
+      },
+      "expected": "tryAgain"
+    },
+    {
+      "function": "siteAuditPhotoAnswer",
+      "name": "{\"status\":410}",
+      "input": {
+        "status": 410
+      },
+      "expected": "never"
+    },
+    {
+      "function": "siteAuditPhotoAnswer",
+      "name": "{\"status\":413}",
+      "input": {
+        "status": 413
+      },
+      "expected": "never"
+    },
+    {
+      "function": "siteAuditPhotoAnswer",
+      "name": "{\"status\":429}",
+      "input": {
+        "status": 429
+      },
+      "expected": "tryAgain"
+    },
+    {
+      "function": "siteAuditPhotoAnswer",
+      "name": "{\"status\":500}",
+      "input": {
+        "status": 500
+      },
+      "expected": "tryAgain"
+    },
+    {
+      "function": "siteAuditPhotoAnswer",
+      "name": "{\"status\":503}",
+      "input": {
+        "status": 503
+      },
+      "expected": "tryAgain"
+    },
+    {
+      "function": "siteAuditPhotoAnswer",
+      "name": "{\"status\":null}",
+      "input": {
+        "status": null
+      },
+      "expected": "tryAgain"
+    },
+    {
+      "function": "siteAuditPdfPhotosNotice",
+      "name": "every photo is in it",
+      "input": {
+        "photos": 3,
+        "photosNotDrawn": 0
+      },
+      "expected": null
+    },
+    {
+      "function": "siteAuditPdfPhotosNotice",
+      "name": "two are gone, a phone",
+      "input": {
+        "photos": 3,
+        "photosNotDrawn": 2,
+        "photosUnreadable": 2,
+        "device": "phone"
+      },
+      "expected": "The PDF was made, but 2 of 3 photos could not be read (the file is missing, too large, or not a picture this phone can show) and are shown as grey boxes."
+    },
+    {
+      "function": "siteAuditPdfPhotosNotice",
+      "name": "all are gone, a browser",
+      "input": {
+        "photos": 3,
+        "photosNotDrawn": 3,
+        "photosUnreadable": 3
+      },
+      "expected": "The PDF was made, but all 3 photos could not be read (the file is missing, too large, or not a picture this browser can show) and are shown as grey boxes."
+    },
+    {
+      "function": "siteAuditPdfPhotosNotice",
+      "name": "the only one is gone, a phone",
+      "input": {
+        "photos": 1,
+        "photosNotDrawn": 1,
+        "photosUnreadable": 1,
+        "device": "phone"
+      },
+      "expected": "The PDF was made, but the photo could not be read (the file is missing, too large, or not a picture this phone can show) and is shown as a grey box."
+    },
+    {
+      "function": "siteAuditPdfPhotosNotice",
+      "name": "one is gone, one can still load",
+      "input": {
+        "photos": 3,
+        "photosNotDrawn": 2,
+        "photosUnreadable": 1,
+        "device": "phone"
+      },
+      "expected": "The PDF was made, but 2 of 3 photos could not be loaded and are shown as grey boxes. Check the connection and try again."
+    },
+    {
       "function": "overtimeReopenedNotifications",
       "name": "with a change id: each row carries its id",
       "input": {
@@ -194706,7 +195888,7 @@
               "locationLabel": "Yard",
               "timeLabel": "FULL DAY",
               "startMinutes": 450,
-              "endMinutes": 960,
+              "endMinutes": 780,
               "hoursLabel": "8h"
             },
             {
@@ -194716,7 +195898,7 @@
               "locationLabel": "Small work",
               "timeLabel": "FULL DAY",
               "startMinutes": 450,
-              "endMinutes": 960,
+              "endMinutes": 780,
               "hoursLabel": "8h"
             }
           ],
@@ -194746,8 +195928,8 @@
               }
             ],
             "overlap": {
-              "text": "8.5h overlap",
-              "window": "07:30–16:00",
+              "text": "5.5h overlap",
+              "window": "07:30–13:00",
               "peak": null
             },
             "entries": [
@@ -194756,14 +195938,14 @@
                 "jobNumber": null,
                 "title": "Yard",
                 "time": "All day",
-                "clashing": "8.5h clashing"
+                "clashing": "5.5h clashing"
               },
               {
                 "bookingId": "M4",
                 "jobNumber": null,
                 "title": "Small work",
                 "time": "All day",
-                "clashing": "8.5h clashing"
+                "clashing": "5.5h clashing"
               }
             ],
             "lines": [],
@@ -194778,7 +195960,7 @@
               "mgr-clash-U-1-2026-11-21-0"
             ],
             "title": "Admin booking clash",
-            "detail": "Mo Khan on Sat 21 Nov 2026: Admin booking clash. Yard · Small work. 8.5h overlap."
+            "detail": "Mo Khan on Sat 21 Nov 2026: Admin booking clash. Yard · Small work. 5.5h overlap."
           }
         }
       ]

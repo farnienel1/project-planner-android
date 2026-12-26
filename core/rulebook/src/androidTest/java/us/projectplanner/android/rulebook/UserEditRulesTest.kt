@@ -82,9 +82,11 @@ class UserEditRulesTest {
         }
     }
 
-    /** Every `homeCompanyEditRefusal` sample of the contract (1.174.0, 1.179.0, RULEBOOK §11), through Android's wrapper. */
+    /** Every `homeCompanyEditRefusal` sample of the contract (1.174.0, 1.179.0, 1.187.0's email, RULEBOOK §11), through Android's wrapper. */
     @Test fun aSettingOfThePersonsOwnCompanyIsRefusedElsewhere() = runTest {
-        for (sample in contract("homeCompanyEditRefusal")) {
+        val samples = contract("homeCompanyEditRefusal")
+        assertTrue("the email's", samples.count { sample -> sample.getValue("input").jsonObject.getValue("changedFields").jsonArray.any { it.jsonPrimitive.content == "email" } } >= 3)
+        for (sample in samples) {
             val input = sample.getValue("input").jsonObject
             val answer = engine.homeCompanyEditRefusal(
                 input.getValue("organizationId").jsonPrimitive.content,

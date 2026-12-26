@@ -63,7 +63,7 @@ suspend fun RulebookEngine.materialCatalogueItemWriteFields(before: JsonObject?,
 
 // MARK: - The header's figures (§28)
 
-/** `materialCatalogueCounts(...)`: how many brands and categories the whole catalogue has, and what was added today. */
+/** `materialCatalogueCounts(...)`: how many brands (each once whatever its capitals, 1.187.0) and categories the whole catalogue has, and what was added today. */
 data class MaterialCatalogueCounts(val brands: Int, val categories: Int, val addedToday: Int)
 
 /**

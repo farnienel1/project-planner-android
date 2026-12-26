@@ -67,8 +67,8 @@ class ProfilePhotoRulesTest {
         assertNull(engine.uploadMaxBytes("not_a_kind"))
     }
 
-    /** 1.172.0, P263: the iPhone's numbers, aiming at the 2 MB a profile photo may be. */
+    /** 1.172.0, P263: the iPhone's numbers, aiming at the 2 MB a profile photo may be; 1.187.0: 512 px, as the website. */
     @Test fun theRedrawNumbers() = runTest {
-        assertEquals(PhotoRedraw(2560, 2L * 1024 * 1024, 0.82, listOf(0.6, 0.45, 0.3, 0.2, 0.12), 0.75, 0.7, 6, 480), engine.profilePhotoRedraw())
+        assertEquals(PhotoRedraw(512, 2L * 1024 * 1024, 0.82, listOf(0.6, 0.45, 0.3, 0.2, 0.12), 0.75, 0.7, 6, 480), engine.profilePhotoRedraw())
     }
 }

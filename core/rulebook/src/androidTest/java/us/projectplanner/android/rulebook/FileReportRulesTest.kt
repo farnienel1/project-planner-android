@@ -4,6 +4,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -45,10 +51,29 @@ class FileReportRulesTest {
         assertTrue("no names needed", engine.fileReportAllowed("task_attachment", null)!!)
     }
 
-    @Test fun ownEvidenceAndOwnCertificateAreNotOffered() = runTest {
+    /** 1.187.0: every sample of the contract, `uploading` included (evidence still uploading: no; one's own certificate: yes). */
+    @Test fun whoMayReportWhatIsTheContracts() = runTest {
+        val samples = (TestEngine.json("CrossPlatformContract.json") as JsonObject).getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it.getValue("function").jsonPrimitive.content == "fileReportAllowed" }
+        assertEquals(12, samples.size)
+        assertTrue("one still uploading", samples.any { it.getValue("input").jsonObject["uploading"]?.jsonPrimitive?.booleanOrNull == true })
+        for (sample in samples) {
+            val input = sample.getValue("input").jsonObject
+            fun text(key: String) = input[key]?.jsonPrimitive?.contentOrNull
+            val answer = engine.fileReportAllowed(
+                text("surface")!!, text("viewerUserId"), text("uploadedByUserId"), text("ownerUserId"),
+                uploading = input["uploading"]?.jsonPrimitive?.booleanOrNull == true,
+            )
+            assertEquals(sample.getValue("name").jsonPrimitive.content, sample.getValue("expected").jsonPrimitive.boolean, answer)
+        }
+    }
+
+    @Test fun ownEvidenceIsNotOfferedAndOnesOwnCertificateIs() = runTest {
         assertFalse(engine.fileReportAllowed("variation_evidence", "u1", uploadedByUserId = "u1")!!)
         assertTrue(engine.fileReportAllowed("variation_evidence", "u1", uploadedByUserId = "")!!)
-        assertFalse(engine.fileReportAllowed("qualification_certificate", "u1", ownerUserId = "u1")!!)
+        assertTrue(engine.fileReportAllowed("qualification_certificate", "u1", ownerUserId = "u1")!!)
+        assertFalse(engine.fileReportAllowed("qualification_certificate", "u1", ownerUserId = "u1", uploading = true)!!)
+        assertFalse(engine.fileReportAllowed("variation_evidence", "u1", uploadedByUserId = "u2", uploading = true)!!)
     }
 
     @Test fun anUnknownHolderIsNotOffered() = runTest {
