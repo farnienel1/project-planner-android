@@ -158576,6 +158576,1627 @@
       "expected": []
     },
     {
+      "function": "addCalendarYearsToDayKey",
+      "name": "a year back",
+      "input": null,
+      "args": [
+        "2026-12-26",
+        -1
+      ],
+      "expected": "2025-12-26"
+    },
+    {
+      "function": "addCalendarYearsToDayKey",
+      "name": "a year on, over a 29 February",
+      "input": null,
+      "args": [
+        "2027-12-26",
+        1
+      ],
+      "expected": "2028-12-26"
+    },
+    {
+      "function": "addCalendarYearsToDayKey",
+      "name": "29 February, the year after",
+      "input": null,
+      "args": [
+        "2028-02-29",
+        1
+      ],
+      "expected": "2029-02-28"
+    },
+    {
+      "function": "addCalendarYearsToDayKey",
+      "name": "29 February, the year before",
+      "input": null,
+      "args": [
+        "2028-02-29",
+        -1
+      ],
+      "expected": "2027-02-28"
+    },
+    {
+      "function": "addCalendarYearsToDayKey",
+      "name": "29 February, four years on",
+      "input": null,
+      "args": [
+        "2028-02-29",
+        4
+      ],
+      "expected": "2032-02-29"
+    },
+    {
+      "function": "addCalendarYearsToDayKey",
+      "name": "no day",
+      "input": null,
+      "args": [
+        "today",
+        1
+      ],
+      "expected": ""
+    },
+    {
+      "function": "addCalendarYearsToDayKey",
+      "name": "a day the calendar has not",
+      "input": null,
+      "args": [
+        "2026-02-30",
+        1
+      ],
+      "expected": ""
+    },
+    {
+      "function": "addCalendarYearsToDayKey",
+      "name": "no whole year",
+      "input": null,
+      "args": [
+        "2026-12-26",
+        0.5
+      ],
+      "expected": ""
+    },
+    {
+      "function": "dateOverviewPickerRange",
+      "name": "an ordinary day",
+      "input": null,
+      "args": [
+        "2026-12-26"
+      ],
+      "expected": {
+        "first": "2025-12-26",
+        "last": "2027-12-26"
+      }
+    },
+    {
+      "function": "dateOverviewPickerRange",
+      "name": "a year with a 29 February ahead",
+      "input": null,
+      "args": [
+        "2027-12-26"
+      ],
+      "expected": {
+        "first": "2026-12-26",
+        "last": "2028-12-26"
+      }
+    },
+    {
+      "function": "dateOverviewPickerRange",
+      "name": "on 29 February",
+      "input": null,
+      "args": [
+        "2028-02-29"
+      ],
+      "expected": {
+        "first": "2027-02-28",
+        "last": "2029-02-28"
+      }
+    },
+    {
+      "function": "dateOverviewPickerRange",
+      "name": "no day",
+      "input": null,
+      "args": [
+        ""
+      ],
+      "expected": null
+    },
+    {
+      "function": "warningsWaitNote",
+      "name": "a saved list, the server silent for ten seconds",
+      "input": null,
+      "args": [
+        {
+          "online": true,
+          "liveScanDone": false,
+          "waitingForServer": true,
+          "waitedSeconds": 10,
+          "savedAt": "2026-11-24T14:05:00.000Z",
+          "timeZone": "Europe/London"
+        }
+      ],
+      "expected": {
+        "kind": "weakSignal",
+        "text": "Weak signal — showing saved warnings. Last updated 24 Nov 2026, 14:05"
+      }
+    },
+    {
+      "function": "warningsWaitNote",
+      "name": "a saved list, not ten seconds yet",
+      "input": null,
+      "args": [
+        {
+          "online": true,
+          "liveScanDone": false,
+          "waitingForServer": true,
+          "waitedSeconds": 9.9,
+          "savedAt": "2026-11-24T14:05:00.000Z",
+          "timeZone": "Europe/London"
+        }
+      ],
+      "expected": {
+        "kind": "updating",
+        "text": "Updating warnings… Last updated 24 Nov 2026, 14:05"
+      }
+    },
+    {
+      "function": "warningsWaitNote",
+      "name": "a saved list, the scan itself is slow",
+      "input": null,
+      "args": [
+        {
+          "online": true,
+          "liveScanDone": false,
+          "waitingForServer": false,
+          "waitedSeconds": 60,
+          "savedAt": "2026-11-24T14:05:00.000Z",
+          "timeZone": "Europe/London"
+        }
+      ],
+      "expected": {
+        "kind": "updating",
+        "text": "Updating warnings… Last updated 24 Nov 2026, 14:05"
+      }
+    },
+    {
+      "function": "warningsWaitNote",
+      "name": "nothing saved, the server silent",
+      "input": null,
+      "args": [
+        {
+          "online": true,
+          "liveScanDone": false,
+          "waitingForServer": true,
+          "waitedSeconds": 10,
+          "savedAt": null,
+          "timeZone": "Europe/London"
+        }
+      ],
+      "expected": {
+        "kind": "weakSignal",
+        "text": "Weak signal — still loading. Warnings appear when the connection catches up."
+      }
+    },
+    {
+      "function": "warningsWaitNote",
+      "name": "nothing saved, just opened",
+      "input": null,
+      "args": [
+        {
+          "online": true,
+          "liveScanDone": false,
+          "waitingForServer": true,
+          "waitedSeconds": 0,
+          "savedAt": null,
+          "timeZone": "Europe/London"
+        }
+      ],
+      "expected": {
+        "kind": "updating",
+        "text": ""
+      }
+    },
+    {
+      "function": "warningsWaitNote",
+      "name": "a saved list whose time cannot be read",
+      "input": null,
+      "args": [
+        {
+          "online": true,
+          "liveScanDone": false,
+          "waitingForServer": true,
+          "waitedSeconds": 10,
+          "savedAt": "soon",
+          "timeZone": "Europe/London"
+        }
+      ],
+      "expected": {
+        "kind": "weakSignal",
+        "text": "Weak signal — showing saved warnings."
+      }
+    },
+    {
+      "function": "warningsWaitNote",
+      "name": "Refresh was tapped",
+      "input": null,
+      "args": [
+        {
+          "online": true,
+          "liveScanDone": false,
+          "waitingForServer": true,
+          "waitedSeconds": 10,
+          "savedAt": "2026-11-24T14:05:00.000Z",
+          "timeZone": "Europe/London",
+          "refreshing": true
+        }
+      ],
+      "expected": {
+        "kind": "updating",
+        "text": "Updating warnings… Last updated 24 Nov 2026, 14:05"
+      }
+    },
+    {
+      "function": "warningsWaitNote",
+      "name": "Refresh was tapped after a finished scan",
+      "input": null,
+      "args": [
+        {
+          "online": true,
+          "liveScanDone": true,
+          "waitingForServer": true,
+          "waitedSeconds": 10,
+          "savedAt": null,
+          "timeZone": "Europe/London",
+          "refreshing": true
+        }
+      ],
+      "expected": {
+        "kind": "updating",
+        "text": ""
+      }
+    },
+    {
+      "function": "warningsWaitNote",
+      "name": "offline",
+      "input": null,
+      "args": [
+        {
+          "online": false,
+          "liveScanDone": false,
+          "waitingForServer": true,
+          "waitedSeconds": 10,
+          "savedAt": "2026-11-24T14:05:00.000Z",
+          "timeZone": "Europe/London"
+        }
+      ],
+      "expected": {
+        "kind": "none",
+        "text": ""
+      }
+    },
+    {
+      "function": "warningsWaitNote",
+      "name": "the live scan is done",
+      "input": null,
+      "args": [
+        {
+          "online": true,
+          "liveScanDone": true,
+          "waitingForServer": true,
+          "waitedSeconds": 10,
+          "savedAt": "2026-11-24T14:05:00.000Z",
+          "timeZone": "Europe/London"
+        }
+      ],
+      "expected": {
+        "kind": "none",
+        "text": ""
+      }
+    },
+    {
+      "function": "companyLogoBox",
+      "name": "no logo",
+      "input": null,
+      "args": [
+        {
+          "url": null
+        }
+      ],
+      "expected": {
+        "kind": "empty",
+        "text": ""
+      }
+    },
+    {
+      "function": "companyLogoBox",
+      "name": "a picture",
+      "input": null,
+      "args": [
+        {
+          "url": "https://firebasestorage.googleapis.com/v0/b/demo.appspot.com/o/organizations%2FORG%2Fbranding%2Fcompany_logo%2FUID_1.png?alt=media&token=t"
+        }
+      ],
+      "expected": {
+        "kind": "picture",
+        "text": ""
+      }
+    },
+    {
+      "function": "companyLogoBox",
+      "name": "a picture that did not load",
+      "input": null,
+      "args": [
+        {
+          "url": "https://firebasestorage.googleapis.com/v0/b/demo.appspot.com/o/organizations%2FORG%2Fbranding%2Fcompany_logo%2FUID_1.png?alt=media&token=t",
+          "loadFailed": true
+        }
+      ],
+      "expected": {
+        "kind": "failed",
+        "text": "Couldn't load"
+      }
+    },
+    {
+      "function": "companyLogoBox",
+      "name": "a PDF",
+      "input": null,
+      "args": [
+        {
+          "url": "https://firebasestorage.googleapis.com/v0/b/demo.appspot.com/o/organizations%2FORG%2Fbranding%2Fcompany_logo%2FUID_1.PDF?alt=media&token=t"
+        }
+      ],
+      "expected": {
+        "kind": "pdf",
+        "text": "PDF logo"
+      }
+    },
+    {
+      "function": "companyLogoBox",
+      "name": "a PDF is never tried, so never failed",
+      "input": null,
+      "args": [
+        {
+          "url": "https://firebasestorage.googleapis.com/v0/b/demo.appspot.com/o/organizations%2FORG%2Fbranding%2Fcompany_logo%2FUID_1.pdf?alt=media&token=t",
+          "loadFailed": true
+        }
+      ],
+      "expected": {
+        "kind": "pdf",
+        "text": "PDF logo"
+      }
+    },
+    {
+      "function": "companyLogoBox",
+      "name": "\".pdf\" after the \"?\" only",
+      "input": null,
+      "args": [
+        {
+          "url": "https://files.example.test/logo.png?name=a.pdf"
+        }
+      ],
+      "expected": {
+        "kind": "picture",
+        "text": ""
+      }
+    },
+    {
+      "function": "companyLogoBox",
+      "name": "a stray \"%\"",
+      "input": null,
+      "args": [
+        {
+          "url": "https://files.example.test/100%.pdf"
+        }
+      ],
+      "expected": {
+        "kind": "pdf",
+        "text": "PDF logo"
+      }
+    },
+    {
+      "function": "companyLogoBox",
+      "name": "an address that is not opened",
+      "input": null,
+      "args": [
+        {
+          "url": "javascript:alert(1)"
+        }
+      ],
+      "expected": {
+        "kind": "empty",
+        "text": ""
+      }
+    },
+    {
+      "function": "leaveDecisionList",
+      "name": "an administrator",
+      "input": null,
+      "args": [
+        {
+          "id": "boss",
+          "role": {
+            "isSuperAdmin": false,
+            "isAdmin": true,
+            "isManager": false,
+            "isOperativeMode": false
+          }
+        },
+        [
+          {
+            "id": "early",
+            "userId": "sam",
+            "status": "pending",
+            "startDayKey": "2027-01-04"
+          },
+          {
+            "id": "late",
+            "userId": "kim",
+            "status": "pending",
+            "startDayKey": "2027-03-01"
+          },
+          {
+            "id": "approved",
+            "userId": "sam",
+            "status": "approved",
+            "startDayKey": "2027-04-01"
+          },
+          {
+            "id": "cancel",
+            "userId": "sam",
+            "status": "approved",
+            "cancellationRequestedAt": 1766361600000,
+            "startDayKey": "2027-02-01"
+          },
+          {
+            "id": "no day",
+            "userId": "sam",
+            "status": "pending"
+          },
+          {
+            "id": "late too",
+            "userId": "sam",
+            "status": "pending",
+            "startDayKey": "2027-03-01"
+          }
+        ],
+        [
+          {
+            "id": "boss",
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": true,
+              "isManager": false,
+              "isOperativeMode": false
+            }
+          },
+          {
+            "id": "sam",
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": false,
+              "isOperativeMode": true
+            },
+            "assignedManagerUserIds": [
+              "lee"
+            ]
+          },
+          {
+            "id": "kim",
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": false,
+              "isOperativeMode": true
+            },
+            "assignedManagerUserIds": [
+              "boss"
+            ]
+          },
+          {
+            "id": "lee",
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": true,
+              "isOperativeMode": false
+            },
+            "assignedManagerUserIds": [
+              "boss"
+            ]
+          }
+        ]
+      ],
+      "expected": [
+        {
+          "id": "late",
+          "userId": "kim",
+          "status": "pending",
+          "startDayKey": "2027-03-01"
+        },
+        {
+          "id": "late too",
+          "userId": "sam",
+          "status": "pending",
+          "startDayKey": "2027-03-01"
+        },
+        {
+          "id": "cancel",
+          "userId": "sam",
+          "status": "approved",
+          "cancellationRequestedAt": 1766361600000,
+          "startDayKey": "2027-02-01"
+        },
+        {
+          "id": "early",
+          "userId": "sam",
+          "status": "pending",
+          "startDayKey": "2027-01-04"
+        },
+        {
+          "id": "no day",
+          "userId": "sam",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "function": "leaveDecisionList",
+      "name": "a line manager",
+      "input": null,
+      "args": [
+        {
+          "id": "lee",
+          "role": {
+            "isSuperAdmin": false,
+            "isAdmin": false,
+            "isManager": true,
+            "isOperativeMode": false
+          },
+          "assignedManagerUserIds": [
+            "boss"
+          ]
+        },
+        [
+          {
+            "id": "early",
+            "userId": "sam",
+            "status": "pending",
+            "startDayKey": "2027-01-04"
+          },
+          {
+            "id": "late",
+            "userId": "kim",
+            "status": "pending",
+            "startDayKey": "2027-03-01"
+          },
+          {
+            "id": "approved",
+            "userId": "sam",
+            "status": "approved",
+            "startDayKey": "2027-04-01"
+          },
+          {
+            "id": "cancel",
+            "userId": "sam",
+            "status": "approved",
+            "cancellationRequestedAt": 1766361600000,
+            "startDayKey": "2027-02-01"
+          },
+          {
+            "id": "no day",
+            "userId": "sam",
+            "status": "pending"
+          },
+          {
+            "id": "late too",
+            "userId": "sam",
+            "status": "pending",
+            "startDayKey": "2027-03-01"
+          }
+        ],
+        [
+          {
+            "id": "boss",
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": true,
+              "isManager": false,
+              "isOperativeMode": false
+            }
+          },
+          {
+            "id": "sam",
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": false,
+              "isOperativeMode": true
+            },
+            "assignedManagerUserIds": [
+              "lee"
+            ]
+          },
+          {
+            "id": "kim",
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": false,
+              "isOperativeMode": true
+            },
+            "assignedManagerUserIds": [
+              "boss"
+            ]
+          },
+          {
+            "id": "lee",
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": true,
+              "isOperativeMode": false
+            },
+            "assignedManagerUserIds": [
+              "boss"
+            ]
+          }
+        ]
+      ],
+      "expected": [
+        {
+          "id": "late too",
+          "userId": "sam",
+          "status": "pending",
+          "startDayKey": "2027-03-01"
+        },
+        {
+          "id": "cancel",
+          "userId": "sam",
+          "status": "approved",
+          "cancellationRequestedAt": 1766361600000,
+          "startDayKey": "2027-02-01"
+        },
+        {
+          "id": "early",
+          "userId": "sam",
+          "status": "pending",
+          "startDayKey": "2027-01-04"
+        },
+        {
+          "id": "no day",
+          "userId": "sam",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "function": "leaveDecisionList",
+      "name": "somebody who decides none",
+      "input": null,
+      "args": [
+        {
+          "id": "kim",
+          "role": {
+            "isSuperAdmin": false,
+            "isAdmin": false,
+            "isManager": false,
+            "isOperativeMode": true
+          },
+          "assignedManagerUserIds": [
+            "boss"
+          ]
+        },
+        [
+          {
+            "id": "early",
+            "userId": "sam",
+            "status": "pending",
+            "startDayKey": "2027-01-04"
+          },
+          {
+            "id": "late",
+            "userId": "kim",
+            "status": "pending",
+            "startDayKey": "2027-03-01"
+          },
+          {
+            "id": "approved",
+            "userId": "sam",
+            "status": "approved",
+            "startDayKey": "2027-04-01"
+          },
+          {
+            "id": "cancel",
+            "userId": "sam",
+            "status": "approved",
+            "cancellationRequestedAt": 1766361600000,
+            "startDayKey": "2027-02-01"
+          },
+          {
+            "id": "no day",
+            "userId": "sam",
+            "status": "pending"
+          },
+          {
+            "id": "late too",
+            "userId": "sam",
+            "status": "pending",
+            "startDayKey": "2027-03-01"
+          }
+        ],
+        [
+          {
+            "id": "boss",
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": true,
+              "isManager": false,
+              "isOperativeMode": false
+            }
+          },
+          {
+            "id": "sam",
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": false,
+              "isOperativeMode": true
+            },
+            "assignedManagerUserIds": [
+              "lee"
+            ]
+          },
+          {
+            "id": "kim",
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": false,
+              "isOperativeMode": true
+            },
+            "assignedManagerUserIds": [
+              "boss"
+            ]
+          },
+          {
+            "id": "lee",
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": true,
+              "isOperativeMode": false
+            },
+            "assignedManagerUserIds": [
+              "boss"
+            ]
+          }
+        ]
+      ],
+      "expected": []
+    },
+    {
+      "function": "superAdminPromotable",
+      "name": "no ghost, nobody pending, inactive or of another company, nobody twice",
+      "input": null,
+      "args": [
+        [
+          {
+            "id": "me",
+            "firstName": "Ada",
+            "surname": "Test",
+            "email": "me@x.test",
+            "role": "admin",
+            "isActive": true,
+            "passwordSet": true,
+            "organizationId": "ORG",
+            "permissions": {
+              "adminAccess": true,
+              "operativeMode": false
+            }
+          },
+          {
+            "id": "zoe",
+            "firstName": "Zoe",
+            "surname": "Test",
+            "email": "zoe@x.test",
+            "role": "operative",
+            "isActive": true,
+            "passwordSet": true,
+            "organizationId": "ORG",
+            "permissions": {
+              "adminAccess": false,
+              "operativeMode": true
+            }
+          },
+          {
+            "id": "ann",
+            "firstName": "Ann",
+            "surname": "Test",
+            "email": "ann@x.test",
+            "role": "admin",
+            "isActive": true,
+            "passwordSet": true,
+            "organizationId": "ORG",
+            "permissions": {
+              "adminAccess": true,
+              "operativeMode": false
+            }
+          },
+          {
+            "id": "bob",
+            "firstName": "Bob",
+            "surname": "Test",
+            "email": "bob@x.test",
+            "role": "manager",
+            "isActive": true,
+            "passwordSet": true,
+            "organizationId": "ORG",
+            "permissions": {
+              "manager": true
+            }
+          },
+          {
+            "id": "ghost",
+            "firstName": "Abe",
+            "surname": "Test",
+            "email": "",
+            "role": "operative",
+            "isActive": true,
+            "passwordSet": false,
+            "organizationId": "ORG",
+            "permissions": {
+              "adminAccess": false,
+              "operativeMode": true
+            },
+            "ghost": true
+          },
+          {
+            "id": "invited-ghost",
+            "firstName": "Abi",
+            "surname": "Test",
+            "email": "invited-ghost@x.test",
+            "role": "operative",
+            "isActive": true,
+            "passwordSet": false,
+            "organizationId": "ORG",
+            "permissions": {
+              "adminAccess": false,
+              "operativeMode": true
+            },
+            "ghost": true
+          },
+          {
+            "id": "ghost-admin",
+            "firstName": "Al",
+            "surname": "Test",
+            "email": "",
+            "role": "admin",
+            "isActive": true,
+            "passwordSet": true,
+            "organizationId": "ORG",
+            "permissions": {
+              "adminAccess": true,
+              "operativeMode": false
+            },
+            "ghost": true
+          },
+          {
+            "id": "new",
+            "firstName": "Ned",
+            "surname": "Test",
+            "email": "new@x.test",
+            "role": "operative",
+            "isActive": true,
+            "passwordSet": false,
+            "organizationId": "ORG",
+            "permissions": {
+              "adminAccess": false,
+              "operativeMode": true
+            }
+          },
+          {
+            "id": "off",
+            "firstName": "Oli",
+            "surname": "Test",
+            "email": "off@x.test",
+            "role": "operative",
+            "isActive": false,
+            "passwordSet": true,
+            "organizationId": "ORG",
+            "permissions": {
+              "adminAccess": false,
+              "operativeMode": true
+            }
+          },
+          {
+            "id": "elsewhere",
+            "firstName": "Eve",
+            "surname": "Test",
+            "email": "elsewhere@x.test",
+            "role": "operative",
+            "isActive": true,
+            "passwordSet": true,
+            "organizationId": "OTHER",
+            "permissions": {
+              "adminAccess": false,
+              "operativeMode": true
+            }
+          },
+          {
+            "id": "bob-again",
+            "firstName": "Bobby",
+            "surname": "Test",
+            "email": " BOB@x.test ",
+            "role": "operative",
+            "isActive": true,
+            "passwordSet": true,
+            "organizationId": "ORG",
+            "permissions": {
+              "adminAccess": false,
+              "operativeMode": true
+            }
+          },
+          {
+            "id": "me-again",
+            "firstName": "Ada",
+            "surname": "Test",
+            "email": "ME@x.test",
+            "role": "operative",
+            "isActive": true,
+            "passwordSet": true,
+            "organizationId": "ORG",
+            "permissions": {
+              "adminAccess": false,
+              "operativeMode": true
+            }
+          }
+        ],
+        "me",
+        {
+          "organizationId": "ORG"
+        }
+      ],
+      "expected": [
+        {
+          "id": "bob",
+          "firstName": "Bob",
+          "surname": "Test",
+          "email": "bob@x.test",
+          "role": "manager",
+          "isActive": true,
+          "passwordSet": true,
+          "organizationId": "ORG",
+          "permissions": {
+            "manager": true
+          }
+        },
+        {
+          "id": "zoe",
+          "firstName": "Zoe",
+          "surname": "Test",
+          "email": "zoe@x.test",
+          "role": "operative",
+          "isActive": true,
+          "passwordSet": true,
+          "organizationId": "ORG",
+          "permissions": {
+            "adminAccess": false,
+            "operativeMode": true
+          }
+        }
+      ]
+    },
+    {
+      "function": "superAdminPromotable",
+      "name": "only ghosts left",
+      "input": null,
+      "args": [
+        [
+          {
+            "id": "me",
+            "firstName": "Ada",
+            "surname": "Test",
+            "email": "me@x.test",
+            "role": "admin",
+            "isActive": true,
+            "passwordSet": true,
+            "organizationId": "ORG",
+            "permissions": {
+              "adminAccess": true,
+              "operativeMode": false
+            }
+          },
+          {
+            "id": "ghost",
+            "firstName": "Abe",
+            "surname": "Test",
+            "email": "",
+            "role": "operative",
+            "isActive": true,
+            "passwordSet": false,
+            "organizationId": "ORG",
+            "permissions": {
+              "adminAccess": false,
+              "operativeMode": true
+            },
+            "ghost": true
+          },
+          {
+            "id": "invited-ghost",
+            "firstName": "Abi",
+            "surname": "Test",
+            "email": "invited-ghost@x.test",
+            "role": "operative",
+            "isActive": true,
+            "passwordSet": false,
+            "organizationId": "ORG",
+            "permissions": {
+              "adminAccess": false,
+              "operativeMode": true
+            },
+            "ghost": true
+          },
+          {
+            "id": "ghost-admin",
+            "firstName": "Al",
+            "surname": "Test",
+            "email": "",
+            "role": "admin",
+            "isActive": true,
+            "passwordSet": true,
+            "organizationId": "ORG",
+            "permissions": {
+              "adminAccess": true,
+              "operativeMode": false
+            },
+            "ghost": true
+          }
+        ],
+        "me",
+        {
+          "organizationId": "ORG"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "function": "superAdminSuccessors",
+      "name": "1.196.0: never a ghost",
+      "input": null,
+      "args": [
+        [
+          {
+            "id": "me",
+            "firstName": "Ada",
+            "surname": "Test",
+            "email": "me@x.test",
+            "role": "admin",
+            "isActive": true,
+            "passwordSet": true,
+            "organizationId": "ORG",
+            "permissions": {
+              "adminAccess": true,
+              "operativeMode": false
+            }
+          },
+          {
+            "id": "zoe",
+            "firstName": "Zoe",
+            "surname": "Test",
+            "email": "zoe@x.test",
+            "role": "operative",
+            "isActive": true,
+            "passwordSet": true,
+            "organizationId": "ORG",
+            "permissions": {
+              "adminAccess": false,
+              "operativeMode": true
+            }
+          },
+          {
+            "id": "ann",
+            "firstName": "Ann",
+            "surname": "Test",
+            "email": "ann@x.test",
+            "role": "admin",
+            "isActive": true,
+            "passwordSet": true,
+            "organizationId": "ORG",
+            "permissions": {
+              "adminAccess": true,
+              "operativeMode": false
+            }
+          },
+          {
+            "id": "bob",
+            "firstName": "Bob",
+            "surname": "Test",
+            "email": "bob@x.test",
+            "role": "manager",
+            "isActive": true,
+            "passwordSet": true,
+            "organizationId": "ORG",
+            "permissions": {
+              "manager": true
+            }
+          },
+          {
+            "id": "ghost",
+            "firstName": "Abe",
+            "surname": "Test",
+            "email": "",
+            "role": "operative",
+            "isActive": true,
+            "passwordSet": false,
+            "organizationId": "ORG",
+            "permissions": {
+              "adminAccess": false,
+              "operativeMode": true
+            },
+            "ghost": true
+          },
+          {
+            "id": "invited-ghost",
+            "firstName": "Abi",
+            "surname": "Test",
+            "email": "invited-ghost@x.test",
+            "role": "operative",
+            "isActive": true,
+            "passwordSet": false,
+            "organizationId": "ORG",
+            "permissions": {
+              "adminAccess": false,
+              "operativeMode": true
+            },
+            "ghost": true
+          },
+          {
+            "id": "ghost-admin",
+            "firstName": "Al",
+            "surname": "Test",
+            "email": "",
+            "role": "admin",
+            "isActive": true,
+            "passwordSet": true,
+            "organizationId": "ORG",
+            "permissions": {
+              "adminAccess": true,
+              "operativeMode": false
+            },
+            "ghost": true
+          },
+          {
+            "id": "new",
+            "firstName": "Ned",
+            "surname": "Test",
+            "email": "new@x.test",
+            "role": "operative",
+            "isActive": true,
+            "passwordSet": false,
+            "organizationId": "ORG",
+            "permissions": {
+              "adminAccess": false,
+              "operativeMode": true
+            }
+          },
+          {
+            "id": "off",
+            "firstName": "Oli",
+            "surname": "Test",
+            "email": "off@x.test",
+            "role": "operative",
+            "isActive": false,
+            "passwordSet": true,
+            "organizationId": "ORG",
+            "permissions": {
+              "adminAccess": false,
+              "operativeMode": true
+            }
+          },
+          {
+            "id": "elsewhere",
+            "firstName": "Eve",
+            "surname": "Test",
+            "email": "elsewhere@x.test",
+            "role": "operative",
+            "isActive": true,
+            "passwordSet": true,
+            "organizationId": "OTHER",
+            "permissions": {
+              "adminAccess": false,
+              "operativeMode": true
+            }
+          },
+          {
+            "id": "bob-again",
+            "firstName": "Bobby",
+            "surname": "Test",
+            "email": " BOB@x.test ",
+            "role": "operative",
+            "isActive": true,
+            "passwordSet": true,
+            "organizationId": "ORG",
+            "permissions": {
+              "adminAccess": false,
+              "operativeMode": true
+            }
+          },
+          {
+            "id": "me-again",
+            "firstName": "Ada",
+            "surname": "Test",
+            "email": "ME@x.test",
+            "role": "operative",
+            "isActive": true,
+            "passwordSet": true,
+            "organizationId": "ORG",
+            "permissions": {
+              "adminAccess": false,
+              "operativeMode": true
+            }
+          }
+        ],
+        "me",
+        {
+          "organizationId": "ORG"
+        }
+      ],
+      "expected": [
+        {
+          "id": "ann",
+          "firstName": "Ann",
+          "surname": "Test",
+          "email": "ann@x.test",
+          "role": "admin",
+          "isActive": true,
+          "passwordSet": true,
+          "organizationId": "ORG",
+          "permissions": {
+            "adminAccess": true,
+            "operativeMode": false
+          }
+        }
+      ]
+    },
+    {
+      "function": "superAdminTransferWrites",
+      "name": "1.196.0: refused for a ghost",
+      "input": null,
+      "args": [
+        {
+          "organizationId": "ORG",
+          "fromUserId": "me",
+          "previousCreatorUserId": "me",
+          "roster": [
+            {
+              "id": "me",
+              "firstName": "Ada",
+              "surname": "Test",
+              "email": "me@x.test",
+              "role": "admin",
+              "isActive": true,
+              "passwordSet": true,
+              "organizationId": "ORG",
+              "permissions": {
+                "adminAccess": true,
+                "operativeMode": false
+              }
+            },
+            {
+              "id": "zoe",
+              "firstName": "Zoe",
+              "surname": "Test",
+              "email": "zoe@x.test",
+              "role": "operative",
+              "isActive": true,
+              "passwordSet": true,
+              "organizationId": "ORG",
+              "permissions": {
+                "adminAccess": false,
+                "operativeMode": true
+              }
+            },
+            {
+              "id": "ann",
+              "firstName": "Ann",
+              "surname": "Test",
+              "email": "ann@x.test",
+              "role": "admin",
+              "isActive": true,
+              "passwordSet": true,
+              "organizationId": "ORG",
+              "permissions": {
+                "adminAccess": true,
+                "operativeMode": false
+              }
+            },
+            {
+              "id": "bob",
+              "firstName": "Bob",
+              "surname": "Test",
+              "email": "bob@x.test",
+              "role": "manager",
+              "isActive": true,
+              "passwordSet": true,
+              "organizationId": "ORG",
+              "permissions": {
+                "manager": true
+              }
+            },
+            {
+              "id": "ghost",
+              "firstName": "Abe",
+              "surname": "Test",
+              "email": "",
+              "role": "operative",
+              "isActive": true,
+              "passwordSet": false,
+              "organizationId": "ORG",
+              "permissions": {
+                "adminAccess": false,
+                "operativeMode": true
+              },
+              "ghost": true
+            },
+            {
+              "id": "invited-ghost",
+              "firstName": "Abi",
+              "surname": "Test",
+              "email": "invited-ghost@x.test",
+              "role": "operative",
+              "isActive": true,
+              "passwordSet": false,
+              "organizationId": "ORG",
+              "permissions": {
+                "adminAccess": false,
+                "operativeMode": true
+              },
+              "ghost": true
+            },
+            {
+              "id": "ghost-admin",
+              "firstName": "Al",
+              "surname": "Test",
+              "email": "",
+              "role": "admin",
+              "isActive": true,
+              "passwordSet": true,
+              "organizationId": "ORG",
+              "permissions": {
+                "adminAccess": true,
+                "operativeMode": false
+              },
+              "ghost": true
+            },
+            {
+              "id": "new",
+              "firstName": "Ned",
+              "surname": "Test",
+              "email": "new@x.test",
+              "role": "operative",
+              "isActive": true,
+              "passwordSet": false,
+              "organizationId": "ORG",
+              "permissions": {
+                "adminAccess": false,
+                "operativeMode": true
+              }
+            },
+            {
+              "id": "off",
+              "firstName": "Oli",
+              "surname": "Test",
+              "email": "off@x.test",
+              "role": "operative",
+              "isActive": false,
+              "passwordSet": true,
+              "organizationId": "ORG",
+              "permissions": {
+                "adminAccess": false,
+                "operativeMode": true
+              }
+            },
+            {
+              "id": "elsewhere",
+              "firstName": "Eve",
+              "surname": "Test",
+              "email": "elsewhere@x.test",
+              "role": "operative",
+              "isActive": true,
+              "passwordSet": true,
+              "organizationId": "OTHER",
+              "permissions": {
+                "adminAccess": false,
+                "operativeMode": true
+              }
+            },
+            {
+              "id": "bob-again",
+              "firstName": "Bobby",
+              "surname": "Test",
+              "email": " BOB@x.test ",
+              "role": "operative",
+              "isActive": true,
+              "passwordSet": true,
+              "organizationId": "ORG",
+              "permissions": {
+                "adminAccess": false,
+                "operativeMode": true
+              }
+            },
+            {
+              "id": "me-again",
+              "firstName": "Ada",
+              "surname": "Test",
+              "email": "ME@x.test",
+              "role": "operative",
+              "isActive": true,
+              "passwordSet": true,
+              "organizationId": "ORG",
+              "permissions": {
+                "adminAccess": false,
+                "operativeMode": true
+              }
+            }
+          ],
+          "toUserId": "GHOST"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "function": "accountTypeChangeWrites",
+      "name": "1.196.0: a ghost, to admin",
+      "input": null,
+      "args": [
+        {
+          "person": {
+            "id": "ghost",
+            "firstName": "Abe",
+            "surname": "Test",
+            "email": "",
+            "role": "operative",
+            "isActive": true,
+            "passwordSet": false,
+            "organizationId": "ORG",
+            "permissions": {
+              "adminAccess": false,
+              "operativeMode": true
+            },
+            "ghost": true
+          },
+          "kind": "admin",
+          "organizationId": "ORG"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "reason": "invalid",
+        "message": "A ghost has no app login, so they cannot be a manager or an administrator."
+      }
+    },
+    {
+      "function": "accountTypeChangeWrites",
+      "name": "1.196.0: a ghost, to operative",
+      "input": null,
+      "args": [
+        {
+          "person": {
+            "id": "ghost",
+            "firstName": "Abe",
+            "surname": "Test",
+            "email": "",
+            "role": "operative",
+            "isActive": true,
+            "passwordSet": false,
+            "organizationId": "ORG",
+            "permissions": {
+              "adminAccess": false,
+              "operativeMode": true
+            },
+            "ghost": true
+          },
+          "kind": "operative",
+          "organizationId": "ORG"
+        }
+      ],
+      "expected": {
+        "ok": true,
+        "role": "operative",
+        "permissions": {
+          "adminAccess": false,
+          "manager": false,
+          "operatives": false,
+          "skills": false,
+          "qualifications": false,
+          "materials": true,
+          "projects": false,
+          "smallWorks": false,
+          "operativeMode": true,
+          "siteAudit": true,
+          "subContractors": false,
+          "wholesalersOrderHistory": true,
+          "annualLeaveSelfBook": false,
+          "timesheetSelfSign": false,
+          "weeklyReports": false,
+          "dailyOverview": true
+        },
+        "writes": [
+          {
+            "path": "users/ghost",
+            "kind": "userProfile",
+            "fields": {
+              "role": "operative",
+              "adminAccess": false,
+              "permissions.adminAccess": false,
+              "manager": false,
+              "permissions.manager": false,
+              "operatives": false,
+              "permissions.operatives": false,
+              "skills": false,
+              "permissions.skills": false,
+              "qualifications": false,
+              "permissions.qualifications": false,
+              "materials": true,
+              "permissions.materials": true,
+              "projects": false,
+              "permissions.projects": false,
+              "smallWorks": false,
+              "permissions.smallWorks": false,
+              "operativeMode": true,
+              "permissions.operativeMode": true,
+              "siteAudit": true,
+              "permissions.siteAudit": true,
+              "subContractors": false,
+              "permissions.subContractors": false,
+              "wholesalersOrderHistory": true,
+              "permissions.wholesalersOrderHistory": true,
+              "annualLeaveSelfBook": false,
+              "permissions.annualLeaveSelfBook": false,
+              "timesheetSelfSign": false,
+              "permissions.timesheetSelfSign": false,
+              "weeklyReports": false,
+              "permissions.weeklyReports": false,
+              "dailyOverview": true,
+              "permissions.dailyOverview": true,
+              "isSuperAdmin": false
+            }
+          },
+          {
+            "path": "organizations/ORG",
+            "kind": "organizationMember",
+            "fields": {
+              "members.ghost": "operative"
+            }
+          },
+          {
+            "path": "users/ghost/orgMemberships/ORG",
+            "kind": "membership",
+            "role": "operative",
+            "permissions": {
+              "adminAccess": false,
+              "manager": false,
+              "operatives": false,
+              "skills": false,
+              "qualifications": false,
+              "materials": true,
+              "projects": false,
+              "smallWorks": false,
+              "operativeMode": true,
+              "siteAudit": true,
+              "subContractors": false,
+              "wholesalersOrderHistory": true,
+              "annualLeaveSelfBook": false,
+              "timesheetSelfSign": false,
+              "weeklyReports": false,
+              "dailyOverview": true
+            }
+          }
+        ],
+        "note": null
+      }
+    },
+    {
       "function": "annualLeaveDaysPerYearCheck",
       "name": "typed \"25\"",
       "input": "25",
@@ -182756,6 +184377,16 @@
           "writes": [
             {
               "op": "delete",
+              "path": "organizations/org-1/memberDetails/u-sam",
+              "optional": true
+            }
+          ]
+        },
+        {
+          "step": "account",
+          "writes": [
+            {
+              "op": "delete",
               "path": "users/u-sam"
             },
             {
@@ -182809,6 +184440,16 @@
         }
       ],
       "expected": [
+        {
+          "step": "account",
+          "writes": [
+            {
+              "op": "delete",
+              "path": "organizations/org-1/memberDetails/u-sam",
+              "optional": true
+            }
+          ]
+        },
         {
           "step": "account",
           "writes": [
@@ -182870,6 +184511,16 @@
         }
       ],
       "expected": [
+        {
+          "step": "account",
+          "writes": [
+            {
+              "op": "delete",
+              "path": "organizations/org-1/memberDetails/u-sam",
+              "optional": true
+            }
+          ]
+        },
         {
           "step": "account",
           "writes": [
@@ -188959,6 +190610,16 @@
           "writes": [
             {
               "op": "delete",
+              "path": "organizations/org-1/memberDetails/u-sam",
+              "optional": true
+            }
+          ]
+        },
+        {
+          "step": "account",
+          "writes": [
+            {
+              "op": "delete",
               "path": "users/u-sam"
             },
             {
@@ -189236,6 +190897,16 @@
         }
       ],
       "expected": [
+        {
+          "step": "account",
+          "writes": [
+            {
+              "op": "delete",
+              "path": "organizations/org-1/memberDetails/u-sam",
+              "optional": true
+            }
+          ]
+        },
         {
           "step": "account",
           "writes": [
@@ -189552,6 +191223,16 @@
           "writes": [
             {
               "op": "delete",
+              "path": "organizations/org-1/memberDetails/u-sam",
+              "optional": true
+            }
+          ]
+        },
+        {
+          "step": "account",
+          "writes": [
+            {
+              "op": "delete",
               "path": "users/u-sam"
             },
             {
@@ -189838,6 +191519,16 @@
           "writes": [
             {
               "op": "delete",
+              "path": "organizations/org-1/memberDetails/u-sam",
+              "optional": true
+            }
+          ]
+        },
+        {
+          "step": "account",
+          "writes": [
+            {
+              "op": "delete",
               "path": "users/u-sam"
             },
             {
@@ -190106,6 +191797,16 @@
         }
       ],
       "expected": [
+        {
+          "step": "account",
+          "writes": [
+            {
+              "op": "delete",
+              "path": "organizations/org-1/memberDetails/u-sam",
+              "optional": true
+            }
+          ]
+        },
         {
           "step": "account",
           "writes": [
@@ -190451,6 +192152,16 @@
           "writes": [
             {
               "op": "delete",
+              "path": "organizations/org-1/memberDetails/u-sam",
+              "optional": true
+            }
+          ]
+        },
+        {
+          "step": "account",
+          "writes": [
+            {
+              "op": "delete",
               "path": "users/u-sam"
             },
             {
@@ -190718,6 +192429,16 @@
         }
       ],
       "expected": [
+        {
+          "step": "account",
+          "writes": [
+            {
+              "op": "delete",
+              "path": "organizations/org-1/memberDetails/u-sam",
+              "optional": true
+            }
+          ]
+        },
         {
           "step": "account",
           "writes": [
@@ -191065,6 +192786,16 @@
         }
       ],
       "expected": [
+        {
+          "step": "account",
+          "writes": [
+            {
+              "op": "delete",
+              "path": "organizations/org-1/memberDetails/u-sam",
+              "optional": true
+            }
+          ]
+        },
         {
           "step": "account",
           "writes": [
@@ -191434,6 +193165,16 @@
           "writes": [
             {
               "op": "delete",
+              "path": "organizations/org-1/memberDetails/u-sam",
+              "optional": true
+            }
+          ]
+        },
+        {
+          "step": "account",
+          "writes": [
+            {
+              "op": "delete",
               "path": "users/u-sam"
             },
             {
@@ -191706,6 +193447,16 @@
           "writes": [
             {
               "op": "delete",
+              "path": "organizations/org-1/memberDetails/u-sam",
+              "optional": true
+            }
+          ]
+        },
+        {
+          "step": "account",
+          "writes": [
+            {
+              "op": "delete",
               "path": "users/u-sam"
             },
             {
@@ -191946,6 +193697,16 @@
         }
       ],
       "expected": [
+        {
+          "step": "account",
+          "writes": [
+            {
+              "op": "delete",
+              "path": "organizations/org-1/memberDetails/u-sam",
+              "optional": true
+            }
+          ]
+        },
         {
           "step": "account",
           "writes": [
@@ -192224,6 +193985,16 @@
           "writes": [
             {
               "op": "delete",
+              "path": "organizations/org-1/memberDetails/u-sam",
+              "optional": true
+            }
+          ]
+        },
+        {
+          "step": "account",
+          "writes": [
+            {
+              "op": "delete",
               "path": "users/u-sam"
             },
             {
@@ -192494,6 +194265,16 @@
         }
       ],
       "expected": [
+        {
+          "step": "account",
+          "writes": [
+            {
+              "op": "delete",
+              "path": "organizations/org-1/memberDetails/u-sam",
+              "optional": true
+            }
+          ]
+        },
         {
           "step": "account",
           "writes": [
@@ -216258,6 +218039,1502 @@
           "organizationId": "B"
         }
       ]
+    },
+    {
+      "function": "detailsKeptHere",
+      "name": "another company",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": "A"
+      },
+      "expected": true
+    },
+    {
+      "function": "detailsKeptHere",
+      "name": "their own company",
+      "input": {
+        "organizationId": "a",
+        "homeOrganizationId": "organizations/A"
+      },
+      "expected": false
+    },
+    {
+      "function": "detailsKeptHere",
+      "name": "an account that names no company",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": ""
+      },
+      "expected": false
+    },
+    {
+      "function": "memberDetailsPath",
+      "name": "a path",
+      "input": null,
+      "args": [
+        "B",
+        " SAM "
+      ],
+      "expected": "organizations/B/memberDetails/SAM"
+    },
+    {
+      "function": "memberDetailsPath",
+      "name": "an id with a slash",
+      "input": null,
+      "args": [
+        "B",
+        "SAM/x"
+      ],
+      "expected": null
+    },
+    {
+      "function": "parseMemberDetails",
+      "name": "the record",
+      "input": {
+        "mobileNumber": " 07000 000002 ",
+        "profilePhotoURL": "https://x.test/b.jpg",
+        "profilePhotoUpdatedAt": "2026-03-02T09:00:00.000Z",
+        "tradeTypePreset": "plumber",
+        "tradeTypeCustom": "B trade",
+        "employmentStartDate": "2026-03-02",
+        "annualLeaveEnabled": true,
+        "annualLeaveDaysPerYear": 22,
+        "annualLeaveYearStartMonth": 1,
+        "annualLeaveYearEndMonth": 12,
+        "annualLeaveCarriesOver": false,
+        "annualLeaveYearAllowance": 18,
+        "annualLeaveYearAllowanceKey": "2026-01-01",
+        "timesheetsEnabled": true,
+        "updatedAt": "2026-03-02T09:00:00.000Z",
+        "updatedBy": "ANN",
+        "updatedFrom": "web"
+      },
+      "expected": {
+        "mobileNumber": "07000 000002",
+        "profilePhotoURL": "https://x.test/b.jpg",
+        "profilePhotoUpdatedAt": "2026-03-02T09:00:00.000Z",
+        "tradeTypePreset": "plumber",
+        "tradeTypeCustom": "B trade",
+        "employmentStartDate": "2026-03-02",
+        "annualLeaveEnabled": true,
+        "annualLeaveDaysPerYear": 22,
+        "annualLeaveYearStartMonth": 1,
+        "annualLeaveYearEndMonth": 12,
+        "annualLeaveCarriesOver": false,
+        "annualLeaveYearAllowance": 18,
+        "annualLeaveYearAllowanceKey": "2026-01-01",
+        "timesheetsEnabled": true
+      }
+    },
+    {
+      "function": "organizationDetailsPerson",
+      "name": "another company, its record",
+      "input": {
+        "organizationId": "B",
+        "person": {
+          "id": "SAM",
+          "organizationId": "A",
+          "firstName": "Sam",
+          "email": "sam@x.test",
+          "operativeMode": true,
+          "mobileNumber": "07000 000001",
+          "mobile": "07000 000001",
+          "phone": "07000 000001",
+          "phoneNumber": "07000 000001",
+          "profilePhotoURL": "https://x.test/a.jpg",
+          "photoURL": "https://x.test/a.jpg",
+          "profilePhotoUpdatedAt": "2026-01-05T09:00:00.000Z",
+          "tradeTypePreset": "electrician",
+          "tradeTypeCustom": "A trade",
+          "employmentStartDate": "2020-02-03",
+          "annualLeaveEnabled": false,
+          "annualLeaveDaysPerYear": 31,
+          "annualLeaveYearStartMonth": 4,
+          "annualLeaveYearEndMonth": 3,
+          "annualLeaveCarriesOver": true,
+          "annualLeaveYearAllowance": 29,
+          "annualLeaveYearAllowanceKey": "2026-04-01",
+          "timesheetsEnabled": false
+        },
+        "record": {
+          "mobileNumber": " 07000 000002 ",
+          "profilePhotoURL": "https://x.test/b.jpg",
+          "profilePhotoUpdatedAt": "2026-03-02T09:00:00.000Z",
+          "tradeTypePreset": "plumber",
+          "tradeTypeCustom": "B trade",
+          "employmentStartDate": "2026-03-02",
+          "annualLeaveEnabled": true,
+          "annualLeaveDaysPerYear": 22,
+          "annualLeaveYearStartMonth": 1,
+          "annualLeaveYearEndMonth": 12,
+          "annualLeaveCarriesOver": false,
+          "annualLeaveYearAllowance": 18,
+          "annualLeaveYearAllowanceKey": "2026-01-01",
+          "timesheetsEnabled": true,
+          "updatedAt": "2026-03-02T09:00:00.000Z",
+          "updatedBy": "ANN",
+          "updatedFrom": "web"
+        },
+        "read": "loaded"
+      },
+      "expected": {
+        "id": "SAM",
+        "organizationId": "A",
+        "firstName": "Sam",
+        "email": "sam@x.test",
+        "operativeMode": true,
+        "mobileNumber": "07000 000002",
+        "profilePhotoURL": "https://x.test/b.jpg",
+        "profilePhotoUpdatedAt": "2026-03-02T09:00:00.000Z",
+        "tradeTypePreset": "plumber",
+        "tradeTypeCustom": "B trade",
+        "employmentStartDate": "2026-03-02",
+        "annualLeaveEnabled": true,
+        "annualLeaveDaysPerYear": 22,
+        "annualLeaveYearStartMonth": 1,
+        "annualLeaveYearEndMonth": 12,
+        "annualLeaveCarriesOver": false,
+        "annualLeaveYearAllowance": 18,
+        "annualLeaveYearAllowanceKey": "2026-01-01",
+        "timesheetsEnabled": true
+      }
+    },
+    {
+      "function": "organizationDetailsPerson",
+      "name": "another company, no record",
+      "input": {
+        "organizationId": "B",
+        "person": {
+          "id": "SAM",
+          "organizationId": "A",
+          "firstName": "Sam",
+          "email": "sam@x.test",
+          "operativeMode": true,
+          "mobileNumber": "07000 000001",
+          "mobile": "07000 000001",
+          "phone": "07000 000001",
+          "phoneNumber": "07000 000001",
+          "profilePhotoURL": "https://x.test/a.jpg",
+          "photoURL": "https://x.test/a.jpg",
+          "profilePhotoUpdatedAt": "2026-01-05T09:00:00.000Z",
+          "tradeTypePreset": "electrician",
+          "tradeTypeCustom": "A trade",
+          "employmentStartDate": "2020-02-03",
+          "annualLeaveEnabled": false,
+          "annualLeaveDaysPerYear": 31,
+          "annualLeaveYearStartMonth": 4,
+          "annualLeaveYearEndMonth": 3,
+          "annualLeaveCarriesOver": true,
+          "annualLeaveYearAllowance": 29,
+          "annualLeaveYearAllowanceKey": "2026-04-01",
+          "timesheetsEnabled": false
+        },
+        "record": null,
+        "read": "loaded"
+      },
+      "expected": {
+        "id": "SAM",
+        "organizationId": "A",
+        "firstName": "Sam",
+        "email": "sam@x.test",
+        "operativeMode": true
+      }
+    },
+    {
+      "function": "organizationDetailsPerson",
+      "name": "another company, a record with the trade only",
+      "input": {
+        "organizationId": "B",
+        "person": {
+          "id": "SAM",
+          "organizationId": "A",
+          "firstName": "Sam",
+          "email": "sam@x.test",
+          "operativeMode": true,
+          "mobileNumber": "07000 000001",
+          "mobile": "07000 000001",
+          "phone": "07000 000001",
+          "phoneNumber": "07000 000001",
+          "profilePhotoURL": "https://x.test/a.jpg",
+          "photoURL": "https://x.test/a.jpg",
+          "profilePhotoUpdatedAt": "2026-01-05T09:00:00.000Z",
+          "tradeTypePreset": "electrician",
+          "tradeTypeCustom": "A trade",
+          "employmentStartDate": "2020-02-03",
+          "annualLeaveEnabled": false,
+          "annualLeaveDaysPerYear": 31,
+          "annualLeaveYearStartMonth": 4,
+          "annualLeaveYearEndMonth": 3,
+          "annualLeaveCarriesOver": true,
+          "annualLeaveYearAllowance": 29,
+          "annualLeaveYearAllowanceKey": "2026-04-01",
+          "timesheetsEnabled": false
+        },
+        "record": {
+          "tradeTypePreset": "plumber",
+          "updatedBy": "ANN"
+        },
+        "read": "loaded"
+      },
+      "expected": {
+        "id": "SAM",
+        "organizationId": "A",
+        "firstName": "Sam",
+        "email": "sam@x.test",
+        "operativeMode": true,
+        "tradeTypePreset": "plumber"
+      }
+    },
+    {
+      "function": "organizationDetailsPerson",
+      "name": "another company, a field in another type, and one that is no detail",
+      "input": {
+        "organizationId": "B",
+        "person": {
+          "id": "SAM",
+          "organizationId": "A",
+          "firstName": "Sam",
+          "email": "sam@x.test",
+          "operativeMode": true,
+          "mobileNumber": "07000 000001",
+          "mobile": "07000 000001",
+          "phone": "07000 000001",
+          "phoneNumber": "07000 000001",
+          "profilePhotoURL": "https://x.test/a.jpg",
+          "photoURL": "https://x.test/a.jpg",
+          "profilePhotoUpdatedAt": "2026-01-05T09:00:00.000Z",
+          "tradeTypePreset": "electrician",
+          "tradeTypeCustom": "A trade",
+          "employmentStartDate": "2020-02-03",
+          "annualLeaveEnabled": false,
+          "annualLeaveDaysPerYear": 31,
+          "annualLeaveYearStartMonth": 4,
+          "annualLeaveYearEndMonth": 3,
+          "annualLeaveCarriesOver": true,
+          "annualLeaveYearAllowance": 29,
+          "annualLeaveYearAllowanceKey": "2026-04-01",
+          "timesheetsEnabled": false
+        },
+        "record": {
+          "mobileNumber": 7,
+          "timesheetsEnabled": "yes",
+          "annualLeaveDaysPerYear": "22",
+          "dayRate": 250,
+          "role": "admin"
+        },
+        "read": "loaded"
+      },
+      "expected": {
+        "id": "SAM",
+        "organizationId": "A",
+        "firstName": "Sam",
+        "email": "sam@x.test",
+        "operativeMode": true
+      }
+    },
+    {
+      "function": "organizationDetailsPerson",
+      "name": "another company, on its way",
+      "input": {
+        "organizationId": "B",
+        "person": {
+          "id": "SAM",
+          "organizationId": "A",
+          "firstName": "Sam",
+          "email": "sam@x.test",
+          "operativeMode": true,
+          "mobileNumber": "07000 000001",
+          "mobile": "07000 000001",
+          "phone": "07000 000001",
+          "phoneNumber": "07000 000001",
+          "profilePhotoURL": "https://x.test/a.jpg",
+          "photoURL": "https://x.test/a.jpg",
+          "profilePhotoUpdatedAt": "2026-01-05T09:00:00.000Z",
+          "tradeTypePreset": "electrician",
+          "tradeTypeCustom": "A trade",
+          "employmentStartDate": "2020-02-03",
+          "annualLeaveEnabled": false,
+          "annualLeaveDaysPerYear": 31,
+          "annualLeaveYearStartMonth": 4,
+          "annualLeaveYearEndMonth": 3,
+          "annualLeaveCarriesOver": true,
+          "annualLeaveYearAllowance": 29,
+          "annualLeaveYearAllowanceKey": "2026-04-01",
+          "timesheetsEnabled": false
+        },
+        "record": {
+          "mobileNumber": " 07000 000002 ",
+          "profilePhotoURL": "https://x.test/b.jpg",
+          "profilePhotoUpdatedAt": "2026-03-02T09:00:00.000Z",
+          "tradeTypePreset": "plumber",
+          "tradeTypeCustom": "B trade",
+          "employmentStartDate": "2026-03-02",
+          "annualLeaveEnabled": true,
+          "annualLeaveDaysPerYear": 22,
+          "annualLeaveYearStartMonth": 1,
+          "annualLeaveYearEndMonth": 12,
+          "annualLeaveCarriesOver": false,
+          "annualLeaveYearAllowance": 18,
+          "annualLeaveYearAllowanceKey": "2026-01-01",
+          "timesheetsEnabled": true,
+          "updatedAt": "2026-03-02T09:00:00.000Z",
+          "updatedBy": "ANN",
+          "updatedFrom": "web"
+        },
+        "read": "loading"
+      },
+      "expected": {
+        "id": "SAM",
+        "organizationId": "A",
+        "firstName": "Sam",
+        "email": "sam@x.test",
+        "operativeMode": true
+      }
+    },
+    {
+      "function": "organizationDetailsPerson",
+      "name": "another company, could not be read",
+      "input": {
+        "organizationId": "B",
+        "person": {
+          "id": "SAM",
+          "organizationId": "A",
+          "firstName": "Sam",
+          "email": "sam@x.test",
+          "operativeMode": true,
+          "mobileNumber": "07000 000001",
+          "mobile": "07000 000001",
+          "phone": "07000 000001",
+          "phoneNumber": "07000 000001",
+          "profilePhotoURL": "https://x.test/a.jpg",
+          "photoURL": "https://x.test/a.jpg",
+          "profilePhotoUpdatedAt": "2026-01-05T09:00:00.000Z",
+          "tradeTypePreset": "electrician",
+          "tradeTypeCustom": "A trade",
+          "employmentStartDate": "2020-02-03",
+          "annualLeaveEnabled": false,
+          "annualLeaveDaysPerYear": 31,
+          "annualLeaveYearStartMonth": 4,
+          "annualLeaveYearEndMonth": 3,
+          "annualLeaveCarriesOver": true,
+          "annualLeaveYearAllowance": 29,
+          "annualLeaveYearAllowanceKey": "2026-04-01",
+          "timesheetsEnabled": false
+        },
+        "record": null,
+        "read": "failed"
+      },
+      "expected": {
+        "id": "SAM",
+        "organizationId": "A",
+        "firstName": "Sam",
+        "email": "sam@x.test",
+        "operativeMode": true
+      }
+    },
+    {
+      "function": "organizationDetailsPerson",
+      "name": "the signed-in person, whose organisation is the open one",
+      "input": {
+        "organizationId": "B",
+        "person": {
+          "id": "SAM",
+          "organizationId": "B",
+          "firstName": "Sam",
+          "email": "sam@x.test",
+          "operativeMode": true,
+          "mobileNumber": "07000 000001",
+          "mobile": "07000 000001",
+          "phone": "07000 000001",
+          "phoneNumber": "07000 000001",
+          "profilePhotoURL": "https://x.test/a.jpg",
+          "photoURL": "https://x.test/a.jpg",
+          "profilePhotoUpdatedAt": "2026-01-05T09:00:00.000Z",
+          "tradeTypePreset": "electrician",
+          "tradeTypeCustom": "A trade",
+          "employmentStartDate": "2020-02-03",
+          "annualLeaveEnabled": false,
+          "annualLeaveDaysPerYear": 31,
+          "annualLeaveYearStartMonth": 4,
+          "annualLeaveYearEndMonth": 3,
+          "annualLeaveCarriesOver": true,
+          "annualLeaveYearAllowance": 29,
+          "annualLeaveYearAllowanceKey": "2026-04-01",
+          "timesheetsEnabled": false
+        },
+        "record": {
+          "mobileNumber": " 07000 000002 ",
+          "profilePhotoURL": "https://x.test/b.jpg",
+          "profilePhotoUpdatedAt": "2026-03-02T09:00:00.000Z",
+          "tradeTypePreset": "plumber",
+          "tradeTypeCustom": "B trade",
+          "employmentStartDate": "2026-03-02",
+          "annualLeaveEnabled": true,
+          "annualLeaveDaysPerYear": 22,
+          "annualLeaveYearStartMonth": 1,
+          "annualLeaveYearEndMonth": 12,
+          "annualLeaveCarriesOver": false,
+          "annualLeaveYearAllowance": 18,
+          "annualLeaveYearAllowanceKey": "2026-01-01",
+          "timesheetsEnabled": true,
+          "updatedAt": "2026-03-02T09:00:00.000Z",
+          "updatedBy": "ANN",
+          "updatedFrom": "web"
+        },
+        "read": "loaded",
+        "homeOrganizationId": "organizations/A"
+      },
+      "expected": {
+        "id": "SAM",
+        "organizationId": "B",
+        "firstName": "Sam",
+        "email": "sam@x.test",
+        "operativeMode": true,
+        "mobileNumber": "07000 000002",
+        "profilePhotoURL": "https://x.test/b.jpg",
+        "profilePhotoUpdatedAt": "2026-03-02T09:00:00.000Z",
+        "tradeTypePreset": "plumber",
+        "tradeTypeCustom": "B trade",
+        "employmentStartDate": "2026-03-02",
+        "annualLeaveEnabled": true,
+        "annualLeaveDaysPerYear": 22,
+        "annualLeaveYearStartMonth": 1,
+        "annualLeaveYearEndMonth": 12,
+        "annualLeaveCarriesOver": false,
+        "annualLeaveYearAllowance": 18,
+        "annualLeaveYearAllowanceKey": "2026-01-01",
+        "timesheetsEnabled": true
+      }
+    },
+    {
+      "function": "organizationDetailsPerson",
+      "name": "their own company",
+      "input": {
+        "organizationId": "A",
+        "person": {
+          "id": "SAM",
+          "organizationId": "A",
+          "firstName": "Sam",
+          "email": "sam@x.test",
+          "operativeMode": true,
+          "mobileNumber": "07000 000001",
+          "mobile": "07000 000001",
+          "phone": "07000 000001",
+          "phoneNumber": "07000 000001",
+          "profilePhotoURL": "https://x.test/a.jpg",
+          "photoURL": "https://x.test/a.jpg",
+          "profilePhotoUpdatedAt": "2026-01-05T09:00:00.000Z",
+          "tradeTypePreset": "electrician",
+          "tradeTypeCustom": "A trade",
+          "employmentStartDate": "2020-02-03",
+          "annualLeaveEnabled": false,
+          "annualLeaveDaysPerYear": 31,
+          "annualLeaveYearStartMonth": 4,
+          "annualLeaveYearEndMonth": 3,
+          "annualLeaveCarriesOver": true,
+          "annualLeaveYearAllowance": 29,
+          "annualLeaveYearAllowanceKey": "2026-04-01",
+          "timesheetsEnabled": false
+        },
+        "record": {
+          "mobileNumber": " 07000 000002 ",
+          "profilePhotoURL": "https://x.test/b.jpg",
+          "profilePhotoUpdatedAt": "2026-03-02T09:00:00.000Z",
+          "tradeTypePreset": "plumber",
+          "tradeTypeCustom": "B trade",
+          "employmentStartDate": "2026-03-02",
+          "annualLeaveEnabled": true,
+          "annualLeaveDaysPerYear": 22,
+          "annualLeaveYearStartMonth": 1,
+          "annualLeaveYearEndMonth": 12,
+          "annualLeaveCarriesOver": false,
+          "annualLeaveYearAllowance": 18,
+          "annualLeaveYearAllowanceKey": "2026-01-01",
+          "timesheetsEnabled": true,
+          "updatedAt": "2026-03-02T09:00:00.000Z",
+          "updatedBy": "ANN",
+          "updatedFrom": "web"
+        },
+        "read": "loaded"
+      },
+      "expected": {
+        "id": "SAM",
+        "organizationId": "A",
+        "firstName": "Sam",
+        "email": "sam@x.test",
+        "operativeMode": true,
+        "mobileNumber": "07000 000001",
+        "mobile": "07000 000001",
+        "phone": "07000 000001",
+        "phoneNumber": "07000 000001",
+        "profilePhotoURL": "https://x.test/a.jpg",
+        "photoURL": "https://x.test/a.jpg",
+        "profilePhotoUpdatedAt": "2026-01-05T09:00:00.000Z",
+        "tradeTypePreset": "electrician",
+        "tradeTypeCustom": "A trade",
+        "employmentStartDate": "2020-02-03",
+        "annualLeaveEnabled": false,
+        "annualLeaveDaysPerYear": 31,
+        "annualLeaveYearStartMonth": 4,
+        "annualLeaveYearEndMonth": 3,
+        "annualLeaveCarriesOver": true,
+        "annualLeaveYearAllowance": 29,
+        "annualLeaveYearAllowanceKey": "2026-04-01",
+        "timesheetsEnabled": false
+      }
+    },
+    {
+      "function": "organizationDetailsPerson",
+      "name": "their own company, not read",
+      "input": {
+        "organizationId": "a",
+        "person": {
+          "id": "SAM",
+          "organizationId": "A",
+          "firstName": "Sam",
+          "email": "sam@x.test",
+          "operativeMode": true,
+          "mobileNumber": "07000 000001",
+          "mobile": "07000 000001",
+          "phone": "07000 000001",
+          "phoneNumber": "07000 000001",
+          "profilePhotoURL": "https://x.test/a.jpg",
+          "photoURL": "https://x.test/a.jpg",
+          "profilePhotoUpdatedAt": "2026-01-05T09:00:00.000Z",
+          "tradeTypePreset": "electrician",
+          "tradeTypeCustom": "A trade",
+          "employmentStartDate": "2020-02-03",
+          "annualLeaveEnabled": false,
+          "annualLeaveDaysPerYear": 31,
+          "annualLeaveYearStartMonth": 4,
+          "annualLeaveYearEndMonth": 3,
+          "annualLeaveCarriesOver": true,
+          "annualLeaveYearAllowance": 29,
+          "annualLeaveYearAllowanceKey": "2026-04-01",
+          "timesheetsEnabled": false
+        },
+        "record": null,
+        "read": "failed"
+      },
+      "expected": {
+        "id": "SAM",
+        "organizationId": "A",
+        "firstName": "Sam",
+        "email": "sam@x.test",
+        "operativeMode": true,
+        "mobileNumber": "07000 000001",
+        "mobile": "07000 000001",
+        "phone": "07000 000001",
+        "phoneNumber": "07000 000001",
+        "profilePhotoURL": "https://x.test/a.jpg",
+        "photoURL": "https://x.test/a.jpg",
+        "profilePhotoUpdatedAt": "2026-01-05T09:00:00.000Z",
+        "tradeTypePreset": "electrician",
+        "tradeTypeCustom": "A trade",
+        "employmentStartDate": "2020-02-03",
+        "annualLeaveEnabled": false,
+        "annualLeaveDaysPerYear": 31,
+        "annualLeaveYearStartMonth": 4,
+        "annualLeaveYearEndMonth": 3,
+        "annualLeaveCarriesOver": true,
+        "annualLeaveYearAllowance": 29,
+        "annualLeaveYearAllowanceKey": "2026-04-01",
+        "timesheetsEnabled": false
+      }
+    },
+    {
+      "function": "organizationDetailsPerson",
+      "name": "an account that names no company",
+      "input": {
+        "organizationId": "B",
+        "person": {
+          "id": "SAM",
+          "organizationId": null,
+          "firstName": "Sam",
+          "email": "sam@x.test",
+          "operativeMode": true,
+          "mobileNumber": "07000 000001",
+          "mobile": "07000 000001",
+          "phone": "07000 000001",
+          "phoneNumber": "07000 000001",
+          "profilePhotoURL": "https://x.test/a.jpg",
+          "photoURL": "https://x.test/a.jpg",
+          "profilePhotoUpdatedAt": "2026-01-05T09:00:00.000Z",
+          "tradeTypePreset": "electrician",
+          "tradeTypeCustom": "A trade",
+          "employmentStartDate": "2020-02-03",
+          "annualLeaveEnabled": false,
+          "annualLeaveDaysPerYear": 31,
+          "annualLeaveYearStartMonth": 4,
+          "annualLeaveYearEndMonth": 3,
+          "annualLeaveCarriesOver": true,
+          "annualLeaveYearAllowance": 29,
+          "annualLeaveYearAllowanceKey": "2026-04-01",
+          "timesheetsEnabled": false
+        },
+        "record": {
+          "mobileNumber": " 07000 000002 ",
+          "profilePhotoURL": "https://x.test/b.jpg",
+          "profilePhotoUpdatedAt": "2026-03-02T09:00:00.000Z",
+          "tradeTypePreset": "plumber",
+          "tradeTypeCustom": "B trade",
+          "employmentStartDate": "2026-03-02",
+          "annualLeaveEnabled": true,
+          "annualLeaveDaysPerYear": 22,
+          "annualLeaveYearStartMonth": 1,
+          "annualLeaveYearEndMonth": 12,
+          "annualLeaveCarriesOver": false,
+          "annualLeaveYearAllowance": 18,
+          "annualLeaveYearAllowanceKey": "2026-01-01",
+          "timesheetsEnabled": true,
+          "updatedAt": "2026-03-02T09:00:00.000Z",
+          "updatedBy": "ANN",
+          "updatedFrom": "web"
+        },
+        "read": "loaded"
+      },
+      "expected": {
+        "id": "SAM",
+        "organizationId": null,
+        "firstName": "Sam",
+        "email": "sam@x.test",
+        "operativeMode": true,
+        "mobileNumber": "07000 000001",
+        "mobile": "07000 000001",
+        "phone": "07000 000001",
+        "phoneNumber": "07000 000001",
+        "profilePhotoURL": "https://x.test/a.jpg",
+        "photoURL": "https://x.test/a.jpg",
+        "profilePhotoUpdatedAt": "2026-01-05T09:00:00.000Z",
+        "tradeTypePreset": "electrician",
+        "tradeTypeCustom": "A trade",
+        "employmentStartDate": "2020-02-03",
+        "annualLeaveEnabled": false,
+        "annualLeaveDaysPerYear": 31,
+        "annualLeaveYearStartMonth": 4,
+        "annualLeaveYearEndMonth": 3,
+        "annualLeaveCarriesOver": true,
+        "annualLeaveYearAllowance": 29,
+        "annualLeaveYearAllowanceKey": "2026-04-01",
+        "timesheetsEnabled": false
+      }
+    },
+    {
+      "function": "memberDetailsFromInvitation",
+      "name": "nothing kept here yet",
+      "input": {
+        "organizationId": "B",
+        "invitation": {
+          "organizationId": "B",
+          "email": "sam@x.test",
+          "role": "operative",
+          "mobileNumber": "07000 000004",
+          "tradeTypePreset": "roofer",
+          "annualLeaveDaysPerYear": 18,
+          "timesheetsEnabled": false
+        },
+        "record": null
+      },
+      "expected": {
+        "mobileNumber": "07000 000004",
+        "tradeTypePreset": "roofer",
+        "annualLeaveDaysPerYear": 18,
+        "timesheetsEnabled": false
+      }
+    },
+    {
+      "function": "memberDetailsFromInvitation",
+      "name": "only a mobile number, set by the person: theirs stays",
+      "input": {
+        "organizationId": "B",
+        "invitation": {
+          "organizationId": "B",
+          "email": "sam@x.test",
+          "role": "operative",
+          "mobileNumber": "07000 000004",
+          "tradeTypePreset": "roofer",
+          "annualLeaveDaysPerYear": 18,
+          "timesheetsEnabled": false
+        },
+        "record": {
+          "mobileNumber": "07000 000005"
+        }
+      },
+      "expected": {
+        "mobileNumber": "07000 000005",
+        "tradeTypePreset": "roofer",
+        "annualLeaveDaysPerYear": 18,
+        "timesheetsEnabled": false
+      }
+    },
+    {
+      "function": "memberDetailsFromInvitation",
+      "name": "an admin has set a detail here",
+      "input": {
+        "organizationId": "B",
+        "invitation": {
+          "organizationId": "B",
+          "email": "sam@x.test",
+          "role": "operative",
+          "mobileNumber": "07000 000004",
+          "tradeTypePreset": "roofer",
+          "annualLeaveDaysPerYear": 18,
+          "timesheetsEnabled": false
+        },
+        "record": {
+          "mobileNumber": "07000 000005",
+          "annualLeaveDaysPerYear": 20
+        }
+      },
+      "expected": {}
+    },
+    {
+      "function": "memberDetailsFromInvitation",
+      "name": "the invitation of another company",
+      "input": {
+        "organizationId": "B",
+        "invitation": {
+          "organizationId": "C",
+          "email": "sam@x.test",
+          "role": "operative",
+          "mobileNumber": "07000 000004",
+          "tradeTypePreset": "roofer",
+          "annualLeaveDaysPerYear": 18,
+          "timesheetsEnabled": false
+        },
+        "record": null
+      },
+      "expected": {}
+    },
+    {
+      "function": "memberDetailsFromInvitation",
+      "name": "no invitation",
+      "input": {
+        "organizationId": "B",
+        "invitation": null,
+        "record": null
+      },
+      "expected": {}
+    },
+    {
+      "function": "memberDetailsWrites",
+      "name": "an admin, every detail",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": "A",
+        "userId": "SAM",
+        "writer": {
+          "userId": "ANN",
+          "isAdmin": true,
+          "platform": "web"
+        },
+        "set": {
+          "mobileNumber": " 07000 000002 ",
+          "profilePhotoURL": "https://x.test/b.jpg",
+          "tradeTypePreset": "plumber",
+          "tradeTypeCustom": "B trade",
+          "employmentStartDate": "2026-03-02",
+          "annualLeaveEnabled": true,
+          "annualLeaveDaysPerYear": 22,
+          "annualLeaveYearStartMonth": 1,
+          "annualLeaveYearEndMonth": 12,
+          "annualLeaveCarriesOver": false,
+          "annualLeaveYearAllowance": 18,
+          "annualLeaveYearAllowanceKey": "2026-01-01",
+          "timesheetsEnabled": true,
+          "updatedBy": "ANN",
+          "updatedFrom": "web"
+        },
+        "serverTimeFields": [
+          "profilePhotoUpdatedAt",
+          "updatedAt"
+        ]
+      },
+      "expected": {
+        "account": {
+          "set": {},
+          "remove": [],
+          "serverTimeFields": []
+        },
+        "record": {
+          "path": "organizations/B/memberDetails/SAM",
+          "set": {
+            "mobileNumber": " 07000 000002 ",
+            "profilePhotoURL": "https://x.test/b.jpg",
+            "tradeTypePreset": "plumber",
+            "tradeTypeCustom": "B trade",
+            "employmentStartDate": "2026-03-02",
+            "annualLeaveEnabled": true,
+            "annualLeaveDaysPerYear": 22,
+            "annualLeaveYearStartMonth": 1,
+            "annualLeaveYearEndMonth": 12,
+            "annualLeaveCarriesOver": false,
+            "annualLeaveYearAllowance": 18,
+            "annualLeaveYearAllowanceKey": "2026-01-01",
+            "timesheetsEnabled": true,
+            "updatedBy": "ANN",
+            "updatedFrom": "web"
+          },
+          "remove": [],
+          "serverTimeFields": [
+            "profilePhotoUpdatedAt",
+            "updatedAt"
+          ]
+        },
+        "refused": []
+      }
+    },
+    {
+      "function": "memberDetailsWrites",
+      "name": "an admin, the trade and a name",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": "A",
+        "userId": "SAM",
+        "writer": {
+          "userId": "ANN",
+          "isAdmin": true,
+          "platform": "web"
+        },
+        "set": {
+          "tradeTypePreset": "plumber",
+          "firstName": "Sammy"
+        },
+        "remove": [
+          "tradeTypeCustom",
+          "lineManager"
+        ],
+        "serverTimeFields": [
+          "updatedAt"
+        ]
+      },
+      "expected": {
+        "account": {
+          "set": {
+            "firstName": "Sammy"
+          },
+          "remove": [
+            "lineManager"
+          ],
+          "serverTimeFields": [
+            "updatedAt"
+          ]
+        },
+        "record": {
+          "path": "organizations/B/memberDetails/SAM",
+          "set": {
+            "tradeTypePreset": "plumber",
+            "updatedBy": "ANN",
+            "updatedFrom": "web"
+          },
+          "remove": [
+            "tradeTypeCustom"
+          ],
+          "serverTimeFields": [
+            "updatedAt"
+          ]
+        },
+        "refused": []
+      }
+    },
+    {
+      "function": "memberDetailsWrites",
+      "name": "an admin, the mobile number under an older name",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": "A",
+        "userId": "SAM",
+        "writer": {
+          "userId": "ANN",
+          "isAdmin": true,
+          "platform": "web"
+        },
+        "set": {
+          "phone": "07000 000002"
+        },
+        "remove": [
+          "mobile",
+          "photoURL"
+        ]
+      },
+      "expected": {
+        "account": {
+          "set": {},
+          "remove": [],
+          "serverTimeFields": []
+        },
+        "record": {
+          "path": "organizations/B/memberDetails/SAM",
+          "set": {
+            "mobileNumber": "07000 000002",
+            "updatedBy": "ANN",
+            "updatedFrom": "web"
+          },
+          "remove": [
+            "profilePhotoURL"
+          ],
+          "serverTimeFields": [
+            "updatedAt"
+          ]
+        },
+        "refused": []
+      }
+    },
+    {
+      "function": "memberDetailsWrites",
+      "name": "an admin, nothing of the record",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": "A",
+        "userId": "SAM",
+        "writer": {
+          "userId": "ANN",
+          "isAdmin": true,
+          "platform": "web"
+        },
+        "set": {
+          "firstName": "Sammy",
+          "updatedBy": "ANN"
+        },
+        "serverTimeFields": [
+          "updatedAt"
+        ]
+      },
+      "expected": {
+        "account": {
+          "set": {
+            "firstName": "Sammy",
+            "updatedBy": "ANN"
+          },
+          "remove": [],
+          "serverTimeFields": [
+            "updatedAt"
+          ]
+        },
+        "record": null,
+        "refused": []
+      }
+    },
+    {
+      "function": "memberDetailsWrites",
+      "name": "the person, their mobile number and photo",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": "A",
+        "userId": "SAM",
+        "writer": {
+          "userId": "SAM",
+          "isAdmin": false,
+          "platform": "android"
+        },
+        "set": {
+          "mobileNumber": "07000 000003",
+          "profilePhotoURL": "https://x.test/c.jpg"
+        },
+        "serverTimeFields": [
+          "profilePhotoUpdatedAt",
+          "updatedAt"
+        ]
+      },
+      "expected": {
+        "account": {
+          "set": {},
+          "remove": [],
+          "serverTimeFields": []
+        },
+        "record": {
+          "path": "organizations/B/memberDetails/SAM",
+          "set": {
+            "mobileNumber": "07000 000003",
+            "profilePhotoURL": "https://x.test/c.jpg",
+            "updatedBy": "SAM",
+            "updatedFrom": "android"
+          },
+          "remove": [],
+          "serverTimeFields": [
+            "profilePhotoUpdatedAt",
+            "updatedAt"
+          ]
+        },
+        "refused": []
+      }
+    },
+    {
+      "function": "memberDetailsWrites",
+      "name": "the person, their mobile number taken off",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": "A",
+        "userId": "SAM",
+        "writer": {
+          "userId": "SAM",
+          "isAdmin": false,
+          "platform": "android"
+        },
+        "remove": [
+          "mobileNumber"
+        ]
+      },
+      "expected": {
+        "account": {
+          "set": {},
+          "remove": [],
+          "serverTimeFields": []
+        },
+        "record": {
+          "path": "organizations/B/memberDetails/SAM",
+          "set": {
+            "updatedBy": "SAM",
+            "updatedFrom": "android"
+          },
+          "remove": [
+            "mobileNumber"
+          ],
+          "serverTimeFields": [
+            "updatedAt"
+          ]
+        },
+        "refused": []
+      }
+    },
+    {
+      "function": "memberDetailsWrites",
+      "name": "the person, their trade",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": "A",
+        "userId": "SAM",
+        "writer": {
+          "userId": "SAM",
+          "isAdmin": false,
+          "platform": "android"
+        },
+        "set": {
+          "mobileNumber": "07000 000003",
+          "tradeTypePreset": "plumber"
+        }
+      },
+      "expected": {
+        "account": {
+          "set": {},
+          "remove": [],
+          "serverTimeFields": []
+        },
+        "record": null,
+        "refused": [
+          "tradeTypePreset"
+        ]
+      }
+    },
+    {
+      "function": "memberDetailsWrites",
+      "name": "somebody else",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": "A",
+        "userId": "SAM",
+        "writer": {
+          "userId": "MAX",
+          "platform": "web"
+        },
+        "set": {
+          "mobileNumber": "07000 000003"
+        }
+      },
+      "expected": {
+        "account": {
+          "set": {},
+          "remove": [],
+          "serverTimeFields": []
+        },
+        "record": null,
+        "refused": [
+          "mobileNumber"
+        ]
+      }
+    },
+    {
+      "function": "memberDetailsWrites",
+      "name": "their own company",
+      "input": {
+        "organizationId": "A",
+        "homeOrganizationId": "A",
+        "userId": "SAM",
+        "writer": {
+          "userId": "ANN",
+          "isAdmin": true,
+          "platform": "web"
+        },
+        "set": {
+          "tradeTypePreset": "plumber",
+          "phone": "1",
+          "updatedBy": "ANN"
+        },
+        "remove": [
+          "tradeTypeCustom"
+        ],
+        "serverTimeFields": [
+          "updatedAt"
+        ]
+      },
+      "expected": {
+        "account": {
+          "set": {
+            "tradeTypePreset": "plumber",
+            "phone": "1",
+            "updatedBy": "ANN"
+          },
+          "remove": [
+            "tradeTypeCustom"
+          ],
+          "serverTimeFields": [
+            "updatedAt"
+          ]
+        },
+        "record": null,
+        "refused": []
+      }
+    },
+    {
+      "function": "memberDetailsWrites",
+      "name": "an account that names no company",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": null,
+        "userId": "SAM",
+        "writer": {
+          "userId": "ANN",
+          "isAdmin": true,
+          "platform": "web"
+        },
+        "set": {
+          "tradeTypePreset": "plumber"
+        }
+      },
+      "expected": {
+        "account": {
+          "set": {
+            "tradeTypePreset": "plumber"
+          },
+          "remove": [],
+          "serverTimeFields": []
+        },
+        "record": null,
+        "refused": []
+      }
+    },
+    {
+      "function": "memberDetailText",
+      "name": "a value",
+      "input": null,
+      "args": [
+        "Plumber",
+        "loaded"
+      ],
+      "expected": "Plumber"
+    },
+    {
+      "function": "memberDetailText",
+      "name": "a number",
+      "input": null,
+      "args": [
+        22,
+        "loaded"
+      ],
+      "expected": "22"
+    },
+    {
+      "function": "memberDetailText",
+      "name": "nothing set",
+      "input": null,
+      "args": [
+        "  ",
+        "loaded"
+      ],
+      "expected": "Not set"
+    },
+    {
+      "function": "memberDetailText",
+      "name": "on its way",
+      "input": null,
+      "args": [
+        "Plumber",
+        "loading"
+      ],
+      "expected": "…"
+    },
+    {
+      "function": "memberDetailText",
+      "name": "could not be read",
+      "input": null,
+      "args": [
+        null,
+        "failed"
+      ],
+      "expected": "Not loaded"
+    },
+    {
+      "function": "memberLeaveCarriesOver",
+      "name": "kept here, on",
+      "input": {
+        "keptHere": true,
+        "stored": true,
+        "companyDefault": false
+      },
+      "expected": true
+    },
+    {
+      "function": "memberLeaveCarriesOver",
+      "name": "kept here, off",
+      "input": {
+        "keptHere": true,
+        "stored": false,
+        "companyDefault": true
+      },
+      "expected": false
+    },
+    {
+      "function": "memberLeaveCarriesOver",
+      "name": "kept here, not set",
+      "input": {
+        "keptHere": true,
+        "stored": null,
+        "companyDefault": true
+      },
+      "expected": true
+    },
+    {
+      "function": "memberLeaveCarriesOver",
+      "name": "their own company, not set",
+      "input": {
+        "keptHere": false,
+        "stored": null,
+        "companyDefault": true
+      },
+      "expected": false
+    },
+    {
+      "function": "annualLeaveEmploymentInput",
+      "name": "another company, the type here",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": "A",
+        "person": {
+          "employmentType": "self_employed"
+        },
+        "privatePay": false,
+        "payProfileRead": true,
+        "payProfile": {
+          "fields": {
+            "employmentType": "paye"
+          }
+        }
+      },
+      "expected": {
+        "employmentType": "paye",
+        "employmentTypeTransitionFrom": null,
+        "employmentTypeEffectiveAt": null
+      }
+    },
+    {
+      "function": "annualLeaveEmploymentInput",
+      "name": "another company, no type here",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": "A",
+        "person": {
+          "employmentType": "self_employed"
+        },
+        "privatePay": false,
+        "payProfileRead": true,
+        "payProfile": {
+          "fields": {
+            "dayRate": 200
+          }
+        }
+      },
+      "expected": null
+    },
+    {
+      "function": "annualLeaveEmploymentInput",
+      "name": "another company, no pay here",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": "A",
+        "person": {
+          "employmentType": "self_employed"
+        },
+        "privatePay": false,
+        "payProfileRead": true,
+        "payProfile": null
+      },
+      "expected": null
+    },
+    {
+      "function": "annualLeaveEmploymentInput",
+      "name": "another company, pay not read",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": "A",
+        "person": {
+          "employmentType": "self_employed"
+        },
+        "privatePay": false,
+        "payProfileRead": false
+      },
+      "expected": null
+    },
+    {
+      "function": "annualLeaveEmploymentInput",
+      "name": "their own company, pay on the account",
+      "input": {
+        "organizationId": "A",
+        "homeOrganizationId": "A",
+        "person": {
+          "employmentType": "self_employed"
+        },
+        "privatePay": false,
+        "payProfileRead": true,
+        "payProfile": {
+          "fields": {
+            "employmentType": "paye"
+          }
+        }
+      },
+      "expected": {
+        "employmentType": "self_employed",
+        "employmentTypeTransitionFrom": null,
+        "employmentTypeEffectiveAt": null
+      }
+    },
+    {
+      "function": "linkedRosterRowProfileFields",
+      "name": "another company, a mobile number here",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": "A",
+        "user": {
+          "firstName": "Sam",
+          "surname": "Lee",
+          "mobileNumber": "07000 000003"
+        },
+        "row": {
+          "firstName": "Sam",
+          "lastName": "Lee",
+          "name": "Sam Lee",
+          "phone": "07000 000002"
+        },
+        "actor": "self",
+        "privatePay": false
+      },
+      "expected": {
+        "set": {
+          "phone": "07000 000003"
+        },
+        "remove": []
+      }
+    },
+    {
+      "function": "linkedRosterRowProfileFields",
+      "name": "another company, no mobile number here: the row keeps its phone",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": "A",
+        "user": {
+          "firstName": "Sam",
+          "surname": "Lee"
+        },
+        "row": {
+          "firstName": "Sam",
+          "lastName": "Lee",
+          "name": "Sam Lee",
+          "phone": "07000 000002"
+        },
+        "actor": "self",
+        "privatePay": false
+      },
+      "expected": {
+        "set": {},
+        "remove": []
+      }
+    },
+    {
+      "function": "linkedRosterRowProfileFields",
+      "name": "another company, the mobile number just taken off",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": "A",
+        "user": {
+          "firstName": "Sam",
+          "surname": "Lee"
+        },
+        "row": {
+          "firstName": "Sam",
+          "lastName": "Lee",
+          "name": "Sam Lee",
+          "phone": "07000 000002"
+        },
+        "actor": "self",
+        "privatePay": false,
+        "previousMobile": "07000 000002"
+      },
+      "expected": {
+        "set": {},
+        "remove": [
+          "phone"
+        ]
+      }
+    },
+    {
+      "function": "linkedRosterRowProfileFields",
+      "name": "another company, another number taken off",
+      "input": {
+        "organizationId": "B",
+        "homeOrganizationId": "A",
+        "user": {
+          "firstName": "Sam",
+          "surname": "Lee"
+        },
+        "row": {
+          "firstName": "Sam",
+          "lastName": "Lee",
+          "name": "Sam Lee",
+          "phone": "07000 000002"
+        },
+        "actor": "self",
+        "privatePay": false,
+        "previousMobile": "07000 000009"
+      },
+      "expected": {
+        "set": {},
+        "remove": []
+      }
+    },
+    {
+      "function": "linkedRosterRowProfileFields",
+      "name": "their own company, no mobile number: as before",
+      "input": {
+        "organizationId": "A",
+        "homeOrganizationId": "A",
+        "user": {
+          "firstName": "Sam",
+          "surname": "Lee"
+        },
+        "row": {
+          "firstName": "Sam",
+          "lastName": "Lee",
+          "name": "Sam Lee",
+          "phone": "07000 000002"
+        },
+        "actor": "self",
+        "privatePay": false
+      },
+      "expected": {
+        "set": {},
+        "remove": [
+          "phone"
+        ]
+      }
     },
     {
       "function": "holidayDecisionNotice",
