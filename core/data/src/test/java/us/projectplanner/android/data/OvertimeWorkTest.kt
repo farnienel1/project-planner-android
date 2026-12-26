@@ -585,7 +585,8 @@ class OvertimeWorkTest {
         val p = page(w, "sam", emptyList())
         val made = actions(w)
         assertEquals(OvertimeWriteResult.Saved(documentId = "new-1"), made.actions.generateReport(p).result)
-        val saved = StoredDocument("new-1", Json.parseToJsonElement(JsonEncode.encode(made.sink.sets.single().second + ("generatedAt" to mapOf("seconds" to 1796990400, "nanoseconds" to 0)))).jsonObject)
+        val fields = made.sink.sets.single().second.filterKeys { it != "generatedAt" && !it.startsWith("updated") }
+        val saved = StoredDocument("new-1", JsonObject(fields.mapValues { Json.parseToJsonElement(JsonEncode.encode(it.value)) }))
         for ((server, said) in listOf(listOf(saved) to "already saved", null to "not loaded")) {
             val writes = actions(w, saved = { server })
             assertEquals(OvertimeActions.GeneratedReport(OvertimeWriteResult.Refused(said), null), writes.actions.generateReport(p))
