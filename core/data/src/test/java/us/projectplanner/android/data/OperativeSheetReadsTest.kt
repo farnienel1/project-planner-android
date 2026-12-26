@@ -81,7 +81,7 @@ class OperativeSheetReadsTest {
     /** Everybody here is at home, where both rules give the same ids. */
     private fun accountIds(a: JsonArray): JsonElement = list((a[0].jsonObject.getValue("aliasIds").jsonArray + a[1].jsonArray.filter { it.jsonObject["email"] == a[0].jsonObject["email"] }.map { JsonPrimitive(it.id()) }).map { it.jsonPrimitive.content }.distinct())
 
-    private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
+    private val rules: Map<String, (JsonArray) -> JsonElement> = figureDateAnswers + mapOf<String, (JsonArray) -> JsonElement>(
         "parseUserDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
         "parseOperativeDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
         "parseBookingDocument" to { a -> obj("ok" to JsonPrimitive(true), "booking" to JsonObject(mapOf("id" to a[0]) + a[1].jsonObject)) },
@@ -631,6 +631,30 @@ class OperativeSheetReadsTest {
     @Test fun anOperativesOwnBookingsRefusedStillHoldTheSignature() = runTest(UnconfinedTestDispatcher()) {
         val sam = ownSheet(pages("sam", Rules("sam", true, refused = setOf("bookings")), true), "sam")
         assertEquals(SignOffer.Held(FAILED, failed = true), sam.value.signing!!.offer)
+    }
+
+    /**
+     * RULEBOOK §7 and §8, 1.190.0: a stored date no calendar has never stops a list, but no pay is worked out from it: the read
+     * it came with counts as failed, in the words this page has for that, and there is nothing to sign.
+     */
+    @Test fun aStoredDateNoCalendarHasHoldsTheFiguresAndTheSignature() = switchOffAndOn { on ->
+        val bookings = stored + ("bookings" to stored.getValue("bookings") + booking("sam", "b-odd", at = ODD_DATE))
+        val held = ownSheet(pages("sam", Rules("sam", on, data = bookings), on), "sam")
+        assertEquals(SignOffer.Held(FAILED, failed = true), held.value.signing!!.offer)
+        val sites = stored + ("managerSiteBookings" to stored.getValue("managerSiteBookings") + StoredDocument("odd", json("""{"userId":"mia","dateMs":$ODD_DATE}""")))
+        assertEquals("their own manager days", SignOffer.Held(FAILED, failed = true), ownSheet(pages("mia", Rules("mia", on, data = sites), on), "mia").value.signing!!.offer)
+        val rates = stored + ("operativeDayRateHistory" to listOf(StoredDocument("odd", json("""{"userId":"sam","effectiveAt":$ODD_DATE}"""))))
+        assertEquals("a pay rate", PayInputFailed.HISTORY, (ownSheet(pages("sam", Rules("sam", on, data = rates), on), "sam").value.labour as SheetLabour.Waiting).payFailed)
+        val change = stored + ("payProfiles" to listOf(StoredDocument("sam", json("""{"employmentType":"self_employed","employmentTypeEffectiveAt":$ODD_DATE}"""))))
+        val payType = ownSheet(pages("sam", Rules("sam", on, data = change), on, rules + privatePayRules, privatePay = true), "sam")
+        assertEquals("a change of employment type", PayInputFailed.PROFILE, (payType.value.labour as SheetLabour.Waiting).payFailed)
+    }
+
+    /** The sheet itself: not read, in the page's words for that, and never an empty one to fill in. */
+    @Test fun aSheetWithADayNoCalendarHasIsASheetNotRead() = runTest(UnconfinedTestDispatcher()) {
+        val odd = HasSheet(Rules("sam", true), "timesheet_sam_1", json("""{"userId":"sam","weekStart":$ODD_DATE}"""))
+        val sheet = settled(pages("sam", odd, true).pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13")).value
+        assertEquals(listOf(true, null, null), listOf(sheet.unread, sheet.signing, sheet.labour))
     }
 
     /** Fails without the fix: a second login the rules cannot prove theirs is not in the plan, and must not be asked for. */
@@ -1729,6 +1753,20 @@ class OperativeSheetReadsTest {
         assertEquals("as web and the iPhone, not the Operatives row", listOf("pia", "pia-old"), claims.value.personIds)
         assertEquals(listOf("pia", "pia-old"), reads.askedFor("priceWorkItems"))
         assertTrue("their own refused is said", settled(pages("pia", Rules("pia", on, refused = setOf("priceWorkItems")), on).pay.claims("pia", "priceWork", FROM, TO)).offline)
+    }
+
+    /** 1.190.0: overtime, price work and expenses of a range are not listed as if the odd one were not there. */
+    @Test fun aStoredDateNoCalendarHasIsSaidOnTheOvertimeAndClaimsPages() = switchOffAndOn { on ->
+        val data = stored + mapOf(
+            "bookings" to stored.getValue("bookings") + booking("pia", "b-odd", at = ODD_DATE),
+            "priceWorkItems" to listOf(StoredDocument("pw1", json("""{"userId":"pia"}""")), StoredDocument("pw2", json("""{"userId":"pia","date":$ODD_DATE}"""))),
+            "settings" to listOf(StoredDocument("timesheet_sam_1", json("""{"userId":"sam","weekStart":$ODD_DATE}"""))),
+        )
+        val pia = pages("pia", Rules("pia", on, data = data), on)
+        assertEquals(NotRead.FAILED, settled(pia.pay.overtimeLines("pia", FROM, TO)).unread)
+        val claims = settled(pia.pay.claims("pia", "priceWork", FROM, TO))
+        assertEquals(emptyList<Any>() to NotRead.FAILED, claims.value.rows to claims.unread)
+        assertTrue(settled(pages("sam", Rules("sam", on, data = data), on).pay.claims("sam", "priceWork", FROM, TO)).value.timesheets!!.failed)
     }
 
     /** A line manager also asks by the person's users id (`personUserId`); the older login's own read may be refused. */

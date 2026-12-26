@@ -420,6 +420,22 @@ class TimesheetExporterTest {
         assertEquals(1, done.stamped)
     }
 
+    /** `timesheetLoadedSheet`'s `datesUnread` (1.190.0): a sheet with a day no calendar has holds no figures to export, or to put on a PDF. */
+    @Test fun aSheetWithADayNoCalendarHasIsNotExportedNorDrawn() = runTest {
+        val r = Rig(with("timesheetLoadedSheet" to { a ->
+            val sheet = loaded(a[0].jsonObject)
+            if (sheet["mark"].str() == "odd") JsonObject(sheet + ("datesUnread" to JsonPrimitive(true))) else sheet
+        }), this)
+        r.store(luke.documentId, "odd")
+        val done = r.export() as ExportOutcome.Done
+        assertEquals(listOf("PAY UNKNOWN (Luke)"), done.left)
+        assertEquals(listOf("organizations/org1/settings/timesheet_ann_1"), r.sink.committedUpdates.map { it.first })
+        r.store(luke.documentId, "odd", "exportedAt" to "iso", "weeklyReportOverride" to mapOf("kept" to true))
+        val drawn = r.drawn.size
+        assertEquals(ExportDownload.Stopped("no pay read for Luke"), r.download())
+        assertEquals(drawn, r.drawn.size)
+    }
+
     /** Whichever rule has no answer, nothing is stamped, stored or sent. */
     @Test fun aRuleWithoutAnAnswerExportsNothing() = runTest {
         val beforeTheStamp = listOf(

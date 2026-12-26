@@ -35,6 +35,7 @@ internal object OvertimeCanned {
     private fun answer(function: String, args: JsonArray, constant: Boolean, silent: Set<String>, given: Map<String, (JsonArray) -> JsonElement>): RuleAnswer {
         if (function in silent) return RuleAnswer.NoAnswer("silent: $function")
         given[function]?.let { return RuleAnswer.Value(it(args)) }
+        figureDateAnswers[function]?.let { return RuleAnswer.Value(it(args)) }
         if (function == "overtimePendingRequests") return RuleAnswer.Value(waiting(args))
         words(function, args)?.let { return RuleAnswer.Value(JsonPrimitive(it)) }
         val hit = calls[key(function, constant, args)] ?: return RuleAnswer.NoAnswer("not canned: $function $args")

@@ -38,7 +38,7 @@ class TeamTimesheetFactsTest {
     private fun seen(name: String, answer: (JsonObject) -> JsonElement): Pair<String, (JsonArray) -> JsonElement> =
         name to { a -> asked += name to a[0].jsonObject; answer(a[0].jsonObject) }
 
-    private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
+    private val rules: Map<String, (JsonArray) -> JsonElement> = figureDateAnswers + mapOf<String, (JsonArray) -> JsonElement>(
         "TIMESHEET_CHANGE_SCAN_RUNS" to { JsonPrimitive(2) },
         "timesheetPaymentRunPeriodsFromWindow" to { a ->
             assertEquals("the run before the current one", 1, a[0].jsonObject.getValue("lookbackCount").jsonPrimitive.content.toInt())
@@ -138,6 +138,17 @@ class TeamTimesheetFactsTest {
         assertEquals("""["2026-11-30"]""", totals["timesheetDays"].toString())
         assertEquals("""{"e1":"fp"}""", totals["entryFingerprints"].toString())
         assertEquals("a list needs no signature pictures", "false", totals.getValue("sheet").word("read"))
+    }
+
+    /** 1.190.0: a sheet with a day no calendar has, and somebody whose pay type is not known, have no figures; nor is their change asked about. */
+    @Test fun whatHasNoReadableDayHasNoFigures() = runTest(UnconfinedTestDispatcher()) {
+        val odd = facts(rules + ("timesheetLoadedSheet" to { a: JsonArray -> JsonObject(a[0].jsonObject + ("datesUnread" to JsonPrimitive(true))) }))
+        assertEquals(emptyMap<String, String>(), odd.figures(base, live, listOf(sheet("a", "2026-11-30")), "GBP"))
+        val unread = live.copy(payUnread = setOf("ollie"))
+        asked.clear()
+        assertEquals(emptyMap<String, String>(), facts().figures(base, unread, listOf(sheet("a", "2026-11-30")), "GBP"))
+        assertEquals(emptyMap<String, JsonObject>(), facts().changes(base, unread, listOf(sheet("moved", "2026-12-07")), "2026-11-30"))
+        assertTrue("nothing is worked out from it", asked.isEmpty())
     }
 
     @Test fun noAnswerIsNeverAnEmptyList() = runTest(UnconfinedTestDispatcher()) {
