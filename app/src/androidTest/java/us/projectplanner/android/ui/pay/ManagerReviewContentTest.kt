@@ -8,13 +8,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -75,6 +79,7 @@ import us.projectplanner.android.ui.assertCornerRadius
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.nav.LocalNavigator
@@ -352,6 +357,23 @@ class ManagerReviewContentTest {
         onSheet("pay.manager.cancelChanges.saving").assertTextEquals("Saving…")
     }
 
+    /** iOS `reviewSignOffSection`: while changes are made, what is on, Stop and then Cancel changes stand at the end, not at the top. */
+    @Test fun whatIsOnWhileMakingChangesStandsUnderSignedOff() {
+        val shown = signedOff.copy(cancelChanges = cancelling.cancelChanges, cards = cards)
+        var making by mutableStateOf<String?>(null)
+        rule.setContent { SheetContent(PageState.Ready(sheet(shown.making(making), managerSigned = true)), onBack = {}) }
+        onSheet("pay.manager.correct.button")
+        rule.onNode(hasTestTag("pay.manager.correct") and hasAnyAncestor(hasTestTag("pay.sheet.topCard")), useUnmergedTree = true).assertExists()
+        making = shown.correction!!.signedOff
+        rule.waitForIdle()
+        onSheet("pay.sheet.topCard")
+        rule.onNodeWithTag("pay.manager.correct", useUnmergedTree = true).assertDoesNotExist()
+        onSheet("pay.manager.cancelChanges")
+        val order = listOf("pay.review.signedOff", "pay.manager.correct.active", "pay.manager.correct.stop", "pay.manager.cancelChanges")
+            .map { rule.onNodeWithTag(it, useUnmergedTree = true).getUnclippedBoundsInRoot() }
+        order.zipWithNext { above, under -> assertTrue("$above is not over $under", under.top >= above.bottom - 0.6.dp) }
+    }
+
     /** Known issue 858: the phone is turned while Cancel changes runs. The answer ends Make changes on the new screen too; pressed again, it stays on. */
     @Test fun cancelChangesAnsweredOnATurnedPhoneEndsMakeChanges() {
         val changed = sheet(signedOff.copy(cancelChanges = cancelling.cancelChanges), managerSigned = true)
@@ -387,8 +409,7 @@ class ManagerReviewContentTest {
         rule.showUnderEachCondition(content = { SheetContent(PageState.Ready(sheet(shown.making(shown.correction!!.signedOff), managerSigned = true)), onBack = {}) }) { condition ->
             onSheet("pay.manager.line.op-b1-normal.edit").assertUsable()
             onSheet("pay.manager.correct.active")
-            rule.onNode(hasTestTag("pay.manager.correct") and hasAnyAncestor(hasTestTag("pay.sheet.topCard")), useUnmergedTree = true).assertExists()
-            rule.assertTextsNotCut("pay.manager.correct")
+            rule.assertTextsNotCut("pay.manager.making")
             onSheet("pay.manager.correct.stop").assertUsable()
             onSheet("pay.manager.cancelChanges").assertUsable()
             if (condition.dark) {
@@ -687,6 +708,30 @@ class ManagerReviewContentTest {
         rule.onNodeWithTag("pay.manager.late.1.approve").assertDoesNotExist()
         // Only late extras wait: there is no second signature.
         rule.onNodeWithTag("pay.manager.signOff").assertDoesNotExist()
+    }
+
+    /** iOS `lateExtraReviewRow`: a late extra's ✓ ✕ ⚙ are round icons with no box behind them; the one chosen is filled. */
+    @Test fun aLateExtrasMarksAreRoundIconsWithoutABox() {
+        var decision by mutableStateOf("pending")
+        val pressed = mutableListOf<ManagerAction>()
+        rule.showUnderEachCondition(content = {
+            val late = managed.copy(canReview = false, lateExtras = listOf(tolls.copy(entry = tolls.entry.copy(decision = decision))), signOff = ManagerSignOff.None)
+            SheetContent(PageState.Ready(sheet(late, managerSigned = true)), onBack = {}, manager = ManagerReviewActions(onSave = { _, _, action -> pressed += action }))
+        }) {
+            pressed.clear()
+            onSheet("pay.manager.late.0.approve").assertUsable().performClick()
+            onSheet("pay.manager.late.0.decline").assertUsable().performClick()
+            onSheet("pay.manager.late.0.edit").assertUsable()
+            assertEquals(listOf("approved", "declined"), pressed.map { (it as ManagerAction.Decide).decision })
+            for (mark in listOf("approve", "decline", "edit")) {
+                val px = rule.onNodeWithTag("pay.manager.late.0.$mark").captureToImage().toPixelMap()
+                assertEquals("$mark has nothing behind it", PPInk.Card, px[px.width / 2, px.height / 12])
+            }
+        }
+        for ((chosen, mark) in listOf("approved" to "approve", "declined" to "decline")) {
+            decision = chosen
+            onSheet("pay.manager.late.0.$mark").assertIsSelected()
+        }
     }
 
     /**

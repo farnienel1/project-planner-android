@@ -133,10 +133,11 @@ internal fun OvertimeWorkContent(ui: OvertimeUi, c: OvertimePageActions, onBack:
     val ready = (ui.page as? PayLoad.Ready)?.value
     PPPage(
         plainBar = true,
-        title = stringResource(R.string.pay_overtime),
+        // iOS: "Overtime · 26 Nov – 25 Dec". Whose it is, under it, is Android's.
+        title = ready?.let { stringResource(R.string.pay_overtime_of, it.rangeTitle) } ?: stringResource(R.string.pay_overtime),
         tag = "overtime.lines",
         onBack = onBack,
-        subtitle = ready?.let { "${it.personName} · ${it.rangeTitle}" },
+        subtitle = ready?.personName,
     ) {
         when (val page = ui.page) {
             PayLoad.Loading -> item { LoadingRow("overtime.lines") }

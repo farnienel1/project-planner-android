@@ -415,19 +415,6 @@ private fun bucketLook(bucket: String): BucketLook = when (bucket) {
     else -> BucketLook(stringResource(R.string.pay_pill_not_signed), PPInk.Ink2, PPInk.SlateTint, Icons.Rounded.RadioButtonUnchecked)
 }
 
-/** The status pill of a `timesheetListBucket` answer on the timesheet page header (Android's: follow-up 3). */
-@Composable
-private fun BucketPill(bucket: String, tag: String, modifier: Modifier = Modifier) {
-    val look = bucketLook(bucket)
-    // One line (`lineLimit(1)`, as iOS's list pill, InvoicingView.swift:5549), then "…", with no `fixedSize()`: in a
-    // row it gives up width down to its dot and "…", as SwiftUI's one-line text never goes below its "…"
-    // ([iosShrinksTo]; the pill's padding 11 + 11, dot 7 and gap 6 are [StatusPill]'s).
-    val style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-    val measurer = rememberTextMeasurer()
-    val ellipsis = with(LocalDensity.current) { measurer.measure("…", style).size.width.toDp() }
-    StatusPill(look.text, look.colour, look.tint, modifier.iosShrinksTo(35.dp + ellipsis).testTag(tag), maxLines = 1)
-}
-
 /**
  * iOS `statusLine` (InvoicingView.swift:8304–8322): "Operative signed" in `.green`, "Awaiting operative signature" in
  * `.orange`, `.caption.weight(.semibold)` (12 pt), 8 either side and 3 above and below, on a capsule of the colour at
@@ -849,8 +836,8 @@ internal fun UserTimesheetsContent(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag("pay.users.section.${tab.name.lowercase()}"),
                 )
             }
-            // `timesheetExportSection` draws the button under Signed off once it knows whether it may be pressed.
-            timesheetExportMessage(export, buttonSaysSo = tab == UserTimesheetsTab.Signed && rows.isNotEmpty() && export?.options != null)
+            // `timesheetExportSection` draws the button under Signed off whenever a sheet is there.
+            timesheetExportMessage(export, buttonSaysSo = tab == UserTimesheetsTab.Signed && rows.isNotEmpty())
             if (tab == UserTimesheetsTab.Exported) {
                 exportedList(users, exportedUi, timeZone, export) { UserSheetRow(it, timeZone, users.todayKey, onOpen) }
             } else if (rows.isEmpty()) item {
@@ -972,16 +959,14 @@ internal fun SheetContent(
                     Text(PayFormat.compactRun(ready.startDayKey, ready.endDayKey), color = PPInk.Ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("pay.sheet.period"))
                     RevisionBadge(ready.revisionLabel, "pay.sheet.rev", onCard = false)
                 }
-                // iOS `statusLine` (InvoicingView.swift:8304–8320) shows the signature pill alone (the bucket pill beside
-                // it is Android's: follow-up 3). The two share the width as an iOS `HStack` would ([IosHStack]).
-                IosHStack(Modifier.padding(top = 10.dp), spacing = 8.dp) {
+                // iOS `statusLine` (InvoicingView.swift:8933): the signature pill alone; whose turn it is, is the card under it.
+                Box(Modifier.padding(top = 10.dp)) {
                     if (ready.operativeSigned) SignaturePill(stringResource(R.string.pay_operative_signed), PPSystem.Green, "pay.sheet.operativeSigned")
                     else SignaturePill(stringResource(R.string.pay_awaiting_operative_signature), PPSystem.Orange, "pay.sheet.awaitingOperative")
-                    if (ready.signAgain == null) BucketPill(ready.bucket, "pay.sheet.status")
                 }
-                // Signed, and changed since: never "Pending", which says it waits for the line manager (iOS
-                // `statusPillCore`, InvoicingView.swift:5575). On its own line, so the words are whole.
-                ready.signAgain?.let { RowStatusPill(ready.bucket, "pay.sheet.status", Modifier.padding(top = 6.dp), changed = it) }
+                // Signed, and changed since: whose turn it is says it on the card under this. Only where there is no such card does
+                // the list's own pill say it here, on its own line so the words are whole.
+                ready.signAgain?.takeIf { ready.cards?.status == null && ready.manager?.cards?.status == null }?.let { RowStatusPill(ready.bucket, "pay.sheet.status", Modifier.padding(top = 6.dp), changed = it) }
             }
         },
     ) {

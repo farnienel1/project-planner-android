@@ -404,13 +404,13 @@ class EditUserContentTest {
     /** The lines above the cards come and go while somebody types: the box keeps the keyboard. */
     @Test fun whatComesAndGoesAboveTheCardsLeavesTheBoxBeingTypedIn() {
         val own = loaded()
-        var page by mutableStateOf(ui(own.copy(summary = own.summary.copy(pay = ProfilePay.Loading))).copy(mobile = "07700 900100"))
+        var page by mutableStateOf(ui(own, online = false).copy(mobile = "07700 900100"))
         rule.setContent { EditUserContent(PageState.Ready(page), NoEditUserActions, onCancel = {}) }
         rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.mobile"))
         rule.onNodeWithTag("editUser.mobile").performClick().assertIsFocused()
         listOf(
-            "the pay was read" to page.copy(loaded = own),
-            "the phone went offline" to page.copy(loaded = own, online = false),
+            "the phone came online" to page.copy(online = true),
+            "the phone went offline" to page.copy(online = false),
             "the user type is out of step" to page.copy(loaded = own.copy(outOfSyncMessage = "Only partly saved.", repairLevel = "manager")),
         ).forEach { (what, next) ->
             page = next
@@ -474,6 +474,37 @@ class EditUserContentTest {
         rule.waitForIdle()
         rule.onNodeWithTag("editUser.payLoading").assertDoesNotExist()
         rule.onNodeWithTag("editUser.saveFooter").assertUsable()
+    }
+
+    /** iOS `editUserFormSections.disabled(payRecordLoading)`: the whole form is grey until the pay is in, not Save alone. */
+    @Test fun whileThePayIsReadNothingOnTheFormTakesAnything() {
+        val calls = mutableListOf<String>()
+        val actions = object : EditUserActions by NoEditUserActions {
+            override fun setToggle(field: String, on: Boolean) { calls += "toggle" }
+            override fun setActive(on: Boolean) { calls += "active" }
+            override fun setAllowance(on: Boolean) { calls += "allowance" }
+            override fun askDeactivate() { calls += "deactivate" }
+            override fun askDelete() { calls += "delete" }
+            override fun openTypeSheet() { calls += "type" }
+        }
+        val own = loaded(canDelete = true)
+        var pay by mutableStateOf<ProfilePay>(ProfilePay.Loading)
+        rule.setContent {
+            EditUserContent(
+                PageState.Ready(ui(own.copy(summary = own.summary.copy(pay = pay))).copy(mobile = "07700 900100")), actions, onCancel = {},
+                onQualifications = { calls += "qualifications" }, account = AccountActionsUi(passwordReset = true, leaveReport = true), onLeaveReport = { calls += "report" },
+            )
+        }
+        fun to(tag: String) = rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag(tag)).let { rule.onNodeWithTag(tag) }
+        val greyed = listOf("mobile", "lineManagers", "trade", "qualifications", "permission.materials", "passwordReset", "leaveReport", "changeUserType", "activeAction", "delete")
+        for (row in greyed) to("editUser.$row").assertIsNotEnabled()
+        for (switch in listOf("annualLeaveAllowance", "active")) to("editUser.$switch").performClick()
+        assertEquals(emptyList<String>(), calls)
+        pay = ProfilePay.Shown("paye", "day", "£180.00")
+        rule.waitForIdle()
+        for (row in greyed) to("editUser.$row").assertIsEnabled()
+        for (pressed in listOf("annualLeaveAllowance", "active", "qualifications", "leaveReport", "activeAction")) to("editUser.$pressed").performClick()
+        assertEquals(listOf("allowance", "active", "qualifications", "report", "deactivate"), calls)
     }
 
     @Test fun aLockedLineManagerSaysWhy() {

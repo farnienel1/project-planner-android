@@ -23,6 +23,8 @@ import us.projectplanner.android.rulebook.PayrunSnapshotTexts
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.nav.Navigator
+import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.nav.Routes
 
 /*
@@ -135,12 +137,24 @@ class PayrunSnapshotPresentTest {
     @Test fun aCellOpensTheExistingReadOnlyPayPage() {
         fun link(kind: String, doc: String? = null) = PayrunLink(kind, "users", "ollie", "2026-12-07", "2026-12-13", doc)
         val range = listOf("person" to "ollie", "start" to "2026-12-07", "end" to "2026-12-13")
-        assertEquals(PayrunTarget(Routes.TIMESHEET, listOf("doc" to "timesheet_ollie_1796601600") + range), PayrunSnapshotPresent.target(link("timesheet"), "timesheet_ollie_1796601600"))
+        assertEquals(PayrunTarget(Routes.TIMESHEET, listOf("doc" to "timesheet_ollie_1796601600") + range, over = Routes.USER_TIMESHEETS), PayrunSnapshotPresent.target(link("timesheet"), "timesheet_ollie_1796601600"))
         assertEquals(PayrunTarget(Routes.OVERTIME_LINES, range), PayrunSnapshotPresent.target(link("overtime"), null))
         assertEquals(PayrunTarget(Routes.PAYE_CLAIMS, range + ("kind" to "expense")), PayrunSnapshotPresent.target(link("expenses"), null))
         assertEquals(PayrunTarget(Routes.PAYE_CLAIMS, range + ("kind" to "priceWork")), PayrunSnapshotPresent.target(link("priceWork"), null))
         assertNull(PayrunSnapshotPresent.target(null, null))
         assertNull(PayrunSnapshotPresent.target(link("timesheet"), null))
+    }
+
+    /** iOS `destination`: somebody else's sheet is over the list of timesheets, which Back shows; the viewer's own opens alone. */
+    @Test fun somebodyElsesSheetOpensOverUserTimesheets() {
+        fun opened(scope: String): List<String> {
+            val stack = mutableListOf<Page>()
+            val nav = Navigator(stack, selectTab = {}, forget = {})
+            PayrunSnapshotPresent.target(PayrunLink("timesheet", scope, "ollie", "2026-12-07", "2026-12-13", null), "sheet1")!!.openOn(nav)
+            return stack.map { it.route }
+        }
+        assertEquals(listOf(Routes.USER_TIMESHEETS, Routes.TIMESHEET), opened("users"))
+        assertEquals(listOf(Routes.TIMESHEET), opened("mine"))
     }
 
     /** Try again: what could not be read or worked out is loading once more, and the answer (or the message again) follows. */

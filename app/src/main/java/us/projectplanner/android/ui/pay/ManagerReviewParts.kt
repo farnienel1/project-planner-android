@@ -1,19 +1,27 @@
 package us.projectplanner.android.ui.pay
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Cancel
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Settings
 import us.projectplanner.android.ui.components.AlertDialog
@@ -38,10 +46,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -147,7 +159,8 @@ internal fun RebuildSignedCopyOnce(doc: String, needed: Boolean, idle: Boolean, 
 internal fun LazyListScope.managerReviewItems(
     sheet: SheetDetail, managed: ManagerSheet, review: SheetReviewActions, actions: ManagerReviewActions, refresh: PageRefresh? = null,
 ) {
-    val corrects = managed.correction != null || managed.cancelChanges != null
+    // iOS `reviewerCorrection`: "Correct this timesheet" is over the page until it is pressed; what is on then is at its end.
+    val corrects = managed.correction != null && !managed.making
     val status = managed.cards?.status
     if (status == null) {
         managed.draft?.let { draft -> item { DraftRevisionCard(managed, draft, review.ui, actions) } }
@@ -175,36 +188,53 @@ internal fun LazyListScope.managerReviewItems(
             SignOffPart(signOff, review.ui, actions, waiting = managed.wait?.message.takeIf { sheet.operativeSigned && sheetFailure(sheet) == null })
         }
     }
+    if (managed.making && managed.correction != null || managed.cancelChanges != null) item(key = "making") { MakingChangesPart(managed, review.ui, actions) }
 }
 
 /**
  * "Correct this timesheet" on a signed-off sheet (iOS `TimesheetCorrectionEntryView`; web's status card): its button and what
- * it does, or only why nothing can be corrected here. While making changes: what ⚙ and ✕ do now, and "Stop making changes".
- * Under them "Cancel changes" once something was changed, which asks first.
+ * it does, or only why nothing can be corrected here. [MakingChangesPart] takes over once it is pressed.
  */
 @Composable
 private fun CorrectionCard(managed: ManagerSheet, ui: SheetReviewUi, actions: ManagerReviewActions) {
-    var asking by rememberSaveable { mutableStateOf(false) }
-    val correction = managed.correction
-    val cancel = managed.cancelChanges
+    val correction = managed.correction ?: return
     SheetPartCard(radius = 14.dp, tag = "pay.manager.correct") {
         Column(Modifier.fillMaxWidth().padding(underStatus()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (correction != null && managed.making) {
-                Text(correction.activeNote, style = MaterialTheme.typography.bodyMedium, color = PPInk.AmberText, modifier = Modifier.testTag("pay.manager.correct.active"))
-                CorrectionButton(correction.stopLabel, enabled = ui.busy == null, tag = "pay.manager.correct.stop") { actions.onMakeChanges(null) }
-            } else if (correction != null) {
-                if (correction.action == TimesheetCorrection.MAKE_CHANGES) {
-                    CorrectionButton(correction.label, enabled = ui.busy == null, tag = "pay.manager.correct.button") { actions.onMakeChanges(correction.signedOff) }
-                } else if (correction.action == TimesheetCorrection.CREATE_REVISION) {
-                    CorrectionButton(correction.label, enabled = ui.busy == null, tag = "pay.manager.correct.button") { actions.onCreateRevision(managed.request) }
-                    if (ui.busy == REVISION_KEY) SavingText("pay.manager.correct.saving")
-                } else Text(correction.label, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("pay.manager.correct.label"))
-                correction.help?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("pay.manager.correct.help")) }
+            if (correction.action == TimesheetCorrection.MAKE_CHANGES) {
+                CorrectionButton(correction.label, enabled = ui.busy == null, tag = "pay.manager.correct.button") { actions.onMakeChanges(correction.signedOff) }
+            } else if (correction.action == TimesheetCorrection.CREATE_REVISION) {
+                CorrectionButton(correction.label, enabled = ui.busy == null, tag = "pay.manager.correct.button") { actions.onCreateRevision(managed.request) }
+                if (ui.busy == REVISION_KEY) SavingText("pay.manager.correct.saving")
+            } else Text(correction.label, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("pay.manager.correct.label"))
+            correction.help?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("pay.manager.correct.help")) }
+        }
+    }
+}
+
+/**
+ * The end of the page, under "Signed off" or the sign-off button (iOS `reviewSignOffSection`): while making changes, what ⚙ and
+ * ✕ do now and "Stop making changes"; then a red "Cancel changes" once something was changed, which asks first.
+ */
+@Composable
+private fun MakingChangesPart(managed: ManagerSheet, ui: SheetReviewUi, actions: ManagerReviewActions) {
+    var asking by rememberSaveable { mutableStateOf(false) }
+    val correction = managed.correction?.takeIf { managed.making }
+    val cancel = managed.cancelChanges
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("pay.manager.making"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (correction != null) {
+            Text(correction.activeNote, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Normal, color = PPInk.AmberText, modifier = Modifier.testTag("pay.manager.correct.active"))
+            TextButton(onClick = { actions.onMakeChanges(null) }, enabled = ui.busy == null, modifier = Modifier.fillMaxWidth().testTag("pay.manager.correct.stop")) {
+                Text(correction.stopLabel, style = MaterialTheme.typography.bodyLarge, color = if (ui.busy == null) PPInk.BlueText else PPInk.Ink2)
             }
-            if (cancel != null) {
-                CorrectionButton(cancel.label, enabled = ui.busy == null, tag = "pay.manager.cancelChanges", destructive = true) { asking = true }
-                if (ui.busy == CANCEL_KEY) SavingText("pay.manager.cancelChanges.saving")
-            }
+        }
+        if (cancel != null) {
+            // iOS `cancelReviewerChangesButton`: red words on red at 10 %, corners of 12.
+            TextButton(
+                onClick = { asking = true }, enabled = ui.busy == null, shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.textButtonColors(containerColor = PPInk.RedTint, contentColor = PPInk.RedText, disabledContainerColor = PPInk.SlateTint, disabledContentColor = PPInk.Ink2),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("pay.manager.cancelChanges"),
+            ) { Text(cancel.label, style = MaterialTheme.typography.bodyLarge) }
+            if (ui.busy == CANCEL_KEY) SavingText("pay.manager.cancelChanges.saving")
         }
     }
     if (asking && cancel != null) AskFirst(cancel.label, cancel.question, stringResource(R.string.pay_manager_keep_changes), "pay.manager.cancelChanges", onKeep = { asking = false }) {
@@ -466,23 +496,37 @@ private fun LateExtraRow(late: ManagerLateExtra, index: Int, managed: ManagerShe
             val free = ui.busy == null
             fun decide(decision: String) =
                 actions.onSave(managed.request, lateKey(entry), ManagerAction.Decide(TimesheetAmountEditLists.LATE_EXTRAS, entry.id, decision))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                ActionButton(
-                    Icons.Rounded.Check, PPInk.Green, selected = approved, inactive = declined, enabled = free,
+            // iOS: `checkmark.circle`, `xmark.circle` (filled once chosen) and `gearshape` in `.title3`, 14 apart, starting under
+            // the words. Each is 20 in the middle of 34 to press.
+            Row(Modifier.offset(x = (-7).dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                RoundMark(
+                    if (approved) Icons.Rounded.CheckCircle else Icons.Rounded.CheckCircleOutline, PPInk.Green, selected = approved, enabled = free,
                     label = stringResource(R.string.pay_review_approve, entry.title), tag = "$tag.approve",
                 ) { decide(TimesheetEntryDecisions.APPROVED) }
-                ActionButton(
-                    Icons.Rounded.Close, PPInk.Red, selected = declined, inactive = approved, enabled = free,
+                RoundMark(
+                    if (declined) Icons.Rounded.Cancel else Icons.Outlined.Cancel, PPInk.Red, selected = declined, enabled = free,
                     label = stringResource(R.string.pay_review_decline, entry.title), tag = "$tag.decline",
                 ) { decide(TimesheetEntryDecisions.DECLINED) }
-                ActionButton(
-                    Icons.Rounded.Settings, PPInk.Blue, selected = false, inactive = false, enabled = free,
+                RoundMark(
+                    Icons.Outlined.Settings, PPInk.Ink2, selected = false, enabled = free,
                     label = stringResource(R.string.pay_review_edit, entry.title), tag = "$tag.edit",
                 ) { actions.onEditing(lateKey(entry)) }
                 if (ui.busy == lateKey(entry)) SavingText("$tag.saving")
             }
         }
     }
+}
+
+/** One of a late extra's ✓ ✕ ⚙ (iOS `lateExtraReviewRow`): a round icon without a box; its words are what TalkBack says. */
+@Composable
+private fun RoundMark(icon: ImageVector, colour: Color, selected: Boolean, enabled: Boolean, label: String, tag: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(34.dp).clip(CircleShape).alpha(if (enabled) 1f else 0.6f)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label; this.selected = selected }
+            .testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, contentDescription = null, tint = colour, modifier = Modifier.size(20.dp)) }
 }
 
 /**
