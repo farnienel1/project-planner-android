@@ -13,7 +13,8 @@ private val Context.sessionPreferences by preferencesDataStore(name = "session")
 /**
  * What this phone remembers between launches: the organisation last opened and whose it was. The keys have the iOS
  * UserDefaults names (`cached_organizationId`, `cached_organizationOwnerUserId`). When to keep or clear them is the
- * rulebook's decision (`shouldClearRememberedOrganization`, `rememberedOrganizationSurvivesSignOut`).
+ * rulebook's decision (`shouldClearRememberedOrganization`, `rememberedOrganizationSurvivesSignOut`, and `organizationOpenDecision`
+ * for a company the server says the person is not in).
  */
 class SessionStore internal constructor(private val store: DataStore<Preferences>) {
     constructor(context: Context) : this(context.applicationContext.sessionPreferences)

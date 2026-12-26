@@ -18,6 +18,7 @@ import us.projectplanner.android.rulebook.effectivePermissions
 import us.projectplanner.android.rulebook.isActiveHere
 import us.projectplanner.android.rulebook.memberDetailsPath
 import us.projectplanner.android.rulebook.memberNamesCollection
+import us.projectplanner.android.rulebook.isSuperAdminHere
 import us.projectplanner.android.rulebook.membershipRoleSaysLevel
 import us.projectplanner.android.rulebook.membershipTogglesHeld
 import us.projectplanner.android.rulebook.organizationLevelFor
@@ -232,7 +233,8 @@ internal fun holdingOnly(stored: JsonObject, held: JsonObject): JsonObject {
  *
  * With [membership], their `orgMemberships/{organizationId}` as read, the level and the toggles are the ones it holds, as they
  * have them when they sign in here (RULEBOOK §11 "Level and toggles", 1.195.0); a toggle it does not hold goes by the level. A
- * role on it that says no level leaves both to this company's own list, as without one.
+ * role on it that says no level leaves both to this company's own list, as without one. A Super Admin mark on it counts as little
+ * as the one on their account: that is only whoever made this company (RULEBOOK §14, `isSuperAdminHere`, told of no mark).
  *
  * @param membersRole the company's `members[id]` as stored.
  */
@@ -251,7 +253,9 @@ internal suspend fun RulebookEngine.personHere(
     val level = organizationLevelFor(organizationId, person.id, JsonObject(mapOf("organizationId" to (home ?: JsonNull))), membersRole, creatorUserId, held) ?: return null
     val here = if (own) person.data else organizationPayPeople(organizationId, listOf(person.data to null))?.single() ?: return null
     if (level.source == "users") return PersonHere(StoredDocument(person.id, here), visiting = !own, togglesHeld = togglesHeld)
-    val role = JsonObject(mapOf("role" to JsonPrimitive(level.level), "isSuperAdmin" to JsonPrimitive(level.isSuperAdmin)))
+    val unmarked = JsonObject(mapOf("id" to JsonPrimitive(person.id), "organizationId" to (home ?: JsonNull)))
+    val superAdmin = level.isSuperAdmin && (isSuperAdminHere(organizationId, creatorUserId, unmarked) ?: return null)
+    val role = JsonObject(mapOf("role" to JsonPrimitive(level.level), "isSuperAdmin" to JsonPrimitive(superAdmin)))
     val toggles = if (held == null || togglesHeld == null) effectivePermissions(role) ?: return null
     else effectivePermissions(JsonObject(role + ("permissions" to togglesHeld)), level.level) ?: return null
     val stored = here["permissions"] as? JsonObject ?: JsonObject(emptyMap())

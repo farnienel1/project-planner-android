@@ -181,6 +181,23 @@ class SessionRepositoryTest {
         assertEquals("orgA", gate.session.organizationId)
     }
 
+    /** The rules refuse its document to somebody no longer in it: the membership says so, and Try again opens her own. */
+    @Test fun aRememberedOrganisationSheIsNoLongerInIsForgotten() = runTest(timeout = 60.seconds) {
+        store.setOwner("alice-uid")
+        store.rememberOrganization("orgB")
+        docs["users/alice-uid"] = found("organizationId" to "orgA", "role" to "admin", *accepted)
+        org("orgA", "Acme Build")
+        docs["organizations/orgB"] = DocumentRead.Failed(IllegalStateException("not allowed"), refused = true)
+        docs["users/alice-uid/orgMemberships/orgB"] = DocumentRead.Failed(IllegalStateException("offline"))
+        assertEquals("no proof yet", SessionGate.Unreadable("orgB"), repo.open(alice))
+        assertEquals("orgB", store.rememberedOrganizationId())
+        docs.remove("users/alice-uid/orgMemberships/orgB")
+        val words = (engine.constant("ORGANIZATION_NOT_MEMBER_MESSAGE") as RuleAnswer.Value).json as JsonPrimitive
+        assertEquals(SessionGate.OrganizationRefused(words.content, "orgB"), repo.open(alice))
+        assertNull(store.rememberedOrganizationId())
+        assertEquals("orgA", (repo.open(alice) as SessionGate.Open).session.organizationId)
+    }
+
     @Test fun anotherPersonsRememberedOrganisationIsForgotten() = runTest(timeout = 60.seconds) {
         store.setOwner("bob-uid")
         store.rememberOrganization("orgB")
@@ -301,6 +318,33 @@ class SessionRepositoryTest {
         // rulebook opens at that entry's level (`organizationOpenDecision`, source "members").
         docs["users/alice-uid/orgMemberships/orgB"] = DocumentRead.Failed(IllegalStateException("offline"))
         assertEquals("manager", (repo.open(alice, explicitOrganizationId = "orgB") as SessionGate.Open).session.permissionLevel)
+    }
+
+    /** RULEBOOK §14: neither the mark on her account nor one on her membership counts here, also while it is not known who made it. */
+    @Test fun aSuperAdminAtHomeIsAPlainAdminInAnotherCompany() = runTest(timeout = 60.seconds) {
+        docs["users/alice-uid"] = found("organizationId" to "orgA", "role" to "admin", "isSuperAdmin" to true, *accepted)
+        org("orgA", "Acme Build", "creatorUserId" to "alice-uid")
+        docs["users/alice-uid/orgMemberships/orgB"] = found("role" to "admin", "isSuperAdmin" to true)
+        for (creator in listOf(null, "bob-uid")) {
+            docs["organizations/orgB"] = found("name" to "Bob's Co", "countryCode" to "NZ", "members" to mapOf("alice-uid" to "admin"), "creatorUserId" to creator)
+            val session = (repo.open(alice, explicitOrganizationId = "orgB") as SessionGate.Open).session
+            assertEquals("admin", session.permissionLevel)
+            for (key in listOf("isSuperAdmin", "organizationSuperAdmin")) assertEquals("$creator $key", JsonPrimitive(false), session.userDocument[key])
+        }
+    }
+
+    /** RULEBOOK §11 "Level and toggles": the company's own list has the level; hers in her own company is never used. */
+    @Test fun aMembershipThatSaysNoLevelGoesByTheCompanysList() = runTest(timeout = 60.seconds) {
+        docs["users/alice-uid"] = found("organizationId" to "orgA", "role" to "admin", *accepted)
+        org("orgA", "Acme Build")
+        suspend fun level(listed: String?, vararg membership: Pair<String, Any?>): String {
+            docs["organizations/orgB"] = found("name" to "Bob's Co", "countryCode" to "NZ", "members" to mapOf("alice-uid" to listed))
+            docs["users/alice-uid/orgMemberships/orgB"] = found("role" to "member", *membership)
+            return (repo.open(alice, explicitOrganizationId = "orgB") as SessionGate.Open).session.permissionLevel
+        }
+        for (listed in listOf("operative", "manager", "admin")) assertEquals(listed, level(listed))
+        assertEquals("the lowest", listOf("operative", "operative"), listOf(level("member"), level(null)))
+        assertEquals("a toggle says it", "manager", level("operative", "permissions" to mapOf("manager" to true)))
     }
 
     @Test fun anotherCompanysCreatorIsItsSuperAdmin() = runTest(timeout = 60.seconds) {

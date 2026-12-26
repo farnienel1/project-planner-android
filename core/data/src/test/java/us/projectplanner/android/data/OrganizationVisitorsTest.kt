@@ -614,6 +614,22 @@ class OrganizationVisitorsTest {
         assertEquals("live", JsonObject(held + ("projects" to JsonPrimitive(false))), stored.last().togglesHeld["sam"])
     }
 
+    /** RULEBOOK §14: only whoever made this company is Super Admin here. Failed before: a mark on their membership made them it too. */
+    @Test fun aMarkOnTheirMembershipMakesNobodySuperAdmin() = runTest {
+        val level = answers.getValue("organizationLevelFor")
+        // As the rule: its answer has the mark on a membership, and whoever made the company is it.
+        val engine = CannedEngine(answers + ("organizationLevelFor" to { a: JsonArray ->
+            val ask = a[0].jsonObject
+            val marked = (ask["membership"] as? JsonObject)?.get("isSuperAdmin") == JsonPrimitive(true) || ask.text("creatorUserId") == ask.text("userId")
+            JsonObject(level(a).jsonObject + ("isSuperAdmin" to JsonPrimitive(marked)))
+        }))
+        val mark = "isSuperAdmin" to JsonPrimitive(true)
+        suspend fun here(creator: String?) =
+            engine.personHere("org-1", StoredDocument("sam", JsonObject(sam.data + mark)), "admin", creator, JsonObject(mapOf("role" to JsonPrimitive("admin"), mark)))!!.document.data
+        for (creator in listOf("ann", null)) assertEquals("made by $creator", "admin" to JsonPrimitive(false), here(creator).let { it.text("role") to it["isSuperAdmin"] })
+        assertEquals(JsonPrimitive(true), here("sam")["isSuperAdmin"])
+    }
+
     /** A manager may not read the membership: it is never asked for, and this company's own entries for them say it. */
     @Test fun aManagerSeesTheStatusOfThisCompanysEntries() = runTest {
         val (lists, stored) = status(manager)

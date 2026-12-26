@@ -61,11 +61,13 @@ class CompanyAccessReaderTest {
             assertEquals("$open", CompanyAccess.NotKnown, access())
         }
         // Taken off it: its rules refuse the document.
-        gate = SessionGate.Unreadable("org1")
-        stored = DocumentRead.Failed(IllegalStateException("no"), refused = true)
-        assertEquals(CompanyAccess.Closed, access())
-        stored = DocumentRead.Failed(IllegalStateException("no signal"))
-        assertEquals(CompanyAccess.NotKnown, access())
+        for (off in listOf(SessionGate.Unreadable("org1"), SessionGate.OrganizationRefused("Not a member", "org1"))) {
+            gate = off
+            stored = DocumentRead.Failed(IllegalStateException("no"), refused = true)
+            assertEquals("$off", CompanyAccess.Closed, access())
+            stored = DocumentRead.Failed(IllegalStateException("no signal"))
+            assertEquals("$off", CompanyAccess.NotKnown, access())
+        }
     }
 
     /** A copy kept on this phone may still say what the company has since taken away. */

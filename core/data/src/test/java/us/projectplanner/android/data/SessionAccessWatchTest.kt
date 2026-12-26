@@ -322,6 +322,22 @@ class SessionAccessWatchTest {
         assertEquals(SessionGate.NoOrganization, seen.last())
     }
 
+    /** Their own company opens at Try again, not by itself over the page that has just said why; added again, this one opens. */
+    @Test fun aPageThatSaysTheyAreNotInItStays() = runTest {
+        serverDocuments["organizations/home"] = DocumentRead.Found(mapOf("name" to "Home"), fromCache = false)
+        val told = SessionGate.OrganizationRefused("Not a member", "orgA")
+        val seen = follow(told)
+        answer(account, visitor)
+        answer(membership, null)
+        answer(company, open, fromCache = true, failed = 1, refused = true)
+        runCurrent()
+        assertEquals(listOf<SessionGate>(told), seen)
+        answer(membership, json("role" to "manager"))
+        answer(company, open)
+        runCurrent()
+        assertEquals("orgA", (seen.last() as SessionGate.Open).session.organizationId)
+    }
+
     @Test fun aFailedReadIsNotARefusal() = runTest {
         val seen = follow(SessionGate.Open(session(visitor)))
         serverHas(person = visitor)

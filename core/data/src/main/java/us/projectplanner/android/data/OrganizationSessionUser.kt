@@ -19,6 +19,7 @@ import us.projectplanner.android.rulebook.detailsKeptHere
 import us.projectplanner.android.rulebook.memberDetailsPath
 import us.projectplanner.android.rulebook.memberLineManagerPathAnswer
 import us.projectplanner.android.rulebook.memberNamePath
+import us.projectplanner.android.rulebook.membershipWithLevel
 import us.projectplanner.android.rulebook.organizationOpenDecision
 import us.projectplanner.android.rulebook.organizationSessionUser
 import us.projectplanner.android.rulebook.parseUserDocument
@@ -31,7 +32,7 @@ import us.projectplanner.android.rulebook.text
  * of `users/{uid}` (the live listeners, review M2) is read the same way ([sessionUserDocument]).
  */
 data class OrganizationSessionInputs(
-    /** `users/{uid}/orgMemberships/{org}` as read, or none. */
+    /** `users/{uid}/orgMemberships/{org}` as read, or none; one that says no level has that of the company's list (`membershipWithLevel`). */
     val membership: JsonObject?,
     /** The company's `members[uid]` as stored. */
     val membersRole: String?,
@@ -116,6 +117,7 @@ class OrganizationSessionUser(private val engine: RulebookEngine, private val re
             // "refuse" carries the rulebook's words; "wait" is never asked for here (no "pending" read).
             return decision.message?.let { Result.Refused(it) } ?: Result.RulesUnavailable
         }
+        val levelled = membership?.let { engine.membershipWithLevel(organizationId, uid, it, membersRole) ?: return Result.RulesUnavailable }
         val recordPath = engine.memberLineManagerPathAnswer(organizationId, uid) ?: return Result.RulesUnavailable
         val namePath = engine.memberNamePath(organizationId, uid) ?: return Result.RulesUnavailable
         val detailsPath = if (engine.detailsKeptHere(organizationId, homeOrganizationOf(user)) ?: return Result.RulesUnavailable) {
@@ -130,7 +132,7 @@ class OrganizationSessionUser(private val engine: RulebookEngine, private val re
             // No entry, or a failed read: the name on their account, as everywhere the company's names are laid over the roster.
             val name = async { stored(namePath) }
             val details = async { detailsPath?.let { at -> at.value?.let { details(it) } ?: MemberDetailsHere.Failed } }
-            OrganizationSessionInputs(membership, membersRole, creatorUserId, record.await(), name.await(), details.await())
+            OrganizationSessionInputs(levelled, membersRole, creatorUserId, record.await(), name.await(), details.await())
         }
         val answer = engine.organizationSessionUser(
             organizationId = organizationId,
