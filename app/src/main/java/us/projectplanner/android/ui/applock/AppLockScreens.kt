@@ -76,6 +76,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.booking.RevampColors
+import us.projectplanner.android.ui.components.DarkStatusBarIconsWhile
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.spokenWhenItAppears
@@ -236,6 +237,7 @@ fun AppLockContent(
     signingOut: Boolean = false,
 ) {
     var asking by askingSignOut
+    DarkStatusBarIconsWhile(true)
     Column(
         Modifier.fillMaxSize().background(RevampColors.Canvas).systemBarsPadding().testTag("appLock"),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -320,6 +322,7 @@ fun AppLockContent(
 /** iOS `AppPrivacyCover`: the logo only, on iOS's `canvas`. */
 @Composable
 fun AppPrivacyCover() {
+    DarkStatusBarIconsWhile(true)
     Box(Modifier.fillMaxSize().background(RevampColors.Canvas).testTag("appLock.privacyCover"), contentAlignment = Alignment.Center) {
         AppLogo()
     }

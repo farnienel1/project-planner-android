@@ -1,6 +1,8 @@
 package us.projectplanner.android.ui.booking
 
+import us.projectplanner.android.data.BookingMoveChoices
 import us.projectplanner.android.rulebook.EditSlotChip
+import us.projectplanner.android.ui.components.PageState
 
 /**
  * What Edit booking shows (iOS `OperativeCustomHoursSheet`, docs/design/booking-ui 3.5). Shape only: every figure, label
@@ -73,7 +75,12 @@ data class BookingEditorUi(
     val review: HoursReviewUi? = null,
     /** A firm's booking: "Operatives on site" (iOS `SubcontractorBookingEditSheet.bookedOperativesSection`); null: not shown. */
     val onSite: OnSite? = null,
+    /** The job the booking will be on, with the jobs it may be moved to; null: no job row (every editor but Daily Overview's). */
+    val job: EditorJob? = null,
 )
+
+/** The job row: "J100 High St", whether it was picked here ([moved]), and the picker's lists. */
+data class EditorJob(val place: String, val moved: Boolean, val jobs: PageState<BookingMoveChoices>)
 
 /** iOS `TimesheetPayrollLineEditHoursSheet`: the line's day and job, the note over Save, and "Revised amount (this booking)" ([amount]; null: "—"). */
 data class HoursReviewUi(

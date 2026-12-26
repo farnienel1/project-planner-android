@@ -348,7 +348,7 @@ internal fun PayePaydayCard(view: PayRunsView, choices: PayRunChoices, saved: St
             Text(view.paye ?: stringResource(R.string.org_pay_paye_none), style = SettingsText.Subheadline, color = PPInk.Ink, modifier = Modifier.testTag("$tag.payrun"))
             view.payePending?.let {
                 Text(
-                    stringResource(R.string.org_edit_paye_pending, it.day.toString(), it.from),
+                    stringResource(R.string.org_edit_paye_pending, it.day, it.from),
                     style = SettingsText.Footnote, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.pending"),
                 )
             }

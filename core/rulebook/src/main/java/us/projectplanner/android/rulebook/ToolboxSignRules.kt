@@ -83,10 +83,10 @@ data class ToolboxSignerLists(
     /** Every issued talk the person is on, newest first: a manager's "Assigned to me". */
     val assigned: List<ToolboxSignerRow>,
     /**
-     * The iPhone's banner and tab count, "N toolbox talks to sign". It also counts a talk still scheduled (RULEBOOK §39:
-     * an open owner question of 23 Dec 2026), so it can be more than the talks listed.
+     * What the person can sign now, for the banner and the tab: "N toolbox talks to sign". A talk still scheduled is not in
+     * it; the iPhone counts that one too (the rulebook's `bannerCount`).
      */
-    val bannerCount: Int,
+    val openCount: Int,
 )
 
 private fun JsonElement?.asSignerRows(): List<ToolboxSignerRow>? = asObjects()?.map { row ->
@@ -141,7 +141,7 @@ suspend fun RulebookEngine.toolboxTalksToSign(
         emptyMessage = answer.text("emptyMessage") ?: return null,
         rows = answer["rows"].asSignerRows() ?: return null,
         assigned = answer["assigned"].asSignerRows() ?: return null,
-        bannerCount = answer["bannerCount"].asInt() ?: return null,
+        openCount = answer["openCount"].asInt() ?: return null,
     )
 }
 

@@ -107,6 +107,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.ServerWaitNote
 import us.projectplanner.android.ui.components.StatusPill
+import us.projectplanner.android.ui.components.spokenAsChosen
 import us.projectplanner.android.ui.components.spokenFor
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.dates.OrganizationCalendar
@@ -357,10 +358,10 @@ private fun ClaimRowCard(row: ClaimRow, review: Boolean, decision: String?, outc
                 outcome?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.AmberText, fontWeight = FontWeight.SemiBold) }
                 if (review) {
                     Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
-                        IconButton(onClick = { actions.onDecide(row.id, "rejected") }, modifier = Modifier.testTag("pay.claims.row.${row.id}.reject")) {
+                        IconButton(onClick = { actions.onDecide(row.id, "rejected") }, modifier = Modifier.spokenAsChosen(decision == "rejected").testTag("pay.claims.row.${row.id}.reject")) {
                             Icon(Icons.Rounded.Close, contentDescription = spokenFor(stringResource(R.string.pay_claims_reject_item), row.title), tint = PPInk.Red)
                         }
-                        IconButton(onClick = { actions.onDecide(row.id, "approved") }, modifier = Modifier.testTag("pay.claims.row.${row.id}.approve")) {
+                        IconButton(onClick = { actions.onDecide(row.id, "approved") }, modifier = Modifier.spokenAsChosen(decision == "approved").testTag("pay.claims.row.${row.id}.approve")) {
                             Icon(Icons.Rounded.Check, contentDescription = spokenFor(stringResource(R.string.pay_claims_approve_item), row.title), tint = PPInk.Green)
                         }
                     }
@@ -936,7 +937,7 @@ private fun AuditPickerDialog(vm: PayViewModel, words: ClaimWords, onClose: () -
  */
 @Composable
 internal fun rememberClaimReportItems(vm: PayViewModel, person: String, kind: String): (LazyListScope.(PayePagesCopy) -> Unit) {
-    val key = "claimReports|$person|$kind"
+    val key = "$SAVED_CLAIM_REPORTS$person|$kind"
     val state by vm.state(key) { it.claimReports(person, kind) }.collectAsStateWithLifecycle()
     val controller = remember(key) { vm.claims(key) }
     val ui by controller.ui.collectAsStateWithLifecycle()

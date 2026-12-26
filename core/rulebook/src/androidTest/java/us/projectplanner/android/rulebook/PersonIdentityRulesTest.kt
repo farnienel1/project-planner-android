@@ -3,6 +3,7 @@ package us.projectplanner.android.rulebook
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -65,7 +66,12 @@ class PersonIdentityRulesTest {
                 "staffRows":[{"collection":"operatives","id":"op1","email":"sam@x.test"},{"collection":"managers","id":"m1","email":"sam.lee@x.test"},{"collection":"managers","id":"m2","email":null}],
                 "nowMs":1798110000000}""",
         )
-        val plan = answered(engine.personIdentityWrites(input)) as PersonIdentityPlan.Writes
+        // 1.186.0: within one company an email belongs to one user.
+        val taken = answered(engine.personIdentityWrites(input)) as PersonIdentityPlan.Refused
+        assertTrue(taken.message, "sam.lee@x.test" in taken.message)
+        // Their own other login, which names the old id, is not somebody else.
+        val own = objOf("""{"sameEmailAccounts":[{"id":"kim","email":"sam.lee@x.test","passwordSet":true,"formerUserIds":["U1"]}]}""")
+        val plan = answered(engine.personIdentityWrites(JsonObject(input + own))) as PersonIdentityPlan.Writes
         assertEquals(objOf("""{"set":{"email":"sam.lee@x.test"},"remove":[]}"""), plan.account)
         assertEquals(listOf("organizations/org1/userEmails/sam.lee@x.test", "users/kim", "organizations/org1/managers/m1"), plan.writes.map { it.path })
         for (write in plan.writes.drop(1)) {

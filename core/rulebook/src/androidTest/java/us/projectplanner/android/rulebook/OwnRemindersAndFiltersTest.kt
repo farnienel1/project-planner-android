@@ -56,8 +56,8 @@ class OwnRemindersAndFiltersTest {
         }
     }
 
-    /** As the app asks: the jobs and the "Assigned by" list as the app builds them, and no person keys. */
-    @Test fun aJobThatIsGoneGoesAndAssignedToStays() = runTest {
+    /** As the app asks: the jobs and the "Assigned by" list as the app builds them; "Assigned to" is judged when the people are given. */
+    @Test fun aJobThatIsGoneGoesAndSoDoesAnAssignedToWhoHasLeft() = runTest {
         val jobs = listOf(JsonObject(mapOf("id" to JsonPrimitive("j1"), "kind" to JsonPrimitive("project"), "code" to JsonPrimitive("P-1"), "name" to JsonPrimitive("High St"))))
         val task = JsonObject(mapOf(
             "id" to JsonPrimitive("t1"), "title" to JsonPrimitive("Fix"), "status" to JsonPrimitive("To Do"), "priority" to JsonPrimitive("Normal"),
@@ -68,6 +68,14 @@ class OwnRemindersAndFiltersTest {
         val stored = TaskFilterSet(projectId = "gone", creatorKey = "p:bo", assigneeKey = "p:left", priority = "High", due = "week")
         assertEquals(stored.copy(projectId = ""), engine.pruneTaskFilters(stored, loaded = true, jobs, creators))
         assertEquals(stored.copy(projectId = "", creatorKey = ""), engine.pruneTaskFilters(stored, loaded = true, jobs, emptyList()))
+        // The app gives the people too: somebody who has left goes, somebody still here stays, and so does a person none of the
+        // lists knows, whom a task may still name.
+        val people = mapOf("u-al" to "p:al", "u-bo" to "p:bo")
+        assertEquals(stored.copy(projectId = "", assigneeKey = ""), engine.pruneTaskFilters(stored, loaded = true, jobs, creators, people))
+        for (kept in listOf("p:al", "id:u-old")) {
+            assertEquals(kept, engine.pruneTaskFilters(stored.copy(assigneeKey = kept), loaded = true, jobs, creators, people)!!.assigneeKey)
+        }
+        assertEquals("not before everything has loaded", stored, engine.pruneTaskFilters(stored, loaded = false, emptyList(), emptyList(), people))
         assertEquals("not before everything has loaded", stored, engine.pruneTaskFilters(stored, loaded = false, emptyList(), emptyList()))
     }
 }

@@ -194,8 +194,8 @@ data class HealthSafetyPage(
     val rams: List<HsRamsView>,
     val others: List<HsOtherView>,
     /**
-     * How many talks this person has still to sign: the rulebook's `bannerCount` as it is (iOS `operativeSegments` /
-     * `operativeContent` `pendingMine`). It also counts a talk still scheduled, which [issues] leaves out.
+     * How many talks this person can sign now: the rulebook's `openCount` (iOS `operativeSegments` / `operativeContent`
+     * `pendingMine`, which also counts a talk still scheduled; here that one is left out, as in [issues]).
      */
     val pendingMine: Int = 0,
     /** This person's name for "Signed by …": `rosterPersonName` of their profile, else their email (iOS `signerName`). */
@@ -418,7 +418,7 @@ class HealthSafetyData(
         val page = SiteState.Ready(
             HealthSafetyPage(
                 SiteJob.find(jobs.jobsKindFirst(kind), jobId, kind), operativeMode, issueViews, ramsViews, otherViews,
-                pendingMine = lists.bannerCount,
+                pendingMine = lists.openCount,
                 signerName = signerName.ifEmpty { session.user.text("email")?.trim()?.ifEmpty { null } },
                 signedOfflineLabel = signedOfflineLabel,
                 stats = stats,

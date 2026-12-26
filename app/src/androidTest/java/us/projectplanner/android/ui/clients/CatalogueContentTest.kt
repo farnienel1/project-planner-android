@@ -83,7 +83,7 @@ class CatalogueContentTest {
         rule.setContent { SubcontractorsContent(none, {}, {}) }
         rule.onNodeWithTag("subcontractors.notRead").assertIsDisplayed()
         rule.onNodeWithTag("subcontractors.empty").assertDoesNotExist()
-        rule.onNodeWithTag("subcontractors.stat.firms.value").assertTextEquals("–")
+        rule.onNodeWithTag("subcontractors.stat.firms.value", useUnmergedTree = true).assertTextEquals("–")
     }
 
     private val project = ClientJobUi(WorksKind.Projects, WorkRow(

@@ -112,6 +112,7 @@ internal val cannedEditRules: Map<String, (JsonArray) -> JsonElement> = cannedBo
     "managerSiteBookingUpdateWriteFields" to { a -> diff(a[0], a[1].jsonObject) },
     "subcontractorBookingWriteFields" to { a -> diff(a[0], a[1].jsonObject) },
     "BOOKING_SLOT_WRITE_GROUP" to { _ -> JsonArray(slotGroup.map(::JsonPrimitive)) },
+    "MANAGER_SITE_BOOKING_LOCATION_WRITE_GROUP" to { _ -> JsonArray(listOf("locationType", "locationId", "customLocationName", "jobCollection").map(::JsonPrimitive)) },
     // As web payeOvertime.ts: null → the organisation's rate (removed when one is stored); the same rate → nothing.
     "overtimeMultiplierWriteFields" to { a ->
         val stored = (a[0] as? JsonPrimitive)?.doubleOrNull
@@ -258,8 +259,8 @@ class BookingEditorTest {
         for (now in listOf("m2", null)) for (connected in listOf(true, false)) {
             signedIn = now
             online.value = connected
-            assertEquals(BookingEditResult.NotAllowed, e.saveEdit(session, mine, labour(), times))
-            assertEquals(BookingEditResult.NotAllowed, e.delete(session, mine, labour()))
+            assertEquals(BookingEditResult.AccountChanged, e.saveEdit(session, mine, labour(), times))
+            assertEquals(BookingEditResult.AccountChanged, e.delete(session, mine, labour()))
         }
         assertTrue(sink.written.isEmpty() && sink.committed.isEmpty())
         assertTrue(store.entries.value.isEmpty())
@@ -446,6 +447,53 @@ class BookingEditorTest {
         assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, access, own, times))
         assertEquals("organizations/o1/managerSiteBookings/s1", sink.written.single().first)
         assertTrue(editor().saveEdit(session, access, own, obj("locationType" to "home")) is BookingEditResult.WaitsForUpdate)
+        assertEquals(1, sink.written.size)
+    }
+
+    // MARK: - Moved to another job
+
+    private val nextJob = obj("managerIds" to listOf("m1"), "id" to "job2")
+
+    @Test fun aLabourBookingMovesToAJobTheViewerMayBookOnly() = runTest {
+        val move = obj("projectId" to "job2", "jobCollection" to "projects")
+        assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, mine.copy(movedToJob = nextJob), labour(), move))
+        val written = sink.written.single()
+        assertEquals("organizations/o1/bookings/b1", written.first)
+        assertEquals("job2" to "projects", written.second["projectId"] to written.second["jobCollection"])
+        // Only the job changed: the stored times are left alone.
+        assertFalse(written.second.containsKey("workStartTime"))
+        assertTrue(editor().saveEdit(session, mine.copy(movedToJob = otherJob), labour(), move) == BookingEditResult.NotAllowed)
+        assertEquals(1, sink.written.size)
+    }
+
+    /** A move that still waits to be sent: the booking is on the new job for this phone, and picking the old one again writes it. */
+    @Test fun aMoveStillWaitingCanBeUndone() = runTest {
+        online.value = false
+        val first = obj("managerIds" to listOf("m1"), "id" to "job1", "jobNumber" to "J100", "siteName" to "High St")
+        val second = obj("managerIds" to listOf("m1"), "id" to "job2", "jobNumber" to "J200", "siteName" to "Low Rd")
+        fun to(id: String) = obj("projectId" to id, "jobCollection" to "projects")
+        suspend fun now() = editor().jobOf(editor().withUnsentEdits(session, labour()), "Europe/London", listOf(first, second), emptyList())!!
+        assertEquals(BookingJob("job1", first), now())
+        assertEquals(BookingEditResult.Queued, editor().saveEdit(session, mine.copy(movedToJob = second), labour(), to("job2")))
+        assertEquals(second to "J200 Low Rd", now().let { it.job to it.place })
+        assertEquals(BookingEditResult.Queued, editor().saveEdit(session, mine.copy(job = second, movedToJob = first), labour(), to("job1")))
+        assertEquals(JsonPrimitive("job1"), store.entries.value.single().savePayload().set["projectId"])
+        assertEquals(first, now().job)
+    }
+
+    @Test fun aManagerBookingMovesWithItsPlaceAndCollection() = runTest {
+        val own = EditableBooking("managerSiteBookings", "s1", obj(
+            "userId" to "m1", "locationType" to "other", "customLocationName" to "Depot", "date" to obj("seconds" to 1795478400L, "nanoseconds" to 0),
+            "timeSlot" to "CUSTOM_HOURS", "workStartTime" to "07:30", "workEndTime" to "16:00", "isBreakRemoved" to false,
+        ))
+        val move = obj("jobCollection" to "projects", "locationType" to "project", "customLocationName" to null, "locationId" to "job2")
+        val access = BookingAccess(manager, null, emptyList())
+        assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, access.copy(movedToJob = nextJob), own, move))
+        val written = sink.written.single().second
+        assertEquals(listOf("project", "job2", "projects", "DELETE"), listOf("locationType", "locationId", "jobCollection", "customLocationName").map { written[it] })
+        // The place is never written without the job it moves to, nor on a job that isn't the viewer's.
+        assertTrue(editor().saveEdit(session, access, own, move) is BookingEditResult.WaitsForUpdate)
+        assertTrue(editor().saveEdit(session, access.copy(movedToJob = otherJob), own, move) == BookingEditResult.NotAllowed)
         assertEquals(1, sink.written.size)
     }
 

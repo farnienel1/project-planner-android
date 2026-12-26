@@ -6,12 +6,14 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.MaterialLineEditing
 import us.projectplanner.android.data.MaterialLineInput
 import us.projectplanner.android.data.MaterialLineSave
@@ -194,6 +196,22 @@ class MaterialLineEditorController(
 
     private val _alert = MutableStateFlow<MaterialLineAlert?>(null)
     val alert: StateFlow<MaterialLineAlert?> = _alert
+
+    /** The material last saved: what an alert of a sheet that is still open is about, which does not name it. */
+    private var saving: String? = null
+
+    /** What was not saved or deleted, for the app to say once the page has closed ([us.projectplanner.android.ui.nav.SaysWhatFailed]). */
+    val failed: Flow<LateReason?> = _alert.map { it?.late() }
+
+    /** [failed] until its OK. Not "Duplicate material", which was asked and not answered. */
+    val unread: Flow<LateReason?> = _alert.map { alert -> alert.takeIf { it !is MaterialLineAlert.Duplicate }?.late() }
+
+    private fun MaterialLineAlert.late(): LateReason = when (this) {
+        is MaterialLineAlert.SaveFailed -> LateReason.Words(message, item ?: saving)
+        is MaterialLineAlert.DeleteFailed -> LateReason.Words(message, item)
+        is MaterialLineAlert.Duplicate -> LateReason.Words(message, saving)
+        is MaterialLineAlert.RulesUnavailable -> LateReason.NoRules(item ?: saving)
+    }
 
     private val _deleting = MutableStateFlow<Set<String>>(emptySet())
     /** The lines whose delete is on its way. */
@@ -404,9 +422,13 @@ class MaterialLineEditorController(
 
     /**
      * Cancel and back: closes the sheet, also while a save is on its way, which carries on (iOS's Cancel is never greyed
-     * out; owner decision 17 Nov: a save never sticks on "Saving…"). A late refusal still says so.
+     * out; owner decision 17 Nov: a save never sticks on "Saving…"). A late refusal still says so. "Duplicate material" goes
+     * with its sheet: "Add anyway" would have nothing to add.
      */
-    fun cancel() = close()
+    fun cancel() {
+        if (_alert.value is MaterialLineAlert.Duplicate) _alert.value = null
+        close()
+    }
 
     private fun close() {
         sheet++
@@ -447,6 +469,7 @@ class MaterialLineEditorController(
 
     /** [mine] is the sheet that saved [item]: a late answer changes only that sheet, never one opened since. */
     private suspend fun showSave(result: MaterialLineSave, mine: Int, item: String) {
+        saving = item
         Feedback.saved(FeedbackOutcomes.materialLine(result))
         when (result) {
             is MaterialLineSave.WaitingForServer -> {

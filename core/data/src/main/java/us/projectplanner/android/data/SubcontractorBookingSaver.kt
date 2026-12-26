@@ -58,7 +58,12 @@ data class SubcontractorBookingRequest(
 )
 
 /** What a save came to: the rulebook's outcome (as Schedule booking), and the days kept (saved or Pending sync). */
-data class SubcontractorSaveReport(val outcome: BookingSaveOutcome, val keptDays: List<String> = emptyList())
+data class SubcontractorSaveReport(
+    val outcome: BookingSaveOutcome,
+    val keptDays: List<String> = emptyList(),
+    /** The account that asked for the save is not the one signed in as it ends, as [BookingSaveReport.accountChanged]. */
+    val accountChanged: Boolean = false,
+)
 
 /** What Schedule subcontractor asks of [SubcontractorBookingSaver] (a fake in the screen's tests). */
 fun interface SubcontractorBookingSaving {
@@ -108,7 +113,9 @@ class SubcontractorBookingSaver(
     private val oneSave = Mutex()
 
     override suspend fun save(session: Session, request: SubcontractorBookingRequest): SubcontractorSaveReport =
-        oneSave.withLock { saveNow(session, request) }
+        oneSave.withLock { saveNow(session, request).copy(accountChanged = accountChanged(session)) }
+
+    private fun accountChanged(session: Session): Boolean = signedInUid != null && signedInUid.invoke() != session.uid
 
     private suspend fun saveNow(session: Session, request: SubcontractorBookingRequest): SubcontractorSaveReport {
         val startedAt = now()
@@ -168,7 +175,7 @@ class SubcontractorBookingSaver(
         val results = ArrayList<Pair<String, BookingRequestResult>>()
         for ((dayKey, document) in built) {
             // The account that asked for it is no longer the one signed in: nothing more is written in its name.
-            if (signedInUid != null && signedInUid.invoke() != session.uid) {
+            if (accountChanged(session)) {
                 results += dayKey to BookingRequestResult.NotSaved(null)
                 continue
             }

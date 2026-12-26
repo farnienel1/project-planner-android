@@ -195,7 +195,7 @@ class SiteAuditReportControllerTest {
         val ask: suspend () -> SiteAuditReportAsk = { asked++; SiteAuditReportAsk.Ready(audit, job) }
         c.make(ask)
         advanceUntilIdle()
-        assertEquals("nothing is said before Share", SiteAuditReportUi(made = pdf), c.ui.value)
+        assertEquals("nothing is said before Share", SiteAuditReportUi(made = pdf, madeItems = 3), c.ui.value)
         c.shareMade(ask)
         advanceUntilIdle()
         assertEquals("2 of 2 missing", c.ui.value.missingPhotos)
@@ -216,7 +216,7 @@ class SiteAuditReportControllerTest {
         advanceUntilIdle()
         c.shareMade { SiteAuditReportAsk.Failed }
         advanceUntilIdle()
-        assertEquals(SiteAuditReportUi(made = pdf, missingPhotos = "2 of 2 missing"), c.ui.value)
+        assertEquals(SiteAuditReportUi(made = pdf, madeItems = 3, missingPhotos = "2 of 2 missing"), c.ui.value)
         c.shareAnyway()
         assertEquals(pdf, c.ui.value.share)
         c.shared()
@@ -384,7 +384,7 @@ class SiteAuditReportControllerTest {
         c.make(ask)
         assertTrue(c.ui.value.preparing)
         advanceUntilIdle()
-        assertEquals(SiteAuditReportUi(made = pdf), c.ui.value)
+        assertEquals(SiteAuditReportUi(made = pdf, madeItems = 3), c.ui.value)
         c.shareMade(ask)
         assertEquals(pdf, c.ui.value.share)
         assertEquals(1, asked)
