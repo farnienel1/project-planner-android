@@ -34,6 +34,13 @@ suspend fun RulebookEngine.jobIdQueryValues(ids: List<String>): List<String>? =
     (call("jobIdQueryValues", args(JsonArray(ids.map(::JsonPrimitive))), memo = true).valueOrNull() as? JsonArray)
         ?.map { it.asText() ?: return null }
 
+/**
+ * `jobRecordIds(jobId)` (1.188.0): the ids a job's material lines and orders may be filed under, at most three, its own
+ * first: [jobIdQueryValues], and the id an older iPhone worked out for a job whose id is not a UUID. Empty for no id.
+ */
+suspend fun RulebookEngine.jobRecordIds(jobId: String): List<String>? =
+    (call("jobRecordIds", args(JsonPrimitive(jobId)), memo = true).valueOrNull() as? JsonArray)?.map { it.asText() ?: return null }
+
 // MARK: - Who sees what (§16)
 
 /** `canViewMaterialOrderHistory(role)`: the job's Quote & order history. iOS: same name, with `UserStore.staffAccountRole`. */

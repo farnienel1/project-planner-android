@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.site
 
 import android.content.res.Resources
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -46,12 +47,25 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.R
+import us.projectplanner.android.data.HsTalkPdf
 import us.projectplanner.android.data.StoredFileFetcher
+import us.projectplanner.android.rulebook.DrawingLayout
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.siteAuditReportColors
+import us.projectplanner.android.rulebook.siteAuditReportTextWidths
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.toolboxTalkPdfLayout
+import us.projectplanner.android.rulebook.toolboxTalkPdfSignatureRefs
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
+import us.projectplanner.android.ui.pdf.LayoutOpPdf
 import us.projectplanner.android.ui.viewer.FileViewerContent
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.ViewerPhase
@@ -74,12 +88,13 @@ data class TalkPdfFile(val file: File, val pages: Int)
 
 /**
  * One talk PDF at a time (parity A54), kept by the page's view model so it outlives the phone turning. [safeName] is
- * `fileNameSafeText` of the talk's title; without its answer no file is made. [write] draws and saves the PDF.
+ * `fileNameSafeText` of the talk's title; without its answer no file is made. [write] draws and saves the PDF; null when
+ * the rulebook had no page for it.
  */
 class ToolboxTalkPdfs(
     private val scope: CoroutineScope,
     private val safeName: suspend (title: String) -> String?,
-    private val write: suspend (ToolboxTalkDocument, safeTitle: String) -> TalkPdfFile,
+    private val write: suspend (ToolboxTalkDocument, safeTitle: String) -> TalkPdfFile?,
 ) {
     private val _state = MutableStateFlow<TalkPdf?>(null)
     val state: StateFlow<TalkPdf?> = _state
@@ -89,7 +104,7 @@ class ToolboxTalkPdfs(
         if (!_state.compareAndSet(null, TalkPdf.Making)) return
         scope.launch {
             _state.value = try {
-                safeName(document.title)?.let { name -> write(document, name).let { TalkPdf.Made(it.file, it.pages, previewTitle) } } ?: TalkPdf.RulesUnavailable
+                safeName(document.title)?.let { name -> write(document, name)?.let { TalkPdf.Made(it.file, it.pages, previewTitle) } } ?: TalkPdf.RulesUnavailable
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -104,18 +119,86 @@ class ToolboxTalkPdfs(
     }
 }
 
+/** A talk's pages as the rulebook laid them out, ready to draw: [signatureRefs] name each signature's picture, in the order given. */
+internal class ToolboxTalkPlan(val layout: DrawingLayout, val textWidths: List<Double>, val missingPictureFill: String, val signatureRefs: List<String>)
+
+/**
+ * `toolboxTalkPdfLayout` of [talk], with each signature's picture given as its size in pixels ([sizes], in the order of its
+ * signatures; null when there is none or it cannot be read). Null when the rulebook had no answer to any part.
+ */
+internal suspend fun RulebookEngine.toolboxTalkPlan(talk: HsTalkPdf, sizes: List<Pair<Int, Int>?>, timeZone: String): ToolboxTalkPlan? {
+    val signatures = talk.signatures.mapIndexed { index, signature ->
+        val image = sizes[index]?.let { (width, height) -> JsonObject(mapOf("width" to JsonPrimitive(width), "height" to JsonPrimitive(height))) }
+        JsonObject(signature.row + ("image" to (image ?: JsonNull)))
+    }
+    val input = JsonObject(
+        mapOf(
+            "talk" to talk.talk, "issue" to (talk.issue ?: JsonNull), "signatures" to JsonArray(signatures), "users" to JsonArray(talk.users),
+            "projectLabel" to JsonPrimitive(talk.projectLabel), "timeZone" to JsonPrimitive(timeZone),
+        ),
+    )
+    val layout = toolboxTalkPdfLayout(input) ?: return null
+    return ToolboxTalkPlan(
+        layout, siteAuditReportTextWidths(layout) ?: return null, siteAuditReportColors()?.get("border") ?: return null,
+        toolboxTalkPdfSignatureRefs(talk.signatures.map { it.row.text("id").orEmpty() }) ?: return null,
+    )
+}
+
 /**
  * Writes each PDF into a folder of its own in the viewer's temporary folder (`cache/viewer/toolbox-talk-{random}/`, shared
  * read-only through `ViewerFileProvider`), under the iPhone's file name. They hold signatures: what is older than an hour
  * goes before a new one is made, and all of them when nobody is signed in ([clearWhenSignedOut]).
+ *
+ * A talk is the rulebook's own page, drawn as the site audit report is ([LayoutOpPdf]); an uploaded talk's signature sheet is
+ * [ToolboxTalkPdf]'s. Null when the rulebook had no answer.
  */
-class ToolboxTalkPdfFiles(private val words: Resources, private val nowMs: () -> Long = System::currentTimeMillis, private val folder: () -> File) {
-    suspend fun write(document: ToolboxTalkDocument, safeTitle: String): TalkPdfFile = withContext(Dispatchers.IO) {
+class ToolboxTalkPdfFiles(
+    private val words: Resources,
+    private val engine: RulebookEngine,
+    private val timeZone: String,
+    private val nowMs: () -> Long = System::currentTimeMillis,
+    private val folder: () -> File,
+) {
+    suspend fun write(document: ToolboxTalkDocument, safeTitle: String): TalkPdfFile? = withContext(Dispatchers.IO) {
         StoredFileFetcher.sweepStale(folder(), nowMs())
-        val drawn = ToolboxTalkPdf.draw(document, words)
-        val file = File(File(folder(), "$PREFIX${UUID.randomUUID()}").apply { mkdirs() }, fileName(document.custom, safeTitle, nowMs()))
-        file.writeBytes(drawn.bytes)
-        TalkPdfFile(file, drawn.pages)
+        val made = File(folder(), "$PREFIX${UUID.randomUUID()}").apply { mkdirs() }
+        val file = File(made, fileName(document.custom, safeTitle, nowMs()))
+        var pages: Int? = null
+        try {
+            if (document.custom) {
+                val drawn = ToolboxTalkPdf.draw(document, words)
+                file.writeBytes(drawn.bytes)
+                pages = drawn.pages
+            } else {
+                pages = writeTalk(document.pdf, file, File(made, "signatures"))
+            }
+        } finally {
+            if (pages == null) made.deleteRecursively()
+        }
+        pages?.let { TalkPdfFile(file, it) }
+    }
+
+    /** Draws the rulebook's pages into [file] and says how many; [pictures] holds the signatures while they are drawn. */
+    private suspend fun writeTalk(talk: HsTalkPdf, file: File, pictures: File): Int? = try {
+        pictures.mkdirs()
+        val kept = talk.signatures.mapIndexed { index, signature -> keep(signature.imageBase64, File(pictures, "$index")) }
+        engine.toolboxTalkPlan(talk, kept.map { it?.second }, timeZone)?.let { plan ->
+            val byRef = plan.signatureRefs.zip(kept).mapNotNull { (ref, picture) -> picture?.let { ref to it.first } }.toMap()
+            LayoutOpPdf(byRef, plan.missingPictureFill) { BitmapFactory.decodeFile(it.path) }.write(plan.layout, plan.textWidths, file)
+            plan.layout.pages.size
+        }
+    } finally {
+        pictures.deleteRecursively()
+    }
+
+    /** The stored signature as [file], with its size in pixels; null when it is no picture. */
+    private fun keep(base64: String?, file: File): Pair<File, Pair<Int, Int>>? {
+        val bytes = ToolboxTalkPdf.signatureBytes(base64) ?: return null
+        val picture = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+        val size = picture.width to picture.height
+        picture.recycle()
+        file.writeBytes(bytes)
+        return file to size
     }
 
     companion object {

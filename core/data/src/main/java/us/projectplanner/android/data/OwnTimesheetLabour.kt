@@ -84,7 +84,7 @@ data class SheetLabourLine(
 /** The "This period" figures (`timesheetTotalsShown`), formatted. */
 data class SheetLabourTotals(
     val labour: String,
-    /** Null when the rulebook's extras and submitted extras are both 0. */
+    /** Null when the rulebook says the extras are not listed (`extrasShown`). */
     val extras: String?,
     val total: String,
     /** The extras row's words: "Extras (price work & expenses)", "Approved extras" once the line manager signed. */
@@ -412,7 +412,6 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
         val priceWork = owner.number("priceWork") ?: return null
         val expenses = owner.number("expenses") ?: return null
         val extras = totalsShown.extras
-        val submittedExtras = owner.number("submittedExtras") ?: return null
         val total = owner.number("total") ?: return null
         val labourSlot = slot(labour)
         val priceWorkSlot = slot(priceWork)
@@ -463,7 +462,7 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
                 labour = money[labourSlot],
                 priceWork = money[priceWorkSlot],
                 expenses = money[expensesSlot],
-                extras = if (extras != 0.0 || submittedExtras != 0.0) money[extrasSlot] else null,
+                extras = if (totalsShown.extrasShown) money[extrasSlot] else null,
                 total = money[totalSlot],
                 extrasLabel = totalsShown.extrasLabel,
                 extrasWas = extrasWasSlot?.let(money::get),
