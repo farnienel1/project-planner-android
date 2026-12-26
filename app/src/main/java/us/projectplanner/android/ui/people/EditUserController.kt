@@ -494,13 +494,16 @@ class EditUserController(
 
     /** What was not saved or deleted, for the app to say once the page has closed ([us.projectplanner.android.ui.nav.SaysWhatFailed]). */
     val failed: Flow<LateReason?> = refusal.map { words ->
-        val person = (latest.value as? EditUserState.Ready)?.let { nameOf(it.person) }
+        val person = personName()
         when (words) {
             null -> null
             RULES_UNAVAILABLE -> LateReason.NoRules(person)
             else -> LateReason.Words(words, person)
         }
     }
+
+    /** The person as the page names them; null until they are read. */
+    fun personName(): String? = (latest.value as? EditUserState.Ready)?.let { nameOf(it.person) }
 
     /** [failed] is said over the app instead. */
     fun failedTold() {

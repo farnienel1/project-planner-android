@@ -1,6 +1,8 @@
 package us.projectplanner.android.ui.profile
 
 import kotlinx.serialization.Serializable
+import us.projectplanner.android.R
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.LinkedRowCopyResult
 import us.projectplanner.android.data.MyProfile
 
@@ -68,6 +70,15 @@ sealed interface ProfileNote {
      * only "Could not save …". [code] is kept for tests, never shown.
      */
     data class Refused(val code: String) : ProfileNote
+}
+
+/** Why the [mobile] number (else the billing details) was not saved, in the words of the page's line (`NoteLine`); null: it was, or it is still to be typed. */
+internal fun ProfileNote.lateReason(mobile: Boolean): LateReason? = when (this) {
+    is ProfileNote.Failed -> LateReason.Own(if (mobile) R.string.profile_mobile_not_saved else R.string.profile_billing_not_saved, detail = message)
+    is ProfileNote.Refused -> LateReason.Own(if (mobile) R.string.profile_mobile_not_saved_plain else R.string.profile_billing_not_saved_plain)
+    is ProfileNote.TooLong -> LateReason.Own(R.string.profile_billing_too_long, detail = max.toString())
+    ProfileNote.RulesUnavailable -> LateReason.NoRules()
+    ProfileNote.Saved, is ProfileNote.PendingSync, ProfileNote.SavedOffline, is ProfileNote.NotKept, is ProfileNote.RowCopyFailed -> null
 }
 
 /**

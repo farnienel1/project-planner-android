@@ -389,6 +389,8 @@ data class BookingSaveReport(
      * Replace still goes ahead, as a delete does. Null: none, or no answer.
      */
     val replaceWarning: String? = null,
+    /** The account that asked for the save is not the one signed in as it ends: nobody is there to tell. */
+    val accountChanged: Boolean = false,
 )
 
 /**
@@ -515,8 +517,8 @@ class BookingSaver(
 
     /** Saves what [read] answers for [session] (see the class comment), once the saves before it have ended. */
     override suspend fun save(session: Session, read: suspend (kept: Set<String>) -> BookingSaveInput?): BookingSaveReport = oneSave.withLock {
-        val input = read(justKept(session)) ?: return@withLock BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
-        saveNow(session, input)
+        val report = read(justKept(session))?.let { saveNow(session, it) } ?: BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
+        report.copy(accountChanged = accountChanged(session))
     }
 
     private suspend fun saveNow(session: Session, input: BookingSaveInput): BookingSaveReport {

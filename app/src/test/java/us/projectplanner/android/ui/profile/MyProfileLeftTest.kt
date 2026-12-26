@@ -8,11 +8,13 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeoutOrNull
@@ -22,10 +24,13 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import us.projectplanner.android.R
 import us.projectplanner.android.data.AccountLoad
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.LinkedRowClaims
 import us.projectplanner.android.data.LinkedRowCopier
 import us.projectplanner.android.data.LinkedRowReads
@@ -49,6 +54,7 @@ import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import java.io.File
+import us.projectplanner.android.ui.nav.LeftPage
 
 /**
  * My Profile while another company opens: the page and its view model go, and what was already started goes on to its end, as the
@@ -67,6 +73,8 @@ class MyProfileLeftTest {
     }
 
     private class Engine : RulebookEngine {
+        /** `editOfMissingDocumentIsRefused`; null: no answer, so a refused write reads as "Couldn't load the rules". */
+        var gone: JsonElement? = JsonPrimitive(false)
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = answer(function, args)
@@ -79,6 +87,7 @@ class MyProfileLeftTest {
                 "userProfileWriteFields" -> JsonObject(mapOf("set" to args[1], "remove" to JsonArray(emptyList())))
                 "sensitiveProfileDocPath" -> JsonPrimitive("users/u1/private/taxIds")
                 "sensitiveProfileWriteFields" -> JsonObject(mapOf("ok" to JsonPrimitive(true), "fields" to args[0]))
+                "editOfMissingDocumentIsRefused" -> gone ?: return RuleAnswer.NoAnswer(function)
                 else -> return RuleAnswer.NoAnswer("not canned")
             }
             return RuleAnswer.Value(value)
@@ -169,5 +178,41 @@ class MyProfileLeftTest {
         model.left()
         photos.looked.complete(Unit)
         assertEquals(PhotoAlert.Message("Looked at."), model.photoChange.ui.value.alert)
+    }
+
+    /** Known issue #1341: Save, then Back and Continue, and only then the answers: the number, the billing details and the photo. */
+    @Test fun whatWasNotSavedAfterThePageWasLeftIsSaidOverTheApp() = runTest(UnconfinedTestDispatcher()) {
+        val model = opened()
+        val page = LeftPage(this, model)
+        model.mobileChanged("07700 900123")
+        model.vatChanged("GB123")
+        model.save()
+        model.photoChange.send(File.createTempFile("picked", ".jpg").apply { deleteOnExit(); writeText("a picked photo") })
+        model.discard()
+        page.leave()
+        sink.written.single().third(IllegalStateException("no"))
+        sink.written.last().third(IllegalStateException("no"))
+        runCurrent()
+        assertEquals(
+            listOf(R.string.profile_mobile_not_saved, R.string.profile_billing_not_saved),
+            page.said.map { (it as? LateReason.Own)?.id ?: it },
+        )
+        photos.looked.complete(Unit)
+        runCurrent()
+        assertEquals(LateReason.Words("Looked at."), page.said.last())
+        assertNull(model.photoChange.ui.value.alert)
+
+        // The same words for both: said once, and nothing of it is left for later.
+        engine.gone = null
+        page.open()
+        model.mobileChanged("07700 900123")
+        model.vatChanged("GB123")
+        model.save()
+        model.discard()
+        page.leave()
+        repeat(2) { sink.written.last().third(IllegalStateException("no")) }
+        runCurrent()
+        assertEquals(listOf<LateReason>(LateReason.NoRules()), page.said)
+        assertNull(model.failed.first())
     }
 }

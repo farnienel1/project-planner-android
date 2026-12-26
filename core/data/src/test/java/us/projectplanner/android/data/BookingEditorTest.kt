@@ -259,8 +259,8 @@ class BookingEditorTest {
         for (now in listOf("m2", null)) for (connected in listOf(true, false)) {
             signedIn = now
             online.value = connected
-            assertEquals(BookingEditResult.NotAllowed, e.saveEdit(session, mine, labour(), times))
-            assertEquals(BookingEditResult.NotAllowed, e.delete(session, mine, labour()))
+            assertEquals(BookingEditResult.AccountChanged, e.saveEdit(session, mine, labour(), times))
+            assertEquals(BookingEditResult.AccountChanged, e.delete(session, mine, labour()))
         }
         assertTrue(sink.written.isEmpty() && sink.committed.isEmpty())
         assertTrue(store.entries.value.isEmpty())

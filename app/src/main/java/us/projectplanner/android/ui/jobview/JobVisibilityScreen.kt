@@ -38,18 +38,21 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import us.projectplanner.android.R
 import us.projectplanner.android.data.JobEditor
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.claimedEmailsOf
 import us.projectplanner.android.data.JobSaveOutcome
 import us.projectplanner.android.data.JobVisibilityData
@@ -70,6 +73,7 @@ import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.materials.SearchField
+import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.site.Eyebrow
 import us.projectplanner.android.ui.site.asPage
@@ -85,13 +89,20 @@ sealed interface VisibilityError {
     data class Failed(val message: String?) : VisibilityError
 }
 
+/** The page's own words (the line under the explanation), for the app to say of [person]. */
+internal fun VisibilityError.late(person: String?): LateReason = when (this) {
+    is VisibilityError.Message -> LateReason.Words(text, person)
+    VisibilityError.RulesUnavailable -> LateReason.NoRules(person)
+    is VisibilityError.Failed -> LateReason.Own(R.string.job_view_save_failed, person, message.orEmpty())
+}
+
 /**
  * A job's View page (A41) over [JobVisibilityData]; a tick is saved by [JobEditor.setOperativeSees] (iOS
  * `ProjectVisibilitySettingsView.toggleVisibility` through `ProjectStore.updateProject`).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class JobVisibilityViewModel @Inject constructor(private val editor: JobEditor) : ViewModel() {
+class JobVisibilityViewModel @Inject constructor(private val editor: JobEditor) : ViewModel(), SaysWhatFailed {
     private val data = MutableStateFlow<JobVisibilityData?>(null)
     private var session: Session? = null
     private var kind: String? = null
@@ -107,6 +118,16 @@ class JobVisibilityViewModel @Inject constructor(private val editor: JobEditor) 
 
     private val _error = MutableStateFlow<VisibilityError?>(null)
     val error: StateFlow<VisibilityError?> = _error.asStateFlow()
+
+    /** Whose tick was saved last: one is saved at a time, so [error] is theirs. */
+    private var ticked: String? = null
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]), under the person's name. */
+    override val failed: Flow<LateReason?> get() = _error.map { it?.late(ticked) }
+
+    override fun failedTold() {
+        _error.value = null
+    }
 
     /** `OFFLINE_ONLINE_ONLY_MESSAGE` while offline (`works.edit` is online only, P225); null online. */
     val offlineMessage: StateFlow<String?> = editor.online
@@ -130,6 +151,7 @@ class JobVisibilityViewModel @Inject constructor(private val editor: JobEditor) 
         if (_pending.value.isNotEmpty()) return
         _pending.update { it + person.id }
         _error.value = null
+        ticked = person.name
         viewModelScope.launch {
             val outcome = try {
                 editor.setOperativeSees(who, row, collection, person.ids, sees = !person.canSee)

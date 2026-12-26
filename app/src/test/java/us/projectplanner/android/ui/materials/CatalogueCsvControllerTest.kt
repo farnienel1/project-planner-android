@@ -22,6 +22,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.R
 import us.projectplanner.android.data.CatalogueRead
 import us.projectplanner.android.data.CatalogueUploadCounts
 import us.projectplanner.android.data.CatalogueUploadMode
@@ -32,6 +33,7 @@ import us.projectplanner.android.data.CatalogueUploadRunner
 import us.projectplanner.android.data.CatalogueUploading
 import us.projectplanner.android.data.DocumentRead
 import us.projectplanner.android.data.DocumentReader
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.MaterialCatalogueCsv
 import us.projectplanner.android.data.MaterialCatalogueEditor
 import us.projectplanner.android.data.MaterialCatalogueUpload
@@ -557,5 +559,17 @@ class CatalogueCsvControllerTest {
         c.picked(Source("gone.csv", null))
         advanceUntilIdle()
         assertEquals(CsvAlert.CannotRead, c.alert.value)
+    }
+
+    /** Known issue #1341: what the page says of an upload that did not go through, for the app to say when the page has closed. */
+    @Test fun anUploadThatDidNotGoThroughIsSaidInThePagesWords() {
+        fun said(outcome: CatalogueUploadOutcome) = outcome.lateReason("Catalogue CSV") { id, args -> "$id" + args.joinToString("") { " $it" } }
+        assertNull(said(CatalogueUploadOutcome.Done(CatalogueUploadCounts(1, 0, 0, 0))))
+        assertEquals(
+            LateReason.Words("Missing or insufficient permissions.\n\n${R.string.catalogue_csv_stopped_detail} 500 1201 701", "Catalogue CSV"),
+            said(CatalogueUploadOutcome.Stopped(500, 1_201, "Missing or insufficient permissions.")),
+        )
+        assertEquals(LateReason.Words("Nothing was changed.", "Catalogue CSV"), said(CatalogueUploadOutcome.NothingWritten("Nothing was changed.")))
+        assertEquals(LateReason.NoRules("Catalogue CSV"), said(CatalogueUploadOutcome.RulesUnavailable))
     }
 }
