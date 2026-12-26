@@ -64,18 +64,19 @@ suspend fun RulebookEngine.formerPersonLinkFailedNote(): String? = textConstant(
 data class FormerPersonLinkWrite(val arrayUnion: Map<String, List<String>>, val set: JsonObject)
 
 /**
- * `formerPersonLinkWriteFields({ person, formerPeople, roster, rosterUnread, actorUserId, platform })`: what is written on
- * `users/{personId}`; each app adds its server `updatedAt`. An id somebody else on [roster] goes by is left out (1.187.0).
- * `Answered(null)`: nothing to write. Null: no answer.
+ * `formerPersonLinkSaves({ person, formerPeople, roster, rosterUnread, actorUserId, platform })` (1.196.1): the writes on
+ * `users/{personId}` that link the old ids, a few ids each (`FORMER_PERSON_LINK_IDS_PER_SAVE`), in the order to make them; each app
+ * adds its server `updatedAt`. The next one is made only after the one before it is accepted. An id somebody else on [roster] goes
+ * by is left out (1.187.0). Empty: nothing to write. Null: no answer.
  *
  * @param roster every account of the company, each its own row (`parseUserDocument`), read whole from the server; null when it
  *   was not: nothing is linked then, and the app says [formerPersonLinkFailedNote].
  * @param operatives the company's Operatives entries, as for [formerPeopleForEmail]: an id that is somebody else's is left out.
  *   Null when they could not be read: nothing is linked then either.
  */
-suspend fun RulebookEngine.formerPersonLinkWriteFields(
+suspend fun RulebookEngine.formerPersonLinkSaves(
     personId: String, formerPeople: List<JsonObject>, roster: List<JsonObject>?, operatives: List<JsonObject>?, actorUserId: String,
-): Answered<FormerPersonLinkWrite>? {
+): List<FormerPersonLinkWrite>? {
     val input = JsonObject(mapOf(
         "person" to JsonObject(mapOf("id" to JsonPrimitive(personId))),
         "formerPeople" to JsonArray(formerPeople),
@@ -84,12 +85,11 @@ suspend fun RulebookEngine.formerPersonLinkWriteFields(
         "actorUserId" to JsonPrimitive(actorUserId),
         "platform" to JsonPrimitive("android"),
     ) + entries(operatives))
-    val write = when (val answer = answer("formerPersonLinkWriteFields", input)) {
-        JsonNull -> return Answered(null)
-        else -> answer as? JsonObject ?: return null
+    return (answer("formerPersonLinkSaves", input) as? JsonArray ?: return null).map { save ->
+        val write = save as? JsonObject ?: return null
+        val lists = (write["arrayUnion"] as? JsonObject ?: return null).mapValues { (_, values) ->
+            (values as? JsonArray ?: return null).map { (it as? JsonPrimitive)?.takeIf { id -> id.isString }?.content ?: return null }
+        }
+        FormerPersonLinkWrite(lists, write["set"] as? JsonObject ?: return null)
     }
-    val lists = (write["arrayUnion"] as? JsonObject ?: return null).mapValues { (_, values) ->
-        (values as? JsonArray ?: return null).map { (it as? JsonPrimitive)?.takeIf { id -> id.isString }?.content ?: return null }
-    }
-    return Answered(FormerPersonLinkWrite(lists, write["set"] as? JsonObject ?: return null))
 }

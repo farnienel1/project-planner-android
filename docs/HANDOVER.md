@@ -9,7 +9,7 @@ reviewed. Its tools are in `docs/coordinator/` (start with its `README.md`). "St
 it is history.
 
 **Where it stands.** **81 of the 82 screens** are ✅ in the checklist. The last one, A78 (error reports), waits for the owner to switch Crashlytics
-on. Rulebook **1.196.0** is the newest taken (branch `sync-1.196.0`). **When the iPhone's main moves again, compare from `970d14b8`**; its screens stay as they
+on. Rulebook **1.196.1** is the newest taken (branch `sync-1.196.1`). **When the iPhone's main moves again, compare from `970d14b8`**; its screens stay as they
 are until after launch. **The owner has tried none of it on a real phone yet**, so what is left on the launch
 checklist is his: the walkthrough on a phone, Firebase and Google Play. The launch checklist stands at 108 of 134 lines (81%). Launch stays 1 January; Google reviews an app
 only from a verified Play Console account (`OWNER_FIRST_30_MINUTES.md`). The whole-app walk (`whole-app-walk.yml`) goes through the app on a phone emulator with test accounts. What a user would miss is
@@ -21,8 +21,8 @@ four for the owner, a few need words nobody has written yet. On the owner's list
 #1040, #1050, #1460 and #150.
 
 **The web/iPhone chat's list of 189 smaller faults** (private to the owner) was checked number by number against Android. The owner agreed the points on 26 Dec; rulebooks
-1.186.0 to 1.196.0 brought the functions and each is built, last the overtime reports and one record per person per company (mobile, photo, trade, start date, leave
-settings, permissions). **Still to come:** 1.196.1 (security rules only) and 1.197.0 (small). Nothing is built on a version before it is on web's main.
+1.186.0 to 1.196.1 brought the functions and each is built, last the overtime reports and one record per person per company (mobile, photo, trade, start date, leave
+settings, permissions). **Still to come:** 1.197.0 (small). Nothing is built on a version before it is on web's main.
 
 **What to do next, in this order:** (1) faults the owner or the whole-app walk (`whole-app-walk.yml`) finds; (2) a new rulebook version once it is on web's main, with what waits for it; (3) after launch, what
 the known issues list says "after the launch".
