@@ -90,6 +90,8 @@
     <string name="jobgrid_role_subcontractor">Sub</string>
     <string name="jobgrid_empty">No operatives or managers booked this week</string>
     <string name="jobgrid_not_found">This job isn\'t available.</string>
+    <!-- Web's words (components/projects/scheduling/ScheduleOperativeForm.tsx): the rulebook has none for a job that may not be booked. -->
+    <string name="schedule_job_not_bookable">This job can\'t be booked: it is inactive, or you don\'t manage it.</string>
     <string name="jobgrid_locked_title">You can\'t open scheduling</string>
     <string name="jobgrid_locked">Scheduling is for admins and managers. Your own bookings are on My Schedule.</string>
     <string name="jobgrid_unresolved">unresolved</string>

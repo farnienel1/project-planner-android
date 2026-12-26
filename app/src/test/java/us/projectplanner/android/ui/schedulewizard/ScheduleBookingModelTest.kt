@@ -287,6 +287,20 @@ open class ScheduleBookingModelTest {
         assertEquals("no answer", ScheduleBookingUi.RulesUnavailable, shown("1 High St, London sw1× 9hr", rules))
     }
 
+    /** RULEBOOK §21 `bookableJobs`, as web's form: a job made inactive takes no new booking, whatever is chosen. */
+    @Test
+    fun aJobThatMayNotBeBookedIsNotConfirmed() = runTest(UnconfinedTestDispatcher()) {
+        for (bookable in listOf(false, true, null)) {
+            val saver = noClash()
+            val h = backgroundScope.harness(Source().apply { state.value = ScheduleBookingState.Ready(snapshot().copy(bookable = bookable)) }, saver)
+            choose(h, listOf(MONDAY), listOf(ann))
+            assertEquals("bookable $bookable", if (bookable == false) ConfirmBlocked.NOT_BOOKABLE else null, h.model.ready().blocked)
+            h.model.confirm()
+            advanceUntilIdle()
+            assertEquals("bookable $bookable", if (bookable == false) 0 else 1, saver.saved.size)
+        }
+    }
+
     @Test
     fun withNoWorkingHoursStoredFullDayIsOnUnderTheOrganisationsPolicy() = runTest(UnconfinedTestDispatcher()) {
         val source = Source().apply { noStoredState = true }

@@ -6,7 +6,6 @@ import us.projectplanner.android.data.GridCell
 import us.projectplanner.android.data.GridRow
 import us.projectplanner.android.data.ScheduleBookingSnapshot
 import us.projectplanner.android.data.ScheduleQuickAddSource
-import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.scheduleEmptyDayLabels
 
@@ -21,8 +20,8 @@ internal object QuickAddTiles {
 
     /**
      * The person rows whose empty tiles open Quick Add: `scheduleQuickAddTarget` (1.127.0, P201) books the row's person
-     * in a collection `canWriteBooking` lets this viewer write on this job ([mayWrite], by collection: `bookings` or
-     * `managerSiteBookings`). An unresolved row (no person) never opens. Empty with no answer.
+     * in a collection a new booking is allowed in on this job ([mayWrite], by collection: `bookings` or
+     * `managerSiteBookings`; [NewBookings.quickAdd]). An unresolved row (no person) never opens. Empty with no answer.
      */
     suspend fun people(source: ScheduleQuickAddSource, snapshot: ScheduleBookingSnapshot, rows: List<GridRow>, mayWrite: Map<String, Boolean>): Set<String> {
         val resolved = rows.filter { !it.unresolved }.associate { it.key to rowIds(it) }.filterValues { it.isNotEmpty() }
@@ -58,7 +57,4 @@ internal object QuickAddTiles {
 
     /** iOS `SchedulingV2CellKind.empty`: a tile with no booking and no leave mark (both as the rulebook gave them). */
     fun emptyTile(cell: GridCell): Boolean = cell.bookings.isEmpty() && cell.cell == null && cell.leave == null
-
-    /** The collections a quick add can be written to, for `canWriteBooking`. */
-    val COLLECTIONS = listOf(BookingCollection.LABOUR, BookingCollection.MANAGER_SCHEDULE)
 }

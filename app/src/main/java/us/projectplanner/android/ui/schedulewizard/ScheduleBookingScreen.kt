@@ -776,6 +776,8 @@ private fun rangeText(range: WizardRange?): String {
 
 @Composable
 private fun missingChip(r: ScheduleBookingUi.Ready): String? = when {
+    // Nothing the person can add: Confirm says why.
+    r.blocked == ConfirmBlocked.NOT_BOOKABLE -> null
     r.selectedDays.isEmpty() -> stringResource(R.string.schedule_booking_missing_dates)
     r.people.isEmpty() -> stringResource(R.string.schedule_booking_missing_people)
     r.saving -> null
@@ -786,6 +788,7 @@ private fun missingChip(r: ScheduleBookingUi.Ready): String? = when {
 @Composable
 private fun blockedText(blocked: ConfirmBlocked): String = stringResource(
     when (blocked) {
+        ConfirmBlocked.NOT_BOOKABLE -> R.string.schedule_job_not_bookable
         ConfirmBlocked.NO_DATES -> R.string.schedule_booking_blocked_dates
         ConfirmBlocked.NO_HOURS -> R.string.schedule_booking_blocked_hours
         ConfirmBlocked.LOADING -> R.string.schedule_booking_blocked_loading
