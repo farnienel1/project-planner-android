@@ -248,6 +248,8 @@ class BookingEditorOptionsTest {
         assertTrue(ui.inlineWheels)
         assertNull(ui.rateCard)
         assertTrue(ui.breakCard != null)
+        // `parseManagerSiteBookingDocument` gives no note, so none shows.
+        assertNull(ui.bookingNote)
         // The break controls show, so no PAYE line (iOS :1191) until the person is known to be PAYE ([followPayeNote]).
         assertNull(ui.payeNote)
         c.setPayeNote(PAYE_WORDS)

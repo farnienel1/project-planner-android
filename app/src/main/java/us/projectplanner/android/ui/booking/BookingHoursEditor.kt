@@ -521,6 +521,7 @@ private fun SheetContent(ui: BookingEditorUi, actions: BookingEditorActions, onC
                 ui.rateCard?.let { RateCardView(it, actions) }
                 ui.breakdown?.let { BreakdownCard(it) }
                 ui.moreBreakdowns.forEach { BreakdownCard(it) }
+                ui.bookingNote?.let { NoteCard(it) }
                 ui.review?.let { review ->
                     TotalsRow(Modifier.fillMaxWidth().testTag("bookingEditor.review.amount"), label = {
                         Text(stringResource(R.string.booking_review_amount), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
@@ -846,6 +847,17 @@ private fun RateCardView(card: RateCard, actions: BookingEditorActions) {
             }
         }
         Text(stringResource(R.string.booking_edit_rate_footnote), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
+    }
+}
+
+/** The booking's note, to read only: under the hours, where the website's Edit booking has its Notes, with its label. */
+@Composable
+private fun NoteCard(note: String) {
+    EditorCard(Modifier.semantics(mergeDescendants = true) {}.testTag("bookingEditor.note")) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(R.string.quick_add_notes), fontWeight = FontWeight.SemiBold)
+            Text(note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
