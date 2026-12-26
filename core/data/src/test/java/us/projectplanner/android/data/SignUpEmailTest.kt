@@ -1,6 +1,8 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,7 +20,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.data.write.FakeSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.NewRecordSaver
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.cannedWriteRules
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.text
 
 /**
  * "Resend sign-up email" (P694): which invitations are read, what the rulebook is given, and which one goes again. The answers
@@ -36,8 +45,11 @@ class SignUpEmailTest {
 
     private class Reads(val answers: List<ServerRead<List<StoredDocument>>>) : UserDeleteReads {
         val asked = mutableListOf<Pair<String, List<Pair<String, String>>>>()
-        override suspend fun document(path: String): ServerRead<JsonObject?> = error("no document is read")
+        val documents = mutableMapOf<String, ServerRead<JsonObject?>>()
+        var users: ServerRead<List<StoredDocument>> = ServerRead.Found(emptyList())
+        override suspend fun document(path: String): ServerRead<JsonObject?> = documents[path] ?: error("$path is not read")
         override suspend fun query(collectionPath: String, equals: List<Pair<String, String>>, inField: String?, inValues: List<String>, limit: Long?): ServerRead<List<StoredDocument>> {
+            if (collectionPath == "users") return users.also { assertEquals(listOf("organizationId" to "org1"), equals) }
             asked += collectionPath to equals
             return answers[asked.size - 1]
         }
@@ -56,8 +68,19 @@ class SignUpEmailTest {
         "invitationReadErrorIsSkippable" to { args -> JsonPrimitive(args[0] == JsonPrimitive("permission-denied")) },
         "documentInstantMs" to { args -> (args[0] as? JsonObject)?.let { JsonPrimitive((it["seconds"] as JsonPrimitive).content.toLong() * 1000) } ?: JsonNull },
         "pickOpenInvitation" to { args -> pickedFrom += args[0].jsonArray; pick },
-        "RESEND_NO_OPEN_INVITATION_MESSAGE" to { _ -> JsonPrimitive("NO OPEN INVITATION") },
+        "inviteEmailOrgLookupConstraints" to { args -> json("""{"organizationId":${args[0]},"email":"sam@x.test"}""") },
+        "resendInvitationPlan" to { args -> plannedFrom += args[0].jsonObject; json(plan) },
+        "newInvitationMessage" to { args -> (args[0] as JsonPrimitive).content.let { if (it == "saved" || it == "otherSaved") JsonNull else JsonPrimitive("NEW INVITATION $it") } },
+        "RESEND_INVITATION_REFUSALS" to { _ -> json("""{"joined":"JOINED"}""") },
+        "newRecordSaveOutcome" to cannedWriteRules.getValue("newRecordSaveOutcome"),
+        "syncWriteAllowed" to { _ -> JsonPrimitive(true) },
     )
+
+    /** What the contract's `resendInvitationPlan` cases answer. */
+    private var plan = """{"action":"refuse","reason":"gone","message":"GONE"}"""
+    private val create = """{"action":"create","fields":{"email":"sam@x.test","organizationId":"org1","role":"operative","firstName":"Sam","invitedBy":"a1","isUsed":false,"createdAt":1800000000000}}"""
+    private val plannedFrom = mutableListOf<JsonObject>()
+    private val sink = FakeSink()
 
     private fun row(id: String, seconds: Long?) =
         StoredDocument(id, json(if (seconds == null) """{"role":"operative"}""" else """{"role":"manager","createdAt":{"seconds":$seconds,"nanoseconds":0}}"""))
@@ -68,7 +91,25 @@ class SignUpEmailTest {
 
     private suspend fun resend(
         reads: Reads = Reads(found), rules: Map<String, (JsonArray) -> JsonElement> = answers(), online: Boolean = true, problem: String? = null, viewer: Session = session,
-    ) = SignUpEmailResender(CannedEngine(rules), reads, { sent += it; problem }, MutableStateFlow(online)).resendSignUpEmail(viewer, " Sam@x.test ") {}
+        records: NewRecordSaver? = null,
+    ) = CannedEngine(rules).let { engine ->
+        SignUpEmailResender(engine, reads, { sent += it; problem }, MutableStateFlow(online), records ?: records(engine)) { 1_800_000_000_000 }
+            .resendSignUpEmail(viewer, sam) {}
+    }
+
+    private val sam = SignUpPerson("sam", " Sam@x.test ")
+
+    private fun records(engine: CannedEngine) =
+        NewRecordSaver(engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), CoroutineScope(Dispatchers.Unconfined), newId = { "NEW" }, waitMillis = 1_000)
+
+    /** None open; Sam still pending here, [members] the company's list. */
+    private fun noneOpen(vararg members: String, used: Boolean = false) = Reads(
+        listOf(ServerRead.Found(if (used) listOf(StoredDocument("used", json("""{"isUsed":true,"usedAt":{"seconds":1797600000,"nanoseconds":0}}"""))) else emptyList()), ServerRead.Found(emptyList())),
+    ).apply {
+        documents["users/sam"] = ServerRead.Found(json("""{"email":"sam@x.test","role":"operative","createdAt":{"seconds":1797500000,"nanoseconds":0}}"""))
+        documents["organizations/org1"] = ServerRead.Found(JsonObject(mapOf("members" to JsonObject(members.associateWith { JsonPrimitive(true) }))))
+        users = ServerRead.Found(listOf(StoredDocument("sam", json("""{"email":"Sam@x.test"}""")), StoredDocument("lee", json("""{"email":"lee@x.test"}"""))))
+    }
 
     /** Every spelling is asked for, each invitation is given to the rulebook once with its date in milliseconds, and its pick goes. */
     @Test
@@ -114,24 +155,76 @@ class SignUpEmailTest {
             override suspend fun document(path: String): ServerRead<JsonObject?> = error("no document is read")
             override suspend fun query(collectionPath: String, equals: List<Pair<String, String>>, inField: String?, inValues: List<String>, limit: Long?) = found[0]
         }
-        val resender = SignUpEmailResender(CannedEngine(answers()), everyRead, { sent += it; hold.await(); "500" }, MutableStateFlow(true))
-        val first = async { resender.resendSignUpEmail(session, "Sam@x.test") { passedOn += "first" } }
+        val engine = CannedEngine(answers())
+        val resender = SignUpEmailResender(engine, everyRead, { sent += it; hold.await(); "500" }, MutableStateFlow(true), records(engine))
+        val first = async { resender.resendSignUpEmail(session, SignUpPerson("sam", "Sam@x.test")) { passedOn += "first" } }
         runCurrent()
-        val second = async { resender.resendSignUpEmail(session, " sam@X.test") { passedOn += "second" } }
-        val elsewhere = async { resender.resendSignUpEmail(session.copy(organizationId = "org2"), "Sam@x.test") { passedOn += "org2" } }
-        val another = async { resender.resendSignUpEmail(session, "lee@x.test") { passedOn += "lee" } }
+        val second = async { resender.resendSignUpEmail(session, SignUpPerson("sam", " sam@X.test")) { passedOn += "second" } }
+        val elsewhere = async { resender.resendSignUpEmail(session.copy(organizationId = "org2"), SignUpPerson("sam", "Sam@x.test")) { passedOn += "org2" } }
+        val another = async { resender.resendSignUpEmail(session, SignUpPerson("lee", "lee@x.test")) { passedOn += "lee" } }
         runCurrent()
         assertEquals(listOf("org1 sam@x.test", "org2 sam@x.test", "org1 lee@x.test"), sent.map { "${it.organizationId} ${it.email}" })
         hold.complete(Unit)
         assertEquals(List(4) { SignUpEmailResult.NotSent("500") }, listOf(first, second, elsewhere, another).map { it.await() })
         assertEquals(listOf("first"), passedOn)
-        resender.resendSignUpEmail(session, "Sam@x.test") {}
+        resender.resendSignUpEmail(session, SignUpPerson("sam", "Sam@x.test")) {}
         assertEquals("once it has come, it can be sent again", 4, sent.size)
     }
 
     @Test
     fun withNoOpenInvitationTheRulebooksWordsAreSaidAndNothingGoes() = runTest {
-        assertEquals(SignUpEmailResult.NoInvitation("NO OPEN INVITATION"), resend(rules = answers(JsonNull)))
+        assertEquals(SignUpEmailResult.NoInvitation("GONE"), resend(noneOpen(), answers(JsonNull)))
+        assertTrue(sent.isEmpty() && sink.written.isEmpty())
+    }
+
+    /** 1.190.0, point 63: none is open, so a new one is saved with the rulebook's fields and its email goes. */
+    @Test
+    fun withNoneOpenANewInvitationIsMadeAndGoes() = runTest {
+        plan = create
+        var asked = 0
+        val rules = answers() + ("pickOpenInvitation" to { args: JsonArray -> if (asked++ == 0) JsonNull else JsonObject(mapOf("id" to args[0].jsonArray[0].jsonObject.getValue("id"), "role" to JsonPrimitive("operative"), "firstName" to JsonPrimitive("Sam"))) })
+        assertEquals(SignUpEmailResult.Sent, resend(noneOpen("sam", "lee"), rules))
+        assertEquals("invitations/NEW", sink.written.single().first)
+        assertEquals("the server's time, and no metadata", "SERVER_TIME" to false, sink.written.single().second.let { it["createdAt"] to ("updatedFrom" in it) })
+        assertEquals("operative", sink.written.single().second["role"])
+        assertEquals(listOf(UnsentInvite("org1", "sam@x.test", "NEW")), sent)
+        val ask = plannedFrom.single()
+        assertEquals(json("""{"id":"sam","data":{"email":"sam@x.test","role":"operative","createdAt":1797500000000}}"""), ask["person"])
+        assertEquals(listOf("sam"), ask.getValue("accounts").jsonArray.map { it.jsonObject.text("id") })
+        assertEquals(listOf(JsonPrimitive(true), JsonPrimitive(true), JsonPrimitive("a1"), JsonPrimitive("org1")), listOf("seesAll", "everythingRead", "invitedBy", "organizationId").map { ask[it] })
+    }
+
+    /** Somebody who joined with an account of another company is read by the company's list, and one nobody may read is said. */
+    @Test
+    fun theRulebookIsToldWhoIsHereAndWhatCouldNotBeRead() = runTest {
+        val reads = noneOpen("sam", "lee", "elsewhere", "hidden", used = true)
+        reads.documents["users/elsewhere"] = ServerRead.Found(json("""{"email":" SAM@x.test ","organizationId":"org2"}"""))
+        reads.documents["users/hidden"] = ServerRead.Failed("permission-denied", "refused")
+        resend(reads, answers(JsonNull))
+        val ask = plannedFrom.single()
+        assertEquals(listOf("sam", "elsewhere"), ask.getValue("accounts").jsonArray.map { it.jsonObject.text("id") })
+        assertEquals(JsonPrimitive(false), ask["everythingRead"])
+        assertEquals(JsonPrimitive(1797600000000), ask.getValue("invitations").jsonArray.single().jsonObject.getValue("data").jsonObject["usedAt"])
+        // Their pending document is gone: the rules refuse it.
+        reads.asked.clear()
+        reads.documents["users/sam"] = ServerRead.Failed("permission-denied", "refused")
+        resend(reads, answers(JsonNull))
+        assertEquals(JsonNull, plannedFrom.last()["person"])
+        // Any other failure stops, and is said.
+        reads.asked.clear()
+        reads.documents["organizations/org1"] = ServerRead.Failed("unavailable", "The server did not answer.")
+        assertEquals(SignUpEmailResult.NotSent("The server did not answer"), resend(reads, answers(JsonNull)))
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test
+    fun aNewInvitationThatWasNotSavedIsSaidAndNoEmailGoes() = runTest {
+        plan = create
+        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        assertEquals(SignUpEmailResult.NoInvitation("NEW INVITATION notSaved"), resend(noneOpen(), answers(JsonNull)))
+        // Used in the meantime: they have signed up.
+        sink.answerAtOnce = Result.success(Unit)
+        assertEquals(SignUpEmailResult.NoInvitation("JOINED"), resend(noneOpen(), answers(JsonNull)))
         assertTrue(sent.isEmpty())
     }
 
@@ -165,7 +258,10 @@ class SignUpEmailTest {
         }
         val refused = Reads(listOf(ServerRead.Failed("permission-denied", "refused"), found[1]))
         assertEquals(SignUpEmailResult.RulesUnavailable, resend(refused, answers() - "invitationReadErrorIsSkippable"))
-        assertEquals(SignUpEmailResult.RulesUnavailable, resend(rules = answers(JsonNull) - "RESEND_NO_OPEN_INVITATION_MESSAGE"))
+        plan = create
+        for (function in listOf("inviteEmailOrgLookupConstraints", "resendInvitationPlan", "newInvitationMessage", "RESEND_INVITATION_REFUSALS")) {
+            assertEquals(function, SignUpEmailResult.RulesUnavailable, resend(noneOpen(), answers(JsonNull) - function))
+        }
         assertTrue(sent.isEmpty())
     }
 }
