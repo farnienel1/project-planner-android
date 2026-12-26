@@ -3,6 +3,8 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -41,10 +43,12 @@ import us.projectplanner.android.rulebook.canManageOperatives
 import us.projectplanner.android.rulebook.canViewSensitiveProfile
 import us.projectplanner.android.rulebook.currencySymbol
 import us.projectplanner.android.rulebook.formerPeopleForEmail
+import us.projectplanner.android.rulebook.formerPersonLinkFailedNote
 import us.projectplanner.android.rulebook.formerPersonLinkWriteFields
 import us.projectplanner.android.rulebook.formerPersonOffer
 import us.projectplanner.android.rulebook.ghostUpgradeRefusalMessage
 import us.projectplanner.android.rulebook.ghostUpgradeWrites
+import us.projectplanner.android.rulebook.parseUsers
 import us.projectplanner.android.rulebook.resolveOrganizationCurrency
 import us.projectplanner.android.rulebook.defaultTimesheetsEnabled
 import us.projectplanner.android.rulebook.ghostAccountsEnabled
@@ -283,7 +287,7 @@ sealed interface AddUserResult {
      * Saved. [emailProblem]: why the set-up email was not sent (iOS `lastInviteEmailProblem`); null when sent or a ghost.
      * [notSaved]: the person was added, but their pay details or tax ids were not saved (the save's own words).
      * [unsent]: the invitation whose set-up email was not sent, for [UserAdding.resendSetupEmail].
-     * [notLinked]: their old records were to be linked and that did not finish, for [UserAdding.linkOldRecords].
+     * [notLinked]: their old records were to be linked and were not, for [UserAdding.linkOldRecords].
      */
     data class Created(
         val emailProblem: String?, val notSaved: String? = null, val unsent: UnsentInvite? = null, val notLinked: UnlinkedRecords? = null,
@@ -307,7 +311,10 @@ sealed interface FormerLink {
     data object KeepSeparate : FormerLink
 }
 
-/** The old records of [offer]'s people, not linked to the person just added ([userId]) yet; [why] in the save's own words. */
+/**
+ * The old records of [offer]'s people, not linked to the person just added ([userId]). [why]: what to say of it, the rulebook's
+ * `FORMER_PERSON_LINK_FAILED_NOTE`, or [UserAdder.RULES_MESSAGE] when it gave no answer.
+ */
 data class UnlinkedRecords(val userId: String, val offer: FormerPersonOffer, val why: String)
 
 /** An invitation just written whose set-up email did not go. */
@@ -370,7 +377,9 @@ interface AppAccessGiving {
  * An admin who invites somebody on the email of a deleted person is asked first whether their old records go to the new
  * person (§11, 1.59.0, web's Add User): `formerPeopleForEmail` over `deletedPeople`, `formerPersonLinkOfferMessage`. The link is
  * one write on the new person's own document, `formerPersonLinkWriteFields`: no booking is changed, the old ids are added to
- * the logins they go by. As web's, it follows the invitation, and one that fails is told with the success, never instead of it.
+ * the logins they go by. An id a colleague goes by since is not (1.187.0): the company's people are read whole from the server
+ * for it, and when they could not be nothing is linked. As web's, the link follows the invitation, and one that fails is told
+ * with the success, never instead of it (`FORMER_PERSON_LINK_FAILED_NOTE`).
  */
 class UserAdder(
     private val engine: RulebookEngine,
@@ -378,6 +387,8 @@ class UserAdder(
     private val listener: PlannedListener,
     override val connection: StateFlow<Boolean>,
     private val email: InviteEmailSender,
+    /** The company's people as stored now, for a link of old records. */
+    private val reads: UserDeleteReads,
     private val newId: () -> String,
     private val readWaitMillis: Long = READ_WAIT_MILLIS,
     /** Invites by email ([INVITES_ON]); a test may switch them off to check the off path. */
@@ -579,14 +590,38 @@ class UserAdder(
 
     /** `formerPersonLinkWriteFields` onto the person's own document. Null when saved, or when there is nothing to add. */
     private suspend fun link(session: Session, userId: String, offer: FormerPersonOffer): UnlinkedRecords? {
-        val built = engine.formerPersonLinkWriteFields(userId, offer.people, session.uid) ?: return UnlinkedRecords(userId, offer, RULES_MESSAGE)
-        val write = built.value ?: return null
+        suspend fun notLinked() = UnlinkedRecords(userId, offer, engine.formerPersonLinkFailedNote() ?: RULES_MESSAGE)
+        val roster = wholeRoster(session) ?: return UnlinkedRecords(userId, offer, RULES_MESSAGE)
+        val built = engine.formerPersonLinkWriteFields(userId, offer.people, roster.value, session.uid) ?: return UnlinkedRecords(userId, offer, RULES_MESSAGE)
+        val write = built.value ?: return if (roster.value == null) notLinked() else null
         val tokens = write.arrayUnion.entries.associate { (field, ids) -> "$ARRAY_UNION_TOKEN$field" to writer.arrayUnion(ids) }
         val set = JsonObject(write.set + write.arrayUnion.keys.associateWith { JsonPrimitive("$ARRAY_UNION_TOKEN$it") })
         // The builder's `set` already carries `writeMetadataFields(uid, 'android')`.
         val result = writer.update("$USERS/$userId", RulebookWrite(set), session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, tokens = tokens, serverTimeFields = listOf(UPDATED_AT))
-        val failed = failure(result, partly = true) as? AddUserResult.Failed ?: return null
-        return UnlinkedRecords(userId, offer, failed.message)
+        return if (failure(result, partly = true) == null) null else notLinked()
+    }
+
+    /**
+     * Every account of the company, each its own row, as the server has them now: its own list, and who it names whose document
+     * names another company ([AnchoredPeople]). `Answered(null)`: not read whole, also when the server refused one person's
+     * document. One it says is not there is nobody's. Null: no answer from the rulebook.
+     */
+    private suspend fun wholeRoster(session: Session): Answered<List<JsonObject>?>? = coroutineScope {
+        val organizationId = session.organizationId
+        val list = async { reads.query(USERS, equals = listOf("organizationId" to organizationId)) }
+        val company = async { reads.document("organizations/$organizationId") }
+        val listed = (list.await() as? ServerRead.Found)?.value
+        val organization = (company.await() as? ServerRead.Found)?.value
+        if (listed == null || organization == null) return@coroutineScope Answered(null)
+        val rows = listed.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
+        val others = AnchoredPeople(engine, reads, organizationId).readEach(rows, organization, session.uid) ?: return@coroutineScope null
+        if (others.unread.isNotEmpty()) return@coroutineScope Answered(null)
+        val everyone = listed + others.documents
+        val people = engine.parseUsers(everyone, null, session.timeZone) ?: return@coroutineScope null
+        // A document its reader turned down is somebody whose ids are not known.
+        if (people.size != everyone.size) return@coroutineScope Answered(null)
+        // The second logins linked to somebody are ids they go by too, and the reader leaves them out.
+        Answered(people.zip(everyone) { person, stored -> (stored.data[SAME_EMAIL_IDS] as? JsonArray)?.let { JsonObject(person + (SAME_EMAIL_IDS to it)) } ?: person })
     }
 
     override suspend fun resendSetupEmail(invite: UnsentInvite): String? = email.send(invite.organizationId, invite.email, invite.invitationId)
@@ -807,6 +842,7 @@ class UserAdder(
 
         private const val ALLOW = "allow"
         private const val USERS = "users"
+        private const val SAME_EMAIL_IDS = "sameEmailUserIds"
         private const val INVITATIONS = "invitations"
         private const val CREATED_AT = "createdAt"
         private const val UPDATED_AT = "updatedAt"

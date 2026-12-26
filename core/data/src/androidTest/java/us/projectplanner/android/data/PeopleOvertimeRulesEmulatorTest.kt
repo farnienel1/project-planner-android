@@ -189,7 +189,7 @@ class PeopleOvertimeRulesEmulatorTest {
         val next = ids.iterator()
         return UserAdder(
             engine, writer, listener, MutableStateFlow(true), { org, email, invitation -> emails += Triple(org, email, invitation); null },
-            newId = { next.next() }, notices = { rows, actor -> notices.companyActivity(rows, actor).also { told += it } },
+            FirestoreUserDeleteReads(engine, who.db), newId = { next.next() }, notices = { rows, actor -> notices.companyActivity(rows, actor).also { told += it } },
         )
     }
 
@@ -224,14 +224,23 @@ class PeopleOvertimeRulesEmulatorTest {
         }
     }
 
-    /** The old ids of a deleted person go onto the new person's own document (§11, 1.59.0), and pressed again nothing more is added. */
+    /**
+     * The old ids of a deleted person go onto the new person's own document (§11, 1.59.0), less one a colleague goes by since
+     * (1.187.0), and pressed again nothing more is added. The company's people are read by its admin through the rules.
+     */
     @Test fun anAdminLinksADeletedPersonsOldRecordsToWhoIsInvited() = runBlocking<Unit> {
         rig()
         signedIn(admin) {
             val user = id("back")
             val old = id("old")
+            val taken = id("taken")
             val email = "$user@example.test"
-            val jane = engine.parseFormerPeople(listOf(StoredDocument(old, rigObj("displayName" to "Jane Gone", "email" to email, "personIds" to listOf(old)))))!!
+            val colleague = id("cal")
+            rig().seed("users", colleague, rigObj(
+                "firstName" to "Cal", "surname" to "League", "email" to "$colleague@example.test", "role" to "operative", "operativeMode" to true,
+                "organizationId" to session.organizationId, "isActive" to true, "formerUserIds" to listOf(taken),
+            ))
+            val jane = engine.parseFormerPeople(listOf(StoredDocument(old, rigObj("displayName" to "Jane Gone", "email" to email, "personIds" to listOf(old, taken)))))!!
             val offer = engine.formerPersonOffer(jane)!!
             val adder = adder(user, id("invitation"))
             val invite = newInvite(email, "operative", listOf(max.uid))

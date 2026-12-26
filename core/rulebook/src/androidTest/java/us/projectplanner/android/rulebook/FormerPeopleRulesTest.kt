@@ -33,10 +33,38 @@ class FormerPeopleRulesTest {
     }
 
     @Test fun theLinkAddsTheirIdsAndNothingElse() = runTest {
-        val write = engine.formerPersonLinkWriteFields("new-1", jane(), "admin")!!.value!!
+        val write = engine.formerPersonLinkWriteFields("new-1", jane(), emptyList(), "admin")!!.value!!
         assertEquals(mapOf("formerUserIds" to listOf("old-1", "PH-OLD")), write.arrayUnion)
         assertEquals(objOf("""{"updatedBy":"admin","updatedFrom":"android"}"""), write.set)
-        assertEquals("nobody to link: nothing to write", Answered<FormerPersonLinkWrite>(null), engine.formerPersonLinkWriteFields("new-1", emptyList(), "admin"))
+        assertEquals("nobody to link: nothing to write", Answered<FormerPersonLinkWrite>(null), engine.formerPersonLinkWriteFields("new-1", emptyList(), emptyList(), "admin"))
         assertTrue(engine.textConstant("DELETED_PEOPLE_COLLECTION") == "deletedPeople")
+    }
+
+    /** Every case of web's own test of 1.187.0 (the packed contract has no sample of this function). */
+    @Test fun anIdSomebodyElseGoesByIsLeftOutAndPeopleNotReadLinkNothing() = runTest {
+        suspend fun ids(vararg roster: String) =
+            engine.formerPersonLinkWriteFields("new-1", jane(), roster.map(::objOf), "admin")!!.value?.arrayUnion?.get("formerUserIds")
+        val colleague = """{"id":"cal","formerUserIds":["PH-OLD"]}"""
+        assertEquals(listOf("old-1"), ids(colleague))
+        assertEquals("one id is still nobody's: offered", 1, engine.formerPeopleForEmail("jane@x.test", jane(), listOf(objOf(colleague)))!!.size)
+        assertEquals("their own row holds nothing against them", listOf("old-1", "PH-OLD"), ids("""{"id":"NEW-1","formerUserIds":["ph-old"]}"""))
+        assertEquals(listOf("old-1", "PH-OLD"), ids())
+        assertEquals("both are somebody's", null, ids(colleague, """{"id":"old-1"}"""))
+        assertEquals(Answered<FormerPersonLinkWrite>(null), engine.formerPersonLinkWriteFields("new-1", jane(), roster = null, "admin"))
+        assertEquals("Their old records could not be linked — link them in Settings → Data health.", engine.formerPersonLinkFailedNote())
+    }
+
+    /** Accounts as `parseUserDocument` reads them hold the ids the rule looks at, each on its own row. */
+    @Test fun aStoredColleagueReadByTheAppHoldsTheirIds() = runTest {
+        val stored = listOf(
+            StoredDocument("cal", objOf("""{"email":"cal@x.test","organizationId":"org","formerUserIds":["ph-old"]}""")),
+            StoredDocument("cal-2", objOf("""{"email":"cal@x.test","organizationId":"org","formerUserIds":["OLD-1"]}""")),
+        )
+        val people = engine.parseUsers(stored, null, "Europe/London")!!
+        assertEquals(2, people.size)
+        assertEquals(listOf("old-1"), engine.formerPersonLinkWriteFields("new-1", jane(), people.take(1), "admin")!!.value!!.arrayUnion["formerUserIds"])
+        assertEquals(Answered<FormerPersonLinkWrite>(null), engine.formerPersonLinkWriteFields("new-1", jane(), people, "admin"))
+        val secondLogin = objOf("""{"id":"dot","sameEmailUserIds":["OLD-1"]}""")
+        assertEquals("a second login linked to somebody is theirs too", listOf("PH-OLD"), engine.formerPersonLinkWriteFields("new-1", jane(), listOf(secondLogin), "admin")!!.value!!.arrayUnion["formerUserIds"])
     }
 }

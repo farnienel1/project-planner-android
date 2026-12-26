@@ -25,7 +25,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import us.projectplanner.android.R
 import us.projectplanner.android.data.AddUserContext
 import us.projectplanner.android.data.AddUserContextState
 import us.projectplanner.android.data.AddUserResult
@@ -392,7 +391,7 @@ class AddUserControllerTest {
     /** Old records that were not linked are said once: by the last page while it is there, over the app once it has closed or its company was left. */
     @Test
     fun aLinkThatFailedOnceThePageHasClosedIsToldOverTheApp() = runTest {
-        val unlinked = UnlinkedRecords("n1", FormerPersonOffer(emptyList(), "T", "M", "L", "S"), "refused")
+        val unlinked = UnlinkedRecords("n1", FormerPersonOffer(emptyList(), "T", "M", "L", "S"), "NOTE")
         for (leaving in listOf("stays", "closed", "company left")) {
             val scope = CoroutineScope(backgroundScope.coroutineContext + Job())
             var open = true
@@ -415,20 +414,20 @@ class AddUserControllerTest {
             }
             answer.complete(Unit)
             runCurrent()
-            val told = LateReason.Own(R.string.add_user_late_not_linked, about = "Nia New", detail = "refused")
+            val told = LateReason.Words("NOTE", about = "Nia New")
             assertEquals(leaving, if (leaving == "stays") emptyList() else listOf(told), late)
             if (leaving != "stays") continue
 
             // Link again, and the page closed before its answer.
             val second = CompletableDeferred<Unit>()
             s.adding.running = second
-            s.adding.stillUnlinked = unlinked.copy(why = "not confirmed")
+            s.adding.stillUnlinked = unlinked.copy(why = UserAdder.RULES_MESSAGE)
             s.controller.linkAgain()
             runCurrent()
             open = false
             second.complete(Unit)
             runCurrent()
-            assertEquals(listOf(told.copy(detail = "not confirmed")), late)
+            assertEquals(listOf(LateReason.NoRules("Nia New")), late)
             // Linked after all: nothing to say.
             s.adding.stillUnlinked = null
             s.controller.linkAgain()

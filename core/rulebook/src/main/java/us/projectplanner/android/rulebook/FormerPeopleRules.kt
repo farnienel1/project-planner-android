@@ -43,17 +43,28 @@ suspend fun RulebookEngine.formerPersonOffer(people: List<JsonObject>): FormerPe
     keepSeparate = textConstant("FORMER_PERSON_LINK_SKIP") ?: return null,
 )
 
+/** `FORMER_PERSON_LINK_FAILED_NOTE`: said after the person was added when their old records were not linked. Null: no answer. */
+suspend fun RulebookEngine.formerPersonLinkFailedNote(): String? = textConstant("FORMER_PERSON_LINK_FAILED_NOTE")?.ifBlank { null }
+
 /** The partial update that links old ids to a person: [arrayUnion] (field → the values to add to its list) and [set]. */
 data class FormerPersonLinkWrite(val arrayUnion: Map<String, List<String>>, val set: JsonObject)
 
 /**
- * `formerPersonLinkWriteFields({ person, formerPeople, actorUserId, platform })`: what is written on `users/{personId}`; each
- * app adds its server `updatedAt`. `Answered(null)`: nothing to write. Null: no answer.
+ * `formerPersonLinkWriteFields({ person, formerPeople, roster, rosterUnread, actorUserId, platform })`: what is written on
+ * `users/{personId}`; each app adds its server `updatedAt`. An id somebody else on [roster] goes by is left out (1.187.0).
+ * `Answered(null)`: nothing to write. Null: no answer.
+ *
+ * @param roster every account of the company, each its own row (`parseUserDocument`), read whole from the server; null when it
+ *   was not: nothing is linked then, and the app says [formerPersonLinkFailedNote].
  */
-suspend fun RulebookEngine.formerPersonLinkWriteFields(personId: String, formerPeople: List<JsonObject>, actorUserId: String): Answered<FormerPersonLinkWrite>? {
+suspend fun RulebookEngine.formerPersonLinkWriteFields(
+    personId: String, formerPeople: List<JsonObject>, roster: List<JsonObject>?, actorUserId: String,
+): Answered<FormerPersonLinkWrite>? {
     val input = JsonObject(mapOf(
         "person" to JsonObject(mapOf("id" to JsonPrimitive(personId))),
         "formerPeople" to JsonArray(formerPeople),
+        "roster" to JsonArray(roster.orEmpty()),
+        "rosterUnread" to JsonPrimitive(roster == null),
         "actorUserId" to JsonPrimitive(actorUserId),
         "platform" to JsonPrimitive("android"),
     ))

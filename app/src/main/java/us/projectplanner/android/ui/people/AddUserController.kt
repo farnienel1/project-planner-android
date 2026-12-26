@@ -15,7 +15,6 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import us.projectplanner.android.R
 import us.projectplanner.android.data.AddUserContext
 import us.projectplanner.android.data.AddUserContextState
 import us.projectplanner.android.data.AddUserData
@@ -583,7 +582,8 @@ class AddUserController(
     /** The last page says it itself while it is there. [f]: who was added. */
     private fun tellIfLeft(notLinked: UnlinkedRecords?, f: AddUserForm) {
         if (notLinked == null || scope.isActive && pageOpen()) return
-        late(LateReason.Own(R.string.add_user_late_not_linked, about = "${f.firstName} ${f.surname}".trim(), detail = notLinked.why))
+        val name = "${f.firstName} ${f.surname}".trim()
+        late(if (notLinked.why == RULES) LateReason.NoRules(name) else LateReason.Words(notLinked.why, name))
     }
 
     override fun sendEmailAgain() {

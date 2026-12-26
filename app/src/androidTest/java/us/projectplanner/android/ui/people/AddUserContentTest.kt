@@ -297,11 +297,10 @@ class AddUserContentTest {
 
     @Test fun oldRecordsThatWereNotLinkedAreSaidAndLinkedAgain() {
         val actions = Recorder()
-        var form by mutableStateOf(filled.copy(step = 4, created = AddUserResult.Created(null, notLinked = UnlinkedRecords("n1", offer, "The server did not confirm the save."))))
+        var form by mutableStateOf(filled.copy(step = 4, created = AddUserResult.Created(null, notLinked = UnlinkedRecords("n1", offer, "Their old records could not be linked — link them in Settings → Data health."))))
         rule.setContent { AddUserContent(PageState.Ready(ui(form)), actions, onClose = {}) }
-        rule.onNodeWithTag("addUser.success.notLinked").assertUsable().assertTextEquals(
-            "Olly Operative was added, but linking their old records did not finish. Try again here, or link them in Data health on the website. The server did not confirm the save.",
-        )
+        rule.onNodeWithTag("addUser.success.notLinked").assertUsable()
+            .assertTextEquals("Their old records could not be linked — link them in Settings → Data health.")
         rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.success.linkAgain"))
         rule.onNodeWithTag("addUser.success.linkAgain").assertUsable().performClick()
         assertEquals(listOf("link again"), actions.calls)

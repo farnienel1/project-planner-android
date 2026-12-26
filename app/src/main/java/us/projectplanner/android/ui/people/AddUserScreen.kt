@@ -857,7 +857,7 @@ private fun Success(ui: AddUserUi, created: AddUserResult.Created, actions: AddU
         }
         created.notLinked?.let {
             Text(
-                stringResource(R.string.add_user_success_not_linked, name, it.why), fontSize = 14.sp, color = PPInk.Red,
+                it.why, fontSize = 14.sp, color = PPInk.Red,
                 textAlign = TextAlign.Center, modifier = Modifier.testTag("$TAG.success.notLinked"),
             )
             TextButton(onClick = actions::linkAgain, enabled = !f.linking && ui.online, modifier = Modifier.heightIn(min = 48.dp).testTag("$TAG.success.linkAgain")) {
