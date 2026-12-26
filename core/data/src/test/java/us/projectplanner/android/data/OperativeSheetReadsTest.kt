@@ -357,20 +357,21 @@ class OperativeSheetReadsTest {
         }
     }
 
-    private class Pages(val pay: PayData, val work: OvertimeWork)
+    private class Pages(val pay: PayData, val work: OvertimeWork, val exports: TimesheetExportSource)
 
     private fun TestScope.pages(
         uid: String, reads: PlannedListener, enforced: Boolean, rules: Map<String, (JsonArray) -> JsonElement> = this@OperativeSheetReadsTest.rules, privatePay: Boolean = false,
         level: String = "operative", person: JsonObject = JsonObject(emptyMap()), needed: MutableList<List<String>> = mutableListOf(),
-        now: () -> Long = { 1796724000000L },
+        now: () -> Long = { 1796724000000L }, otherCompany: OrganizationSessionInputs? = null,
     ): Pages {
         val engine = CannedEngine(rules)
         val raw = JsonObject((users.firstOrNull { it.id == uid }?.data ?: json("""{"email":"$uid@example.test","formerUserIds":[]}""")) + person)
-        val session = Session(uid, "$uid@example.test", "orgA", "Acme", "Europe/London", level, JsonObject(raw + ("id" to JsonPrimitive(uid))), raw)
+        val session = Session(uid, "$uid@example.test", "orgA", "Acme", "Europe/London", level, JsonObject(raw + ("id" to JsonPrimitive(uid))), raw, otherCompany = otherCompany)
         val config = obj("enforcedReads" to JsonPrimitive(enforced), "privatePay" to JsonPrimitive(privatePay))
+        val configs = flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false))
         val org = OrganizationData(engine, reads, session, MutableStateFlow(config), flowOf(emptyList()), backgroundScope, nowMs = now)
-        val pay = PayData(engine, org, reads, session, backgroundScope, nowMs = now, platformConfig = flowOf(PlatformConfigSnapshot(config, fromCache = false, failed = false)), needDays = { needed += it })
-        return Pages(pay, OvertimeWork(engine, pay, org, reads, session, now))
+        val pay = PayData(engine, org, reads, session, backgroundScope, nowMs = now, platformConfig = configs, needDays = { needed += it })
+        return Pages(pay, OvertimeWork(engine, pay, org, reads, session, now), TimesheetExportReads(engine, org, reads, session, pay, configs))
     }
 
     /** Runs [check] with `enforcedReads` off, then on. */
@@ -859,6 +860,71 @@ class OperativeSheetReadsTest {
             assertEquals("$viewer, switch $on", if (refused) emptyList() else listOf("b-sam", "b-sam-row"), inputs.bookings.map { it.text("id") })
             assertEquals("$viewer, switch $on", listOf(!refused, refused), listOf(inputs.bookingsLoaded, inputs.bookingsFailed))
             assertTrue("${reads.asked}", reads.asked.containsAll(listOf("bookings operativeId sam", "managerSiteBookings userId sam", "managerSiteBookings userId sam-row")))
+        }
+    }
+
+    // MARK: - Somebody whose own company is another one (owner, 26 Dec 2026: a rate of another company is never used)
+
+    /** What Sam's document says while he is only visiting orgA: orgB pays him 999 a day, through PAYE. */
+    private val samElsewhere = json("""{"email":"sam@example.test","formerUserIds":["sam-old"],"organizationId":"orgB","role":"admin","payBasis":"day","dayRate":999,"employmentType":"paye"}""")
+
+    /** [reads] in a company whose `members` lists Sam while his own document names orgB, so the list of its people lacks him. */
+    private inner class SamVisits(private val reads: Rules) : PlannedListener by reads {
+        private fun one(id: String, data: JsonObject) = flowOf(PlannedRows(listOf(StoredDocument(id, data)), fromCache = false, failedSources = 0))
+        override fun listenUsers(organizationId: String) = reads.listenUsers(organizationId).map { rows -> rows.copy(documents = rows.documents.filterNot { it.id == "sam" }) }
+        override fun listenOrganization(organizationId: String) = one("orgA", json("""{"members":{"mia":"manager","pia":"operative","sam":"operative"}}"""))
+        override fun listenDocument(path: String) = if (path == "users/sam") one("sam", samElsewhere) else reads.listenDocument(path)
+    }
+
+    private val visiting: Map<String, (JsonArray) -> JsonElement> = rosterAnswers.toMap() - "effectivePermissions" + mapOf<String, (JsonArray) -> JsonElement>(
+        "MEMBER_LINE_MANAGERS_COLLECTION" to { JsonPrimitive("memberLineManagers") },
+        "parseMemberLineManagerDocuments" to { json("{}") },
+        "withOrganizationLineManager" to { a -> a[0] },
+        // Sam's own session: his document without the other company's pay, as `organizationSessionUser` answers.
+        "organizationSessionUser" to { a ->
+            val input = a[0].jsonObject
+            val cleaned = cannedOrganizationPayPerson.second(JsonArray(listOf(obj("organizationId" to input.getValue("organizationId"), "person" to input.getValue("user"), "payProfile" to JsonNull)))).jsonObject
+            obj(
+                "profile" to json("""{"organizationId":"orgA","home":false,"source":"members","level":"operative","isSuperAdmin":false,"isActive":true,"permissions":{},"annualLeaveSelfBook":false,"timesheetSelfSign":false,"assignedManagerUserIds":[],"assignedManagerUserId":null,"hasNoLineManager":false}"""),
+                "user" to JsonObject(cleaned + mapOf("organizationId" to JsonPrimitive("orgA"), "role" to JsonPrimitive("operative"))),
+            )
+        },
+    )
+
+    /** The day rate a `timesheetPayrollLines` input is priced with: the pay profile's here, else the one on the person it holds; null: "Rate not set". */
+    private fun rateIn(input: JsonObject): JsonElement? =
+        (input["payProfile"] as? JsonObject)?.getValue("fields")?.jsonObject?.get("dayRate") ?: input.getValue("person").jsonObject["dayRate"]
+
+    /**
+     * Sam's timesheet for his line manager (its lines, its sign-off and the copy stored with it are worked out from these
+     * inputs), in an export, PDF or invoice of it, and as he sees it himself: the same rate, which is this company's or none.
+     * Failed before: the first two were priced at orgB's 999.
+     */
+    @Test fun aVisitorsTimesheetIsPricedAsThisCompanyPaysThem() = runTest(UnconfinedTestDispatcher()) {
+        for (here in listOf(null, json("""{"dayRate":150}"""))) {
+            val data = stored + ("payProfiles" to listOfNotNull(here?.let { StoredDocument("sam", it) }))
+            val private = here != null
+            fun rate(inputs: OwnLabourInputs) = rateIn(OwnTimesheetLabour(CannedEngine(rules), "Europe/London", "GBP").linesInput(inputs, json("{}"), "2026-12-07", "2026-12-13"))
+            val mia = pages("mia", SamVisits(Rules("mia", true, data = data)), true, reviewing + privatePayRules + visiting, privatePay = private)
+            val reviewed = rate(samsReviewed(mia) { it.bookingsLoaded && it.payProfileLoaded })
+            val exported = rate((mia.exports.read(listOf("sam"), labour = true) as ExportInputs.Ready).people.getValue("sam").also { assertEquals(ExportPayStatus.READY, it.pay) }.inputs)
+
+            var asked: JsonObject? = null
+            val own = rules + privatePayRules + visiting + ("timesheetPayrollLines" to { a: JsonArray -> asked = a[0].jsonObject; json("""{"lines":[],"calculationFailed":false}""") })
+            val membership = OrganizationSessionInputs(membership = null, membersRole = "operative", creatorUserId = null, lineManagerRecord = null)
+            ownSheet(pages("sam", SamVisits(Rules("sam", true, data = data)), true, own, privatePay = private, otherCompany = membership), "sam")
+            assertEquals("pay here: $here", List(3) { here?.get("dayRate") }, listOf(reviewed, exported, rateIn(asked!!)))
+        }
+    }
+
+    /** The same for whether he is PAYE, on Users' overtime and his claims: orgB's PAYE is not this company's. */
+    @Test fun aVisitorIsPayeOnlyWhenThisCompanySaysSo() = runTest(UnconfinedTestDispatcher()) {
+        for ((type, paye) in listOf(null to false, "self_employed" to false, "paye" to true)) {
+            val data = stored + ("payProfiles" to listOfNotNull(type?.let { StoredDocument("sam", json("""{"employmentType":"$it"}""")) }))
+            val mia = pages("mia", SamVisits(Rules("mia", true, data = data)), true, rules + privatePayRules + visiting, privatePay = type != null)
+            val people = mia.pay.overtimePeople.first { load -> (load as? PayLoad.Ready)?.value?.any { it.id == "sam" && it.paye != null } == true } as PayLoad.Ready
+            assertEquals("$type", paye, people.value.single { it.id == "sam" }.paye)
+            assertEquals("$type", paye, settled(mia.pay.claims("sam", "priceWork", FROM, TO)).value.paye)
         }
     }
 

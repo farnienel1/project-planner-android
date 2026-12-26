@@ -239,15 +239,15 @@ class PayrunSnapshotDataTest {
 
     /**
      * RULEBOOK §1 "Anchored people" (known issue #594): Vi is in this company's `members` but opened their other company,
-     * where they are an admin, last. They are on the Snapshot as this company's operative, with this company's pay profile;
-     * without one, or with privatePay off, as their document says (as web and iPhone, P622). One whose account is gone, or
-     * whom the server refuses, is left out; any other failed read stops it.
+     * where they are an admin on PAYE, last. They are on the Snapshot as this company's operative, with this company's pay
+     * profile; without one, or with privatePay off, the other company's PAYE is not used (owner, 26 Dec 2026). One whose
+     * account is gone, or whom the server refuses, is left out; any other failed read stops it.
      */
     @Test fun somebodyWhoOpenedTheirOtherCompanyLastIsOnTheSnapshot() = runTest(timeout = 120.seconds) {
         val organization = stored.getValue("organization").single()
         val members = JsonObject(mapOf("ada" to s("admin"), "ollie" to s("operative"), "vi" to s("operative"), "gone" to s("operative")))
         val vi = doc("vi", "organizationId" to s("orgB"), "email" to s("vi@example.test"), "role" to s("admin"), "adminAccess" to JsonPrimitive(true),
-            "firstName" to s("Vi"), "surname" to s("Visitor"), "passwordSet" to JsonPrimitive(true), "employmentType" to s("self_employed"))
+            "firstName" to s("Vi"), "surname" to s("Visitor"), "passwordSet" to JsonPrimitive(true), "employmentType" to s("paye"))
         val docs = stored + mapOf(
             "organization" to listOf(StoredDocument(organization.id, JsonObject(organization.data + ("members" to members)))),
             "elsewhere" to listOf(vi),
@@ -266,9 +266,9 @@ class PayrunSnapshotDataTest {
 
         for ((docsThen, config) in listOf(docs - "payProfiles" to privatePay, docs to null)) {
             val stored = snapshot("ada", Listener(docsThen), config)
-            val asStored = stored.builder.rows(ready(stored).snapshot.input, lastWeek)!!.single { it.row.personId == "vi" }.row
-            assertEquals("Operative", asStored.levelLabel)
-            assertEquals("selfEmployed", asStored.employment)
+            val noPayHere = stored.builder.rows(ready(stored).snapshot.input, lastWeek)!!.single { it.row.personId == "vi" }.row
+            assertEquals("Operative", noPayHere.levelLabel)
+            assertEquals("selfEmployed", noPayHere.employment)
         }
 
         // An admin away from their home company is refused both, on every try.

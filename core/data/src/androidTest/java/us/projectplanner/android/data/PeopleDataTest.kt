@@ -225,9 +225,9 @@ class PeopleDataTest {
         assertEquals(ProfilePay.Shown("self_employed", "day", null, "Change this in Vi's own company."), vi.summary.pay)
         assertEquals(false to "Change this in Vi's own company.", vi.pay!!.let { it.canChange to it.elsewhereMessage })
         assertEquals(listOf(null, null), listOf(vi.pay!!.amount.amount, vi.pay!!.rateShown))
-        // The app's own list of people keeps what is stored, or a timesheet on this phone would be worked out without a rate.
+        // Nor is it in the app's own list of people, which every timesheet, report and export here is worked out from (owner, 26 Dec 2026).
         val listed = pages("ada", withVisitor(), config = JsonObject(emptyMap())).first.people.first { it is PeopleState.Ready && "vi" in it.ids("operatives") } as PeopleState.Ready
-        assertEquals("200", listed.lists.getValue("operatives").first { it.person.text("id") == "vi" }.person["dayRate"].toString())
+        assertTrue(listed.lists.getValue("operatives").first { it.person.text("id") == "vi" }.person["dayRate"].let { it == null || it == JsonNull })
         assertEquals(SensitiveFields.OtherCompanys, vi.sensitive)
         assertEquals(listOf(true, true, false, false), listOf(vi.canChangePhoto, vi.canChangeMobile, vi.canDelete, vi.deleteAllowed))
         assertEquals("the row's rule is told what is so", false to JsonPrimitive(false), vi.linkedRow!!.let { it.privatePay to it.profile["isActive"] })

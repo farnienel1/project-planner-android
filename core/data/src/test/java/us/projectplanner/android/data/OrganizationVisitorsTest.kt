@@ -55,6 +55,7 @@ class OrganizationVisitorsTest {
             obj("source" to if (home == null || home == "org-1") "users" else "none")
         },
         "effectivePermissions" to { _ -> obj("canBook" to "no") },
+        cannedOrganizationPayPerson,
         "organizationSessionUser" to { a ->
             val input = a[0].jsonObject
             val role = input.getValue("membership").jsonObject.getValue("role")
@@ -232,6 +233,34 @@ class OrganizationVisitorsTest {
         listener.organization.value = company("sam" to "operative")
         runCurrent()
         assertEquals(Live.RulesUnavailable, seen.last())
+    }
+
+    /**
+     * Owner, 26 Dec 2026: what another company pays somebody is never used here. The one list every page reads has none of
+     * it for a visitor, and the pay of somebody at home here, or whose document names no company, is as stored.
+     */
+    @Test fun aVisitorsPayInTheirOtherCompanyIsNotOnTheRoster() = runTest {
+        val pay = mapOf("employmentType" to JsonPrimitive("paye"), "payBasis" to JsonPrimitive("day"), "dayRate" to JsonPrimitive(999))
+        fun StoredDocument.paid() = StoredDocument(id, JsonObject(data + pay))
+        fun paidOf(rows: List<JsonObject>) = rows.associate { it.text("id") to it.filterKeys(pay::containsKey) }
+        val people = mutableListOf<Live>()
+        val stored = mutableListOf<StoredRoster>()
+        val org = organization()
+        backgroundScope.launch { org.users.collect { people += it } }
+        backgroundScope.launch { org.storedRoster.collect { stored += it } }
+        listener.users.value = rows(ann.paid())
+        listener.lineManagers.value = rows()
+        listener.organization.value = company("ann" to "admin", "sam" to "operative", "noco" to "operative")
+        listener.person("sam").value = rows(sam.paid())
+        listener.person("noco").value = rows(StoredDocument("noco", obj("role" to "operative")).paid())
+        runCurrent()
+        val expected = mapOf<String?, Map<String, JsonElement>>("ann" to pay, "sam" to emptyMap(), "noco" to pay)
+        assertEquals(expected, paidOf((people.last() as Live.Rows).items))
+        assertEquals(expected, stored.last().rows.documents.associate { it.id to it.data.filterKeys(pay::containsKey) })
+
+        val without = seen(organization(CannedEngine(answers - "organizationPayPerson")).users)
+        runCurrent()
+        assertEquals("never the other company's pay instead", Live.RulesUnavailable, without.last())
     }
 
     /** Who a notice goes to is worked out from one list: it waits for the visitor and their line manager. */

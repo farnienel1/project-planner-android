@@ -149,8 +149,7 @@ suspend fun RulebookEngine.canViewPeoplePay(viewer: JsonObject, subjects: List<J
  *
  * [organizationId] is the open company, and [person] names their own in its `organizationId` (1.181.0, P811): the rate on the
  * account of somebody whose own company is another one is left out, with private pay on and off (1.184.0). Read `record`, never
- * [person], whichever the `source` is. For a pay page only: the app's lists of people keep the pay as it is stored, which
- * timesheets are worked out with.
+ * [person], whichever the `source` is.
  */
 suspend fun RulebookEngine.payEditorStartingValues(person: JsonObject, profile: JsonObject?, privatePay: Boolean, organizationId: String): JsonObject? =
     call(

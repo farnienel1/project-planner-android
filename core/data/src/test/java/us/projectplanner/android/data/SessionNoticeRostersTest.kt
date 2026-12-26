@@ -108,7 +108,7 @@ class SessionNoticeRostersTest {
     /** Known issue #594: an approver whose own document names their other company is told too, as this company has them. */
     @Test fun aVisitingMemberIsOnTheServersRoster() = runTest {
         orgDocument = DocumentRead.Found(mapOf("country" to "IE", "members" to mapOf("u7" to "admin", "v1" to "manager", "gone" to "operative", "off" to "operative")), fromCache = false)
-        people["users/v1"] = DocumentRead.Found(mapOf("name" to "Vi Vale", "organizationId" to "o9", "role" to "operative"), fromCache = false)
+        people["users/v1"] = DocumentRead.Found(mapOf("name" to "Vi Vale", "organizationId" to "o9", "role" to "operative", "employmentType" to "paye", "dayRate" to 999), fromCache = false)
         people["users/off"] = DocumentRead.Failed(IllegalStateException("refused"))
         people["organizations/o2/memberLineManagers/v1"] = DocumentRead.Found(mapOf("manager" to "u7"), fromCache = false)
         val answers: Map<String, (JsonArray) -> JsonElement> = engine.answers + rosterAnswers.toMap() + mapOf(
@@ -120,7 +120,10 @@ class SessionNoticeRostersTest {
         val roster = SessionNoticeRosters(CannedEngine(answers), context, { signedIn }, reader, query).roster("o2")!!
         assertEquals(listOf("u7", "u8", "v1"), roster.map { text(it["id"]) })
         assertEquals("manager" to "u7", text(roster.last()["role"]) to text(roster.last()["lineManager"]))
-        // Who is on the roster is not known: nobody is told, rather than some of them.
-        assertNull(SessionNoticeRosters(CannedEngine(answers - "rosterMembersForOrganization"), context, { signedIn }, reader, query).roster("o2"))
+        assertEquals("their other company's pay is not read here", listOf(null, null), listOf(roster.last()["employmentType"], roster.last()["dayRate"]))
+        // Who is on the roster is not known: nobody is told, rather than some of them. Nor is anyone's other pay used.
+        for (missing in listOf("rosterMembersForOrganization", "organizationPayPerson")) {
+            assertNull(missing, SessionNoticeRosters(CannedEngine(answers - missing), context, { signedIn }, reader, query).roster("o2"))
+        }
     }
 }
