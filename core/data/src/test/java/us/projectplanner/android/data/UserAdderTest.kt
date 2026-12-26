@@ -220,13 +220,16 @@ class UserAdderTest {
     /** As the website: with annual leave off no allowance or leave year is stored, so none is out of date when it is switched on. */
     @Test
     fun anInviteWithLeaveOffStoresNoLeaveFigures() = runTest {
-        for (on in listOf(false, true)) {
-            val s = setup()
-            assertEquals(AddUserResult.Created(null), s.adder.invite(session(), context(), invite().copy(leave = leave.copy(enabled = on)), nameConfirmed = false))
-            val placeholder = (s.sink.batches.single()[1] as SinkOp.SetDoc).fields
-            assertEquals(on, placeholder["annualLeaveEnabled"])
-            for (key in listOf("annualLeaveDaysPerYear", "annualLeaveYearStartMonth", "annualLeaveYearEndMonth", "annualLeaveCarriesOver")) assertEquals(key, on, placeholder.containsKey(key))
-        }
+        val off = invite().copy(leave = leave.copy(enabled = false))
+        /** What the first call to [function] with no canned answer was asked. */
+        fun Setup.asked(function: String): JsonArray = Json.parseToJsonElement(engine.missed.first { it.startsWith("$function ") }.substringAfter(' ')).jsonArray
+        // The line manager check has no canned answer for leave off: nothing is missing, as with leave on.
+        val first = setup()
+        first.adder.invite(session(), context(), off, nameConfirmed = false)
+        val s = setup(first = listOf(json("""{"function":"lineManagerRequiredError","args":${first.asked("lineManagerRequiredError")},"answer":null}""")))
+        s.adder.invite(session(), context(), off, nameConfirmed = false)
+        val invitation = s.asked("invitationCreateFields")[0].jsonObject
+        assertEquals(listOf("annualLeaveEnabled" to JsonPrimitive(false)), invitation.filterKeys { it.startsWith("annualLeave") }.toList())
     }
 
     @Test

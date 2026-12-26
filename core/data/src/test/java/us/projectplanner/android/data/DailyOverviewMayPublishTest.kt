@@ -18,6 +18,7 @@ import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.write.cannedWorkDocuments
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
@@ -73,6 +74,10 @@ class DailyOverviewMayPublishTest {
                 val data = a[1].jsonObject
                 obj("ok" to true, "booking" to obj("id" to a[0], "operativeId" to data["operativeId"], "projectId" to data["projectId"], "dateMs" to startMs(data.text("date")!!)))
             }
+            "MEMBER_NAMES_COLLECTION" -> JsonPrimitive("memberNames")
+            "MEMBER_LINE_MANAGERS_COLLECTION" -> JsonPrimitive("memberLineManagers")
+            "parseHolidayDocuments" -> JsonArray(emptyList())
+            cannedWorkDocuments.first -> cannedWorkDocuments.second(a)
             "parseCompanyDetails" -> obj("bankHolidayRegionId" to "GB")
             "bankHolidayNagerCountry" -> JsonPrimitive("GB")
             "bankHolidaysForRegion" -> json(emptyList<Any>())
