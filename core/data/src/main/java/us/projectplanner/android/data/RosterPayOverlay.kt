@@ -157,7 +157,9 @@ class RosterPayOverlay(
      * each, the ones the viewer's plan names; nobody else waits for them. Nobody like that: [RosterPayProfiles.Off].
      */
     private suspend fun readVisitors(users: List<JsonObject>, organization: JsonObject, only: Set<String>?): Flow<RosterPayProfiles> {
-        val asked = if (only == null) users else users.filter { it.text("id") in only }
+        // The person signed in as well, also when the list of people has not got them.
+        val everybody = if (users.any { it.text("id") == session.uid }) users else users + session.user
+        val asked = if (only == null) everybody else everybody.filter { it.text("id") in only }
         val kept = engine.payKeptHere(orgId, asked, privatePay = false) { ownCompanyOf(session, it) } ?: return flowOf(RosterPayProfiles.RulesUnavailable)
         if (kept.isEmpty()) return flowOf(RosterPayProfiles.Off)
         val plan = plan(users, organization, kept) ?: return flowOf(RosterPayProfiles.RulesUnavailable)

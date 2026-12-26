@@ -1,5 +1,9 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -13,6 +17,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.TimesheetDecisionsApply
 import us.projectplanner.android.rulebook.parseUsers
@@ -61,6 +66,43 @@ class VisitorsPayTest {
         assertEquals("private pay off", JsonPrimitive("self_employed") to null, read(null))
         assertEquals("no pay profile here", JsonPrimitive("self_employed") to null, read(emptyMap()))
         assertEquals("a pay profile here", JsonPrimitive("paye") to JsonPrimitive(150), read(mapOf("vi" to paidHere)))
+    }
+
+    /**
+     * With private pay off everybody's pay is on their account, but this company keeps Vi's on its own profile (RULEBOOK §8,
+     * 1.189.0): hers is read, one document, and nobody else's. Failed before: nothing was read and she had no rate here.
+     */
+    @Test fun withPrivatePayOffOnlyHerProfileIsRead() = runTest {
+        val asked = mutableListOf<List<PlannedQuery>>()
+        var answer: (List<String>) -> PlannedRows = { ids -> PlannedRows(ids.map { StoredDocument(it, paidHere.getValue("fields").jsonObject) }, fromCache = false, failedSources = 0, sources = ids.map { SourceAnswer.Server }) }
+        val listener = object : PlannedListener {
+            override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?) = flowOf(queries).map { asked += it; answer((it.single() as PlannedQuery.Documents).ids) }
+            override fun listenUsers(organizationId: String): Flow<PlannedRows> = error("not read")
+            override fun listenOrganization(organizationId: String): Flow<PlannedRows> = error("not read")
+            override fun listenDocument(path: String): Flow<PlannedRows> = error("not read")
+        }
+        val planned = CannedEngine(rules + mapOf<String, (JsonArray) -> JsonElement>("payProfileReadPlan" to { figuresObj("kind" to "all") }, "PAY_PROFILES_COLLECTION" to { JsonPrimitive("payProfiles") }))
+        fun row(id: String) = figuresObj("id" to id, "organizationId" to "org-1", "email" to "$id@x.test", "role" to "admin", "employmentType" to "paye")
+        suspend fun read(users: List<JsonObject>, uid: String = "ada", document: JsonObject = row("ada"), visitorsToo: Boolean = true, privatePay: Boolean = false): RosterPayProfiles {
+            asked.clear()
+            val session = Session(uid, "$uid@x.test", "org-1", "Acme", "Europe/London", "admin", JsonObject(document + ("id" to JsonPrimitive(uid)) + ("organizationId" to JsonPrimitive("org-1"))), document)
+            val config = flowOf(PlatformConfigSnapshot(figuresObj("privatePay" to privatePay), fromCache = false, failed = false))
+            return RosterPayOverlay(planned, listener, session, config, waitMs = 1_000, visitorsToo = visitorsToo).profiles(users, JsonObject(emptyMap())).toList().last()
+        }
+        assertEquals("nobody of another company", RosterPayProfiles.Off, read(listOf(row("ada"), row("hal"))))
+        assertEquals(emptyList<Any>(), asked)
+        val hers = RosterPayProfiles.Read(mapOf("vi" to paidHere), answered = setOf("vi"), kept = setOf("vi"))
+        val everybody = listOf(row("ada"), row("hal"), vi())
+        assertEquals(hers, read(everybody))
+        assertEquals("one document", listOf(listOf("vi")), asked.flatten().map { (it as PlannedQuery.Documents).ids })
+        assertEquals("the others' pay is on their accounts", listOf(true, true, false), listOf("ada", "hal", "vi").map(hers::offFor))
+        assertEquals("a page that has not taken it over yet", RosterPayProfiles.Off, read(everybody, visitorsToo = false))
+        assertEquals("signed in, and not on the list of people yet", hers, read(listOf(row("ada")), uid = "vi", document = stored))
+
+        for (source in listOf(SourceAnswer.Refused, SourceAnswer.Failed)) {
+            answer = { ids -> PlannedRows(emptyList(), fromCache = source == SourceAnswer.Failed, failedSources = if (source == SourceAnswer.Failed) 1 else 0, sources = ids.map { source }) }
+            assertEquals("$source is never \"none stored\"", hers.copy(bySubject = emptyMap(), answered = emptySet()), read(everybody))
+        }
     }
 
     @Test fun editBookingsNoteIsAboutThisCompanysType() = runTest {
