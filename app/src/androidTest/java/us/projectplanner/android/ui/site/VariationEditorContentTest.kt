@@ -77,7 +77,7 @@ class VariationEditorContentTest {
         editingId = null, jobName = "J-1 · Station Road", number = "VO-002", numberNote = VariationNumberNote.NEXT, heading = "Extra lighting",
         materialComposer = MaterialComposer(unit = "no"), units = listOf("no", "m", "box", "kg"), trades = listOf("Electrician", "Plumber"),
         fullDayHours = 8.0, hourShortcuts = listOf(VariationHourShortcut("Half day", 4.0), VariationHourShortcut("Full day", 8.0), VariationHourShortcut("Day + 2", 10.0)), canSeeCosts = true, currencySymbol = "£", evidenceLimit = 10,
-        figures = VariationFigures(labourHours = 0.0, customTotal = "£0.00", subcontractorTotal = "£0.00", customComposerTotal = "£0.00", subcontractorComposerTotal = "£0.00"),
+        figures = VariationFigures(labourHours = 0.0, hoursTexts = mapOf(0.0 to "0"), customTotal = "£0.00", subcontractorTotal = "£0.00", customComposerTotal = "£0.00", subcontractorComposerTotal = "£0.00"),
     )
 
     private val full = empty.copy(
@@ -88,7 +88,7 @@ class VariationEditorContentTest {
         evidence = listOf(VariationEvidenceRow("E1", "photo.jpg"), VariationEvidenceRow("E2", "A plan of the riser cupboard on level 4.pdf", queued = true)),
         firms = listOf("f1" to "Acme", "f2" to "Bolt Ltd"),
         figures = VariationFigures(
-            labourHours = 11.0, crewTexts = mapOf("L1" to "2 × 4h = 8h"), customTotal = "£300.00", subcontractorTotal = "£99.50",
+            labourHours = 11.0, hoursTexts = mapOf(11.0 to "11", 8.0 to "8", 4.0 to "4", 3.0 to "3"), crewTexts = mapOf("L1" to "2 × 4h = 8h"), customTotal = "£300.00", subcontractorTotal = "£99.50",
             costTexts = mapOf("C1" to "2 × £150.00 = £300.00", "S1" to "1 × £99.50 = £99.50"), customComposerTotal = "£0.00", subcontractorComposerTotal = "£0.00",
         ),
     )
@@ -239,11 +239,11 @@ class VariationEditorContentTest {
         ui = empty.copy(labourComposer = LabourComposer(open = true, hours = "8"))
         reach("variationEditor.labour.chip.1").performClick()
         reach("variationEditor.labour.commit").assertIsNotEnabled()
-        ui = empty.copy(labourComposer = LabourComposer(open = true, trade = "Plumber", operatives = "2", hours = "4"), figures = empty.figures.copy(composerHours = 8.0))
+        ui = empty.copy(labourComposer = LabourComposer(open = true, trade = "Plumber", operatives = "2", hours = "4"), figures = empty.figures.copy(composerHours = 7.25, hoursTexts = mapOf(0.0 to "0", 7.25 to "7.25")))
         reach("variationEditor.labour.operatives.more").performClick()
         reach("variationEditor.labour.hours.less").performClick()
         reach("variationEditor.labour.hours.1").performClick()
-        rule.onNodeWithText("Add · 8 hrs").assertExists()
+        rule.onNodeWithText("Add · 7.25 hrs").assertExists()
         reach("variationEditor.labour.commit").performClick()
         assertEquals(listOf("openLabour()", "chooseTrade(Plumber)", "bumpOperatives(1)", "bumpHours(-0.5)", "setHours(8)", "commitLabour()"), calls)
     }
@@ -354,7 +354,7 @@ class VariationEditorContentTest {
     }
 
     @Test fun aMergeAndATradeThatWasNotSavedAreSaid() {
-        var ui by mutableStateOf(full.copy(toast = VariationToast.Merged("Electrician", 16.0)))
+        var ui by mutableStateOf(full.copy(toast = VariationToast.Merged("Electrician", "16")))
         rule.setContent { VariationEditorContent(ui, actions) }
         rule.onNodeWithText("Electrician merged — 16 hrs").assertIsDisplayed()
         ui = full.copy(error = VariationEditorError.TradeNotSaved("Glazier", VariationEditorError.Words("Connect to the internet to change this.")))
@@ -445,14 +445,14 @@ class VariationEditorContentTest {
 
     private fun variation(status: String) = VariationView(
         id = "v1", voNumber = "VO-001", fromTracker = false, status = status, heading = "Extra socket", description = "", previousNumbers = emptyList(),
-        hours = 8.0, materialsCount = 0, evidenceCount = 0, cost = null, raisedBy = "Bo Boss", raisedOn = "1 Dec 2026", createdAtMs = 1796115600000,
+        hours = "8", materialsCount = 0, evidenceCount = 0, cost = null, raisedBy = "Bo Boss", raisedOn = "1 Dec 2026", createdAtMs = 1796115600000,
         labour = emptyList(), materials = emptyList(), costLines = emptyList(), evidence = emptyList(), removedHeading = null, removed = emptyList(),
         statusHistory = emptyList(), numberHistory = emptyList(),
     )
 
     private fun page(status: String = "open", jobStoredName: String? = "J-1 · Station Road") = VariationsPage(
         job = SiteJob("j1", "projects", "J-1", "Station Road"), allowed = true, trackerEnabled = false, variations = listOf(variation(status)),
-        openCount = 1, hours = 8.0, cost = null, jobStoredName = jobStoredName,
+        openCount = 1, hours = "8", cost = null, jobStoredName = jobStoredName,
     )
 
     @Test fun theListStillOpensAVariationWithAddUnderIt() {

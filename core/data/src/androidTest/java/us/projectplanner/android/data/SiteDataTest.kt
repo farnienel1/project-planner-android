@@ -239,7 +239,7 @@ class SiteDataTest {
         assertEquals(listOf("v1", "v2", "v4", "v5"), page.variations.map { it.id })
         assertEquals("what a new variation stores as its job", engine.variationParentName("P1", page.job.siteName), page.jobStoredName)
         assertEquals(listOf("open", "submitted", "closed", "open"), page.variations.map { it.status })
-        assertEquals(8.0, page.hours, 0.0)
+        assertEquals("8", page.hours)
         assertEquals("£300.00", page.cost)
         // `openVariationCount`: v1 and v5 (v3 is removed).
         assertEquals(2, page.openCount)

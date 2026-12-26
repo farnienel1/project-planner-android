@@ -36,6 +36,8 @@ import us.projectplanner.android.rulebook.VariationCostInput
 import us.projectplanner.android.rulebook.VariationHourShortcut
 import us.projectplanner.android.rulebook.currencySymbol
 import us.projectplanner.android.rulebook.formatMoneyEach
+import us.projectplanner.android.rulebook.formatOverviewHours
+import us.projectplanner.android.rulebook.formatOverviewHoursEach
 import us.projectplanner.android.rulebook.nextVariationNumber
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
@@ -106,6 +108,8 @@ data class VariationFigures(
     val crewTexts: Map<String, String> = emptyMap(),
     /** `variationLabourLineFields.hours` of the labour item being typed. */
     val composerHours: Double? = null,
+    /** These hours and those of every labour line, as the rulebook writes them (`formatOverviewHours`): "8", "7.25". */
+    val hoursTexts: Map<Double, String> = emptyMap(),
     /** `variationTotals.customTotal` and `.subcontractorTotal`, in money. */
     val customTotal: String? = null,
     val subcontractorTotal: String? = null,
@@ -156,8 +160,8 @@ sealed interface VariationToast {
     data class Removed(val name: String) : VariationToast
     data class Updated(val name: String) : VariationToast
 
-    /** "Merge": the line that was there, with both lines' [hours]. */
-    data class Merged(val trade: String, val hours: Double?) : VariationToast
+    /** "Merge": the line that was there, with both lines' [hours] (`formatOverviewHours`). */
+    data class Merged(val trade: String, val hours: String?) : VariationToast
 
     /** No room for another file. */
     data class EvidenceFull(val limit: Int) : VariationToast
@@ -579,10 +583,14 @@ class VariationEditorController(
         val crews = ui.labour.filter { (it.number("operatives") ?: 1.0) > 1 }
         val crewTexts = if (crews.isEmpty()) emptyList() else engine.variationLabourTextEach(crews)
         val composer = ui.labourComposer
+        val labourHours = totals?.number("labourHours")
+        val composerHours = composer.crew?.takeIf { composer.open }?.let { engine.variationLabourLineFields("", composer.trade, it, composer.hoursEach) }?.number("hours")
+        val hours = (listOf(labourHours, composerHours) + ui.labour.flatMap { listOf(it.number("hours"), it.number("hoursEach")) }).filterNotNull().distinct()
         val base = VariationFigures(
-            labourHours = totals?.number("labourHours"),
+            labourHours = labourHours,
             crewTexts = crewTexts?.let { texts -> crews.mapIndexed { i, line -> line.id to texts[i] }.toMap() }.orEmpty(),
-            composerHours = composer.crew?.takeIf { composer.open }?.let { engine.variationLabourLineFields("", composer.trade, it, composer.hoursEach) }?.number("hours"),
+            composerHours = composerHours,
+            hoursTexts = engine.formatOverviewHoursEach(hours)?.let { hours.zip(it).toMap() }.orEmpty(),
         )
         if (!ui.canSeeCosts || totals == null) return base
         val lines = ui.customLines + ui.subcontractorLines
@@ -741,7 +749,7 @@ class VariationEditorController(
             // Removed while the rulebook answered: nothing to merge into, and what was typed stays.
             if (_editor.value?.labour.orEmpty().none { it.id == existing.id }) return@onSheet
             change { now -> now.copy(labour = now.labour.map { if (it.id == existing.id) merged else it }, labourComposer = freshLabour(open = false), error = null) }
-            toast(VariationToast.Merged(merged.text("trade").orEmpty(), merged.number("hours")))
+            toast(VariationToast.Merged(merged.text("trade").orEmpty(), merged.number("hours")?.let { engine.formatOverviewHours(it) }))
         }
     }
 

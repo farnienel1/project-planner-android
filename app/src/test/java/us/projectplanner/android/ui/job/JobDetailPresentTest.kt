@@ -55,7 +55,7 @@ class JobDetailPresentTest {
         fun badge(open: Int?) = (JobDetailViewModel.present(state, open) as JobUi.Ready).tiles.single().badge
         assertEquals(2, badge(2))
         assertNull(badge(null))
-        val page = VariationsPage(SiteJob.find(emptyList(), "J1", "projects"), allowed = true, trackerEnabled = false, variations = emptyList(), openCount = 2, hours = 0.0, cost = null)
+        val page = VariationsPage(SiteJob.find(emptyList(), "J1", "projects"), allowed = true, trackerEnabled = false, variations = emptyList(), openCount = 2, hours = "0", cost = null)
         assertEquals(2, JobDetailViewModel.openVariations(SiteState.Ready(page, offline = false)))
         assertNull("not theirs to see", JobDetailViewModel.openVariations(SiteState.Ready(page.copy(allowed = false), offline = false)))
         assertNull("not read", JobDetailViewModel.openVariations(SiteState.Ready(page.copy(openCount = 0), offline = false, unread = NotRead.WAITING)))

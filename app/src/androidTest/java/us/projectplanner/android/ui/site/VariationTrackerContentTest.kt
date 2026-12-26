@@ -84,7 +84,7 @@ class VariationTrackerContentTest {
     private fun page(t: VariationTracker? = tracker) = PageState.Ready(
         VariationsPage(
             job = SiteJob("p1", "projects", "P1", "High Street"), allowed = true, trackerEnabled = true,
-            variations = emptyList(), openCount = 1, hours = 7.5, cost = null, tracker = t,
+            variations = emptyList(), openCount = 1, hours = "7.5", cost = null, tracker = t,
         ),
     )
 

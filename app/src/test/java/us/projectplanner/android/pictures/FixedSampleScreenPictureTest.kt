@@ -256,7 +256,7 @@ class FixedSampleScreenPictureTest {
     )
 
     private val variations = VariationsPage(
-        job = SiteJob("p1", "projects", "P100", "Sample Street"), allowed = true, trackerEnabled = true, variations = emptyList(), openCount = 1, hours = 12.0, cost = null,
+        job = SiteJob("p1", "projects", "P100", "Sample Street"), allowed = true, trackerEnabled = true, variations = emptyList(), openCount = 1, hours = "12", cost = null,
         tracker = VariationTracker(
             jobLoaded = true, canReorder = true, orderLocked = false, lockedByName = "", lockedOn = "",
             rows = listOf(

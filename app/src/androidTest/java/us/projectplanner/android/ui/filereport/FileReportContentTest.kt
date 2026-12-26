@@ -403,7 +403,7 @@ class FileReportContentTest {
         val opened = mutableListOf<String>()
         val variation = VariationView(
             id = "v1", voNumber = "VO-001", fromTracker = false, status = "open", heading = "Extra socket", description = "",
-            previousNumbers = emptyList(), hours = 0.0, materialsCount = 0, evidenceCount = 1, cost = "£0.00",
+            previousNumbers = emptyList(), hours = "0", materialsCount = 0, evidenceCount = 1, cost = "£0.00",
             raisedBy = "Bo Boss", raisedOn = "1 Dec 2026", createdAtMs = 1796115600000,
             labour = emptyList(), materials = emptyList(), costLines = emptyList(),
             evidence = listOf(VariationFile("e1", "photo.jpg", false, "https://files.test/photo.jpg", storagePath = "organizations/org1/variations/v1/photo.jpg")),
@@ -411,7 +411,7 @@ class FileReportContentTest {
         )
         val page = VariationsPage(
             job = SiteJob("p1", "projects", "P1", "High Street"), allowed = true, trackerEnabled = true,
-            variations = listOf(variation), openCount = 1, hours = 0.0, cost = "£0.00",
+            variations = listOf(variation), openCount = 1, hours = "0", cost = "£0.00",
         )
         rule.setContent {
             CompositionLocalProvider(LocalFileReports provides FakeReports(label, form)) {

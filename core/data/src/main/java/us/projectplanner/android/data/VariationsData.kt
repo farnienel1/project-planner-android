@@ -26,6 +26,7 @@ import us.projectplanner.android.rulebook.canViewRemovedEvidence
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.formatMoneyEach
+import us.projectplanner.android.rulebook.formatOverviewHoursEach
 import us.projectplanner.android.rulebook.mergeVariationSources
 import us.projectplanner.android.rulebook.openVariationCount
 import us.projectplanner.android.rulebook.parseVariationDocuments
@@ -85,8 +86,8 @@ data class VariationView(
     val description: String,
     /** `variationPreviousNumbers`. */
     val previousNumbers: List<String>,
-    /** `variationTotals`. */
-    val hours: Double,
+    /** `variationTotals.labourHours` as the rulebook writes hours (`formatOverviewHours`): "8", "7.25". */
+    val hours: String,
     val materialsCount: Int,
     val evidenceCount: Int,
     /** `variationTotals.costTotal` in money; null unless costs may be seen and the variation has cost lines. */
@@ -118,8 +119,8 @@ data class VariationsPage(
     val variations: List<VariationView>,
     /** `openVariationCount(rows)`: the "Open" figure. */
     val openCount: Int,
-    /** `variationListTotals.labourHours`. */
-    val hours: Double,
+    /** `variationListTotals.labourHours`, written the same way. */
+    val hours: String,
     /** `variationListTotals.costTotal` in money; null unless costs may be seen and any cost line exists. */
     val cost: String?,
     /**
@@ -202,7 +203,7 @@ class VariationsData(
                         is Live.RulesUnavailable -> SiteState.RulesUnavailable
                         !is Live.Rows -> SiteState.Loading
                         else -> SiteState.Ready(
-                            VariationsPage(SiteJob.find(jobs.jobsKindFirst(kind), jobId, kind), allowed = false, trackerEnabled = false, variations = emptyList(), openCount = 0, hours = 0.0, cost = null),
+                            VariationsPage(SiteJob.find(jobs.jobsKindFirst(kind), jobId, kind), allowed = false, trackerEnabled = false, variations = emptyList(), openCount = 0, hours = "", cost = null),
                             offline = false,
                         )
                     }
@@ -290,6 +291,8 @@ class VariationsData(
             costRows.flatten().forEach { add(it.siteNumber("cost") ?: 0.0) }
         }.distinct()
         val money = amounts.zip(engine.formatMoneyEach(amounts, currency) ?: return SiteState.RulesUnavailable).toMap()
+        // Every hours figure, written by the rulebook: a quarter hour stays a quarter.
+        val worked = engine.formatOverviewHoursEach((totals + listTotals).map { it.siteNumber("labourHours") ?: 0.0 }) ?: return SiteState.RulesUnavailable
         fun hasCostLines(t: JsonObject) = (t.siteNumber("customCount") ?: 0.0) + (t.siteNumber("subcontractorCount") ?: 0.0) > 0
 
         val names = users.items.associate { (it.text("id") ?: "").lowercase() to (it.text("displayName")?.takeIf { n -> n.isNotBlank() } ?: it.text("email").orEmpty()) }
@@ -332,7 +335,7 @@ class VariationsData(
                 heading = row.text("heading").orEmpty(),
                 description = row.text("description").orEmpty(),
                 previousNumbers = previous[index],
-                hours = t.siteNumber("labourHours") ?: 0.0,
+                hours = worked[index],
                 materialsCount = (t.siteNumber("materialsCount") ?: 0.0).toInt(),
                 evidenceCount = (t.siteNumber("evidenceCount") ?: 0.0).toInt(),
                 cost = if (canSeeCosts && hasCostLines(t)) money.getValue(t.siteNumber("costTotal") ?: 0.0) else null,
@@ -367,7 +370,7 @@ class VariationsData(
                 trackerEnabled = trackerOn,
                 variations = views,
                 openCount = openCount,
-                hours = listTotals.siteNumber("labourHours") ?: 0.0,
+                hours = worked.last(),
                 cost = if (canSeeCosts && hasCostLines(listTotals)) money.getValue(listTotals.siteNumber("costTotal") ?: 0.0) else null,
                 exportRows = merged,
                 canSeeCosts = canSeeCosts,

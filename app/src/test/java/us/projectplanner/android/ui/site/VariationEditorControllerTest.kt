@@ -101,6 +101,7 @@ class VariationEditorControllerTest {
                     "customTotal" to JsonPrimitive(100), "subcontractorTotal" to JsonPrimitive(200),
                 )
                 "variationLineTotal" -> JsonPrimitive(7)
+                "formatOverviewHours" -> text((first as JsonPrimitive).content.removeSuffix(".0") + " written")
                 "formatMoney" -> text("£" + num(first).toInt())
                 "variationMaterialQuantityError" -> if (first == text("0") || first == text("")) text("Too small.") else JsonNull
                 "variationTradeOptions" -> JsonArray((listOf("Electrician", "Plumber").map(::text) + first as JsonArray).distinctBy { (it as JsonPrimitive).content.lowercase() })
@@ -182,7 +183,7 @@ class VariationEditorControllerTest {
     private val shortcuts = listOf(VariationHourShortcut("Half day", 3.75), VariationHourShortcut("Full day", 8.0), VariationHourShortcut("Day + 2", 11.0))
     private val page = VariationsPage(
         job = SiteJob("j1", "projects", "J-1", "Station Road"), allowed = true, trackerEnabled = false, variations = emptyList(),
-        openCount = 0, hours = 0.0, cost = null, exportRows = listOf(stored), canSeeCosts = true, currency = "GBP",
+        openCount = 0, hours = "0", cost = null, exportRows = listOf(stored), canSeeCosts = true, currency = "GBP",
         numberPrefix = "VO-", numberPadding = 3, fullDayHours = 8.0, hourShortcuts = shortcuts, jobStoredName = "The rulebook's name",
     )
     private val rules = Rules()
@@ -490,9 +491,27 @@ class VariationEditorControllerTest {
         c.mergeLabour()
         assertEquals("in its place", listOf("N1" to 16.0, "N2" to 8.0), c.ui.labour.map { it.id to it.number("hours") })
         assertEquals(1.0, c.ui.labour.first().number("operatives")!!, 0.0)
-        assertEquals(VariationToast.Merged("Electrician", 16.0), c.ui.toast)
+        assertEquals(VariationToast.Merged("Electrician", "16 written"), c.ui.toast)
         assertEquals("the box closes", LabourComposer(open = false, hours = "8"), c.ui.labourComposer)
         assertEquals(24.0, c.ui.figures.labourHours!!, 0.0)
+    }
+
+    /** A quarter hour is written by the rulebook (`formatOverviewHours`), never rounded to one decimal on this phone. */
+    @Test fun everyHoursFigureIsWrittenByTheRulebook() = test {
+        val c = controller()
+        c.openNew()
+        c.chooseTrade("Electrician")
+        c.setOperatives("3")
+        c.setHours("7.25")
+        assertEquals("on the Add button", "21.75 written", c.ui.figures.hoursTexts[c.ui.figures.composerHours])
+        c.commitLabour()
+        val line = c.ui.labour.single()
+        assertEquals("the total and the line", "21.75 written", c.ui.figures.hoursTexts[c.ui.figures.labourHours])
+        assertEquals("21.75 written", c.ui.figures.hoursTexts[line.number("hours")])
+        assertEquals("each, as the question about the same trade says it", "7.25 written", c.ui.figures.hoursTexts[line.number("hoursEach")])
+        rules.silent = setOf("formatOverviewHours")
+        c.setHours("7.5")
+        assertTrue("no answer is a dash, never a figure of its own", c.ui.figures.hoursTexts.isEmpty())
     }
 
     @Test fun aLineRemovedWhileItIsMergedLosesNothingTyped() = test {
