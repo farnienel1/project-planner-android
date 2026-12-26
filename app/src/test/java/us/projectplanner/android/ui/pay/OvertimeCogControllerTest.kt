@@ -333,6 +333,26 @@ class OvertimeCogControllerTest {
         }
     }
 
+    /** "This period hasn't ended yet" was open while a change was being saved: it does not wait at the next visit. */
+    @Test fun theReportQuestionGoesWithAPageThatIsStillSaving() = runTest {
+        val sink = HeldSink()
+        val page = page(Engine(writes + mapOf(
+            "dayKeyInOrganizationZone" to JsonPrimitive("2026-12-11"),
+            "overtimeReportEarlyWarning" to obj("""{"title":"This period hasn't ended yet","message":"It runs on.","confirm":"Generate anyway","cancel":"Cancel"}"""),
+        )), sink)
+        page.generate()
+        runCurrent()
+        assertEquals("Generate anyway", page.state.value.early?.confirm)
+        page.withdraw("r1")
+        runCurrent()
+        page.startAgain()
+        runCurrent()
+        assertEquals("still saving, no question", true to null, page.state.value.let { it.busy to it.early })
+        sink.waiting.single()(null)
+        runCurrent()
+        assertEquals("and none after it", false to null, page.state.value.let { it.busy to it.early })
+    }
+
     /** Known issue 1262: the page's own work ends when the person signs out or changes company; the line manager is still told. */
     @Test fun whoeverDecidesIsToldAlsoWhenThePagesWorkEndsBeforeTheAnswer() = runTest {
         val engine = Engine(writes)
