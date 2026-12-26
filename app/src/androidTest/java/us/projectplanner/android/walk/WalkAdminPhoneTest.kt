@@ -395,14 +395,17 @@ class WalkAdminPhoneTest : WalkHands() {
 
         /**
          * The page and the words that the iPhone cuts too: its view has the same line limit, and no `minimumScaleFactor` (iOS
-         * 970d14b8, Project Planner/PPDesign/PPHomeComponents.swift). Android follows the iPhone at every text size (owner's
-         * rule, known issue 136). Any other cut is a fault; one is added here only with its line in the Swift view.
+         * 970d14b8, PPDesign/PPHomeComponents.swift and Views/InvoicingView.swift). Android follows the iPhone at every text
+         * size (owner's rule, known issue 136). Any other cut is a fault; one is added here only with its line in the Swift view.
          */
         val CUT_ON_THE_IPHONE = mapOf(
             // PPOverviewTitle: the count and its label.
             ("home" to "active projects") to "PPHomeComponents.swift:169, lineLimit(1)",
             // PPStat: the label under the figure.
             ("home" to "Tasks Due Today") to "PPHomeComponents.swift:208, lineLimit(2)",
+            ("home" to "Tasks Due This Week") to "PPHomeComponents.swift:208, lineLimit(2)",
+            // paymentSummaryCard: the company's note.
+            ("timesheets" to "If your timesheet displays 0 against your rate, then your day/hourly rate hasn't been set by your line manager") to "InvoicingView.swift:291, lineLimit(3)",
         )
 
         val QUEUED = Regex("offlineSyncQueue\\.row\\.[^.]+")
