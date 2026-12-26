@@ -68,6 +68,7 @@ import us.projectplanner.android.ui.people.UserDeleteNotices
 import us.projectplanner.android.ui.home.SharedPreferencesHomeMetricsStore
 import us.projectplanner.android.ui.home.HomeQuickActionStore
 import us.projectplanner.android.ui.home.SharedPreferencesHomeQuickActionStore
+import us.projectplanner.android.ui.site.SharedPreferencesKeptSignatures
 import us.projectplanner.android.ui.warnings.SharedPreferencesWarningsSortStore
 import us.projectplanner.android.ui.warnings.WarningsSortStore
 import us.projectplanner.android.ui.settings.AppearancePreference
@@ -839,7 +840,10 @@ object DataModule {
         engine: RulebookEngine,
         writer: FirestoreWriter,
         connectivity: Connectivity,
-    ): ToolboxSigner = ToolboxSigner(engine, writer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+        @ApplicationContext context: Context,
+    ): ToolboxSigner = ToolboxSigner(
+        engine, writer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default), SharedPreferencesKeptSignatures(context),
+    )
 
     /**
      * Issuing a toolbox talk and sending it to more people (parity A54, RULEBOOK §39): `toolboxTalkIssueWrite` /

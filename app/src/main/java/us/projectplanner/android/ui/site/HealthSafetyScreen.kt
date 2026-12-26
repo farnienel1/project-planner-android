@@ -301,6 +301,11 @@ class HealthSafetyViewModel @Inject constructor(
         if (data.value != null) return
         // iOS `queueOfflineSignature`: a signature kept to sync that the server refused later is told on the page.
         viewModelScope.launch { signer.lateFailures(session.uid, jobId).collect { _signOutcome.value = it } }
+        // iOS `applyPendingSignatures`: one kept before the app was closed, looked up in the server's copy once it is here.
+        viewModelScope.launch {
+            val page = state.mapNotNull { (it as? SiteState.Ready)?.value }.first { it.serverCopy }
+            signer.checkKept(session, jobId, page.issues.mapNotNull { issue -> issue.mine?.let { PendingSignature(issue.id, it.id) to it.signed } }.toMap())
+        }
         val organization = shared.organization(session)
         data.value = HealthSafetyData(shared.engine, organization, shared.listener, session, jobId, kind, viewModelScope)
         _search.value = HealthSafetySearch(shared.engine, state.mapNotNull { (it as? SiteState.Ready)?.value }, viewModelScope)

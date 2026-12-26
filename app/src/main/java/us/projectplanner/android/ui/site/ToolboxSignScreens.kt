@@ -660,7 +660,7 @@ internal fun SignOutcomeAlert(outcome: ToolboxSignOutcome, onClose: () -> Unit) 
         ToolboxSignOutcome.RulesUnavailable -> stringResource(R.string.engine_failed)
         ToolboxSignOutcome.Invalid -> stringResource(R.string.hs_sign_not_saved)
         is ToolboxSignOutcome.LateFailed -> outcome.message?.let { stringResource(R.string.hs_sign_offline_failed, it) }
-            ?: stringResource(R.string.hs_sign_offline_failed_plain)
+            ?: stringResource(if (outcome.lost) R.string.hs_sign_offline_lost else R.string.hs_sign_offline_failed_plain)
         ToolboxSignOutcome.Saved, is ToolboxSignOutcome.PendingSync, ToolboxSignOutcome.AlreadySigning -> return
     }
     AlertDialog(

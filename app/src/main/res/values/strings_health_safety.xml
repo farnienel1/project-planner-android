@@ -98,4 +98,6 @@
     <!-- iOS ProjectHealthSafetyViewModel.queueOfflineSignature, when the server refuses a signature made offline. -->
     <string name="hs_sign_offline_failed">Your signature made offline was not saved. %1$s Please sign again.</string>
     <string name="hs_sign_offline_failed_plain">Your signature made offline was not saved. Please sign again.</string>
+    <!-- iOS applyPendingSignatures: kept before the app was closed, and not in the server's copy. -->
+    <string name="hs_sign_offline_lost">A signature you made while offline did not reach the server. Please sign again.</string>
 </resources>

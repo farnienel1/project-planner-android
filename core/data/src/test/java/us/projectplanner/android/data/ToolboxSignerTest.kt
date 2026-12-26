@@ -63,9 +63,81 @@ class ToolboxSignerTest {
     private val session = Session("u1", "sam@test.example", "o1", "TEST", "Europe/London", "operative", JsonObject(emptyMap()), JsonObject(emptyMap()))
     private val request = ToolboxSignRequest("p1", false, "I1", "S1", "U1", "iVBORw0KGgo=")
 
+    /** The phone's own file: it outlasts a [ToolboxSigner], as it outlasts the app. */
+    private val kept = object : KeptSignatures {
+        val rows = mutableSetOf<KeptSignature>()
+        override fun all() = rows.toSet()
+        override fun add(one: KeptSignature) { rows += one }
+        override fun remove(gone: Set<KeptSignature>) { rows -= gone }
+    }
+
     private fun TestScope.signer() = ToolboxSigner(
-        engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), online, backgroundScope, nowMs = { 1_797_811_200_000L },
+        engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), online, backgroundScope, kept, nowMs = { 1_797_811_200_000L },
     )
+
+    /** Known issue #1222: signed without a signal, then the app closed: "will sync" is still there when it opens again. */
+    @Test fun aSignatureKeptToSyncIsStillMarkedAfterARestart() = runTest {
+        online.value = false
+        sink.answerAtOnce = null
+        signer().sign(session, request)
+        val mark = PendingSignature("I1", "S1")
+        val opened = signer()
+        assertEquals(setOf(mark), opened.unconfirmed.value)
+        opened.checkKept(session, "p2", mapOf(mark to false))
+        opened.checkKept(session.copy(uid = "u2"), "p1", mapOf(mark to false))
+        assertEquals("another job, another person", setOf(mark), opened.unconfirmed.value)
+        opened.checkKept(session, "p1", mapOf(mark to true))
+        assertTrue(opened.unconfirmed.value.isEmpty() && kept.rows.isEmpty())
+        assertTrue("it arrived: nothing is told", told(opened).isEmpty())
+    }
+
+    /** iOS `PendingToolboxSignatureRules.overlay`'s `lost`: refused with the app closed, so the server's copy is not signed. */
+    @Test fun aSignatureLostWhileTheAppWasClosedIsToldOnce() = runTest {
+        online.value = false
+        sink.answerAtOnce = null
+        signer().sign(session, request)
+        val opened = signer()
+        repeat(2) { opened.checkKept(session, "p1", mapOf(PendingSignature("I1", "S1") to false)) }
+        assertEquals(listOf(ToolboxSignOutcome.LateFailed(null, lost = true)), told(opened))
+        assertTrue(told(signer()).isEmpty())
+    }
+
+    /** Its own answer is still coming: the server's copy without it says nothing yet. */
+    @Test fun aSignatureOfThisRunIsNeverCalledLost() = runTest {
+        online.value = false
+        sink.answerAtOnce = null
+        val signer = signer()
+        signer.sign(session, request)
+        signer.checkKept(session, "p1", mapOf(PendingSignature("I1", "S1") to false))
+        assertEquals(setOf(PendingSignature("I1", "S1")), signer.unconfirmed.value)
+        assertTrue(told(signer).isEmpty())
+        sink.finish!!(null)
+        assertTrue(signer.unconfirmed.value.isEmpty() && kept.rows.isEmpty())
+    }
+
+    /** Refused with the page closed and the app closed after it: the next run tells it still. */
+    @Test fun aRefusalNobodyWasToldOfOutlastsTheApp() = runTest {
+        online.value = false
+        sink.answerAtOnce = null
+        signer().sign(session, request)
+        sink.finish!!(Refusal("permission-denied"))
+        testScheduler.runCurrent()
+        val opened = signer()
+        opened.checkKept(session, "p1", mapOf(PendingSignature("I1", "S1") to false))
+        assertEquals(listOf(ToolboxSignOutcome.LateFailed(null, lost = true)), told(opened))
+        assertTrue(kept.rows.isEmpty())
+    }
+
+    @Test fun aSignatureAnsweredAtOnceIsNotKept() = runTest {
+        signer().sign(session, request)
+        assertTrue(kept.rows.isEmpty())
+    }
+
+    private fun TestScope.told(signer: ToolboxSigner) = mutableListOf<ToolboxSignOutcome.LateFailed>().also { list ->
+        val page = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { signer.lateFailures("u1", "p1").collect { list += it } }
+        testScheduler.runCurrent()
+        page.cancel()
+    }
 
     @Test fun aSignatureIsOnePartialUpdateOfTheJobsDocument() = runTest {
         assertEquals(ToolboxSignOutcome.Saved, signer().sign(session, request))
