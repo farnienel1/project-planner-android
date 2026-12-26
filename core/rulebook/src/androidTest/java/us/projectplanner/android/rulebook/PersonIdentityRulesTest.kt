@@ -78,9 +78,10 @@ class PersonIdentityRulesTest {
                 "staffRows":[{"collection":"operatives","id":"op1","email":"sam@x.test"},{"collection":"managers","id":"m1","email":"sam.lee@x.test"},{"collection":"managers","id":"m2","email":null}],
                 "nowMs":1798110000000}""",
         )
-        // 1.186.0: within one company an email belongs to one user.
+        // 1.186.0: within one company an email belongs to one user; said in one sentence since 1.194.2.
         val taken = answered(engine.personIdentityWrites(input)) as PersonIdentityPlan.Refused
-        assertTrue(taken.message, "sam.lee@x.test" in taken.message)
+        assertEquals("This email has already been used within this organisation.", taken.message)
+        assertEquals(engine.constantText("EMAIL_ALREADY_USED_MESSAGE"), taken.message)
         // Their own other login, which names the old id, is not somebody else.
         val own = objOf("""{"sameEmailAccounts":[{"id":"kim","email":"sam.lee@x.test","passwordSet":true,"formerUserIds":["U1"]}]}""")
         val plan = answered(engine.personIdentityWrites(JsonObject(input + own))) as PersonIdentityPlan.Writes

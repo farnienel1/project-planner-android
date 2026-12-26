@@ -110,7 +110,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: ./gradlew --console=plain :core:rulebook:connectedDebugAndroidTest :core:data:connectedDebugAndroidTest
+          script: ./gradlew --console=plain --continue :core:rulebook:connectedDebugAndroidTest :core:data:connectedDebugAndroidTest
       - name: Show the failed tests
         # The reports are only in the artifact; print each failure's name and message in the log too.
         if: failure()
