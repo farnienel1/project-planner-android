@@ -737,6 +737,27 @@ class EditUserControllerTest {
         assertFalse(run.controller.closed.value)
     }
 
+    /** Rulebook 1.186.0: nobody knows yet whether they went. The words are shown, the page stays, and Delete pressed again asks once more and goes on. */
+    @Test
+    fun aDeleteNobodyKnowsTheEndOfKeepsThePageAndItsDelete() = runTest {
+        val deleting = FakeDeleting(UserDeleteResult.Unknown("NOT KNOWN YET"))
+        val run = startDeleting(deleting)
+        fun press() {
+            run.controller.askDelete()
+            runCurrent()
+            run.controller.confirmDelete()
+            runCurrent()
+        }
+        press()
+        assertEquals("NOT KNOWN YET", run.ui.blockingMessage)
+        assertTrue(run.ui.showsDelete)
+        assertFalse(run.controller.closed.value)
+        deleting.answer = UserDeleteResult.Deleted()
+        press()
+        assertEquals(2, deleting.deleted.size)
+        assertTrue(run.controller.closed.value)
+    }
+
     /**
      * Review of #315: the delete removes `users/{id}`, so the page's state turns NotFound while it runs. The page still
      * closes; a delete with nothing to say leaves no notice.

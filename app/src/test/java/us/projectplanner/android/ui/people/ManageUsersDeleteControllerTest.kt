@@ -226,10 +226,34 @@ class ManageUsersDeleteControllerTest {
             run.controller.confirm()
             runCurrent()
             assertEquals(message, run.controller.ui.value.error)
+            assertFalse("a failure is titled as one", run.controller.ui.value.unsure)
             assertFalse(run.controller.ui.value.busy)
             run.controller.errorShown()
             assertNull(run.controller.ui.value.error)
         }
+    }
+
+    /** Rulebook 1.186.0: a delete nobody knows the end of is told as no failure, and Delete can be pressed again. */
+    @Test
+    fun aDeleteNobodyKnowsTheEndOfIsNotCalledFailed() = runTest {
+        val deleting = FakeDeleting(UserDeleteResult.Unknown("NOT KNOWN YET"))
+        val run = start(deleting = deleting)
+        fun press() {
+            run.controller.longPress("o1")
+            runCurrent()
+            run.controller.chooseDelete()
+            runCurrent()
+            run.controller.confirm()
+            runCurrent()
+        }
+        press()
+        assertEquals(RowDeleteUi(error = "NOT KNOWN YET", unsure = true), run.controller.ui.value)
+        run.controller.errorShown()
+        assertEquals(RowDeleteUi(), run.controller.ui.value)
+        deleting.answer = UserDeleteResult.Deleted()
+        press()
+        assertEquals(listOf("o1", "o1"), deleting.deleted)
+        assertEquals(RowDeleteUi(), run.controller.ui.value)
     }
 
     @Test
