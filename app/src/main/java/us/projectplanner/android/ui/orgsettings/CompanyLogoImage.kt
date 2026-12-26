@@ -3,6 +3,8 @@ package us.projectplanner.android.ui.orgsettings
 import android.graphics.Bitmap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.ui.profile.OTHER_PHOTO_REDRAW
@@ -33,7 +35,8 @@ internal object CompanyLogoImage {
     private const val JPEG = "image/jpeg"
     private const val PNG = "image/png"
 
-    fun prepare(source: File, sourceType: String?, maxBytes: Long, folder: File): LogoRedrawResult {
+    /** [shrinkPng] false: a PNG over [maxBytes] at its full size is [LogoRedrawResult.TooLarge], for the caller to have it made a JPEG. */
+    fun prepare(source: File, sourceType: String?, maxBytes: Long, folder: File, shrinkPng: Boolean = true): LogoRedrawResult {
         val jpeg = sourceType == JPEG
         val base = try {
             ProfilePhotoJpeg.redraw(source, OTHER_PHOTO_REDRAW.maxLongEdge, opaque = jpeg)
@@ -46,7 +49,10 @@ internal object CompanyLogoImage {
             val longest = max(base.width, base.height)
             // A PNG ignores the quality: each size is encoded once.
             val pngBySize = HashMap<Int?, ByteArray?>()
-            ProfilePhotoFit.fit(longest, maxBytes, OTHER_PHOTO_REDRAW) { maxDimension, quality ->
+            if (!jpeg && !shrinkPng) when (val png = encode(base, longest, null, Bitmap.CompressFormat.PNG, 100)) {
+                null -> ProfilePhotoFit.Result.EncodeFailed
+                else -> if (png.size <= maxBytes) ProfilePhotoFit.Result.Fits(png) else ProfilePhotoFit.Result.TooLarge
+            } else ProfilePhotoFit.fit(longest, maxBytes, OTHER_PHOTO_REDRAW) { maxDimension, quality ->
                 if (jpeg) encode(base, longest, maxDimension, Bitmap.CompressFormat.JPEG, quality)
                 else pngBySize.getOrPut(maxDimension) { encode(base, longest, maxDimension, Bitmap.CompressFormat.PNG, 100) }
             }
@@ -99,16 +105,23 @@ internal fun sweepStaleLogoPicks(folder: File, held: File?, nowMs: Long) {
 
 /**
  * [LogoRedraw] on the phone: [CompanyLogoImage] off the main thread, the redrawn copy in [folder]. Cancelled while it
- * draws (the pick discarded or replaced), a copy it made is deleted.
+ * draws (the pick discarded or replaced), a copy it made is deleted. One photo is drawn at a time in the whole app: several
+ * large ones picked together would not fit in the phone's memory.
  */
-internal class PhoneLogoRedraw(private val folder: () -> File) : LogoRedraw {
+internal class PhoneLogoRedraw(private val folder: () -> File, private val shrinkPng: Boolean = true) : LogoRedraw {
     override suspend fun redraw(source: File, sourceType: String?, maxBytes: Long): LogoRedrawResult {
         var made: LogoRedrawResult? = null
         return try {
-            withContext(Dispatchers.Default) { CompanyLogoImage.prepare(source, sourceType, maxBytes, folder()).also { made = it } }
+            withContext(Dispatchers.Default) {
+                oneAtATime.withLock { CompanyLogoImage.prepare(source, sourceType, maxBytes, folder(), shrinkPng).also { made = it } }
+            }
         } catch (e: CancellationException) {
             (made as? LogoRedrawResult.Ready)?.source?.file?.delete()
             throw e
         }
+    }
+
+    private companion object {
+        val oneAtATime = Mutex()
     }
 }

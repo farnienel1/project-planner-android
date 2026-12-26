@@ -53,7 +53,10 @@ import us.projectplanner.android.rulebook.VariationCostInput
 import us.projectplanner.android.rulebook.VariationTwinWarning
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.files.AttachmentIntake
-import us.projectplanner.android.ui.pay.claims.LocationStrip
+import us.projectplanner.android.ui.files.FakeRedraw
+import us.projectplanner.android.ui.files.PLACE
+import us.projectplanner.android.ui.files.photoWithPlace
+import us.projectplanner.android.ui.files.pickChecks
 
 /**
  * The variation form and the status control (parity A52, iOS `VariationEditorSheet`). [Rules] stands in for the rulebook
@@ -189,14 +192,16 @@ class VariationEditorControllerTest {
 
     private fun TestScope.controller(page: VariationsPage = this@VariationEditorControllerTest.page, scope: CoroutineScope = backgroundScope, session: Session = this@VariationEditorControllerTest.session): VariationEditorController {
         var id = 0
-        val intake = AttachmentIntake(files, "variation_evidence", { _, _ -> LocationStrip.Clean }, "location", UnconfinedTestDispatcher(testScheduler))
+        val intake = AttachmentIntake(files, "variation_evidence", redraw, "This photo could not be read.", UnconfinedTestDispatcher(testScheduler), jpegOnly = true)
         return VariationEditorController(rules, saving, scope, session, VariationEvidenceTools(files, files, files, intake), newId = { "N${++id}" }).apply { setPage(page) }
     }
 
     /** Uploads and evidence saves that answer as told: a file goes up at "up/{name}" and onto the variation. */
     private class Files : AttachmentUploads, StoredFileRemover, VariationEvidenceSaving {
         val sent = mutableListOf<Pair<AttachmentPlace, String>>()
+        val bytes = mutableListOf<String>()
         val back = mutableListOf<String>()
+        override fun picks(kind: String) = pickChecks { check(kind, it) }
         val linked = mutableListOf<Pair<String, List<String>>>()
         val removed = mutableListOf<Pair<String, String>>()
         val deleted = mutableListOf<Pair<String, Long?>>()
@@ -212,6 +217,8 @@ class VariationEditorControllerTest {
             assertEquals(60_000L, stallMs)
             hold?.await()
             sent += place to source.fileName
+            // One that went from the phone meanwhile has none.
+            if (source.file.exists()) bytes += source.file.readText()
             return goesUp(source.fileName)
         }
         override fun takeBack(session: Session, files: List<StoredUpload>) { back += files.map { it.path } }
@@ -223,6 +230,7 @@ class VariationEditorControllerTest {
         override suspend fun removeEvidence(session: Session, variationId: String, evidenceId: String, jobId: String?): VariationSave { removed += variationId to evidenceId; return removal }
     }
     private val files = Files()
+    private val redraw = FakeRedraw()
     private fun photo(name: String) = UploadSource(File.createTempFile("evidence", ".jpg").apply { deleteOnExit(); writeBytes(byteArrayOf(1, 2, 3)) }, name, "image/jpeg", photo = true)
 
     private val VariationEditorController.ui get() = editor.value!!
@@ -1051,8 +1059,27 @@ class VariationEditorControllerTest {
         assertNull(c.editor.value)
         assertEquals(listOf("wall.jpg", "roof.jpg").map { AttachmentPlace.Variation("j1") to it }, files.sent)
         assertEquals(listOf("NEW-1" to listOf("up/wall.jpg", "up/roof.jpg")), files.linked)
-        assertFalse("this phone's copies are deleted", wall.file.exists() || roof.file.exists())
+        assertFalse("this phone's copies are deleted", listOf(wall, roof).any { it.file.exists() || redraw.of(it).exists() })
         assertTrue(files.back.isEmpty())
+    }
+
+    /** A photo with the place it was taken goes up without it, a HEIC's too, as a JPEG; one the phone can't read is refused. */
+    @Test fun aPhotoGoesUpWithoutThePlaceItWasTaken() = test {
+        val c = controller()
+        c.openNew()
+        c.setHeading("Extra lighting")
+        listOf("wall.heic", "roof.png").forEach { c.pickEvidence(photoWithPlace(it)) }
+        redraw.unreadable = { true }
+        val broken = photoWithPlace("door.heic")
+        c.pickEvidence(broken)
+        assertEquals(VariationEditorError.Words("This photo could not be read."), c.ui.error)
+        assertEquals(listOf("wall.jpg" to true, "roof.jpg" to true), c.names)
+        assertFalse(broken.file.exists())
+        saving.answer = VariationSave.Saved("NEW-1")
+        c.save()
+        assertEquals(listOf("wall.jpg", "roof.jpg"), files.sent.map { it.second })
+        assertEquals("both photos were read", 2, files.bytes.size)
+        assertTrue(files.bytes.none { PLACE in it })
     }
 
     @Test fun aVariationThatIsNotSavedSendsNoFiles() = test {
@@ -1065,9 +1092,9 @@ class VariationEditorControllerTest {
         c.save()
         assertEquals(VariationEditorError.Words("No permission."), c.ui.error)
         assertTrue(files.sent.isEmpty())
-        assertTrue("kept to try again with", wall.file.exists())
+        assertTrue("kept to try again with", redraw.of(wall).exists())
         c.cancel()
-        assertFalse(wall.file.exists())
+        assertFalse(wall.file.exists() || redraw.of(wall).exists())
     }
 
     /** iOS: "The variation was saved. One file did not upload.", and the form stays open on the saved variation. */
@@ -1135,7 +1162,7 @@ class VariationEditorControllerTest {
         c.pickEvidence(extra)
         assertEquals(3, c.ui.evidence.size)
         assertEquals(VariationToast.EvidenceFull(3), c.ui.toast)
-        assertFalse(extra.file.exists())
+        assertFalse(extra.file.exists() || redraw.of(extra).exists())
         assertEquals(0, c.evidenceRoom(1))
     }
 
@@ -1199,7 +1226,7 @@ class VariationEditorControllerTest {
         c.pickEvidence(wall)
         c.removeEvidence(c.ui.evidence.single().id)
         assertEquals(3, files.removed.size)
-        assertFalse(wall.file.exists())
+        assertFalse(wall.file.exists() || redraw.of(wall).exists())
     }
 
     /** As the save itself: closing the form does not stop files on their way, and what went wrong is said over the page. */
@@ -1215,11 +1242,11 @@ class VariationEditorControllerTest {
         c.save()
         assertTrue(c.ui.busy)
         c.cancel()
-        assertTrue("still being sent", wall.file.exists())
+        assertTrue("still being sent", redraw.of(wall).exists())
         files.hold!!.complete(Unit)
         assertEquals(1, files.linked.size)
         assertEquals(listOf("up/wall.jpg"), files.back)
-        assertFalse(wall.file.exists())
+        assertFalse(wall.file.exists() || redraw.of(wall).exists())
         assertEquals(VariationAlert(VariationAlert.About.SAVE, VariationEditorError.SavedWithoutFiles(1, VariationEditorError.Words("No permission."))), c.alert.value)
     }
 
@@ -1259,7 +1286,7 @@ class VariationEditorControllerTest {
         assertEquals(listOf("Scaffolder", "Electrician", "Plumber", "Roofer"), back.ui.trades)
         assertTrue("saved with the variation, not before", saving.savedNow.isEmpty())
         // One of the photos is gone from the phone: only that one is left out, and the form says so.
-        roof.file.delete()
+        redraw.of(roof).delete()
         val without = again(c)
         assertEquals(listOf("wall.jpg" to true), without.names)
         assertEquals(VariationEditorError.Words("This file could not be read."), without.ui.error)

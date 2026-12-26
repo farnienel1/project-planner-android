@@ -40,9 +40,11 @@ import us.projectplanner.android.rulebook.orgComplianceDocTypeLabel
 import us.projectplanner.android.rulebook.orgComplianceExpiryDayText
 import us.projectplanner.android.rulebook.orgComplianceShareLinksHeading
 import us.projectplanner.android.ui.files.FilledFile
+import us.projectplanner.android.ui.files.PreparedPick
+import us.projectplanner.android.ui.files.preparePick
+import us.projectplanner.android.ui.orgsettings.LogoRedraw
 import us.projectplanner.android.ui.files.asFilled
 import us.projectplanner.android.ui.files.readFilled
-import us.projectplanner.android.ui.pay.claims.LocationStrip
 import java.io.File
 
 /** What the form is doing (iOS `OrgComplianceFormMode`). */
@@ -63,7 +65,7 @@ sealed interface ComplianceFormMode {
     val needsFile: Boolean get() = this !is Edit
 }
 
-/** A file picked for the form: the copy on disk and the name the picker gave. */
+/** A file picked for the form: the copy to upload (of a photo: its redraw) and the name the picker gave. */
 data class PickedComplianceFile(val source: UploadSource, val name: String)
 
 /** A problem the form or the page shows. The screen words each one. */
@@ -89,8 +91,8 @@ sealed interface ComplianceProblem {
     /** Web "{title} could not be opened." (the link was not one `safeExternalUrl` accepts). */
     data class ZipCannotOpen(val title: String) : ComplianceProblem
 
-    /** A JPEG, PNG or WebP whose location could not be removed ([LocationStrip.Failed]): the claims wording, never uploaded. */
-    data object LocationNotRemoved : ComplianceProblem
+    /** A photo the phone cannot read or draw again: never uploaded as picked (iOS `StorageUploadPolicy.photoReadFailedMessage`). */
+    data object PhotoUnreadable : ComplianceProblem
 }
 
 /** The form's fields as typed (iOS `OrgComplianceDocumentForm`'s state). [expiresOn] is a `YYYY-MM-DD` day. */
@@ -174,8 +176,8 @@ class ComplianceController(
     private val sharer: ComplianceSharer,
     private val session: Session,
     private val scope: CoroutineScope,
-    /** Removes a picked photo's location (`stripPhotoLocation`, as the claims form), by the rulebook-checked type. */
-    private val stripLocation: suspend (file: File, contentType: String) -> LocationStrip,
+    /** Draws a picked photo again, so where it was taken does not go up with it ([preparePick]). */
+    private val redraw: LogoRedraw,
     private val io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val _ui = MutableStateFlow(ComplianceUi())
@@ -202,7 +204,7 @@ class ComplianceController(
         ComplianceProblem.ChooseFile -> LateReason.Own(R.string.compliance_choose_file_first, about)
         is ComplianceProblem.SaveFailed ->
             problem.message?.takeIf { it.isNotBlank() }?.let { LateReason.Words(it, about) } ?: LateReason.Own(R.string.compliance_not_saved, about)
-        ComplianceProblem.LocationNotRemoved -> LateReason.Own(R.string.pay_claims_location_not_removed, about)
+        ComplianceProblem.PhotoUnreadable -> LateReason.Own(R.string.upload_photo_unreadable, about)
         is ComplianceProblem.ZipTooMany, is ComplianceProblem.ZipNotDownloaded, is ComplianceProblem.ZipCannotOpen, null -> null
     }
 
@@ -364,30 +366,26 @@ class ComplianceController(
         }
 
     /**
-     * Checks the picked copy (`uploadAllowed` for `org_compliance_document`), removes its location and keeps it,
-     * replacing an earlier pick. A copy whose location could not be removed is deleted and refused. Works while saving
+     * Makes the picked copy ready to upload ([preparePick]: `uploadAllowed` for `org_compliance_document`, a photo drawn
+     * again) and keeps it, replacing an earlier pick. A refused copy is deleted. Works while saving
      * too, as iOS (owner decision 14 Dec, Q-compliance): the earlier pick is then deleted only if the save is not
      * uploading it ([uploading]); the save deletes it when it ends (known issue #138). [pickedFor]: [pickStarted]'s answer.
      */
     fun pick(file: PickedComplianceFile, pickedFor: Int = picks) {
         scope.launch {
-            val problem = when (val checked = editor.checkFile(file.source)) {
-                is UploadCheckResult.Allowed -> ComplianceProblem.LocationNotRemoved.takeIf { stripLocation(file.source.file, checked.contentType) == LocationStrip.Failed }
-                is UploadCheckResult.Refused -> ComplianceProblem.Words(checked.message)
-                UploadCheckResult.RulesUnavailable -> ComplianceProblem.RulesUnavailable
-            }
-            if (problem != null) {
-                delete(file)
-                pickFailed(problem, pickedFor)
-                return@launch
+            val ready = when (val made = preparePick(file.source, editor.picks, redraw)) {
+                is PreparedPick.Ready -> file.copy(source = made.source)
+                is PreparedPick.Refused -> return@launch pickFailed(ComplianceProblem.Words(made.message), pickedFor)
+                PreparedPick.Unreadable -> return@launch pickFailed(ComplianceProblem.PhotoUnreadable, pickedFor)
+                PreparedPick.RulesUnavailable -> return@launch pickFailed(ComplianceProblem.RulesUnavailable, pickedFor)
             }
             val earlier = _ui.value.form?.file
             if (_ui.value.form == null || pickedFor != picks) {
-                delete(file)
+                delete(ready)
                 return@launch
             }
-            _ui.update { ui -> ui.copy(form = ui.form?.copy(file = file, problem = null, reading = false)) }
-            earlier?.takeIf { it != file && it != uploading }?.let(::delete)
+            _ui.update { ui -> ui.copy(form = ui.form?.copy(file = ready, problem = null, reading = false)) }
+            earlier?.takeIf { it != ready && it != uploading }?.let(::delete)
         }
     }
 
@@ -435,8 +433,8 @@ class ComplianceController(
         val file = form.file
         if (form.mode.needsFile && file == null) return ComplianceProblem.ChooseFile
         val outcome = when (val mode = form.mode) {
-            is ComplianceFormMode.Add -> editor.add(session, section, details, file!!.source)
-            is ComplianceFormMode.Replace -> editor.replace(session, section, mode.entry.id, details, file!!.source)
+            is ComplianceFormMode.Add -> editor.add(session, section, details, file!!.source, file.name)
+            is ComplianceFormMode.Replace -> editor.replace(session, section, mode.entry.id, details, file!!.source, file.name)
             is ComplianceFormMode.Edit -> editor.update(session, section, mode.entry.id, details)
         }
         Feedback.saved(FeedbackOutcomes.compliance(outcome))

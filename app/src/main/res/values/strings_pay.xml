@@ -233,8 +233,8 @@
     <!-- iOS's exact words for a file the rulebook could not check (`uploadNoAnswerMessage`, ClaimEvidenceEditor.swift:183/195): no retry button on either app; "Try again" means pick the file again. -->
     <string name="pay_claims_photo_unreadable">This photo could not be read.</string>
     <string name="pay_claims_file_not_checked">This file could not be checked. Try again.</string>
-    <!-- Android only (known issue #71): no rulebook words for a photo whose location could not be removed. -->
-    <string name="pay_claims_location_not_removed">This photo\'s location could not be removed, so it was not added. Try another photo.</string>
+    <!-- iOS `StorageUploadPolicy.photoReadFailedMessage`: a photo the phone cannot read is refused, on every page a file is picked for. -->
+    <string name="upload_photo_unreadable">This photo could not be read. Use a JPEG, PNG, HEIC or WebP photo.</string>
     <!-- Android only: no app can take a photo (as job_maps_unavailable; known issue #71). -->
     <string name="pay_claims_no_camera">No app on this phone can take photos.</string>
     <string name="pay_claims_ok">OK</string>
