@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.PayrunPeriods
 import us.projectplanner.android.rulebook.PayrunSnapshotTexts
@@ -78,7 +79,7 @@ class PayrunSnapshotData(
     private val orgId = session.organizationId
     val builder = PayrunSnapshotBuilder(engine, zone)
     /** `privatePay` not read yet, or not to be had, is never "off": pay on the users documents would then be shown as theirs. */
-    private val overlay = RosterPayOverlay(engine, listener, session, platformConfig, waitMs, unreadSwitchIsOff = false)
+    private val overlay = RosterPayOverlay(engine, listener, session, platformConfig, waitMs, unreadSwitchIsOff = false, visitorsToo = true)
 
     val load: Flow<PayrunSnapshotLoad> = flow {
         when (engine.canOpenWeeklyReport(session.userDocument)) {
@@ -202,7 +203,10 @@ class PayrunSnapshotData(
             todayKey = b.today, nowMs = Instant.parse(b.nowIso).toEpochMilli(),
             bookingsLoadedFrom = downloaded.value?.takeIf { fromServer }?.ifEmpty { "all" },
         ) ?: return PayrunSnapshotLoad.RulesUnavailable
-        val input = builder.input(organization, people, viewer, subjects, changes.sheets, stored, labour.items, site.items, jobs.items, b.operatives, orgId)
+        // Nobody chose their employment type here: "Not set", never self-employed (RULEBOOK §8, 1.189.0).
+        val noType = engine.idsWithoutType(session, b.users.map { it to builder.profileOf(it, bySubject) }) ?: return PayrunSnapshotLoad.RulesUnavailable
+        val roster = people.map { if (it.text("id") in noType) JsonObject(it + ("employmentTypeNotChosen" to JsonPrimitive(true))) else it }
+        val input = builder.input(organization, roster, viewer, subjects, changes.sheets, stored, labour.items, site.items, jobs.items, b.operatives, orgId)
             ?: return PayrunSnapshotLoad.RulesUnavailable
         return PayrunSnapshotLoad.Ready(
             PayrunSnapshot(texts, periods, b.today, input, changes.unreadPersonIds, downloaded.value,
@@ -213,8 +217,31 @@ class PayrunSnapshotData(
         )
     }
 
-    /** The roster's pay profiles while `privatePay` is on ([RosterPayOverlay], shared with Manage Users). */
-    private fun profiles(b: PayData.Base): Flow<RosterPayProfiles> = overlay.profiles(b.users, b.organization)
+    /** The roster's pay profiles, everybody's while `privatePay` is on ([RosterPayOverlay], shared with Manage Users). */
+    private fun profiles(b: PayData.Base): Flow<RosterPayProfiles> = overlay.profiles(b.users, b.organization).flatMapLatest { settled(b, it) }
+
+    /**
+     * [state] once the pay of everybody whose own company is another one is known ([RosterPayProfiles.Read.kept]): the ids the
+     * server did not answer for among others are asked for alone, and login ids from before ([OwnPayProfile]). Pay that was refused
+     * or could not be read stops the Snapshot as everybody's does, and is never "no pay".
+     */
+    private suspend fun settled(b: PayData.Base, state: RosterPayProfiles): Flow<RosterPayProfiles> {
+        val kept = (state as? RosterPayProfiles.Read)?.kept ?: return flowOf(state)
+        if (state.waiting) return flowOf(RosterPayProfiles.Loading)
+        val visitors = b.users.filter { it.text("id") in kept }
+        if (visitors.isEmpty()) return flowOf(state)
+        val reader = OwnPayProfile(engine, listener, orgId)
+        val waited = flow { emit(false); delay(waitMs); emit(true) }
+        return combine(combine(visitors.map { reader.read(it, state) }) { it.toList() }, waited) { answers, over ->
+            val pays = answers.filterNotNull()
+            when {
+                pays.size < answers.size -> RosterPayProfiles.RulesUnavailable
+                pays.any { it.refused || it.failed || over && !it.loaded } -> RosterPayProfiles.Unavailable(offline = true)
+                pays.any { !it.loaded } -> RosterPayProfiles.Loading
+                else -> state.copy(bySubject = state.bySubject + pays.mapNotNull { it.profile }.associateBy { it.text("subjectId").orEmpty() })
+            }
+        }.distinctUntilChanged()
+    }
 }
 
 /** The first organisation day every one of [lists] holds: `""` for every day, null while a download is not known. */

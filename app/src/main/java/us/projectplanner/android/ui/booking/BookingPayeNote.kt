@@ -30,7 +30,7 @@ fun followPayeNote(
     controller: BookingEditorController,
 ): Job = scope.launch {
     val target = controller.target
-    if (pay.isPaye(session.organizationId, session.user, target.booking, target.dayKey, users, operatives, session.timeZone) == true) {
+    if (pay.isPaye(session, target.booking, target.dayKey, users, operatives) == true) {
         controller.setPayeNote(engine.textConstant(PAYE_NOTE))
     }
 }

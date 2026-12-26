@@ -46,9 +46,18 @@ sealed interface RosterPayProfiles {
      * [answered] null: every profile of the company was read, so somebody who is not in [bySubject] has none. Else this viewer
      * may see only some people's pay and each was asked for alone: these are the ids the server answered for. Nobody else's pay
      * is known, whether it was refused, did not arrive or was never asked for, and none of that is "no profile".
+     * [kept] null: this company keeps everybody's pay on its own profiles (`privatePay` is on). Else the switch is off and these
+     * are the only people whose pay it keeps there, the ones whose own company is another one (`payKeptInCompanyProfile`):
+     * everybody else's is on their users document ([offFor]). [waiting]: the server may still answer for some of them.
      */
-    data class Read(val bySubject: Map<String, JsonObject>, val answered: Set<String>? = null) : RosterPayProfiles
+    data class Read(
+        val bySubject: Map<String, JsonObject>, val answered: Set<String>? = null, val kept: Set<String>? = null, val waiting: Boolean = false,
+    ) : RosterPayProfiles
 }
+
+/** Whether the pay of the person [id] is on their users document, as this company keeps none for them on a pay profile. */
+internal fun RosterPayProfiles.offFor(id: String?): Boolean =
+    this == RosterPayProfiles.Off || this is RosterPayProfiles.Read && kept != null && id !in kept
 
 /**
  * The private-pay overlay of the whole roster (iOS `UserStore.schedulePrivatePayOverlay` /
@@ -61,6 +70,8 @@ sealed interface RosterPayProfiles {
  * @param platformConfig `platformConfig/app` with where it came from, for the `privatePay` switch.
  * @param unreadSwitchIsOff false: a switch nobody could read is [RosterPayProfiles.Unavailable], never "off" (web
  *   `ownPayState`: `failed`; iOS `SecuritySwitchContext.hasRead`), for a page that decides on somebody's pay type.
+ * @param visitorsToo also with `privatePay` off, read the pay this company keeps for people whose own company is another one
+ *   ([RosterPayProfiles.Read.kept]; RULEBOOK §8, 1.189.0). False: a caller that does not take [offFor] into account yet.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RosterPayOverlay(
@@ -70,6 +81,7 @@ class RosterPayOverlay(
     private val platformConfig: Flow<PlatformConfigSnapshot>,
     private val waitMs: Long = ComplianceData.OFFLINE_WAIT_MS,
     private val unreadSwitchIsOff: Boolean = true,
+    private val visitorsToo: Boolean = false,
 ) {
     private val orgId = session.organizationId
     private val builder = PayrunSnapshotBuilder(engine, session.timeZone)
@@ -105,7 +117,7 @@ class RosterPayOverlay(
                 Unknown -> flowOf(if (unreadSwitchIsOff) RosterPayProfiles.Loading else RosterPayProfiles.SwitchLoading)
                 is RosterPayProfiles.Unavailable -> flowOf(on)
                 null -> flowOf(RosterPayProfiles.RulesUnavailable)
-                false -> flowOf(RosterPayProfiles.Off)
+                false -> if (visitorsToo) readVisitors(users, organization, only) else flowOf(RosterPayProfiles.Off)
                 else -> flow { emit(RosterPayProfiles.Loading); emitAll(readProfiles(users, organization, only)) }
             }
         }.distinctUntilChanged()
@@ -118,22 +130,55 @@ class RosterPayOverlay(
 
     private data object Unknown
 
-    private suspend fun readProfiles(users: List<JsonObject>, organization: JsonObject, only: Set<String>?): Flow<RosterPayProfiles> {
+    /** The profiles collection, and the ids the viewer's plan names there: null for the whole collection. */
+    private class ProfilePlan(val collection: String, val ids: List<String>?)
+
+    /** `payProfileReadPlan` of the viewer for [only] of [users] (null: everybody), with this company's line managers on the rows. Null: no answer. */
+    private suspend fun plan(users: List<JsonObject>, organization: JsonObject, only: Set<String>?): ProfilePlan? {
         val creator = organization.text("creatorUserId")
         // The users reader takes the organisation's leave defaults, as iOS (known issue #119).
         val leaveDefaults = organizationAnnualLeaveDefaultsMap(organization)
-        val people = builder.people(users, null, orgId, creator, leaveDefaults) ?: return flowOf(RosterPayProfiles.RulesUnavailable)
+        val people = builder.people(users, null, orgId, creator, leaveDefaults) ?: return null
         val viewer = people.firstOrNull { it.text("id") == session.uid }
             ?: builder.people(listOf(session.user), null, orgId, creator, leaveDefaults)?.singleOrNull()
-            ?: return flowOf(RosterPayProfiles.RulesUnavailable)
-        val plan = engine.payProfileReadPlan(viewer, if (only == null) people else people.filter { it.text("id") in only }, people) ?: return flowOf(RosterPayProfiles.RulesUnavailable)
-        val collection = engine.textConstant("PAY_PROFILES_COLLECTION") ?: return flowOf(RosterPayProfiles.RulesUnavailable)
-        // One document each, in the order [PlannedRows.sources] answers for them; null: the whole collection.
-        val ids = when (plan.text("kind")) {
-            "all" -> null
-            "documents" -> (plan["ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty().filter { it.isNotEmpty() && '/' !in it }
-            else -> return flowOf(RosterPayProfiles.RulesUnavailable)
+            ?: return null
+        val plan = engine.payProfileReadPlan(viewer, if (only == null) people else people.filter { it.text("id") in only }, people) ?: return null
+        val collection = engine.textConstant("PAY_PROFILES_COLLECTION") ?: return null
+        return when (plan.text("kind")) {
+            "all" -> ProfilePlan(collection, null)
+            "documents" -> ProfilePlan(collection, (plan["ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty().filter { it.isNotEmpty() && '/' !in it })
+            else -> null
         }
+    }
+
+    /**
+     * `privatePay` is off, so everybody's pay is on their users document, but for the people whose own company is another one
+     * (`payKeptInCompanyProfile`): what this company pays them is on its own profiles. Only theirs are read, one document
+     * each, the ones the viewer's plan names; nobody else waits for them. Nobody like that: [RosterPayProfiles.Off].
+     */
+    private suspend fun readVisitors(users: List<JsonObject>, organization: JsonObject, only: Set<String>?): Flow<RosterPayProfiles> {
+        val asked = if (only == null) users else users.filter { it.text("id") in only }
+        val kept = engine.payKeptHere(orgId, asked, privatePay = false) { ownCompanyOf(session, it) } ?: return flowOf(RosterPayProfiles.RulesUnavailable)
+        if (kept.isEmpty()) return flowOf(RosterPayProfiles.Off)
+        val plan = plan(users, organization, kept) ?: return flowOf(RosterPayProfiles.RulesUnavailable)
+        val ids = plan.ids?.filter { it in kept } ?: kept.filter { it.isNotEmpty() && '/' !in it }
+        if (ids.isEmpty()) return flowOf(RosterPayProfiles.Read(emptyMap(), answered = emptySet(), kept = kept))
+        return flow {
+            emit(RosterPayProfiles.Read(emptyMap(), answered = emptySet(), kept = kept, waiting = true))
+            emitAll(combine(listener.listen(orgId, listOf(PlannedQuery.Documents(plan.collection, ids))).distinctUntilChanged(), waited()) { rows, waited ->
+                val answered = ids.filterIndexedTo(LinkedHashSet()) { i, _ -> rows.source(i) == SourceAnswer.Server }
+                val found = engine.parsePayProfiles(rows.documents.filter { it.id in answered }) ?: return@combine RosterPayProfiles.RulesUnavailable
+                val waiting = !waited && ids.indices.any { rows.source(it) == SourceAnswer.Waiting }
+                RosterPayProfiles.Read(found.associateBy { it.text("subjectId").orEmpty() }, answered, kept, waiting)
+            })
+        }
+    }
+
+    private suspend fun readProfiles(users: List<JsonObject>, organization: JsonObject, only: Set<String>?): Flow<RosterPayProfiles> {
+        val plan = plan(users, organization, only) ?: return flowOf(RosterPayProfiles.RulesUnavailable)
+        val collection = plan.collection
+        // One document each, in the order [PlannedRows.sources] answers for them; null: the whole collection.
+        val ids = plan.ids
         val rows: Flow<PlannedRows> = when {
             ids == null -> listener.listen(orgId, listOf(PlannedQuery.All(collection)))
             ids.isEmpty() -> flowOf(PlannedRows(emptyList(), false, 0))
