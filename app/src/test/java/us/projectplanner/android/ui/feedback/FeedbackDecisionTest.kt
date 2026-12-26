@@ -87,7 +87,7 @@ class FeedbackDecisionTest {
         assertNull(FeedbackDecision.booking(BookingEditResult.NothingToSave, e))
         assertNull("the account that asked is gone: no sound for the one signed in now", FeedbackDecision.booking(BookingEditResult.AccountChanged, e))
         listOf(
-            BookingEditResult.NotAllowed,
+            BookingEditResult.NotAllowed("not yours"),
             BookingEditResult.RulesUnavailable,
             BookingEditResult.Refused("no"),
             BookingEditResult.OnlineOnly("offline"),

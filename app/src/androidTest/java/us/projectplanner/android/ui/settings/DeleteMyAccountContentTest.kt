@@ -99,7 +99,7 @@ class DeleteMyAccountContentTest {
     }
 
     private val bea = SuperAdminSuccessor("b1", "Bea Boss", "bea@x.test")
-    private val choosing = DeleteAccountForm().withStart(DeletionStart.Handover(handover, SuperAdminChange(listOf(bea, SuperAdminSuccessor("c1", "", "cal@x.test")), "You need another administrator first.")))
+    private val choosing = DeleteAccountForm().withStart(DeletionStart.Handover(handover, SuperAdminChange(listOf(bea, SuperAdminSuccessor("c1", "", "cal@x.test")), "You need another administrator first.", "The rulebook's line.")))
 
     /** A Super Admin chooses the next one here: the same list and question as Edit user, then the button comes. */
     @Test fun theNextSuperAdminIsChosenHere() {
@@ -112,7 +112,7 @@ class DeleteMyAccountContentTest {
         }
         rule.setContent { DeleteMyAccountContent(form, blocked = null, onBack = {}, actions = DeleteAccountActions(superAdmin = actions)) }
         scrollTo("deleteMyAccount.changeSuperAdminRow")
-        rule.onNodeWithTag("deleteMyAccount.changeSuperAdminRow").assertTextEquals("Change Super Admin", "Pick another administrator to take over.").performClick()
+        rule.onNodeWithTag("deleteMyAccount.changeSuperAdminRow").assertTextEquals("Change Super Admin", "The rulebook's line.").performClick()
         rule.onNodeWithTag("deleteMyAccount.superAdminPicker.person.c1").assertTextEquals("cal@x.test")
         rule.onNodeWithTag("deleteMyAccount.superAdminPicker.person.b1").assertTextEquals("Bea Boss", "bea@x.test").performClick()
         rule.onNodeWithTag("deleteMyAccount.changeSuperAdmin.message").assertTextEquals("Bea Boss will become the Super Admin. You will stay an administrator. Other permission toggles stay as they are.")
@@ -150,7 +150,7 @@ class DeleteMyAccountContentTest {
     }
 
     @Test fun nobodyToTakeOverSaysSoAndOfflineItCannotBeOpened() {
-        var form by mutableStateOf(DeleteAccountForm().withStart(DeletionStart.Handover(handover, SuperAdminChange(emptyList(), "You need another administrator first."))).copy(passing = PassingOn(picking = true)))
+        var form by mutableStateOf(DeleteAccountForm().withStart(DeletionStart.Handover(handover, SuperAdminChange(emptyList(), "You need another administrator first.", "The rulebook's line."))).copy(passing = PassingOn(picking = true)))
         var blocked by mutableStateOf<String?>(null)
         rule.setContent { DeleteMyAccountContent(form, blocked = blocked, onBack = {}) }
         rule.onNodeWithTag("deleteMyAccount.superAdminPicker.empty").assertTextEquals("You need another administrator first.")

@@ -335,6 +335,15 @@ suspend fun RulebookEngine.variationLabourLineFields(id: String, trade: String, 
 suspend fun RulebookEngine.variationLabourTwin(lines: List<JsonObject>, trade: String): Answered<String>? =
     refusal(call("variationLabourTwin", args(JsonArray(lines), JsonPrimitive(trade))).valueOrNull())
 
+/** What the box says when a trade is on the variation already: [bold], then [rest], which begins with its space. */
+data class VariationTwinWarning(val bold: String, val rest: String)
+
+/** `variationLabourTwinWarning(trade, hoursEach)` (1.187.0, #162): [hoursEach] of the line that is there. iOS: `CanonicalBusinessEngine.variationLabourTwinWarning`. */
+suspend fun RulebookEngine.variationLabourTwinWarning(trade: String, hoursEach: Double?): VariationTwinWarning? {
+    val row = call("variationLabourTwinWarning", args(JsonPrimitive(trade), JsonPrimitive(hoursEach))).valueOrNull() as? JsonObject ?: return null
+    return VariationTwinWarning(row["bold"].asText() ?: return null, row["rest"].asText() ?: return null)
+}
+
 /**
  * `variationLabourMergedLine(existing, added)`, "Merge": [existing] with its id and trade, as one operative with both
  * lines' hours. iOS: `VariationEditorSheet.commitLabour(.merge)`.

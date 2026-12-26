@@ -101,7 +101,7 @@ class SiteAuditReportFixturePdfTest {
             out.delete()
 
             // The app's writer: the rulebook's file name, or `SiteAudit.pdf` when it is too long for the file system.
-            val file = SiteAuditPdfFiles { File(context.cacheDir, "fixture-files") }.write(layout, widths, pictures, grey)!!
+            val file = SiteAuditPdfFiles { File(context.cacheDir, "fixture-files") }.write(layout, widths, pictures, grey, maxLongEdge = 1280)!!
             val fileName = want.text("fileName")!!
             val wantName = if (fileName.toByteArray(Charsets.UTF_8).size > SiteAuditPdfFiles.MAX_NAME_BYTES) SiteAuditPdfFiles.FALLBACK_NAME else fileName
             assertEquals("$name: file name", wantName, file.name)

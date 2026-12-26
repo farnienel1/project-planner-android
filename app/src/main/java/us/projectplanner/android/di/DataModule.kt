@@ -624,6 +624,7 @@ object DataModule {
         openOrganizationId = replayContext::openOrganizationId,
         lateRefusal = lateRefusals::refused,
         signedInUid = { Firebase.auth.currentUser?.uid },
+        accessNow = { session -> replayContext.current(session.organizationId, session.uid)?.bookingAccess() },
     )
 
     /**

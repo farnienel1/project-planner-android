@@ -213,7 +213,7 @@ class AppLockDeferralTest {
         box("REMINDER") { RemindOutcomeAlert(ToolboxRemindOutcome.Offline("REMINDER")) {} },
         box("SIGNATURE") { SignOutcomeAlert(ToolboxSignOutcome.Offline("SIGNATURE")) {} },
         box("PERSON DELETED") { ManageUsersDeleteNotice("PERSON DELETED") {} },
-        box("TIMESHEET MADE") { OwnDocumentDialogs(null, OwnDocumentActions(OwnDocumentWords("", "TIMESHEET MADE", ""), OwnDocumentUi(made = File("made.pdf")))) },
+        box("TIMESHEET MADE") { OwnDocumentDialogs(null, OwnDocumentActions(OwnDocumentWords("", "TIMESHEET MADE", "", ""), OwnDocumentUi(made = File("made.pdf")))) },
         box("PHOTOS MISSING") { MissingPhotosQuestion("PHOTOS MISSING", {}, {}) },
     )
 

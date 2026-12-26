@@ -42,6 +42,7 @@ import us.projectplanner.android.data.VariationView
 import us.projectplanner.android.data.VariationsPage
 import us.projectplanner.android.rulebook.VariationCostInput
 import us.projectplanner.android.rulebook.VariationHourShortcut
+import us.projectplanner.android.rulebook.VariationTwinWarning
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
@@ -330,7 +331,8 @@ class VariationEditorContentTest {
         reach("variationEditor.labour.commit").assertIsEnabled()
     }
 
-    private val sameTrade = full.copy(labourComposer = LabourComposer(open = true, trade = "Electrician", hours = "8", duplicateOf = "L1"))
+    private val sameTrade = full.copy(labourComposer = LabourComposer(open = true, trade = "Electrician", hours = "8", duplicateOf = "L1"),
+        figures = full.figures.copy(twinWarning = VariationTwinWarning("Electrician is already on this variation", " at 4 hrs each. Merge them into one line, or add a second line if this was a separate visit.")))
 
     /** iOS's amber box and its two buttons, in place of Cancel and Add. */
     @Test fun aTradeAlreadyThereAsksToAddSeparateOrMerge() {

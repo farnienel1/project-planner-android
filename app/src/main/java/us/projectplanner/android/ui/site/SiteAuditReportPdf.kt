@@ -34,12 +34,13 @@ class SiteAuditReportImages(private val engine: RulebookEngine, private val fetc
             throw e
         }
         FetchOutcome.RulesUnavailable -> PictureLoad.RulesUnavailable
-        else -> PictureLoad.Missing
+        is FetchOutcome.HttpStatus -> PictureLoad.Missing(got.code)
+        FetchOutcome.Unreachable, FetchOutcome.CannotOpen -> PictureLoad.Missing()
     }
 
     /** As [load], for a picture that is already a file of the report's own on this phone (a photo not uploaded yet). */
     suspend fun load(file: File): PictureLoad = try {
-        if (file.exists()) measure(file) else PictureLoad.Missing
+        if (file.exists()) measure(file) else PictureLoad.Missing()
     } catch (e: CancellationException) {
         file.delete()
         throw e
@@ -50,9 +51,9 @@ class SiteAuditReportImages(private val engine: RulebookEngine, private val fetc
         if (shown != null) return PictureLoad.Loaded(ReportPicture(file, shown.first, shown.second, drawable = true))
         val headBytes = engine.uploadDimensionHeadBytes() ?: return gone(file, PictureLoad.RulesUnavailable)
         val head = withContext(Dispatchers.IO) { runCatching { file.inputStream().use { input -> ByteArray(headBytes).let { it.copyOf(input.read(it).coerceAtLeast(0)) } } }.getOrNull() }
-            ?: return gone(file, PictureLoad.Missing)
+            ?: return gone(file, PictureLoad.Missing(SiteAuditReportController.OK))
         val header = engine.imageDimensionsFromHeader(head) ?: return gone(file, PictureLoad.RulesUnavailable)
-        val (w, h) = header.value ?: return gone(file, PictureLoad.Missing)
+        val (w, h) = header.value ?: return gone(file, PictureLoad.Missing(SiteAuditReportController.OK))
         return PictureLoad.Loaded(ReportPicture(file, w, h, drawable = false))
     }
 
@@ -79,7 +80,7 @@ class SiteAuditReportImages(private val engine: RulebookEngine, private val fetc
  * the layout gives none.
  */
 class SiteAuditPdfFiles(private val folder: () -> File) : ReportPdfWriter {
-    override suspend fun write(layout: DrawingLayout, textWidths: List<Double>, pictures: Map<String, File>, missingPictureFill: String): File? =
+    override suspend fun write(layout: DrawingLayout, textWidths: List<Double>, pictures: Map<String, File>, missingPictureFill: String, maxLongEdge: Int): File? =
         withContext(Dispatchers.IO) {
             val dir = File(folder(), "site-audit-${UUID.randomUUID()}")
             val named = layout.fileName?.takeIf { it.isNotBlank() && !it.contains('/') && it.toByteArray(Charsets.UTF_8).size <= MAX_NAME_BYTES }
@@ -88,7 +89,7 @@ class SiteAuditPdfFiles(private val folder: () -> File) : ReportPdfWriter {
                 val file = File(dir, name)
                 try {
                     dir.mkdirs()
-                    LayoutOpPdf(pictures, missingPictureFill) { decodeForReport(it) }.write(layout, textWidths, file)
+                    LayoutOpPdf(pictures, missingPictureFill) { decodeForReport(it, maxLongEdge) }.write(layout, textWidths, file)
                     return@withContext file
                 } catch (e: CancellationException) {
                     dir.deleteRecursively()
@@ -110,18 +111,14 @@ class SiteAuditPdfFiles(private val folder: () -> File) : ReportPdfWriter {
         /** The longest file name Android's file systems take, in UTF-8 bytes. */
         const val MAX_NAME_BYTES = 255
 
-        /**
-         * The longest side, in pixels, of a photo drawn into the report: iOS `SiteAuditMediaProcessor.pdfMaxPixelDimension`
-         * (720; web draws up to 1600). A presentation size, not a rulebook answer: the rulebook exports no PDF photo cap
-         * yet (asked in P130 (f), known issue #77).
-         */
-        const val PHOTO_MAX_PIXELS = 720
+        /** The longest side, in pixels, of a company logo drawn into a PDF: a presentation size. A photo's is `SITE_AUDIT_PDF_PHOTO_SPEC`. */
+        const val LOGO_MAX_PIXELS = 720
 
         /**
          * Decodes [file] with its longer side at most [maxSide] pixels, turned upright by its EXIF orientation: sampled
          * down by `inSampleSize`, then scaled exactly, with each in-between bitmap let go. Null when it cannot be decoded.
          */
-        fun decodeForReport(file: File, maxSide: Int = PHOTO_MAX_PIXELS): Bitmap? {
+        fun decodeForReport(file: File, maxSide: Int = LOGO_MAX_PIXELS): Bitmap? {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.path, bounds)
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null

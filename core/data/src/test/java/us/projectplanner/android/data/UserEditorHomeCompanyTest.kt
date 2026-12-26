@@ -250,6 +250,16 @@ class UserEditorHomeCompanyTest {
         assertEquals("07700 900123", sink.written.single().also { assertEquals("users/U1", it.first) }.second["mobileNumber"])
     }
 
+    /** 1.187.0: the email too. The page asks before it is typed, and the save asks again of what it would write. */
+    @Test fun theEmailOfAnotherCompanysPersonIsNotTypedHere() = runTest {
+        val rules = CannedEngine(answers)
+        assertEquals(Answered("Change this in Sam's own company."), emailRefusal(rules, session, away, "Sam"))
+        assertEquals(listOf(JsonPrimitive("email")), asked.last().getValue("changedFields").jsonArray.toList())
+        assertEquals("theirs to change here", Answered(null), emailRefusal(rules, session, home, "Sam"))
+        assertEquals("no company named", Answered(null), emailRefusal(rules, session, noCompany, "Sam"))
+        assertEquals("no answer is not a yes", null, emailRefusal(CannedEngine(answers - "homeCompanyEditRefusal"), session, away, "Sam"))
+    }
+
     private class Rows : LinkedRowReads {
         var row: StoredRowRead = StoredRowRead.Found(JsonObject(emptyMap()))
         override suspend fun emailClaims(organizationId: String, emails: List<String>): LinkedRowClaims = LinkedRowClaims.Read(emptyMap())

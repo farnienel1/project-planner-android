@@ -772,7 +772,7 @@ internal fun SiteAuditDetailContent(
     report.missingPhotos?.let { MissingPhotosQuestion(it, onShareAnyway, onCancelShare) }
 }
 
-/** iOS's alert before a PDF with grey boxes is shared: [message] is `siteAuditPhotosNotLoadedText`. It opens once the PDF is made: after the unlock. */
+/** iOS's alert before a PDF with grey boxes is shared: [message] is `siteAuditPdfPhotosNotice`. It opens once the PDF is made: after the unlock. */
 @Composable
 internal fun MissingPhotosQuestion(message: String, onShareAnyway: () -> Unit, onCancel: () -> Unit) {
     if (LocalAppLockCovering.current) return

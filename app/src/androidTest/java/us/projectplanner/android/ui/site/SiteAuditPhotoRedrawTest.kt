@@ -66,6 +66,15 @@ class SiteAuditPhotoRedrawTest {
         assertEquals(800 to 600, photo.width to photo.height)
     }
 
+    /** Both audit PDFs (1.187.0, `SITE_AUDIT_PDF_PHOTO_SPEC`): a larger photo is drawn at that size and upright, a smaller one as it is. */
+    @Test fun aPhotoInAPdfIsAtMostTheSizeAskedFor() {
+        fun drawn(file: File, maxLongEdge: Int = 1280) = SiteAuditPdfFiles.decodeForReport(file, maxLongEdge)!!.let { it.width to it.height }
+        assertEquals(1280 to 960, drawn(taken(4000, 3000)))
+        assertEquals(960 to 1280, drawn(taken(4000, 3000, ExifInterface.ORIENTATION_ROTATE_90)))
+        assertEquals(1600 to 1200, drawn(taken(4000, 3000), maxLongEdge = 1600))
+        assertEquals(800 to 600, drawn(taken(800, 600)))
+    }
+
     /** P700: light letters on a dark bar along the foot of the photo as it is kept, and the photo above it as it was. */
     @Test fun theDateIsAtTheFootOfThePhoto() {
         for (photo in listOf(redrawn(taken(4000, 3000)), redrawn(taken(3000, 4000, ExifInterface.ORIENTATION_ROTATE_90)))) {

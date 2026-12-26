@@ -31,7 +31,6 @@
     <string name="own_document_edit_note">To edit this timesheet, please go to the signed off timesheets page, export it and then edit within the exported timesheets tab.</string>
     <string name="own_document_failed">Failed to generate the timesheet PDF.</string>
     <string name="own_document_utr_title">Before you generate your timesheet</string>
-    <string name="own_document_utr_blank">Your UTR number is currently blank. Please fill this in via My Profile in Settings to ensure prompt payment.</string>
     <string name="own_document_utr_accept">Accept</string>
     <string name="own_document_utr_back">Back</string>
     <string name="own_document_done">Done</string>

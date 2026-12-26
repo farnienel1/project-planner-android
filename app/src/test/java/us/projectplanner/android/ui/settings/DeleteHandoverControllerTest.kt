@@ -22,7 +22,7 @@ import us.projectplanner.android.data.SuperAdminTransferResult
 class DeleteHandoverControllerTest {
     private val bea = SuperAdminSuccessor("b1", "Bea Boss", "bea@x.test")
     private val cal = SuperAdminSuccessor("c1", "", "cal@x.test")
-    private val handOver = DeletionStart.Handover("Hand over.", SuperAdminChange(listOf(bea, cal), "Nobody yet."))
+    private val handOver = DeletionStart.Handover("Hand over.", SuperAdminChange(listOf(bea, cal), "Nobody yet.", "SUBTITLE"))
 
     private inner class Run(scope: TestScope, var answer: HandoverAnswer, var looked: DeletionStart? = null) {
         val state = MutableStateFlow(PassingOn())

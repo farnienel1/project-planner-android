@@ -79,7 +79,7 @@ class DeleteAccountFormTest {
         assertFalse(form.after(DeletionOutcome.Refused("x")).pressRulesUnavailable)
     }
 
-    private val change = SuperAdminChange(listOf(SuperAdminSuccessor("b1", "Bea Boss", "bea@x.test")), "Nobody yet.")
+    private val change = SuperAdminChange(listOf(SuperAdminSuccessor("b1", "Bea Boss", "bea@x.test")), "Nobody yet.", "SUBTITLE")
 
     /** Handed over: the sentence and the choice go, the button comes, and what was typed stays. */
     @Test fun afterTheHandoverTheButtonComes() {

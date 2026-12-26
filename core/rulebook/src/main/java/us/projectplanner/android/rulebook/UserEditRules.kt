@@ -190,6 +190,16 @@ suspend fun RulebookEngine.canChangeSuperAdmin(viewer: JsonObject, target: JsonO
 suspend fun RulebookEngine.superAdminSuccessors(roster: List<JsonObject>, currentUserId: String, organizationId: String): List<JsonObject>? =
     answer("superAdminSuccessors", JsonArray(roster), JsonPrimitive(currentUserId), JsonObject(mapOf("organizationId" to JsonPrimitive(organizationId)))).asObjects()
 
+/** `SUPER_ADMIN_CHANGE_SUBTITLE` (1.187.0, #156): the line under "Change Super Admin". */
+suspend fun RulebookEngine.superAdminChangeSubtitle(): String? = textConstant("SUPER_ADMIN_CHANGE_SUBTITLE")
+
+/**
+ * `superAdminChangedText({ firstName, surname, email })` (1.187.0, #156): what is said once it has passed to [person], as
+ * `parseUserDocument` reads them. iOS: `CanonicalBusinessEngine.superAdminChangedText`.
+ */
+suspend fun RulebookEngine.superAdminChangedText(person: JsonObject): String? =
+    answer("superAdminChangedText", JsonObject(listOf("firstName", "surname", "email").associateWith { person[it] ?: JsonNull })).asText()
+
 /** `SUPER_ADMIN_SUCCESSOR_EMPTY`: what the list says when nobody may take over. */
 suspend fun RulebookEngine.superAdminSuccessorEmptyMessage(): String? = textConstant("SUPER_ADMIN_SUCCESSOR_EMPTY")
 

@@ -12,9 +12,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.EditUserAccess
 import us.projectplanner.android.rulebook.EditUserSections
 import us.projectplanner.android.rulebook.LineManagerCandidate
@@ -27,10 +29,10 @@ import us.projectplanner.android.rulebook.StaffTradeType
 import us.projectplanner.android.rulebook.accountTypeOutOfSyncMessage
 import us.projectplanner.android.rulebook.accountTypeSyncState
 import us.projectplanner.android.rulebook.annualLeaveAllowanceCopy
-import us.projectplanner.android.rulebook.canViewSensitiveProfile
 import us.projectplanner.android.rulebook.canWriteMemberName
 import us.projectplanner.android.rulebook.editUserAccess
 import us.projectplanner.android.rulebook.hasAnnualLeaveAllowance
+import us.projectplanner.android.rulebook.homeCompanyEditRefusal
 import us.projectplanner.android.rulebook.lineManagerCandidates
 import us.projectplanner.android.rulebook.lineManagerOptions
 import us.projectplanner.android.rulebook.lineManagerSelectedIds
@@ -43,6 +45,7 @@ import us.projectplanner.android.rulebook.permissionLevelOf
 import us.projectplanner.android.rulebook.permissionToggleRows
 import us.projectplanner.android.rulebook.resolveSensitiveProfile
 import us.projectplanner.android.rulebook.rosterPeople
+import us.projectplanner.android.rulebook.sensitiveProfileBoxesShown
 import us.projectplanner.android.rulebook.sensitiveValueMax
 import us.projectplanner.android.rulebook.staffAccountRoleOf
 import us.projectplanner.android.rulebook.staffTradeTypes
@@ -53,7 +56,7 @@ import java.time.Instant
 
 /** The VAT and UTR rows of Edit user (iOS `SensitiveFieldRow` / `HeldByAdmin`). */
 sealed interface SensitiveFields {
-    /** `canViewSensitiveProfile` is false: each row reads [copy] (`SENSITIVE_HELD_BY_ADMIN_COPY`). */
+    /** `sensitiveProfileBoxesShown` is false in their own company: each row reads [copy] (`SENSITIVE_HELD_BY_ADMIN_COPY`). */
     data class HeldByAdmin(val copy: String) : SensitiveFields
 
     /**
@@ -69,14 +72,13 @@ sealed interface SensitiveFields {
     data object NotLoaded : SensitiveFields
 
     /**
-     * Somebody at home in another company: the one VAT and UTR document of their account is for that company's admins
-     * (`firestore.rules` `private/taxIds`), and what this company may see waits for the owner (P796, after the launch: web
-     * `docs/ios-handoff/v1.179.0.md`). The page has no such section.
+     * `sensitiveProfileBoxesShown` is false of somebody at home in another company (1.187.0): the one VAT and UTR document of
+     * their account is for that company's admins (`firestore.rules` `private/taxIds`). The page has no such section.
      */
     data object OtherCompanys : SensitiveFields
 }
 
-/** The rows for a viewer `canViewSensitiveProfile` lets see them, from [read] and the [stored] users document. Null: no rulebook answer. */
+/** The rows for a viewer the page shows them to (`sensitiveProfileBoxesShown`), from [read] and the [stored] users document. Null: no rulebook answer. */
 internal suspend fun shownSensitiveFields(engine: RulebookEngine, read: TaxIdsRead, stored: JsonObject): SensitiveFields? {
     val document = when (read) {
         TaxIdsRead.RulesUnavailable -> return null
@@ -206,9 +208,12 @@ sealed interface EditUserState {
         val canChangeMobile: Boolean = false,
         /**
          * Their email is typed here: somebody else with the app, for whoever `editUserAccess` lets write as an administrator
-         * (web's page; `firestore.rules` refuse it from a manager). Your own is [canChangeOwnEmail].
+         * (web's page; `firestore.rules` refuse it from a manager), and unless it is their own company's to change
+         * ([emailElsewhereMessage]). Your own is [canChangeOwnEmail].
          */
         val canChangeEmail: Boolean = false,
+        /** Why somebody who may type an email may not type this one ([emailRefusal]): said under it. */
+        val emailElsewhereMessage: String? = null,
         /** Your own sign-in email is typed here (iOS `canEditIdentityDetails`): saved by asking Firebase first ([OwnEmailChange]), never by [UserEditor]. */
         val canChangeOwnEmail: Boolean = false,
         /** "Change Super Admin" ([SuperAdminTransfer]); null where it is not offered. */
@@ -292,20 +297,33 @@ internal suspend fun activeHere(
     return ActiveHere.Known(active)
 }
 
+/**
+ * `homeCompanyEditRefusal` on the email of somebody else, [stored] (1.187.0: `email`): "Change this in Sam's own company." while
+ * another company is open than the one their account names, else `Answered(null)`. Null: no answer. [UserEditor] asks again at save.
+ */
+internal suspend fun emailRefusal(engine: RulebookEngine, session: Session, stored: JsonObject, firstName: String?): Answered<String>? =
+    engine.homeCompanyEditRefusal(session.organizationId, homeOrganizationOf(stored), listOf("email"), firstName, privatePay = null, isSelf = false)
+
 /** What Edit user knows of the person's VAT and UTR document (`users/{id}/private/taxIds`). */
 internal sealed interface SensitiveRead {
     data object Unread : SensitiveRead
 
-    /** This viewer may not see it (`canViewSensitiveProfile`), so it was not asked for: the page says an admin holds it. */
+    /**
+     * This viewer is not shown it (`sensitiveProfileBoxesShown`), so it was not asked for: the page says an admin holds it, or
+     * has no such section when the person's own company is another one ([EditUserData]).
+     */
     data object NotAsked : SensitiveRead
 
     /** The viewer may see it, or the rulebook gave no answer ([TaxIdsRead.RulesUnavailable]). */
     data class Answered(val read: TaxIdsRead) : SensitiveRead
 }
 
-/** [id]'s tax ids for the signed-in viewer, read only when `canViewSensitiveProfile` says they may see them: the security rules refuse everyone else. */
-internal fun sensitiveRead(engine: RulebookEngine, listener: PlannedListener, session: Session, id: String): Flow<SensitiveRead> = flow {
-    when (engine.taskViewerRole(session.userDocument)?.let { engine.canViewSensitiveProfile(session.uid, id, it) }) {
+/**
+ * [id]'s tax ids for the signed-in viewer, read only when `sensitiveProfileBoxesShown` (1.187.0) says the page shows them:
+ * the security rules refuse everyone else, and this company's admins for somebody whose own company, [home], is another one.
+ */
+internal fun sensitiveRead(engine: RulebookEngine, listener: PlannedListener, session: Session, id: String, home: JsonElement?): Flow<SensitiveRead> = flow {
+    when (engine.taskViewerRole(session.userDocument)?.let { engine.sensitiveProfileBoxesShown(session.uid, id, it, session.organizationId, home) }) {
         null -> emit(SensitiveRead.Answered(TaxIdsRead.RulesUnavailable))
         false -> emit(SensitiveRead.NotAsked)
         true -> {
@@ -320,7 +338,7 @@ internal fun sensitiveRead(engine: RulebookEngine, listener: PlannedListener, se
  * what the edit screen asks the rulebook: `editUserAccess` (who may edit and each section, 1.128.0 P226; whether the
  * person is the Super Admin, 1.147.0 P282), `permissionLevelOf`, `permissionToggleRows`, `lineManagerCandidates`, `lineManagerSelectedIds`,
  * `lineManagerOptions`, `canWriteMemberName`, `memberNameWriterManagesOperative`, `accountTypeSyncState`,
- * `ANNUAL_LEAVE_ALLOWANCE_COPY`, `hasAnnualLeaveAllowance`, `canViewSensitiveProfile`, `resolveSensitiveProfile`,
+ * `ANNUAL_LEAVE_ALLOWANCE_COPY`, `hasAnnualLeaveAllowance`, `sensitiveProfileBoxesShown`, `resolveSensitiveProfile`,
  * `maskSensitiveValue`, `SENSITIVE_VALUE_MAX`, `fileDeletePermission` on the photo, `ownCompanyIsAnother`; the pay rows are
  * [editPay]'s. Kotlin decides nothing of its own.
  *
@@ -329,8 +347,8 @@ internal fun sensitiveRead(engine: RulebookEngine, listener: PlannedListener, se
  * `organizationMemberActive` says whether they are active here. What is on their one account stays with their own company
  * (`homeCompanyEditRefusal`, 1.179.0, P796): the toggles, trade, leave settings and mobile are refused at save, the photo
  * before its upload ([ProfilePhotoSaver]). `userDeleteRefusal` keeps Delete away. Their pay is [editPay]'s, told whose account
- * it is (P811). Not on the page, until after the launch: their VAT and UTR, and Change Super Admin on the viewer's own page in
- * a second company.
+ * it is (P811), and their email is to read, with the same words ([emailRefusal]). Not on the page: their VAT and UTR
+ * (`sensitiveProfileBoxesShown`, 1.187.0) and, until after the launch, Change Super Admin on the viewer's own page in a second company.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class EditUserData(
@@ -357,17 +375,12 @@ class EditUserData(
             .distinctUntilChanged()
         val organization: Flow<Live> = listener.listenOrganization(session.organizationId)
             .map { rows -> Live.Rows(rows.documents.map { it.data }, rows.fromCache, rows.failedSources) }
+        // Their VAT and UTR document, once the roster says which company their account names.
+        val sensitiveDoc: Flow<SensitiveRead> = stored.map { people -> people?.person?.let { Answered(homeOrganizationOf(it)) } }.distinctUntilChanged()
+            .flatMapLatest { own -> if (own == null) flowOf(SensitiveRead.Unread) else sensitiveRead(engine, listener, session, id, own.value) }
         // Somebody else whose own company is another one; null until the roster is read (or with no answer: [build] says so).
-        // The security rules refuse this company their tax ids, so those are not asked for; their membership here is, by
-        // whoever may change it.
+        // Their membership here is asked for, by whoever may change it.
         val away: Flow<Boolean?> = stored.map { people -> people?.elsewhere?.let { it && id != session.uid } }.distinctUntilChanged()
-        val sensitiveDoc: Flow<SensitiveRead> = away.flatMapLatest { theirs ->
-            when (theirs) {
-                null -> flowOf(SensitiveRead.Unread)
-                true -> flowOf(SensitiveRead.NotAsked)
-                false -> sensitiveRead(engine, listener, session, id)
-            }
-        }
         val membership: Flow<MembershipRead> = away.flatMapLatest { theirs ->
             if (theirs != true) flowOf(MembershipRead.NotAsked)
             else combine(stored, organization) { people, company -> readsMembership(accessTo(people?.person, company)) }
@@ -505,16 +518,18 @@ class EditUserData(
             on = engine.hasAnnualLeaveAllowance(enabled) ?: return unavailable,
         )
 
-        val role = engine.taskViewerRole(session.userDocument) ?: return unavailable
-        val sensitive = if (away) SensitiveFields.OtherCompanys else if (engine.canViewSensitiveProfile(session.uid, id, role) ?: return unavailable) {
-            when (val s = inputs.sensitive) {
-                SensitiveRead.Unread -> return EditUserState.Loading
-                SensitiveRead.NotAsked -> return unavailable
-                is SensitiveRead.Answered -> shownSensitiveFields(engine, s.read, stored) ?: return unavailable
-            }
-        } else {
-            SensitiveFields.HeldByAdmin(engine.textConstant("SENSITIVE_HELD_BY_ADMIN_COPY") ?: return unavailable)
+        // `sensitiveProfileBoxesShown`'s answer ([sensitiveRead]).
+        val sensitive = when (val s = inputs.sensitive) {
+            SensitiveRead.Unread -> return EditUserState.Loading
+            SensitiveRead.NotAsked ->
+                if (away) SensitiveFields.OtherCompanys
+                else SensitiveFields.HeldByAdmin(engine.textConstant("SENSITIVE_HELD_BY_ADMIN_COPY") ?: return unavailable)
+            is SensitiveRead.Answered -> shownSensitiveFields(engine, s.read, stored) ?: return unavailable
         }
+
+        // Somebody else's email is typed by whoever may write as an administrator; whose it is to change is the rulebook's.
+        val typesEmail = access.canEdit && access.sections.adminMembershipWrite && !isSelf && person.flag("ghost") != true
+        val emailElsewhere = if (typesEmail) (emailRefusal(engine, session, stored, person.text("firstName")) ?: return unavailable).value else null
 
         // `userDeleteRefusal` (RULEBOOK §11): it already refuses the viewer themself, the Super Admin and the creator.
         val deleteRefusal = run {
@@ -539,6 +554,7 @@ class EditUserData(
         }
 
         // As the iPhone's camera; of somebody whose own company is another one [ProfilePhotoSaver] then says whose it is to change.
+        val role = engine.taskViewerRole(session.userDocument) ?: return unavailable
         val canChangePhoto = access.canEdit && (mayReplaceProfilePhoto(engine, session, id, role, nowMs()) ?: return unavailable)
 
         // Asked only on the viewer's own page, the one place the rule offers it. Not in a second company: their own record is
@@ -591,8 +607,8 @@ class EditUserData(
             organizationName = session.organizationName,
             canChangePhoto = canChangePhoto,
             canChangeMobile = access.canEdit && person.flag("ghost") != true,
-            // Not of a person at home in another company: the security rules let only an admin of that company change it.
-            canChangeEmail = access.canEdit && access.sections.adminMembershipWrite && !isSelf && !away && person.flag("ghost") != true,
+            canChangeEmail = typesEmail && emailElsewhere == null,
+            emailElsewhereMessage = emailElsewhere,
             canChangeOwnEmail = access.canEdit && isSelf && person.flag("ghost") != true,
         )
     }
