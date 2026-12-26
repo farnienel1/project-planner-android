@@ -64,6 +64,7 @@ class OwnEntryFormWork(
     private fun input(f: ClaimFields) = OwnEntryInput(
         title = f.title, details = f.details, jobNumber = f.jobNumber, amount = f.amount, dateKey = f.from,
         endDateKey = f.to.takeIf { priceWork && f.hasEnd }, agreedManagerName = f.agreedManager, receiptName = start?.input?.receiptName,
+        storedAmount = start?.input?.storedAmount,
     )
 
     override suspend fun check(fields: ClaimFields, evidenceCount: Int): ClaimFormCheck? {

@@ -847,6 +847,7 @@ internal fun HealthSafetyContent(
                             meta = stringResource(R.string.hs_rams_meta, doc.trade, doc.version),
                             uploaded = doc.uploadedText?.let { stringResource(R.string.hs_uploaded, it) },
                             badge = doc.status,
+                            badgeActive = doc.active,
                             url = doc.url,
                             noun = stringResource(R.string.viewer_noun_rams),
                             onOpenFile = onOpenFile,
@@ -995,6 +996,8 @@ private fun DocumentRow(
     meta: String,
     uploaded: String?,
     badge: String?,
+    /** The [badge]'s colour: green, else amber (iOS `HSBadge` tone `.ok` / `.warn`). */
+    badgeActive: Boolean = true,
     url: String?,
     noun: String,
     onOpenFile: (FileViewerRequest) -> Unit,
@@ -1013,7 +1016,7 @@ private fun DocumentRow(
             }
             Spacer(Modifier.width(6.dp))
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                badge?.let { SitePill(it, HS.Green, HS.GreenBg) }
+                badge?.let { SitePill(it, if (badgeActive) HS.Green else HS.Amber, if (badgeActive) HS.GreenBg else HS.AmberBg) }
                 val shape = RoundedCornerShape(12.dp)
                 if (url != null) {
                     Box {

@@ -360,7 +360,7 @@ class ToolboxIssueControllerTest {
 
     // MARK: A RAMS to be signed (P710)
 
-    private val roofRams = HsRamsView("R1", "Roof RAMS", "Roofing", "2", "Active", null, null, null, null)
+    private val roofRams = HsRamsView("R1", "Roof RAMS", "Roofing", "2", "Active", null, null, null, null, active = true)
     private val sentRams = HsIssueView("I2", "Roof RAMS", "R1", "Roofing", true, null, null, null, null, "awaiting", 1, recipientUserIds = listOf("old-bob"))
     private val ramsCopy = RamsSignatureCopy("Send for signatures", "Send RAMS for signatures", "Choose everyone.")
 

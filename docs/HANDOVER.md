@@ -11,7 +11,7 @@ it is history.
 **Where it stands.** With batches 30 and 31, **81 of the 82 screens** are ✅. The last one, A78 (error reports), waits for the owner to switch Crashlytics
 on. Rulebook **1.184.0** is in, the newest on web's main on 26 Dec. The ✅ rows were first compared with the iPhone of 23 Dec; on 26 Dec every
 change it made since (`cd9b924` to `ffb6a1c`, 137 files) was read against Android and the ten real differences built (branch `iphone-sync`).
-**When the iPhone's main moves again, compare from `ffb6a1c`.** **The owner has tried none of it on a real phone yet**, so what is left on the launch
+Its version of 26 Dec (`970d14b8`, 116 files) was read the same way: five small differences built (branch `last-small-faults`). **When the iPhone's main moves again, compare from `970d14b8`.** **The owner has tried none of it on a real phone yet**, so what is left on the launch
 checklist is his: the walkthrough on a phone, Firebase and Google Play. The launch checklist stands at 104 of 134 lines (78%). Launch stays 1 January. What a user would miss is
 `docs/reports/NOT_FINISHED_25DEC.md`; the owner's shortest page is `docs/release/OWNER_FIRST_30_MINUTES.md`.
 

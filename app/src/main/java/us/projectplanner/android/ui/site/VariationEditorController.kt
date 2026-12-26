@@ -41,6 +41,7 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.variationCostLineError
 import us.projectplanner.android.rulebook.variationCostLineFields
+import us.projectplanner.android.rulebook.variationCostValue
 import us.projectplanner.android.rulebook.variationEvidenceMaxFiles
 import us.projectplanner.android.rulebook.variationLabourLineFields
 import us.projectplanner.android.rulebook.variationLabourMergedLine
@@ -251,6 +252,10 @@ internal fun typedNumber(text: String): Double? = text.trim().replace(',', '.').
 /** iOS `variationNumberText`: a number as an input's text ("8", "2.5", "0.125"). */
 internal fun numberInput(value: Double): String =
     swiftDecimals(value, 3).trimEnd('0').trimEnd('.')
+
+/** iOS `variationCostText`: a stored cost as its box opens, in full when it has more decimals than [numberInput] shows. */
+internal fun costText(value: Double): String =
+    numberInput(value).let { if (it.toDoubleOrNull() == value) it else JsonPrimitive(value).content }
 
 /**
  * The variation form and the status control of one job (iOS `VariationEditorSheet`, `VariationDetailView.applyStatus`). It
@@ -581,7 +586,7 @@ class VariationEditorController(
         )
         if (!ui.canSeeCosts || totals == null) return base
         val lines = ui.customLines + ui.subcontractorLines
-        val typed = listOf(ui.customComposer, ui.subcontractorComposer).map { JsonObject(mapOf("quantity" to JsonPrimitive(it.quantity), "cost" to JsonPrimitive(it.cost))) }
+        val typed = listOf(ui.customComposer, ui.subcontractorComposer).map { JsonObject(mapOf("quantity" to JsonPrimitive(it.quantity), "cost" to (engine.variationCostValue(it) ?: return base))) }
         val each = engine.variationLineTotalEach(lines + typed) ?: return base
         val amounts = listOf(totals.number("customTotal") ?: return base, totals.number("subcontractorTotal") ?: return base) + each + lines.map { it.number("cost") ?: 0.0 }
         val money = engine.formatMoneyEach(amounts, currency) ?: return base
@@ -896,7 +901,7 @@ class VariationEditorController(
     private fun costInput(line: JsonObject) = VariationCostInput(
         id = line.id, name = line.text("name").orEmpty(), description = line.text("description").orEmpty(),
         subcontractorId = line.text("subcontractorId").orEmpty(), quoteNumber = line.text("quoteNumber").orEmpty(),
-        quantity = numberInput(line.number("quantity") ?: 1.0), cost = numberInput(line.number("cost") ?: 0.0),
+        quantity = numberInput(line.number("quantity") ?: 1.0), cost = costText(line.number("cost") ?: 0.0), storedCost = line.number("cost"),
     )
 
     override fun removeCustom(id: String) = remove(id, { it.customLines }, { ui, lines -> ui.copy(customLines = lines) }, "name") { ui ->
