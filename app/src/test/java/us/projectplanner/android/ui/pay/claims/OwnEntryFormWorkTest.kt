@@ -108,8 +108,8 @@ class OwnEntryFormWorkTest {
 
     private fun TestScope.form(
         engine: Engine, entry: OwnEntryRef, start: OwnEntryStart? = null, online: Boolean = true,
-        prepare: suspend (UploadSource, String) -> PreparedEvidence = { source, _ -> PreparedEvidence.Ready(source, redrawn = false) },
         lost: Boolean = false, around: (ClaimFormWork) -> ClaimFormWork = { it },
+        prepare: suspend (UploadSource, String) -> PreparedEvidence = { source, _ -> PreparedEvidence.Ready(source, redrawn = false) },
     ): ClaimFormController {
         val saver = OwnTimesheetEntriesSaver(
             engine, FirestoreWriter(engine, NoSink, PendingWrites(), waitMillis = 1_000), StorageUploader(engine, NoStore, Dispatchers.Unconfined),
