@@ -1227,6 +1227,24 @@ class OperativeSheetReadsTest {
         assertEquals("timesheet_sam_1", mine(pages("sam", Rules("sam", on, data = stored + ("settings" to shorter)), on, listed)).value.currentDocumentId)
     }
 
+    /**
+     * A pay run whose only sheet is under an older login keeps that one, though a sheet of the login they have now starts on the same
+     * day and ends on another (iOS `aliasSheetIds`, by the run's first and last day). Fails when the first day alone decides: the
+     * older login's could not be reached.
+     */
+    @Test fun anOlderLoginsSheetStillOpensBesideTheirOwnOfALongerRun() = runTest(UnconfinedTestDispatcher()) {
+        val sheets = listOf(
+            sheet("mia-old", "2026-12-07", "2026-12-13", "awaiting"), sheet("mia", "2026-12-07", "2026-12-20", "exported"),
+            sheet("mia-old", "2026-11-23", "2026-11-29", "exported"), sheet("mia", "2026-11-23", "2026-12-06", "awaiting"),
+        )
+        for (order in listOf(sheets, sheets.reversed())) {
+            val mine = mine(pages("mia", Rules("mia", true, data = stored + ("settings" to order)), true, listed, level = "manager")).value
+            assertEquals("the card", sheets[0].id, mine.currentDocumentId)
+            assertEquals(sheets[2].id, mine.past.single { it.endDayKey == "2026-11-29" }.documentId)
+            assertEquals(sheets[3].id, mine.past.single { it.endDayKey == "2026-12-06" }.documentId)
+        }
+    }
+
     /** For a notice: only what is filed under that id; refused is none; a read that failed, or a phone with nothing, is not known. */
     @Test fun theSheetsFiledUnderAnIdAreReadForANotice() = runTest(UnconfinedTestDispatcher()) {
         val sheets = listOf(sheet("sam", "2026-11-23", "2026-11-29"), sheet("sam-old", "2026-11-16", "2026-11-22"))
