@@ -342,6 +342,26 @@ class ChangeAfterLeavingTest {
         assertNull(rig.mine.notice.value)
     }
 
+    /** The same on the other two pages with alerts. */
+    @Test fun anAlertLeftUnreadOnDailyOverviewOrWarningsIsSaidWhenItsPageCloses() = runTest {
+        suspend fun <M> unread(name: String, rig: Rig, model: M, route: String, why: LateReason, change: () -> Unit) where M : ViewModel, M : SaysWhatFailed {
+            rig.engine.slow.complete(Unit)
+            val pages = OpenPages()
+            pages.now(listOf(Page(route)))
+            pages.sayWhatFailed(model, model.viewModelScope, { it.route == route }) { rig.refusals.refusedFor(session, it) }
+            change()
+            runCurrent()
+            assertEquals(name, emptyList<LateReason>(), rig.said)
+            pages.now(emptyList())
+            runCurrent()
+            assertEquals(name, listOf(why), rig.said)
+        }
+        val overview = Rig(this)
+        unread("Daily Overview", overview, overview.overview, Routes.DAILY_OVERVIEW, LateReason.Own(R.string.booking_not_allowed, "Sam Lee, Wed 9 Dec")) { overview.overview.change(session, target(), save, historic = false) }
+        val warnings = Rig(this)
+        unread("Warnings", warnings, warnings.warnings, Routes.WARNINGS, LateReason.Own(R.string.warnings_approve_refused, "Pat Lee, Tue 17 Nov")) { warnings.warnings.approve(session, clash, 0) }
+    }
+
     /** "Check these days" still up when its page closes goes with it, and nothing is said, as on the iPhone. */
     @Test fun aQuestionLeftUpWhenItsPageClosesIsNotSaidOverTheApp() = runTest {
         val rig = Rig(this)
