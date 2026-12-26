@@ -108,6 +108,19 @@ class OrganizationMembershipsTest {
         assertEquals("the rulebook's words come with the list", "Trial", result.text.trialPill)
     }
 
+    /** Known issue #1610: asked before somebody is signed out of a company that is closed to them. */
+    @Test fun whetherTheyBelongElsewhereIsTheListsAnswer() = runTest {
+        assertEquals("another company", true, list().belongsElsewhere("u1", "orga"))
+        listed = QueryRead.Found(listOf("orgA" to mapOf("name" to "Zed Build", "members" to mapOf("u1" to "admin"))))
+        created = QueryRead.Found(emptyList())
+        memberships = QueryRead.Found(emptyList())
+        assertEquals("only that one", false, list().belongsElsewhere("u1", "orgA"))
+        remembered = "orgB"
+        listed = QueryRead.Failed(IllegalStateException("offline"))
+        assertEquals("one this phone knows of, while the server can't be asked", true, list().belongsElsewhere("u1", "orgA"))
+        assertEquals("no rulebook answer", false, list(CannedEngine(rules - "sessionMembershipIds")).belongsElsewhere("u1", "orgA"))
+    }
+
     @Test fun everyCompanyCanBeChosenNotOnlyTheHomeOne() = runTest {
         // P46: no home-company test decides the rows; any company the rulebook lets in opens on Android.
         val engine = CannedEngine(rules)

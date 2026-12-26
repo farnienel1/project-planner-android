@@ -179,6 +179,15 @@ class OrganizationMemberships(
     suspend fun hasAnotherToOpen(list: MembershipList.Ready, organizationId: String?): Boolean =
         list.rows.any { !sameOrganization(it.id, organizationId) }
 
+    /**
+     * Whether they belong to a company other than [organizationId], as the Switch organisation list has them ([load],
+     * [hasAnotherToOpen]); false without a rulebook answer.
+     */
+    suspend fun belongsElsewhere(uid: String, organizationId: String): Boolean {
+        val list = load(uid, organizationId, null)
+        return list is MembershipList.Ready && hasAnotherToOpen(list, organizationId)
+    }
+
     /** `organizationIdsMatch(a, b)`; false without an answer. */
     suspend fun sameOrganization(a: String?, b: String?): Boolean = engine.organizationIdsMatch(a, b) == true
 

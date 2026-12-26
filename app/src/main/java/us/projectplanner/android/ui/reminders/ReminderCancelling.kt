@@ -32,6 +32,6 @@ fun LocalReminderSchedule.cancelWithTheAccount(scope: CoroutineScope, uid: Flow<
  */
 fun SessionGate.endsReminders(): Boolean = when (this) {
     is SessionGate.Deactivated, is SessionGate.OrganizationDeleted, is SessionGate.SubscriptionLapsed, is SessionGate.OrganizationRefused,
-    SessionGate.OrganizationNotFound, SessionGate.NoOrganization, is SessionGate.TrialBlocked -> true
-    SessionGate.RulesUnavailable, SessionGate.Unreadable, is SessionGate.LegalTerms, is SessionGate.Open -> false
+    is SessionGate.OrganizationNotFound, SessionGate.NoOrganization, is SessionGate.TrialBlocked -> true
+    SessionGate.RulesUnavailable, is SessionGate.Unreadable, is SessionGate.LegalTerms, is SessionGate.Open -> false
 }

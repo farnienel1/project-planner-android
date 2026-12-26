@@ -88,8 +88,11 @@ sealed interface SessionGate {
     /** The engine had no answer for a rule the gates need: "Couldn't load the rules — try again". */
     data object RulesUnavailable : SessionGate
 
-    /** Neither the server nor this phone has a copy of the account or the organisation. */
-    data object Unreadable : SessionGate
+    /**
+     * Neither the server nor this phone has a copy of the account or the organisation. [organizationId] is the company that
+     * could not be read, for its Switch organisation; null when it was the account, before any company was chosen.
+     */
+    data class Unreadable(val organizationId: String? = null) : SessionGate
 
     /**
      * The rulebook's `organizationOpenDecision` refused a company that is not the person's home one (RULEBOOK §14,
@@ -107,9 +110,10 @@ sealed interface SessionGate {
     /**
      * `trialLoginBlockMessage` (RULEBOOK §36, P13): the company is locked, or it is the person's second trial.
      * [message] is its words. iOS `rejectTrialBlockedOrganizationIfNeeded`: the person is signed out and the sign-in
-     * page shows it.
+     * page shows it. Somebody who belongs to another company too ([OrganizationMemberships.belongsElsewhere]) stays signed in
+     * and can switch to it.
      */
-    data class TrialBlocked(val message: String) : SessionGate
+    data class TrialBlocked(val message: String, val organizationId: String) : SessionGate
 
     /** `organizationDeletionState(...).locked`, and not the platform owner. */
     data class OrganizationDeleted(val organizationName: String, val message: String, val organizationId: String = "") : SessionGate
@@ -122,9 +126,10 @@ sealed interface SessionGate {
 
     /**
      * The chosen organisation's document doesn't exist. iOS keeps that company for the session and shows
-     * "Organization not found. Please contact support."; it never falls back to another company by itself.
+     * "Organization not found. Please contact support."; it never falls back to another company by itself. [organizationId]
+     * is that company, left off its Switch organisation list.
      */
-    data object OrganizationNotFound : SessionGate
+    data class OrganizationNotFound(val organizationId: String) : SessionGate
 
     /**
      * `legalPackNeedsAcceptance` (iOS `PolicyAcceptanceView`): the customer terms must be accepted before anything of
@@ -143,7 +148,7 @@ sealed interface SessionGate {
  *     and remember its `persistOrganizationId`;
  *  4. read the organisation; its name, country and zone (`parseOrganizationName`, `parseCompanyDetails`,
  *     `organizationTimeZone`);
- *  4b. a company that is locked, or the person's second trial (`trialLoginBlockMessage`), signs them out;
+ *  4b. a company that is locked, or the person's second trial (`trialLoginBlockMessage`), closes: [SessionGate.TrialBlocked];
  *  5. in a company that is not the person's home one (`isHomeOrganization` false), whether it opens
  *     (`organizationOpenDecision`) and the person as that company sees them (`organizationSessionUser`; P46, P264,
  *     P265, [OrganizationSessionUser]);
@@ -289,7 +294,7 @@ class SessionRepository(
         val userData = when (val read = reader.serverThenCache("users/$uid")) {
             is DocumentRead.Found -> FirestoreJson.document(read.data)
             DocumentRead.Missing -> JsonObject(emptyMap())
-            is DocumentRead.Failed -> return SessionGate.Unreadable
+            is DocumentRead.Failed -> return SessionGate.Unreadable()
         }
         val documentOrganizationId = engine.organizationIdFromValue(userData["organizationId"] ?: JsonNull).orNoAnswer()
 
@@ -319,7 +324,7 @@ class SessionRepository(
         // nor because the person's list of companies could not be read just now.
         if (organization != null && openCompany == null) {
             trialBlockMessage(uid, organizationId, organization, fromCache = (organizationRead as? DocumentRead.Found)?.fromCache == true)
-                ?.let { return SessionGate.TrialBlocked(it) }
+                ?.let { return SessionGate.TrialBlocked(it, organizationId) }
         }
         // The one `parseCompanyDetails` wrapper's country, as iOS `CanonicalBusinessEngine.parseCompanyDetails(orgDocument:)`
         // (known issue #120). No answer, or no text country in it: no session, as before.
@@ -343,11 +348,11 @@ class SessionRepository(
             userData
         } else {
             when (organizationRead) {
-                DocumentRead.Missing -> return SessionGate.OrganizationNotFound
-                is DocumentRead.Failed, null -> return SessionGate.Unreadable
+                DocumentRead.Missing -> return SessionGate.OrganizationNotFound(organizationId)
+                is DocumentRead.Failed, null -> return SessionGate.Unreadable(organizationId)
                 is DocumentRead.Found -> Unit
             }
-            if (organizationData == null) return SessionGate.Unreadable
+            if (organizationData == null) return SessionGate.Unreadable(organizationId)
             when (val other = OrganizationSessionUser(engine, reader).load(uid, organizationId, userData, organizationData)) {
                 is OrganizationSessionUser.Result.Ready -> {
                     profileLevel = other.profile.level
@@ -366,11 +371,11 @@ class SessionRepository(
         if (person.flag("isActive") == false) return SessionGate.Deactivated(organizationId)
         when (organizationRead) {
             null -> return SessionGate.NoOrganization
-            DocumentRead.Missing -> return SessionGate.OrganizationNotFound
-            is DocumentRead.Failed -> return SessionGate.Unreadable
+            DocumentRead.Missing -> return SessionGate.OrganizationNotFound(organizationId)
+            is DocumentRead.Failed -> return SessionGate.Unreadable(organizationId)
             is DocumentRead.Found -> Unit
         }
-        if (organization == null || organizationData == null) return SessionGate.Unreadable
+        if (organization == null || organizationData == null) return SessionGate.Unreadable(organizationId)
 
         val name = engine.parseOrganizationName(organization).orNoAnswer()
         val isPlatformOwner = engine.isVerifiedPlatformOwner(user.email, user.emailVerified).orNoAnswer()

@@ -15,7 +15,7 @@ class CompanyAccessReaderTest {
     private val user = SignedInUser("u1", "pat@example.test", emailVerified = true)
     private fun session(organizationId: String, uid: String = "u1") = Session(uid, null, organizationId, "Acme", "Europe/London", "operative", nobody, nobody)
 
-    private var gate: SessionGate = SessionGate.Unreadable
+    private var gate: SessionGate = SessionGate.Unreadable("org1")
     private var stored: DocumentRead = DocumentRead.Missing
     private val asked = mutableListOf<Pair<String, String?>>()
 
@@ -48,20 +48,20 @@ class CompanyAccessReaderTest {
     @Test fun aClosedCompanyIsToldFromOneThatCouldNotBeRead() = runTest {
         for (closed in listOf(
             SessionGate.Deactivated("org1"), SessionGate.OrganizationDeleted("Acme", "Deleted", "org1"), SessionGate.SubscriptionLapsed("Lapsed", "org1"),
-            SessionGate.TrialBlocked("Locked"), SessionGate.NoOrganization, SessionGate.OrganizationNotFound,
+            SessionGate.TrialBlocked("Locked", "org1"), SessionGate.NoOrganization, SessionGate.OrganizationNotFound("org1"),
         )) {
             gate = closed
             assertEquals("$closed", CompanyAccess.Closed, access())
         }
         for (open in listOf(
-            SessionGate.Unreadable, SessionGate.RulesUnavailable, SessionGate.OrganizationRefused("Couldn't load", "org1"),
+            SessionGate.Unreadable("org1"), SessionGate.RulesUnavailable, SessionGate.OrganizationRefused("Couldn't load", "org1"),
             SessionGate.LegalTerms(session("org1"), isSuperAdmin = false),
         )) {
             gate = open
             assertEquals("$open", CompanyAccess.NotKnown, access())
         }
         // Taken off it: its rules refuse the document.
-        gate = SessionGate.Unreadable
+        gate = SessionGate.Unreadable("org1")
         stored = DocumentRead.Failed(IllegalStateException("no"), refused = true)
         assertEquals(CompanyAccess.Closed, access())
         stored = DocumentRead.Failed(IllegalStateException("no signal"))

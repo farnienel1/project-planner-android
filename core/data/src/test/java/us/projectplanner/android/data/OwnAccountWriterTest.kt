@@ -162,6 +162,23 @@ class OwnAccountWriterTest {
         assertTrue("never their account", sink.written.all { it.first == myRecord } && sink.written.size == 2)
     }
 
+    /** Known issue #1612: a number waiting for one company does not hold back the one typed with a signal in another. */
+    @Test fun aNumberWaitingForAnotherCompanyDoesNotHoldThisOneBack() = runTest {
+        // Their own company is o2 ([away]): o1 and o3 keep their own number of them.
+        for ((waiting, open, place) in listOf(Triple("o2", "o1", myRecord), Triple("o3", "o1", myRecord), Triple("o1", "o2", "users/u1"))) {
+            sink.written.clear()
+            store.enqueue(partialEntry(id = waiting, organizationId = waiting, set = mapOf("mobileNumber" to "0700")))
+            assertEquals("$waiting, $open", OwnSave.Saved, writer().saveMobileNumber(session.copy(organizationId = open), away, "0712", shownMobile = "0701"))
+            assertEquals("$waiting, $open", listOf(place), sink.written.map { it.first })
+            store.remove(waiting)
+        }
+        // An account that names no company keeps one number for them all: the newer one waits behind the older.
+        store.enqueue(partialEntry(id = "older", organizationId = "o2", set = mapOf("mobileNumber" to "0700")))
+        val oneNumber = JsonObject(mapOf("mobileNumber" to JsonPrimitive("0701")))
+        assertEquals(OwnSave.Queued, writer().saveMobileNumber(session, oneNumber, "0712"))
+        assertEquals(listOf("older", "q1"), store.entries.value.map { it.id })
+    }
+
     @Test fun aRefusedNumberThereOrNoAnswerIsNotSaved() = runTest {
         for (missing in listOf("detailsKeptHere", "memberDetailsWrites")) {
             assertEquals(missing, OwnSave.RulesUnavailable, writer(CannedEngine(engine.answers - missing)).saveMobileNumber(session, away, "0712", shownMobile = "0700"))

@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import us.projectplanner.android.data.AuthRepository
+import us.projectplanner.android.data.OrganizationMemberships
 import us.projectplanner.android.data.OrganizationSwitcher
 import us.projectplanner.android.data.SwitchTarget
 import us.projectplanner.android.data.SessionAccessWatch
@@ -54,6 +55,7 @@ class SessionViewModel @Inject constructor(
     private val reminders: LocalReminderSchedule,
     private val accessWatch: SessionAccessWatch,
     private val oneSignOut: OneSignOut,
+    private val memberships: OrganizationMemberships,
 ) : ViewModel() {
     private val attempt = MutableStateFlow(0)
     private var lastUser: SignedInUser? = null
@@ -111,9 +113,7 @@ class SessionViewModel @Inject constructor(
                     access.count(accessWatch.gates(user) { sessions.open(user, pending?.organizationId) }).collect { (gate, count) ->
                         if (pending != null && (gate is SessionGate.Open || gate is SessionGate.LegalTerms)) settled = pending
                         if (gate.endsReminders()) reminders.clear()
-                        if (gate is SessionGate.TrialBlocked) {
-                            signOutBlocked(gate, signedOutNotice, oneSignOut)
-                        } else {
+                        if (!signsOut(gate, { memberships.belongsElsewhere(user.uid, it) }, signedOutNotice, oneSignOut)) {
                             emit(SessionUi.SignedIn(user, gate, count))
                         }
                     }
@@ -137,6 +137,17 @@ class SessionViewModel @Inject constructor(
 
     /** While somebody is signed out, whoever asked for it, until it is done: the page is covered (`SigningOutCover`). */
     val signingOut: StateFlow<Boolean> = oneSignOut.running
+}
+
+/**
+ * Whether [gate] signs the person out ([signOutBlocked], started here): their company is closed to them and they have no other
+ * one ([elsewhere], [OrganizationMemberships.belongsElsewhere]). With another one they stay, and the gate's page lets them
+ * switch to it.
+ */
+internal suspend fun signsOut(gate: SessionGate, elsewhere: suspend (organizationId: String) -> Boolean, notice: SignedOutNotice, out: OneSignOut): Boolean {
+    if (gate !is SessionGate.TrialBlocked || elsewhere(gate.organizationId)) return false
+    signOutBlocked(gate, notice, out)
+    return true
 }
 
 /**

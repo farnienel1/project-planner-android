@@ -24,6 +24,8 @@ import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.rulebook.OfflineSyncResultReason
+import us.projectplanner.android.rulebook.ServerCopy
+import us.projectplanner.android.rulebook.ServerCopyState
 
 /**
  * RULEBOOK §2 "Signed out by the app" (1.190.0, point 46): what happens to changes waiting on a phone that several people sign
@@ -204,6 +206,39 @@ class WaitingChangesTest {
             assertEquals(there, reasons, reasons().map { it.second })
             assertTrue(there, store.everyEntry.value.isEmpty())
         }
+    }
+
+    /** Known issue #1612: each company that is not their own keeps its own number of them, so one waiting for its company holds back none of another's. */
+    @Test fun aNumberWaitingForOneCompanyHoldsBackNoneOfAnother() = runTest {
+        fun number(id: String, company: String) = partialEntry(id = id, organizationId = company, set = mapOf("mobileNumber" to "0712 $company"))
+        val record = "organizations/o1/memberDetails/u1"
+        // The company their account names, and where the open company's (o1) number goes then.
+        for ((own, place) in listOf("o2" to record, "o1" to "users/u1", "o3" to record)) {
+            sink.written.clear()
+            sink.onServer["users/u1"] = JsonObject(mapOf("organizationId" to JsonPrimitive(own)))
+            store.enqueue(number("there $own", "o2"))
+            store.enqueue(number("here $own", "o1"))
+            assertEquals(own, ReplayReport(1, 0, 0, waiting = 1), replayer().replay("u1"))
+            assertEquals(own, listOf(place to "0712 o1"), sink.written.map { it.first to it.second["mobileNumber"] })
+            assertEquals(own, listOf("there $own"), store.everyEntry.value.map { it.id })
+            store.remove("there $own")
+        }
+    }
+
+    /** What ends up in one document still goes in the order it was made. */
+    @Test fun whatTwoCompaniesWriteInOneDocumentStillWaits() = runTest {
+        // An account that names no company keeps one number for them all; the switches are the account's own in every company.
+        sink.onServer["users/u1"] = name("Ann")
+        for ((action, field) in listOf("profile.own_fields" to "mobileNumber", "notifications.own_toggles" to "notificationPreferences.bookedOntoJob")) {
+            for (company in listOf("o2", "o1")) store.enqueue(partialEntry(id = "$action $company", actionId = action, organizationId = company, set = mapOf(field to company)))
+            assertEquals(action, ReplayReport(0, 0, 0, waiting = 2), replayer().replay("u1"))
+            for (company in listOf("o2", "o1")) store.remove("$action $company")
+        }
+        // Nor while the server can't say which company is their own.
+        sink.serverSays = ServerCopy(ServerCopyState.UNREACHED)
+        for (company in listOf("o2", "o1")) store.enqueue(partialEntry(id = company, organizationId = company, set = mapOf("mobileNumber" to company)))
+        assertEquals(ReplayReport(0, 0, 0, waiting = 2), replayer().replay("u1"))
+        assertTrue(sink.written.isEmpty())
     }
 
     /** Somebody else changed or deleted it meanwhile: their work stays, and the person is told. */
