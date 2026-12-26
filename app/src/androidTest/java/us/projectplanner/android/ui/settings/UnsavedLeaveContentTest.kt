@@ -3,7 +3,11 @@ package us.projectplanner.android.ui.settings
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
@@ -19,6 +23,11 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.MyProfile
 import us.projectplanner.android.data.NotificationToggle
+import us.projectplanner.android.ui.nav.LocalNavigator
+import us.projectplanner.android.ui.nav.Navigator
+import us.projectplanner.android.ui.nav.Page
+import us.projectplanner.android.ui.nav.PageHost
+import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.notifications.MyNotificationsContent
 import us.projectplanner.android.ui.notifications.NotificationsEdit
 import us.projectplanner.android.ui.profile.MyProfileContent
@@ -45,6 +54,41 @@ class UnsavedLeaveContentTest {
         rule.onNodeWithTag(backTag).performClick()
         rule.onNodeWithTag("settingsUnsavedLeave.continue").performClick()
         assertEquals(1, left)
+    }
+
+    /** Known issue #1554: each of the three pages, its save ended while a notice's page covers it: a tab is shown without a question. */
+    @Test fun aSaveThatEndsUnderANoticeLeavesNothingToAskAbout() {
+        var unsaved = true
+        var shown by mutableIntStateOf(0)
+        val tabs = mutableListOf<String>()
+        lateinit var nav: Navigator
+        rule.setContent {
+            PageHost(
+                selectTab = { tabs += it },
+                tabs = { LocalNavigator.current.let { SideEffect { nav = it } }; Text("Tabs", Modifier.testTag("tabs")) },
+                page = { page ->
+                    if (page.route == Routes.WARNINGS) Text("Pushed page", Modifier.testTag("pushed"))
+                    else when (shown) {
+                        0 -> ChangePasswordContent("Sign-in & password", PasswordForm(current = "a"), blocked = null, onBack = {}, stillUnsaved = { unsaved })
+                        1 -> MyProfileContent(AccountLoad.Ready(profile()), onBack = {}, edit = ProfileEdit(mobile = "0711"), stillUnsaved = { unsaved })
+                        else -> MyNotificationsContent(AccountLoad.Ready(listOf(toggle)), onBack = {}, edit = NotificationsEdit(draft = mapOf("bookedOntoJob" to true)), stillUnsaved = { unsaved })
+                    }
+                },
+            )
+        }
+        for (page in 0..2) {
+            unsaved = true
+            rule.runOnIdle { shown = page; nav.open(Routes.MY_PROFILE) }
+            rule.runOnIdle { nav.showTab("Home") }
+            rule.onNodeWithTag("mainTab.discard.keep").performClick()
+            rule.runOnIdle { nav.openPush(Page(Routes.WARNINGS)) }
+            rule.onNodeWithTag("pushed").assertIsDisplayed()
+            unsaved = false
+            rule.runOnIdle { nav.showTab("Home") }
+            rule.onNodeWithTag("mainTab.discard").assertDoesNotExist()
+            rule.onNodeWithTag("tabs").assertIsDisplayed()
+            assertEquals(page + 1, tabs.size)
+        }
     }
 
     @Test fun changePasswordAsksBeforeLeavingWhatWasTyped() {

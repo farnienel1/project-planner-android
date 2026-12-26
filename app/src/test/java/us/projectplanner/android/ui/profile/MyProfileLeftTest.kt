@@ -26,6 +26,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -196,6 +197,18 @@ class MyProfileLeftTest {
         assertEquals(listOf("users/u1", "users/u1/private/taxIds"), sink.written.map { it.first })
         assertEquals("GB123", sink.written.last().second["vatNumber"])
         sink.written.last().third(null)
+    }
+
+    /** Known issue #1554: what a page under a notice's page is asked; it is the draft that counts, not what was drawn last. */
+    @Test fun aSavedNumberIsNoDraftAnyMore() = runTest(UnconfinedTestDispatcher()) {
+        val model = opened()
+        assertFalse(model.hasDraft)
+        model.mobileChanged("07700 900123")
+        assertTrue(model.hasDraft)
+        model.save()
+        assertTrue("not until the server has it", model.hasDraft)
+        sink.written.single().third(null)
+        assertFalse(model.hasDraft)
     }
 
     /**

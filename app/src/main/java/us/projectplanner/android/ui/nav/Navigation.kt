@@ -101,7 +101,7 @@ class Navigator internal constructor(
     private val selectTab: (String) -> Unit,
     /** Forgets a closed page's saved state, so opening it again starts fresh. */
     private val forget: (String) -> Unit,
-    /** The open pages' unsaved Settings drafts (iOS `SettingsUnsavedDrafts`). */
+    /** The open pages' unsaved drafts (iOS `SettingsUnsavedDrafts`). */
     val drafts: UnsavedDrafts = UnsavedDrafts(),
     /** Where the "Discard unsaved changes?" question waits ([showTab]); [PageHost] shows it. */
     private val asking: MutableState<TabRequest?> = mutableStateOf(null),
@@ -149,7 +149,7 @@ class Navigator internal constructor(
 
     /**
      * Shows a main tab by its [us.projectplanner.android.ui.tabs.MainTab] name, closing any pages, then opens [then] (a
-     * push tap's page). When an open page holds an unsaved Settings draft it asks first, as iOS `ContentView.selectTab`
+     * push tap's page). When an open page holds an unsaved draft it asks first, as iOS `ContentView.selectTab`
      * does before it rebuilds the open tab (`SettingsUnsavedDrafts.any`): "Discard" throws the drafts away and goes on,
      * "Keep editing" stays where the person is and drops the tab (known issue #48).
      */
@@ -167,7 +167,7 @@ class Navigator internal constructor(
      * A push tap that opens [page] (iOS `ContentView.routeNotificationTap`). With no unsaved draft open: Home, then the
      * page, as before (with no page: Home alone). With one (Q134, known issue #48): the page opens ON TOP of the draft,
      * with no question, as iOS presents a push destination over Home (`HomeView`'s `mainMenuOpenSurface` sheets) and
-     * never touches the tab that holds the Settings draft. Pages above the top draft page close first (as every page
+     * never touches the tab that holds the draft. Pages above the top draft page close first (as every page
      * closes without a draft), so Back returns straight to the draft. A waiting "Discard unsaved changes?" is dropped:
      * the push's page replaces that tab request, and Discard must never close the page just opened. A tap with no page
      * changes nothing while a draft is open: the person stays on whatever page is on top. Navigation only: no rule, no
