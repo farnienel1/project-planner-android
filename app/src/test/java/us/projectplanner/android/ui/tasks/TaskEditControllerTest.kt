@@ -50,7 +50,7 @@ import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.files.AttachmentIntake
-import us.projectplanner.android.ui.pay.claims.LocationStrip
+import us.projectplanner.android.ui.files.FakeRedraw
 
 /**
  * The task pages' controller (parity A42). The words, people, priorities, limits and the complete step are the
@@ -519,7 +519,7 @@ class TaskEditControllerTest {
     private val uploads = FakeTaskUploads()
     private fun TestScope.withFiles(editing: FakeEditing, rules: RulebookEngine = TaskFilesEngine(engine())) = TaskEditController(
         rules, editing, CoroutineScope(backgroundScope.coroutineContext), session, newId = { "NEW" }, nowMs = { clock },
-        attaching = TaskAttaching(uploads, AttachmentIntake(uploads, "task_attachment", { _, _ -> LocationStrip.Clean }, "location", UnconfinedTestDispatcher(testScheduler)), "not uploaded", { _, _, _ -> error("no camera here") }, null),
+        attaching = TaskAttaching(uploads, AttachmentIntake(uploads, "task_attachment", FakeRedraw(), "unreadable", UnconfinedTestDispatcher(testScheduler)), "not uploaded", { _, _, _ -> error("no camera here") }, null),
     )
     private fun TestScope.pick(c: TaskEditController, name: String) {
         c.files!!.pick(UploadSource(File.createTempFile("pick", ".bin").apply { deleteOnExit(); writeBytes(ByteArray(10)) }, name, null, photo = false))

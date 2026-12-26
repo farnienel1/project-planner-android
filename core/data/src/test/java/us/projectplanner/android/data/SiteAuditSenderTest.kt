@@ -49,6 +49,7 @@ import us.projectplanner.android.data.write.cannedWriteRules
 class SiteAuditSenderTest {
     private class FakeStore : ObjectStore {
         val puts = mutableListOf<String>()
+        val bytes = mutableListOf<List<Byte>>()
         val deletes = mutableListOf<String>()
         var failing: String? = null
         var hangs = false
@@ -56,6 +57,7 @@ class SiteAuditSenderTest {
         var stuck: CompletableDeferred<Unit>? = null
         override suspend fun put(path: String, file: File, contentType: String) {
             puts += path
+            bytes += file.readBytes().toList()
             stuck?.let { withContext(NonCancellable) { it.await() } }
             if (hangs) awaitCancellation()
             failing?.let { if (path.endsWith(it)) throw IllegalStateException("Storage refused") }
@@ -89,7 +91,9 @@ class SiteAuditSenderTest {
         "imageDimensionsFromHeader" to { _ -> JsonNull },
         "photoPrepareRefusal" to { _ -> JsonNull },
         "UPLOAD_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
-        "detectUploadContentType" to { _ -> text("image/jpeg") },
+        "detectUploadContentType" to { a -> text(if ((a[0] as JsonArray).firstOrNull()?.jsonPrimitive?.content == "71") "image/heic" else "image/jpeg") },
+        "SITE_AUDIT_PHOTO_SPEC" to { _ -> obj("maxLongEdge" to JsonPrimitive(1920), "quality" to JsonPrimitive(0.85)) },
+        "siteAuditPhotoStampText" to { a -> text("stamp ${a[0].jsonPrimitive.content} ${a[1].jsonPrimitive.content}") },
         "uploadAllowed" to { a ->
             val kind = a[0].jsonObject["kind"]!!.jsonPrimitive.content
             if (kind == "site_audit_photo" && a[0].jsonObject["sizeBytes"]!!.jsonPrimitive.long > cap) obj("allowed" to JsonPrimitive(false), "reason" to text("size"), "message" to text("This file is too large."))
@@ -183,6 +187,9 @@ class SiteAuditSenderTest {
         val objects = FakeStore()
         val online = MutableStateFlow(online)
         val drafts = SiteAuditDraftStore({ folder }, dispatcher)
+        /** Whether the phone can draw a photo again, and the dates it was asked to put on them. */
+        var drawable = true
+        val stamps = mutableListOf<String>()
         /** Only opening an audit may be shown the phone's copy; deleting a photo waits for the server's word. */
         var opens = false
         /** What the server says of the audit's document; null: the read fails. */
@@ -197,6 +204,7 @@ class SiteAuditSenderTest {
             },
             StorageUploader(engine, objects, dispatcher), { link(it) ?: throw IllegalStateException("no such object") }, OfflineGate(engine), this.online,
             drafts, CoroutineScope(test.backgroundScope.coroutineContext + dispatcher), { signedIn }, nowMs = { 5_000L }, photoLimitMs = photoLimitMs, retryDelayMs = retry,
+            redraw = { file, _, stamp -> stamps += stamp; drawable.also { if (it) file.writeBytes(byteArrayOf(-1, -40, 7)) } }, photoUnreadable = "This photo could not be read.",
         )
 
         fun state(id: String = "A1") = sender.states.value[id]
@@ -256,6 +264,33 @@ class SiteAuditSenderTest {
         r.sender.submit(session, r.twoPhotos())
         assertEquals(SiteAuditSendState.NotSent("This file is too large."), r.state())
         assertEquals(emptyList<String>(), r.objects.puts)
+    }
+
+    /** Known issue #693: a photo kept before photos were redrawn is a HEIC with the place it was taken. It never goes up like that. */
+    @Test fun aPhotoKeptAsItWasPickedIsDrawnAgainBeforeItIsSent() = runTest {
+        val r = Rig(this)
+        val old = File.createTempFile("photo", ".heic").apply { deleteOnExit(); writeText("GPS 51.5") }
+        val name = r.drafts.addPhoto(owner, "A1", "I1", old)!!
+        val item = r.item("I2", 1, "Window").let { new -> new.copy(id = "I1", photo = name, fileName = "wall.heic", declaredType = "image/heic", place = 0) to new }
+        r.drawable = false
+        r.sender.submit(session, r.draft(item.first, item.second))
+        assertEquals(SiteAuditSendState.NotSent("This photo could not be read."), r.state())
+        assertEquals(emptyList<String>(), r.objects.puts)
+        assertEquals("the photo is still on the phone", "GPS 51.5", r.drafts.photo(owner, "A1", name).readText())
+        r.drawable = true
+        r.sender.retry(session, "A1")
+        assertEquals(SiteAuditSendState.Saved, r.state())
+        assertEquals("only the old one is drawn", List(2) { "stamp 1798100000001 Europe/London" }, r.stamps)
+        assertEquals(listOf("u1_5000.jpg", "u1_5001.jpg"), r.objects.puts.map { it.substringAfterLast('/') })
+        assertEquals(listOf<Byte>(-1, -40, 7), r.objects.bytes.first())
+        assertEquals("nothing of it stays on the phone", 0, folder.walkTopDown().count { it.isFile })
+
+        unanswered = setOf("SITE_AUDIT_PHOTO_SPEC")
+        val silent = Rig(this)
+        val kept = silent.drafts.addPhoto(owner, "A1", "I1", File.createTempFile("photo", ".heic").apply { deleteOnExit(); writeText("GPS 51.5") })!!
+        silent.sender.submit(session, silent.draft(item.first.copy(photo = kept)))
+        assertEquals(SiteAuditSendState.NotSent(rulesUnavailable = true), silent.state())
+        assertEquals(emptyList<String>(), silent.objects.puts)
     }
 
     @Test fun whatTheRulebookRefusesIsNeitherKeptAsSubmittedNorSent() = runTest {
