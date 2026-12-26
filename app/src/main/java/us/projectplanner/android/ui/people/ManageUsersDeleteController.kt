@@ -150,7 +150,7 @@ class ManageUsersDeleteController(
                 is UserDeleteResult.Refused -> result.message
                 is UserDeleteResult.Failed -> result.message
                 is UserDeleteResult.Unknown -> {
-                    notices.post(session, result.message, unsure = true)
+                    notices.post(session, result.message, UserDeleteNotices.End.UNKNOWN)
                     null
                 }
                 UserDeleteResult.Offline -> person.onlineOnlyMessage

@@ -150,12 +150,18 @@ class UserDeleterTest {
     /** Who else was said to have their email, each time their jobs were cleared. */
     private val jobsOnEmail = mutableListOf<AccountsOnEmail>()
 
+    /** The jobs each clearing was kept to, and those that name them when the delete is planned (null: not read). */
+    private val jobsOnly = mutableListOf<Set<String>?>()
+    private var jobsNaming: Set<String>? = emptySet()
+
     private fun jobsRecorder(into: MutableList<JsonObject>) = object : ManagedJobsRemoval {
-        override suspend fun remove(session: Session, loaded: EditUserState.Ready, change: JsonObject, onEmail: AccountsOnEmail): UserEditSave {
+        override suspend fun remove(session: Session, loaded: EditUserState.Ready, change: JsonObject, onEmail: AccountsOnEmail, only: Set<String>?): UserEditSave {
             into += change
             jobsOnEmail += onEmail
+            jobsOnly += only
             return UserEditSave.NothingToSave
         }
+        override suspend fun naming(session: Session, loaded: EditUserState.Ready, change: JsonObject, onEmail: AccountsOnEmail) = jobsNaming
     }
 
     private fun doc(id: String, data: String) = StoredDocument(id, json(data))
@@ -655,11 +661,20 @@ class UserDeleterTest {
         val failing = mutableSetOf<String>()
         val denied = mutableSetOf<String>()
         val told = mutableListOf<JsonObject>()
-        val late = mutableListOf<String>()
+        val late = mutableListOf<UserDeleteResult>()
+        var signedIn = true
         val s = setup(reads = Reads(documents, rows, failing, denied))
         var plans = 0
-        val deleter = CannedEngine(s.engine.answers + ("userDeleteWrites" to { _: JsonArray -> plans++; canned["userDeleteWrites"]!! })).let {
-            UserDeleter(it, FirestoreWriter(it, s.sink, PendingWrites(), waitMillis = 1_000), s.reads, jobsRecorder(s.jobs), MutableStateFlow(true), { _, person -> told += person }, afterwards = afterwards, lateWords = { _, words -> late += words })
+        val deleter = CannedEngine(s.engine.answers + ("userDeleteWrites" to { a: JsonArray -> plans++; planOf(a[0].jsonObject) })).let {
+            UserDeleter(it, FirestoreWriter(it, s.sink, PendingWrites(), waitMillis = 1_000), s.reads, jobsRecorder(s.jobs), MutableStateFlow(true), { _, person -> told += person }, afterwards = afterwards, lateWords = { _, name, end -> assertEquals("Olly Operative", name); late += end }, signedIn = { signedIn })
+        }
+
+        /** The canned plan without what the reads no longer have. */
+        private fun planOf(input: JsonObject): JsonElement {
+            val there = setOf("bookings", "operativeRows", "invitations").flatMap { input.rowIds(it) } + input.getValue("user").jsonObject["id"]!!.jsonPrimitive.content + "org1"
+            return JsonArray(canned["userDeleteWrites"]!!.jsonArray.map { it.jsonObject }.filter { step ->
+                step["step"] == JsonPrimitive("account") || step.getValue("writes").jsonArray.any { it.jsonObject["path"]!!.jsonPrimitive.content.substringAfterLast('/') in there }
+            })
         }
 
         /** The account is gone: the rules show nothing under it any more, and no list has it. */
@@ -671,6 +686,8 @@ class UserDeleterTest {
         fun refuse(code: String = "permission-denied") { s.sink.answerAtOnce = Result.failure(Refusal(code)) }
         fun accept() { s.sink.answerAtOnce = Result.success(Unit) }
         fun sent(path: String) = s.sink.paths().count { path in it }
+        /** The bookings went. */
+        fun bookingsGone() { rows["organizations/org1/bookings:operativeId"] = emptyList() }
         /** Nothing is answered; the account batch waits in Firestore's queue, whose own delete every read shows. */
         fun holdAccount() {
             s.sink.answerAtOnce = null
@@ -726,44 +743,162 @@ class UserDeleterTest {
         assertTrue(refused.untouched())
     }
 
-    /** Answered once the press has ended: the plan goes on by itself, once, and says what is left; a press meanwhile only waits with it. */
+    /** The server took the account hours later: what is left is told, and nothing is sent, nobody's jobs or notices touched. */
     @Test
-    fun aHeldBatchTakenLaterFinishesItsPlan() = runTest {
+    fun aLateAnswerIsOnlyTold() = runTest {
+        jobsNaming = setOf("organizations/org1/projects/p1")
         val server = Server(backgroundScope)
         server.holdAccount()
         assertEquals(UserDeleteResult.Unknown(NOT_KNOWN), server.deleter.delete(session, loaded()))
-        assertEquals(UserDeleteResult.Unknown(NOT_KNOWN), server.deleter.delete(session, loaded()))
         server.accept()
-        server.s.sink.transactionErrors += listOf(Refusal("unavailable"), Refusal("unavailable"))
         server.s.sink.finish!!(null)
         runCurrent()
-        assertEquals(listOf(1, 1, 1), listOf(server.sent("users/o1"), server.s.jobs.size, server.told.size))
-        assertTrue("${server.late}", server.late.single().startsWith("Olly Operative was deleted, but removing their future bookings"))
-        // What is left is finished at the next press.
-        assertEquals(UserDeleteResult.Deleted(null), server.deleter.delete(session, loaded()))
-        assertEquals(listOf(1, 1, 1, 1, 1), listOf(server.plans, server.sent("users/o1"), server.s.sink.committed.size, server.sent("invitations/inv1"), server.s.jobs.size))
+        assertEquals(
+            listOf<UserDeleteResult>(UserDeleteResult.Deleted(
+                "Olly Operative was deleted, but removing their future bookings, their row in the Operatives and Managers lists and their invitation failed: ${UserEditor.NOT_CONFIRMED} Check the schedule. " +
+                    "Olly Operative was deleted, but removing them from their jobs failed: ${UserEditor.NOT_CONFIRMED} Check their jobs' managers.",
+                complete = false,
+            )),
+            server.late,
+        )
+        assertTrue(server.untouched())
+        assertEquals(1, server.s.sink.batches.size)
     }
 
+    /** Refused hours later: said, as nobody was deleted. The next press reads and plans anew. */
     @Test
-    fun aHeldBatchRefusedLaterTouchesNothingElse() = runTest {
+    fun aLateRefusalIsTold() = runTest {
         val server = Server(backgroundScope)
         server.holdAccount()
         assertEquals(UserDeleteResult.Unknown(NOT_KNOWN), server.deleter.delete(session, loaded()))
         server.refuseHeld()
         runCurrent()
-        assertTrue(server.untouched() && server.late.isEmpty())
-        // They are there: the next press reads and plans anew.
+        assertTrue("${server.late}", server.late.single() is UserDeleteResult.Failed)
+        assertTrue(server.untouched())
         server.accept()
         assertEquals(UserDeleteResult.Deleted(null), server.deleter.delete(session, loaded()))
+        assertEquals(2 to 1, server.plans to server.s.jobs.size)
+    }
+
+    /** What was theirs when they were deleted and has gone to somebody else since stays: only what both plans have is sent. */
+    @Test
+    fun aBookingMovedToAColleagueBeforeTheNextPressStays() = runTest {
+        jobsNaming = setOf("organizations/org1/projects/p1")
+        val server = Server(backgroundScope)
+        server.holdAccount()
+        assertEquals(UserDeleteResult.Unknown(NOT_KNOWN), server.deleter.delete(session, loaded()))
+        server.accept()
+        server.s.sink.finish!!(null)
+        runCurrent()
+        // The booking is a colleague's now, under the same id, and the row is linked to somebody else.
+        server.bookingsGone()
+        server.rows["organizations/org1/operatives:email"] = emptyList()
+        assertEquals(UserDeleteResult.Deleted(null), server.deleter.delete(session, loaded()))
+        assertTrue("the booking stays", server.s.sink.committed.isEmpty())
+        assertEquals(listOf(1, 0, 1), listOf(server.sent("users/o1"), server.sent("organizations/org1/operatives/r1"), server.sent("invitations/inv1")))
+        assertEquals("off the jobs that named them then", listOf<Set<String>?>(setOf("organizations/org1/projects/p1")), jobsOnly)
+        assertEquals(1, server.told.size)
+    }
+
+    /** Something of theirs that was not there when they were deleted is left alone, and said. */
+    @Test
+    fun whatCameLaterIsNotSent() = runTest {
+        val server = Server(backgroundScope)
+        val booking = server.rows.getValue("organizations/org1/bookings:operativeId")
+        server.bookingsGone()
+        server.holdAccount()
+        assertEquals(UserDeleteResult.Unknown(NOT_KNOWN), server.deleter.delete(session, loaded()))
+        server.accept()
+        server.s.sink.finish!!(null)
+        server.rows["organizations/org1/bookings:operativeId"] = booking
+        assertEquals(
+            UserDeleteResult.Deleted("Olly Operative was deleted. It is not known yet whether their future bookings went too. Check the schedule.", complete = false),
+            server.deleter.delete(session, loaded()),
+        )
+        assertTrue(server.s.sink.committed.isEmpty())
+        assertEquals(1, server.sent("invitations/inv1"))
+    }
+
+    /** Added again before the next press: the old plan is dropped, and it is a new delete of who is there now. */
+    @Test
+    fun somebodyAddedAgainIsANewDelete() = runTest {
+        val server = Server(backgroundScope)
+        server.holdAccount()
+        assertEquals(UserDeleteResult.Unknown(NOT_KNOWN), server.deleter.delete(session, loaded()))
+        server.accept()
+        server.s.sink.onUpdate = null
+        server.s.sink.finish!!(null)
+        runCurrent()
+        server.documents["users/o1"] = JsonObject(operative - "id")
+        assertEquals(UserDeleteResult.Deleted(null), server.deleter.delete(session, loaded()))
+        assertEquals("sent whole, with their account", listOf(2, 2, 1), listOf(server.plans, server.sent("users/o1"), server.s.sink.committed.size))
+    }
+
+    /** Whether their account is there cannot be read, or another account is signed in: nothing is sent, and what is left is said. */
+    @Test
+    fun aPlanThatCannotBeCheckedIsNotCarriedOn() = runTest {
+        for (why in listOf("unread", "signed out", "accounts unread")) {
+            val server = Server(backgroundScope)
+            server.holdAccount()
+            assertEquals(UserDeleteResult.Unknown(NOT_KNOWN), server.deleter.delete(session, loaded()))
+            server.accept()
+            server.s.sink.finish!!(null)
+            runCurrent()
+            when (why) {
+                "unread" -> server.failing += "users/o1"
+                "signed out" -> server.signedIn = false
+                else -> server.failing += claimPath
+            }
+            val result = server.deleter.delete(session, loaded())
+            val said = (result as UserDeleteResult.Deleted).notice!!
+            assertTrue("$why $said", said.startsWith("Olly Operative was deleted, but removing their future bookings"))
+            assertFalse(why, result.complete)
+            assertTrue(why, server.untouched())
+            assertEquals(why, 1, server.s.sink.batches.size)
+        }
+    }
+
+    /** Another account on this phone has nothing to do with the first one's plan. */
+    @Test
+    fun anotherAccountsPlanIsNotCarriedOn() = runTest {
+        val server = Server(backgroundScope)
+        server.holdAccount()
+        assertEquals(UserDeleteResult.Unknown(NOT_KNOWN), server.deleter.delete(session, loaded()))
+        server.accept()
+        server.s.sink.onUpdate = null
+        assertEquals(UserDeleteResult.Deleted(null), server.deleter.delete(session.copy(uid = "a2"), loaded()))
+        assertEquals("planned from what it reads itself", listOf(2, 2), listOf(server.plans, server.sent("users/o1")))
+        assertTrue("the first one is not told of it", server.late.isEmpty())
+    }
+
+    /** A delete still in the queue hides its person from every read, so who else has an email is not known: nobody else is deleted meanwhile. */
+    @Test
+    fun nobodyElseIsDeletedWhileADeleteWaits() = runTest {
+        val server = Server(backgroundScope)
+        server.holdAccount()
+        val first = async { server.deleter.delete(session, loaded()) }
+        runCurrent()
+        val pat = json("""{"id":"p1","email":"o1@x.test","firstName":"Pat","surname":"Roe","organizationId":"org1"}""")
+        server.documents["users/p1"] = JsonObject(pat - "id")
+        val page = loaded().copy(stored = pat, person = pat)
+        val unread = UserDeleteResult.Failed("Nothing was deleted: the email was not checked.")
+        assertEquals("while it is being sent", unread, server.deleter.delete(session, page))
+        assertEquals(UserDeleteResult.Unknown(NOT_KNOWN), first.await())
+        assertEquals("while it waits", unread, server.deleter.delete(session, page))
+        assertEquals(1 to 1, server.plans to server.s.sink.batches.size)
+        server.accept()
+        server.s.sink.finish!!(null)
+        runCurrent()
+        assertTrue(server.deleter.delete(session, page) is UserDeleteResult.Deleted)
         assertEquals(2, server.plans)
     }
 
-    /** The first batch was refused and the one without the optional writes is held: that one is waited for, and the first not sent again. */
+    /** The first batch was refused and the one without the optional writes is held: its late answer says that the record was not kept. */
     @Test
-    fun theHeldBatchWithoutTheOptionalWritesIsNotSentAgain() = runTest {
+    fun aHeldBatchWithoutTheOptionalWritesIsNotSentAgain() = runTest {
         val server = Server(backgroundScope)
         var batches = 0
-        server.s.sink.onUpdate = { if (it == "users/o1") { if (++batches == 1) server.refuse() else server.holdAccount() } }
+        server.s.sink.onUpdate = { if (it == "users/o1") { if (++batches == 1) server.refuse() else { server.holdAccount(); server.s.sink.onUpdate!!("users/o1") } } }
         assertEquals(UserDeleteResult.Unknown(NOT_KNOWN), server.deleter.delete(session, loaded()))
         val press = async { server.deleter.delete(session, loaded()) }
         runCurrent()
@@ -771,7 +906,8 @@ class UserDeleterTest {
         server.accept()
         server.s.sink.finish!!(null)
         assertEquals(UserDeleteResult.Deleted(canned["FORMER_PERSON_RECORD_SKIPPED_MESSAGE"]!!.jsonPrimitive.content), press.await())
-        assertEquals(listOf(2, 1), listOf(server.sent("users/o1"), server.s.jobs.size))
+        assertEquals(listOf(2, 1, 1), listOf(server.sent("users/o1"), server.s.sink.committed.size, server.s.jobs.size))
+        assertTrue("the press told it", server.late.isEmpty())
     }
 
     /** 1.186.0: any step whose answer was lost is seen done on the server, and the next one goes: nothing is sent twice, nothing told. */
@@ -798,7 +934,7 @@ class UserDeleterTest {
         assertEquals(1, server.sent("invitations/inv1"))
     }
 
-    /** Nobody can say whether the account went: never told as failed, nothing after it is done, and Delete pressed again carries on with the same plan. */
+    /** Nobody can say whether the account went: never told as failed, nothing after it is done, and Delete pressed again does the rest once it is seen gone. */
     @Test
     fun anAccountNobodyKnowsOfIsCarriedOnAtTheNextPress() = runTest {
         val server = Server()
@@ -810,7 +946,7 @@ class UserDeleterTest {
         server.failing.clear()
         server.s.sink.onUpdate = { if (it == "users/o1") server.refuse() else if ("operatives" in it) server.accept() }
         assertEquals(UserDeleteResult.Deleted(null), server.deleter.delete(session, loaded()))
-        assertEquals("the same plan", 1, server.plans)
+        assertEquals("their account is not sent again", listOf(2, 1), listOf(server.plans, server.sent("users/o1")))
         assertEquals(listOf(1, 1, 1), listOf(server.s.sink.committed.size, server.s.jobs.size, server.told.size))
         assertEquals(1, server.sent("invitations/inv1"))
     }
@@ -838,6 +974,7 @@ class UserDeleterTest {
             if (path == "users/o1") server.takeAccount()
             if (path == row) { server.failing += row; server.refuse("unavailable") }
         }
+        server.s.sink.beforeTransaction = { server.bookingsGone() }
         assertEquals(
             UserDeleteResult.Deleted("Olly Operative was deleted. It is not known yet whether their row in the Operatives and Managers lists and their invitation went too.", complete = false),
             server.deleter.delete(session, loaded()),
@@ -847,7 +984,7 @@ class UserDeleterTest {
         server.s.sink.onUpdate = null
         server.accept()
         assertEquals(UserDeleteResult.Deleted(null), server.deleter.delete(session, loaded()))
-        assertEquals(listOf(1, 1, 2, 1), listOf(server.plans, server.sent("users/o1"), server.sent(row), server.sent("invitations/inv1")))
+        assertEquals(listOf(2, 1, 2, 1), listOf(server.plans, server.sent("users/o1"), server.sent(row), server.sent("invitations/inv1")))
         assertEquals("once, not at each press", 1 to 1, server.s.jobs.size to server.told.size)
     }
 
@@ -945,7 +1082,8 @@ class UserDeleterTest {
         val s = setup()
         suspend fun told(answer: UserEditSave): UserDeleteResult {
             val jobs = object : ManagedJobsRemoval {
-                override suspend fun remove(session: Session, loaded: EditUserState.Ready, change: JsonObject, onEmail: AccountsOnEmail): UserEditSave = answer
+                override suspend fun remove(session: Session, loaded: EditUserState.Ready, change: JsonObject, onEmail: AccountsOnEmail, only: Set<String>?): UserEditSave = answer
+                override suspend fun naming(session: Session, loaded: EditUserState.Ready, change: JsonObject, onEmail: AccountsOnEmail) = emptySet<String>()
             }
             return UserDeleter(s.engine, FirestoreWriter(s.engine, FakeSink(), PendingWrites(), waitMillis = 1_000), s.reads, jobs, MutableStateFlow(true)).delete(session, loaded())
         }

@@ -252,7 +252,7 @@ class ManageUsersDeleteControllerTest {
         press()
         assertEquals(RowDeleteUi(), run.controller.ui.value)
         val told = run.notices.first(session).first()!!
-        assertEquals("NOT KNOWN YET" to true, told.text to told.unsure)
+        assertEquals("NOT KNOWN YET" to UserDeleteNotices.End.UNKNOWN, told.text to told.end)
         deleting.answer = UserDeleteResult.Deleted()
         press()
         assertEquals(listOf("o1", "o1"), deleting.deleted)

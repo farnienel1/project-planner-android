@@ -1,6 +1,7 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -86,7 +87,7 @@ sealed interface UserDeleteResult {
     /** A read failed, or the server refused the account step: [message] says why. The account was not removed. */
     data class Failed(val message: String) : UserDeleteResult
 
-    /** Nobody can say yet whether the account is gone, so never told as failed: [message] says so, and Delete pressed again carries on with the same plan. */
+    /** Nobody can say yet whether the account is gone, so never told as failed: [message] says so, and Delete can be pressed again. */
     data class Unknown(val message: String) : UserDeleteResult
 }
 
@@ -98,8 +99,14 @@ interface UserDeleting {
 
 /** Takes a deleted person off the jobs they managed ([UserEditor.removeFromManagedJobs]). */
 interface ManagedJobsRemoval {
-    /** [onEmail]: who else in the company has their email, and so keeps their jobs. */
-    suspend fun remove(session: Session, loaded: EditUserState.Ready, change: JsonObject, onEmail: AccountsOnEmail): UserEditSave
+    /**
+     * [onEmail]: who else in the company has their email, and so keeps their jobs. [only]: the paths of the jobs they may be taken
+     * off; null: every one that names them.
+     */
+    suspend fun remove(session: Session, loaded: EditUserState.Ready, change: JsonObject, onEmail: AccountsOnEmail, only: Set<String>? = null): UserEditSave
+
+    /** The paths of the jobs [remove] would take them off now. Null: the jobs could not be read, or the rulebook had no answer. */
+    suspend fun naming(session: Session, loaded: EditUserState.Ready, change: JsonObject, onEmail: AccountsOnEmail): Set<String>?
 }
 
 /**
@@ -120,11 +127,12 @@ interface ManagedJobsRemoval {
  *    per step, in order (bookings with their tombstones in one transaction each). The account step first, so a refusal
  *    there changes nothing. A step that was refused or got no answer is looked at on the server first (`userDeleteLookBack`,
  *    `userDeleteStepOutcome`): when only its answer was lost it is done, and the same plan goes on. Else the steps after it
- *    stop, what is left is told (`userDeleteLeftMessage`), and the plan is kept in memory for when Delete is pressed again, but
- *    not while the server shows the person there: then the next press reads and plans anew. A batch the server has not
- *    answered stays in Firestore's own queue, which shows its deletes in every read as if the server had made them: its answer
- *    is waited for, nothing is looked at, sent again or sent after it meanwhile, and the plan goes on by itself when the
- *    answer comes after the press has ended ([afterwards], what is left then goes to [lateWords]). A write the plan
+ *    stop, what is left is told (`userDeleteLeftMessage`), and the plan is kept in memory for when Delete is pressed again
+ *    ([again]): with the person there on the server it is a new delete; with their account gone everything is read and planned
+ *    once more, and only what both plans have is sent; else nothing is. A batch the server has not answered stays in
+ *    Firestore's own queue, which shows its deletes in every read as if the server had made them: its answer is waited for,
+ *    and nothing is looked at, sent again or sent after it meanwhile. An answer that comes after the press has ended sends
+ *    nothing: it is only told ([lateWords]). A write the plan
  *    marks `optional` (the former-person record, the `memberNames` and `memberLineManagers` entries) never stops the delete: when the security
  *    rules refuse its batch, the batch runs again without it and a dropped record is told
  *    (`FORMER_PERSON_RECORD_SKIPPED_MESSAGE`). The plan's writes carry no write metadata on web or iOS (deletes, the
@@ -143,10 +151,12 @@ class UserDeleter(
     val connection: StateFlow<Boolean>,
     private val deletedNotices: OperativeDeletedNotices = OperativeDeletedNotices.None,
     private val now: () -> Instant = Instant::now,
-    /** The app's scope: a plan whose batch was answered after its press goes on here. */
+    /** The app's scope: an answer that comes after its press is waited for here. */
     private val afterwards: CoroutineScope = afterwardsScope(),
-    /** What such a plan has to say at its end, for whichever page is open. */
-    private val lateWords: (Session, String) -> Unit = { _, _ -> },
+    /** What such an answer came to, with the person's name, for whichever page is open. */
+    private val lateWords: (Session, String, UserDeleteResult) -> Unit = { _, _, _ -> },
+    /** Whether the session's person is still the one signed in on this phone. */
+    private val signedIn: (Session) -> Boolean = { true },
 ) : UserDeleting {
 
     /** The plans that did not get to their end, by who pressed Delete, the company and the person. */
@@ -172,23 +182,62 @@ class UserDeleter(
             ?: return UserDeleteResult.RulesUnavailable
         if (block.blocked) return UserDeleteResult.Refused(UserEditor.blockMessage(block.message, block.reports))
 
-        // Pressed again: the plan that stopped is carried on. Not when the server shows them there: then nothing was deleted, or
-        // they came back, and it is planned anew.
+        val actor = Actor(targetRole, managesOperatives)
         val key = "${session.uid}|$org|$userId"
         unfinished[key]?.let { run ->
             run.running.withLock {
-                // With a batch in Firestore's queue nothing is read: the look would show its deletes, not the server's copy.
-                val finished = run.next == run.steps.size
-                if (finished || run.held != null || account(run).state != UserDeleteLook.State.FOUND) return carryOn(key, run, stillShown)
+                // Pressed while the first press was still running: both have its end.
+                if (run.followed && run.next == run.steps.size) return finish(key, run, stopped = null)
+                again(key, run, session, actor, stillShown)?.let { return it }
             }
             unfinished.remove(key, run)
         }
 
-        // 2. The server reads. A failed read stops the delete (web `getDoc` throws); a record is never built from nothing.
         val stored = when (val r = reads.document("$USERS/$userId")) {
             is ServerRead.Found -> r.value ?: JsonObject(emptyMap())
             is ServerRead.Failed -> return failed(r)
         }
+        val plan = when (val planned = plan(session, loaded, stored, actor)) {
+            is Planned.Steps -> planned
+            is Planned.Stopped -> return planned.result
+        }
+        val run = Run(
+            session, loaded, userId, shownName(loaded, plan.email), engine.organizationIdFromValue(stored["organizationId"] ?: JsonNull)?.trim() == org,
+            stored, plan.steps, plan.onEmail, plan.recordSkipped,
+            // As they were, for the admins' notice.
+            person = JsonObject(mapOf(
+                "id" to JsonPrimitive(userId),
+                "firstName" to (loaded.person["firstName"] ?: JsonNull),
+                "surname" to (loaded.person["surname"] ?: JsonNull),
+                "email" to JsonPrimitive(plan.email),
+                "role" to targetRole,
+            )),
+            jobs = afterwards.async { jobs.naming(session, loaded, personAccessChange(DELETE), plan.onEmail) },
+        )
+        unfinished[key] = run
+        return run.running.withLock { carryOn(key, run, stillShown) }
+    }
+
+    private class Actor(val targetRole: JsonObject, val managesOperatives: Boolean)
+
+    private sealed interface Planned {
+        class Steps(val steps: List<UserDeleteStep>, val onEmail: AccountsOnEmail, val email: String, val recordSkipped: Boolean) : Planned
+        /** Nothing is written: why. */
+        class Stopped(val result: UserDeleteResult) : Planned
+    }
+
+    private fun unread(read: ServerRead.Failed) = Planned.Stopped(failed(read))
+
+    /**
+     * 2. The server reads, and the plan. A failed read stops the delete (web `getDoc` throws); a record is never built from
+     * nothing. [stored]: their account as the server had it.
+     */
+    private suspend fun plan(session: Session, loaded: EditUserState.Ready, stored: JsonObject, actor: Actor): Planned {
+        val org = session.organizationId
+        val userId = loaded.stored.text("id").orEmpty()
+        val targetRole = actor.targetRole
+        val managesOperatives = actor.managesOperatives
+        val noRules = Planned.Stopped(UserDeleteResult.RulesUnavailable)
         val ids = deleteReadPersonIds(userId, stored)
         val emailRaw = loaded.person.text("email").orEmpty().trim()
         val emailStored = stored.text("email").orEmpty()
@@ -197,20 +246,22 @@ class UserDeleter(
         val emailWritten = emailRaw.ifEmpty { emailStored.trim() }
         val email = emailWritten.lowercase()
         // Who else in the company has it, and whose its claim is. As the other reads: when it cannot be read, nothing is deleted.
-        val onEmail = if (email.isEmpty()) AccountsOnEmail(emptyList(), null) else when (val read = companyAccounts(engine, reads, org, email, userId) ?: return UserDeleteResult.RulesUnavailable) {
+        // Nor while a delete of an account waits in Firestore's queue: every read then says that person is gone, who may not be.
+        val hidden = unfinished.values.any { it.session.uid == session.uid && it.held?.writes.orEmpty().any { w -> w.path.startsWith("$USERS/") } }
+        val onEmail = if (email.isEmpty()) AccountsOnEmail(emptyList(), null) else when (val read = if (hidden) CompanyAccounts.Unread else companyAccounts(engine, reads, org, email, userId) ?: return noRules) {
             is CompanyAccounts.Read -> read.onEmail
-            CompanyAccounts.Unread -> return UserDeleteResult.Failed(engine.textConstant(USER_DELETE_EMAIL_UNREAD_MESSAGE) ?: return UserDeleteResult.RulesUnavailable)
+            CompanyAccounts.Unread -> return Planned.Stopped(UserDeleteResult.Failed(engine.textConstant(USER_DELETE_EMAIL_UNREAD_MESSAGE) ?: return noRules))
         }
-        val rowReads = engine.personRosterRowsReadPlan(ids, listOf(emailRaw, emailStored)) ?: return UserDeleteResult.RulesUnavailable
+        val rowReads = engine.personRosterRowsReadPlan(ids, listOf(emailRaw, emailStored)) ?: return noRules
         val operativeRows = when (val r = rosterRows(org, OPERATIVES, rowReads, ids, email, onEmail)) {
-            null -> return UserDeleteResult.RulesUnavailable
+            null -> return noRules
             is ServerRead.Found -> r.value
-            is ServerRead.Failed -> return failed(r)
+            is ServerRead.Failed -> return unread(r)
         }
         val managerRows = when (val r = rosterRows(org, MANAGERS, rowReads, ids, email, onEmail)) {
-            null -> return UserDeleteResult.RulesUnavailable
+            null -> return noRules
             is ServerRead.Found -> r.value
-            is ServerRead.Failed -> return failed(r)
+            is ServerRead.Failed -> return unread(r)
         }
         val lookup = idSpellings(ids + operativeRows.map { it.id } + managerRows.map { it.id })
         val labour = mutableListOf<JsonObject>()
@@ -222,17 +273,17 @@ class UserDeleter(
         for (chunk in lookup.chunked(IN_LIMIT)) {
             when (val r = reads.query("$ORGANIZATIONS/$org/$BOOKINGS", inField = OPERATIVE_ID, inValues = chunk)) {
                 is ServerRead.Found -> r.value.forEach { doc -> labourFound++; bookingRow(doc, OPERATIVE_ID)?.let(labour::add) }
-                is ServerRead.Failed -> return failed(r)
+                is ServerRead.Failed -> return unread(r)
             }
             when (val r = reads.query("$ORGANIZATIONS/$org/$MANAGER_SITE_BOOKINGS", inField = USER_ID, inValues = chunk)) {
                 is ServerRead.Found -> r.value.forEach { doc -> siteFound++; bookingRow(doc, USER_ID)?.let(site::add) }
-                is ServerRead.Failed -> return failed(r)
+                is ServerRead.Failed -> return unread(r)
             }
         }
         val invitations = mutableListOf<JsonObject>()
         if (emailWritten.isNotEmpty()) {
             val senders = listOfNotNull(session.uid, session.email, session.user.text("email")).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-            val queries = engine.invitationListConstraints(org, emailWritten, senders, managesOperatives) ?: return UserDeleteResult.RulesUnavailable
+            val queries = engine.invitationListConstraints(org, emailWritten, senders, managesOperatives) ?: return noRules
             val seen = mutableSetOf<String>()
             for (equals in queries) {
                 if (equals.isEmpty()) continue
@@ -241,8 +292,8 @@ class UserDeleter(
                         invitations += JsonObject(mapOf("id" to JsonPrimitive(doc.id), "email" to (doc.data["email"] ?: JsonPrimitive(email))))
                     }
                     is ServerRead.Failed -> {
-                        val skip = engine.invitationReadErrorIsSkippable(r.code) ?: return UserDeleteResult.RulesUnavailable
-                        if (!skip) return failed(r)
+                        val skip = engine.invitationReadErrorIsSkippable(r.code) ?: return noRules
+                        if (!skip) return unread(r)
                     }
                 }
             }
@@ -259,14 +310,14 @@ class UserDeleter(
             leaveByUser == null || leaveByOperative == null -> null
             else -> 0
         }
-        val payHistory = engine.textConstant("PAY_RATE_HISTORY_COLLECTION") ?: return UserDeleteResult.RulesUnavailable
+        val payHistory = engine.textConstant("PAY_RATE_HISTORY_COLLECTION") ?: return noRules
         val keepFormer = engine.formerPersonRecordNeeded(mapOf(
             "bookings" to labourFound,
             "managerSiteBookings" to siteFound,
             "leaveRecords" to leave,
             "payHistoryRows" to anyUnder(org, payHistory, USER_ID, allIds),
             "timesheets" to anyUnder(org, SETTINGS, USER_ID, allIds),
-        )) ?: return UserDeleteResult.RulesUnavailable
+        )) ?: return noRules
 
         // 3. The records and the plan. Every record goes in as the plan's `optional` write; the security rules decide
         // whether this deleter may keep it (an Operatives manager may not keep a placeholder's or a row's, RULEBOOK §11),
@@ -276,13 +327,13 @@ class UserDeleter(
         val formerRows = LinkedHashMap<String, JsonElement>()
         if (keepFormer) {
             val record = engine.formerPersonRecordFields(formerPersonUserSource(userId, stored), session.uid)
-                ?: return UserDeleteResult.RulesUnavailable
+                ?: return noRules
             formerPerson = record.value
             if (formerPerson == null) recordSkipped = true
             for ((collection, rows) in listOf(OPERATIVES to operativeRows, MANAGERS to managerRows)) {
                 for (row in rows) {
                     val record = engine.formerPersonRecordFields(formerPersonRowSource(row.id, row.data), session.uid)
-                        ?: return UserDeleteResult.RulesUnavailable
+                        ?: return noRules
                     val fields = record.value
                     if (fields == null) recordSkipped = true else formerRows["$collection/${row.id}"] = fields
                 }
@@ -299,84 +350,154 @@ class UserDeleter(
             "roster" to JsonArray(loaded.roster),
             "bookings" to JsonArray(labour),
             "managerSiteBookings" to JsonArray(site),
-            "operativeRows" to JsonArray(operativeRows.map { deleteRow(engine, it) ?: return UserDeleteResult.RulesUnavailable }),
+            "operativeRows" to JsonArray(operativeRows.map { deleteRow(engine, it) ?: return noRules }),
             // iOS (review of #490, finding 3): only admins delete `managers` rows (the security rules), so an Operatives
             // manager's plan has none; otherwise its row step is refused after `users/{id}` is gone.
-            "managerRows" to JsonArray(if (managesOperatives) emptyList() else managerRows.map { deleteRow(engine, it) ?: return UserDeleteResult.RulesUnavailable }),
+            "managerRows" to JsonArray(if (managesOperatives) emptyList() else managerRows.map { deleteRow(engine, it) ?: return noRules }),
             "invitations" to JsonArray(invitations),
             "listedInMembers" to JsonPrimitive(loaded.members?.containsKey(userId) ?: true),
             "actorManagesOperatives" to JsonPrimitive(managesOperatives),
             "nowIso" to JsonPrimitive(now().toString()),
             "tz" to JsonPrimitive(session.timeZone),
         ) + onEmail.input())
-        val steps = engine.userDeleteWrites(input)?.takeIf { it.isNotEmpty() } ?: return UserDeleteResult.RulesUnavailable
-
-        val run = Run(
-            session, loaded, userId, shownName(loaded, email), engine.organizationIdFromValue(stored["organizationId"] ?: JsonNull)?.trim() == org,
-            onEmail, steps, recordSkipped,
-            // As they were, for the admins' notice.
-            person = JsonObject(mapOf(
-                "id" to JsonPrimitive(userId),
-                "firstName" to (loaded.person["firstName"] ?: JsonNull),
-                "surname" to (loaded.person["surname"] ?: JsonNull),
-                "email" to JsonPrimitive(email),
-                "role" to targetRole,
-            )),
-        )
-        unfinished[key] = run
-        return run.running.withLock { carryOn(key, run, stillShown) }
+        val steps = engine.userDeleteWrites(input)?.takeIf { it.isNotEmpty() } ?: return noRules
+        return Planned.Steps(steps, onEmail, email, recordSkipped)
     }
 
     /** iOS `shownName`: the person's name, else their email. */
     private suspend fun shownName(loaded: EditUserState.Ready, email: String): String =
         engine.personSignatureName(loaded.person)?.ifBlank { null } ?: email
 
-    /** A batch of a step that Firestore holds in its queue, not answered by the server yet. */
+    /** A batch in Firestore's queue, and the server's [answer] to it when that comes too late for its press. */
     private class Held(val writes: List<UserDeleteWrite>, val answer: LateServerAnswer)
 
     /** One delete: its plan and how far it is. */
     private class Run(
         val session: Session,
-        val loaded: EditUserState.Ready,
+        var loaded: EditUserState.Ready,
         val userId: String,
         val name: String,
         /** The open company is the one their account names, so its list of accounts shows whether they are there. */
         val listedHere: Boolean,
-        val onEmail: AccountsOnEmail,
-        val steps: List<UserDeleteStep>,
+        /** Their account as the server had it. */
+        val stored: JsonObject,
+        var steps: List<UserDeleteStep>,
+        var onEmail: AccountsOnEmail,
         var recordSkipped: Boolean,
         val person: JsonObject,
+        /** The jobs that named them when it was planned; null: not read. */
+        val jobs: Deferred<Set<String>?>,
     ) {
         var next = 0
+        /** The step with their account in it. */
+        val account = steps.firstOrNull { deletesAccount(it.writes) }
         /** The account is known to be deleted. */
         var gone = false
         /** What follows a delete was done, and a record left out was said: once, not at each press. */
         var followed = false
         var recordTold = false
+        /** Why it stopped at [next]. */
+        var stop = NOT_SENT
+        /** Planned at the last press and not before: something of theirs that came later, never sent. */
+        var later = emptyList<String>()
+        /** Read by the deletes of others too. */
         @Volatile var held: Held? = null
+        /** Pressed again: only the [jobs] of then. */
+        var again = false
         val running = Mutex()
         fun deletesAccount(writes: List<UserDeleteWrite>) = writes.any { it.op == UserDeleteWrite.DELETE && it.path == "$USERS/$userId" }
-    }
 
-    /** Carries [run] on by itself once the server answers the batch Firestore still holds, unless a press did so first. */
-    private fun followLate(key: String, run: Run) {
-        val held = run.held ?: return
-        afterwards.launch {
-            held.answer.await()
-            val result = run.running.withLock { if (run.held === held) carryOn(key, run) { false } else null }
-            (result as? UserDeleteResult.Deleted)?.notice?.let { lateWords(run.session, it) }
+        /** The step at [next] is done. */
+        fun stepDone() {
+            if (deletesAccount(steps[next].writes)) gone = true
+            next++
+            stop = NOT_SENT
         }
     }
 
+    /** Tells what the server's answer to [held] came to, once its press has ended. Nothing more is sent, unless Delete is pressed again. */
+    private fun followLate(run: Run, held: Held) {
+        afterwards.launch {
+            val error = held.answer.await()
+            val result = run.running.withLock { if (run.held === held) lateEnd(run, held, error) else null }
+            result?.let { lateWords(run.session, run.name, it) }
+        }
+    }
+
+    /** What to tell of a late answer; null: no more than was told when the press ended. */
+    private suspend fun lateEnd(run: Run, held: Held, error: Throwable?): UserDeleteResult? {
+        val end = answered(run, held, error)
+        return when {
+            run.gone -> stopped(run, stillShown = false)
+            // The part before their account is gone, or refused: they are there.
+            end.outcome == UserDeleteStepOutcome.DONE -> UserDeleteResult.Failed(UserEditor.NOT_CONFIRMED)
+            end.outcome == UserDeleteStepOutcome.NOT_DONE -> UserDeleteResult.Failed(end.message ?: UserEditor.RULES_UNAVAILABLE)
+            else -> null
+        }
+    }
+
+    /** The server's answer to [held], after its press: its step is done, or why it is not. */
+    private suspend fun answered(run: Run, held: Held, error: Throwable?): StepEnd {
+        run.held = null
+        val end = endOf(run, held.writes, error?.let { refused(held.writes, it) } ?: Commit.Ok)
+        if (end.outcome == UserDeleteStepOutcome.DONE) {
+            if ((run.steps[run.next].writes - held.writes.toSet()).any { it.op == UserDeleteWrite.SET }) run.recordSkipped = true
+            run.stepDone()
+        } else run.stop = end
+        return end
+    }
+
+    /**
+     * Delete pressed on a plan that stopped. It is never sent as it was: hours later a booking can be a colleague's under the same
+     * id. With the same person signed in and the account gone from the server, what is left is read and planned again, with the
+     * person as they were, and only what both plans have is sent. Null: their account is there, so it is a new delete. Anything
+     * else: nothing is sent, and what is left is said.
+     */
+    private suspend fun again(key: String, run: Run, session: Session, actor: Actor, stillShown: suspend () -> Boolean): UserDeleteResult? {
+        run.held?.let { held ->
+            val answer = withTimeoutOrNull(RECONNECT_MILLIS) { Answered(held.answer.await()) } ?: return stopped(run, stillShown())
+            answered(run, held, answer.value)
+        }
+        if (!signedIn(session)) return stopped(run, stillShown())
+        val absent = when (account(run).state) {
+            UserDeleteLook.State.FOUND -> return null
+            UserDeleteLook.State.MISSING -> true
+            UserDeleteLook.State.REFUSED -> endOf(run, run.account?.writes.orEmpty(), Commit.Failed(run.stop.message.orEmpty(), denied = true)).outcome == UserDeleteStepOutcome.DONE
+            UserDeleteLook.State.UNREACHED -> false
+        }
+        if (!absent) return stopped(run, stillShown())
+        if (!run.gone) {
+            run.gone = true
+            run.next = maxOf(run.next, run.steps.indexOfFirst { run.deletesAccount(it.writes) } + 1)
+            run.stop = NOT_SENT
+        }
+
+        val roster = when (val r = reads.query(USERS, listOf("organizationId" to session.organizationId))) {
+            is ServerRead.Found -> r.value.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
+            is ServerRead.Failed -> return stopped(run, stillShown = false)
+        }
+        val then = run.loaded.copy(roster = roster, storedRoster = roster)
+        val now = plan(session, then, run.stored, actor) as? Planned.Steps ?: return stopped(run, stillShown = false)
+        val planned = run.steps.drop(run.next).flatMap { it.writes }.map(::same).toSet()
+        run.loaded = then
+        run.onEmail = now.onEmail
+        run.later = now.steps.filter { step -> step.step != run.account?.step && step.writes.any { !it.optional && same(it) !in planned } }.map { it.step }
+        run.steps = now.steps.map { step -> step.copy(writes = step.writes.filter { same(it) in planned }) }.filter { step -> step.writes.any { !it.optional } }
+        run.next = 0
+        run.again = true
+        return carryOn(key, run, stillShown)
+    }
+
+    /** What makes two writes the same one; the fields of a record come from the last read. */
+    private fun same(write: UserDeleteWrite) = Triple(write.op, write.path, write.deleteFields)
+
     /** The rest of [run]'s plan, step by step, and what follows a delete. Its [Run.running] is held. */
     private suspend fun carryOn(key: String, run: Run, stillShown: suspend () -> Boolean): UserDeleteResult {
-        var stopped: String? = null
         while (run.next < run.steps.size) {
             val writes = run.steps[run.next].writes
-            val end = sendStep(run, writes)
+            val end = if (signedIn(run.session)) sendStep(run, writes) else NOT_SENT
             if (end.outcome == UserDeleteStepOutcome.DONE) {
-                if (run.deletesAccount(writes)) run.gone = true
-                run.next++
+                run.stepDone()
                 continue
             }
             // The person is still there: the refusal is said as it is, and the next press reads everything again.
@@ -384,33 +505,60 @@ class UserDeleter(
                 unfinished -= key
                 return if (end.message == null) UserDeleteResult.RulesUnavailable else UserDeleteResult.Failed(end.message)
             }
+            run.stop = end
             // The page closes once they are gone; until then its Delete is there to press again while it shows them.
-            stopped = engine.userDeleteLeftMessage(
-                run.name, run.gone, run.steps.drop(run.next).filter { it.writes.isNotEmpty() }.map { it.step },
-                end.outcome ?: UserDeleteStepOutcome.UNKNOWN, end.message ?: UserEditor.RULES_UNAVAILABLE, canPressAgain = !run.gone && stillShown(),
-            ).let { if (it == null) UserEditor.RULES_UNAVAILABLE else it.value }
-            followLate(key, run)
-            break
+            return if (run.gone) finish(key, run, leftWords(run, canPressAgain = false)) else stopped(run, stillShown())
         }
-        if (!run.gone) return UserDeleteResult.Unknown(stopped ?: UserEditor.RULES_UNAVAILABLE)
-        if (run.next == run.steps.size) unfinished -= key
+        val later = if (run.later.isEmpty()) null else leftMessage(run, run.later, StepEnd(UserDeleteStepOutcome.UNKNOWN), canPressAgain = false)
+        return finish(key, run, later)
+    }
 
-        // 4. Off their jobs, and the admins are told, of the person as they were (the delete is done; a refusal here is said).
+    /** What is not sent yet, in the rulebook's words; null: nothing is left. */
+    private suspend fun leftWords(run: Run, canPressAgain: Boolean): String? =
+        leftMessage(run, run.steps.drop(run.next).filter { it.writes.isNotEmpty() }.map { it.step }, run.stop, canPressAgain)
+
+    private suspend fun leftMessage(run: Run, left: List<String>, stop: StepEnd, canPressAgain: Boolean): String? = engine.userDeleteLeftMessage(
+        run.name, run.gone, left, stop.outcome ?: UserDeleteStepOutcome.UNKNOWN, stop.message ?: UserEditor.RULES_UNAVAILABLE, canPressAgain,
+    ).let { if (it == null) UserEditor.RULES_UNAVAILABLE else it.value }
+
+    /** Nothing more is sent: what is known of them, and what is left. */
+    private suspend fun stopped(run: Run, stillShown: Boolean): UserDeleteResult {
+        val left = leftWords(run, canPressAgain = !run.gone && stillShown)
+        if (!run.gone) return UserDeleteResult.Unknown(left ?: UserEditor.RULES_UNAVAILABLE)
+        val named = if (run.followed) emptySet() else run.jobs.await()
+        return told(run, left, if (named == null) jobsStoppedWords(run.name, JOBS_NOT_READ) else if (named.isEmpty()) null else jobsStoppedWords(run.name, UserEditor.NOT_CONFIRMED))
+    }
+
+    /**
+     * 4. Off their jobs, and the admins are told, of the person as they were (the delete is done; a refusal here is said).
+     * [stopped]: what the plan left.
+     */
+    private suspend fun finish(key: String, run: Run, stopped: String?): UserDeleteResult {
+        if (run.next == run.steps.size) unfinished -= key
         var jobsLeft: String? = null
         if (!run.followed) {
             run.followed = true
-            jobsLeft = when (val removed = jobs.remove(run.session, run.loaded, personAccessChange(DELETE), run.onEmail)) {
+            val only = if (run.again) run.jobs.await() else null
+            val removed = when {
+                !signedIn(run.session) -> UserEditSave.Failed(UserEditor.NOT_CONFIRMED)
+                run.again && only == null -> UserEditSave.Failed(UserEditor.JOBS_UNREAD)
+                else -> jobs.remove(run.session, run.loaded, personAccessChange(DELETE), run.onEmail, only)
+            }
+            jobsLeft = when (removed) {
                 is UserEditSave.Failed -> jobsStoppedWords(run.name, if (removed.message == UserEditor.JOBS_UNREAD) JOBS_NOT_READ else removed.message)
                 UserEditSave.RulesUnavailable -> jobsStoppedWords(run.name, UserEditor.RULES_UNAVAILABLE)
                 else -> null
             }
             deletedNotices.deleted(run.session, run.person)
         }
+        return told(run, stopped, jobsLeft)
+    }
+
+    /** One message, as iOS: what is [left], the jobs that still name them, and a record that was not kept. */
+    private suspend fun told(run: Run, left: String?, jobsLeft: String?): UserDeleteResult {
         val notice = if (run.recordSkipped && !run.recordTold) engine.textConstant(FORMER_PERSON_RECORD_SKIPPED_MESSAGE) else null
         run.recordTold = run.recordSkipped
-        // One message, as iOS.
-        val told = listOfNotNull(stopped, jobsLeft, notice).joinToString(" ").ifEmpty { null }
-        return UserDeleteResult.Deleted(told, complete = stopped == null && jobsLeft == null)
+        return UserDeleteResult.Deleted(listOfNotNull(left, jobsLeft, notice).joinToString(" ").ifEmpty { null }, complete = left == null && jobsLeft == null)
     }
 
     /**
@@ -421,12 +569,9 @@ class UserDeleter(
 
     /** One step: its writes in one batch; refused by the security rules with an `optional` write in it, again without. */
     private suspend fun sendStep(run: Run, writes: List<UserDeleteWrite>): StepEnd {
+        val first = settled(run, writes)
         val (optional, rest) = writes.partition { it.optional }
-        // Not when the batch Firestore still holds is the one without them.
-        if (optional.isEmpty() || run.held?.writes != rest) {
-            val first = settled(run, writes)
-            if (first.outcome == UserDeleteStepOutcome.DONE || !first.denied || optional.isEmpty()) return first
-        }
+        if (first.outcome == UserDeleteStepOutcome.DONE || !first.denied || optional.isEmpty()) return first
         val again = if (rest.isEmpty()) null else settled(run, rest)
         if (again != null && again.outcome != UserDeleteStepOutcome.DONE) return again
         val record = optional.firstOrNull { it.op == UserDeleteWrite.SET }
@@ -449,12 +594,14 @@ class UserDeleter(
             if (end.outcome == UserDeleteStepOutcome.DONE || !connection.value) return end
             sent = commit(run, writes)
         }
-        return when (sent) {
-            Commit.Ok -> StepEnd(UserDeleteStepOutcome.DONE)
-            Commit.Rules -> StepEnd(UserDeleteStepOutcome.NOT_DONE)
-            is Commit.NotSent -> StepEnd(UserDeleteStepOutcome.NOT_DONE, sent.message)
-            is Commit.Failed -> lookedBack(run, writes, sent)
-        }
+        return endOf(run, writes, sent)
+    }
+
+    private suspend fun endOf(run: Run, writes: List<UserDeleteWrite>, sent: Commit): StepEnd = when (sent) {
+        Commit.Ok -> StepEnd(UserDeleteStepOutcome.DONE)
+        Commit.Rules -> StepEnd(UserDeleteStepOutcome.NOT_DONE)
+        is Commit.NotSent -> StepEnd(UserDeleteStepOutcome.NOT_DONE, sent.message)
+        is Commit.Failed -> lookedBack(run, writes, sent)
     }
 
     /** What became of [writes], which [failed], from the server's copies the rulebook asks for. */
@@ -498,8 +645,8 @@ class UserDeleter(
      * Sends [writes] together. A booking is deleted only with its tombstone (RULEBOOK §2), which the writer's plain batch
      * refuses, so a step that deletes bookings runs as one transaction (still all or nothing, as iOS's batch).
      *
-     * A batch the server does not answer in time stays in Firestore's queue ([Run.held]): its answer is waited for, here and
-     * whenever the step is asked for again, and no second copy of it is sent.
+     * A batch the server does not answer in time stays in Firestore's queue ([Run.held]): its answer is waited for a while
+     * longer, and then told when it comes ([followLate]).
      */
     private suspend fun commit(run: Run, writes: List<UserDeleteWrite>): Commit {
         val session = run.session
@@ -519,24 +666,35 @@ class UserDeleter(
                 is TransactionResult.Failed -> Commit.Failed(result.message, denied = result.code == PERMISSION_DENIED, cutOff = result.code in CUT_OFF)
             }
         }
-        val late = run.held?.answer ?: LateServerAnswer().also { late ->
-            val ops = writes.map { w ->
-                when (w.op) {
-                    UserDeleteWrite.DELETE -> BatchWrite.DeleteDocument(w.path)
-                    UserDeleteWrite.SET -> BatchWrite.SetDocument(w.path, w.fields, withMetadata = false, serverTimeFields = w.serverTimestampFields)
-                    else -> BatchWrite.UpdateDocument(w.path, RulebookWrite(JsonObject(emptyMap()), w.deleteFields), withMetadata = false)
-                }
+        val ops = writes.map { w ->
+            when (w.op) {
+                UserDeleteWrite.DELETE -> BatchWrite.DeleteDocument(w.path)
+                UserDeleteWrite.SET -> BatchWrite.SetDocument(w.path, w.fields, withMetadata = false, serverTimeFields = w.serverTimestampFields)
+                else -> BatchWrite.UpdateDocument(w.path, RulebookWrite(JsonObject(emptyMap()), w.deleteFields), withMetadata = false)
             }
-            val result = writer.batch(ops, session.uid, SyncWriteTrigger.USER_ACTION, wait = null, onSettledAfterTimeout = late.onSettled)
-            if (result != WriteResult.PendingSync) return answered(result)
-            run.held = Held(writes, late)
         }
-        val answer = withTimeoutOrNull(RECONNECT_MILLIS) { Answered(late.await()) } ?: return Commit.Failed(UserEditor.NOT_CONFIRMED, denied = false, held = true)
+        val held = Held(writes, LateServerAnswer())
+        // From the moment it is sent: Firestore shows it in every read from then on.
+        run.held = held
+        val result = writer.batch(ops, session.uid, SyncWriteTrigger.USER_ACTION, wait = null, onSettledAfterTimeout = held.answer.onSettled)
+        if (result == WriteResult.PendingSync) {
+            val answer = withTimeoutOrNull(RECONNECT_MILLIS) { Answered(held.answer.await()) }
+            if (answer == null) {
+                followLate(run, held)
+                return Commit.Failed(UserEditor.NOT_CONFIRMED, denied = false, held = true)
+            }
+            run.held = null
+            return answer.value?.let { refused(writes, it) } ?: Commit.Ok
+        }
         run.held = null
-        return answer.value?.let { answered(writer.outcomeOf(it, isCreate = writes.none { w -> w.op == UserDeleteWrite.UPDATE })) } ?: Commit.Ok
+        return commitOf(result)
     }
 
-    private fun answered(result: WriteResult): Commit = when (result) {
+    /** The server's late refusal of [writes]. */
+    private suspend fun refused(writes: List<UserDeleteWrite>, error: Throwable): Commit =
+        commitOf(writer.outcomeOf(error, isCreate = writes.none { it.op == UserDeleteWrite.UPDATE }))
+
+    private fun commitOf(result: WriteResult): Commit = when (result) {
         WriteResult.Saved, WriteResult.NothingToWrite -> Commit.Ok
         WriteResult.RulesUnavailable -> Commit.Rules
         // Online only: a delete the server has not confirmed is not done, as every Manage Users change.
@@ -586,6 +744,9 @@ class UserDeleter(
     private fun failed(read: ServerRead.Failed): UserDeleteResult = UserDeleteResult.Failed(read.message)
 
     companion object {
+        /** A step nothing was sent of: the server's answer to the one before it did not come in time. */
+        private val NOT_SENT = StepEnd(UserDeleteStepOutcome.NOT_DONE, UserEditor.NOT_CONFIRMED)
+
         private const val USERS = "users"
         private const val ORGANIZATIONS = "organizations"
         private const val OPERATIVES = "operatives"
