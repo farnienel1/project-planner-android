@@ -6,11 +6,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -31,6 +33,7 @@ import us.projectplanner.android.data.write.NewRecordSaver
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.data.write.afterwardsScope
+import us.projectplanner.android.data.write.cannedUploadStalled
 import us.projectplanner.android.data.write.cannedWriteRules
 import us.projectplanner.android.rulebook.ServerCopy
 import us.projectplanner.android.rulebook.ServerCopyState
@@ -49,6 +52,8 @@ class PayeClaimEditorTest {
         val deletes = mutableListOf<String>()
         /** The 1-based put that fails (Storage refused it). */
         var failPut: Int? = null
+        /** True: a put never finishes (until cancelled). */
+        var hang = false
         /** Held puts wait here (a slow upload). */
         var hold: CompletableDeferred<Unit>? = null
         /** Completed when a put is waiting on [hold]. */
@@ -66,6 +71,7 @@ class PayeClaimEditorTest {
                 it.await()
             }
             puts += path
+            if (hang) awaitCancellation()
         }
         /** Runs after each delete (someone signing in between two files). */
         var onDelete: (() -> Unit)? = null
@@ -98,7 +104,7 @@ class PayeClaimEditorTest {
     private var validation: String? = null
     private var pathCounter = 0
 
-    private fun answers(online: String = "onlineOnly"): Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf<String, (JsonArray) -> JsonElement>(
+    private fun answers(online: String = "onlineOnly"): Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + cannedUploadStalled + mapOf<String, (JsonArray) -> JsonElement>(
         "offlineAvailability" to { _ -> JsonPrimitive(online) },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
         "PRICE_WORK_ITEMS_COLLECTION" to { _ -> JsonPrimitive("priceWorkItems") },
@@ -225,6 +231,21 @@ class PayeClaimEditorTest {
         assertEquals(ClaimOutcome.Refused("Add at least one piece of evidence."), outcome)
         assertTrue(r.sink.written.isEmpty())
         assertEquals(r.store.puts, r.store.deletes)
+    }
+
+    /** Known issue #1549: given up after a minute with nothing sent; what may be there is deleted, not waited for. */
+    @Test
+    fun aReceiptThatStandsStillIsGivenUp() = runTest {
+        val r = rig(io = Dispatchers.Unconfined, afterwards = backgroundScope)
+        r.store.hang = true
+        val outcome = withTimeoutOrNull(10 * 60_000L) {
+            r.editor.save(session, "expense", null, draft, emptyList(), listOf(photo()), obj(), emptyList(), "GBP")
+        }
+        assertEquals(ClaimOutcome.Failed("Photo 1 stopped uploading. Check your connection and retry."), outcome)
+        assertEquals("a minute after it stood still", 60_000L, testScheduler.currentTime)
+        assertTrue(r.sink.written.isEmpty())
+        runCurrent()
+        assertEquals(listOf("organizations/org1/payeClaims/u1/u1_1.jpg"), r.store.deletes)
     }
 
     @Test

@@ -159,7 +159,7 @@ class HealthSafetyUploads(
         var started: String? = null
         val caller = currentCoroutineContext()
         val uploaded = try {
-            uploader.upload(HEALTH_SAFETY_UPLOAD_KIND, file, onStarting = { started = it }) {
+            uploader.uploadUnlessStalled(HEALTH_SAFETY_UPLOAD_KIND, file, onStarting = { started = it }) {
                 engine.healthSafetyJobFilePath(session.organizationId, jobId, document.folder, session.uid, file.fileName, ms)
             }
         } catch (e: CancellationException) {
@@ -167,6 +167,10 @@ class HealthSafetyUploads(
             throw e
         }
         return when (uploaded) {
+            null -> {
+                discardStalled(started) { discard(session, it, ms) }
+                HsUploadOutcome.UploadFailed
+            }
             is UploadOutcome.Refused -> HsUploadOutcome.Refused(uploaded.message)
             UploadOutcome.RulesUnavailable -> HsUploadOutcome.RulesUnavailable
             is UploadOutcome.Failed -> {

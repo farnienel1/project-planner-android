@@ -494,12 +494,13 @@ private fun RequestCard(card: OvertimeCardView, page: OvertimePage, ui: Overtime
 
 /**
  * iOS `OvertimeCogSheet`: start and finish in quarter hours, the rate, and the rulebook's before / after. What is picked is kept
- * under its booking: when Android ends the app the view model's open ⚙ is gone and what the page kept is not, so the next
- * booking's sheet would open on it (known issue #1540).
+ * under its booking as it opened: when Android ends the app the view model's open ⚙ is gone and what the page kept is not, so the
+ * next booking's sheet, or this one's changed by somebody else since, would open on it (known issue #1540).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OvertimeCogSheet(target: OvertimeCogTarget, c: OvertimePageActions) = key(target.bookingId) {
+private fun OvertimeCogSheet(target: OvertimeCogTarget, c: OvertimePageActions) =
+    key(target.bookingId, target.start.start, target.start.end, target.start.multiplier) {
     var start by rememberSaveable { mutableStateOf(target.start.start) }
     var end by rememberSaveable { mutableStateOf(target.start.end) }
     var multiplier by rememberSaveable { mutableStateOf(target.start.multiplier) }

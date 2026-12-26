@@ -6,6 +6,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -26,6 +27,7 @@ import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.cannedUploadStalled
 import us.projectplanner.android.rulebook.CompanyLogoCopy
 import java.io.File
 
@@ -56,7 +58,7 @@ class CompanyLogoSaveTest {
     private val tooLarge = "This file is too large. Use a photo (JPEG, PNG, HEIC or WebP) or a PDF, up to 5 MB."
     private val pathsAsked = mutableListOf<JsonObject>()
 
-    private val answers: Map<String, (JsonArray) -> JsonElement> = cannedOfflineRules + mapOf<String, (JsonArray) -> JsonElement>(
+    private val answers: Map<String, (JsonArray) -> JsonElement> = cannedOfflineRules + cannedUploadStalled + mapOf<String, (JsonArray) -> JsonElement>(
         "permissionLevelOf" to { a -> JsonPrimitive(if (a[0].jsonObject["adminAccess"] == JsonPrimitive(true)) "admin" else "manager") },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
         "UPLOAD_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
@@ -144,6 +146,18 @@ class CompanyLogoSaveTest {
     )
 
     private fun upload(source: UploadSource = png()) = CompanyLogoChange.Upload(source, "image/png")
+
+    /** Known issue #1549: on a dead signal it ends after a minute with nothing sent, and leaves no file behind. */
+    @Test
+    fun aLogoThatStandsStillIsGivenUp() = runTest {
+        store.hold = CompletableDeferred()
+        val outcome = withTimeoutOrNull(10 * 60_000L) { editor().saveCompanyLogo(session(), upload()) }
+        assertEquals(SettingsSave.Failed("Logo.PNG stopped uploading. Check your connection and retry.", LOGO_UPLOAD_FAILED_CODE), outcome)
+        assertEquals("a minute after it stood still", 60_000L, testScheduler.currentTime)
+        assertEquals(1, store.puts.size)
+        assertEquals(store.puts.map { it.first }, store.deletes)
+        assertTrue(sink.written.isEmpty() && linksAsked.isEmpty())
+    }
 
     @Test fun theLogoIsANewObjectThenItsLinkIsWrittenAsTheRulebookSays() = runTest {
         assertEquals(SettingsSave.Saved, editor().saveCompanyLogo(session(), upload()))

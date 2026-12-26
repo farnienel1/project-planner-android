@@ -593,6 +593,19 @@ class OvertimeLinesContentTest {
         assertEquals("preview:07:30-16:00", calls.calls.last { it.startsWith("preview:") })
     }
 
+    /** Somebody else changed the booking meanwhile: its sheet opens on it as it is now, never on what was half changed before. */
+    @Test fun theSameBookingsCogHasItsTimesAsTheyAreNowAfterAndroidEndedTheApp() {
+        val calls = Recorder(json("beforeText" to "2h at ×1.5", "afterText" to "2h 15m at ×1.5", "changed" to true))
+        val app = AppEnded<OvertimeCogTarget>(rule) { cog -> OvertimeWorkContent(mine().copy(cog = cog), calls, onBack = {}) }
+        app.open(cogTarget)
+        rule.onNodeWithTag("overtime.cog.start").performClick()
+        rule.onNodeWithText("19:15").performScrollTo().performClick()
+        rule.onNodeWithTag("overtime.cog.start").assertTextEquals("Start", "19:15")
+        app.end()
+        app.open(cogTarget.copy(start = cogTarget.start.copy(start = "18:00")))
+        rule.onNodeWithTag("overtime.cog.start").assertTextEquals("Start", "18:00")
+    }
+
     @Test fun theCogSheetsErrorTurnsSaveOffAndCancelCloses() {
         val calls = show(mine().copy(cog = cogTarget), Recorder(json("beforeText" to "2h", "error" to "Finish must be after start.", "changed" to true)))
         rule.onNodeWithTag("overtime.cog.error").performScrollTo().assertTextEquals("Finish must be after start.")

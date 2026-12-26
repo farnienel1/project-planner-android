@@ -181,10 +181,8 @@ class ComplianceEditor(
         val docPath = engine.orgComplianceDocumentPath(session.organizationId) ?: return ComplianceOutcome.RulesUnavailable
         val uploadedAt = nowMs()
         var started: String? = null
-        val uploaded = stopWhenStalled(UPLOAD_STALL_MS) { moving ->
-            uploader.upload(ORG_COMPLIANCE_DOCUMENT_KIND, source, onStarting = { started = it; moving() }, onSent = { moving() }) { extension ->
-                engine.orgComplianceStoragePath(session.organizationId, session.uid, uploadedAt, extension)?.value
-            }
+        val uploaded = uploader.uploadUnlessStalled(ORG_COMPLIANCE_DOCUMENT_KIND, source, onStarting = { started = it }) { extension ->
+            engine.orgComplianceStoragePath(session.organizationId, session.uid, uploadedAt, extension)?.value
         }
         val (path, type) = when (uploaded) {
             null -> {

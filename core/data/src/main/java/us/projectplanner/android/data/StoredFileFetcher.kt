@@ -114,7 +114,8 @@ class HttpDownloader : Downloader {
     override suspend fun download(url: String, into: File): DownloadAnswer = coroutineScope {
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.connectTimeout = 15_000
-        connection.readTimeout = 30_000
+        // Not sooner than [whileItArrives] gives up, which is what decides how long nothing may arrive.
+        connection.readTimeout = StoredFileFetcher.DOWNLOAD_TIMEOUT_MS.toInt()
         connection.instanceFollowRedirects = true
         val work = async(Dispatchers.IO) {
             val status = connection.responseCode

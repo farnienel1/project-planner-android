@@ -50,8 +50,8 @@ data class DocumentWords(
  */
 data class PendingFile(val source: UploadSource, val name: String)
 
-/** Files picked for one [kind] ([label]: "Insurance" / "RAMS"), waiting for the optional expiry date (iOS `SubcontractorDocumentPendingUpload`). */
-data class PendingUpload(val kind: String, val label: String, val files: List<PendingFile>)
+/** Files picked for one [kind] ([label]: "Insurance" / "RAMS"), with the optional expiry date chosen for all of them (iOS `SubcontractorDocumentPendingUpload`). */
+data class PendingUpload(val kind: String, val label: String, val files: List<PendingFile>, val expiresOn: String? = null)
 
 /** "Edit expiry" of one document: [saving] while it saves, [error] the words of a refusal (iOS `SubcontractorDocumentExpiryEdit`). */
 data class ExpiryEdit(val kind: String, val document: SubcontractorDocument, val saving: Boolean = false, val error: String? = null)
@@ -200,10 +200,10 @@ class SubcontractorDocumentsController(
 
     /** The upload sheet as the page keeps it for when Android closes the app (known issue #810): each file by where its copy is. */
     @Serializable
-    private data class Filled(val kind: String, val label: String, val files: List<FilledFile>)
+    private data class Filled(val kind: String, val label: String, val files: List<FilledFile>, val expiresOn: String? = null)
 
     /** The files waiting on the upload sheet, for `KeepFilledForm`; null while there are none, and while they upload. */
-    fun filled(): String? = mutable.value.takeIf { !it.uploading }?.pending?.run { Filled(kind, label, files.map { FilledFile.of(it.source) }).asFilled() }
+    fun filled(): String? = mutable.value.takeIf { !it.uploading }?.pending?.run { Filled(kind, label, files.map { FilledFile.of(it.source) }, expiresOn).asFilled() }
 
     /** [filled] back after Android closed the app, without the files gone from the phone: [unreadable] is said of each. Files already waiting stay. */
     fun reopen(filled: String, unreadable: String? = null) {
@@ -213,9 +213,12 @@ class SubcontractorDocumentsController(
         val said = unreadable?.takeIf { gone.isNotEmpty() }?.let { words -> gone.joinToString(" · ") { line(it.first.name, words) } }
         mutable.update {
             if (it.pending != null || it.uploading) it
-            else it.copy(pending = if (files.isEmpty()) null else PendingUpload(before.kind, before.label, files), message = said ?: it.message)
+            else it.copy(pending = if (files.isEmpty()) null else PendingUpload(before.kind, before.label, files, before.expiresOn), message = said ?: it.message)
         }
     }
+
+    /** The expiry chosen on the upload sheet (`YYYY-MM-DD`; null: none). */
+    fun expiryChosen(day: String?) = mutable.update { if (it.uploading) it else it.copy(pending = it.pending?.copy(expiresOn = day)) }
 
     /** "name: reason", or the reason alone for a file the picker gave no name. */
     fun line(name: String, reason: String): String = if (name.isBlank()) reason else "$name: $reason"
@@ -244,7 +247,9 @@ class SubcontractorDocumentsController(
             try {
                 for (file in pending.files) {
                     val outcome = editor.upload(session, firm, pending.kind, file.source, file.name, expiresOn)
-                    wordsFor(outcome)?.let { failures += line(file.name, it) }
+                    // A stalled upload's sentence says which file it was.
+                    val named = (outcome as? DocumentOutcome.Failed)?.named == true
+                    wordsFor(outcome)?.let { failures += if (named) it else line(file.name, it) }
                 }
                 // One feedback for the whole upload (guide §1.3): every file saved, or the refusal. Not when cancelled.
                 Feedback.saved(failures.isEmpty())

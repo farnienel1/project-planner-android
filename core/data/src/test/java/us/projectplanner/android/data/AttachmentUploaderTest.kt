@@ -147,6 +147,34 @@ class AttachmentUploaderTest {
         assertEquals(listOf(store.puts.last()), store.deletes)
     }
 
+    /**
+     * Known issue #1549: as Firebase Storage sends, in chunks that double from 256 KB, each counted only once all of it is up.
+     * 10 MB at 12 KB a second shows nothing for nearly six minutes while its 4 MB chunk goes, and is not stalled.
+     */
+    @Test fun aBigFileOnAWeakSignalIsNotTakenForAStalledOne() = runTest {
+        val size = 10L * 1024 * 1024
+        val big = UploadSource(File.createTempFile("attach", ".pdf").apply { deleteOnExit(); java.io.RandomAccessFile(this, "rw").use { it.setLength(size) } }, "plan.pdf", "application/pdf", photo = false)
+        store.sending = { sent ->
+            var up = 0L
+            var chunk = 256L * 1024
+            while (up < size) {
+                val next = minOf(chunk, size - up)
+                delay(next * 1000 / (12 * 1024))
+                up += next
+                sent(up)
+                chunk *= 2
+            }
+        }
+        assertTrue(uploader().upload(session, deadline, big, stallMs = 60_000) is AttachmentOutcome.Stored)
+        // Standing still: given up once its next chunk (4 MB) would have come at 10 KB a second; with little left, after the minute.
+        for ((up, waited) in listOf(3_932_160L to 409_600L, size - 1000 to 60_000L)) {
+            store.sending = { sent -> sent(up); awaitCancellation() }
+            val from = currentTime
+            assertEquals(AttachmentOutcome.Failed(stalled = true), uploader().upload(session, deadline, big, stallMs = 60_000))
+            assertEquals(waited, currentTime - from)
+        }
+    }
+
     @Test fun anUploadThatFailsOrIsStoppedLeavesNothingBehind() = runTest {
         store.sending = { throw IllegalStateException("refused") }
         assertEquals(AttachmentOutcome.Failed(), uploader().upload(session, deadline, source))
