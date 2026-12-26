@@ -96,7 +96,10 @@ data class BookingEditTarget(
     val leaveGroup: Boolean = false,
     /** "Wed 9 Dec" (`timesheetChangeDayLabel`), for "Booking not saved". */
     val dayLabel: String = "",
-)
+) {
+    /** Whose booking and which day ("Sam Lee, Wed 9 Dec"), for "Booking not saved" and what the app says once the page has closed. */
+    val about: String get() = listOf(personName, dayLabel).filter { it.isNotBlank() }.joinToString(", ")
+}
 
 /** What the editor asks its screen to write once it has closed. */
 sealed interface BookingEditRequest {

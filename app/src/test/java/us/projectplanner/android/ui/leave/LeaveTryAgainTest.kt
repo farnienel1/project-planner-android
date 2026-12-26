@@ -15,6 +15,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
@@ -65,6 +66,10 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.TeamLeaveHero
 import us.projectplanner.android.rulebook.TeamLeaveSoon
 import us.projectplanner.android.ui.components.PageState
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert.assertNull
+import us.projectplanner.android.data.LateReason
+import us.projectplanner.android.ui.nav.OpenPages
 
 /**
  * Known issue #792: the tap on Try again really asks the rulebook again on Annual leave and on a person's leave page, for
@@ -81,8 +86,11 @@ class LeaveTryAgainTest {
         val answers = mutableMapOf<String, JsonElement>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
+        /** While not completed, a request for leave waits for its check. */
+        var check: CompletableDeferred<Unit>? = null
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
             asked += function
+            if (function == "leaveRequestCheck") check?.await()
             return answers[function]?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer("not canned: $function")
         }
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args) }
@@ -179,6 +187,29 @@ class LeaveTryAgainTest {
         assertTrue("${model.ready().balance}", model.ready().balance is BalanceUi.Shown)
         retries.askAndWait()
         assertEquals("it has its answer", before + 1, reads.states)
+    }
+
+    /** Known issue 1341: a request that was not sent waited on Annual leave's tab until it was opened next. */
+    @Test fun aRequestNotSentIsSaidOverTheAppWhileAnotherTabIsOpen() = runTest(UnconfinedTestDispatcher()) {
+        val refusal = "You have already booked this day."
+        engine.answers["leaveRequestCheck"] = JsonObject(mapOf("refusal" to JsonPrimitive(refusal), "warning" to JsonNull))
+        for (leaves in listOf(true, false)) {
+            val answer = CompletableDeferred<Unit>()
+            val model = annualLeave(Reads(figures))
+            val pages = OpenPages()
+            val said = mutableListOf<LateReason>()
+            pages.nowOnTab("AnnualLeave")
+            pages.sayWhatFailedOnTab(model, backgroundScope, "AnnualLeave") { said += it }
+            engine.check = null
+            model.tapDay(LeaveDayCell("2027-01-05", 5, "none", isToday = false, isWeekend = false, colours = LeaveDayColours("", "")))
+            engine.check = answer
+            model.submit()
+            if (leaves) pages.nowOnTab("Home")
+            assertNull(model.message.value)
+            answer.complete(Unit)
+            assertEquals("left $leaves", if (leaves) listOf<LateReason>(LateReason.Words(refusal)) else emptyList(), said)
+            assertEquals("left $leaves: not a second time on the tab", if (leaves) null else BookMessage.Error(refusal), model.message.value)
+        }
     }
 
     @Test fun annualLeaveAsksForTheTeamListAndItsBalancesAgain() = runTest(UnconfinedTestDispatcher()) {

@@ -64,6 +64,7 @@ import us.projectplanner.android.ui.feedback.FeedbackDecision
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.schedulewizard.WizardConflictRow
 import us.projectplanner.android.ui.schedulewizard.planRows
+import us.projectplanner.android.R
 
 /**
  * One slot chip of Quick Add (iOS `ScheduleQuickAddSheet.slotChip`).
@@ -434,8 +435,10 @@ class QuickAddController(
             }
             Feedback.play(FeedbackDecision.bookingSave(report.outcome))
             if (!left && !closed && isActive && pageOpen()) return@launch finished(report)
-            // The sheet was cancelled or its page left: what was not saved is said over the app, with the reason.
+            // The sheet was cancelled or its page left: what was not saved is said over the app, with the reason, and so is a
+            // Replace's signed-timesheet warning.
             (if (left) LateReason.Booking else report.outcome.lateReason())?.let(refusedAfterLeaving)
+            report.replaceWarning?.let { refusedAfterLeaving(LateReason.Warning(R.string.booking_deleted, it)) }
             close(null)
         }
     }

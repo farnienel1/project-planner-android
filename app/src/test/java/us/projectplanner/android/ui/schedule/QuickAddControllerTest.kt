@@ -55,6 +55,7 @@ import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.ScheduleQuickAddTarget
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.R
 
 /**
  * Quick Add without Android (slice S6; iOS `ScheduleQuickAddSheet` and `ProjectDetailView.commitQuickAdd`): the chips
@@ -403,6 +404,31 @@ class QuickAddControllerTest {
             val said = left != "stays" && kind == BookingSaveOutcomeText.NOT_SAVED
             assertEquals(case, if (said) listOf<LateReason>(LateReason.Words("Message $kind")) else emptyList(), refusals)
             if (left == "stays" && kind == BookingSaveOutcomeText.NOT_SAVED) assertEquals(QuickAddMessage.Text("Message $kind"), h.controller.ready().message)
+        }
+    }
+
+    /** A Replace that worked on a day of a signed timesheet, with no sheet to say its warning on: it is said over the app. */
+    @Test
+    fun aReplacesSignedTimesheetWarningWithNoSheetToSayItOnIsSaidOverTheApp() = runTest(UnconfinedTestDispatcher()) {
+        for (left in listOf("cancelled", "page closed", "opened again", "stays")) {
+            val told = mutableListOf<LateReason>()
+            var open = true
+            val gate = CompletableDeferred<Unit>()
+            val saver = Saver(plan = { plan() }, report = { BookingSaveReport(outcome(BookingSaveOutcomeText.CONFIRMED, closes = true), replaceWarning = "Signed timesheet") }, gate = gate)
+            val visit = CoroutineScope(backgroundScope.coroutineContext + Job(backgroundScope.coroutineContext[Job]))
+            val h = visit.harness(saver = saver, pageOpen = { open }, refusedAfterLeaving = { told += it })
+            h.controller.ready()
+            h.controller.save()
+            when (left) {
+                "cancelled" -> h.controller.cancel()
+                "page closed" -> open = false
+                "opened again" -> visit.cancel()
+            }
+            gate.complete(Unit)
+            runCurrent()
+            val stays = left == "stays"
+            assertEquals(left, if (stays) emptyList() else listOf<LateReason>(LateReason.Warning(R.string.booking_deleted, "Signed timesheet")), told)
+            assertEquals(left, stays, QuickAddClosed(null, "Signed timesheet") in h.closed)
         }
     }
 

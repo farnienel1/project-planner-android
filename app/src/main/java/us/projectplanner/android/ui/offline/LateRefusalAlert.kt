@@ -69,10 +69,12 @@ internal fun LateRefusalAlert(ui: LateRefusalUi, onOk: () -> Unit) {
         is LateReason.Words -> named(why.about, why.text)
         is LateReason.Own -> named(why.about, why.detail?.let { stringResource(why.id, it) } ?: stringResource(why.id))
         is LateReason.NoRules -> named(why.about, stringResource(R.string.engine_failed))
+        is LateReason.Warning -> why.text
     }
+    val title = (ui.why as? LateReason.Warning)?.let { stringResource(it.title) } ?: ui.title ?: stringResource(R.string.engine_failed)
     AlertDialog(
         onDismissRequest = onOk,
-        title = { Text(ui.title ?: stringResource(R.string.engine_failed)) },
+        title = { Text(title) },
         text = said?.let { { Text(it, modifier = Modifier.testTag("lateRefusal.message")) } },
         confirmButton = { TextButton(onClick = onOk, modifier = Modifier.testTag("lateRefusal.ok")) { Text(stringResource(R.string.ok)) } },
         modifier = Modifier.testTag("lateRefusal"),

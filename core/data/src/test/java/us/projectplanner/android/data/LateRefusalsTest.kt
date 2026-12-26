@@ -4,35 +4,52 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
+import kotlinx.serialization.json.JsonObject
 
 /** [LateRefusals]: what waits to be said as "Change not saved", why, and to whom. */
 class LateRefusalsTest {
     private val noAccess = LateReason.Words("You don't have permission", about = "Acme Ltd")
+    private val session = Session("u1", null, "orgA", "Acme", "Europe/London", "manager", JsonObject(emptyMap()), JsonObject(emptyMap()))
 
     @Test fun aSaveRefusedAfterItsPageWasLeftIsSaidOnlyToWhoeverAskedForIt() {
         var signedIn: String? = "u1"
         val refusals = LateRefusals(signedInUid = { signedIn })
-        refusals.refusedFor("u1", noAccess)
+        refusals.refusedFor(session, noAccess)
         assertEquals(listOf(noAccess), refusals.pending.value)
         refusals.shown()
         signedIn = "u2"
-        refusals.refusedFor("u1", noAccess)
+        refusals.refusedFor(session, noAccess)
         signedIn = null
-        refusals.refusedFor("u1")
+        refusals.refusedFor(session)
         assertEquals(emptyList<LateReason>(), refusals.pending.value)
+    }
+
+    /** Another company opened meanwhile: it names the first one's people and jobs. */
+    @Test fun aSaveRefusedAfterAnotherCompanyWasOpenedIsNotSaidThere() {
+        var open: String? = "orgB"
+        val refusals = LateRefusals(signedInUid = { "u1" }, openOrganizationId = { open })
+        refusals.refusedFor(session, noAccess)
+        assertEquals(emptyList<LateReason>(), refusals.pending.value)
+        // Its own company; and none open yet, as while a changed access opens it afresh.
+        for (now in listOf(" orgA ", null)) {
+            open = now
+            refusals.refusedFor(session, noAccess)
+            assertEquals("$now", listOf(noAccess), refusals.pending.value)
+            refusals.shown()
+        }
     }
 
     @Test fun eachReasonIsSaidOnceAndOneAtATime() {
         val refusals = LateRefusals()
         refusals.refused()
-        refusals.refusedFor("u1", noAccess)
+        refusals.refusedFor(session, noAccess)
         refusals.refused()
         assertEquals("two bookings refused late are one message, as before", listOf(LateReason.Booking, noAccess), refusals.pending.value)
         refusals.told(LateReason.Booking)
         assertEquals("the one that was not read yet stays", listOf(noAccess), refusals.pending.value)
         refusals.told(noAccess)
         assertEquals(emptyList<LateReason>(), refusals.pending.value)
-        refusals.refusedFor("u1", noAccess)
+        refusals.refusedFor(session, noAccess)
         assertEquals("the same refused again later is said again", listOf(noAccess), refusals.pending.value)
     }
 

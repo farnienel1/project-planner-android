@@ -577,7 +577,8 @@ object DataModule {
 
     /** Late refusals of booking writes, for the app-wide "Change not saved" alert (iOS `SDKPendingWrites.lateRefusal`). */
     @Provides @Singleton
-    fun provideLateRefusals(): LateRefusals = LateRefusals(signedInUid = { Firebase.auth.currentUser?.uid })
+    fun provideLateRefusals(replayContext: ReplaySessionContext): LateRefusals =
+        LateRefusals(signedInUid = { Firebase.auth.currentUser?.uid }, openOrganizationId = replayContext::openOrganizationId)
 
     /**
      * A booking save (S4, wired by the Schedule booking wizard, S5; iOS `ScheduleOperativeView.proceedWithBooking`):

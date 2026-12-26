@@ -75,6 +75,7 @@ import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.R
 
 /**
  * Book labour without Android (S7; iOS `BookLabourFlowView`): the list's states, single and multi-select, Other's gate,
@@ -958,6 +959,24 @@ class BookLabourModelTest {
             assertNull(h.model.alert.value)
         }
         assertEquals("the refusal with its reason, not the booking made", listOf<LateReason>(LateReason.Words("Max is on leave")), refusals)
+    }
+
+    /** A Replace that worked on a day of a signed timesheet: its warning was the page's only, so it was lost with the page. */
+    @Test
+    fun aReplacesSignedTimesheetWarningIsSaidOverTheAppOnceThePageHasClosed() = runTest(UnconfinedTestDispatcher()) {
+        for (closes in listOf(true, false)) {
+            val told = mutableListOf<LateReason>()
+            var open = true
+            val saver = Saver(plan = { plan() }, report = { BookingSaveReport(CONFIRMED, replaceWarning = "This day is on a signed timesheet.") })
+                .apply { hold = CompletableDeferred() }
+            val h = backgroundScope.harness(Source(snapshot()), saver, pageOpen = { open }) { told += it }
+            bookMaxToTheOffice(h)
+            open = !closes
+            saver.hold!!.complete(Unit)
+            advanceUntilIdle()
+            assertEquals("closed $closes", if (closes) listOf<LateReason>(LateReason.Warning(R.string.booking_deleted, "This day is on a signed timesheet.")) else emptyList(), told)
+            assertEquals("closed $closes: the page says it itself while it is open", !closes, h.model.alert.value != null)
+        }
     }
 
     /** Back, and the page never opened again: the page being closed is what counts. While it is open it says it itself. */

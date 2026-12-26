@@ -67,6 +67,8 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import javax.inject.Inject
+import us.projectplanner.android.data.LateReason
+import us.projectplanner.android.ui.nav.SaysWhatFailed
 
 /** The two pages (iOS `AnnualLeavePage`). */
 enum class LeavePage { Mine, Team }
@@ -401,7 +403,7 @@ class AnnualLeaveViewModel @Inject constructor(
     private val outbox: OutboxStore,
     pendingWrites: PendingWrites,
     changer: OwnLeaveChanger,
-) : ViewModel(), StartsAgain {
+) : ViewModel(), StartsAgain, SaysWhatFailed {
     private val data = MutableStateFlow<AnnualLeaveReads?>(null)
     private val monthOffset = MutableStateFlow(0)
     private val teamMonthOffset = MutableStateFlow(0)
@@ -430,6 +432,19 @@ class AnnualLeaveViewModel @Inject constructor(
 
     /** Request cancellation and the half-day slot editor (web P57; [OwnLeaveChanges]). */
     val changes = OwnLeaveChanges(changer, viewModelScope) { state.value as? AnnualLeaveState.Ready }
+
+    /** Said over the app when it comes once another tab is open ([SaysWhatFailed]): a request that was not sent, else a change of one's own leave. */
+    override val failed: Flow<LateReason?>
+        get() = combine(messageState, changes.failed) { said, change ->
+            when (said) {
+                is BookMessage.Error -> said.text?.let { LateReason.Words(it) } ?: LateReason.Own(said.words)
+                is BookMessage.Done, null -> change
+            }
+        }
+
+    override fun failedTold() {
+        if (messageState.value is BookMessage.Error) messageShown() else changes.messageShown()
+    }
 
     /** The picks' summary, asked again when the picks or the person's leave change. */
     private val preview: Flow<BookPreviewUi> = combine(state.map { (it as? AnnualLeaveState.Ready)?.request }.distinctUntilChanged(), picks) { basis, p -> basis to p }

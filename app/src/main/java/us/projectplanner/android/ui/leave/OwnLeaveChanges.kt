@@ -61,6 +61,9 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackEvent
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import us.projectplanner.android.data.LateReason
 
 /*
  * Your own leave changes on My leave (web P57, rulebook 1.124.0): "Request cancellation" on an approved record and the
@@ -130,6 +133,15 @@ class OwnLeaveChanges(
 
     val ui: StateFlow<LeaveChangesUi> = combine(editor, busy, message, removal, ::LeaveChangesUi)
         .stateIn(scope, SharingStarted.Eagerly, LeaveChangesUi())
+
+    /** Why the last change was not saved, for the app to say once the page has closed ([us.projectplanner.android.ui.nav.SaysWhatFailed]). */
+    val failed: Flow<LateReason?> = message.map { said ->
+        when (said) {
+            is LeaveChangeMessage.Error -> said.text?.let { LateReason.Words(it) } ?: LateReason.NoRules()
+            is LeaveChangeMessage.Removal -> if (said.removed) null else LateReason.Words(said.text)
+            LeaveChangeMessage.Updated, null -> null
+        }
+    }
 
     /** Counts editors opened and closed, so a late answer closes only the editor that saved. */
     private var opened = 0
