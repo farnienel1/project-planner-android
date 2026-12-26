@@ -126,12 +126,12 @@ class BookingWizardTextRulesTest {
 
     @Test fun theRefusalWordsAreTheRulebooks() = runTest {
         val words = engine.bookingRefusalWords()!!
-        assertEquals("Not replaced — you can no longer remove the existing booking.", words.replaceRefused)
+        assertEquals("Not replaced — you can no longer remove the existing booking.", engine.onlineReplaceFailureMessage("permission-denied"))
         assertEquals(
             "This booking could not be saved: the app could not tell who it is for. Close the screen, let the people list load, and try again.",
             words.personUnresolved,
         )
-        assertEquals("The existing booking was already removed on another device — not replaced.", words.replaceAlreadyGone)
+        assertEquals("The existing booking was already removed on another device — not replaced.", engine.onlineReplaceFailureMessage("not-found"))
     }
 
     private companion object {

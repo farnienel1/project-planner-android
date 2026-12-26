@@ -16,6 +16,7 @@ import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.canChangeSuperAdmin
 import us.projectplanner.android.rulebook.parseUsers
 import us.projectplanner.android.rulebook.rosterPeople
+import us.projectplanner.android.rulebook.superAdminChangeSubtitle
 import us.projectplanner.android.rulebook.superAdminSuccessorEmptyMessage
 import us.projectplanner.android.rulebook.superAdminSuccessors
 import us.projectplanner.android.rulebook.superAdminTransferWrites
@@ -28,8 +29,8 @@ data class SuperAdminSuccessor(val id: String, val name: String, val email: Stri
     val shownName: String get() = name.ifEmpty { email }
 }
 
-/** "Change Super Admin" on the Super Admin's own page: who may take over, in the rulebook's order, or [emptyMessage]. */
-data class SuperAdminChange(val successors: List<SuperAdminSuccessor>, val emptyMessage: String)
+/** "Change Super Admin" on the Super Admin's own page: who may take over, in the rulebook's order, or [emptyMessage]; [subtitle] is the line under the button. */
+data class SuperAdminChange(val successors: List<SuperAdminSuccessor>, val emptyMessage: String, val subtitle: String)
 
 /** What came of [SuperAdminTransferring.transfer]. */
 sealed interface SuperAdminTransferResult {
@@ -85,7 +86,7 @@ internal suspend fun superAdminOffer(
     if (!(engine.canChangeSuperAdmin(viewer, target, creatorUserId) ?: return null)) return SuperAdminOffer(null)
     val people = engine.rosterPeople(roster)?.people ?: return null
     val rows = engine.superAdminSuccessors(people, viewer.text("id").orEmpty(), organizationId) ?: return null
-    return SuperAdminOffer(SuperAdminChange(successorsOf(rows) ?: return null, engine.superAdminSuccessorEmptyMessage() ?: return null))
+    return SuperAdminOffer(SuperAdminChange(successorsOf(rows) ?: return null, engine.superAdminSuccessorEmptyMessage() ?: return null, engine.superAdminChangeSubtitle() ?: return null))
 }
 
 /**

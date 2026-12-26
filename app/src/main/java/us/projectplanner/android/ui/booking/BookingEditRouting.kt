@@ -182,7 +182,7 @@ object BookingEditRouting {
     private fun failure(result: BookingEditResult): Outcome = failureText(result)?.let { Outcome.Message(MessageKind.TEXT, it) }
         ?: Outcome.Message(
             when (result) {
-                BookingEditResult.NotAllowed, BookingEditResult.AccountChanged -> MessageKind.NOT_ALLOWED
+                BookingEditResult.AccountChanged -> MessageKind.NOT_ALLOWED
                 BookingEditResult.Unreadable -> MessageKind.UNREADABLE
                 BookingEditResult.RulesUnavailable -> MessageKind.RULES_UNAVAILABLE
                 else -> MessageKind.NOT_SAVED
@@ -191,6 +191,7 @@ object BookingEditRouting {
 
     /** The result's own text, when it has one (the rulebook's or Firestore's). */
     private fun failureText(result: BookingEditResult): String? = when (result) {
+        is BookingEditResult.NotAllowed -> result.message
         is BookingEditResult.Invalid -> result.message
         is BookingEditResult.OnlineOnly -> result.message
         is BookingEditResult.WaitsForUpdate -> result.message

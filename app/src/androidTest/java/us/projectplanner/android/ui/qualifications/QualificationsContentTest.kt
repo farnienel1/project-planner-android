@@ -574,8 +574,8 @@ class QualificationsContentTest {
         }
     }
 
-    /** Somebody else's certificate can be reported from a long press; your own cannot (iOS `isMyQualifications`). */
-    @Test fun somebodyElsesCertificateCanBeReported() {
+    /** A certificate can be reported from a long press: somebody else's, and since 1.187.0 your own on My Qualifications. */
+    @Test fun aCertificateCanBeReportedYourOwnToo() {
         val reported = mutableListOf<FileReportTarget>()
         var owner by mutableStateOf("u2")
         val actions = object : QualificationsFormActions { override fun report(file: FileReportTarget) { reported += file } }
@@ -590,14 +590,29 @@ class QualificationsContentTest {
         owner = "u1"
         rule.waitForIdle()
         reach("myQualifications", "row.Q2.view").performTouchInput { longClick() }
+        rule.onNodeWithTag("myQualifications.row.Q2.view.report").performClick()
+        assertEquals(2, reported.size)
+        assertEquals(FileReportTarget("qualification_certificate", "op1", "https://files.test/ipaf.pdf"), reported.last())
+    }
+
+    /** A certificate picked but not stored yet has nothing to look at or to report (`fileReportAllowed` `uploading`). */
+    @Test fun aCertificateStillOnThePhoneHasNoReport() {
+        val picked = ipaf.copy(pending = UploadSource(File("card.pdf"), "card.pdf", "application/pdf", photo = false))
+        rule.setContent {
+            CompositionLocalProvider(LocalFileReports provides Reports) {
+                MyQualificationsContent(listed(form(picked).copy(certificatePeople = FileReportPeople("u1", ownerUserId = "u1"))), onBack = {})
+            }
+        }
+        reach("myQualifications", "row.Q2.ready").performTouchInput { longClick() }
+        rule.onNodeWithTag("myQualifications.row.Q2.view").assertDoesNotExist()
         rule.onNodeWithText("Report a problem with this file").assertDoesNotExist()
     }
 
-    /** One's own page opened through Edit user is still one's own certificate: the rulebook decides, not which page it is. */
-    @Test fun ownCertificateThroughEditUserHasNoReport() {
+    /** The rulebook decides, not which page it is: without its leave the long press offers nothing. */
+    @Test fun aCertificateWhoseOwnerIsNotKnownHasNoReport() {
         rule.setContent {
             CompositionLocalProvider(LocalFileReports provides Reports) {
-                MyQualificationsContent(listed(form(ipaf).copy(certificatePeople = FileReportPeople("u1", ownerUserId = "u1"))), onBack = {}, mine = false)
+                MyQualificationsContent(listed(form(ipaf).copy(certificatePeople = FileReportPeople("u1", ownerUserId = null))), onBack = {}, mine = false)
             }
         }
         reach("personQualifications", "row.Q2.view").performTouchInput { longClick() }
@@ -607,7 +622,7 @@ class QualificationsContentTest {
     private object Reports : FileReports {
         override val online = MutableStateFlow(true)
         override suspend fun linkLabel(target: FileReportTarget, people: FileReportPeople?) =
-            "Report a problem with this file".takeIf { people?.ownerUserId != people?.viewerUserId }
+            "Report a problem with this file".takeIf { people?.ownerUserId != null }
         override suspend fun form(): FileReportForm? = null
         override suspend fun sendGate(online: Boolean): ActionGate = ActionGate.Enabled
         override suspend fun send(organizationId: String, uid: String, target: FileReportTarget, reason: String, details: String): FileReportOutcome = FileReportOutcome.Sent

@@ -168,7 +168,7 @@ internal fun LazyListScope.handoverRows(form: DeleteAccountForm, enabled: Boolea
     if (form.offersSuperAdmin) item(key = "handover.choose") {
         ActionButton(
             Icons.Rounded.WorkspacePremium, PPInk.Violet, PPInk.VioletTint,
-            stringResource(if (passing.busy) R.string.delete_account_passing_on else R.string.super_admin_change), stringResource(R.string.super_admin_change_subtitle),
+            stringResource(if (passing.busy) R.string.delete_account_passing_on else R.string.super_admin_change), form.superAdmin?.subtitle,
             enabled = enabled && !passing.busy, chevron = true, tag = "deleteMyAccount.changeSuperAdminRow", onClick = actions.superAdmin::openSuperAdminPicker,
         )
     }

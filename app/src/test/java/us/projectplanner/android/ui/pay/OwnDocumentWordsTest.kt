@@ -40,7 +40,7 @@ class OwnDocumentWordsTest {
         assertEquals(listOf<OwnDocumentWords?>(null), seen)
         engine.silent = null
         retries.askAndWait()
-        assertEquals(OwnDocumentWords("TIMESHEET_GENERATE_LABEL", "TIMESHEET_GENERATED_TITLE", "TIMESHEET_SHARE_LABEL"), seen.last())
+        assertEquals(OwnDocumentWords("TIMESHEET_GENERATE_LABEL", "TIMESHEET_GENERATED_TITLE", "TIMESHEET_SHARE_LABEL", "TIMESHEET_UTR_BLANK_MESSAGE"), seen.last())
         retries.askAndWait()
         assertEquals("answered: not asked again", 2, engine.asks)
     }

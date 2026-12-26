@@ -44,8 +44,8 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.SiteAuditPhotoSpec
 import us.projectplanner.android.ui.files.PickedFacts
-import us.projectplanner.android.ui.pay.claims.LocationStrip
 import java.io.File
 
 /**
@@ -56,7 +56,6 @@ import java.io.File
  * shown in the rulebook's words; no rulebook answer is "Couldn't load the rules — try again". The real answers:
  * `PersonalSiteAuditRulesTest` (emulator).
  */
-private const val LOCATION_REFUSED = "This photo's location could not be removed, so it was not added. Try another photo."
 private const val UNREADABLE = "That file could not be read."
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -130,6 +129,8 @@ class PersonalAuditFormControllerTest {
         "siteAuditPhotoObjectPath" to { a -> s("organizations/org1/personalSiteAudits/u1/a1/u1_${a[0].jsonObject["createdAtMs"]!!.jsonPrimitive.long + a[0].jsonObject["index"]!!.jsonPrimitive.long}.jpg") },
         "personalSiteAuditValidationError" to { _ -> saveRefusal?.let(::s) ?: JsonNull },
         "siteAuditFieldLimitError" to { _ -> JsonNull },
+        "SITE_AUDIT_PHOTO_SPEC" to { _ -> obj("maxLongEdge" to JsonPrimitive(1920), "quality" to JsonPrimitive(0.85)) },
+        "siteAuditPhotoStampText" to { a -> s("stamp ${a[0].jsonPrimitive.content} ${a[1].jsonPrimitive.content}") },
         "personalSiteAuditWriteFields" to { a -> obj("ownerUserId" to s("u1"), "items" to a[0].jsonObject["draft"]!!.jsonObject["items"]!!) },
     ) + extra
 
@@ -145,11 +146,14 @@ class PersonalAuditFormControllerTest {
         scopes.forEach { it.cancel() }
     }
 
+    /** What each photo was drawn again as. */
+    private val redrawn = mutableListOf<Pair<SiteAuditPhotoSpec, String>>()
+
     private fun TestScope.rig(
         extra: Map<String, (JsonArray) -> JsonElement> = emptyMap(),
-        strip: LocationStrip = LocationStrip.Clean,
+        drawable: Boolean = true,
         online: Boolean = true,
-        stripHold: CompletableDeferred<Unit>? = null,
+        redrawHold: CompletableDeferred<Unit>? = null,
     ): Rig {
         val engine = Engine(answers(extra).let { if (uploadRules) it else it - "uploadAllowed" })
         val sink = Sink()
@@ -159,7 +163,7 @@ class PersonalAuditFormControllerTest {
             OfflineGate(engine), MutableStateFlow(online), nowMs = { 5_000L }, newId = { "a1" }, afterwards = afterwards(),
         )
         var ids = 0
-        val form = PersonalAuditFormController(engine, editor, session, this, stripLocation = { _, _ -> stripHold?.await(); strip }, locationRefused = LOCATION_REFUSED, nowMs = { 1_000L }, newId = { "p${++ids}" })
+        val form = PersonalAuditFormController(engine, editor, session, this, redraw = { _, spec, stamp -> redrawHold?.await(); redrawn += spec to stamp; drawable }, unreadable = UNREADABLE, nowMs = { 1_000L }, newId = { "p${++ids}" })
         return Rig(form, engine, sink, store)
     }
 
@@ -252,15 +256,42 @@ class PersonalAuditFormControllerTest {
         assertEquals("This file is too large.", r.form.ui.value!!.photoError)
     }
 
+    /** 1.187.0: as a job audit's, a JPEG of `SITE_AUDIT_PHOTO_SPEC` with the date of its own moment in the organisation's zone. */
     @Test
-    fun aPhotoWhoseLocationCouldNotBeRemovedIsNotAdded() = runTest {
-        val r = rig(strip = LocationStrip.Failed)
+    fun aPhotoIsDrawnAgainWithItsDateAndGoesUpAsAJpeg() = runTest {
+        val r = rig()
+        r.form.open()
+        advanceUntilIdle()
+        r.form.addPhoto(photoFile().copy(fileName = "Front door.HEIC", declaredType = "image/heic"))
+        advanceUntilIdle()
+        assertEquals(listOf(SiteAuditPhotoSpec(1920, 0.85) to "stamp 1000 Europe/London"), redrawn)
+        val sent = r.form.ui.value!!.draft.photos.single().source
+        assertEquals("Front door.jpg" to "image/jpeg", sent.fileName to sent.declaredType)
+    }
+
+    @Test
+    fun withoutTheSizeOrTheDateAPhotoIsNotAddedUndated() = runTest {
+        for (missing in listOf("SITE_AUDIT_PHOTO_SPEC", "siteAuditPhotoStampText")) {
+            val r = rig(extra = mapOf(missing to { _ -> JsonNull }))
+            r.form.open()
+            advanceUntilIdle()
+            r.form.addPhoto(photoFile())
+            advanceUntilIdle()
+            assertTrue(missing, r.form.ui.value!!.draft.photos.isEmpty())
+            assertTrue(missing, r.form.ui.value!!.notice is PersonalAuditNotice.RulesUnavailable)
+            assertTrue(missing, redrawn.isEmpty())
+        }
+    }
+
+    @Test
+    fun aPhotoThePhoneCannotDrawIsNotAdded() = runTest {
+        val r = rig(drawable = false)
         r.form.open()
         advanceUntilIdle()
         r.form.addPhoto(photoFile())
         advanceUntilIdle()
         assertTrue(r.form.ui.value!!.draft.photos.isEmpty())
-        assertEquals(LOCATION_REFUSED, r.form.ui.value!!.photoError)
+        assertEquals(UNREADABLE, r.form.ui.value!!.photoError)
     }
 
     @Test
@@ -326,7 +357,7 @@ class PersonalAuditFormControllerTest {
         val store = Store()
         val engineless = Engine(answers() - "SITE_AUDIT_FIELD_LABELS")
         val editor = PersonalSiteAuditEditor(engineless, FirestoreWriter(engineless, Sink(), PendingWrites()), StorageUploader(engineless, store), OfflineGate(engineless), MutableStateFlow(true), afterwards = afterwards())
-        val form = PersonalAuditFormController(engineless, editor, session, this, stripLocation = { _, _ -> LocationStrip.Clean }, locationRefused = LOCATION_REFUSED)
+        val form = PersonalAuditFormController(engineless, editor, session, this, redraw = { _, _, _ -> true }, unreadable = UNREADABLE)
         form.open()
         advanceUntilIdle()
         val ui = form.ui.value!!
@@ -392,7 +423,7 @@ class PersonalAuditFormControllerTest {
     @Test
     fun aPhotoCheckedAcrossACloseIsNotAddedToTheNextForm() = runTest {
         val hold = CompletableDeferred<Unit>()
-        val r = rig(stripHold = hold)
+        val r = rig(redrawHold = hold)
         r.form.open()
         advanceUntilIdle()
         val picked = photoFile()

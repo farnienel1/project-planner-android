@@ -82,6 +82,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
 import us.projectplanner.android.rulebook.VariationCostInput
+import us.projectplanner.android.rulebook.VariationTwinWarning
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPInk
@@ -524,7 +525,7 @@ private fun LabourComposerBox(ui: VariationEditorUi, actions: VariationEditorAct
             }
         }
         val twin = ui.sameTradeLine
-        if (twin != null) SameTradeBox(composer, ui.figures.hoursText(twin.number("hoursEach") ?: twin.number("hours")), actions)
+        if (twin != null) SameTradeBox(composer, ui.figures.twinWarning, actions)
         else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (editing || composer.trade.isNotEmpty()) ComposerButton(stringResource(R.string.variation_editor_cancel), false, "variationEditor.labour.cancel", onClick = actions::cancelLabour)
             val total = ui.figures.composerHours
@@ -540,10 +541,8 @@ private fun LabourComposerBox(ui: VariationEditorUi, actions: VariationEditorAct
 
 /** iOS's amber box over "Add separate" and "Merge", in place of Cancel and Add, while the trade is on the variation already. */
 @Composable
-private fun SameTradeBox(composer: LabourComposer, hours: String, actions: VariationEditorActions) {
-    val there = stringResource(R.string.variation_editor_same_trade, composer.trade)
-    val choice = stringResource(R.string.variation_editor_same_trade_choice, hours)
-    Row(
+private fun SameTradeBox(composer: LabourComposer, warning: VariationTwinWarning?, actions: VariationEditorActions) {
+    if (warning != null) Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(PPInk.AmberTint).padding(horizontal = 12.dp, vertical = 10.dp)
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }.testTag("variationEditor.labour.sameTrade"),
         horizontalArrangement = Arrangement.spacedBy(9.dp),
@@ -551,8 +550,8 @@ private fun SameTradeBox(composer: LabourComposer, hours: String, actions: Varia
         Text("⚠", fontSize = 13.sp, color = PPInk.AmberText)
         Text(
             buildAnnotatedString {
-                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = PPInk.AmberText)) { append(there) }
-                append(" $choice")
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = PPInk.AmberText)) { append(warning.bold) }
+                append(warning.rest)
             },
             fontSize = 12.5.sp, color = PPInk.Ink2, modifier = Modifier.weight(1f).testTag("variationEditor.labour.sameTrade.text"),
         )

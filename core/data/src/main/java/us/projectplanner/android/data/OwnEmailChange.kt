@@ -119,7 +119,7 @@ class OwnEmailChange(
             "id" to JsonPrimitive(session.uid), "formerUserIds" to (session.user["formerUserIds"] ?: JsonNull),
             "accountName" to JsonObject(storedTexts(session.userDocument, NAME_FIELDS)),
         ))
-        val onAddress = whoIsOn(engine, reads, session.organizationId, address, session.uid) ?: return null
+        val onAddress = whoIsOn(engine, writer, reads, session.organizationId, address, session.uid) ?: return null
         return engine.newEmailRefusal(JsonObject(mapOf("person" to person, "before" to identity(storedEmail), "next" to identity(address)) + onAddress))
     }
 

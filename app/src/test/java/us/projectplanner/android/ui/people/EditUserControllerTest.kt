@@ -789,7 +789,7 @@ class EditUserControllerTest {
             runCurrent()
             assertEquals(left, listOf(left == "there"), asked)
             val told = notices.first(session).first()
-            assertEquals(left, "NOT KNOWN YET" to true, told?.text to told?.unsure)
+            assertEquals(left, "NOT KNOWN YET" to UserDeleteNotices.End.UNKNOWN, told?.text to told?.end)
             assertFalse(left, controller.closed.value)
         }
     }

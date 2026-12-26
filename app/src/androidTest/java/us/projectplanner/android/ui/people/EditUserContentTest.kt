@@ -684,6 +684,18 @@ class EditUserContentTest {
         }
     }
 
+    /** 1.187.0: somebody else's email that is another company's to change is to read, with the rulebook's words under it, whole and readable. */
+    @Test fun whoseEmailItIsToChangeIsSaidUnderIt() {
+        val words = "Change this in Olly's own company."
+        rule.showUnderEachCondition(content = { EditUserContent(PageState.Ready(ui(loaded().copy(emailElsewhereMessage = words))), NoEditUserActions, onCancel = {}) }) { condition ->
+            rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.emailElsewhere"))
+            rule.onNodeWithTag("editUser.emailElsewhere").assertTextEquals(words).assertTextNotCut()
+            rule.onNodeWithTag("editUser.detail.email").assertExists()
+            rule.onNodeWithTag("editUser.email").assertDoesNotExist()
+            if (condition.dark) rule.textOf("editUser.emailElsewhere").assertStandsOutInDark()
+        }
+    }
+
     /** A viewer who may not read whether the person is active here is not told either way. */
     @Test fun whetherSomebodyIsActiveHereIsLeftOutWhereItIsNotKnown() {
         var shown by mutableStateOf(loaded(canEdit = false).copy(sensitive = SensitiveFields.OtherCompanys))
@@ -1015,6 +1027,7 @@ class EditUserContentTest {
 
     private val successors = SuperAdminChange(
         listOf(SuperAdminSuccessor("b1", "Bea Boss", "bea@x.test"), SuperAdminSuccessor("c1", "", "cal@x.test")), "You need another administrator first.",
+        subtitle = "The rulebook's line.",
     )
 
     /** iOS "Change Super Admin": the row, the list (name, then email), "Change Super Admin?". */
@@ -1029,7 +1042,7 @@ class EditUserContentTest {
         }
         rule.setContent { EditUserContent(PageState.Ready(ui()), NoEditUserActions, onCancel = {}, account = shown, accountActions = account) }
         rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.changeSuperAdminRow"))
-        rule.onNodeWithTag("editUser.changeSuperAdminRow").assertTextEquals("Change Super Admin", "Pick another administrator to take over.").assertUsable().performClick()
+        rule.onNodeWithTag("editUser.changeSuperAdminRow").assertTextEquals("Change Super Admin", "The rulebook's line.").assertUsable().performClick()
         rule.onNodeWithTag("editUser.superAdminPicker.person.c1").assertTextEquals("cal@x.test")
         rule.onNodeWithTag("editUser.superAdminPicker.person.b1").assertTextEquals("Bea Boss", "bea@x.test").assertUsable().performClick()
         rule.onNodeWithTag("editUser.superAdminPicker.page").assertDoesNotExist()

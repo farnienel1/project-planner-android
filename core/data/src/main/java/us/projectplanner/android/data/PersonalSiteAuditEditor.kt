@@ -124,7 +124,7 @@ sealed interface PersonalAuditOutcome {
  *    `siteAuditFieldLimitError` of the title and of each photo's title, location and comments.
  * 3. A new random id for the audit and one created moment ([nowMs], UTC); each photo goes to
  *    `siteAuditPhotoObjectPath({ kind: 'personal', … index })` through [StorageUploader] (`uploadAllowed` for
- *    `personal_site_audit`, `photoPrepareRefusal`). Photos are uploaded as picked: never shrunk (P92, owner Q92).
+ *    `personal_site_audit`, `photoPrepareRefusal`). Photos are uploaded as the form drew them again (`SITE_AUDIT_PHOTO_SPEC`, 1.187.0).
  * 4. `personalSiteAuditValidationError` with the owner's context, then `personalSiteAuditWriteFields`, written once as
  *    a new document with `createdAt` as server time and `writeMetadataFields(uid, 'android')`, waiting for the server.
  * 5. A refused, failed or cancelled save deletes the photos it uploaded where `fileDeletePermission` allows (the

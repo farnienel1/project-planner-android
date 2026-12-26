@@ -218,7 +218,7 @@ class PeopleDataTest {
     /**
      * Known issue #877 with rulebook 1.179.0 (P796): with private pay off Vi's rate is on her account, so it is her own company's:
      * none is shown (1.184.0, P811), only the sentence that says where it is changed; Delete is not there; her mobile and photo are refused in the rulebook's words when they are sent ([UserEditor], [ProfilePhotoSaver]). VAT and
-     * UTR are not shown (with the owner).
+     * UTR are not shown (`sensitiveProfileBoxesShown`, 1.187.0).
      */
     @Test fun aVisitorsPayTaxNumbersPhotoMobileAndAccountStayWithTheirOwnCompany() = runTest(timeout = 120.seconds) {
         val vi = visitorsPage("ada")
@@ -231,12 +231,13 @@ class PeopleDataTest {
         assertEquals(SensitiveFields.OtherCompanys, vi.sensitive)
         assertEquals(listOf(true, true, false, false), listOf(vi.canChangePhoto, vi.canChangeMobile, vi.canDelete, vi.deleteAllowed))
         assertEquals("the row's rule is told what is so", false to JsonPrimitive(false), vi.linkedRow!!.let { it.privatePay to it.profile["isActive"] })
+        assertEquals("nor her email (1.187.0)", false to "Change this in Vi's own company.", vi.canChangeEmail to vi.emailElsewhereMessage)
         // The same company's own operative has every one of them, with the same switches.
         val ollie = pages("ada", withVisitor(), config = JsonObject(emptyMap())).second.state("ollie")
             .first { it is EditUserState.Ready && it.linkedRow != null && it.pay != null } as EditUserState.Ready
         assertTrue(ollie.sensitive is SensitiveFields.Shown)
         assertEquals(listOf(true, true, true, true), listOf(ollie.canChangePhoto, ollie.canChangeMobile, ollie.canDelete, ollie.deleteAllowed))
-        assertTrue("an administrator changes their email too (1.182.0, P776)", ollie.canChangeEmail && !ollie.canChangeOwnEmail)
+        assertTrue("an administrator changes their email too (1.182.0, P776)", ollie.canChangeEmail && !ollie.canChangeOwnEmail && ollie.emailElsewhereMessage == null)
         assertEquals(false, ollie.linkedRow!!.privatePay)
         assertEquals(true to null, ollie.pay!!.let { it.canChange to it.elsewhereMessage })
     }

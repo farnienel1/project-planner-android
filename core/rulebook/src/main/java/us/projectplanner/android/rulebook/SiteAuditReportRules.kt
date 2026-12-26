@@ -77,6 +77,48 @@ suspend fun RulebookEngine.siteAuditPhotosNotLoadedText(photos: Int, notLoaded: 
         else -> (answer as? JsonPrimitive)?.takeIf { it.isString }?.let { Answered(it.content) }
     }
 
+/** What one photo's download came to (`siteAuditPhotoAnswer`). */
+enum class SiteAuditPhotoAnswer(val stored: String) {
+    SHOWN("shown"),
+    /** The file is gone, too large, or not a picture this phone can show: asking again brings the same. */
+    NEVER("never"),
+    TRY_AGAIN("tryAgain"),
+}
+
+/**
+ * `siteAuditPhotoAnswer({ status, drawable })` (1.187.0, #164) for each of [photos], in their order: [first] is the HTTP status
+ * of its download (null: no answer came), [second] false when what came is no picture this phone can show. Null when any has
+ * no answer. iOS: `CanonicalBusinessEngine.siteAuditPhotoAnswer`.
+ */
+suspend fun RulebookEngine.siteAuditPhotoAnswers(photos: List<Pair<Int?, Boolean?>>): List<SiteAuditPhotoAnswer>? =
+    batchInTrips(photos.map { (status, drawable) ->
+        RuleCall("siteAuditPhotoAnswer", args(JsonObject(buildMap {
+            put("status", JsonPrimitive(status))
+            if (drawable != null) put("drawable", JsonPrimitive(drawable))
+        })))
+    }).map { answer ->
+        val text = (answer.valueOrNull() as? JsonPrimitive)?.takeIf { it.isString }?.content
+        SiteAuditPhotoAnswer.entries.firstOrNull { it.stored == text } ?: return null
+    }
+
+/**
+ * `siteAuditPdfPhotosNotice({ photos, photosNotDrawn, photosUnreadable, device: 'phone' })` (1.187.0, #164): what is said beside
+ * a PDF with grey boxes; `.value` null when every photo is in it. [photos]: the audit's items with a photo;
+ * [photosUnreadable]: those of [photosNotDrawn] that [siteAuditPhotoAnswers] calls [SiteAuditPhotoAnswer.NEVER]. Null when the
+ * engine had no answer. iOS: `CanonicalBusinessEngine.siteAuditPdfPhotosNotice`.
+ */
+suspend fun RulebookEngine.siteAuditPdfPhotosNotice(photos: Int, photosNotDrawn: Int, photosUnreadable: Int): Answered<String>? {
+    val input = JsonObject(mapOf(
+        "photos" to JsonPrimitive(photos), "photosNotDrawn" to JsonPrimitive(photosNotDrawn),
+        "photosUnreadable" to JsonPrimitive(photosUnreadable), "device" to JsonPrimitive("phone"),
+    ))
+    return when (val answer = call("siteAuditPdfPhotosNotice", args(input)).valueOrNull()) {
+        null -> null
+        JsonNull -> Answered(null)
+        else -> (answer as? JsonPrimitive)?.takeIf { it.isString }?.let { Answered(it.content) }
+    }
+}
+
 /**
  * `siteAuditReportTextLines(layout)`: each page's text, in drawing order (the shared fixture compares these). Null when
  * the engine had no answer. iOS: `CanonicalBusinessEngine.siteAuditReportTextLines`.

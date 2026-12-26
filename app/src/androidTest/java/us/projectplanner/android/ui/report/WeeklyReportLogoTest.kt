@@ -77,7 +77,7 @@ class WeeklyReportLogoTest {
 
     @Test fun withoutALogoTheHeadingHasTheNameOnly() = runBlocking {
         assertNull("none stored", logo(Engine(), url = Answered(null)).brand("Raccord"))
-        assertNull("not loaded", logo(Engine(), load = PictureLoad.Missing).brand("Raccord"))
+        assertNull("not loaded", logo(Engine(), load = PictureLoad.Missing()).brand("Raccord"))
         assertNull("a file the phone cannot read", logo(Engine(), drawable = false).brand("Raccord"))
         assertNull("no answer from the rulebook", logo(Engine(answers = false)).brand("Raccord"))
         assertFalse(file.exists())
@@ -90,7 +90,7 @@ class WeeklyReportLogoTest {
         assertTrue("the heading needs no place from the rulebook", engine.names.isEmpty())
         assertFalse("the downloaded copy is removed", file.exists())
         assertNull("none stored", logo(engine, url = Answered(null)).heading())
-        assertNull("not loaded", logo(engine, load = PictureLoad.Missing).heading())
+        assertNull("not loaded", logo(engine, load = PictureLoad.Missing()).heading())
         assertNull("a file the phone cannot read", logo(engine, drawable = false).heading())
         assertFalse(file.exists())
     }

@@ -1058,7 +1058,7 @@ class EditUserController(
                 }
                 is UserDeleteResult.Refused -> refusal.value = result.message
                 is UserDeleteResult.Failed -> refusal.value = result.message
-                is UserDeleteResult.Unknown -> if (deleteNotices == null) refusal.value = result.message else deleteNotices.post(session, result.message, unsure = true)
+                is UserDeleteResult.Unknown -> if (deleteNotices == null) refusal.value = result.message else deleteNotices.post(session, result.message, UserDeleteNotices.End.UNKNOWN)
                 UserDeleteResult.Offline -> refusal.value = loaded.onlineOnlyMessage
                 UserDeleteResult.RulesUnavailable -> refusal.value = RULES_UNAVAILABLE
             }

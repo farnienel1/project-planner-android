@@ -35,6 +35,7 @@ import us.projectplanner.android.rulebook.bookingDeleteOfflineAction
 import us.projectplanner.android.rulebook.bookingDeleteSignedTimesheetWarning
 import us.projectplanner.android.rulebook.bookingJobId
 import us.projectplanner.android.rulebook.bookingLeaveGroupWriteFields
+import us.projectplanner.android.rulebook.bookingNotAllowedMessage
 import us.projectplanner.android.rulebook.bookingRemoveAction
 import us.projectplanner.android.rulebook.bookingTombstonePath
 import us.projectplanner.android.rulebook.bookingTombstoneWriteFields
@@ -101,8 +102,8 @@ sealed interface BookingEditResult {
     /** The booking was created offline and deleted before it was sent: nothing is sent (RULEBOOK §2 `dropLocal`). */
     data object DroppedLocal : BookingEditResult
 
-    /** `canWriteBooking` / `canDeleteBooking` said no: nothing was written or queued. */
-    data object NotAllowed : BookingEditResult
+    /** `canWriteBooking` / `canDeleteBooking` said no: nothing was written or queued. [message]: why (`bookingNotAllowedMessage`). */
+    data class NotAllowed(val message: String) : BookingEditResult
 
     /** The account that asked is not the one signed in now: nothing was written or queued, and there is nobody to tell. */
     data object AccountChanged : BookingEditResult
@@ -318,7 +319,7 @@ class BookingEditor(
             ?: return BookingEditResult.RulesUnavailable
         val mayAfter = engine.canWriteBooking(access.viewer, afterRef, access.movedToJob ?: access.job, access.managers)
             ?: return BookingEditResult.RulesUnavailable
-        if (!mayBefore || !mayAfter) return BookingEditResult.NotAllowed
+        if (!mayBefore || !mayAfter) return notAllowed(access)
 
         val answer = when (booking.collection) {
             BookingCollection.LABOUR -> engine.bookingUpdateWriteFields(booking.stored, next)
@@ -436,7 +437,7 @@ class BookingEditor(
         }
         val may = engine.canDeleteBooking(access.viewer, permissionRef(booking.collection, row), access.job, access.managers)
             ?: return BookingEditResult.RulesUnavailable
-        if (!may) return BookingEditResult.NotAllowed
+        if (!may) return notAllowed(access)
         val actionId = engine.bookingDeleteOfflineAction(booking.collection) ?: return BookingEditResult.RulesUnavailable
         val availability = engine.offlineAvailability(actionId) ?: return BookingEditResult.RulesUnavailable
         val queueable = availability == OfflineAvailability.ALLOWED_OFFLINE
@@ -589,6 +590,10 @@ class BookingEditor(
     /** Offline and online only: the rulebook's `OFFLINE_ONLINE_ONLY_MESSAGE`; nothing was written. */
     private suspend fun onlineOnly(): BookingEditResult =
         engine.offlineOnlineOnlyMessage()?.let { BookingEditResult.OnlineOnly(it) } ?: BookingEditResult.RulesUnavailable
+
+    /** `canWriteBooking` / `canDeleteBooking` said no: the rulebook's words for this viewer (1.187.0). */
+    private suspend fun notAllowed(access: BookingAccess): BookingEditResult =
+        engine.bookingNotAllowedMessage(access.viewer)?.let { BookingEditResult.NotAllowed(it) } ?: BookingEditResult.RulesUnavailable
 
     companion object {
         /** RULEBOOK §2 `OFFLINE_ACTIONS` id of a booking edit (a name only; `offlineAvailability` decides). */
