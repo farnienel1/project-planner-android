@@ -507,7 +507,7 @@ class MaterialsContentTest {
         val sent = mutableListOf<String>()
         val ui = PageState.Ready(ready().value.copy(draftDay = "2026-12-10", cutOff = "16:00"))
         rule.showUnderEachCondition(content = {
-            JobMaterialsContent(ui, onBack = {}, onWeek = { weeks += it }, onDay = { picked += it }, onHistory = { historyOpened++ }, onSend = { sent += it })
+            JobMaterialsContent(ui, onBack = {}, onWeek = { weeks += it }, onDay = { picked += it }, onHistory = { historyOpened++ }, onSend = { sent += it }, onSendDraft = { day, _ -> sent += day })
         }) { condition ->
             rule.onNodeWithTag("materials.back").assertUsable()
             rule.onNodeWithTag("materials.title").assertUsable().assertTextNotCut()

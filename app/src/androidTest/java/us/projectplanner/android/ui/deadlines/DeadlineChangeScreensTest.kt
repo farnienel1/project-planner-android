@@ -334,7 +334,7 @@ class DeadlineChangeScreensTest {
 
     @Test fun anEditSaysSoAndADayNotThereIsLeftUnchosen() {
         val form = DeadlineSample.form(edit = true).let { it.copy(fields = it.fields.copy(dueDayKey = null), dueText = "") }
-        rule.setContent { DeadlineFormContent(form, {}, { events += "save" }, {}, {}, {}) }
+        rule.setContent { DeadlineFormContent(form, onClose = {}, onChange = {}, onStart = {}, onRefresh = {}, onSave = { events += "save" }) }
         rule.onNodeWithTag("deadlineForm.title").assertTextEquals("Edit deadline")
         // One stored without a day may stay without one (rulebook 1.187.0): Save is offered.
         rule.onNodeWithText("Save changes").assertIsDisplayed().performClick()
