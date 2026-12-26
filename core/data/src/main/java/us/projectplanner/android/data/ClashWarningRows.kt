@@ -20,8 +20,8 @@ import us.projectplanner.android.rulebook.text
 /**
  * The roster's rows as `rosterPeople` folds them for Warnings: it keeps a person's admin login before a newer one and reads
  * that from `admin` (`RosterDocument`), which web (`rosterDocument`) and iOS (`unbookedPeopleOnePerEmail`) pass. Here it is
- * the reader's own answer, `accountKind` (`parseUserDocument`). `listed`, the last tie-break but one, is not passed (known
- * issue #10).
+ * the reader's own answer, `accountKind` (`parseUserDocument`), as the wrapper gives it for every page; said here so that the
+ * folded rows still carry it for Warnings.
  */
 internal fun withAdminMarks(users: List<JsonObject>): List<JsonObject> =
     users.map { user -> JsonObject(user + ("admin" to JsonPrimitive(user.text("accountKind") == "admin"))) }

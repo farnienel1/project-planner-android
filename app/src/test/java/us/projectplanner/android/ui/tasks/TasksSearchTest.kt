@@ -121,7 +121,7 @@ class TasksSearchTest {
     @Test fun theHubListsWhatIsFoundAndForgetsItWhenThePageCloses() = runTest(UnconfinedTestDispatcher()) {
         val engine = StandIn()
         fun <T> never() = Provider<T> { error("only the app's own open makes these") }
-        val model = TasksHubViewModel(NothingKept, never(), never(), never())
+        val model = TasksHubViewModel(NothingKept, never(), never(), never(), never())
         model.open(
             session, engine, { MutableStateFlow(TaskHubState.Ready(board, "everyone", TaskSlice(emptyMap(), emptyMap()), tasks)) },
             MutableStateFlow(LeaveApprovalsState.Loading),

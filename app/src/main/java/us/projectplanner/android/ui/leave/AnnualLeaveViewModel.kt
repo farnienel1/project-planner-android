@@ -228,6 +228,18 @@ data class LeaveRow(
 /** One person off on a Team calendar day (iOS `TeamLeaveEntry`): name, "Full day" / "AM" / "PM", pending or approved. */
 data class TeamOff(val name: String, val slot: String, val pending: Boolean)
 
+/** The Team calendar day whose people are shown under it (iOS `teamSummaryDay`): tapped again it closes. */
+internal class TeamDayPick {
+    private val picked = MutableStateFlow<String?>(null)
+    val day: StateFlow<String?> = picked
+
+    fun tap(dayKey: String) = picked.update { if (it == dayKey) null else dayKey }
+
+    fun close() {
+        picked.value = null
+    }
+}
+
 /** One Team calendar cell. */
 data class TeamDayCell(
     val dayKey: String,
@@ -409,6 +421,9 @@ class AnnualLeaveViewModel @Inject constructor(
     private val teamMonthOffset = MutableStateFlow(0)
     private val page = MutableStateFlow(LeavePage.Mine)
 
+    /** The day tapped on the Team calendar: open until this visit of the tab ends ([startAgain]). */
+    internal val teamDay = TeamDayPick()
+
     /** Book time off's picks, day key → slot (iOS `selectedDates` + `selectedDaySlots`); kept across months. */
     private val picks = MutableStateFlow<Map<String, String>>(emptyMap())
     private val saving = MutableStateFlow(false)
@@ -504,7 +519,7 @@ class AnnualLeaveViewModel @Inject constructor(
     }
 
     /**
-     * iOS `HolidayView`: `leavePage`, both months, `selectedDates`, `teamSearch`, `teamSort`, `teamTradeFilter` and the sheets
+     * iOS `HolidayView`: `leavePage`, both months, `teamSummaryDay`, `selectedDates`, `teamSearch`, `teamSort`, `teamTradeFilter` and the sheets
      * are the view's own. Days being sent stay picked until their answer has come.
      */
     override fun startAgain() {
@@ -512,6 +527,7 @@ class AnnualLeaveViewModel @Inject constructor(
         page.value = LeavePage.Mine
         monthOffset.value = 0
         teamMonthOffset.value = 0
+        teamDay.close()
         teamQuery.value = TeamListQuery()
         if (!saving.value) picks.value = emptyMap()
         tooltipShown()

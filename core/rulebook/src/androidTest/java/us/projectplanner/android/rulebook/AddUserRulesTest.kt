@@ -128,4 +128,9 @@ class AddUserRulesTest {
             engine.resendNoOpenInvitationMessage(),
         )
     }
+
+    /** 1.194.2: one sentence for an email somebody in the company already has, for Add user and app access alike. */
+    @Test fun anEmailAlreadyUsedIsSaidInTheRulebooksWords() = runTest {
+        assertEquals("This email has already been used within this organisation.", engine.constantText("EMAIL_ALREADY_USED_MESSAGE"))
+    }
 }

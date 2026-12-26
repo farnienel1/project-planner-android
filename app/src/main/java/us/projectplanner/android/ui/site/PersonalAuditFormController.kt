@@ -76,7 +76,7 @@ data class PersonalAuditFormUi(
     val dateText: String = "",
     /** `siteAuditFieldCounter` under each field, by [counterKey]. */
     val counters: Map<String, SiteAuditFieldCounter> = emptyMap(),
-    /** Each photo's "Taken" day (`dayKeyInOrganizationZone` then `taskDateText`), by photo id. */
+    /** When each photo was taken ([personalAuditTakenTexts]), by photo id. */
     val taken: Map<String, String> = emptyMap(),
     /** Photos taken or picked that are on their way: Save waits for them, or it would leave them out. */
     val photosComing: Int = 0,
@@ -449,7 +449,7 @@ class PersonalAuditFormController(
         }
     }
 
-    /** The counters, the date's text and each photo's "Taken" day, from the rulebook, for what is typed now. */
+    /** The counters, the date's text and each photo's "Taken" words, from the rulebook, for what is typed now. */
     private fun refresh() {
         val ui = _ui.value ?: return
         if (ui.words == null) return

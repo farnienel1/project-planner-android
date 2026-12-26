@@ -87,6 +87,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.materials.PageUnderSheet
 import us.projectplanner.android.ui.settings.CardDivider
+import us.projectplanner.android.ui.settings.SettingsCardInset
 import us.projectplanner.android.ui.settings.SaveNoteLine
 import us.projectplanner.android.ui.settings.SettingsCard
 import us.projectplanner.android.ui.settings.SettingsFooter
@@ -389,7 +390,7 @@ private fun NoteLine(note: OrgNote, page: OrgSettingsSave, tag: String) {
             val fallback = stringResource(R.string.org_logo_failed)
             SaveNoteLine(note.message.ifBlank { fallback }, ok = false, tag = tag)
         }
-        is OrgNote.WaitingForServer -> ServerWaitNote(if (note.red) ServerWaitState.NOT_CONFIRMED else ServerWaitState.WAITING, tag, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        is OrgNote.WaitingForServer -> ServerWaitNote(if (note.red) ServerWaitState.NOT_CONFIRMED else ServerWaitState.WAITING, tag, Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
     }
 }
 
@@ -445,7 +446,7 @@ private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditB
                 // iOS: this sentence alone, with no row to pick from.
                 Text(
                     stringResource(R.string.org_edit_no_regions), style = SettingsText.Footnote, color = PPInk.Ink2,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("$tag.region"),
+                    modifier = Modifier.padding(horizontal = SettingsCardInset, vertical = 12.dp).testTag("$tag.region"),
                 )
             } else {
                 ChoiceRow(stringResource(R.string.org_company_region), regions.orEmpty(), d.regionId, "$tag.region", enabled, valueColor = MenuBlue) { actions.company(d.copy(regionId = it)) }
@@ -463,7 +464,7 @@ private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditB
                 CardDivider()
                 Text(
                     it, style = SettingsText.Footnote, color = PPInk.Ink2,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("$tag.mapDefault"),
+                    modifier = Modifier.padding(horizontal = SettingsCardInset, vertical = 12.dp).testTag("$tag.mapDefault"),
                 )
             }
         }
@@ -512,7 +513,7 @@ private fun LazyListScope.schedulePage(edit: OrgEditState, base: OrgSettingsEdit
         SettingsCard(Modifier.padding(top = 16.dp)) {
             Text(
                 stringResource(R.string.org_schedule_intro), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("$tag.intro"),
+                modifier = Modifier.padding(horizontal = SettingsCardInset, vertical = 12.dp).testTag("$tag.intro"),
             )
         }
     }
@@ -607,7 +608,7 @@ private fun LazyListScope.leavePage(edit: OrgEditState, base: OrgSettingsEditBas
             Text(
                 stringResource(R.string.org_leave_year_value, monthLong(d.startMonth), monthLong(d.endMonth)),
                 style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("$tag.year"),
+                modifier = Modifier.padding(horizontal = SettingsCardInset, vertical = 12.dp).testTag("$tag.year"),
             )
             CardDivider()
             SwitchRow(stringResource(R.string.org_leave_carry), d.carriesOver, "$tag.carry", enabled, stringResource(R.string.org_edit_leave_carry_detail)) { actions.leave(d.copy(carriesOver = it)) }
@@ -624,12 +625,12 @@ private fun LazyListScope.leavePage(edit: OrgEditState, base: OrgSettingsEditBas
             val title = stored.regions.firstOrNull { it.id == d.regionId }?.title ?: stored.savedRegionTitle.orEmpty()
             Text(
                 stringResource(R.string.org_edit_leave_region_syncs), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("$tag.regionSyncs"),
+                modifier = Modifier.padding(start = SettingsCardInset, end = SettingsCardInset, top = 12.dp).testTag("$tag.regionSyncs"),
             )
             if (stored.regions.isEmpty()) {
                 Text(
                     stringResource(R.string.org_edit_no_regions), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("$tag.noRegions"),
+                    modifier = Modifier.padding(horizontal = SettingsCardInset, vertical = 12.dp).testTag("$tag.noRegions"),
                 )
             } else {
                 ChoiceRow(stringResource(R.string.org_edit_leave_region), stored.regions, d.regionId, "$tag.region", enabled, chosenTitle = title.ifEmpty { null }, valueColor = MenuBlue) { actions.leave(d.copy(regionId = it)) }
@@ -637,7 +638,7 @@ private fun LazyListScope.leavePage(edit: OrgEditState, base: OrgSettingsEditBas
             if (title.isNotEmpty()) {
                 Text(
                     stringResource(R.string.org_edit_leave_region_current, title), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).testTag("$tag.regionCurrent"),
+                    modifier = Modifier.padding(start = SettingsCardInset, end = SettingsCardInset, bottom = 12.dp).testTag("$tag.regionCurrent"),
                 )
             }
         }
@@ -712,7 +713,7 @@ private fun LazyListScope.payRunsPage(settings: OrganisationSettings, edit: OrgE
             PayDateModePicker(d.payDateMode, weekly, "$tag.dateMode", enabled, actions.payDateMode)
             when {
                 choices == null -> NoRulesLine("$tag.payDay.noRules")
-                d.payDateMode == PAY_SPECIFIC_DATES -> Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                d.payDateMode == PAY_SPECIFIC_DATES -> Column(Modifier.padding(horizontal = SettingsCardInset, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     repeat(maxOf(d.ranges.size, d.paymentDates.size)) { index ->
                         DayBox(
                             stringResource(R.string.org_pay_date_n, index + 1), choices.monthDays, d.paymentDates.getOrElse(index) { "" },
@@ -742,7 +743,7 @@ private fun LazyListScope.payRunsPage(settings: OrganisationSettings, edit: OrgE
             if (rows.isEmpty()) {
                 ReasonOrRetry(
                     stringResource(if ((deadlines != null && deadlines.value == null) || (weekly && choices == null)) R.string.engine_failed else R.string.org_edit_deadline_empty),
-                    "$tag.deadlines.empty", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium,
+                    "$tag.deadlines.empty", Modifier.padding(horizontal = SettingsCardInset, vertical = 16.dp), style = MaterialTheme.typography.bodyMedium,
                 )
             }
             rows.forEachIndexed { index, row ->
@@ -759,11 +760,11 @@ private fun LazyListScope.payRunsPage(settings: OrganisationSettings, edit: OrgE
             else {
                 ReminderRow(choices.reminder.daysLabel, choices.reminderDays, d.reminderDays, "$tag.reminder", enabled) { actions.payRuns(d.copy(reminderDays = it)) }
                 edit.reminderSummary?.let {
-                    Text(it, style = SettingsText.Footnote, color = PPInk.Ink2, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp).testTag("$tag.reminderSummary"))
+                    Text(it, style = SettingsText.Footnote, color = PPInk.Ink2, modifier = Modifier.padding(start = SettingsCardInset, end = SettingsCardInset, bottom = 6.dp).testTag("$tag.reminderSummary"))
                 }
                 Text(
                     choices.reminder.adminNote, style = SettingsText.Footnote, color = PPInk.Ink2,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).testTag("$tag.reminderNote"),
+                    modifier = Modifier.padding(start = SettingsCardInset, end = SettingsCardInset, bottom = 12.dp).testTag("$tag.reminderNote"),
                 )
             }
         }
@@ -848,7 +849,7 @@ private fun EditField(
         ),
         shape = RoundedCornerShape(10.dp),
         colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
-        modifier = (if (padded) Modifier.padding(horizontal = 16.dp, vertical = 6.dp) else Modifier).fillMaxWidth().testTag(tag),
+        modifier = (if (padded) Modifier.padding(horizontal = SettingsCardInset, vertical = 6.dp) else Modifier).fillMaxWidth().testTag(tag),
     )
 }
 
@@ -863,7 +864,7 @@ internal fun SwitchRow(title: String, on: Boolean, tag: String, enabled: Boolean
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp)
             .toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = onChange)
-            .padding(horizontal = 16.dp, vertical = 8.dp).testTag(tag),
+            .padding(horizontal = SettingsCardInset, vertical = 8.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -899,7 +900,7 @@ private fun ChoiceRow(
         Row(
             Modifier.fillMaxWidth().clickable(enabled = enabled && choices.isNotEmpty()) { open = true }
                 .then(if (titleShown) Modifier else Modifier.semantics { contentDescription = "$title, $value" })
-                .padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),
+                .padding(horizontal = SettingsCardInset, vertical = 12.dp).testTag(tag),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // A menu's value is a word or two and stays whole: on a small phone the title wraps beside it.
@@ -947,7 +948,7 @@ private fun MonthMenu(title: String, selected: Int, tag: String, enabled: Boolea
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
         Column(
-            Modifier.fillMaxWidth().clickable(enabled = enabled) { open = true }.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 10.dp).testTag(tag),
+            Modifier.fillMaxWidth().clickable(enabled = enabled) { open = true }.padding(start = SettingsCardInset, end = 8.dp, top = 12.dp, bottom = 10.dp).testTag(tag),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.Ink2)
@@ -992,7 +993,7 @@ private fun DeadlineRowEditor(
     val paid = row.paidOn
     Column(Modifier.padding(top = 10.dp).testTag(tag)) {
         if (!weekly) {
-            RunPill(index, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+            RunPill(index, Modifier.padding(start = SettingsCardInset, end = SettingsCardInset, bottom = 8.dp))
         }
         Text(
             when {
@@ -1000,7 +1001,7 @@ private fun DeadlineRowEditor(
                 weekly -> stringResource(R.string.org_edit_deadline_paid_every, paid)
                 else -> stringResource(R.string.org_edit_deadline_paid_on, paid)
             },
-            style = SettingsText.Body, fontWeight = FontWeight.Medium, color = PPInk.Ink, modifier = Modifier.padding(horizontal = 16.dp).testTag("$tag.paid"),
+            style = SettingsText.Body, fontWeight = FontWeight.Medium, color = PPInk.Ink, modifier = Modifier.padding(horizontal = SettingsCardInset).testTag("$tag.paid"),
         )
         val by = stringResource(R.string.org_edit_deadline_by)
         val send = stringResource(R.string.org_edit_deadline_notify)
@@ -1023,7 +1024,7 @@ private fun DeadlineRowEditor(
         if (row.preview.isNotEmpty()) {
             Text(
                 row.preview, style = SettingsText.Subheadline, color = PPInk.Ink,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(PPInk.Page).padding(10.dp).testTag("$tag.preview"),
+                modifier = Modifier.padding(horizontal = SettingsCardInset, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(PPInk.Page).padding(10.dp).testTag("$tag.preview"),
             )
         }
         if (row.customised) {
@@ -1033,7 +1034,7 @@ private fun DeadlineRowEditor(
         } else {
             Text(
                 stringResource(R.string.org_edit_deadline_auto), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).testTag("$tag.auto"),
+                modifier = Modifier.padding(start = SettingsCardInset, end = SettingsCardInset, bottom = 12.dp).testTag("$tag.auto"),
             )
         }
     }

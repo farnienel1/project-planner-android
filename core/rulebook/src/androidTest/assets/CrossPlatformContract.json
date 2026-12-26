@@ -66209,6 +66209,16 @@
           "breakHours": 0,
           "overtimeHours": 1.5,
           "text": "1h × 1.5 = 1.5h",
+          "parts": [
+            {
+              "start": "16:00",
+              "end": "17:00",
+              "clockHours": 1,
+              "breakHours": 0,
+              "overtimeHours": 1.5,
+              "text": "1h × 1.5 = 1.5h"
+            }
+          ],
           "dayWindow": "07:30–16:00",
           "organizationMultiplier": 1.5,
           "customMultiplier": null
@@ -66219,6 +66229,24 @@
           "breakHours": 0,
           "overtimeHours": 6.33,
           "text": "3.17h × 2 = 6.33h",
+          "parts": [
+            {
+              "start": "07:10",
+              "end": "07:30",
+              "clockHours": 0.33,
+              "breakHours": 0,
+              "overtimeHours": 0.67,
+              "text": "0.33h × 2 = 0.67h"
+            },
+            {
+              "start": "16:00",
+              "end": "18:50",
+              "clockHours": 2.83,
+              "breakHours": 0,
+              "overtimeHours": 5.66,
+              "text": "2.83h × 2 = 5.66h"
+            }
+          ],
           "dayWindow": "07:30–16:00",
           "organizationMultiplier": 1.5,
           "customMultiplier": 2
@@ -66298,6 +66326,16 @@
           "breakHours": 0,
           "overtimeHours": 1.5,
           "text": "1h × 1.5 = 1.5h",
+          "parts": [
+            {
+              "start": "16:00",
+              "end": "17:00",
+              "clockHours": 1,
+              "breakHours": 0,
+              "overtimeHours": 1.5,
+              "text": "1h × 1.5 = 1.5h"
+            }
+          ],
           "dayWindow": "07:30–16:00",
           "organizationMultiplier": 1.5,
           "customMultiplier": null
@@ -66308,6 +66346,24 @@
           "breakHours": 0,
           "overtimeHours": 6.33,
           "text": "3.17h × 2 = 6.33h",
+          "parts": [
+            {
+              "start": "07:10",
+              "end": "07:30",
+              "clockHours": 0.33,
+              "breakHours": 0,
+              "overtimeHours": 0.67,
+              "text": "0.33h × 2 = 0.67h"
+            },
+            {
+              "start": "16:00",
+              "end": "18:50",
+              "clockHours": 2.83,
+              "breakHours": 0,
+              "overtimeHours": 5.66,
+              "text": "2.83h × 2 = 5.66h"
+            }
+          ],
           "dayWindow": "07:30–16:00",
           "organizationMultiplier": 1.5,
           "customMultiplier": 2
@@ -154618,6 +154674,3908 @@
       "expected": "Tue 4 Nov · FULL DAY · day 07:30–16:00"
     },
     {
+      "function": "payrollOvertimeParts",
+      "name": "before the working day",
+      "input": {
+        "totalPaidHours": 9.625,
+        "standardHours": 8.5,
+        "outsideHours": 0.75,
+        "outsideMultiplier": 1.5,
+        "workedHours": 9.25,
+        "unpaidBreakHours": 0.5,
+        "segments": [
+          {
+            "kind": "standardWindow",
+            "clockStart": "07:00",
+            "clockEnd": "16:00",
+            "baseHours": 8.5,
+            "multiplier": 1,
+            "paidHours": 8.5,
+            "workedHours": 8.5,
+            "unpaidBreakHours": 0.5
+          },
+          {
+            "kind": "outsideWindow",
+            "clockStart": "06:15",
+            "clockEnd": "07:00",
+            "baseHours": 0.75,
+            "multiplier": 1.5,
+            "paidHours": 1.125,
+            "workedHours": 0.75
+          }
+        ],
+        "standardPartDayHours": 8.5,
+        "overtimePartDayHours": 8.5
+      },
+      "expected": [
+        {
+          "start": "06:15",
+          "end": "07:00",
+          "clockHours": 0.75,
+          "breakHours": 0,
+          "overtimeHours": 1.13,
+          "text": "0.75h × 1.5 = 1.13h"
+        }
+      ]
+    },
+    {
+      "function": "payrollOvertimeParts",
+      "name": "after the working day",
+      "input": {
+        "totalPaidHours": 14.5,
+        "standardHours": 8.5,
+        "outsideHours": 4,
+        "outsideMultiplier": 1.5,
+        "workedHours": 12.5,
+        "unpaidBreakHours": 0.5,
+        "segments": [
+          {
+            "kind": "standardWindow",
+            "clockStart": "07:00",
+            "clockEnd": "16:00",
+            "baseHours": 8.5,
+            "multiplier": 1,
+            "paidHours": 8.5,
+            "workedHours": 8.5,
+            "unpaidBreakHours": 0.5
+          },
+          {
+            "kind": "outsideWindow",
+            "clockStart": "16:00",
+            "clockEnd": "20:00",
+            "baseHours": 4,
+            "multiplier": 1.5,
+            "paidHours": 6,
+            "workedHours": 4
+          }
+        ],
+        "standardPartDayHours": 8.5,
+        "overtimePartDayHours": 8.5
+      },
+      "expected": [
+        {
+          "start": "16:00",
+          "end": "20:00",
+          "clockHours": 4,
+          "breakHours": 0,
+          "overtimeHours": 6,
+          "text": "4h × 1.5 = 6h"
+        }
+      ]
+    },
+    {
+      "function": "payrollOvertimeParts",
+      "name": "before and after it",
+      "input": {
+        "totalPaidHours": 15.625,
+        "standardHours": 8.5,
+        "outsideHours": 4.75,
+        "outsideMultiplier": 1.5,
+        "workedHours": 13.25,
+        "unpaidBreakHours": 0.5,
+        "segments": [
+          {
+            "kind": "standardWindow",
+            "clockStart": "07:00",
+            "clockEnd": "16:00",
+            "baseHours": 8.5,
+            "multiplier": 1,
+            "paidHours": 8.5,
+            "workedHours": 8.5,
+            "unpaidBreakHours": 0.5
+          },
+          {
+            "kind": "outsideWindow",
+            "clockStart": "06:15",
+            "clockEnd": "07:00",
+            "baseHours": 0.75,
+            "multiplier": 1.5,
+            "paidHours": 1.125,
+            "workedHours": 0.75
+          },
+          {
+            "kind": "outsideWindow",
+            "clockStart": "16:00",
+            "clockEnd": "20:00",
+            "baseHours": 4,
+            "multiplier": 1.5,
+            "paidHours": 6,
+            "workedHours": 4
+          }
+        ],
+        "standardPartDayHours": 8.5,
+        "overtimePartDayHours": 8.5
+      },
+      "expected": [
+        {
+          "start": "06:15",
+          "end": "07:00",
+          "clockHours": 0.75,
+          "breakHours": 0,
+          "overtimeHours": 1.13,
+          "text": "0.75h × 1.5 = 1.13h"
+        },
+        {
+          "start": "16:00",
+          "end": "20:00",
+          "clockHours": 4,
+          "breakHours": 0,
+          "overtimeHours": 6,
+          "text": "4h × 1.5 = 6h"
+        }
+      ]
+    },
+    {
+      "function": "payrollOvertimeParts",
+      "name": "0.25h and 0.75h: the last part takes the rest of the rounding",
+      "input": {
+        "totalPaidHours": 10,
+        "standardHours": 8.5,
+        "outsideHours": 1,
+        "outsideMultiplier": 1.5,
+        "workedHours": 9.5,
+        "unpaidBreakHours": 0.5,
+        "segments": [
+          {
+            "kind": "standardWindow",
+            "clockStart": "07:00",
+            "clockEnd": "16:00",
+            "baseHours": 8.5,
+            "multiplier": 1,
+            "paidHours": 8.5,
+            "workedHours": 8.5,
+            "unpaidBreakHours": 0.5
+          },
+          {
+            "kind": "outsideWindow",
+            "clockStart": "06:45",
+            "clockEnd": "07:00",
+            "baseHours": 0.25,
+            "multiplier": 1.5,
+            "paidHours": 0.375,
+            "workedHours": 0.25
+          },
+          {
+            "kind": "outsideWindow",
+            "clockStart": "16:00",
+            "clockEnd": "16:45",
+            "baseHours": 0.75,
+            "multiplier": 1.5,
+            "paidHours": 1.125,
+            "workedHours": 0.75
+          }
+        ],
+        "standardPartDayHours": 8.5,
+        "overtimePartDayHours": 8.5
+      },
+      "expected": [
+        {
+          "start": "06:45",
+          "end": "07:00",
+          "clockHours": 0.25,
+          "breakHours": 0,
+          "overtimeHours": 0.38,
+          "text": "0.25h × 1.5 = 0.38h"
+        },
+        {
+          "start": "16:00",
+          "end": "16:45",
+          "clockHours": 0.75,
+          "breakHours": 0,
+          "overtimeHours": 1.12,
+          "text": "0.75h × 1.5 = 1.12h"
+        }
+      ]
+    },
+    {
+      "function": "payrollOvertimeParts",
+      "name": "a Saturday past its window",
+      "input": {
+        "totalPaidHours": 12.5,
+        "standardHours": 8,
+        "outsideHours": 3,
+        "outsideMultiplier": 1.5,
+        "workedHours": 9,
+        "unpaidBreakHours": 0,
+        "segments": [
+          {
+            "kind": "standardWindow",
+            "clockStart": "07:00",
+            "clockEnd": "13:00",
+            "baseHours": 8,
+            "multiplier": 1,
+            "paidHours": 8,
+            "workedHours": 6
+          },
+          {
+            "kind": "outsideWindow",
+            "clockStart": "06:00",
+            "clockEnd": "07:00",
+            "baseHours": 1,
+            "multiplier": 1.5,
+            "paidHours": 1.5,
+            "workedHours": 1
+          },
+          {
+            "kind": "outsideWindow",
+            "clockStart": "13:00",
+            "clockEnd": "15:00",
+            "baseHours": 2,
+            "multiplier": 1.5,
+            "paidHours": 3,
+            "workedHours": 2
+          }
+        ],
+        "standardPartDayHours": 8,
+        "overtimePartDayHours": 8.5
+      },
+      "expected": [
+        {
+          "start": "06:00",
+          "end": "07:00",
+          "clockHours": 1,
+          "breakHours": 0,
+          "overtimeHours": 1.5,
+          "text": "1h × 1.5 = 1.5h"
+        },
+        {
+          "start": "13:00",
+          "end": "15:00",
+          "clockHours": 2,
+          "breakHours": 0,
+          "overtimeHours": 3,
+          "text": "2h × 1.5 = 3h"
+        }
+      ]
+    },
+    {
+      "function": "payrollOvertimeParts",
+      "name": "a Sunday, every hour, with the unpaid break",
+      "input": {
+        "totalPaidHours": 11.5,
+        "standardHours": 0,
+        "outsideHours": 5.75,
+        "outsideMultiplier": 2,
+        "workedHours": 5.5,
+        "unpaidBreakHours": 0.5,
+        "segments": [
+          {
+            "kind": "allHoursMultiplier",
+            "clockStart": "08:00",
+            "clockEnd": "14:00",
+            "baseHours": 5.75,
+            "multiplier": 2,
+            "paidHours": 11.5,
+            "workedHours": 5.5,
+            "unpaidBreakHours": 0.5
+          }
+        ],
+        "standardPartDayHours": 8.5,
+        "overtimePartDayHours": 8.5
+      },
+      "expected": [
+        {
+          "start": "08:00",
+          "end": "14:00",
+          "clockHours": 6,
+          "breakHours": 0.5,
+          "overtimeHours": 11.5,
+          "text": "6h × 2 − 0.5h break = 11.5h"
+        }
+      ]
+    },
+    {
+      "function": "payrollOvertimeParts",
+      "name": "a Sunday with the break removed",
+      "input": {
+        "totalPaidHours": 12,
+        "standardHours": 0,
+        "outsideHours": 6,
+        "outsideMultiplier": 2,
+        "workedHours": 6,
+        "unpaidBreakHours": 0,
+        "segments": [
+          {
+            "kind": "allHoursMultiplier",
+            "clockStart": "08:00",
+            "clockEnd": "14:00",
+            "baseHours": 6,
+            "multiplier": 2,
+            "paidHours": 12,
+            "workedHours": 6
+          }
+        ],
+        "standardPartDayHours": 8.5,
+        "overtimePartDayHours": 8.5
+      },
+      "expected": [
+        {
+          "start": "08:00",
+          "end": "14:00",
+          "clockHours": 6,
+          "breakHours": 0,
+          "overtimeHours": 12,
+          "text": "6h × 2 = 12h"
+        }
+      ]
+    },
+    {
+      "function": "payrollOvertimeParts",
+      "name": "its own rate",
+      "input": {
+        "totalPaidHours": 14.5,
+        "standardHours": 8.5,
+        "outsideHours": 3,
+        "outsideMultiplier": 2,
+        "workedHours": 11.5,
+        "unpaidBreakHours": 0.5,
+        "segments": [
+          {
+            "kind": "standardWindow",
+            "clockStart": "07:00",
+            "clockEnd": "16:00",
+            "baseHours": 8.5,
+            "multiplier": 1,
+            "paidHours": 8.5,
+            "workedHours": 8.5,
+            "unpaidBreakHours": 0.5
+          },
+          {
+            "kind": "outsideWindow",
+            "clockStart": "06:00",
+            "clockEnd": "07:00",
+            "baseHours": 1,
+            "multiplier": 2,
+            "paidHours": 2,
+            "workedHours": 1
+          },
+          {
+            "kind": "outsideWindow",
+            "clockStart": "16:00",
+            "clockEnd": "18:00",
+            "baseHours": 2,
+            "multiplier": 2,
+            "paidHours": 4,
+            "workedHours": 2
+          }
+        ],
+        "standardPartDayHours": 8.5,
+        "overtimePartDayHours": 8.5
+      },
+      "expected": [
+        {
+          "start": "06:00",
+          "end": "07:00",
+          "clockHours": 1,
+          "breakHours": 0,
+          "overtimeHours": 2,
+          "text": "1h × 2 = 2h"
+        },
+        {
+          "start": "16:00",
+          "end": "18:00",
+          "clockHours": 2,
+          "breakHours": 0,
+          "overtimeHours": 4,
+          "text": "2h × 2 = 4h"
+        }
+      ]
+    },
+    {
+      "function": "payrollOvertimeParts",
+      "name": "past midnight",
+      "input": {
+        "totalPaidHours": 12,
+        "standardHours": 0,
+        "outsideHours": 8,
+        "outsideMultiplier": 1.5,
+        "workedHours": 8,
+        "unpaidBreakHours": 0,
+        "segments": [
+          {
+            "kind": "outsideWindow",
+            "clockStart": "18:00",
+            "clockEnd": "02:00",
+            "baseHours": 8,
+            "multiplier": 1.5,
+            "paidHours": 12,
+            "workedHours": 8
+          }
+        ],
+        "standardPartDayHours": 8.5,
+        "overtimePartDayHours": 8.5
+      },
+      "expected": [
+        {
+          "start": "18:00",
+          "end": "02:00",
+          "clockHours": 8,
+          "breakHours": 0,
+          "overtimeHours": 12,
+          "text": "8h × 1.5 = 12h"
+        }
+      ]
+    },
+    {
+      "function": "payrollOvertimeParts",
+      "name": "until midnight",
+      "input": {
+        "totalPaidHours": 20.5,
+        "standardHours": 8.5,
+        "outsideHours": 8,
+        "outsideMultiplier": 1.5,
+        "workedHours": 16.5,
+        "unpaidBreakHours": 0.5,
+        "segments": [
+          {
+            "kind": "standardWindow",
+            "clockStart": "07:00",
+            "clockEnd": "16:00",
+            "baseHours": 8.5,
+            "multiplier": 1,
+            "paidHours": 8.5,
+            "workedHours": 8.5,
+            "unpaidBreakHours": 0.5
+          },
+          {
+            "kind": "outsideWindow",
+            "clockStart": "16:00",
+            "clockEnd": "23:59",
+            "baseHours": 8,
+            "multiplier": 1.5,
+            "paidHours": 12,
+            "workedHours": 8
+          }
+        ],
+        "standardPartDayHours": 8.5,
+        "overtimePartDayHours": 8.5
+      },
+      "expected": [
+        {
+          "start": "16:00",
+          "end": "00:00",
+          "clockHours": 8,
+          "breakHours": 0,
+          "overtimeHours": 12,
+          "text": "8h × 1.5 = 12h"
+        }
+      ]
+    },
+    {
+      "function": "payrollOvertimeParts",
+      "name": "until a minute before midnight",
+      "input": {
+        "totalPaidHours": 20.475,
+        "standardHours": 8.5,
+        "outsideHours": 7.983333333333333,
+        "outsideMultiplier": 1.5,
+        "workedHours": 16.483333333333334,
+        "unpaidBreakHours": 0.5,
+        "segments": [
+          {
+            "kind": "standardWindow",
+            "clockStart": "07:00",
+            "clockEnd": "16:00",
+            "baseHours": 8.5,
+            "multiplier": 1,
+            "paidHours": 8.5,
+            "workedHours": 8.5,
+            "unpaidBreakHours": 0.5
+          },
+          {
+            "kind": "outsideWindow",
+            "clockStart": "16:00",
+            "clockEnd": "23:59",
+            "baseHours": 7.983333333333333,
+            "multiplier": 1.5,
+            "paidHours": 11.975,
+            "workedHours": 7.983333333333333
+          }
+        ],
+        "standardPartDayHours": 8.5,
+        "overtimePartDayHours": 8.5
+      },
+      "expected": [
+        {
+          "start": "16:00",
+          "end": "23:59",
+          "clockHours": 7.98,
+          "breakHours": 0,
+          "overtimeHours": 11.98,
+          "text": "7.98h × 1.5 = 11.98h"
+        }
+      ]
+    },
+    {
+      "function": "payrollOvertimeParts",
+      "name": "a Sunday until midnight, with the unpaid break",
+      "input": {
+        "totalPaidHours": 27.5,
+        "standardHours": 0,
+        "outsideHours": 13.75,
+        "outsideMultiplier": 2,
+        "workedHours": 13.5,
+        "unpaidBreakHours": 0.5,
+        "segments": [
+          {
+            "kind": "allHoursMultiplier",
+            "clockStart": "10:00",
+            "clockEnd": "23:59",
+            "baseHours": 13.75,
+            "multiplier": 2,
+            "paidHours": 27.5,
+            "workedHours": 13.5,
+            "unpaidBreakHours": 0.5
+          }
+        ],
+        "standardPartDayHours": 8.5,
+        "overtimePartDayHours": 8.5
+      },
+      "expected": [
+        {
+          "start": "10:00",
+          "end": "00:00",
+          "clockHours": 14,
+          "breakHours": 0.5,
+          "overtimeHours": 27.5,
+          "text": "14h × 2 − 0.5h break = 27.5h"
+        }
+      ]
+    },
+    {
+      "function": "payrollOvertimeParts",
+      "name": "inside the working day",
+      "input": {
+        "totalPaidHours": 6.5,
+        "standardHours": 6.5,
+        "outsideHours": 0,
+        "outsideMultiplier": 1.5,
+        "workedHours": 6.5,
+        "unpaidBreakHours": 0.5,
+        "segments": [
+          {
+            "kind": "standardWindow",
+            "clockStart": "08:00",
+            "clockEnd": "15:00",
+            "baseHours": 6.5,
+            "multiplier": 1,
+            "paidHours": 6.5,
+            "workedHours": 6.5,
+            "unpaidBreakHours": 0.5
+          }
+        ],
+        "standardPartDayHours": 8.5,
+        "overtimePartDayHours": 8.5
+      },
+      "expected": []
+    },
+    {
+      "function": "payrollOvertimeParts",
+      "name": "a full day",
+      "input": {
+        "totalPaidHours": 8.5,
+        "standardHours": 8.5,
+        "outsideHours": 0,
+        "outsideMultiplier": 1.5,
+        "workedHours": 8.5,
+        "unpaidBreakHours": 0.5,
+        "segments": [
+          {
+            "kind": "standardWindow",
+            "clockStart": "07:00",
+            "clockEnd": "16:00",
+            "baseHours": 8.5,
+            "multiplier": 1,
+            "paidHours": 8.5,
+            "workedHours": 8.5,
+            "unpaidBreakHours": 0.5
+          }
+        ],
+        "standardPartDayHours": 8.5,
+        "overtimePartDayHours": 8.5
+      },
+      "expected": []
+    },
+    {
+      "function": "payrollOvertimeParts",
+      "name": "no pay result",
+      "input": null,
+      "expected": []
+    },
+    {
+      "function": "overtimeReportRows",
+      "name": "every kind of booking, with the working hours",
+      "input": null,
+      "args": [
+        {
+          "userId": "sam",
+          "userName": "Sam Smith",
+          "companyName": "Acme Ltd",
+          "rangeStart": "2026-10-26",
+          "rangeEnd": "2026-11-25",
+          "kind": "overtime",
+          "lines": [
+            {
+              "bookingId": "B8",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "06:00",
+              "end": "18:00",
+              "clockHours": 3,
+              "multiplier": 2,
+              "breakHours": 0,
+              "overtimeHours": 6,
+              "text": "3h × 2 = 6h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|06:00|18:00|2||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            },
+            {
+              "bookingId": "B1",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "06:15",
+              "end": "16:00",
+              "clockHours": 0.75,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 1.13,
+              "text": "0.75h × 1.5 = 1.13h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|06:15|16:00|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            },
+            {
+              "bookingId": "B3",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "06:15",
+              "end": "20:00",
+              "clockHours": 4.75,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 7.13,
+              "text": "4.75h × 1.5 = 7.13h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|06:15|20:00|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            },
+            {
+              "bookingId": "B4",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "06:45",
+              "end": "16:45",
+              "clockHours": 1,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 1.5,
+              "text": "1h × 1.5 = 1.5h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|06:45|16:45|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            },
+            {
+              "bookingId": "B2",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "07:00",
+              "end": "20:00",
+              "clockHours": 4,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 6,
+              "text": "4h × 1.5 = 6h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|07:00|20:00|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            },
+            {
+              "bookingId": "B12",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "07:00",
+              "end": "00:00",
+              "clockHours": 8,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 12,
+              "text": "8h × 1.5 = 12h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|07:00|00:00|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            },
+            {
+              "bookingId": "B13",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "07:00",
+              "end": "23:59",
+              "clockHours": 7.98,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 11.98,
+              "text": "7.98h × 1.5 = 11.98h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|07:00|23:59|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            },
+            {
+              "bookingId": "B9",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "18:00",
+              "end": "02:00",
+              "clockHours": 8,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 12,
+              "text": "8h × 1.5 = 12h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|18:00|02:00|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            },
+            {
+              "bookingId": "B5",
+              "dayKey": "2026-11-07",
+              "dayLabel": "Sat 7 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "06:00",
+              "end": "15:00",
+              "clockHours": 3,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 4.5,
+              "text": "3h × 1.5 = 4.5h",
+              "fingerprint": "2026-11-07|CUSTOM HOURS|06:00|15:00|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            },
+            {
+              "bookingId": "B6",
+              "dayKey": "2026-11-08",
+              "dayLabel": "Sun 8 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "08:00",
+              "end": "14:00",
+              "clockHours": 6,
+              "multiplier": 2,
+              "breakHours": 0.5,
+              "overtimeHours": 11.5,
+              "text": "6h × 2 − 0.5h break = 11.5h",
+              "fingerprint": "2026-11-08|CUSTOM HOURS|08:00|14:00|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            },
+            {
+              "bookingId": "B7",
+              "dayKey": "2026-11-08",
+              "dayLabel": "Sun 8 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "08:00",
+              "end": "14:00",
+              "clockHours": 6,
+              "multiplier": 2,
+              "breakHours": 0,
+              "overtimeHours": 12,
+              "text": "6h × 2 = 12h",
+              "fingerprint": "2026-11-08|CUSTOM HOURS|08:00|14:00||nb|confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            },
+            {
+              "bookingId": "B14",
+              "dayKey": "2026-11-08",
+              "dayLabel": "Sun 8 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "10:00",
+              "end": "00:00",
+              "clockHours": 14,
+              "multiplier": 2,
+              "breakHours": 0.5,
+              "overtimeHours": 27.5,
+              "text": "14h × 2 − 0.5h break = 27.5h",
+              "fingerprint": "2026-11-08|CUSTOM HOURS|10:00|00:00|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            }
+          ],
+          "totals": {
+            "overtimeHours": 113.24,
+            "clockHours": 66.48,
+            "lineCount": 12
+          },
+          "generatedBy": "sam"
+        },
+        {
+          "timeZone": "Europe/London",
+          "organization": {
+            "countryCode": "GB",
+            "payrollTimePolicy": {
+              "standardDayStart": "07:00",
+              "standardDayEnd": "16:00",
+              "unpaidBreakMinutes": 30,
+              "breakWindowStart": "12:00",
+              "breakWindowEnd": "12:30",
+              "weekdayOutsideStandardMultiplier": 1.5,
+              "saturday": {
+                "allHoursAtMultiplierMode": false,
+                "definedWindowStart": "07:00",
+                "definedWindowEnd": "13:00",
+                "countsAsStandardHours": 8,
+                "outsideWindowMultiplier": 1.5
+              },
+              "sunday": {
+                "allHoursAtMultiplierMode": true,
+                "allHoursMultiplier": 2,
+                "sameAsSaturday": false,
+                "breakPaid": false
+              }
+            }
+          },
+          "nowMs": 1795683600000
+        }
+      ],
+      "expected": {
+        "title": "Overtime report · Sam Smith",
+        "subtitle": "Mon 26 Oct – Wed 25 Nov",
+        "rows": [
+          "Fri 6 Nov · J-1042 Riverside Flats · 06:00–07:00 · 1h × 2 = 2h",
+          "Fri 6 Nov · J-1042 Riverside Flats · 16:00–18:00 · 2h × 2 = 4h",
+          "Fri 6 Nov · J-1042 Riverside Flats · 06:15–07:00 · 0.75h × 1.5 = 1.13h",
+          "Fri 6 Nov · J-1042 Riverside Flats · 06:15–07:00 · 0.75h × 1.5 = 1.13h",
+          "Fri 6 Nov · J-1042 Riverside Flats · 16:00–20:00 · 4h × 1.5 = 6h",
+          "Fri 6 Nov · J-1042 Riverside Flats · 06:45–07:00 · 0.25h × 1.5 = 0.38h",
+          "Fri 6 Nov · J-1042 Riverside Flats · 16:00–16:45 · 0.75h × 1.5 = 1.12h",
+          "Fri 6 Nov · J-1042 Riverside Flats · 16:00–20:00 · 4h × 1.5 = 6h",
+          "Fri 6 Nov · J-1042 Riverside Flats · 16:00–00:00 · 8h × 1.5 = 12h",
+          "Fri 6 Nov · J-1042 Riverside Flats · 16:00–23:59 · 7.98h × 1.5 = 11.98h",
+          "Fri 6 Nov · J-1042 Riverside Flats · 18:00–02:00 · 8h × 1.5 = 12h",
+          "Sat 7 Nov · J-1042 Riverside Flats · 06:00–07:00 · 1h × 1.5 = 1.5h",
+          "Sat 7 Nov · J-1042 Riverside Flats · 13:00–15:00 · 2h × 1.5 = 3h",
+          "Sun 8 Nov · J-1042 Riverside Flats · 08:00–14:00 · 6h × 2 − 0.5h break = 11.5h",
+          "Sun 8 Nov · J-1042 Riverside Flats · 08:00–14:00 · 6h × 2 = 12h",
+          "Sun 8 Nov · J-1042 Riverside Flats · 10:00–00:00 · 14h × 2 − 0.5h break = 27.5h"
+        ],
+        "total": "Total overtime: 113.24h",
+        "documentTitle": "Overtime report",
+        "companyName": "Acme Ltd",
+        "personName": "Sam Smith",
+        "period": "Mon 26 Oct – Wed 25 Nov",
+        "generatedAt": "26 Nov 2026, 09:00",
+        "generatedBy": "Sam Smith",
+        "generated": "26 Nov 2026, 09:00 by Sam Smith",
+        "columns": [
+          "Day",
+          "Job",
+          "Start–Finish",
+          "Overtime"
+        ],
+        "table": [
+          {
+            "bookingId": "B8",
+            "day": "Fri 6 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "06:00–07:00",
+            "overtime": "1h × 2 = 2h",
+            "note": "",
+            "declined": false
+          },
+          {
+            "bookingId": "B8",
+            "day": "Fri 6 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "16:00–18:00",
+            "overtime": "2h × 2 = 4h",
+            "note": "",
+            "declined": false
+          },
+          {
+            "bookingId": "B1",
+            "day": "Fri 6 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "06:15–07:00",
+            "overtime": "0.75h × 1.5 = 1.13h",
+            "note": "",
+            "declined": false
+          },
+          {
+            "bookingId": "B3",
+            "day": "Fri 6 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "06:15–07:00",
+            "overtime": "0.75h × 1.5 = 1.13h",
+            "note": "",
+            "declined": false
+          },
+          {
+            "bookingId": "B3",
+            "day": "Fri 6 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "16:00–20:00",
+            "overtime": "4h × 1.5 = 6h",
+            "note": "",
+            "declined": false
+          },
+          {
+            "bookingId": "B4",
+            "day": "Fri 6 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "06:45–07:00",
+            "overtime": "0.25h × 1.5 = 0.38h",
+            "note": "",
+            "declined": false
+          },
+          {
+            "bookingId": "B4",
+            "day": "Fri 6 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "16:00–16:45",
+            "overtime": "0.75h × 1.5 = 1.12h",
+            "note": "",
+            "declined": false
+          },
+          {
+            "bookingId": "B2",
+            "day": "Fri 6 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "16:00–20:00",
+            "overtime": "4h × 1.5 = 6h",
+            "note": "",
+            "declined": false
+          },
+          {
+            "bookingId": "B12",
+            "day": "Fri 6 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "16:00–00:00",
+            "overtime": "8h × 1.5 = 12h",
+            "note": "",
+            "declined": false
+          },
+          {
+            "bookingId": "B13",
+            "day": "Fri 6 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "16:00–23:59",
+            "overtime": "7.98h × 1.5 = 11.98h",
+            "note": "",
+            "declined": false
+          },
+          {
+            "bookingId": "B9",
+            "day": "Fri 6 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "18:00–02:00",
+            "overtime": "8h × 1.5 = 12h",
+            "note": "",
+            "declined": false
+          },
+          {
+            "bookingId": "B5",
+            "day": "Sat 7 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "06:00–07:00",
+            "overtime": "1h × 1.5 = 1.5h",
+            "note": "",
+            "declined": false
+          },
+          {
+            "bookingId": "B5",
+            "day": "Sat 7 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "13:00–15:00",
+            "overtime": "2h × 1.5 = 3h",
+            "note": "",
+            "declined": false
+          },
+          {
+            "bookingId": "B6",
+            "day": "Sun 8 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "08:00–14:00",
+            "overtime": "6h × 2 − 0.5h break = 11.5h",
+            "note": "",
+            "declined": false
+          },
+          {
+            "bookingId": "B7",
+            "day": "Sun 8 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "08:00–14:00",
+            "overtime": "6h × 2 = 12h",
+            "note": "",
+            "declined": false
+          },
+          {
+            "bookingId": "B14",
+            "day": "Sun 8 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "10:00–00:00",
+            "overtime": "14h × 2 − 0.5h break = 27.5h",
+            "note": "",
+            "declined": false
+          }
+        ],
+        "totalLabel": "Total overtime",
+        "totalValue": "113.24h",
+        "emptyMessage": "There is no overtime in this range.",
+        "footer": "Acme Ltd · Overtime report · Sam Smith",
+        "outOfDate": false,
+        "outOfDateNote": ""
+      }
+    },
+    {
+      "function": "overtimeReportRows",
+      "name": "the same without the working hours: the times as booked",
+      "input": null,
+      "args": [
+        {
+          "userId": "sam",
+          "userName": "Sam Smith",
+          "companyName": "Acme Ltd",
+          "rangeStart": "2026-10-26",
+          "rangeEnd": "2026-11-25",
+          "kind": "overtime",
+          "lines": [
+            {
+              "bookingId": "B8",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "06:00",
+              "end": "18:00",
+              "clockHours": 3,
+              "multiplier": 2,
+              "breakHours": 0,
+              "overtimeHours": 6,
+              "text": "3h × 2 = 6h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|06:00|18:00|2||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            },
+            {
+              "bookingId": "B1",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "06:15",
+              "end": "16:00",
+              "clockHours": 0.75,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 1.13,
+              "text": "0.75h × 1.5 = 1.13h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|06:15|16:00|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            },
+            {
+              "bookingId": "B3",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "06:15",
+              "end": "20:00",
+              "clockHours": 4.75,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 7.13,
+              "text": "4.75h × 1.5 = 7.13h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|06:15|20:00|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            },
+            {
+              "bookingId": "B4",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "06:45",
+              "end": "16:45",
+              "clockHours": 1,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 1.5,
+              "text": "1h × 1.5 = 1.5h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|06:45|16:45|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            },
+            {
+              "bookingId": "B2",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "07:00",
+              "end": "20:00",
+              "clockHours": 4,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 6,
+              "text": "4h × 1.5 = 6h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|07:00|20:00|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            },
+            {
+              "bookingId": "B12",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "07:00",
+              "end": "00:00",
+              "clockHours": 8,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 12,
+              "text": "8h × 1.5 = 12h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|07:00|00:00|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            },
+            {
+              "bookingId": "B13",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "07:00",
+              "end": "23:59",
+              "clockHours": 7.98,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 11.98,
+              "text": "7.98h × 1.5 = 11.98h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|07:00|23:59|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            },
+            {
+              "bookingId": "B9",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "18:00",
+              "end": "02:00",
+              "clockHours": 8,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 12,
+              "text": "8h × 1.5 = 12h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|18:00|02:00|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            },
+            {
+              "bookingId": "B5",
+              "dayKey": "2026-11-07",
+              "dayLabel": "Sat 7 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "06:00",
+              "end": "15:00",
+              "clockHours": 3,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 4.5,
+              "text": "3h × 1.5 = 4.5h",
+              "fingerprint": "2026-11-07|CUSTOM HOURS|06:00|15:00|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            },
+            {
+              "bookingId": "B6",
+              "dayKey": "2026-11-08",
+              "dayLabel": "Sun 8 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "08:00",
+              "end": "14:00",
+              "clockHours": 6,
+              "multiplier": 2,
+              "breakHours": 0.5,
+              "overtimeHours": 11.5,
+              "text": "6h × 2 − 0.5h break = 11.5h",
+              "fingerprint": "2026-11-08|CUSTOM HOURS|08:00|14:00|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            },
+            {
+              "bookingId": "B7",
+              "dayKey": "2026-11-08",
+              "dayLabel": "Sun 8 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "08:00",
+              "end": "14:00",
+              "clockHours": 6,
+              "multiplier": 2,
+              "breakHours": 0,
+              "overtimeHours": 12,
+              "text": "6h × 2 = 12h",
+              "fingerprint": "2026-11-08|CUSTOM HOURS|08:00|14:00||nb|confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            },
+            {
+              "bookingId": "B14",
+              "dayKey": "2026-11-08",
+              "dayLabel": "Sun 8 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "10:00",
+              "end": "00:00",
+              "clockHours": 14,
+              "multiplier": 2,
+              "breakHours": 0.5,
+              "overtimeHours": 27.5,
+              "text": "14h × 2 − 0.5h break = 27.5h",
+              "fingerprint": "2026-11-08|CUSTOM HOURS|10:00|00:00|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            }
+          ],
+          "totals": {
+            "overtimeHours": 113.24,
+            "clockHours": 66.48,
+            "lineCount": 12
+          },
+          "generatedBy": "sam"
+        },
+        {
+          "timeZone": "Europe/London",
+          "nowMs": 1795683600000
+        }
+      ],
+      "expected": {
+        "title": "Overtime report · Sam Smith",
+        "subtitle": "Mon 26 Oct – Wed 25 Nov",
+        "rows": [
+          "Fri 6 Nov · J-1042 Riverside Flats · 06:00–18:00 · 3h × 2 = 6h",
+          "Fri 6 Nov · J-1042 Riverside Flats · 06:15–16:00 · 0.75h × 1.5 = 1.13h",
+          "Fri 6 Nov · J-1042 Riverside Flats · 06:15–20:00 · 4.75h × 1.5 = 7.13h",
+          "Fri 6 Nov · J-1042 Riverside Flats · 06:45–16:45 · 1h × 1.5 = 1.5h",
+          "Fri 6 Nov · J-1042 Riverside Flats · 07:00–20:00 · 4h × 1.5 = 6h",
+          "Fri 6 Nov · J-1042 Riverside Flats · 07:00–00:00 · 8h × 1.5 = 12h",
+          "Fri 6 Nov · J-1042 Riverside Flats · 07:00–23:59 · 7.98h × 1.5 = 11.98h",
+          "Fri 6 Nov · J-1042 Riverside Flats · 18:00–02:00 · 8h × 1.5 = 12h",
+          "Sat 7 Nov · J-1042 Riverside Flats · 06:00–15:00 · 3h × 1.5 = 4.5h",
+          "Sun 8 Nov · J-1042 Riverside Flats · 08:00–14:00 · 6h × 2 − 0.5h break = 11.5h",
+          "Sun 8 Nov · J-1042 Riverside Flats · 08:00–14:00 · 6h × 2 = 12h",
+          "Sun 8 Nov · J-1042 Riverside Flats · 10:00–00:00 · 14h × 2 − 0.5h break = 27.5h"
+        ],
+        "total": "Total overtime: 113.24h",
+        "documentTitle": "Overtime report",
+        "companyName": "Acme Ltd",
+        "personName": "Sam Smith",
+        "period": "Mon 26 Oct – Wed 25 Nov",
+        "generatedAt": "26 Nov 2026, 09:00",
+        "generatedBy": "Sam Smith",
+        "generated": "26 Nov 2026, 09:00 by Sam Smith",
+        "columns": [
+          "Day",
+          "Job",
+          "Start–Finish",
+          "Overtime"
+        ],
+        "table": [
+          {
+            "bookingId": "B8",
+            "day": "Fri 6 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "06:00–18:00",
+            "overtime": "3h × 2 = 6h",
+            "note": "",
+            "declined": false
+          },
+          {
+            "bookingId": "B1",
+            "day": "Fri 6 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "06:15–16:00",
+            "overtime": "0.75h × 1.5 = 1.13h",
+            "note": "",
+            "declined": false
+          },
+          {
+            "bookingId": "B3",
+            "day": "Fri 6 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "06:15–20:00",
+            "overtime": "4.75h × 1.5 = 7.13h",
+            "note": "",
+            "declined": false
+          },
+          {
+            "bookingId": "B4",
+            "day": "Fri 6 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "06:45–16:45",
+            "overtime": "1h × 1.5 = 1.5h",
+            "note": "",
+            "declined": false
+          },
+          {
+            "bookingId": "B2",
+            "day": "Fri 6 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "07:00–20:00",
+            "overtime": "4h × 1.5 = 6h",
+            "note": "",
+            "declined": false
+          },
+          {
+            "bookingId": "B12",
+            "day": "Fri 6 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "07:00–00:00",
+            "overtime": "8h × 1.5 = 12h",
+            "note": "",
+            "declined": false
+          },
+          {
+            "bookingId": "B13",
+            "day": "Fri 6 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "07:00–23:59",
+            "overtime": "7.98h × 1.5 = 11.98h",
+            "note": "",
+            "declined": false
+          },
+          {
+            "bookingId": "B9",
+            "day": "Fri 6 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "18:00–02:00",
+            "overtime": "8h × 1.5 = 12h",
+            "note": "",
+            "declined": false
+          },
+          {
+            "bookingId": "B5",
+            "day": "Sat 7 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "06:00–15:00",
+            "overtime": "3h × 1.5 = 4.5h",
+            "note": "",
+            "declined": false
+          },
+          {
+            "bookingId": "B6",
+            "day": "Sun 8 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "08:00–14:00",
+            "overtime": "6h × 2 − 0.5h break = 11.5h",
+            "note": "",
+            "declined": false
+          },
+          {
+            "bookingId": "B7",
+            "day": "Sun 8 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "08:00–14:00",
+            "overtime": "6h × 2 = 12h",
+            "note": "",
+            "declined": false
+          },
+          {
+            "bookingId": "B14",
+            "day": "Sun 8 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "10:00–00:00",
+            "overtime": "14h × 2 − 0.5h break = 27.5h",
+            "note": "",
+            "declined": false
+          }
+        ],
+        "totalLabel": "Total overtime",
+        "totalValue": "113.24h",
+        "emptyMessage": "There is no overtime in this range.",
+        "footer": "Acme Ltd · Overtime report · Sam Smith",
+        "outOfDate": false,
+        "outOfDateNote": ""
+      }
+    },
+    {
+      "function": "overtimeReportRows",
+      "name": "the working hours were put right since",
+      "input": null,
+      "args": [
+        {
+          "userId": "sam",
+          "userName": "Sam Smith",
+          "companyName": "Acme Ltd",
+          "rangeStart": "2026-10-26",
+          "rangeEnd": "2026-11-25",
+          "kind": "overtime",
+          "lines": [
+            {
+              "bookingId": "B3",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "06:15",
+              "end": "20:00",
+              "clockHours": 4.75,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 7.13,
+              "text": "4.75h × 1.5 = 7.13h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|06:15|20:00|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            }
+          ],
+          "totals": {
+            "overtimeHours": 7.13,
+            "clockHours": 4.75,
+            "lineCount": 1
+          },
+          "generatedBy": "sam"
+        },
+        {
+          "timeZone": "Europe/London",
+          "organization": {
+            "countryCode": "GB",
+            "payrollTimePolicy": {
+              "standardDayStart": "07:30",
+              "standardDayEnd": "16:00",
+              "unpaidBreakMinutes": 30,
+              "breakWindowStart": "12:00",
+              "breakWindowEnd": "12:30",
+              "weekdayOutsideStandardMultiplier": 1.5,
+              "saturday": {
+                "allHoursAtMultiplierMode": false,
+                "definedWindowStart": "07:00",
+                "definedWindowEnd": "13:00",
+                "countsAsStandardHours": 8,
+                "outsideWindowMultiplier": 1.5
+              },
+              "sunday": {
+                "allHoursAtMultiplierMode": true,
+                "allHoursMultiplier": 2,
+                "sameAsSaturday": false,
+                "breakPaid": false
+              }
+            }
+          },
+          "nowMs": 1795683600000
+        }
+      ],
+      "expected": {
+        "title": "Overtime report · Sam Smith",
+        "subtitle": "Mon 26 Oct – Wed 25 Nov",
+        "rows": [
+          "Fri 6 Nov · J-1042 Riverside Flats · Booked 06:15–20:00 · 4.75h × 1.5 = 7.13h"
+        ],
+        "total": "Total overtime: 7.13h",
+        "documentTitle": "Overtime report",
+        "companyName": "Acme Ltd",
+        "personName": "Sam Smith",
+        "period": "Mon 26 Oct – Wed 25 Nov",
+        "generatedAt": "26 Nov 2026, 09:00",
+        "generatedBy": "Sam Smith",
+        "generated": "26 Nov 2026, 09:00 by Sam Smith",
+        "columns": [
+          "Day",
+          "Job",
+          "Start–Finish",
+          "Overtime"
+        ],
+        "table": [
+          {
+            "bookingId": "B3",
+            "day": "Fri 6 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "Booked 06:15–20:00",
+            "overtime": "4.75h × 1.5 = 7.13h",
+            "note": "",
+            "declined": false
+          }
+        ],
+        "totalLabel": "Total overtime",
+        "totalValue": "7.13h",
+        "emptyMessage": "There is no overtime in this range.",
+        "footer": "Acme Ltd · Overtime report · Sam Smith",
+        "outOfDate": false,
+        "outOfDateNote": ""
+      }
+    },
+    {
+      "function": "overtimeReportRows",
+      "name": "a line without a fingerprint",
+      "input": null,
+      "args": [
+        {
+          "userId": "sam",
+          "userName": "Sam Smith",
+          "companyName": "Acme Ltd",
+          "rangeStart": "2026-10-26",
+          "rangeEnd": "2026-11-25",
+          "kind": "overtime",
+          "lines": [
+            {
+              "bookingId": "B3",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "06:15",
+              "end": "20:00",
+              "clockHours": 4.75,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 7.13,
+              "text": "4.75h × 1.5 = 7.13h",
+              "fingerprint": "",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            }
+          ],
+          "totals": {
+            "overtimeHours": 7.13,
+            "clockHours": 4.75,
+            "lineCount": 1
+          },
+          "generatedBy": "sam"
+        },
+        {
+          "timeZone": "Europe/London",
+          "organization": {
+            "countryCode": "GB",
+            "payrollTimePolicy": {
+              "standardDayStart": "07:00",
+              "standardDayEnd": "16:00",
+              "unpaidBreakMinutes": 30,
+              "breakWindowStart": "12:00",
+              "breakWindowEnd": "12:30",
+              "weekdayOutsideStandardMultiplier": 1.5,
+              "saturday": {
+                "allHoursAtMultiplierMode": false,
+                "definedWindowStart": "07:00",
+                "definedWindowEnd": "13:00",
+                "countsAsStandardHours": 8,
+                "outsideWindowMultiplier": 1.5
+              },
+              "sunday": {
+                "allHoursAtMultiplierMode": true,
+                "allHoursMultiplier": 2,
+                "sameAsSaturday": false,
+                "breakPaid": false
+              }
+            }
+          },
+          "nowMs": 1795683600000
+        }
+      ],
+      "expected": {
+        "title": "Overtime report · Sam Smith",
+        "subtitle": "Mon 26 Oct – Wed 25 Nov",
+        "rows": [
+          "Fri 6 Nov · J-1042 Riverside Flats · 06:15–07:00 · 0.75h × 1.5 = 1.13h",
+          "Fri 6 Nov · J-1042 Riverside Flats · 16:00–20:00 · 4h × 1.5 = 6h"
+        ],
+        "total": "Total overtime: 7.13h",
+        "documentTitle": "Overtime report",
+        "companyName": "Acme Ltd",
+        "personName": "Sam Smith",
+        "period": "Mon 26 Oct – Wed 25 Nov",
+        "generatedAt": "26 Nov 2026, 09:00",
+        "generatedBy": "Sam Smith",
+        "generated": "26 Nov 2026, 09:00 by Sam Smith",
+        "columns": [
+          "Day",
+          "Job",
+          "Start–Finish",
+          "Overtime"
+        ],
+        "table": [
+          {
+            "bookingId": "B3",
+            "day": "Fri 6 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "06:15–07:00",
+            "overtime": "0.75h × 1.5 = 1.13h",
+            "note": "",
+            "declined": false
+          },
+          {
+            "bookingId": "B3",
+            "day": "Fri 6 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "16:00–20:00",
+            "overtime": "4h × 1.5 = 6h",
+            "note": "",
+            "declined": false
+          }
+        ],
+        "totalLabel": "Total overtime",
+        "totalValue": "7.13h",
+        "emptyMessage": "There is no overtime in this range.",
+        "footer": "Acme Ltd · Overtime report · Sam Smith",
+        "outOfDate": false,
+        "outOfDateNote": ""
+      }
+    },
+    {
+      "function": "overtimeReportRows",
+      "name": "a declined line",
+      "input": null,
+      "args": [
+        {
+          "userId": "sam",
+          "userName": "Sam Smith",
+          "companyName": "Acme Ltd",
+          "rangeStart": "2026-10-26",
+          "rangeEnd": "2026-11-25",
+          "kind": "overtime",
+          "lines": [
+            {
+              "bookingId": "B3",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "06:15",
+              "end": "20:00",
+              "clockHours": 0,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 0,
+              "text": "4.75h × 1.5 = 7.13h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|06:15|20:00|||confirmed",
+              "state": "returnedDeclined",
+              "note": "",
+              "declined": true,
+              "declinedByName": "Lee Manager"
+            }
+          ],
+          "totals": {
+            "overtimeHours": 0,
+            "clockHours": 0,
+            "lineCount": 1
+          },
+          "generatedBy": "sam"
+        },
+        {
+          "timeZone": "Europe/London",
+          "organization": {
+            "countryCode": "GB",
+            "payrollTimePolicy": {
+              "standardDayStart": "07:00",
+              "standardDayEnd": "16:00",
+              "unpaidBreakMinutes": 30,
+              "breakWindowStart": "12:00",
+              "breakWindowEnd": "12:30",
+              "weekdayOutsideStandardMultiplier": 1.5,
+              "saturday": {
+                "allHoursAtMultiplierMode": false,
+                "definedWindowStart": "07:00",
+                "definedWindowEnd": "13:00",
+                "countsAsStandardHours": 8,
+                "outsideWindowMultiplier": 1.5
+              },
+              "sunday": {
+                "allHoursAtMultiplierMode": true,
+                "allHoursMultiplier": 2,
+                "sameAsSaturday": false,
+                "breakPaid": false
+              }
+            }
+          },
+          "nowMs": 1795683600000
+        }
+      ],
+      "expected": {
+        "title": "Overtime report · Sam Smith",
+        "subtitle": "Mon 26 Oct – Wed 25 Nov",
+        "rows": [
+          "Fri 6 Nov · J-1042 Riverside Flats · Booked 06:15–20:00 · 0h · Declined by Lee Manager"
+        ],
+        "total": "Total overtime: 0h",
+        "documentTitle": "Overtime report",
+        "companyName": "Acme Ltd",
+        "personName": "Sam Smith",
+        "period": "Mon 26 Oct – Wed 25 Nov",
+        "generatedAt": "26 Nov 2026, 09:00",
+        "generatedBy": "Sam Smith",
+        "generated": "26 Nov 2026, 09:00 by Sam Smith",
+        "columns": [
+          "Day",
+          "Job",
+          "Start–Finish",
+          "Overtime"
+        ],
+        "table": [
+          {
+            "bookingId": "B3",
+            "day": "Fri 6 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "Booked 06:15–20:00",
+            "overtime": "0h",
+            "note": "Declined by Lee Manager",
+            "declined": true
+          }
+        ],
+        "totalLabel": "Total overtime",
+        "totalValue": "0h",
+        "emptyMessage": "There is no overtime in this range.",
+        "footer": "Acme Ltd · Overtime report · Sam Smith",
+        "outOfDate": false,
+        "outOfDateNote": ""
+      }
+    },
+    {
+      "function": "overtimeReportRows",
+      "name": "a removed booking",
+      "input": null,
+      "args": [
+        {
+          "userId": "sam",
+          "userName": "Sam Smith",
+          "companyName": "Acme Ltd",
+          "rangeStart": "2026-10-26",
+          "rangeEnd": "2026-11-25",
+          "kind": "overtime",
+          "lines": [
+            {
+              "bookingId": "B3",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "06:15",
+              "end": "20:00",
+              "clockHours": 0,
+              "multiplier": 1,
+              "breakHours": 0,
+              "overtimeHours": 0,
+              "text": "Booking removed — not worked · 0h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|06:15|20:00|||confirmed",
+              "state": "deleted",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            }
+          ],
+          "totals": {
+            "overtimeHours": 0,
+            "clockHours": 0,
+            "lineCount": 1
+          },
+          "generatedBy": "sam"
+        },
+        {
+          "timeZone": "Europe/London",
+          "organization": {
+            "countryCode": "GB",
+            "payrollTimePolicy": {
+              "standardDayStart": "07:00",
+              "standardDayEnd": "16:00",
+              "unpaidBreakMinutes": 30,
+              "breakWindowStart": "12:00",
+              "breakWindowEnd": "12:30",
+              "weekdayOutsideStandardMultiplier": 1.5,
+              "saturday": {
+                "allHoursAtMultiplierMode": false,
+                "definedWindowStart": "07:00",
+                "definedWindowEnd": "13:00",
+                "countsAsStandardHours": 8,
+                "outsideWindowMultiplier": 1.5
+              },
+              "sunday": {
+                "allHoursAtMultiplierMode": true,
+                "allHoursMultiplier": 2,
+                "sameAsSaturday": false,
+                "breakPaid": false
+              }
+            }
+          },
+          "nowMs": 1795683600000
+        }
+      ],
+      "expected": {
+        "title": "Overtime report · Sam Smith",
+        "subtitle": "Mon 26 Oct – Wed 25 Nov",
+        "rows": [
+          "Fri 6 Nov · J-1042 Riverside Flats · Booked 06:15–20:00 · Booking removed — not worked · 0h"
+        ],
+        "total": "Total overtime: 0h",
+        "documentTitle": "Overtime report",
+        "companyName": "Acme Ltd",
+        "personName": "Sam Smith",
+        "period": "Mon 26 Oct – Wed 25 Nov",
+        "generatedAt": "26 Nov 2026, 09:00",
+        "generatedBy": "Sam Smith",
+        "generated": "26 Nov 2026, 09:00 by Sam Smith",
+        "columns": [
+          "Day",
+          "Job",
+          "Start–Finish",
+          "Overtime"
+        ],
+        "table": [
+          {
+            "bookingId": "B3",
+            "day": "Fri 6 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "Booked 06:15–20:00",
+            "overtime": "Booking removed — not worked · 0h",
+            "note": "",
+            "declined": false
+          }
+        ],
+        "totalLabel": "Total overtime",
+        "totalValue": "0h",
+        "emptyMessage": "There is no overtime in this range.",
+        "footer": "Acme Ltd · Overtime report · Sam Smith",
+        "outOfDate": false,
+        "outOfDateNote": ""
+      }
+    },
+    {
+      "function": "overtimeReportRows",
+      "name": "out of date",
+      "input": null,
+      "args": [
+        {
+          "userId": "sam",
+          "userName": "Sam Smith",
+          "companyName": "Acme Ltd",
+          "rangeStart": "2026-10-26",
+          "rangeEnd": "2026-11-25",
+          "kind": "overtime",
+          "lines": [
+            {
+              "bookingId": "B3",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "06:15",
+              "end": "20:00",
+              "clockHours": 4.75,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 7.13,
+              "text": "4.75h × 1.5 = 7.13h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|06:15|20:00|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            }
+          ],
+          "totals": {
+            "overtimeHours": 7.13,
+            "clockHours": 4.75,
+            "lineCount": 1
+          },
+          "generatedBy": "sam"
+        },
+        {
+          "timeZone": "Europe/London",
+          "organization": {
+            "countryCode": "GB",
+            "payrollTimePolicy": {
+              "standardDayStart": "07:00",
+              "standardDayEnd": "16:00",
+              "unpaidBreakMinutes": 30,
+              "breakWindowStart": "12:00",
+              "breakWindowEnd": "12:30",
+              "weekdayOutsideStandardMultiplier": 1.5,
+              "saturday": {
+                "allHoursAtMultiplierMode": false,
+                "definedWindowStart": "07:00",
+                "definedWindowEnd": "13:00",
+                "countsAsStandardHours": 8,
+                "outsideWindowMultiplier": 1.5
+              },
+              "sunday": {
+                "allHoursAtMultiplierMode": true,
+                "allHoursMultiplier": 2,
+                "sameAsSaturday": false,
+                "breakPaid": false
+              }
+            }
+          },
+          "nowMs": 1795683600000,
+          "outOfDate": true
+        }
+      ],
+      "expected": {
+        "title": "Overtime report · Sam Smith",
+        "subtitle": "Mon 26 Oct – Wed 25 Nov",
+        "rows": [
+          "Fri 6 Nov · J-1042 Riverside Flats · 06:15–07:00 · 0.75h × 1.5 = 1.13h",
+          "Fri 6 Nov · J-1042 Riverside Flats · 16:00–20:00 · 4h × 1.5 = 6h"
+        ],
+        "total": "Total overtime: 7.13h",
+        "documentTitle": "Overtime report",
+        "companyName": "Acme Ltd",
+        "personName": "Sam Smith",
+        "period": "Mon 26 Oct – Wed 25 Nov",
+        "generatedAt": "26 Nov 2026, 09:00",
+        "generatedBy": "Sam Smith",
+        "generated": "26 Nov 2026, 09:00 by Sam Smith",
+        "columns": [
+          "Day",
+          "Job",
+          "Start–Finish",
+          "Overtime"
+        ],
+        "table": [
+          {
+            "bookingId": "B3",
+            "day": "Fri 6 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "06:15–07:00",
+            "overtime": "0.75h × 1.5 = 1.13h",
+            "note": "",
+            "declined": false
+          },
+          {
+            "bookingId": "B3",
+            "day": "Fri 6 Nov",
+            "job": "J-1042 Riverside Flats",
+            "time": "16:00–20:00",
+            "overtime": "4h × 1.5 = 6h",
+            "note": "",
+            "declined": false
+          }
+        ],
+        "totalLabel": "Total overtime",
+        "totalValue": "7.13h",
+        "emptyMessage": "There is no overtime in this range.",
+        "footer": "Acme Ltd · Overtime report · Sam Smith",
+        "outOfDate": true,
+        "outOfDateNote": "Out of date: a booking changed after this report was generated. Generate a replacement report."
+      }
+    },
+    {
+      "function": "overtimeReportRows",
+      "name": "nothing in it",
+      "input": null,
+      "args": [
+        {
+          "userId": "sam",
+          "userName": "Sam Smith",
+          "companyName": "Acme Ltd",
+          "rangeStart": "2026-10-26",
+          "rangeEnd": "2026-11-25",
+          "kind": "overtime",
+          "lines": [],
+          "totals": {
+            "overtimeHours": 0,
+            "clockHours": 0,
+            "lineCount": 0
+          },
+          "generatedBy": "sam"
+        },
+        {
+          "timeZone": "Europe/London",
+          "organization": {
+            "countryCode": "GB",
+            "payrollTimePolicy": {
+              "standardDayStart": "07:00",
+              "standardDayEnd": "16:00",
+              "unpaidBreakMinutes": 30,
+              "breakWindowStart": "12:00",
+              "breakWindowEnd": "12:30",
+              "weekdayOutsideStandardMultiplier": 1.5,
+              "saturday": {
+                "allHoursAtMultiplierMode": false,
+                "definedWindowStart": "07:00",
+                "definedWindowEnd": "13:00",
+                "countsAsStandardHours": 8,
+                "outsideWindowMultiplier": 1.5
+              },
+              "sunday": {
+                "allHoursAtMultiplierMode": true,
+                "allHoursMultiplier": 2,
+                "sameAsSaturday": false,
+                "breakPaid": false
+              }
+            }
+          },
+          "nowMs": 1795683600000
+        }
+      ],
+      "expected": {
+        "title": "Overtime report · Sam Smith",
+        "subtitle": "Mon 26 Oct – Wed 25 Nov",
+        "rows": [],
+        "total": "Total overtime: 0h",
+        "documentTitle": "Overtime report",
+        "companyName": "Acme Ltd",
+        "personName": "Sam Smith",
+        "period": "Mon 26 Oct – Wed 25 Nov",
+        "generatedAt": "26 Nov 2026, 09:00",
+        "generatedBy": "Sam Smith",
+        "generated": "26 Nov 2026, 09:00 by Sam Smith",
+        "columns": [
+          "Day",
+          "Job",
+          "Start–Finish",
+          "Overtime"
+        ],
+        "table": [],
+        "totalLabel": "Total overtime",
+        "totalValue": "0h",
+        "emptyMessage": "There is no overtime in this range.",
+        "footer": "Acme Ltd · Overtime report · Sam Smith",
+        "outOfDate": false,
+        "outOfDateNote": ""
+      }
+    },
+    {
+      "function": "overtimeReportCheck",
+      "name": "the booking as it was",
+      "input": {
+        "report": {
+          "userId": "sam",
+          "userName": "Sam Smith",
+          "companyName": "Acme Ltd",
+          "rangeStart": "2026-10-26",
+          "rangeEnd": "2026-11-25",
+          "kind": "overtime",
+          "lines": [
+            {
+              "bookingId": "B3",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "07:00",
+              "end": "20:00",
+              "clockHours": 4,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 6,
+              "text": "4h × 1.5 = 6h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|07:00|20:00|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            }
+          ],
+          "totals": {
+            "overtimeHours": 6,
+            "clockHours": 4,
+            "lineCount": 1
+          },
+          "generatedBy": "sam"
+        },
+        "reads": {
+          "workingHours": "read",
+          "people": "read",
+          "bookings": "read",
+          "managerSiteBookings": "read",
+          "requests": "read",
+          "reviews": "read"
+        },
+        "personIds": [
+          "sam"
+        ],
+        "bookings": [
+          {
+            "id": "B3",
+            "collection": "bookings",
+            "personId": "sam",
+            "dayKey": "2026-11-06",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:00",
+            "workEndTime": "20:00",
+            "status": "Confirmed",
+            "jobId": "job-1",
+            "jobNumber": "J-1042",
+            "jobName": "Riverside Flats"
+          }
+        ],
+        "reviews": [
+          {
+            "id": "sam_B3",
+            "userId": "sam",
+            "bookingId": "B3",
+            "collection": "bookings",
+            "dayKey": "2026-11-06",
+            "decision": "approved",
+            "fingerprint": "2026-11-06|CUSTOM HOURS|07:00|20:00|||confirmed",
+            "requestId": null,
+            "reviewedBy": "lee",
+            "reviewedAtMs": 1
+          }
+        ],
+        "requests": [],
+        "organization": {
+          "countryCode": "GB",
+          "payrollTimePolicy": {
+            "standardDayStart": "07:00",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "definedWindowStart": "07:00",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 1.5
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": false
+            }
+          }
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": "upToDate"
+    },
+    {
+      "function": "overtimeReportCheck",
+      "name": "the booking changed since",
+      "input": {
+        "report": {
+          "userId": "sam",
+          "userName": "Sam Smith",
+          "companyName": "Acme Ltd",
+          "rangeStart": "2026-10-26",
+          "rangeEnd": "2026-11-25",
+          "kind": "overtime",
+          "lines": [
+            {
+              "bookingId": "B3",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "07:00",
+              "end": "20:00",
+              "clockHours": 4,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 6,
+              "text": "4h × 1.5 = 6h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|07:00|20:00|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            }
+          ],
+          "totals": {
+            "overtimeHours": 6,
+            "clockHours": 4,
+            "lineCount": 1
+          },
+          "generatedBy": "sam"
+        },
+        "reads": {
+          "workingHours": "read",
+          "people": "read",
+          "bookings": "read",
+          "managerSiteBookings": "read",
+          "requests": "read",
+          "reviews": "read"
+        },
+        "personIds": [
+          "sam"
+        ],
+        "bookings": [
+          {
+            "id": "B3",
+            "collection": "bookings",
+            "personId": "sam",
+            "dayKey": "2026-11-06",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "06:15",
+            "workEndTime": "20:00",
+            "status": "Confirmed",
+            "jobId": "job-1",
+            "jobNumber": "J-1042",
+            "jobName": "Riverside Flats"
+          }
+        ],
+        "reviews": [
+          {
+            "id": "sam_B3",
+            "userId": "sam",
+            "bookingId": "B3",
+            "collection": "bookings",
+            "dayKey": "2026-11-06",
+            "decision": "approved",
+            "fingerprint": "2026-11-06|CUSTOM HOURS|06:15|20:00|||confirmed",
+            "requestId": null,
+            "reviewedBy": "lee",
+            "reviewedAtMs": 1
+          }
+        ],
+        "requests": [],
+        "organization": {
+          "countryCode": "GB",
+          "payrollTimePolicy": {
+            "standardDayStart": "07:00",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "definedWindowStart": "07:00",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 1.5
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": false
+            }
+          }
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": "outOfDate"
+    },
+    {
+      "function": "overtimeReportCheck",
+      "name": "the booking is gone",
+      "input": {
+        "report": {
+          "userId": "sam",
+          "userName": "Sam Smith",
+          "companyName": "Acme Ltd",
+          "rangeStart": "2026-10-26",
+          "rangeEnd": "2026-11-25",
+          "kind": "overtime",
+          "lines": [
+            {
+              "bookingId": "B3",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "07:00",
+              "end": "20:00",
+              "clockHours": 4,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 6,
+              "text": "4h × 1.5 = 6h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|07:00|20:00|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            }
+          ],
+          "totals": {
+            "overtimeHours": 6,
+            "clockHours": 4,
+            "lineCount": 1
+          },
+          "generatedBy": "sam"
+        },
+        "reads": {
+          "workingHours": "read",
+          "people": "read",
+          "bookings": "read",
+          "managerSiteBookings": "read",
+          "requests": "read",
+          "reviews": "read"
+        },
+        "personIds": [
+          "sam"
+        ],
+        "bookings": [],
+        "reviews": [],
+        "requests": [],
+        "organization": {
+          "countryCode": "GB",
+          "payrollTimePolicy": {
+            "standardDayStart": "07:00",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "definedWindowStart": "07:00",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 1.5
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": false
+            }
+          }
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": "outOfDate"
+    },
+    {
+      "function": "overtimeReportCheck",
+      "name": "the bookings are not here yet",
+      "input": {
+        "report": {
+          "userId": "sam",
+          "userName": "Sam Smith",
+          "companyName": "Acme Ltd",
+          "rangeStart": "2026-10-26",
+          "rangeEnd": "2026-11-25",
+          "kind": "overtime",
+          "lines": [
+            {
+              "bookingId": "B3",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "07:00",
+              "end": "20:00",
+              "clockHours": 4,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 6,
+              "text": "4h × 1.5 = 6h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|07:00|20:00|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            }
+          ],
+          "totals": {
+            "overtimeHours": 6,
+            "clockHours": 4,
+            "lineCount": 1
+          },
+          "generatedBy": "sam"
+        },
+        "reads": {
+          "workingHours": "read",
+          "people": "read",
+          "bookings": "reading",
+          "managerSiteBookings": "read",
+          "requests": "read",
+          "reviews": "read"
+        },
+        "personIds": [
+          "sam"
+        ],
+        "bookings": [],
+        "reviews": [],
+        "requests": [],
+        "organization": {
+          "countryCode": "GB",
+          "payrollTimePolicy": {
+            "standardDayStart": "07:00",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "definedWindowStart": "07:00",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 1.5
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": false
+            }
+          }
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": "checking"
+    },
+    {
+      "function": "overtimeReportCheck",
+      "name": "the bookings could not be read",
+      "input": {
+        "report": {
+          "userId": "sam",
+          "userName": "Sam Smith",
+          "companyName": "Acme Ltd",
+          "rangeStart": "2026-10-26",
+          "rangeEnd": "2026-11-25",
+          "kind": "overtime",
+          "lines": [
+            {
+              "bookingId": "B3",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "07:00",
+              "end": "20:00",
+              "clockHours": 4,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 6,
+              "text": "4h × 1.5 = 6h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|07:00|20:00|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            }
+          ],
+          "totals": {
+            "overtimeHours": 6,
+            "clockHours": 4,
+            "lineCount": 1
+          },
+          "generatedBy": "sam"
+        },
+        "reads": {
+          "workingHours": "read",
+          "people": "read",
+          "bookings": "failed",
+          "managerSiteBookings": "read",
+          "requests": "read",
+          "reviews": "read"
+        },
+        "personIds": [
+          "sam"
+        ],
+        "bookings": [],
+        "reviews": [],
+        "requests": [],
+        "organization": {
+          "countryCode": "GB",
+          "payrollTimePolicy": {
+            "standardDayStart": "07:00",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "definedWindowStart": "07:00",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 1.5
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": false
+            }
+          }
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": "unread"
+    },
+    {
+      "function": "overtimeReportCheck",
+      "name": "the lists with the ids of the person are not here yet",
+      "input": {
+        "report": {
+          "userId": "sam",
+          "userName": "Sam Smith",
+          "companyName": "Acme Ltd",
+          "rangeStart": "2026-10-26",
+          "rangeEnd": "2026-11-25",
+          "kind": "overtime",
+          "lines": [
+            {
+              "bookingId": "B3",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "07:00",
+              "end": "20:00",
+              "clockHours": 4,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 6,
+              "text": "4h × 1.5 = 6h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|07:00|20:00|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            }
+          ],
+          "totals": {
+            "overtimeHours": 6,
+            "clockHours": 4,
+            "lineCount": 1
+          },
+          "generatedBy": "sam"
+        },
+        "reads": {
+          "workingHours": "read",
+          "people": "reading",
+          "bookings": "read",
+          "managerSiteBookings": "read",
+          "requests": "read",
+          "reviews": "read"
+        },
+        "personIds": [
+          "sam"
+        ],
+        "bookings": [],
+        "reviews": [],
+        "requests": [],
+        "organization": {
+          "countryCode": "GB",
+          "payrollTimePolicy": {
+            "standardDayStart": "07:00",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "definedWindowStart": "07:00",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 1.5
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": false
+            }
+          }
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": "checking"
+    },
+    {
+      "function": "overtimeReportCheck",
+      "name": "the lists with the ids of the person could not be read",
+      "input": {
+        "report": {
+          "userId": "sam",
+          "userName": "Sam Smith",
+          "companyName": "Acme Ltd",
+          "rangeStart": "2026-10-26",
+          "rangeEnd": "2026-11-25",
+          "kind": "overtime",
+          "lines": [
+            {
+              "bookingId": "B3",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "07:00",
+              "end": "20:00",
+              "clockHours": 4,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 6,
+              "text": "4h × 1.5 = 6h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|07:00|20:00|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            }
+          ],
+          "totals": {
+            "overtimeHours": 6,
+            "clockHours": 4,
+            "lineCount": 1
+          },
+          "generatedBy": "sam"
+        },
+        "reads": {
+          "workingHours": "read",
+          "people": "failed",
+          "bookings": "read",
+          "managerSiteBookings": "read",
+          "requests": "read",
+          "reviews": "read"
+        },
+        "personIds": [
+          "sam"
+        ],
+        "bookings": [],
+        "reviews": [],
+        "requests": [],
+        "organization": {
+          "countryCode": "GB",
+          "payrollTimePolicy": {
+            "standardDayStart": "07:00",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "definedWindowStart": "07:00",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 1.5
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": false
+            }
+          }
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": "unread"
+    },
+    {
+      "function": "overtimeReportCheck",
+      "name": "one failed, one still being read",
+      "input": {
+        "report": {
+          "userId": "sam",
+          "userName": "Sam Smith",
+          "companyName": "Acme Ltd",
+          "rangeStart": "2026-10-26",
+          "rangeEnd": "2026-11-25",
+          "kind": "overtime",
+          "lines": [
+            {
+              "bookingId": "B3",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "07:00",
+              "end": "20:00",
+              "clockHours": 4,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 6,
+              "text": "4h × 1.5 = 6h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|07:00|20:00|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            }
+          ],
+          "totals": {
+            "overtimeHours": 6,
+            "clockHours": 4,
+            "lineCount": 1
+          },
+          "generatedBy": "sam"
+        },
+        "reads": {
+          "workingHours": "read",
+          "people": "read",
+          "bookings": "read",
+          "managerSiteBookings": "read",
+          "requests": "failed",
+          "reviews": "reading"
+        },
+        "personIds": [
+          "sam"
+        ],
+        "bookings": [],
+        "reviews": [],
+        "requests": [],
+        "organization": {
+          "countryCode": "GB",
+          "payrollTimePolicy": {
+            "standardDayStart": "07:00",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "definedWindowStart": "07:00",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 1.5
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": false
+            }
+          }
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": "unread"
+    },
+    {
+      "function": "overtimeReportCheck",
+      "name": "the working hours are not here yet",
+      "input": {
+        "report": {
+          "userId": "sam",
+          "userName": "Sam Smith",
+          "companyName": "Acme Ltd",
+          "rangeStart": "2026-10-26",
+          "rangeEnd": "2026-11-25",
+          "kind": "overtime",
+          "lines": [
+            {
+              "bookingId": "B3",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "07:00",
+              "end": "20:00",
+              "clockHours": 4,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 6,
+              "text": "4h × 1.5 = 6h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|07:00|20:00|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            }
+          ],
+          "totals": {
+            "overtimeHours": 6,
+            "clockHours": 4,
+            "lineCount": 1
+          },
+          "generatedBy": "sam"
+        },
+        "reads": {
+          "workingHours": "reading",
+          "people": "read",
+          "bookings": "read",
+          "managerSiteBookings": "read",
+          "requests": "read",
+          "reviews": "read"
+        },
+        "personIds": [
+          "sam"
+        ],
+        "bookings": [
+          {
+            "id": "B3",
+            "collection": "bookings",
+            "personId": "sam",
+            "dayKey": "2026-11-06",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:00",
+            "workEndTime": "20:00",
+            "status": "Confirmed",
+            "jobId": "job-1",
+            "jobNumber": "J-1042",
+            "jobName": "Riverside Flats"
+          }
+        ],
+        "reviews": [
+          {
+            "id": "sam_B3",
+            "userId": "sam",
+            "bookingId": "B3",
+            "collection": "bookings",
+            "dayKey": "2026-11-06",
+            "decision": "approved",
+            "fingerprint": "2026-11-06|CUSTOM HOURS|07:00|20:00|||confirmed",
+            "requestId": null,
+            "reviewedBy": "lee",
+            "reviewedAtMs": 1
+          }
+        ],
+        "requests": [],
+        "organization": {
+          "countryCode": "GB",
+          "payrollTimePolicy": {
+            "standardDayStart": "07:00",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "definedWindowStart": "07:00",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 1.5
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": false
+            }
+          }
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": "checking"
+    },
+    {
+      "function": "overtimeReportCheck",
+      "name": "a stored mark needs no reading",
+      "input": {
+        "report": {
+          "userId": "sam",
+          "userName": "Sam Smith",
+          "companyName": "Acme Ltd",
+          "rangeStart": "2026-10-26",
+          "rangeEnd": "2026-11-25",
+          "kind": "overtime",
+          "lines": [
+            {
+              "bookingId": "B3",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "07:00",
+              "end": "20:00",
+              "clockHours": 4,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 6,
+              "text": "4h × 1.5 = 6h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|07:00|20:00|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            }
+          ],
+          "totals": {
+            "overtimeHours": 6,
+            "clockHours": 4,
+            "lineCount": 1
+          },
+          "generatedBy": "sam",
+          "outOfDate": true
+        },
+        "reads": {
+          "workingHours": "read",
+          "people": "read",
+          "bookings": "failed",
+          "managerSiteBookings": "read",
+          "requests": "read",
+          "reviews": "read"
+        },
+        "personIds": [
+          "sam"
+        ],
+        "bookings": [],
+        "reviews": [],
+        "requests": [],
+        "organization": {
+          "countryCode": "GB",
+          "payrollTimePolicy": {
+            "standardDayStart": "07:00",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "definedWindowStart": "07:00",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 1.5
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": false
+            }
+          }
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": "outOfDate"
+    },
+    {
+      "function": "overtimeReportCheck",
+      "name": "a report without its days",
+      "input": {
+        "report": {
+          "userId": "sam",
+          "userName": "Sam Smith",
+          "companyName": "Acme Ltd",
+          "rangeStart": "",
+          "rangeEnd": "2026-11-25",
+          "kind": "overtime",
+          "lines": [
+            {
+              "bookingId": "B3",
+              "dayKey": "2026-11-06",
+              "dayLabel": "Fri 6 Nov",
+              "jobNumber": "J-1042",
+              "jobName": "Riverside Flats",
+              "start": "07:00",
+              "end": "20:00",
+              "clockHours": 4,
+              "multiplier": 1.5,
+              "breakHours": 0,
+              "overtimeHours": 6,
+              "text": "4h × 1.5 = 6h",
+              "fingerprint": "2026-11-06|CUSTOM HOURS|07:00|20:00|||confirmed",
+              "state": "confirmed",
+              "note": "",
+              "declined": false,
+              "declinedByName": ""
+            }
+          ],
+          "totals": {
+            "overtimeHours": 6,
+            "clockHours": 4,
+            "lineCount": 1
+          },
+          "generatedBy": "sam"
+        },
+        "reads": {
+          "workingHours": "read",
+          "people": "read",
+          "bookings": "read",
+          "managerSiteBookings": "read",
+          "requests": "read",
+          "reviews": "read"
+        },
+        "personIds": [
+          "sam"
+        ],
+        "bookings": [
+          {
+            "id": "B3",
+            "collection": "bookings",
+            "personId": "sam",
+            "dayKey": "2026-11-06",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:00",
+            "workEndTime": "20:00",
+            "status": "Confirmed",
+            "jobId": "job-1",
+            "jobNumber": "J-1042",
+            "jobName": "Riverside Flats"
+          }
+        ],
+        "reviews": [
+          {
+            "id": "sam_B3",
+            "userId": "sam",
+            "bookingId": "B3",
+            "collection": "bookings",
+            "dayKey": "2026-11-06",
+            "decision": "approved",
+            "fingerprint": "2026-11-06|CUSTOM HOURS|07:00|20:00|||confirmed",
+            "requestId": null,
+            "reviewedBy": "lee",
+            "reviewedAtMs": 1
+          }
+        ],
+        "requests": [],
+        "organization": {
+          "countryCode": "GB",
+          "payrollTimePolicy": {
+            "standardDayStart": "07:00",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "definedWindowStart": "07:00",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 1.5
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": false
+            }
+          }
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": "unread"
+    },
+    {
+      "function": "overtimeReportEarlyWarning",
+      "name": "the day before the last day",
+      "input": {
+        "rangeEnd": "2026-11-25",
+        "todayKey": "2026-11-24"
+      },
+      "expected": {
+        "title": "This period hasn't ended yet",
+        "message": "It runs to Wed 25 Nov. Overtime worked or changed after now won't be in this report.",
+        "confirm": "Generate anyway",
+        "cancel": "Cancel"
+      }
+    },
+    {
+      "function": "overtimeReportEarlyWarning",
+      "name": "the last day",
+      "input": {
+        "rangeEnd": "2026-11-25",
+        "todayKey": "2026-11-25"
+      },
+      "expected": {
+        "title": "This period hasn't ended yet",
+        "message": "It runs to Wed 25 Nov. Overtime worked or changed after now won't be in this report.",
+        "confirm": "Generate anyway",
+        "cancel": "Cancel"
+      }
+    },
+    {
+      "function": "overtimeReportEarlyWarning",
+      "name": "the day after",
+      "input": {
+        "rangeEnd": "2026-11-25",
+        "todayKey": "2026-11-26"
+      },
+      "expected": null
+    },
+    {
+      "function": "overtimeReportEarlyWarning",
+      "name": "a year later",
+      "input": {
+        "rangeEnd": "2026-11-25",
+        "todayKey": "2027-11-25"
+      },
+      "expected": null
+    },
+    {
+      "function": "overtimeReportEarlyWarning",
+      "name": "no last day",
+      "input": {
+        "rangeEnd": "",
+        "todayKey": "2026-11-24"
+      },
+      "expected": null
+    },
+    {
+      "function": "overtimeReportEarlyWarning",
+      "name": "a last day on no calendar",
+      "input": {
+        "rangeEnd": "2026-11-31",
+        "todayKey": "2026-11-24"
+      },
+      "expected": null
+    },
+    {
+      "function": "overtimeReportEarlyWarning",
+      "name": "no today",
+      "input": {
+        "rangeEnd": "2026-11-25",
+        "todayKey": null
+      },
+      "expected": null
+    },
+    {
+      "function": "overtimeLineDetailText",
+      "name": "the overtime before the working day",
+      "input": null,
+      "args": [
+        {
+          "bookingId": "B1",
+          "collection": "bookings",
+          "dayKey": "2026-11-06",
+          "dayLabel": "Fri 6 Nov",
+          "jobId": "job-1",
+          "jobNumber": "J-1042",
+          "jobName": "Riverside Flats",
+          "title": "J-1042 · Riverside Flats",
+          "start": "06:15",
+          "end": "16:00",
+          "timeSlot": "CUSTOM_HOURS",
+          "fingerprint": "2026-11-06|CUSTOM HOURS|06:15|16:00|||confirmed",
+          "state": "confirmed",
+          "stateLabel": "Confirmed",
+          "figures": {
+            "clockHours": 0.75,
+            "multiplier": 1.5,
+            "breakHours": 0,
+            "overtimeHours": 1.13,
+            "text": "0.75h × 1.5 = 1.13h",
+            "parts": [
+              {
+                "start": "06:15",
+                "end": "07:00",
+                "clockHours": 0.75,
+                "breakHours": 0,
+                "overtimeHours": 1.13,
+                "text": "0.75h × 1.5 = 1.13h"
+              }
+            ],
+            "dayWindow": "07:00–16:00",
+            "organizationMultiplier": 1.5,
+            "customMultiplier": null
+          },
+          "requestId": null,
+          "requestLine": null,
+          "review": {
+            "id": "sam_B1",
+            "userId": "sam",
+            "bookingId": "B1",
+            "collection": "bookings",
+            "dayKey": "2026-11-06",
+            "decision": "approved",
+            "fingerprint": "2026-11-06|CUSTOM HOURS|06:15|16:00|||confirmed",
+            "requestId": null,
+            "reviewedBy": "lee",
+            "reviewedAtMs": 1
+          },
+          "decidedBy": null,
+          "deciderName": null,
+          "sentLine": null
+        },
+        "Custom hours"
+      ],
+      "expected": "Fri 6 Nov · overtime 06:15–07:00 · booked 06:15–16:00 · day 07:00–16:00"
+    },
+    {
+      "function": "overtimePartLines",
+      "name": "before the working day",
+      "input": {
+        "clockHours": 0.75,
+        "multiplier": 1.5,
+        "breakHours": 0,
+        "overtimeHours": 1.13,
+        "text": "0.75h × 1.5 = 1.13h",
+        "parts": [
+          {
+            "start": "06:15",
+            "end": "07:00",
+            "clockHours": 0.75,
+            "breakHours": 0,
+            "overtimeHours": 1.13,
+            "text": "0.75h × 1.5 = 1.13h"
+          }
+        ],
+        "dayWindow": "07:00–16:00",
+        "organizationMultiplier": 1.5,
+        "customMultiplier": null
+      },
+      "expected": []
+    },
+    {
+      "function": "overtimeLineDetailText",
+      "name": "the overtime after the working day",
+      "input": null,
+      "args": [
+        {
+          "bookingId": "B2",
+          "collection": "bookings",
+          "dayKey": "2026-11-06",
+          "dayLabel": "Fri 6 Nov",
+          "jobId": "job-1",
+          "jobNumber": "J-1042",
+          "jobName": "Riverside Flats",
+          "title": "J-1042 · Riverside Flats",
+          "start": "07:00",
+          "end": "20:00",
+          "timeSlot": "CUSTOM_HOURS",
+          "fingerprint": "2026-11-06|CUSTOM HOURS|07:00|20:00|||confirmed",
+          "state": "confirmed",
+          "stateLabel": "Confirmed",
+          "figures": {
+            "clockHours": 4,
+            "multiplier": 1.5,
+            "breakHours": 0,
+            "overtimeHours": 6,
+            "text": "4h × 1.5 = 6h",
+            "parts": [
+              {
+                "start": "16:00",
+                "end": "20:00",
+                "clockHours": 4,
+                "breakHours": 0,
+                "overtimeHours": 6,
+                "text": "4h × 1.5 = 6h"
+              }
+            ],
+            "dayWindow": "07:00–16:00",
+            "organizationMultiplier": 1.5,
+            "customMultiplier": null
+          },
+          "requestId": null,
+          "requestLine": null,
+          "review": {
+            "id": "sam_B2",
+            "userId": "sam",
+            "bookingId": "B2",
+            "collection": "bookings",
+            "dayKey": "2026-11-06",
+            "decision": "approved",
+            "fingerprint": "2026-11-06|CUSTOM HOURS|07:00|20:00|||confirmed",
+            "requestId": null,
+            "reviewedBy": "lee",
+            "reviewedAtMs": 1
+          },
+          "decidedBy": null,
+          "deciderName": null,
+          "sentLine": null
+        },
+        "Custom hours"
+      ],
+      "expected": "Fri 6 Nov · overtime 16:00–20:00 · booked 07:00–20:00 · day 07:00–16:00"
+    },
+    {
+      "function": "overtimePartLines",
+      "name": "after the working day",
+      "input": {
+        "clockHours": 4,
+        "multiplier": 1.5,
+        "breakHours": 0,
+        "overtimeHours": 6,
+        "text": "4h × 1.5 = 6h",
+        "parts": [
+          {
+            "start": "16:00",
+            "end": "20:00",
+            "clockHours": 4,
+            "breakHours": 0,
+            "overtimeHours": 6,
+            "text": "4h × 1.5 = 6h"
+          }
+        ],
+        "dayWindow": "07:00–16:00",
+        "organizationMultiplier": 1.5,
+        "customMultiplier": null
+      },
+      "expected": []
+    },
+    {
+      "function": "overtimeLineDetailText",
+      "name": "the overtime before and after it",
+      "input": null,
+      "args": [
+        {
+          "bookingId": "B3",
+          "collection": "bookings",
+          "dayKey": "2026-11-06",
+          "dayLabel": "Fri 6 Nov",
+          "jobId": "job-1",
+          "jobNumber": "J-1042",
+          "jobName": "Riverside Flats",
+          "title": "J-1042 · Riverside Flats",
+          "start": "06:15",
+          "end": "20:00",
+          "timeSlot": "CUSTOM_HOURS",
+          "fingerprint": "2026-11-06|CUSTOM HOURS|06:15|20:00|||confirmed",
+          "state": "confirmed",
+          "stateLabel": "Confirmed",
+          "figures": {
+            "clockHours": 4.75,
+            "multiplier": 1.5,
+            "breakHours": 0,
+            "overtimeHours": 7.13,
+            "text": "4.75h × 1.5 = 7.13h",
+            "parts": [
+              {
+                "start": "06:15",
+                "end": "07:00",
+                "clockHours": 0.75,
+                "breakHours": 0,
+                "overtimeHours": 1.13,
+                "text": "0.75h × 1.5 = 1.13h"
+              },
+              {
+                "start": "16:00",
+                "end": "20:00",
+                "clockHours": 4,
+                "breakHours": 0,
+                "overtimeHours": 6,
+                "text": "4h × 1.5 = 6h"
+              }
+            ],
+            "dayWindow": "07:00–16:00",
+            "organizationMultiplier": 1.5,
+            "customMultiplier": null
+          },
+          "requestId": null,
+          "requestLine": null,
+          "review": {
+            "id": "sam_B3",
+            "userId": "sam",
+            "bookingId": "B3",
+            "collection": "bookings",
+            "dayKey": "2026-11-06",
+            "decision": "approved",
+            "fingerprint": "2026-11-06|CUSTOM HOURS|06:15|20:00|||confirmed",
+            "requestId": null,
+            "reviewedBy": "lee",
+            "reviewedAtMs": 1
+          },
+          "decidedBy": null,
+          "deciderName": null,
+          "sentLine": null
+        },
+        "Custom hours"
+      ],
+      "expected": "Fri 6 Nov · overtime 06:15–07:00 + 16:00–20:00 · booked 06:15–20:00 · day 07:00–16:00"
+    },
+    {
+      "function": "overtimePartLines",
+      "name": "before and after it",
+      "input": {
+        "clockHours": 4.75,
+        "multiplier": 1.5,
+        "breakHours": 0,
+        "overtimeHours": 7.13,
+        "text": "4.75h × 1.5 = 7.13h",
+        "parts": [
+          {
+            "start": "06:15",
+            "end": "07:00",
+            "clockHours": 0.75,
+            "breakHours": 0,
+            "overtimeHours": 1.13,
+            "text": "0.75h × 1.5 = 1.13h"
+          },
+          {
+            "start": "16:00",
+            "end": "20:00",
+            "clockHours": 4,
+            "breakHours": 0,
+            "overtimeHours": 6,
+            "text": "4h × 1.5 = 6h"
+          }
+        ],
+        "dayWindow": "07:00–16:00",
+        "organizationMultiplier": 1.5,
+        "customMultiplier": null
+      },
+      "expected": [
+        "06:15–07:00 · 0.75h × 1.5 = 1.13h",
+        "16:00–20:00 · 4h × 1.5 = 6h"
+      ]
+    },
+    {
+      "function": "overtimePartLines",
+      "name": "no figures",
+      "input": null,
+      "expected": []
+    },
+    {
+      "function": "overtimeRequestPartLines",
+      "name": "confirmed as booked",
+      "input": {
+        "line": {
+          "bookingId": "B3",
+          "collection": "bookings",
+          "dayKey": "2026-11-06",
+          "jobId": "job-1",
+          "fingerprint": "2026-11-06|CUSTOM HOURS|06:15|20:00|||confirmed",
+          "action": "keep",
+          "proposedStart": null,
+          "proposedEnd": null,
+          "proposedMultiplier": null,
+          "cancel": false,
+          "overtimeHoursBefore": 7.13,
+          "overtimeHoursAfter": 7.13
+        },
+        "booking": {
+          "id": "B3",
+          "collection": "bookings",
+          "personId": "sam",
+          "dayKey": "2026-11-06",
+          "timeSlot": "CUSTOM_HOURS",
+          "workStartTime": "06:15",
+          "workEndTime": "20:00",
+          "status": "Confirmed",
+          "jobId": "job-1",
+          "jobNumber": "J-1042",
+          "jobName": "Riverside Flats"
+        },
+        "organization": {
+          "countryCode": "GB",
+          "payrollTimePolicy": {
+            "standardDayStart": "07:00",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "definedWindowStart": "07:00",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 1.5
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": false
+            }
+          }
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": [
+        "06:15–07:00 · 0.75h × 1.5 = 1.13h",
+        "16:00–20:00 · 4h × 1.5 = 6h"
+      ]
+    },
+    {
+      "function": "overtimeRequestPartLines",
+      "name": "another finish and rate",
+      "input": {
+        "line": {
+          "bookingId": "B3",
+          "collection": "bookings",
+          "dayKey": "2026-11-06",
+          "jobId": "job-1",
+          "fingerprint": "2026-11-06|CUSTOM HOURS|06:15|20:00|||confirmed",
+          "action": "edit",
+          "proposedStart": "06:15",
+          "proposedEnd": "18:00",
+          "proposedMultiplier": 2,
+          "cancel": false,
+          "overtimeHoursBefore": 7.13,
+          "overtimeHoursAfter": 5.5
+        },
+        "booking": {
+          "id": "B3",
+          "collection": "bookings",
+          "personId": "sam",
+          "dayKey": "2026-11-06",
+          "timeSlot": "CUSTOM_HOURS",
+          "workStartTime": "06:15",
+          "workEndTime": "20:00",
+          "status": "Confirmed",
+          "jobId": "job-1",
+          "jobNumber": "J-1042",
+          "jobName": "Riverside Flats"
+        },
+        "organization": {
+          "countryCode": "GB",
+          "payrollTimePolicy": {
+            "standardDayStart": "07:00",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "definedWindowStart": "07:00",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 1.5
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": false
+            }
+          }
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": [
+        "06:15–07:00 · 0.75h × 2 = 1.5h",
+        "16:00–18:00 · 2h × 2 = 4h"
+      ]
+    },
+    {
+      "function": "overtimeRequestPartLines",
+      "name": "only the evening is left",
+      "input": {
+        "line": {
+          "bookingId": "B3",
+          "collection": "bookings",
+          "dayKey": "2026-11-06",
+          "jobId": "job-1",
+          "fingerprint": "2026-11-06|CUSTOM HOURS|06:15|20:00|||confirmed",
+          "action": "edit",
+          "proposedStart": "07:00",
+          "proposedEnd": "20:00",
+          "proposedMultiplier": null,
+          "cancel": false,
+          "overtimeHoursBefore": 7.13,
+          "overtimeHoursAfter": 6
+        },
+        "booking": {
+          "id": "B3",
+          "collection": "bookings",
+          "personId": "sam",
+          "dayKey": "2026-11-06",
+          "timeSlot": "CUSTOM_HOURS",
+          "workStartTime": "06:15",
+          "workEndTime": "20:00",
+          "status": "Confirmed",
+          "jobId": "job-1",
+          "jobNumber": "J-1042",
+          "jobName": "Riverside Flats"
+        },
+        "organization": {
+          "countryCode": "GB",
+          "payrollTimePolicy": {
+            "standardDayStart": "07:00",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "definedWindowStart": "07:00",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 1.5
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": false
+            }
+          }
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": []
+    },
+    {
+      "function": "overtimeRequestPartLines",
+      "name": "not worked",
+      "input": {
+        "line": {
+          "bookingId": "B3",
+          "collection": "bookings",
+          "dayKey": "2026-11-06",
+          "jobId": "job-1",
+          "fingerprint": "2026-11-06|CUSTOM HOURS|06:15|20:00|||confirmed",
+          "action": "strike",
+          "proposedStart": "07:00",
+          "proposedEnd": "16:00",
+          "proposedMultiplier": null,
+          "cancel": false,
+          "overtimeHoursBefore": 7.13,
+          "overtimeHoursAfter": 0
+        },
+        "booking": {
+          "id": "B3",
+          "collection": "bookings",
+          "personId": "sam",
+          "dayKey": "2026-11-06",
+          "timeSlot": "CUSTOM_HOURS",
+          "workStartTime": "06:15",
+          "workEndTime": "20:00",
+          "status": "Confirmed",
+          "jobId": "job-1",
+          "jobNumber": "J-1042",
+          "jobName": "Riverside Flats"
+        },
+        "organization": {
+          "countryCode": "GB",
+          "payrollTimePolicy": {
+            "standardDayStart": "07:00",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "definedWindowStart": "07:00",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 1.5
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": false
+            }
+          }
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": []
+    },
+    {
+      "function": "overtimeRequestPartLines",
+      "name": "the booking changed since",
+      "input": {
+        "line": {
+          "bookingId": "B3",
+          "collection": "bookings",
+          "dayKey": "2026-11-06",
+          "jobId": "job-1",
+          "fingerprint": "2026-11-06|CUSTOM HOURS|06:15|20:00|||confirmed",
+          "action": "keep",
+          "proposedStart": null,
+          "proposedEnd": null,
+          "proposedMultiplier": null,
+          "cancel": false,
+          "overtimeHoursBefore": 7.13,
+          "overtimeHoursAfter": 7.13
+        },
+        "booking": {
+          "id": "B3",
+          "collection": "bookings",
+          "personId": "sam",
+          "dayKey": "2026-11-06",
+          "timeSlot": "CUSTOM_HOURS",
+          "workStartTime": "07:00",
+          "workEndTime": "20:00",
+          "status": "Confirmed",
+          "jobId": "job-1",
+          "jobNumber": "J-1042",
+          "jobName": "Riverside Flats"
+        },
+        "organization": {
+          "countryCode": "GB",
+          "payrollTimePolicy": {
+            "standardDayStart": "07:00",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "definedWindowStart": "07:00",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 1.5
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": false
+            }
+          }
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": []
+    },
+    {
+      "function": "overtimeRequestPartLines",
+      "name": "the working hours changed since",
+      "input": {
+        "line": {
+          "bookingId": "B3",
+          "collection": "bookings",
+          "dayKey": "2026-11-06",
+          "jobId": "job-1",
+          "fingerprint": "2026-11-06|CUSTOM HOURS|06:15|20:00|||confirmed",
+          "action": "keep",
+          "proposedStart": null,
+          "proposedEnd": null,
+          "proposedMultiplier": null,
+          "cancel": false,
+          "overtimeHoursBefore": 7.13,
+          "overtimeHoursAfter": 7.13
+        },
+        "booking": {
+          "id": "B3",
+          "collection": "bookings",
+          "personId": "sam",
+          "dayKey": "2026-11-06",
+          "timeSlot": "CUSTOM_HOURS",
+          "workStartTime": "06:15",
+          "workEndTime": "20:00",
+          "status": "Confirmed",
+          "jobId": "job-1",
+          "jobNumber": "J-1042",
+          "jobName": "Riverside Flats"
+        },
+        "organization": {
+          "countryCode": "GB",
+          "payrollTimePolicy": {
+            "standardDayStart": "06:00",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "definedWindowStart": "07:00",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 1.5
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": false
+            }
+          }
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": []
+    },
+    {
+      "function": "overtimeRequestPartLines",
+      "name": "no booking",
+      "input": {
+        "line": {
+          "bookingId": "B3",
+          "collection": "bookings",
+          "dayKey": "2026-11-06",
+          "jobId": "job-1",
+          "fingerprint": "2026-11-06|CUSTOM HOURS|06:15|20:00|||confirmed",
+          "action": "keep",
+          "proposedStart": null,
+          "proposedEnd": null,
+          "proposedMultiplier": null,
+          "cancel": false,
+          "overtimeHoursBefore": 7.13,
+          "overtimeHoursAfter": 7.13
+        },
+        "booking": null,
+        "organization": {
+          "countryCode": "GB",
+          "payrollTimePolicy": {
+            "standardDayStart": "07:00",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "definedWindowStart": "07:00",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 1.5
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": false
+            }
+          }
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": []
+    },
+    {
       "function": "annualLeaveDaysPerYearCheck",
       "name": "typed \"25\"",
       "input": "25",
@@ -176434,7 +180392,7 @@
         }
       ],
       "expected": {
-        "refusal": "A user with email kim@site.example already exists in this organisation.",
+        "refusal": "This email has already been used within this organisation.",
         "account": {
           "set": {},
           "remove": []
@@ -177262,7 +181220,7 @@
         }
       ],
       "expected": {
-        "refusal": "A user with email kim@site.example already exists in this organisation.",
+        "refusal": "This email has already been used within this organisation.",
         "account": {
           "set": {},
           "remove": []
@@ -177338,7 +181296,7 @@
         }
       ],
       "expected": {
-        "refusal": "A user with email kim@site.example already exists in this organisation.",
+        "refusal": "This email has already been used within this organisation.",
         "account": {
           "set": {},
           "remove": []
@@ -177622,7 +181580,7 @@
         }
       ],
       "expected": {
-        "refusal": "A user with email kim@site.example already exists in this organisation.",
+        "refusal": "This email has already been used within this organisation.",
         "account": {
           "set": {},
           "remove": []
@@ -177697,7 +181655,7 @@
         }
       ],
       "expected": {
-        "refusal": "A user with email kim@site.example already exists in this organisation.",
+        "refusal": "This email has already been used within this organisation.",
         "account": {
           "set": {},
           "remove": []
@@ -179524,7 +183482,7 @@
           }
         }
       ],
-      "expected": "A user with email kim@site.example already exists in this organisation."
+      "expected": "This email has already been used within this organisation."
     },
     {
       "function": "newEmailRefusal",
@@ -180116,7 +184074,7 @@
           }
         }
       ],
-      "expected": "A user with email kim@site.example already exists in this organisation."
+      "expected": "This email has already been used within this organisation."
     },
     {
       "function": "newEmailRefusal",
@@ -180185,7 +184143,7 @@
           }
         }
       ],
-      "expected": "A user with email kim@site.example already exists in this organisation."
+      "expected": "This email has already been used within this organisation."
     },
     {
       "function": "newEmailRefusal",
@@ -180392,7 +184350,7 @@
           }
         }
       ],
-      "expected": "A user with email kim@site.example already exists in this organisation."
+      "expected": "This email has already been used within this organisation."
     },
     {
       "function": "newEmailRefusal",
@@ -180460,7 +184418,7 @@
           }
         }
       ],
-      "expected": "A user with email kim@site.example already exists in this organisation."
+      "expected": "This email has already been used within this organisation."
     },
     {
       "function": "newEmailRefusal",

@@ -185,7 +185,7 @@ class UserEditorIdentityTest {
             documents = mapOf(claim to json("""{"userId":"kim"}"""), "organizations/org1/memberNames/old-kim" to json("""{"firstName":"Kimberley","surname":"Roe"}""")),
         )
         assertEquals(
-            UserEditSave.Refused("A user with email sam.lee@x.test already exists in this organisation."),
+            UserEditSave.Refused("This email has already been used within this organisation."),
             save(UserEdit(loaded(), email = "Sam.Lee@x.test", annualLeaveEnabled = false), reads = taken),
         )
         assertTrue(sink.written.isEmpty())
@@ -210,7 +210,7 @@ class UserEditorIdentityTest {
         val company = "organizations/org1" to json("""{"members":{"U1":"operative","kim":"manager","gone":"operative"},"creatorUserId":"boss"}""")
         val account = json("""{"organizationId":"org2","email":"Sam.Lee@x.test","passwordSet":true}""")
         val edit = UserEdit(loaded(), email = "Sam.Lee@x.test")
-        val words = UserEditSave.Refused("A user with email sam.lee@x.test already exists in this organisation.")
+        val words = UserEditSave.Refused("This email has already been used within this organisation.")
         val member = AddressReads(documents = mapOf(company, "users/kim" to account))
         assertEquals(words, save(edit, reads = member))
         assertTrue("${member.opened}", member.opened.containsAll(listOf("users/U1", "users/kim", "users/gone", "users/boss")))

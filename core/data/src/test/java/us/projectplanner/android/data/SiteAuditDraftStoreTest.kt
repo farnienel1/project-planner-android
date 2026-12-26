@@ -60,6 +60,21 @@ class SiteAuditDraftStoreTest {
         assertEquals(1, store.count("../p-u1"))
     }
 
+    /** What waits for the person's other companies, each with whose it is, whatever its id is made of (known issue #1391). */
+    @Test fun whatWaitsForAnotherOrganisationSaysWhichOne() = runTest {
+        val store = store()
+        val other = pat.copy(organizationId = "Ünit/4 & Co+%")
+        store.save(pat, draft("A1").copy(submittedAtMs = 1))
+        store.save(pat.copy(organizationId = "org2"), draft("A2").copy(submittedAtMs = 9))
+        store.save(other, draft("A3").copy(submittedAtMs = 3))
+        store.save(other, draft("A4"))
+        store.save(SiteAuditDraftOwner("u2", "org3"), draft("A5").copy(submittedAtMs = 1))
+        val found = store.submittedElsewhere(pat)
+        assertEquals("first submitted first, no draft and nobody else's", listOf(other to "A3", pat.copy(organizationId = "org2") to "A2"), found)
+        assertEquals("A3", store.load(found.first().first, "A3")?.id)
+        assertEquals(listOf("A3", "A1"), store.submittedElsewhere(pat.copy(organizationId = "org2")).map { it.second }.sortedDescending())
+    }
+
     @Test fun aDraftDeletedMeanwhileIsNotBroughtBack() = runTest {
         val store = store()
         store.save(pat, draft("A1"))

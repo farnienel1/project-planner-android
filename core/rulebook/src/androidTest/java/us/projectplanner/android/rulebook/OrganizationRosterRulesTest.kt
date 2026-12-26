@@ -177,5 +177,24 @@ class OrganizationRosterRulesTest {
         assertEquals("0 admins · 0 managers · 0 ops", engine.organisationRoleCountsText(emptyList()))
     }
 
+    /** The owner, 26 Dec: of two accounts on one email every page keeps the admin's, then the signed-in one, then the newest change. */
+    @Test fun ofTwoAccountsOnOneEmailTheAdminsIsKept() = runTest {
+        fun person(id: String, flag: String, changed: String, passwordSet: Boolean = true) = StoredDocument(id, JsonObject(mapOf(
+            "id" to JsonPrimitive(id), "email" to JsonPrimitive("sam@x.test"), "organizationId" to JsonPrimitive("ORG"), "isActive" to JsonPrimitive(true),
+            "passwordSet" to JsonPrimitive(passwordSet), "permissions" to obj2(flag), "updatedAt" to JsonPrimitive(changed),
+        )))
+        suspend fun kept(vararg stored: StoredDocument): Pair<String?, JsonObject?> {
+            val roster = engine.rosterPeople(engine.parseUsers(stored.toList(), null, "Europe/London")!!)!!
+            assertEquals("the marks are not on the answer", emptySet<String>(), roster.people!!.single().keys intersect setOf("admin", "listed"))
+            return roster.people!!.single().text("id") to roster.userIdAliases
+        }
+        val oldAdmin = person("boss", "adminAccess", "2026-01-05T09:00:00Z")
+        val newer = person("ops", "operativeMode", "2026-12-01T09:00:00Z")
+        assertEquals("boss" to JsonObject(mapOf("ops" to JsonPrimitive("boss"))), kept(oldAdmin, newer))
+        assertEquals("the order they come in does not matter", "boss", kept(newer, oldAdmin).first)
+        assertEquals("signed in before newer", "in", kept(person("in", "manager", "2026-01-05T09:00:00Z"), person("out", "manager", "2026-12-01T09:00:00Z", passwordSet = false)).first)
+        assertEquals("then the newest change", "new", kept(person("old", "manager", "2026-01-05T09:00:00Z"), person("new", "operativeMode", "2026-12-01T09:00:00Z")).first)
+    }
+
     private fun obj2(flag: String) = JsonObject(mapOf(flag to JsonPrimitive(true)))
 }

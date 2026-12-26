@@ -102,8 +102,29 @@ data class RosterPeople(
  * where Android leaves it null and Daily Overview says "Couldn't load the rules" (known issue #121).
  */
 suspend fun RulebookEngine.rosterPeople(users: List<JsonObject>): RosterPeople? {
-    val answer = call("rosterPeople", args(JsonArray(users))).valueOrNull() as? JsonObject ?: return null
-    return RosterPeople(people = answer["people"].objects(), userIdAliases = answer["userIdAliases"] as? JsonObject)
+    val answer = call("rosterPeople", args(JsonArray(users.map(::withRosterMarks)))).valueOrNull() as? JsonObject ?: return null
+    val given = users.associateBy { it["id"] }
+    return RosterPeople(
+        people = answer["people"].objects()?.map { row -> JsonObject(row.filterKeys { it !in ROSTER_MARKS || given[row["id"]]?.containsKey(it) == true }) },
+        userIdAliases = answer["userIdAliases"] as? JsonObject,
+    )
+}
+
+private val ROSTER_MARKS = setOf("admin", "listed")
+
+/**
+ * A person as `rosterPeople` reads them (`RosterDocument`): of two accounts on one email it keeps the admin's before all
+ * others, and `listed` (on the Admins, Managers or Operatives list) is its last mark but one. Both are the reader's own
+ * answers (`parseUserDocument`'s `accountKind`, `permissions`, `operativeMode`), given here so that every page keeps the
+ * same account; web's `rosterDocument` gives the same two. The answer's rows come back without them. A row that says
+ * either itself, or that has no `accountKind`, is sent as it is.
+ */
+private fun withRosterMarks(user: JsonObject): JsonObject {
+    val kind = user.text("accountKind") ?: return user
+    val yes = JsonPrimitive(true)
+    val admin = kind == "admin"
+    val listed = admin || user["operativeMode"] == yes || (user["permissions"] as? JsonObject)?.get("manager") == yes
+    return JsonObject(mapOf("admin" to JsonPrimitive(admin), "listed" to JsonPrimitive(listed)) + user)
 }
 
 /**

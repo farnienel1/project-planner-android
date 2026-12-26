@@ -47,6 +47,16 @@ class ScheduleRulesTest {
         assertEquals(Maybe(null), engine.bookingJobId(objOf("""{"collection":"managerSiteBookings","locationType":"office","locationId":"x"}""")))
         assertEquals(Maybe("j9"), engine.bookingJobId(objOf("""{"collection":"managerSiteBookings","locationType":"project","locationId":" j9 "}""")))
         assertEquals(Maybe("j1"), engine.bookingJobId(objOf("""{"projectId":"j1"}""")))
+        // A whole week's at once: each as the single call answers it, in the order asked.
+        assertEquals(
+            listOf(Maybe(null), Maybe("j9"), Maybe("j1")),
+            engine.bookingJobIds(listOf(
+                objOf("""{"collection":"managerSiteBookings","locationType":"office","locationId":"x"}"""),
+                objOf("""{"collection":"managerSiteBookings","locationType":"project","locationId":" j9 "}"""),
+                objOf("""{"projectId":"j1"}"""),
+            )),
+        )
+        assertEquals(listOf(true, false, false, true), engine.bookingsOccupyDay(listOf(JsonPrimitive(" Tentative"), JsonPrimitive("Cancelled"), null, JsonPrimitive(" Tentative"))))
     }
 
     @Test fun warningKeysSortingAndNoticesAreTheRulebooks() = runTest {

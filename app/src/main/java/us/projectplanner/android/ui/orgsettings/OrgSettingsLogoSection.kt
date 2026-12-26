@@ -55,6 +55,7 @@ import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.settings.RemotePhoto
+import us.projectplanner.android.ui.settings.SettingsCardInset
 import us.projectplanner.android.ui.settings.SaveNoteLine
 import us.projectplanner.android.ui.settings.SettingsCard
 import us.projectplanner.android.ui.settings.SettingsFooter
@@ -75,7 +76,7 @@ internal fun LazyListScope.companyLogoSection(edit: OrgEditState, actions: OrgEd
     item { GroupTitle(stringResource(R.string.org_logo_section)) }
     item {
         SettingsCard(tag = "$tag.logoCard") {
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(horizontal = SettingsCardInset, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 val shape = RoundedCornerShape(14.dp)
                 Box(Modifier.size(72.dp).clip(shape).background(PPInk.Page).testTag("$tag.logoPreview"), contentAlignment = Alignment.Center) {
                     LogoPreview(edit.logo, logoUrl, tag)
