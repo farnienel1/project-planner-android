@@ -10,6 +10,8 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.MemoryCacheSettings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
@@ -31,6 +33,7 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriteSink
 import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.NewRecordSaver
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
@@ -198,7 +201,7 @@ class OvertimeRulesEmulatorTest {
     )
 
     private fun actions(db: FirebaseFirestore, uid: String, role: String) =
-        OvertimeActions(TestEngine.engine, session(uid, role), writer(db), OfflineGate(TestEngine.engine), MutableStateFlow(true))
+        OvertimeActions(TestEngine.engine, session(uid, role), writer(db), NewRecordSaver(TestEngine.engine, writer(db), CoroutineScope(Dispatchers.IO)), OfflineGate(TestEngine.engine), MutableStateFlow(true))
 
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
 

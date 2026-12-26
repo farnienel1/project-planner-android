@@ -188,7 +188,7 @@ class WeeklyReportGenerator(
             payFailedNames = missing?.let { engine.weeklyReportUnreadNames(it) ?: rules() }.orEmpty(),
         ) ?: rules()
         if (!check.ready) throw Stop(check.message?.let(WeeklyReportResult::Stopped) ?: WeeklyReportResult.RulesUnavailable)
-        if (labour == null || site == null || firms == null || work == null || firmNames == null || off == null || holidays == null) notRead()
+        if (labour == null || site == null || firms == null || work == null || catalogue == null || firmNames == null || off == null || holidays == null) notRead()
 
         builder.build(
             range,

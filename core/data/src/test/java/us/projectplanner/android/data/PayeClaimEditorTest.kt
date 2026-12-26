@@ -1,15 +1,16 @@
 package us.projectplanner.android.data
 
+import java.io.File
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.async
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -25,11 +26,14 @@ import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.LookBy
+import us.projectplanner.android.data.write.NewRecordSaver
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.data.write.afterwardsScope
 import us.projectplanner.android.data.write.cannedWriteRules
-import java.io.File
+import us.projectplanner.android.rulebook.ServerCopy
+import us.projectplanner.android.rulebook.ServerCopyState
 
 /**
  * The claim editor's plumbing (parity A69) against hand-canned rulebook answers: it gates every action with
@@ -120,6 +124,8 @@ class PayeClaimEditorTest {
         "payeClaimEvidenceToDelete" to { a -> JsonArray(a[0].jsonArray.map { it.jsonObject["path"]!! }) },
         "canWritePayeClaim" to { a -> JsonPrimitive(a[0].jsonPrimitive.content == a[1].jsonObject["userId"]!!.jsonPrimitive.content) },
         "payeClaimReportSnapshot" to { a -> obj("userId" to a[0].jsonObject["userId"], "userName" to a[0].jsonObject["userName"], "companyName" to a[0].jsonObject["companyName"], "generatedBy" to "u1") },
+        "CLAIM_REPORT_NOT_SAVED_MESSAGE" to { _ -> JsonPrimitive("not saved") },
+        "CLAIM_REPORT_UNKNOWN_MESSAGE" to { _ -> JsonPrimitive("not known") },
         "parseOrganizationName" to { a -> a[0].jsonObject["name"] ?: JsonNull },
         "parsePayeClaimReportDocument" to { a -> obj("id" to a[0], "userName" to a[1].jsonObject["userName"]) },
         // timesheetNotices.ts `personSignatureName`: first name and surname, else the email.
@@ -145,12 +151,17 @@ class PayeClaimEditorTest {
         val store = FakeStore()
         val reader = FakeReader(DocumentRead.Found(mapOf("userName" to "Pat"), fromCache = false))
         val editor = PayeClaimEditor(
-            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), reader, StorageUploader(engine, store, io),
+            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), records(engine, sink), reader, StorageUploader(engine, store, io),
             us.projectplanner.android.data.offline.OfflineGate(engine), MutableStateFlow(online), nowMs = { 1_000L }, newId = { "new1" },
             afterwards = afterwards, signedInUid = signedInUid,
         )
         return Rig(editor, sink, store, reader)
     }
+
+    private var reportIds = 0
+
+    private fun records(engine: CannedEngine, sink: FakeSink) =
+        NewRecordSaver(engine, FirestoreWriter(engine, sink, PendingWrites()), CoroutineScope(Dispatchers.Unconfined), newId = { "new${++reportIds}" })
 
     private fun photo(): PendingClaimEvidence {
         val file = File.createTempFile("photo", ".jpg").apply { deleteOnExit(); writeBytes(byteArrayOf(-1, -40, -1, -32)) }
@@ -372,7 +383,7 @@ class PayeClaimEditorTest {
         val reader = FakeReader(DocumentRead.Found(mapOf("userId" to "u1"), fromCache = false))
         reader.onRead = { throw IllegalStateException("a surprise in the clean-up") }
         val editor = PayeClaimEditor(
-            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), reader,
+            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), records(engine, sink), reader,
             StorageUploader(engine, FakeStore(), Dispatchers.Unconfined),
             us.projectplanner.android.data.offline.OfflineGate(engine), MutableStateFlow(true), nowMs = { 1_000L }, newId = { "new1" },
             afterwards = afterwardsScope(onError = { caught.complete(it) }),
@@ -444,6 +455,42 @@ class PayeClaimEditorTest {
         assertEquals("pat@example.test", fields["userName"])
         assertEquals(listOf(path), r.reader.asked)
         assertEquals("new1", ((outcome as ClaimReportOutcome.Saved).report["id"] as JsonPrimitive).content)
+    }
+
+    private suspend fun Rig.report(end: String = "2026-12-24", onScreen: Boolean = true) =
+        editor.saveReport(session, "expense", obj("id" to "u1", "email" to "pat@example.test"), "GBP", "2026-11-25", end, emptyList(), onScreen = { onScreen })
+
+    private fun Rig.ids() = sink.sets.map { it.first.substringAfterLast('/') }
+
+    /** RULEBOOK §1 "A save whose answer was lost": refused is "not saved" only when the server says it is not there. */
+    @Test
+    fun aRefusedReportIsWhatTheServerSaysItIs() = runTest {
+        val r = rig()
+        r.sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        assertEquals(ClaimReportOutcome.NotSaved(ClaimOutcome.Refused("not saved")), r.report())
+        assertEquals("looked for by whose report it is", LookBy("userId", "u1"), r.sink.looked.single().second)
+        assertTrue("nothing to read back", r.reader.asked.none { "payeClaimReports" in it })
+        r.sink.serverSays = ServerCopy(ServerCopyState.UNREACHED)
+        assertEquals(ClaimReportOutcome.Unknown("not known"), r.report())
+        r.sink.serverSays = ServerCopy(ServerCopyState.FOUND, obj("userId" to "u1", "userName" to "pat@example.test", "companyName" to r.sink.sets.last().second["companyName"], "generatedBy" to "u1"))
+        assertTrue(r.report() is ClaimReportOutcome.Saved)
+        assertEquals("the refused one keeps nothing, the unknown one is the same document", listOf("new1", "new2", "new2"), r.ids())
+    }
+
+    /** The page closed before the answer: the next Generate of the same report gets it and saves no second one. */
+    @Test
+    fun aLateReportGoesToTheNextGenerateOfTheSameReport() = runTest {
+        val r = rig()
+        r.sink.answerAtOnce = null
+        assertEquals(ClaimReportOutcome.Unknown("not known"), r.report())
+        r.sink.finish!!(null)
+        r.sink.answerAtOnce = Result.success(Unit)
+        assertEquals("new1", ((r.report() as ClaimReportOutcome.Saved).report["id"] as JsonPrimitive).content)
+        assertEquals(listOf("new1"), r.ids())
+        // Seen: made again, it is a new report. Not seen, because the page had closed: the same one again.
+        r.report(onScreen = false)
+        r.report()
+        assertEquals(listOf("new1", "new2"), r.ids())
     }
 
     /** The saved report is a frozen copy: it names the company as its record does now, not as the session opened with. */
