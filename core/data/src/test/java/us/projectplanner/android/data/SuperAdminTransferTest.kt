@@ -210,6 +210,19 @@ class SuperAdminTransferTest {
         assertEquals("Lee Now", s.inputs.last()["roster"]!!.jsonArray.map { it.jsonObject }.first { it.text("id") == "l1" }.text("displayName"))
     }
 
+    /** Bea came into the company after the server's list was read: the account read in the transaction is asked about too. */
+    @Test fun anAccountReadAgainThatWasNotListedIsAskedAboutToo() = runTest {
+        val s = Setup(reads = Reads(organization, ServerRead.Found(listOf(stored(ada)))))
+        s.sink.docs["users/b1"] = JsonObject(bea - "id")
+        assertEquals(SuperAdminTransferResult.Changed, s.transfer.transfer(session, listOf(ada), "b1"))
+        assertEquals(listOf("a1", "b1"), s.inputs.last().getValue("roster").jsonArray.map { it.jsonObject.text("id") })
+        // Still of another company: no more a successor than before.
+        val other = Setup(reads = Reads(organization, ServerRead.Found(listOf(stored(ada)))))
+        other.sink.docs["users/b1"] = JsonObject(bea - "id" + ("organizationId" to JsonPrimitive("org2")))
+        assertEquals(SuperAdminTransferResult.NoLongerASuccessor, other.transfer.transfer(session, listOf(ada), "b1"))
+        assertTrue(other.nothingWritten)
+    }
+
     /** It landed and only the answer was lost: Firestore runs it again, or gives up. Either way it is done, once. */
     @Test fun aLostAnswerIsNotSaidToHaveFailed() = runTest {
         val again = Setup()

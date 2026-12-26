@@ -33,11 +33,14 @@ class EditUserRateHistoryTest {
 
     private suspend fun asked(filed: String) =
         rateHistoryPlan(CannedEngine(rules(filed)), session, "o1", Live.Rows(roster, fromCache = false, failedSources = 0), Live.Rows(emptyList(), fromCache = false, failedSources = 0), privatePay = true)!!
-            .queries.map { it as PlannedQuery.Where }.map { "${it.collection} ${it.field} ${it.values.single()}" }
+            .queries.map { it as PlannedQuery.Where }.map { "${it.collection} ${it.field} ${it.values.single()}" + if (it.skipRefused) ", or refused" else "" }
 
-    /** Known issue #1563: a rate filed under a second account on their email is read too, as on the website, and nobody else's. */
+    /**
+     * Known issue #1563: a rate filed under a second account on their email is read too, as on the website, and nobody else's. If
+     * the second account's is refused, their own is read all the same.
+     */
     @Test fun theHistoryOfEachOfTheirAccountsIsRead() = runTest {
-        assertEquals(listOf("payRateHistory userId m1", "payRateHistory userId o1", "payRateHistory userId O2"), asked("""{"userIds":["o1","o2"],"operativeIds":[]}"""))
+        assertEquals(listOf("payRateHistory userId m1", "payRateHistory userId o1", "payRateHistory userId O2, or refused"), asked("""{"userIds":["o1","o2"],"operativeIds":[]}"""))
         assertEquals("one account", listOf("payRateHistory userId m1", "payRateHistory userId o1"), asked("""{"userIds":["o1"],"operativeIds":[]}"""))
     }
 }

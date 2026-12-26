@@ -206,9 +206,12 @@ class SuperAdminTransfer(
         session: Session, people: List<StoredDocument>, fresh: MutableMap<String, JsonObject?>, creatorUserId: String?, successorId: String, sending: () -> Unit,
     ): SuperAdminTransferResult {
         val org = session.organizationId
+        val known = people.mapTo(HashSet()) { it.id }
         suspend fun readAgain(ids: Collection<String>) = ids.filter { it !in fresh }.onEach { fresh[it] = account(it) }.isNotEmpty()
         while (true) {
-            val now = people.mapNotNull { row -> if (row.id in fresh) fresh[row.id]?.let { StoredDocument(row.id, it) } else row }
+            // As read in here where they were, and those who were not listed: somebody can have come into the company since.
+            val now = people.mapNotNull { row -> if (row.id in fresh) fresh[row.id]?.let { StoredDocument(row.id, it) } else row } +
+                fresh.filterKeys { it !in known }.mapNotNull { (id, account) -> account?.let { StoredDocument(id, it) } }
             val stored = now.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
             val me = stored.firstOrNull { it.text("id") == session.uid } ?: return SuperAdminTransferResult.NoLongerSuperAdmin
             val roster = engine.parseAccounts(now, session.timeZone) ?: noAnswer()

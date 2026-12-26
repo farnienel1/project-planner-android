@@ -24,7 +24,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -56,6 +56,7 @@ import us.projectplanner.android.rulebook.leaveDaysText
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.ReasonOrRetry
+import us.projectplanner.android.ui.components.rememberFollowingText
 import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.swiftDecimals
@@ -77,8 +78,6 @@ data class LeaveEntitlementUi(
     val yearError: String?,
     /** The start date, for an admin (iOS `canUseAdminAccountTools`); null for anyone else. */
     val startDate: StartDateUi?,
-    /** Days per year were typed and not saved yet. */
-    val daysEdited: Boolean = false,
 )
 
 /** [dayKey] null: none is set. [text] `englishDayKeyText`. */
@@ -165,32 +164,30 @@ private fun monthLong(month: Int): String = DateFormatSymbols(Locale.UK).months.
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LeaveEntitlementFields(ui: LeaveEntitlementUi, remaining: LeaveRemaining, enabled: Boolean, actions: EditUserActions, tag: String) {
-    // What is typed is held here as it is typed; the draft follows it (a rotation reads it back from the draft). Once the
-    // draft has no days (saved), the stored figure shows again, with anybody else's later change.
-    var typed by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(ui.daysEdited) { if (!ui.daysEdited) typed = null }
+    // What is typed is held here as it is typed; the draft follows it (a rotation reads it back from the draft). Once the box is
+    // left it shows the draft's days, or the stored ones, with anybody else's later change.
+    val typed = rememberFollowingText(ui.daysText, enabled)
     var pickingDate by rememberSaveable { mutableStateOf(false) }
     val body = MaterialTheme.typography.bodySmall
     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             FieldTitle(stringResource(R.string.edit_user_leave_days))
             val shape = RoundedCornerShape(10.dp)
-            val value = typed ?: ui.daysText
             val label = stringResource(R.string.edit_user_leave_days)
             Box(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape).background(PPInk.Page).border(0.5.dp, PPInk.Line, shape).padding(horizontal = 12.dp, vertical = 12.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                if (value.isEmpty()) Text(stringResource(R.string.edit_user_leave_days_hint), style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink2)
+                if (typed.text.isEmpty()) Text(stringResource(R.string.edit_user_leave_days_hint), style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink2)
                 BasicTextField(
-                    value = value,
-                    onValueChange = { typed = it; actions.setLeaveDays(it) },
+                    value = typed.text,
+                    onValueChange = { typed.type(it); actions.setLeaveDays(it) },
                     enabled = enabled,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = PPInk.Ink),
                     cursorBrush = SolidColor(PPInk.Blue),
-                    modifier = Modifier.fillMaxWidth().spokenField(label, value).testTag("$tag.leaveDays"),
+                    modifier = Modifier.fillMaxWidth().onFocusChanged { typed.focused(it.isFocused) }.spokenField(label, typed.text).testTag("$tag.leaveDays"),
                 )
             }
         }

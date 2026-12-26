@@ -164,18 +164,18 @@ class EditUserLeaveTest {
 
     @Test fun theBoxIsMarkedAsTypedOnlyUntilItIsSaved() = runTest {
         val run = start()
-        assertFalse(run.ui.entitlement!!.daysEdited)
+        assertFalse(run.ui.draft.leave.daysText != null)
         run.controller.setLeaveDays("28")
         runCurrent()
-        assertTrue(run.ui.entitlement!!.daysEdited)
+        assertTrue(run.ui.draft.leave.daysText != null)
         run.controller.setActiveNow(true)
         runCurrent()
         assertNull("another save leaves the typed days alone", run.editing.saves.single().leave)
-        assertTrue(run.ui.entitlement!!.daysEdited)
+        assertTrue(run.ui.draft.leave.daysText != null)
         run.controller.save()
         runCurrent()
         assertEquals(LeaveEntitlementChange(daysText = "28"), run.editing.saves.last().leave)
-        assertFalse(run.ui.entitlement!!.daysEdited)
+        assertFalse(run.ui.draft.leave.daysText != null)
     }
 
     @Test fun theSameFigureTypedAnotherWayIsNoChange() = runTest {

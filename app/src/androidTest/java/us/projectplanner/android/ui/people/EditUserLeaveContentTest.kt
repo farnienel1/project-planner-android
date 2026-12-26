@@ -52,8 +52,8 @@ class EditUserLeaveContentTest {
     }
 
     @androidx.compose.runtime.Composable
-    private fun Card(ui: LeaveEntitlementUi, remaining: LeaveRemaining = LeaveRemaining.Days("21.5 days")) = Surface(color = PPInk.Card) {
-        Column(Modifier.verticalScroll(rememberScrollState())) { LeaveEntitlementFields(ui, remaining, enabled = true, actions, "editUser") }
+    private fun Card(ui: LeaveEntitlementUi, remaining: LeaveRemaining = LeaveRemaining.Days("21.5 days"), enabled: Boolean = true) = Surface(color = PPInk.Card) {
+        Column(Modifier.verticalScroll(rememberScrollState())) { LeaveEntitlementFields(ui, remaining, enabled, actions, "editUser") }
     }
 
     @Test fun everyControlHandsOverWhatWasPicked() {
@@ -83,15 +83,33 @@ class EditUserLeaveContentTest {
     /** A save empties the draft: the box follows the stored figure again, so somebody else's later change shows. */
     @Test fun afterASaveTheBoxFollowsTheStoredFigure() {
         var shown by mutableStateOf(ui)
-        rule.setContent { Card(shown) }
+        var saving by mutableStateOf(false)
+        rule.setContent { Card(shown, enabled = !saving) }
         rule.onNodeWithTag("editUser.leaveDays").performTextReplacement("28")
-        shown = ui.copy(daysText = "28", daysEdited = true)
+        shown = ui.copy(daysText = "28")
         rule.waitForIdle()
         rule.onNodeWithTag("editUser.leaveDays").assertTextContains("28")
-        shown = ui.copy(daysText = "28")
+        saving = true
+        rule.waitForIdle()
+        saving = false
         rule.waitForIdle()
         shown = ui.copy(daysText = "30")
         rule.onNodeWithTag("editUser.leaveDays").assertTextContains("30")
+    }
+
+    /** Known issue #1561: 25 stored, "25.5" typed, and the page says a key late that "25" is no change. Failed before: the box lost the ".". */
+    @Test fun theDaysTypedBackKeepTheNextKey() {
+        var shown by mutableStateOf(ui)
+        rule.setContent { Card(shown) }
+        val days = rule.onNodeWithTag("editUser.leaveDays")
+        days.performTextReplacement("2")
+        shown = ui.copy(daysText = "2")
+        rule.waitForIdle()
+        days.performTextReplacement("25")
+        days.performTextReplacement("25.")
+        shown = ui
+        rule.waitForIdle()
+        days.assertTextContains("25.")
     }
 
     @Test fun theStartDateIsPickedOnTheCalendar() {

@@ -36,6 +36,7 @@ import us.projectplanner.android.data.UserEdit
 import us.projectplanner.android.data.UserDeleteResult
 import us.projectplanner.android.data.UserDeleting
 import us.projectplanner.android.data.UserEditSave
+import us.projectplanner.android.data.UserEditor
 import us.projectplanner.android.data.UserEditing
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.DeleteUserQuestion
@@ -368,11 +369,11 @@ class EditUserControllerTest {
         assertEquals("0700" to mapOf("materials" to true, "siteAudit" to true), saved.mobile to saved.toggles)
     }
 
-    /** Once a save was stored and the page stays open, putting the box back is a change of what is stored now; after a refused one it is none. */
+    /** Once a save was stored and the page stays open, putting the box back is a change of what is stored now; after a refused one it is none. Not confirmed, it may still have been stored. */
     @Test
     fun afterASaveABoxOpensWithWhatWasSaved() = runTest {
         val off = opened.copy(permissionRows = listOf(row("materials", false), row("siteAudit", false), row("projects", true, editable = false)))
-        for ((answer, stored) in listOf(UserEditSave.SavedRowNotUpdated(null) to true, UserEditSave.Failed("LATER", partly = true) to true, UserEditSave.Refused("NO") to false)) {
+        for ((answer, stored) in listOf(UserEditSave.SavedRowNotUpdated(null) to true, UserEditSave.Failed("LATER", partly = true) to true, UserEditSave.Failed(UserEditor.NOT_CONFIRMED) to true, UserEditSave.Refused("NO") to false)) {
             val run = start(opened, FakeEditing(answer))
             run.controller.setToggle("materials", false)
             runCurrent()

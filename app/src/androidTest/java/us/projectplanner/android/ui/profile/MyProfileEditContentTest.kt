@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -18,6 +19,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
@@ -56,6 +59,24 @@ class MyProfileEditContentTest {
         rule.onNodeWithTag("settingsProfileDetail.save").assertIsNotEnabled()
         rule.onNodeWithTag("settingsProfileDetail.mobileNumber").performTextInput("1")
         assertEquals(1, typed.size)
+    }
+
+    /** Known issue #1562: a number typed back follows the stored one again, but never under what is being typed. Failed before: a key was lost. */
+    @Test fun theMobileNumberKeepsWhatIsTypedUntilItIsLeft() {
+        var stored by mutableStateOf("0700")
+        rule.setContent { MyProfileContent(AccountLoad.Ready(profile().copy(mobile = stored, mobileSaved = stored)), onBack = {}) }
+        val box = rule.onNodeWithTag("settingsProfileDetail.mobileNumber")
+        box.requestFocus()
+        stored = "0701"
+        box.assertTextContains("0701")
+        box.performTextReplacement("0799")
+        stored = "0702"
+        rule.waitForIdle()
+        box.assertTextContains("0799")
+        rule.onNodeWithTag("settingsProfileDetail.page").performScrollToNode(hasTestTag("sensitiveField.settingsProfileDetail.vatNumber.input"))
+        rule.onNodeWithTag("sensitiveField.settingsProfileDetail.vatNumber.input").requestFocus()
+        rule.onNodeWithTag("settingsProfileDetail.page").performScrollToNode(hasTestTag("settingsProfileDetail.mobileNumber"))
+        box.assertTextContains("0702")
     }
 
     /**
