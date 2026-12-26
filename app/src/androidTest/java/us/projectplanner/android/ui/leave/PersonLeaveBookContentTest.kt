@@ -304,8 +304,8 @@ class PersonLeaveBookContentTest {
         rule.onNodeWithTag("personLeave.change.remove").assertIsNotEnabled()
     }
 
-    private fun bookedRow(page: PageState.Ready<PersonLeavePage>, removable: Set<String>) = PageState.Ready(
-        (page.value as PersonLeavePage.Shown).copy(
+    private fun bookedRow(page: PageState.Ready<PersonLeavePage.Shown>, removable: Set<String>): PageState<PersonLeavePage> = PageState.Ready(
+        page.value.copy(
             booked = LeaveListUi("Booked annual leave", "No booked annual leave.", listOf(LeaveListRow("h-am", "Mon 21 Dec · AM", "AM", "approved", "Approved", "green"))),
             removable = removable,
         ),
