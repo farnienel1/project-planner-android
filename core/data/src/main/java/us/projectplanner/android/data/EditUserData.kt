@@ -556,6 +556,7 @@ class EditUserData(
         }
 
         // As the iPhone's camera; of somebody whose own company is another one [ProfilePhotoSaver] then says whose it is to change.
+        val role = engine.taskViewerRole(session.userDocument) ?: return unavailable
         val canChangePhoto = access.canEdit && (mayReplaceProfilePhoto(engine, session, id, role, nowMs()) ?: return unavailable)
 
         // Asked only on the viewer's own page, the one place the rule offers it. Not in a second company: their own record is
