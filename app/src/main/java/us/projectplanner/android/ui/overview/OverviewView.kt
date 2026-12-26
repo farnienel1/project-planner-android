@@ -223,6 +223,9 @@ data class JobCard(val key: String, val jobId: String?, val jobNumber: String, v
     }
 }
 
+/** The day as Home's card takes it: nothing until the bookings have come (RULEBOOK §6), where the page shows those that have. */
+internal fun DailyOverviewState.onHome(): DailyOverviewState = if (this is DailyOverviewState.Ready && !mayPublish) DailyOverviewState.Loading else this
+
 internal fun JsonObject.int(key: String): Int = (this[key] as? JsonPrimitive)?.let { it.intOrNull ?: it.doubleOrNull?.toInt() } ?: 0
 internal fun JsonObject.bool(key: String): Boolean = (this[key] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull ?: false
 internal fun JsonObject.strings(key: String): List<String> =

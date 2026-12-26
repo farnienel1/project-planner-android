@@ -81,10 +81,11 @@ class OverviewViewTest {
             "unbookedNames":["Una Booked","Uma Two"],"leaveCoverRows":[{"id":"lc","personName":"Bea Bee","leaveLabel":"AM","message":"m"}],"empty":false,
             "jobCards":[{"key":"job-1","jobId":"job-1","jobNumber":"J100","siteName":"High St","people":[]}]}""",
         ).jsonObject
-        fun view(mayPublish: Boolean, holidays: HolidayStatus) = OverviewView.from(
-            DailyOverviewState.Ready("2026-12-08", day, JsonObject(emptyMap()), emptyList(), emptyList(), emptyList(), bankHolidayDayKeys = emptyList(), bankHolidayStatus = holidays, fromCache = true, failedSources = 0, mayPublish = mayPublish),
-            JsonObject(emptyMap()), words,
-        )!!
+        fun state(mayPublish: Boolean, holidays: HolidayStatus) =
+            DailyOverviewState.Ready("2026-12-08", day, JsonObject(emptyMap()), emptyList(), emptyList(), emptyList(), bankHolidayDayKeys = emptyList(), bankHolidayStatus = holidays, fromCache = true, failedSources = 0, mayPublish = mayPublish)
+        fun view(mayPublish: Boolean, holidays: HolidayStatus) = OverviewView.from(state(mayPublish, holidays), JsonObject(emptyMap()), words)!!
+        assertEquals("Home's card shows nothing until the bookings have come", DailyOverviewState.Loading, state(false, HolidayStatus.Loaded).onHome())
+        state(true, HolidayStatus.Loaded).let { assertEquals(it, it.onHome()) }
         for (waiting in listOf(view(false, HolidayStatus.Loaded), view(true, HolidayStatus.Loading))) {
             assertEquals(false, waiting.unbookedKnown)
             assertEquals(Triple(0, emptyList<String>(), 0), Triple(waiting.unbookedCount, waiting.unbookedNames, waiting.leaveCover.size))
