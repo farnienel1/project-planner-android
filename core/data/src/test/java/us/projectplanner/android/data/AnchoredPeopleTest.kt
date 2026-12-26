@@ -74,7 +74,8 @@ class AnchoredPeopleTest {
         })
         assertEquals(JsonPrimitive(true), here.getValue("permissions").jsonObject["operativeMode"])
         assertEquals(PersonHere(StoredDocument("wes", here), visiting = false), engine.personHere("org-1", StoredDocument("wes", wes), "operative", "ada"))
-        assertEquals(true, engine.personHere("org-1", StoredDocument("vi", stored("vi")), "operative", "ada")?.visiting)
+        val visitor = engine.personHere("org-1", StoredDocument("vi", JsonObject(stored("vi") + ("employmentType" to JsonPrimitive("paye")))), "operative", "ada")!!
+        assertEquals("their leave alone still goes by the type on their account", listOf(true, null, figuresObj("employmentType" to "paye")), listOf(visitor.visiting, visitor.document.data["employmentType"], visitor.accountEmployment))
     }
 
     /** One of several not read, for want of an answer in time or for another reason: the page stops, and Try again asks for that one only. */

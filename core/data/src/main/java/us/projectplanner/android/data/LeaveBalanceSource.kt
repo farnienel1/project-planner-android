@@ -23,6 +23,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.annualLeaveAdjustmentLabel
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.LeaveAdjustmentsCard
@@ -35,6 +36,7 @@ import us.projectplanner.android.rulebook.constant
 import us.projectplanner.android.rulebook.leaveAllowanceDaysTexts
 import us.projectplanner.android.rulebook.parseAnnualLeaveAdjustments
 import us.projectplanner.android.rulebook.parsePayProfileDocument
+import us.projectplanner.android.rulebook.parseUsers
 import us.projectplanner.android.rulebook.payProfilePath
 import us.projectplanner.android.rulebook.securitySwitchOn
 import us.projectplanner.android.rulebook.text
@@ -260,6 +262,23 @@ internal class LeavePayRecords(
     }
 }
 
+/** The key of a roster row that holds the employment type on the account of somebody whose own company is another one. */
+private const val ACCOUNT_EMPLOYMENT = "accountEmployment"
+
+/**
+ * [people] with the employment type on their account beside them, as `parseUserDocument` reads it, for those in [stored]
+ * ([PersonHere.accountEmployment] by id). Read by annual leave alone ([LeaveBalanceInputs.leaveEmploymentOf]). Null: no answer.
+ */
+internal suspend fun RulebookEngine.withAccountEmployment(people: List<JsonObject>, stored: Map<String, JsonObject>, timeZone: String): List<JsonObject>? {
+    if (stored.isEmpty()) return people
+    val read = (parseUsers(stored.map { (id, fields) -> StoredDocument(id, fields) }, null, timeZone) ?: return null).associateBy { it.text("id") }
+    return people.map { person ->
+        val account = read[person.text("id")] ?: return@map person
+        val employment = account.filterKeys { it == "employmentType" || it == "employmentTypeTransitionFrom" || it == "employmentTypeEffectiveAtMs" }
+        JsonObject(person + (ACCOUNT_EMPLOYMENT to JsonObject(employment)))
+    }
+}
+
 /**
  * The balance hero's inputs and answer (iOS `AnnualLeaveBalanceHero` over `AnnualLeavePolicy.usageSummary`), shared by
  * My leave and a Team person's leave page so both pass the rulebook the same fields. Every figure is `annualLeaveBalance`'s.
@@ -277,12 +296,21 @@ internal object LeaveBalanceInputs {
         data class Known(val value: JsonElement) : Employment
     }
 
+    /**
+     * Where the employment type of a roster row stands for annual leave. Somebody whose own company is another one has this
+     * company's on the row, or none; their leave still follows the one on their account, kept beside it
+     * ([withAccountEmployment]; web `loadLeaveEmployment`).
+     */
+    fun leaveEmploymentOf(person: JsonObject?): JsonObject? = person?.get(ACCOUNT_EMPLOYMENT) as? JsonObject ?: person
+
     /** The employment fields of a users row as the reader gave them (iOS `AnnualLeaveEmployment(user)`); none for no row. */
-    fun storedEmployment(person: JsonObject?): JsonObject = JsonObject(listOfNotNull(
-        "employmentType" to (person?.get("employmentType") ?: JsonNull),
-        "employmentTypeTransitionFrom" to (person?.get("employmentTypeTransitionFrom") ?: JsonNull),
-        "employmentTypeEffectiveAt" to (person?.get("employmentTypeEffectiveAtMs") ?: JsonNull),
-    ).filter { it.second != JsonNull }.toMap())
+    fun storedEmployment(person: JsonObject?): JsonObject = leaveEmploymentOf(person).let { from ->
+        JsonObject(listOfNotNull(
+            "employmentType" to (from?.get("employmentType") ?: JsonNull),
+            "employmentTypeTransitionFrom" to (from?.get("employmentTypeTransitionFrom") ?: JsonNull),
+            "employmentTypeEffectiveAt" to (from?.get("employmentTypeEffectiveAtMs") ?: JsonNull),
+        ).filter { it.second != JsonNull }.toMap())
+    }
 
     /**
      * The balance's `employment`, from the pay record (`annualLeaveEmploymentInput` while `privatePay` is on; the users

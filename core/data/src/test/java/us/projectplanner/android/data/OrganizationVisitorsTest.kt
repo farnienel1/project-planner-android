@@ -155,6 +155,39 @@ class OrganizationVisitorsTest {
         assertEquals(listOf("ann admin null", "sam manager none"), seen.last())
     }
 
+    /**
+     * Sam is PAYE in his own company, from 1 December. That is nobody's pay here (1.189.0), but his annual leave still goes by it
+     * (web `accountEmployment`): kept beside him, for the leave pages alone. Failed before: his leave read him as nothing at all.
+     */
+    @Test fun theirLeaveStillGoesByTheTypeOnTheirAccount() = runTest {
+        val employment = obj("employmentType" to "paye", "employmentTypeTransitionFrom" to "self_employed", "employmentTypeEffectiveAt" to "1 December")
+        val reads = "parseUserDocument" to { a: JsonArray ->
+            val stored = a[1].jsonObject
+            JsonObject(stored + ("id" to a[0]) + ("employmentTypeEffectiveAtMs" to if ("employmentTypeEffectiveAt" in stored) JsonPrimitive(1_796_083_200_000) else JsonNull))
+        }
+        val people = mutableListOf<List<JsonObject>?>()
+        val org = organization(CannedEngine(answers + reads))
+        val documents = mutableListOf<StoredDocument>()
+        backgroundScope.launch { org.users.collect { people += (it as? Live.Rows)?.items } }
+        backgroundScope.launch { org.storedRoster.collect { documents.clear(); documents += it.rows.documents } }
+        val paid = JsonObject(ann.data + employment)
+        listener.users.value = rows(StoredDocument("ann", paid))
+        listener.organization.value = company("ann" to "admin", "sam" to "operative")
+        listener.person("sam").value = rows(StoredDocument("sam", JsonObject(sam.data + employment)))
+        runCurrent()
+        val (annHere, samHere) = people.last()!!
+        assertEquals("not his type here", null, samHere["employmentType"])
+        val leave = JsonObject(obj("employmentType" to "paye", "employmentTypeTransitionFrom" to "self_employed") + ("employmentTypeEffectiveAt" to JsonPrimitive(1_796_083_200_000)))
+        assertEquals("his leave", leave, LeaveBalanceInputs.storedEmployment(samHere))
+        assertEquals("somebody at home here: their own", leave, LeaveBalanceInputs.storedEmployment(annHere))
+        assertEquals("the stored documents have nothing more in them", listOf("ann" to false, "sam" to false), documents.map { it.id to ("accountEmployment" in it.data) })
+        assertEquals(listOf(false, true), listOf(annHere, samHere).map { "accountEmployment" in it })
+        // A new type on his account: his leave follows it.
+        listener.person("sam").value = rows(StoredDocument("sam", JsonObject(sam.data + ("employmentType" to JsonPrimitive("self_employed")))))
+        runCurrent()
+        assertEquals(obj("employmentType" to "self_employed"), LeaveBalanceInputs.storedEmployment(people.last()!![1]))
+    }
+
     /** The server refuses one, another's account is gone: both left out, the others stay (as web). */
     @Test fun someoneRefusedOrGoneIsLeftOut() = runTest {
         val seen = seen()

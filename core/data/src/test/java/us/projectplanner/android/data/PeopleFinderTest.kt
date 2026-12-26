@@ -134,6 +134,8 @@ class PeopleFinderTest {
             .also { assertEquals("Ann is paid as on her account", JsonPrimitive(100), it.getValue("ann")["dayRate"]) }.getValue("joann")["dayRate"]
         assertEquals(JsonPrimitive(180), joann(VisitorsPay.Known(mapOf("joann" to JsonObject(profile(180) + ("subjectId" to s("joann")))), read = true)))
         assertEquals("never the 100 on her account", JsonNull, joann(VisitorsPay.Known(emptyMap(), read = true)))
+        // Joann's pay here was not read: the list may be missing her, and says so.
+        for (read in listOf(true, false)) assertEquals("read $read", !read, (finder(rules).rates(rows.map { it.person }, documents, RosterPayProfiles.Off, VisitorsPay.Known(emptyMap(), read)) as FilterFacts.Read).offline)
         assertEquals(FilterFacts.Loading, finder(rules).rates(rows.map { it.person }, documents, RosterPayProfiles.Off, VisitorsPay.Loading))
         assertEquals(FilterFacts.RulesUnavailable, finder(rules).rates(rows.map { it.person }, documents, RosterPayProfiles.Off, VisitorsPay.RulesUnavailable))
     }

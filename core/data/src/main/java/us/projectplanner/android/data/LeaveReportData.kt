@@ -258,12 +258,8 @@ class LeaveReportData(
 
         val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return unavailable
 
-        // The employment input (iOS `AnnualLeaveEmployment(user)` laid over by the pay profile).
-        val stored = JsonObject(mapOf(
-            "employmentType" to (user["employmentType"] ?: JsonNull),
-            "employmentTypeTransitionFrom" to (user["employmentTypeTransitionFrom"] ?: JsonNull),
-            "employmentTypeEffectiveAt" to (user["employmentTypeEffectiveAtMs"] ?: JsonNull),
-        ))
+        // The employment input (iOS `AnnualLeaveEmployment(user)` laid over by the pay profile), as the balances' own.
+        val stored = LeaveBalanceInputs.storedEmployment(user)
         // `annualLeaveEmploymentInput` (LeaveRules.kt), with the pay profile as the reader gave it, as Annual leave does.
         val employmentInput = when (pay) {
             PayRead.Off -> employmentInput(stored, null, privatePay = false, payProfileRead = false)
