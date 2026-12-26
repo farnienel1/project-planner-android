@@ -7,6 +7,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -184,7 +185,7 @@ class TaskFormHostTest {
      * notice tapped meanwhile closed the page with it.
      */
     @Test fun aTappedNoticeLeavesAFormThatIsNotOpenAgainYet() {
-        var c = TaskEditController(Canned(), Saves(), MainScope(), session)
+        lateinit var c: TaskEditController
         val restore = StateRestorationTester(rule)
         restore.setContent {
             PageHost(
@@ -192,8 +193,12 @@ class TaskFormHostTest {
                 tabs = { LocalNavigator.current.let { SideEffect { nav = it } } },
                 page = {
                     LocalNavigator.current.let { SideEffect { nav = it } }
-                    if (it.route == Routes.TASK) TaskPageHost(c, hero = null, rememberFilledForm { c.filled() }) { Text("The task", Modifier.testTag("page")) }
-                    else Text("Pushed page", Modifier.testTag("pushed"))
+                    if (it.route == Routes.TASK) {
+                        // Gone with the app, as the page's view model is.
+                        val mine = remember { TaskEditController(Canned(), Saves(), MainScope(), session) }
+                        SideEffect { c = mine }
+                        TaskPageHost(mine, hero = null, rememberFilledForm { mine.filled() }) { Text("The task", Modifier.testTag("page")) }
+                    } else Text("Pushed page", Modifier.testTag("pushed"))
                 },
             )
         }
@@ -202,8 +207,8 @@ class TaskFormHostTest {
         rule.waitForIdle()
         rule.runOnIdle { c.change(c.form.value!!.draft.copy(title = "Fix the back gate")) }
         rule.waitForIdle()
-        c = TaskEditController(Canned(), Saves(), MainScope(), session)
         restore.emulateSavedInstanceStateRestore()
+        rule.runOnIdle { assertNull("another controller, its form not open", c.form.value) }
         rule.onNodeWithTag("page").assertIsDisplayed()
         rule.runOnIdle { nav.openPush(Page(Routes.WARNINGS)) }
         rule.onNodeWithTag("pushed").assertIsDisplayed()
