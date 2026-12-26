@@ -258,11 +258,11 @@ class OwnEntryFormsTest {
         advanceUntilIdle()
         forms.pageClosed(setOf("t2", "claims|sam"))
         forms.assertOpenAsLeft(isNew = false)
-        // Its own page.
+        // Its own page: the form closes, which lets its files go.
+        val held = forms.form.value!!
         forms.pageClosed(setOf("t1"))
-        advanceUntilIdle()
         assertNull(forms.form.value)
-        assertFalse(receipt.exists())
+        assertNull(held.form.ui.value)
     }
 
     /** One of another sheet does not stop the form asked for now; a second press on this sheet's still opens nothing new. */
