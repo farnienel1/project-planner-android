@@ -123,6 +123,7 @@ import us.projectplanner.android.ui.components.StatusPill
 import us.projectplanner.android.ui.components.TitleTileIcon
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.nav.StartsAgain
+import us.projectplanner.android.ui.session.PageSends
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.theme.PPColor
@@ -157,6 +158,7 @@ class HealthSafetyViewModel @Inject constructor(
     private val uploads: HealthSafetyUploads,
     private val recipients: ToolboxRecipientRemover,
     private val files: StoredFileFetcher,
+    private val sends: PageSends,
     @ApplicationContext private val context: Context,
 ) : ViewModel(), StartsAgain {
     private val data = MutableStateFlow<HealthSafetyData?>(null)
@@ -336,6 +338,7 @@ class HealthSafetyViewModel @Inject constructor(
                 override suspend fun save(document: HsNewDocument, file: UploadSource?) = uploads.save(session, jobId, smallWorks, document, file)
             },
             redraw = PhoneLogoRedraw({ pickFolder().apply { mkdirs() } }, shrinkPng = false),
+            sendScope = sends,
         )
     }
 
@@ -386,8 +389,8 @@ class HealthSafetyViewModel @Inject constructor(
     }
 
     override fun onCleared() {
-        // The copies still on the page (its own save deletes the one it is using).
-        _uploading.value?.close()
+        // The copies still on the page (its own save deletes the one it is using, and goes on).
+        _uploading.value?.pageGone()
     }
 
     private val _issuing = MutableStateFlow<ToolboxIssueController?>(null)
