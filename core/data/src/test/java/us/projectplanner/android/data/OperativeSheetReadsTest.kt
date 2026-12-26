@@ -209,7 +209,7 @@ class OperativeSheetReadsTest {
         "overtimeUserSubjects" to { a -> list(if (a[0].id() == "mia") listOf("sam", "pia") else emptyList()) },
         "isPayeAccount" to { a -> JsonPrimitive(a[0].jsonObject["employmentType"] == JsonPrimitive("paye")) },
         "formatPayePayrunDay" to { a -> a[0] },
-        "PAYE_PAGES_COPY" to { json("""{"currentPayrun":"Current","pastPayruns":"Past","customRange":"Custom","noPastPayruns":"None yet","rangeStart":"Start","rangeEnd":"End","savedOvertimeReports":"Saved","savedReportsForRange":"Saved here","savedReportsFailed":"Not loaded","savedReportSaving":"saving…","waitingForApproval":"Waiting"}""") },
+        "PAYE_PAGES_COPY" to { json("""{"currentPayrun":"Current","pastPayruns":"Past","customRange":"Custom","noPastPayruns":"None yet","rangeStart":"Start","rangeEnd":"End","savedOvertimeReports":"Saved","savedReportsForRange":"Saved here","savedReportsFailed":"Not loaded","savedReportSaving":"saving…","savedReportChecking":"Checking…","savedReportsUnchecked":"Not checked","waitingForApproval":"Waiting"}""") },
         "payeRangeText" to { a -> JsonPrimitive("${a[0].jsonObject.getValue("start").jsonPrimitive.content} – ${a[0].jsonObject.getValue("end").jsonPrimitive.content}") },
         "OVERTIME_REPORT_TOTAL_LABEL" to { JsonPrimitive("Total overtime") },
         "OVERTIME_NO_LINES_MESSAGE" to { JsonPrimitive("There is no overtime in this range.") },

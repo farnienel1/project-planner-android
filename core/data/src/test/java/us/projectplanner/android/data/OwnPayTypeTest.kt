@@ -58,7 +58,8 @@ class OwnPayTypeTest {
     }
     private val profiles = types.mapValues { (_, type) -> json("""{"employmentType":"$type"}""") }
 
-    private val rules: Map<String, (JsonArray) -> JsonElement> = figureDateAnswers + mapOf<String, (JsonArray) -> JsonElement>(
+    /** Also [SavedReportCheckTest]'s. */
+    internal val rules: Map<String, (JsonArray) -> JsonElement> = figureDateAnswers + mapOf<String, (JsonArray) -> JsonElement>(
         *otherCompanyAnswers,
         "parseUserDocument" to { a -> JsonObject(mapOf("id" to a[0], "employmentType" to JsonPrimitive("self_employed")) + readEmploymentChange(a[1].jsonObject)) },
         "securitySwitchOn" to { a -> JsonPrimitive(((a[0] as? JsonObject)?.get(a[2].jsonPrimitive.content) as? JsonPrimitive)?.content == "true") },
@@ -115,7 +116,7 @@ class OwnPayTypeTest {
         "payePastPayruns" to { empty },
         "PAYE_PAYDAY_NOT_SET_MESSAGE" to { JsonPrimitive("Not set") },
         "formatPayePayrunDay" to { a -> a[0] },
-        "PAYE_PAGES_COPY" to { json("""{"currentPayrun":"Current","pastPayruns":"Past","customRange":"Custom","noPastPayruns":"None yet","rangeStart":"Start","rangeEnd":"End","savedOvertimeReports":"Saved","savedReportsForRange":"Saved here","savedReportsFailed":"Not loaded","savedReportSaving":"saving…","waitingForApproval":"Waiting"}""") },
+        "PAYE_PAGES_COPY" to { json("""{"currentPayrun":"Current","pastPayruns":"Past","customRange":"Custom","noPastPayruns":"None yet","rangeStart":"Start","rangeEnd":"End","savedOvertimeReports":"Saved","savedReportsForRange":"Saved here","savedReportsFailed":"Not loaded","savedReportSaving":"saving…","savedReportChecking":"Checking…","savedReportsUnchecked":"Not checked","waitingForApproval":"Waiting"}""") },
         "payeRangeText" to { a -> JsonPrimitive("${a[0].jsonObject.getValue("start").jsonPrimitive.content} – ${a[0].jsonObject.getValue("end").jsonPrimitive.content}") },
         "PRICE_WORK_ADD_LABEL" to { JsonPrimitive("Add Price Work") },
         "EXPENSE_ADD_LABEL" to { JsonPrimitive("Add Expense") },
@@ -150,6 +151,10 @@ class OwnPayTypeTest {
         "payeClaimReportRows" to { json("""{"period":"26 Oct – 25 Nov","totalAmount":"£120.00","itemCount":1,"generated":"11 Dec 2026, 12:00 by Pia"}""") },
         "parseOvertimeReportDocument" to { a -> JsonObject(mapOf("id" to a[0], "start" to JsonPrimitive("2026-10-26"), "end" to JsonPrimitive("2026-11-25"))) },
         "overtimeReportRows" to { json("""{"rows":[],"totalValue":"2.5h","generated":"8 Dec 2026, 10:00 by Pia"}""") },
+        // The check of a saved report and the lines of its parts (1.194.2): the real answers are asked for on the emulator.
+        "overtimeReportCheck" to { a -> OvertimeCanned.howFarRead(a) },
+        "OVERTIME_REPORT_OUT_OF_DATE_LABEL" to { JsonPrimitive("Out of date") },
+        "parseOvertimeReviewDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
         "overtimeReportsNewestFirst" to { a -> JsonArray(a[0].jsonArray.reversed()) },
         "parseOvertimeRequestDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
         "overtimePendingRequests" to { a -> OvertimeCanned.waiting(a) },

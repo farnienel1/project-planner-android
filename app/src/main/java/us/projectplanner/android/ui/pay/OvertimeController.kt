@@ -32,6 +32,7 @@ import us.projectplanner.android.data.OvertimeWork
 import us.projectplanner.android.data.OvertimeWriteResult
 import us.projectplanner.android.data.PayLoad
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.rulebook.OvertimeEarlyWarning
 import us.projectplanner.android.rulebook.OvertimeOfflineAction
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.formatPayePayrunDay
@@ -88,6 +89,8 @@ data class OvertimeUi(
     val busy: Boolean = false,
     val message: OvertimeMessage? = null,
     val confirm: OvertimeConfirm? = null,
+    /** "This period hasn't ended yet", waiting for "Generate anyway" (`overtimeReportEarlyWarning`). */
+    val early: OvertimeEarlyWarning? = null,
     val cog: OvertimeCogTarget? = null,
     /** `offlineAvailability(id)` of each online-only action ([OvertimeOfflineAction]). */
     val gates: Map<String, ActionGate> = emptyMap(),
@@ -120,6 +123,8 @@ interface OvertimePageActions {
     fun withdraw(requestId: String)
     fun returnRequest(requestId: String)
     fun generate()
+    fun generateAnyway()
+    fun dismissEarly()
     fun share(rows: JsonObject)
 }
 
@@ -146,6 +151,9 @@ class OvertimeController(
     private val marks = Mutex()
     /** Counts the visits of the page ([startAgain]). */
     private var visits = 0
+
+    /** Busy only with asking whether the range has ended ([generate]): nothing is being saved yet. */
+    private var askingEarly = false
 
     private val sharing = SharingStarted.WhileSubscribed(5_000)
 
@@ -201,7 +209,8 @@ class OvertimeController(
      */
     fun startAgain() {
         visits++
-        if (local.value.busy) return local.update { it.copy(cog = null, confirm = null, share = null) }
+        if (local.value.busy && !askingEarly) return local.update { it.copy(cog = null, confirm = null, share = null) }
+        askingEarly = false
         clearMarks()
         local.value = OvertimeUi()
     }
@@ -431,8 +440,42 @@ class OvertimeController(
         result
     }
 
-    /** Generate overtime report (iOS `generateReport`): saved, then its PDF goes to the share sheet. */
-    override fun generate() = run {
+    /**
+     * Generate overtime report: a range that is still running asks first (`overtimeReportEarlyWarning`), and nothing is saved until
+     * [generateAnyway]; no answer saves nothing. The question goes with the page ([startAgain]), so another range or person never gets it.
+     */
+    override fun generate() {
+        val p = ready() ?: return
+        if (local.value.busy) return
+        // Not theirs to make: said at once, with nothing to ask first.
+        if (!p.mine) return saveReport()
+        val visit = visits
+        askingEarly = true
+        local.update { it.copy(busy = true) }
+        scope.launch {
+            val early = actions.earlyWarning(p)
+            if (visit != visits) return@launch
+            askingEarly = false
+            local.update { it.copy(busy = false, early = early?.value) }
+            when {
+                early == null -> say(OvertimeMessage.Kind.RulesUnavailable)
+                early.value == null -> saveReport()
+            }
+        }
+    }
+
+    /** "Generate anyway": the question goes first, so a second press finds nothing to save. */
+    override fun generateAnyway() {
+        if (local.value.early == null) return
+        dismissEarly()
+        saveReport()
+    }
+
+    /** "Cancel": the page stays as it was. */
+    override fun dismissEarly() = local.update { it.copy(early = null) }
+
+    /** The report is saved, then its PDF goes to the share sheet (iOS `generateReport`). */
+    private fun saveReport() = run {
         val p = ready() ?: return@run null
         val visit = visits
         val made = actions.generateReport(p, onScreen = { visit == visits })
