@@ -1385,6 +1385,7 @@ class TaskEditControllerTest {
             assertEquals("while the rulebook is asked", filled, second.filled())
             advanceUntilIdle()
             assertEquals("behind the box", filled, second.filled())
+            assertTrue("a notice leaves its page open", second.unsaved)
             second.retryAlert()
             advanceUntilIdle()
             assertEquals("Try again had no answer either", filled, second.filled())
@@ -1414,6 +1415,7 @@ class TaskEditControllerTest {
             // Cancel gives it up: it never comes back.
             second.dismissAlert()
             assertNull(second.filled())
+            assertFalse(second.unsaved)
         }
     }
 
