@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -130,6 +131,19 @@ class JobActiveUsersContentTest {
         rule.onNodeWithText("14h").assertIsDisplayed()
         rule.onNodeWithTag("projectActiveOperative.page").performScrollToNode(hasTestTag("projectActiveOperative.day.b1"))
         rule.onNodeWithText("Monday, 1 June 2026").assertIsDisplayed()
+    }
+
+    /** One booking id may stand in both booking collections: both days are listed, and the page stays open. */
+    @Test fun oneBookingIdInBothCollectionsIsTwoDays() {
+        val twice = user(
+            "op-op-al", "operative", "Al Op", "Operative", "AO",
+            listOf(JobActiveUserDay("b1", "2026-12-08", "4", "AM"), JobActiveUserDay("b1", "2026-06-01", "8", "FULL DAY")), "12",
+        )
+        rule.setContent { JobActiveUserContent(PageState.Ready(page.copy(users = JobActiveUsers(listOf(twice)))), "op-op-al", onBack = {}) }
+        for (day in listOf("Tuesday, 8 December 2026", "Monday, 1 June 2026")) {
+            rule.onNodeWithTag("projectActiveOperative.page").performScrollToNode(hasText(day))
+            rule.onNodeWithText(day).assertIsDisplayed()
+        }
     }
 
     @Test fun someoneNoLongerBookedSaysSo() {
