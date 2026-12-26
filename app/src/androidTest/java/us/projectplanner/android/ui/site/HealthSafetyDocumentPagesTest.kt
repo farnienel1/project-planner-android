@@ -51,7 +51,7 @@ class HealthSafetyDocumentPagesTest {
         "R1", "Roof RAMS", "Roofing", "2", "Active", 1_000, "1 Dec 2026", "roof.pdf", "https://files.test/rams.pdf",
         uploadedTimeText = "1 Dec 2026, 09:00", reviewText = "1 Dec 2027", active = true,
     )
-    private val other = HsOtherView("O1", "COSHH", null, "site_wide", 1_000, "1 Dec 2026", null, null, uploadedTimeText = "1 Dec 2026, 09:00", issuableToClient = true)
+    private val other = HsOtherView("O1", "COSHH", null, "site_wide", 1_000, "1 Dec 2026", null, null, uploadedTimeText = "1 Dec 2026, 09:00", categoryText = "Site Wide", issuableLabel = "Issuable to client", issuableToClient = true)
     private val done = mutableListOf<String>()
     private val actions = HsDocumentActions(
         onClose = { done += "close" }, onOpen = { done += "open ${it.ref} ${it.title} ${it.noun}" }, onShare = { done += "share ${it.file.ref} ${it.file.noun} ${it.name}" },

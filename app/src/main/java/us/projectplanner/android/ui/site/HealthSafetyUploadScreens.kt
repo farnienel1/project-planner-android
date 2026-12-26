@@ -274,8 +274,8 @@ private fun Details(form: HsUploadForm, page: HsUploadPage, enabled: Boolean, ac
                     Field(form.title, R.string.hsu_document_title, R.string.hsu_other_example, "hsUpload.name", enabled) { text -> actions.edit { it.copy(title = text) } }
                     Field(form.trade.orEmpty(), R.string.hsu_trade, R.string.hsu_optional, "hsUpload.trade", enabled) { text -> actions.edit { it.copy(trade = text) } }
                     Choice(
-                        stringResource(R.string.hsu_category), categoryText(form.category),
-                        HS_DOCUMENT_CATEGORIES.map { StaffTradeType(it, categoryText(it)) }, "hsUpload.category", enabled,
+                        stringResource(R.string.hsu_category), page.categories.firstOrNull { it.value == form.category }?.label.orEmpty(),
+                        page.categories, "hsUpload.category", enabled,
                     ) { category -> actions.edit { it.copy(category = category) } }
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -283,7 +283,7 @@ private fun Details(form: HsUploadForm, page: HsUploadPage, enabled: Boolean, ac
                             .testTag("hsUpload.issuable"),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(stringResource(R.string.hsu_issuable), style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink, modifier = Modifier.weight(1f))
+                        Text(page.issuableLabel, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink, modifier = Modifier.weight(1f))
                         Spacer(Modifier.width(8.dp))
                         PPSwitch(checked = form.issuableToClient, onCheckedChange = null, enabled = enabled)
                     }

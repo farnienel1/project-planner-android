@@ -31,6 +31,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.FakeSink
@@ -134,7 +135,14 @@ class SiteAuditSenderTest {
         "canEditSiteAudit" to { a -> JsonPrimitive(mayEdit && a[0].jsonObject["createdByUserId"] == text("u1")) },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> text("Connect to the internet to change this") },
         "EDIT_OF_MISSING_DOCUMENT_MESSAGE" to { _ -> text("This was deleted on another device.") },
-        "siteAuditEditError" to { a -> if (a[0].jsonObject["next"]!!.jsonObject["items"]!!.jsonArray.any { it.jsonObject["title"] == text("") }) text("Each photo needs a title before the audit can be saved.") else JsonNull },
+        "siteAuditEditError" to { a ->
+            val (opened, next) = listOf("opened", "next").map { a[0].jsonObject[it]!!.jsonObject["items"]!!.jsonArray }
+            when {
+                next.isEmpty() && opened.isNotEmpty() -> text(noPhotos)
+                next.any { it.jsonObject["title"] == text("") } -> text("Each photo needs a title before the audit can be saved.")
+                else -> JsonNull
+            }
+        },
         // As the contract samples "with the photos: …" (web `siteAuditEdit.samples.ts`), for the title and the photo of an item.
         "siteAuditEditFields" to { a ->
             val i = a[0].jsonObject.also { changesAsked += it }
@@ -162,7 +170,11 @@ class SiteAuditSenderTest {
                 if (title != i["opened"]!!.jsonObject["customTitle"]) put("customTitle", title)
                 if (before.keys.any { it !in now } || changes.values.any { it.isNotEmpty() }) put("items", JsonArray(kept + added))
             }
-            obj("fields" to JsonObject(fields), "dateKey" to if (day == i["opened"]!!.jsonObject["dateKey"]) JsonNull else day, "droppedItemIds" to JsonArray(dropped))
+            val emptied = (fields["items"] as? JsonArray)?.isEmpty() == true && stored.isNotEmpty()
+            JsonObject(
+                obj("fields" to JsonObject(fields), "dateKey" to if (day == i["opened"]!!.jsonObject["dateKey"]) JsonNull else day, "droppedItemIds" to JsonArray(dropped)) +
+                    if (emptied) mapOf("error" to text(noPhotos)) else emptyMap(),
+            )
         },
         "siteAuditDroppedItemsText" to { a -> if (a[0].jsonArray.isEmpty()) JsonNull else text(tookOff) },
     ) - unanswered
@@ -171,6 +183,7 @@ class SiteAuditSenderTest {
 
     /** What `siteAuditEditFields` was asked. */
     private val changesAsked = mutableListOf<JsonObject>()
+    private val noPhotos = "Add at least one photo."
     private val tookOff = "Somebody else took off an item you changed, so your change to it was not saved. The rest was saved."
 
     /** The functions the rulebook gives no answer for. */
@@ -649,6 +662,22 @@ class SiteAuditSenderTest {
         val next = form.copy(items = listOf(form.items[0].copy(title = "Fire door"), form.items[1].copy(title = "Skylight")))
         assertEquals(SiteAuditSubmit.SavedExcept(tookOff), words.sender.change(session, openedAudit, next))
         assertEquals(listOf("I1" to "Fire door"), words.writtenItems().map { it["id"] to it["title"] })
+    }
+
+    /**
+     * 1.190.0: a saved audit keeps at least one photo. The form cannot take off its last one, and two people who each take off
+     * a different one of the last two are told instead of leaving an audit with none; nothing is written.
+     */
+    @Test fun anAuditIsNeverLeftWithoutAPhoto() = runTest {
+        val r = changing(this)
+        val emptied = form.copy(items = emptyList())
+        assertEquals(Answered<String>(noPhotos), r.sender.problem(emptied, openedAudit))
+        assertEquals(SiteAuditSubmit.Refused(noPhotos), r.sender.change(session, openedAudit, emptied))
+        assertTrue("refused before anything is read", changesAsked.isEmpty())
+        // A colleague took off I2 meanwhile, and this person I1.
+        val both = changing(this, savedRow)
+        assertEquals(SiteAuditSubmit.Refused(noPhotos), both.sender.change(session, openedAudit, form.copy(items = form.items.drop(1))))
+        assertTrue(both.sink.committedUpdates.isEmpty() && r.sink.committedUpdates.isEmpty())
     }
 
     /** The rule is given every item as the form opened and as it stands: a photo's time only for one taken in this form. */

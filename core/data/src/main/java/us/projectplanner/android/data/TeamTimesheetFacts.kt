@@ -45,6 +45,8 @@ internal sealed interface TeamBookings {
         val from: String,
         /** The server gave them; only then can they say that a signed sheet's bookings changed. */
         val answered: Boolean,
+        /** Whose change of employment type has no day any calendar has ([payTypeUnread]): their pay was not read. */
+        val payUnread: Set<String> = emptySet(),
     ) : TeamBookings {
         /**
          * [members] with the employment their pay profile holds while `privatePay` is on: without it a PAYE person reads as
@@ -71,11 +73,18 @@ internal data class TeamSheet(val documentId: String, val data: JsonObject, val 
  * - its figures ([figures]): `timesheetRowFigures` over `timesheetTotals` (`decided`) of `timesheetPayrollLines`. A pay run
  *   that starts before the loaded bookings has none, never "Hrs 0".
  *
+ * With a stored date no calendar has (1.190.0) neither is worked out: in the bookings for nobody, in a person's change of
+ * employment type for them, on a sheet (`datesUnread`) for that sheet's figures.
+ *
  * Reads and shapes only; null means the engine had no answer.
  */
 internal class TeamTimesheetFacts(private val engine: RulebookEngine, private val org: OrganizationData, private val session: Session) {
     private val zone = session.timeZone
     private val builder = PayrunSnapshotBuilder(engine, zone)
+    private val figureReads = FigureReads(engine)
+
+    /** Everyone on the roster ([TeamBookings.Ready.people]) and whose pay was not read ([TeamBookings.Ready.payUnread]). */
+    private data class People(val rows: List<JsonObject>, val payUnread: Set<String>)
 
     /** The company's live bookings and jobs ([OrganizationData]) with everyone's pay, from [profiles]. Waits first. */
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -86,27 +95,31 @@ internal class TeamTimesheetFacts(private val engine: RulebookEngine, private va
             .distinctUntilChanged()
     }
 
-    private suspend fun people(b: PayData.Base, pay: RosterPayProfiles): List<JsonObject>? {
+    private suspend fun people(b: PayData.Base, pay: RosterPayProfiles): People? {
         val bySubject = when (pay) {
             RosterPayProfiles.Off -> null
             is RosterPayProfiles.Read -> pay.bySubject
             else -> return null
         }
-        return builder.people(b.users, bySubject, session.organizationId, b.organization.text("creatorUserId"), organizationAnnualLeaveDefaultsMap(b.organization))
+        val rows = builder.people(b.users, bySubject, session.organizationId, b.organization.text("creatorUserId"), organizationAnnualLeaveDefaultsMap(b.organization)) ?: return null
+        val unread = builder.payTypeUnread(b.users, bySubject) ?: return null
+        return People(rows, b.users.filterIndexed { i, _ -> unread[i] }.mapNotNull { it.text("id") }.toSet())
     }
 
-    private suspend fun ready(lists: List<Live?>, pay: RosterPayProfiles, people: List<JsonObject>?): TeamBookings {
+    private suspend fun ready(lists: List<Live?>, pay: RosterPayProfiles, people: People?): TeamBookings {
         if (pay == RosterPayProfiles.RulesUnavailable || lists.any { it is Live.RulesUnavailable }) return TeamBookings.RulesUnavailable
         val rows = lists.filterIsInstance<Live.Rows>()
         // Unread pay is never read as "no pay": a PAYE person's day would be on the sheet.
         val failed = pay is RosterPayProfiles.Unavailable || rows.any { it.failedSources > 0 }
         if (failed || rows.size < lists.size || pay is RosterPayProfiles.Loading || pay is RosterPayProfiles.SwitchLoading) return TeamBookings.Waiting(failed)
         val (labour, site, jobs) = rows
+        if (figureReads.datesUnread("bookings" to labour, "managerSiteBookings" to site) ?: return TeamBookings.RulesUnavailable) return TeamBookings.Waiting(failed = true)
         val from = engine.bookingsHeldFrom(listOf(labour, site), zone) ?: return TeamBookings.RulesUnavailable
         return TeamBookings.Ready(
-            labour.items, site.items, jobs.items, people ?: return TeamBookings.RulesUnavailable, (pay as? RosterPayProfiles.Read)?.bySubject,
+            labour.items, site.items, jobs.items, (people ?: return TeamBookings.RulesUnavailable).rows, (pay as? RosterPayProfiles.Read)?.bySubject,
             from = from.value ?: return TeamBookings.Waiting(failed = false),
             answered = rows.all { it.serverAnswered },
+            payUnread = people.payUnread,
         )
     }
 
@@ -118,7 +131,7 @@ internal class TeamTimesheetFacts(private val engine: RulebookEngine, private va
 
     /** The booking change of each of [sheets] that has one, by document id. [scanFrom] is [scanFrom]'s answer. */
     suspend fun changes(b: PayData.Base, live: TeamBookings.Ready, sheets: List<TeamSheet>, scanFrom: String): Map<String, JsonObject>? {
-        val recent = sheets.filter { it.start >= scanFrom }
+        val recent = sheets.filter { it.start >= scanFrom && it.personId !in live.payUnread }
         if (!live.answered || recent.isEmpty()) return emptyMap()
         val answer = builder.bookingChanges(
             stored = recent.map { StoredDocument(it.documentId, it.data) }, people = live.people, profiles = live.profiles, organization = b.organization,
@@ -136,7 +149,7 @@ internal class TeamTimesheetFacts(private val engine: RulebookEngine, private va
     suspend fun figures(b: PayData.Base, live: TeamBookings.Ready, sheets: List<TeamSheet>, currency: String): Map<String, String>? {
         if (!live.answered) return emptyMap()
         val roster = (builder.withPay(live.people, live.profiles) ?: return null).associateBy { it.text("id") }
-        val held = sheets.mapNotNull { sheet -> roster[sheet.personId]?.takeIf { live.from <= sheet.start }?.let { sheet to OwnTimesheetLabour.timesheetPerson(it) } }
+        val held = sheets.mapNotNull { sheet -> roster[sheet.personId]?.takeIf { live.from <= sheet.start && sheet.personId !in live.payUnread }?.let { sheet to OwnTimesheetLabour.timesheetPerson(it) } }
         if (held.isEmpty()) return emptyMap()
         val policyState = engine.parsePayrollTimePolicyState(b.organization, zone) ?: return null
         val labour = live.labour.groupBy { filed(it.text("operativeId")) }
@@ -170,7 +183,7 @@ internal class TeamTimesheetFacts(private val engine: RulebookEngine, private va
             listOf("priceWorkEntries", "expenseEntries").flatMap { (sheet[it] as? JsonArray).orEmpty() }.mapNotNull { it as? JsonObject }
         }) ?: return null
         val days = engine.timesheetDaysEach(held.map { (sheet, person) -> person to DayKeyRange(sheet.start, sheet.end) }, zone) ?: return null
-        val worked = held.indices.filter { lines[it].flag("calculationFailed") != true }
+        val worked = held.indices.filter { lines[it].flag("calculationFailed") != true && loaded[it].flag("datesUnread") != true }
         val totals = engine.timesheetTotalsEach(worked.map { i ->
             JsonObject(buildMap {
                 put("sheet", loaded[i])

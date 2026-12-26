@@ -72,6 +72,7 @@ import us.projectplanner.android.data.ToolboxIssueOutcome
 import us.projectplanner.android.data.ToolboxIssuer
 import us.projectplanner.android.rulebook.ToolboxPeopleGroup
 import us.projectplanner.android.rulebook.ToolboxPickerTalk
+import us.projectplanner.android.rulebook.ToolboxTalkRowFacts
 import us.projectplanner.android.rulebook.ToolboxTalkPicker
 import us.projectplanner.android.rulebook.ToolboxScheduleChoice
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
@@ -554,8 +555,8 @@ internal fun LazyListScope.toolboxLibraryItems(
 private fun LibraryTalkRow(talk: ToolboxPickerTalk, facts: ToolboxTalkRowFacts, tag: String, end: @Composable () -> Unit) {
     val stacked = LocalDensity.current.fontScale > 1.3f
     val status = @Composable {
-        if (facts.approved) HsBadge(stringResource(R.string.hsd_approved), Icons.Rounded.CheckCircle, HS.Green, HS.GreenBg)
-        else HsBadge(stringResource(R.string.hsd_draft), Icons.Rounded.Edit, HS.Amber, HS.AmberBg)
+        if (facts.approved) HsBadge(facts.statusText, Icons.Rounded.CheckCircle, HS.Green, HS.GreenBg)
+        else HsBadge(facts.statusText, Icons.Rounded.Edit, HS.Amber, HS.AmberBg)
     }
     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
         Row(verticalAlignment = Alignment.Top) {

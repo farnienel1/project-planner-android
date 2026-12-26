@@ -22,8 +22,10 @@ import us.projectplanner.android.rulebook.ToolboxSignerCopy
 import us.projectplanner.android.rulebook.dayAndTimeTextEach
 import us.projectplanner.android.rulebook.dayKeyTextEach
 import us.projectplanner.android.rulebook.flag
+import us.projectplanner.android.rulebook.healthSafetyCategoryTexts
 import us.projectplanner.android.rulebook.healthSafetyDocumentIds
 import us.projectplanner.android.rulebook.healthSafetyHubStats
+import us.projectplanner.android.rulebook.healthSafetyIssuableText
 import us.projectplanner.android.rulebook.healthSafetyIssueStatuses
 import us.projectplanner.android.rulebook.healthSafetySignedOfflineLabel
 import us.projectplanner.android.rulebook.normalizeDocumentIds
@@ -172,10 +174,13 @@ data class HsRamsView(
     val active: Boolean,
 )
 
-/** Another H&S document (safe isolation, COSHH, permits…). [uploadedText] and [uploadedTimeText] as on [HsRamsView]. */
+/**
+ * Another H&S document (safe isolation, COSHH, permits…). [uploadedText] and [uploadedTimeText] as on [HsRamsView].
+ * [categoryText]: `healthSafetyCategoryText`; [issuableLabel]: `HEALTH_SAFETY_ISSUABLE_TEXT`.
+ */
 data class HsOtherView(
     val id: String, val title: String, val trade: String?, val category: String, val uploadedAtMs: Long?, val uploadedText: String?, val fileName: String?, val url: String?,
-    val uploadedTimeText: String? = null, val issuableToClient: Boolean = false,
+    val uploadedTimeText: String? = null, val issuableToClient: Boolean = false, val categoryText: String = "", val issuableLabel: String = "",
 )
 
 /** A talk still waiting for its time: "Scheduled for 17 Dec 2026, 08:00", "3 recipients" (`toolboxScheduledTalks`). */
@@ -401,6 +406,8 @@ class HealthSafetyData(
                 reviewText = momentTexts[issues.size + uploads.size + index].ifEmpty { null },
             )
         }
+        val categoryTexts = engine.healthSafetyCategoryTexts(otherRows.map { it.text("category").orEmpty() }) ?: return Built(SiteState.RulesUnavailable)
+        val issuableLabel = if (otherRows.isEmpty()) "" else engine.healthSafetyIssuableText() ?: return Built(SiteState.RulesUnavailable)
         val otherViews = otherRows.mapIndexed { index, row ->
             HsOtherView(
                 id = row.text("id").orEmpty(),
@@ -413,6 +420,8 @@ class HealthSafetyData(
                 url = urls[ramsRows.size + index],
                 uploadedTimeText = uploadTimes[ramsRows.size + index].ifEmpty { null },
                 issuableToClient = (row["issuableToClient"] as? JsonPrimitive)?.booleanOrNull == true,
+                categoryText = categoryTexts[index],
+                issuableLabel = issuableLabel,
             )
         }
         val page = SiteState.Ready(

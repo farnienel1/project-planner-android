@@ -42,6 +42,7 @@ import us.projectplanner.android.rulebook.ToolboxPickerGroup
 import us.projectplanner.android.rulebook.ToolboxPickerTalk
 import us.projectplanner.android.rulebook.ToolboxSignerCopy
 import us.projectplanner.android.rulebook.ToolboxTalkPicker
+import us.projectplanner.android.rulebook.ToolboxTalkRowFacts
 import us.projectplanner.android.ui.OnPhone
 import us.projectplanner.android.ui.SmallPhoneSize
 import us.projectplanner.android.ui.assertTextNotCut
@@ -80,7 +81,7 @@ class HealthSafetyContentTest {
         operativeMode = false,
         issues = listOf(HsIssueView("I1", "Ladders", "T1", null, false, "2026-12-07", null, "7 Dec 2026", null, "complete", 2)),
         rams = listOf(HsRamsView("R1", "Roof RAMS", "Roofing", "2", "Active", 1796115600000, "1 Dec 2026", null, "https://files.test/rams.pdf", active = true)),
-        others = listOf(HsOtherView("O1", "COSHH", null, "site_wide", null, null, null, null)),
+        others = listOf(HsOtherView("O1", "COSHH", null, "site_wide", null, null, null, null, categoryText = "Site Wide")),
         signerCopy = ToolboxSignerCopy("Open to sign", "View signed", "Assigned to me", "Sign now"),
     )
 
@@ -507,7 +508,7 @@ class HealthSafetyContentTest {
     @Composable
     private fun Library(list: ToolboxTalkPicker = picker, incomplete: Boolean = false, facts: Map<String, ToolboxTalkRowFacts> = emptyMap()) = HealthSafetyContent(
         PageState.Ready(managerPage), "projects", "library", onTab = {}, onBack = {}, onOpenFile = {},
-        library = HsLibraryTab(PageState.Ready(ToolboxLibraryPage(list, incomplete, facts)), browse, onBrowse = { browse = it(browse) }, onIssue = { issuedFromLibrary += it.id }),
+        library = HsLibraryTab(PageState.Ready(ToolboxLibraryPage(list.copy(facts = facts), incomplete)), browse, onBrowse = { browse = it(browse) }, onIssue = { issuedFromLibrary += it.id }),
     )
 
     /** iOS `managerLibrary`: search, a chip a trade, the talks under their headings, each opening its page or issued from its row. */
@@ -527,8 +528,8 @@ class HealthSafetyContentTest {
     }
 
     private val rowFacts = mapOf(
-        "TBT-GEN-001" to ToolboxTalkRowFacts("Use ladders safely", "General", approved = true, uploaded = false),
-        "up-1" to ToolboxTalkRowFacts("Our own rules for hot works", "Roofing", approved = false, uploaded = true),
+        "TBT-GEN-001" to ToolboxTalkRowFacts("Use ladders safely", "General", "Approved", approved = true, uploaded = false),
+        "up-1" to ToolboxTalkRowFacts("Our own rules for hot works", "Roofing", "Draft", approved = false, uploaded = true),
     )
 
     /** iOS `HSLibraryRow`: the purpose, the reference, the trade, "Approved" or "Draft" and "Your upload". */

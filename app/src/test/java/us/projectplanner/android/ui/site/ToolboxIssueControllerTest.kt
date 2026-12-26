@@ -42,6 +42,7 @@ import us.projectplanner.android.rulebook.RamsSignatureCopy
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.ToolboxPeopleSources
 import us.projectplanner.android.rulebook.ToolboxPickerTalk
+import us.projectplanner.android.rulebook.ToolboxTalkRowFacts
 import us.projectplanner.android.rulebook.ToolboxScheduleChoice
 import us.projectplanner.android.ui.components.PageState
 import java.io.File
@@ -72,15 +73,12 @@ class ToolboxIssueControllerTest {
             return RuleAnswer.Value(when (function) {
                 "TOOLBOX_ISSUE_COPY" -> COPY
                 "TOOLBOX_LIVE_CHIP" -> JsonPrimitive("Live")
-                "toolboxTalkPicker" -> sample(function, "every talk")
+                "toolboxTalkPicker" -> sample(function, if (word("search") == "draft") "P667: a draft upload" else "every talk")
                 "toolboxTalkById" -> when (word("talkId")) {
                     "TBT-GEN-001" -> sample(function, "tbt-gen-001")
                     "up-1" -> sample(function, "up-1")
                     else -> JsonNull
                 }
-                "toolboxTalksForJob" -> Json.parseToJsonElement(JOB_TALKS)
-                "toolboxTalkTradeText" -> JsonPrimitive((input["trades"] as? JsonArray)?.joinToString { it.jsonPrimitive.content }?.ifEmpty { null } ?: "General")
-                "toolboxTalkDetailText" -> JsonPrimitive("TBT-GEN-001 · library · General")
                 "storedFileTarget" -> JsonObject(mapOf("kind" to JsonPrimitive("url"), "url" to args[0]))
                 "toolboxTalkRecipientChoices" -> sample(function, if (word("trade") == "Live") "only the people booked" else if (input["alreadySentUserIds"] != JsonArray(emptyList())) "sending to more people" else "everyone")
                 "RAMS_SIGNATURE_COPY" -> Json.parseToJsonElement("""{"button":"Send for signatures","heading":"Send RAMS for signatures","intro":"Choose everyone."}""")
@@ -150,24 +148,18 @@ class ToolboxIssueControllerTest {
         assertEquals(listOf("", null), listOf(c.form.value?.talkSearch, c.form.value?.talkTrade))
     }
 
-    /** iOS `HSLibraryRow`: the purpose, trade and status of the job's talks, read once and not for every letter typed. */
+    /** iOS `HSLibraryRow`: the purpose, trade and status of each talk, from the rows of the list itself. */
     @Test fun theLibraryRowsSayWhatEachTalkIsFor() = runTest(UnconfinedTestDispatcher()) {
         val engine = Canned()
         val c = controller(engine)
         backgroundScope.launch { c.libraryPage.collect { } }
-        fun facts() = (c.libraryPage.value as PageState.Ready).value.facts
-        val expected = mapOf(
-            "TBT-GEN-001" to ToolboxTalkRowFacts("Why: Ladders", "General", approved = true, uploaded = false),
-            "TBT-GEN-002" to ToolboxTalkRowFacts("", "General", approved = true, uploaded = false),
-            "up-1" to ToolboxTalkRowFacts("Our own", "Roofing", approved = false, uploaded = true),
-        )
-        assertEquals(expected, facts())
-        val talks = engine.asked.single { it.first == "toolboxTalksForJob" }.second
-        assertEquals(listOf(stored, empty), listOf("storedTalks", "platformTalks").map { talks[it] })
-        assertEquals("a trade line shared by two talks is asked for once", 2, engine.asked.count { it.first == "toolboxTalkTradeText" })
-        c.editBrowse { it.copy(search = "hot") }
-        assertEquals(expected, facts())
-        assertEquals(1, engine.asked.count { it.first == "toolboxTalksForJob" })
+        fun facts() = (c.libraryPage.value as PageState.Ready).value.picker.facts
+        assertEquals(ToolboxTalkRowFacts("Why: Ladders", "General", "Approved", approved = true, uploaded = false), facts()["TBT-GEN-001"])
+        assertEquals(ToolboxTalkRowFacts("Why: Untitled", "General", "Approved", approved = true, uploaded = true), facts()["up-1"])
+        assertEquals("every talk listed has its row", 5, facts().size)
+        c.editBrowse { it.copy(search = "draft") }
+        assertEquals(ToolboxTalkRowFacts("", "General", "Draft", approved = false, uploaded = true), facts()["up-2"])
+        assertEquals("one question a list", 2, engine.asked.count { it.first.startsWith("toolboxTalk") })
     }
 
     @Test fun aTalkOpensItsOwnPageAndIsIssuedFromIt() = runTest(UnconfinedTestDispatcher()) {
@@ -198,12 +190,12 @@ class ToolboxIssueControllerTest {
     }
 
     @Test fun theLibraryTabWithoutTheRulesSaysSo() = runTest(UnconfinedTestDispatcher()) {
-        for (function in listOf("toolboxTalkPicker", "toolboxTalksForJob", "toolboxTalkById", "toolboxTalkTradeText", "toolboxTalkDetailText", "storedFileTarget")) {
+        for (function in listOf("toolboxTalkPicker", "toolboxTalkById", "storedFileTarget")) {
             val c = controller(Canned(silent = setOf(function)))
             backgroundScope.launch { c.libraryPage.collect { } }
             backgroundScope.launch { c.talkPage.collect { } }
             c.editBrowse { it.copy(openTalkId = "up-1") }
-            assertEquals(function, PageState.RulesUnavailable, if (function in setOf("toolboxTalkPicker", "toolboxTalksForJob")) c.libraryPage.value else c.talkPage.value)
+            assertEquals(function, PageState.RulesUnavailable, if (function == "toolboxTalkPicker") c.libraryPage.value else c.talkPage.value)
         }
     }
 
@@ -495,11 +487,6 @@ class ToolboxIssueControllerTest {
             Json.parseToJsonElement(File("../core/rulebook/src/androidTest/assets/CrossPlatformContract.json").readText())
                 .jsonObject["ruleCalls"]!!.jsonArray.map { it.jsonObject }
         }
-
-        /** `toolboxTalksForJob`'s rows, down to the fields a Library row reads. */
-        const val JOB_TALKS = """[{"id":"TBT-GEN-001","purpose":"Why: Ladders","status":"approved","source":"library","isGeneral":true,"trades":[]},
-            {"id":"TBT-GEN-002","status":"approved","source":"library","isGeneral":true,"trades":[]},
-            {"id":"up-1","purpose":"Our own","status":"draft","source":"uploaded","isGeneral":false,"trades":["Roofing"]}]"""
 
         /** `TOOLBOX_ISSUE_COPY` as packed, its sentences shortened (core/rulebook ToolboxIssueRulesTest reads the real one). */
         val COPY: JsonElement = Json.parseToJsonElement(

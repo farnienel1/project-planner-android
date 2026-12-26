@@ -116,9 +116,9 @@ internal fun OtherDocumentContent(doc: HsOtherView, actions: HsDocumentActions) 
     name = doc.title, fileName = doc.fileName, noFileName = stringResource(R.string.hsd_other_page), badge = null,
     details = listOfNotNull(
         stringResource(R.string.hsd_trade) to (doc.trade ?: stringResource(R.string.hs_general)),
-        stringResource(R.string.hsd_category) to categoryText(doc.category),
+        stringResource(R.string.hsd_category) to doc.categoryText,
         doc.uploadedTimeText?.let { stringResource(R.string.hsd_uploaded) to it },
-        stringResource(R.string.hsd_issuable) to stringResource(if (doc.issuableToClient) R.string.hsd_yes else R.string.hsd_no),
+        doc.issuableLabel to stringResource(if (doc.issuableToClient) R.string.hsd_yes else R.string.hsd_no),
     ),
     url = doc.url, documentId = doc.id, noFile = stringResource(R.string.hsd_no_file_other), shareName = "HS-Document.pdf",
     preview = stringResource(R.string.hsd_preview_document), noun = stringResource(R.string.viewer_noun_document), actions = actions,

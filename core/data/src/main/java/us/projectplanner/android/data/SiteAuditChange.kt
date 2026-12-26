@@ -42,8 +42,11 @@ internal fun siteAuditItemRow(item: SiteAuditDraftItem, link: String, at: (Long)
     ),
 )
 
-/** What saving a change writes, and [dropped]: the rulebook's words when somebody else took off an item this person changed. */
-internal class SiteAuditChange(val write: RulebookWrite, val dropped: String?)
+/**
+ * What saving a change writes, and [dropped]: the rulebook's words when somebody else took off an item this person changed.
+ * [refused]: the rulebook's words when nothing may be written, since the audit would be left without a photo.
+ */
+internal class SiteAuditChange(val write: RulebookWrite, val dropped: String?, val refused: String? = null)
 
 /**
  * What saving [next] writes over the audit as it is [stored] now; [opened]: as the form opened it, each new photo of [next]
@@ -54,6 +57,7 @@ internal suspend fun RulebookEngine.siteAuditChange(session: Session, stored: Js
     val change = siteAuditEditFields(
         opened.id, stored, opened.edit(), next.edit(), session.userDocument, opened.items.map { it.withPhoto() }, next.items.map { it.withPhoto() },
     ) ?: return null
+    change.error?.let { return SiteAuditChange(RulebookWrite(JsonObject(emptyMap())), dropped = null, refused = it) }
     val fields = change.fields.toMutableMap()
     change.dateKey?.let { fields["date"] = instant(organizationDayStartMs(it, session.timeZone) ?: return null) }
     val dropped = siteAuditDroppedItemsText(change.droppedItemIds) ?: return null

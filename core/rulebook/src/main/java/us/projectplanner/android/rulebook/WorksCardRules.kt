@@ -118,7 +118,7 @@ suspend fun RulebookEngine.selfBookingSearchPlaceholder(): String? = constant("S
 /** `SELF_BOOKING_NO_OWN_JOBS_MESSAGE`: what [SelfBookingPlaceSearch.ownJobsMessage] says. Null: no answer. */
 suspend fun RulebookEngine.selfBookingNoOwnJobsMessage(): String? = constant("SELF_BOOKING_NO_OWN_JOBS_MESSAGE").valueOrNull().asText()
 
-/** What one job card shows, all from the rulebook. */
+/** What one job card shows, all from the rulebook (`worksCards`). */
 data class WorksCard(
     /** `jobWorkStatus`: `active`, `upcoming`, `completed` or `inactive`. */
     val status: String,
@@ -134,24 +134,30 @@ data class WorksCard(
     val manager: String,
 )
 
-/**
- * The most roster JSON, in characters, one trip of `jobManagerDisplayName` calls may carry. Every call carries the whole roster
- * (there is no list-level export yet: known issue #12, proposal P29), so the roster's size sets how many jobs go per trip.
- */
-const val MANAGER_NAMES_CHARS_PER_TRIP = SHARED_ARGUMENT_CHARS_PER_TRIP
+/** One row of `worksCards`' answer; null when it is not as the rulebook writes it. */
+private fun worksCardOf(row: JsonElement): WorksCard? {
+    val card = row as? JsonObject ?: return null
+    val deadline = card["deadline"] as? JsonObject ?: return null
+    val type = card["type"] as? JsonObject ?: return null
+    return WorksCard(
+        status = card["status"].asText() ?: return null,
+        progress = card["progress"].asInt() ?: return null,
+        deadlineLabel = deadline["label"].asText() ?: return null,
+        deadlineTone = deadline["tone"].asText() ?: return null,
+        typeLabel = type["label"].asText() ?: return null,
+        typeSwatch = type["swatch"].asText() ?: return null,
+        manager = card["managerName"].asText() ?: return null,
+    )
+}
 
-/** How many `jobManagerDisplayName` calls go in one trip for a roster of [rosterChars] characters (at least one). */
-fun managerNamesPerTrip(rosterChars: Int): Int = tripSizeCarrying(rosterChars)
-
 /**
- * Every card of a list (`jobWorkStatus`, `worksCardProgress`, `worksCardDeadline`, `jobTypeDisplay` and
- * `jobManagerDisplayName` for each job), in [jobs] order. Null if any answer is missing.
+ * `worksCards({ jobs, roster, now, timeZone })` (RULEBOOK §21, 1.190.0, P29): every card of a list, in [jobs] order. The
+ * roster and the day are read once for the whole list, not once a card. Null if any answer is missing. iOS:
+ * `CanonicalBusinessEngine.worksCards`.
  *
- * Only the cards whose inputs are not in [cache] are asked (known issue #13): the three dated answers by the job's JSON
- * with [nowIso] and [timeZone], the type chip by the job's JSON, the manager line by the job's JSON with [roster]. Those
- * are exactly the arguments each call carries, so a kept answer is the rulebook's own answer to the same call. Without a
- * cache every card is asked, as before. The job-only calls go [READ_EACH_PER_TRIP] to a trip. The manager names go in
- * their own trips, as many as keep roster × calls under [MANAGER_NAMES_CHARS_PER_TRIP] ([managerNamesPerTrip]).
+ * Only the cards whose inputs are not in [cache] are asked (known issue #13): a card is kept by its job's JSON, for one
+ * [nowIso], [timeZone] and [roster]. Those are exactly the inputs the rule takes for that card, so a kept card is the
+ * rulebook's own. Without a cache every card is asked. A very long list goes [READ_EACH_PER_TRIP] jobs to a call.
  */
 suspend fun RulebookEngine.worksCards(
     jobs: List<JsonObject>,
@@ -161,51 +167,25 @@ suspend fun RulebookEngine.worksCards(
     cache: WorksListAnswerCache = WorksListAnswerCache(),
 ): List<WorksCard>? {
     if (jobs.isEmpty()) return emptyList()
-    val now = JsonPrimitive(nowIso)
-    val zone = JsonPrimitive(timeZone)
     val held = cache.held(jobs, nowIso, timeZone, roster)
-    val datedMissing = jobs.filter { it !in held.dated }.distinct()
-    val typeMissing = jobs.filter { it !in held.types }.distinct()
-    val managerMissing = jobs.filter { it !in held.managers }.distinct()
-    val calls = datedMissing.flatMap { job ->
-        listOf(
-            RuleCall("jobWorkStatus", args(job, now, zone)),
-            RuleCall("worksCardProgress", args(job, now, zone)),
-            RuleCall("worksCardDeadline", args(job, now, zone)),
-        )
-    } + typeMissing.map { job -> RuleCall("jobTypeDisplay", args(job)) }
-    val answers = batchInTrips(calls)
-    if (answers.size != calls.size) return null
-    val managerAnswers = batchInTrips(
-        managerMissing.map { job -> RuleCall("jobManagerDisplayName", args(job, roster)) },
-        perTrip = managerNamesPerTrip(roster.toString().length),
-    )
-    if (managerAnswers.size != managerMissing.size) return null
-    // Every new answer is read before any is kept: one missing answer fails the list as it always has.
-    val dated = HashMap(held.dated)
-    datedMissing.forEachIndexed { index, job ->
-        val one = answers.subList(index * 3, index * 3 + 3)
-        val deadline = one[2].valueOrNull() as? JsonObject ?: return null
-        dated[job] = DatedCard(
-            status = one[0].valueOrNull().asText() ?: return null,
-            progress = one[1].valueOrNull().asInt() ?: return null,
-            deadlineLabel = deadline["label"].asText() ?: return null,
-            deadlineTone = deadline["tone"].asText() ?: return null,
-        )
+    val calls = jobs.filter { it !in held.cards }.distinct().chunked(READ_EACH_PER_TRIP)
+    val answers = batchInTrips(calls.map { some ->
+        RuleCall("worksCards", args(JsonObject(mapOf(
+            "jobs" to JsonArray(some),
+            "roster" to roster,
+            "now" to JsonPrimitive(nowIso),
+            "timeZone" to JsonPrimitive(timeZone),
+        ))))
+    }, perTrip = 1)
+    // Every new card is read before any is kept: one missing answer fails the list.
+    val cards = HashMap(held.cards)
+    calls.forEachIndexed { index, some ->
+        val rows = answers[index].valueOrNull() as? JsonArray ?: return null
+        if (rows.size != some.size) return null
+        some.forEachIndexed { i, job -> cards[job] = worksCardOf(rows[i]) ?: return null }
     }
-    val types = HashMap(held.types)
-    typeMissing.forEachIndexed { index, job ->
-        val type = answers[datedMissing.size * 3 + index].valueOrNull() as? JsonObject ?: return null
-        types[job] = TypeChip(label = type["label"].asText() ?: return null, swatch = type["swatch"].asText() ?: return null)
-    }
-    val managers = HashMap(held.managers)
-    managerMissing.forEachIndexed { index, job -> managers[job] = managerAnswers[index].valueOrNull().asText() ?: return null }
-    cache.keep(held, dated, types, managers)
-    return jobs.map { job ->
-        val d = dated.getValue(job)
-        val t = types.getValue(job)
-        WorksCard(d.status, d.progress, d.deadlineLabel, d.deadlineTone, t.label, t.swatch, managers.getValue(job))
-    }
+    cache.keep(held, cards)
+    return jobs.map(cards::getValue)
 }
 
 /** `worksTabCounts` and `worksInTab` for `active`, `upcoming` and `completed` of one list of jobs. */
@@ -237,12 +217,6 @@ suspend fun RulebookEngine.worksTabs(
     return WorksTabs(counts, tabs).also { cache.keepTabs(key, it) }
 }
 
-/** `jobWorkStatus`, `worksCardProgress` and `worksCardDeadline` of one job: the card's answers that read the day. */
-internal data class DatedCard(val status: String, val progress: Int, val deadlineLabel: String, val deadlineTone: String)
-
-/** `jobTypeDisplay` of one job. */
-internal data class TypeChip(val label: String, val swatch: String)
-
 /**
  * The rulebook's answers for one Projects or Small works list, kept by the exact arguments they were asked with (known
  * issue #13). The Android twin of iOS `WorksListScreenCache` (`Project Planner/Core/WorksListScreenCache.swift`),
@@ -250,9 +224,9 @@ internal data class TypeChip(val label: String, val swatch: String)
  * asks for that job's card only.
  *
  * A pure memo: it never works out or changes an answer, it only hands back what the rulebook said for the same call.
- *  - The dated card answers are kept for one (`now`, `timeZone`): another moment (the organisation's midnight) or zone
- *    drops them all, so the ring, days chip and status roll over with the day.
- *  - The manager lines are kept for one roster: any change to the roster JSON drops them all.
+ *  - The cards are kept for one (`now`, `timeZone`, roster): another moment (the organisation's midnight), zone or roster
+ *    drops them all, so the ring, days chip and status roll over with the day and a renamed manager shows at once. The rule
+ *    answers a whole list in one call, so asking for them again is one call.
  *  - After each list, only the jobs of that list are kept, so it never holds more cards than the last list showed.
  *  - The tab answers keep the last [tabLists] lists of jobs (the list and the ⚙ picker), least recently used first out.
  *  - [openOrganization] with another organisation, and [clear], drop everything.
@@ -262,23 +236,15 @@ class WorksListAnswerCache(private val tabLists: Int = 4) {
     /** The arguments `worksTabCounts` / `worksInTab` share. */
     data class TabsKey(val jobs: List<JsonObject>, val nowIso: String, val timeZone: String)
 
+    /** What the cards were worked out from besides the job itself. */
+    internal data class CardsFor(val nowIso: String, val timeZone: String, val roster: JsonObject)
+
     /** What the cache held for one call of [worksCards], and the generation (moment, zone, roster) it belongs to. */
-    internal class Held(
-        val nowIso: String,
-        val timeZone: String,
-        val roster: JsonObject,
-        val jobs: Set<JsonObject>,
-        val dated: Map<JsonObject, DatedCard>,
-        val types: Map<JsonObject, TypeChip>,
-        val managers: Map<JsonObject, String>,
-    )
+    internal class Held(val cardsFor: CardsFor, val jobs: Set<JsonObject>, val cards: Map<JsonObject, WorksCard>)
 
     private var organizationId: String? = null
-    private var datedFor: Pair<String, String>? = null
-    private var managersFor: JsonObject? = null
-    private var dated: Map<JsonObject, DatedCard> = emptyMap()
-    private var types: Map<JsonObject, TypeChip> = emptyMap()
-    private var managers: Map<JsonObject, String> = emptyMap()
+    private var cardsFor: CardsFor? = null
+    private var cards: Map<JsonObject, WorksCard> = emptyMap()
     private val tabs = object : LinkedHashMap<TabsKey, WorksTabs>(tabLists, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<TabsKey, WorksTabs>?) = size > tabLists
     }
@@ -292,42 +258,27 @@ class WorksListAnswerCache(private val tabLists: Int = 4) {
     /** Drops every answer (sign-out, another organisation). */
     @Synchronized fun clear() {
         organizationId = null
-        datedFor = null
-        managersFor = null
-        dated = emptyMap()
-        types = emptyMap()
-        managers = emptyMap()
+        cardsFor = null
+        cards = emptyMap()
         tabs.clear()
     }
 
     /** How many cards are kept now (tests: the cache stays the size of the last list). */
-    @Synchronized fun cardsKept(): Int = maxOf(dated.size, types.size, managers.size)
+    @Synchronized fun cardsKept(): Int = cards.size
 
     /** How many tab answers are kept now. */
     @Synchronized fun tabListsKept(): Int = tabs.size
 
     @Synchronized internal fun held(jobs: List<JsonObject>, nowIso: String, timeZone: String, roster: JsonObject): Held {
         val wanted = jobs.toSet()
-        return Held(
-            nowIso, timeZone, roster, wanted,
-            dated = if (datedFor == (nowIso to timeZone)) dated.filterKeys { it in wanted } else emptyMap(),
-            types = types.filterKeys { it in wanted },
-            managers = if (managersFor == roster) managers.filterKeys { it in wanted } else emptyMap(),
-        )
+        val asked = CardsFor(nowIso, timeZone, roster)
+        return Held(asked, wanted, if (cardsFor == asked) cards.filterKeys { it in wanted } else emptyMap())
     }
 
-    /** Keeps a whole list's answers, and only that list's jobs. */
-    @Synchronized internal fun keep(
-        held: Held,
-        dated: Map<JsonObject, DatedCard>,
-        types: Map<JsonObject, TypeChip>,
-        managers: Map<JsonObject, String>,
-    ) {
-        datedFor = held.nowIso to held.timeZone
-        managersFor = held.roster
-        this.dated = dated.filterKeys { it in held.jobs }
-        this.types = types.filterKeys { it in held.jobs }
-        this.managers = managers.filterKeys { it in held.jobs }
+    /** Keeps a whole list's cards, and only that list's jobs. */
+    @Synchronized internal fun keep(held: Held, cards: Map<JsonObject, WorksCard>) {
+        cardsFor = held.cardsFor
+        this.cards = cards.filterKeys { it in held.jobs }
     }
 
     @Synchronized internal fun tabs(key: TabsKey): WorksTabs? = tabs[key]

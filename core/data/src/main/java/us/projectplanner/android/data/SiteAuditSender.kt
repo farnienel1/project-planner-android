@@ -587,6 +587,8 @@ class SiteAuditSender(
             val stored = read(path) ?: return@transaction SiteAuditSubmit.Refused(engine.textConstant(MISSING_MESSAGE) ?: noAnswer())
             if (!(engine.mayChangeSiteAudits(session, listOf(stored))?.single() ?: noAnswer())) return@transaction SiteAuditSubmit.NotAllowed
             val change = engine.siteAuditChange(session, stored, opened, next) ?: noAnswer()
+            // Two people each took off a different one of the last photos: neither leaves the audit with none.
+            change.refused?.let { return@transaction SiteAuditSubmit.Refused(it) }
             val (set, tokens) = StoredRows.tokenized(change.write.set) { seconds, nanos -> timestamp(seconds, nanos) }
             update(path, RulebookWrite(set as JsonObject, change.write.remove), withMetadata = true, tokens = tokens)
             change.dropped?.let { SiteAuditSubmit.SavedExcept(it) } ?: SiteAuditSubmit.Saved

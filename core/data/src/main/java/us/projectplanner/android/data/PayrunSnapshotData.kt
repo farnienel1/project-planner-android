@@ -31,6 +31,7 @@ import us.projectplanner.android.rulebook.parseUsers
 import us.projectplanner.android.rulebook.payrunSnapshotPeriods
 import us.projectplanner.android.rulebook.payrunSnapshotTexts
 import us.projectplanner.android.rulebook.personIdSets
+import us.projectplanner.android.rulebook.recordDatesOffCalendar
 import us.projectplanner.android.rulebook.reportPayFailedMessage
 import us.projectplanner.android.rulebook.reportReadsCheck
 import us.projectplanner.android.rulebook.text
@@ -77,6 +78,7 @@ class PayrunSnapshotData(
     private val zone = session.timeZone
     private val orgId = session.organizationId
     val builder = PayrunSnapshotBuilder(engine, zone)
+    private val figures = FigureReads(engine)
     /** `privatePay` not read yet, or not to be had, is never "off": pay on the users documents would then be shown as theirs. */
     private val overlay = RosterPayOverlay(engine, listener, session, platformConfig, waitMs, unreadSwitchIsOff = false)
 
@@ -168,8 +170,10 @@ class PayrunSnapshotData(
         organization: JsonObject, subjects: List<String>,
     ): PayrunSnapshotLoad {
         val records = values[0] as PayrunRecords? ?: return PayrunSnapshotLoad.Loading
+        // A booking on a day no calendar has may be in the period or not: that list was not read (RULEBOOK §7, 1.190.0).
+        val datesUnread = figures.datesUnread("bookings" to values[2] as Live?, "managerSiteBookings" to values[3] as Live?) ?: return PayrunSnapshotLoad.RulesUnavailable
         // Null: the server may still give them.
-        val bookingsFailed = values[6] as Boolean?
+        val bookingsFailed = if (datesUnread) true else values[6] as Boolean?
         val operativesFailed = values[7] as Boolean?
         val settingsFailed = values[8] as Boolean?
         val failed = listOf(bookingsFailed, operativesFailed, settingsFailed)
@@ -184,6 +188,12 @@ class PayrunSnapshotData(
         }
         val (labour, site, jobs) = lists.map { it as Live.Rows }
         val bySubject = (profiles as? RosterPayProfiles.Read)?.bySubject
+        // A change of employment type with no day: nobody can say how that person is paid, so there are no rows (1.190.0).
+        val noPayType = builder.payTypeUnread(b.users, bySubject) ?: return PayrunSnapshotLoad.RulesUnavailable
+        if (true in noPayType) {
+            val names = b.users.filterIndexed { i, _ -> noPayType[i] }.map { engine.weeklyReportPersonName(it, null) ?: return PayrunSnapshotLoad.RulesUnavailable }
+            return engine.reportReadsCheck(payFailedNames = names)?.message?.let(PayrunSnapshotLoad::Stopped) ?: PayrunSnapshotLoad.RulesUnavailable
+        }
         val creator = b.organization.text("creatorUserId")
         // The users reader takes the organisation's leave defaults, as iOS (known issue #119).
         val leaveDefaults = organizationAnnualLeaveDefaultsMap(b.organization)
@@ -373,9 +383,11 @@ internal suspend fun readPayrunRecords(engine: RulebookEngine, reads: UserDelete
         "OVERTIME_REQUESTS_COLLECTION", "OVERTIME_REVIEWS_COLLECTION", "OVERTIME_REPORTS_COLLECTION",
         "PAYE_CLAIM_REPORTS_COLLECTION", "PRICE_WORK_ITEMS_COLLECTION", "EXPENSE_ITEMS_COLLECTION",
     ).map { engine.textConstant(it) ?: return@coroutineScope unavailable }
-    val sheets = async { readTimesheetsOf(reads, organizationId, people.map { WeeklyReportTimesheetRead(it.id, it.userIds, limit = 0) }) }
-    val records = names.map { async { reads.collection(organizationId, it) } }.awaitAll()
-    val timesheets = sheets.await()
+    val sheets = async { readTimesheetsOf(engine, reads, organizationId, people.map { WeeklyReportTimesheetRead(it.id, it.userIds, limit = 0) }) }
+    val found = names.map { async { reads.collection(organizationId, it) } }.awaitAll()
+    // With a stored date no calendar has a record may be in the period or not: its collection was not read (1.190.0).
+    val records = found.mapIndexed { i, rows -> rows?.takeUnless { engine.recordDatesOffCalendar(names[i], it) ?: return@coroutineScope unavailable } }
+    val timesheets = sheets.await() ?: return@coroutineScope unavailable
     val nameOf = people.associate { it.id to it.name }
     val failedNames = timesheets.failedPersonIds.map(nameOf::getValue)
     val recordsFailed = records.any { it == null }

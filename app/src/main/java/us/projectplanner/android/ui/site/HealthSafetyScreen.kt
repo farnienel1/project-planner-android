@@ -146,7 +146,6 @@ import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
 import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
 import java.io.File
-import java.util.Locale
 import javax.inject.Inject
 
 /** A job's health & safety records, live ([HealthSafetyData]), and the person's toolbox signatures ([ToolboxSigner]). One per page. */
@@ -752,7 +751,7 @@ internal fun HealthSafetyContent(
                 "library" -> stateItems(library.page, "healthSafety.library") { list ->
                     // iOS `managerLibrary`.
                     toolboxLibraryItems(
-                        list.picker, list.incomplete, library.browse.search, library.browse.trade, "healthSafety.library", facts = list.facts,
+                        list.picker, list.incomplete, library.browse.search, library.browse.trade, "healthSafety.library", facts = list.picker.facts,
                         onSearch = { text -> library.onBrowse { it.copy(search = text) } },
                         onTrade = { trade -> library.onBrowse { it.copy(trade = trade) } },
                         onOpen = { talk -> library.onBrowse { it.copy(openTalkId = talk.id) } },
@@ -877,7 +876,7 @@ internal fun HealthSafetyContent(
                             tint = HS.NavyIcon,
                             tile = PPInk.SlateTint,
                             title = doc.title,
-                            meta = (doc.trade ?: stringResource(R.string.hs_general)) + " · " + categoryText(doc.category),
+                            meta = (doc.trade ?: stringResource(R.string.hs_general)) + " · " + doc.categoryText,
                             uploaded = doc.uploadedText?.let { stringResource(R.string.hs_uploaded, it) },
                             badge = null,
                             url = doc.url,
@@ -911,10 +910,6 @@ internal fun assignedTalks(page: HealthSafetyPage): List<HsIssueView> = page.iss
 
 /** The assigned talks a list shows: the first [ASSIGNED_PREVIEW] until "See all" ([showAll]). */
 internal fun assignedShown(mine: List<HsIssueView>, showAll: Boolean): List<HsIssueView> = if (showAll) mine else mine.take(ASSIGNED_PREVIEW)
-
-/** iOS: the category with "_" as spaces, each word capitalised ("site_wide" → "Site Wide"). Display only. */
-internal fun categoryText(category: String): String =
-    category.replace('_', ' ').split(' ').joinToString(" ") { word -> word.lowercase(Locale.UK).replaceFirstChar { it.titlecase(Locale.UK) } }
 
 /** iOS `HSEmptyState` (HSComponents.swift:945): a grey 54 tile with [icon], the words under it, all in the middle. */
 @Composable

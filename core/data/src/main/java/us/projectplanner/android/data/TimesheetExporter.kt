@@ -223,6 +223,9 @@ class TimesheetExporter(
         data object AlreadyExported : Checked
         data object NotSignedOff : Checked
 
+        /** `timesheetLoadedSheet`'s `datesUnread`: a day on the sheet is on no calendar, so it has no figures (1.190.0). */
+        data object DatesUnread : Checked
+
         /** `timesheetExportSkipReason`. */
         data class Held(val reason: String) : Checked
     }
@@ -438,6 +441,7 @@ class TimesheetExporter(
             return if (mine) Checked.Mine(stored, sheet) else Checked.AlreadyExported
         }
         if (!(engine.timesheetPersonSigned(sheet) ?: return null)) return Checked.NotSignedOff
+        if (sheet.flag("datesUnread") == true) return Checked.DatesUnread
         val change = engine.signedTimesheetChangeForPeriod(JsonObject(p.linesInput + mapOf(
             "sheet" to sheet,
             "liveLoaded" to JsonPrimitive(true),
@@ -474,6 +478,7 @@ class TimesheetExporter(
             Checked.AlreadyExported -> left.exportedAlready += p.label
             is Checked.Held -> left.reasons += p.person.name to checked.reason
             Checked.NotSignedOff -> left.say(words.notSignedOff, p.label)
+            Checked.DatesUnread -> left.say(words.payUnknown, p.label)
             is Checked.Ready, is Checked.Mine -> Unit
         }
     }
@@ -823,6 +828,8 @@ class TimesheetExporter(
         val sheet = engine.timesheetLoadedSheet(stored, row.documentId, session.timeZone, person?.ownerUserIds.orEmpty(), at) ?: rulesGone()
         // Un-exported meanwhile (reopened): there is no exported PDF to give.
         if ((sheet["exportedAtStored"] as? JsonPrimitive)?.booleanOrNull != true) stop(words.readFailed)
+        // As web's `sheetPayStatus`: with a day no calendar has on it there are no figures to put on a PDF.
+        if (sheet.flag("datesUnread") == true) stop(words.payUnread(person?.name ?: row.personName))
         if (rebuilt && !confirmedRebuild) {
             return ExportDownload.ConfirmRebuild(engine.textConstant("TIMESHEET_EXPORT_REBUILT_CONFIRM") ?: rulesGone())
         }

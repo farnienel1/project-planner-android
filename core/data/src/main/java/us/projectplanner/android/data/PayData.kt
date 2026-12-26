@@ -118,6 +118,7 @@ import us.projectplanner.android.rulebook.timesheetEntryEffectiveAmount
 import us.projectplanner.android.rulebook.timesheetEntryListTitles
 import us.projectplanner.android.rulebook.timesheetLineAmountsShown
 import us.projectplanner.android.rulebook.priceWorkJobNumberText
+import us.projectplanner.android.rulebook.recordDatesOffCalendar
 import us.projectplanner.android.rulebook.parseTimesheetRevisionDocId
 import us.projectplanner.android.rulebook.parseTimesheetStatusFields
 import us.projectplanner.android.rulebook.parseTimesheetStatusFieldsEach
@@ -993,7 +994,14 @@ class PayData(
                 })
             }
         })
-    }.distinctUntilChanged()
+    }.map { read -> if (read is PayRead.Known) known(person, read) else read }.distinctUntilChanged()
+
+    /** [read], or a failed one when [person] has a change of employment type whose day no calendar has (web `ownPayRecord`, 1.190.0). */
+    private suspend fun known(person: JsonObject, read: PayRead.Known): PayRead = when (engine.payTypeUnread(listOf(person to read.profile))?.single()) {
+        null -> PayRead.RulesUnavailable
+        true -> PayRead.Failed(offline = false)
+        false -> read
+    }
 
     /**
      * [page] with [person]'s pay profile, for a rule that reads a pay type: once private pay is on the users row holds
@@ -1106,6 +1114,7 @@ class PayData(
     })
 
     private val teamFacts = TeamTimesheetFacts(engine, org, session)
+    private val figures = FigureReads(engine)
 
     /**
      * User Timesheets: `userTimesheetQueue` over the stored sheets of everyone `exportedTimesheetHistorySubjects` lists
@@ -1757,12 +1766,19 @@ class PayData(
                 else -> {
                     // A read that failed is said, as a refusal is; one the phone cannot make yet is still to come.
                     val failed = state is RosterPayProfiles.Unavailable && !state.phoneOnly
-                    val pay = OwnPayProfile(engine, listener, orgId).read(person, state).map { if (failed) it?.copy(refused = true) else it }
+                    val pay = OwnPayProfile(engine, listener, orgId).read(person, state).map { if (failed) it?.copy(refused = true) else it }.map { own -> own?.let { payTypeKnown(person, it) } }
                     ownLabourRows(b, person, ids, viewer, subject, people, state !is RosterPayProfiles.Off, pay, start, end, openSheet)
                 }
             }
         })
     }.distinctUntilChanged()
+
+    /** [own], or pay the server did not give when [person]'s change of employment type has no day any calendar has (1.190.0). Null: no rulebook answer. */
+    private suspend fun payTypeKnown(person: JsonObject, own: OwnPay): OwnPay? = if (!own.loaded) own else when (engine.payTypeUnread(listOf(person to own.profile))?.single()) {
+        null -> null
+        true -> OwnPay(profile = null, loaded = false, refused = true)
+        false -> own
+    }
 
     private suspend fun ownLabourRows(
         b: Base, person: JsonObject, ids: List<String>, viewer: JsonObject, subject: JsonObject, people: List<JsonObject>, privatePay: Boolean,
@@ -1786,7 +1802,10 @@ class PayData(
         // RULEBOOK §8 1.183.0: on the own sheet of somebody who does not read every booking, the rulebook says which of these are on it.
         val chosen = openSheet?.takeIf { !reviewing && b.bookingPlan.orEmpty().none { it is PlannedQuery.All && it.collection == SITE_BOOKINGS } }
         val managerDaysHere = MutableStateFlow(false)
-        val bookings = combine(labourRows, siteRows, listenOrNone(historyQueries)) { labour, site, rates ->
+        val bookings = combine(labourRows, siteRows, listenOrNone(historyQueries)) { everyLabour, everySite, everyRate ->
+            // One stored date no calendar has and its read failed: no figure, no signature (RULEBOOK §8, 1.190.0).
+            val (labour, site) = figures.of(LABOUR_BOOKINGS to everyLabour, SITE_BOOKINGS to everySite) ?: return@combine null
+            val rates = figures.of(history to everyRate)?.single() ?: return@combine null
             val parsedLabour = engine.parseBookings(labour.documents, zone)
             val parsedSite = engine.parseManagerSiteBookings(site.documents, zone)
             if (parsedLabour == null || parsedSite == null) return@combine null
@@ -1948,6 +1967,11 @@ class PayData(
     ): PayLoad<SheetDetail> {
         val hasLineManager = !who.subjectSelfSigned
         val unavailable = PayLoad.RulesUnavailable
+        // A day no calendar has on the sheet: it was not read, in this page's words for that. No figures, no signature and no
+        // entries (web `TimesheetPeriodPage`, RULEBOOK §8, 1.190.0).
+        if (engine.recordDatesOffCalendar("settings", rows.documents) ?: return unavailable) return buildSheet(
+            rows.copy(documents = emptyList(), failedSources = rows.failedSources + 1), b, documentId, personName, start, end, revisionLabel, payVisible, who, offline, revision = revision,
+        )
         // A never-saved sheet offline: `settled` waits, then builds the empty sheet here, shown offline.
         val data = rows.documents.firstOrNull()?.data ?: JsonObject(emptyMap())
         val stored = sheets(rows.documents.map { StoredDocument(documentId, it.data) }, b)?.firstOrNull()
@@ -2385,8 +2409,10 @@ class PayData(
         rows: List<PlannedRows>, jobs: List<JsonObject>, totalLabel: String, empty: String, offline: Boolean,
     ): PayLoad<OvertimeLines> {
         val unavailable = PayLoad.RulesUnavailable
-        val labour = engine.parseBookings(rows[0].documents, zone) ?: return unavailable
-        val site = engine.parseManagerSiteBookings(rows[1].documents, zone) ?: return unavailable
+        // As [OvertimeWork]: with a booking on a day no calendar has, they were not read.
+        val (labourRows, siteRows) = figures.of(LABOUR_BOOKINGS to rows[0], SITE_BOOKINGS to rows[1]) ?: return unavailable
+        val labour = engine.parseBookings(labourRows.documents, zone) ?: return unavailable
+        val site = engine.parseManagerSiteBookings(siteRows.documents, zone) ?: return unavailable
         val requests = overtimeRequests(rows[2]) ?: return unavailable
         val reviews = engine.parseOvertimeReviews(rows[3].documents) ?: return unavailable
         val inputs = overtimeBookingInputs(engine, labour, site, jobs, zone) ?: return unavailable
@@ -2424,6 +2450,7 @@ class PayData(
                 emptyMessage = empty,
             ),
             offline = b.offline || offline,
+            unread = if (lines.isEmpty()) notReadAmong(labourRows, siteRows) else null,
         )
     }
 
@@ -2466,7 +2493,8 @@ class PayData(
         if (!paye) {
             val owners = ids.ifEmpty { listOf(personId) }
             return underEveryId("settings", owners).distinctUntilChanged().settled({ listOf(it) }, kept[false]) { rows, offline ->
-                val entries = if (offline && rows.documents.isEmpty()) TimesheetClaims(emptyList(), null, failed = true)
+                val datesUnread = engine.recordDatesOffCalendar("settings", rows.documents) ?: return@settled PayLoad.RulesUnavailable
+                val entries = if (datesUnread || offline && rows.documents.isEmpty()) TimesheetClaims(emptyList(), null, failed = true)
                 else engine.timesheetClaims(rows.documents, owners, kind, start, end, currency, zone, orgId) ?: return@settled PayLoad.RulesUnavailable
                 PayLoad.Ready(none.copy(timesheets = entries), offline = b.offline || offline)
             }
@@ -2484,8 +2512,10 @@ class PayData(
         fun read(target: String) = underEveryId(target, ids, others = if (other) live(target, "personUserId", listOf(ids.first())) else emptyList())
         return combine(read(collection), read(reviewsCollection)) { items, reviews -> items to reviews }
             .distinctUntilChanged()
-            .settled({ (items, reviews) -> listOf(items, reviews) }, kept[true]) { (items, reviews), offline ->
+            .settled({ (items, reviews) -> listOf(items, reviews) }, kept[true]) { (stored, reviews), offline ->
                 val unavailable = PayLoad.RulesUnavailable
+                // One whose day no calendar has may be in the range or not: then they were not read (1.190.0).
+                val items = figures.of(collection to stored)?.single() ?: return@settled unavailable
                 val parsed = engine.parsePayeClaims(kind, items.documents, zone, orgId) ?: return@settled unavailable
                 val parsedReviews = engine.parsePayeClaimReviews(reviews.documents) ?: return@settled unavailable
                 val inRange = engine.payeClaimsInRange(parsed, start, end) ?: return@settled unavailable

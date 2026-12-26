@@ -65,6 +65,7 @@ class HealthSafetyUploadContentTest {
 
     private val answers = HsUploadPage(
         "PDF or photo, up to 10 MB", listOf(StaffTradeType("General", "General"), StaffTradeType("Roofing", "Roofing")), "2026-12-24", "24 Dec 2026",
+        categories = listOf(StaffTradeType("trade", "Trade"), StaffTradeType("site_wide", "Site Wide")), issuableLabel = "Issuable to client",
     )
 
     private var form by mutableStateOf(HsUploadForm(HsUploadKind.Rams, "N1"))

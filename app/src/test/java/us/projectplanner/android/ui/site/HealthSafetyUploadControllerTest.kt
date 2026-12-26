@@ -52,6 +52,8 @@ class HealthSafetyUploadControllerTest {
                 "STAFF_TRADE_TYPES" -> json("""[{"value":"Electrician","label":"Electrician"},{"value":"Other","label":"Other"}]""")
                 "toolboxTalkPicker" -> json("""{"countText":"2 talks","trades":["All","General","Electrical","Roofing"],"groups":[],"searchPlaceholder":"Search talks","emptyText":"No talks found"}""")
                 "dayKeyInOrganizationZone" -> JsonPrimitive("2026-12-24")
+                "healthSafetyCategoryText" -> JsonPrimitive("the words of " + args[0].jsonPrimitive.content)
+                "HEALTH_SAFETY_ISSUABLE_TEXT" -> JsonPrimitive("Issuable to client")
                 "taskDateText" -> JsonPrimitive("day " + args[0].jsonPrimitive.content)
                 else -> return RuleAnswer.NoAnswer("not canned: $function")
             })
@@ -115,6 +117,8 @@ class HealthSafetyUploadControllerTest {
         val c = controller()
         c.open(HsUploadKind.Other)
         assertEquals("its trade is typed", emptyList<Any>(), c.ready.trades)
+        assertEquals(HS_DOCUMENT_CATEGORIES.map { it to "the words of $it" }, c.ready.categories.map { it.value to it.label })
+        assertEquals("Issuable to client", c.ready.issuableLabel)
         c.edit { it.copy(title = "COSHH", trade = " Electrical ", category = "site_wide", issuableToClient = false) }
         val pdf = file("coshh.pdf")
         c.pick(pdf)
@@ -260,9 +264,11 @@ class HealthSafetyUploadControllerTest {
     }
 
     @Test fun withoutTheRulesThePageSaysSo() = runTest {
-        for (silent in listOf("uploadAllowedHint", "STAFF_TRADE_TYPES", "dayKeyInOrganizationZone", "taskDateText")) {
+        val asked = listOf("uploadAllowedHint", "STAFF_TRADE_TYPES", "dayKeyInOrganizationZone", "taskDateText").map { it to HsUploadKind.Rams } +
+            listOf("healthSafetyCategoryText", "HEALTH_SAFETY_ISSUABLE_TEXT").map { it to HsUploadKind.Other }
+        for ((silent, kind) in asked) {
             val c = controller(Canned(setOf(silent)))
-            c.open(HsUploadKind.Rams)
+            c.open(kind)
             assertEquals(silent, PageState.RulesUnavailable, c.page.value)
             c.edit { it.copy(title = "Roof RAMS") }
             c.save()

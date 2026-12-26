@@ -54,12 +54,9 @@ import us.projectplanner.android.rulebook.toolboxRecipientsSelectedText
 import us.projectplanner.android.rulebook.toolboxScheduleDefaults
 import us.projectplanner.android.rulebook.toolboxScheduleTime
 import us.projectplanner.android.rulebook.toolboxTalkById
-import us.projectplanner.android.rulebook.toolboxTalkDetailText
 import us.projectplanner.android.rulebook.toolboxTalkNotNotifiedTexts
 import us.projectplanner.android.rulebook.toolboxTalkPicker
 import us.projectplanner.android.rulebook.toolboxTalkRecipientChoices
-import us.projectplanner.android.rulebook.toolboxTalkTradeTexts
-import us.projectplanner.android.rulebook.toolboxTalksForJob
 import us.projectplanner.android.ui.components.PageState
 import java.util.Locale
 import java.util.UUID
@@ -128,13 +125,10 @@ data class ToolboxIssuePage(
 /** What the Library tab holds: what was typed, the chip tapped (null: the first, "All") and the talk whose page is open. */
 data class ToolboxBrowse(val search: String = "", val trade: String? = null, val openTalkId: String? = null)
 
-/** The Library tab's list: `toolboxTalkPicker`, the one "Issue toolbox talk" picks from; [facts] of each talk by its id. */
-data class ToolboxLibraryPage(val picker: ToolboxTalkPicker, val incomplete: Boolean, val facts: Map<String, ToolboxTalkRowFacts> = emptyMap())
+/** The Library tab's list: `toolboxTalkPicker`, the one "Issue toolbox talk" picks from, with what each row says. */
+data class ToolboxLibraryPage(val picker: ToolboxTalkPicker, val incomplete: Boolean)
 
-/** What the iPhone's `HSLibraryRow` says of a talk besides its title, from `toolboxTalksForJob` and `toolboxTalkTradeText`. */
-data class ToolboxTalkRowFacts(val purpose: String, val tradeText: String, val approved: Boolean, val uploaded: Boolean)
-
-/** One talk's own page (iOS `HSToolboxTalkDetailView`), from `toolboxTalkById`. */
+/** One talk's own page (iOS `HSToolboxTalkDetailView`), from `toolboxTalkById` and its row of `toolboxTalkPicker`. */
 data class ToolboxTalkPage(
     /** The talk as the issue form holds a picked one. */
     val talk: ToolboxPickerTalk,
@@ -316,31 +310,17 @@ class ToolboxIssueController(
 
     /** The Library tab's talks for its own search and chip, whatever the open form has picked. Asked for while the tab shows. */
     val libraryPage: StateFlow<PageState<ToolboxLibraryPage>> = combine(
-        browse.map { it.search to it.trade }.distinctUntilChanged(),
-        // Read once for the talks, not again for every letter typed.
-        talks.mapLatest { talks -> talks to (talks as? Part.Value)?.let { rowFacts(it.value) } },
-    ) { ask, talks -> ask to talks }.mapLatest { (ask, read) ->
-        val (talks, facts) = read
+        browse.map { it.search to it.trade }.distinctUntilChanged(), talks,
+    ) { ask, talks -> ask to talks }.mapLatest { (ask, talks) ->
         when (talks) {
             Part.Loading -> PageState.Loading
             Part.NoAnswer -> PageState.RulesUnavailable
             is Part.Value -> {
                 val picker = engine.toolboxTalkPicker(talks.value.platform, talks.value.stored, ask.first, ask.second)
-                if (picker == null || facts == null) PageState.RulesUnavailable else PageState.Ready(ToolboxLibraryPage(picker, talks.value.failed, facts))
+                if (picker == null) PageState.RulesUnavailable else PageState.Ready(ToolboxLibraryPage(picker, talks.value.failed))
             }
         }
     }.stateIn(scope, sharing, PageState.Loading)
-
-    private suspend fun rowFacts(talks: Talks): Map<String, ToolboxTalkRowFacts>? {
-        val rows = engine.toolboxTalksForJob(talks.platform, talks.stored) ?: return null
-        // Hundreds of talks share a few dozen trade lines.
-        val trades = rows.map { row -> JsonObject(row.filterKeys { it == "isGeneral" || it == "trades" }) }
-        val asked = trades.distinct()
-        val texts = asked.zip(engine.toolboxTalkTradeTexts(asked) ?: return null).toMap()
-        return rows.zip(trades).associate { (row, trade) ->
-            row.text("id").orEmpty() to ToolboxTalkRowFacts(row.text("purpose").orEmpty(), texts.getValue(trade), row.text("status") == "approved", row.text("source") == "uploaded")
-        }
-    }
 
     /** The open talk's page; null while none is, or when the talk is no longer in the library. */
     val talkPage: StateFlow<PageState<ToolboxTalkPage>?> = browse.map { it.openTalkId }.distinctUntilChanged().flatMapLatest { id ->
@@ -356,17 +336,16 @@ class ToolboxIssueController(
 
     private suspend fun talkPage(talks: Talks, id: String): PageState<ToolboxTalkPage>? {
         val talk = (engine.toolboxTalkById(talks.platform, talks.stored, id) ?: return PageState.RulesUnavailable).value ?: return null
-        val trade = engine.toolboxTalkTradeTexts(listOf(talk))?.singleOrNull() ?: return PageState.RulesUnavailable
-        val detail = engine.toolboxTalkDetailText(talk) ?: return PageState.RulesUnavailable
-        val uploaded = talk.text("source") == "uploaded"
-        val file = listOf(talk.text("fileURL").takeIf { uploaded })
+        val list = engine.toolboxTalkPicker(talks.platform, talks.stored, search = "", trade = null) ?: return PageState.RulesUnavailable
+        val row = list.groups.firstNotNullOfOrNull { group -> group.talks.firstOrNull { it.id == id } } ?: return null
+        val facts = list.facts.getValue(id)
+        val file = listOf(talk.text("fileURL").takeIf { facts.uploaded })
         val open = engine.openableStoredFileRefs(file) ?: return PageState.RulesUnavailable
         return PageState.Ready(
             ToolboxTalkPage(
-                ToolboxPickerTalk(talk.text("id") ?: id, talk.text("referenceCode").orEmpty(), talk.text("title").orEmpty(), detail),
-                trade, talk.text("purpose").orEmpty(),
+                row, facts.tradeText, facts.purpose,
                 (talk["keyPoints"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty(),
-                uploaded, open.single(), HsTalkFacts.of(talk),
+                facts.uploaded, open.single(), HsTalkFacts.of(talk),
             ),
         )
     }

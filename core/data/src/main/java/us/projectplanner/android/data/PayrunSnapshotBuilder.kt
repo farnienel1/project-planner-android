@@ -161,6 +161,10 @@ class PayrunSnapshotBuilder(private val engine: RulebookEngine, private val time
         )
     }
 
+    /** [payTypeUnread] of each of [users], the parsed users rows, with their own of [profiles] (null while `privatePay` is off). */
+    internal suspend fun payTypeUnread(users: List<JsonObject>, profiles: Map<String, JsonObject>?): List<Boolean>? =
+        engine.payTypeUnread(users.map { it to profileOf(it, profiles) })
+
     /** The person's pay profile: filed under their own id, else a former one (iOS `payEditorRecord`). */
     private fun profileOf(user: JsonObject, profiles: Map<String, JsonObject>?): JsonObject? {
         val ids = listOfNotNull(user.text("id")) + ((user["formerUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content } ?: emptyList())

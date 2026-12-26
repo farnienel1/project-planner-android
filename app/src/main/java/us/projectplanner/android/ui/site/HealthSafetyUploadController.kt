@@ -26,6 +26,8 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StaffTradeType
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.dayKeyTextEach
+import us.projectplanner.android.rulebook.healthSafetyCategoryTexts
+import us.projectplanner.android.rulebook.healthSafetyIssuableText
 import us.projectplanner.android.rulebook.staffTradeTypes
 import us.projectplanner.android.rulebook.toolboxTalkPicker
 import us.projectplanner.android.rulebook.uploadAllowedHint
@@ -90,6 +92,9 @@ data class HsUploadPage(
     /** The review date chosen, or today on the organisation's calendar. */
     val reviewDay: String,
     val reviewText: String,
+    /** "Add H&S Document": the categories as stored and as shown (`healthSafetyCategoryText`), and the switch's label. */
+    val categories: List<StaffTradeType> = emptyList(),
+    val issuableLabel: String = "",
 )
 
 /**
@@ -134,12 +139,15 @@ class HealthSafetyUploadController(
 
     private var saveJob: Job? = null
 
-    private data class Fixed(val hint: String, val trades: List<StaffTradeType>)
+    private data class Fixed(val hint: String, val trades: List<StaffTradeType>, val categories: List<StaffTradeType> = emptyList(), val issuableLabel: String = "")
 
     private suspend fun askFixed(kind: HsUploadKind): Fixed? {
         val hint = engine.uploadAllowedHint(HEALTH_SAFETY_UPLOAD_KIND) ?: return null
         val trades = when (kind) {
-            HsUploadKind.Other -> emptyList()
+            HsUploadKind.Other -> {
+                val shown = engine.healthSafetyCategoryTexts(HS_DOCUMENT_CATEGORIES) ?: return null
+                return Fixed(hint, emptyList(), HS_DOCUMENT_CATEGORIES.zip(shown, ::StaffTradeType), engine.healthSafetyIssuableText() ?: return null)
+            }
             HsUploadKind.Rams -> listOf(StaffTradeType(GENERAL, GENERAL)) + (engine.staffTradeTypes() ?: return null)
             HsUploadKind.Talk -> talkTrades() ?: return null
         }
@@ -155,7 +163,7 @@ class HealthSafetyUploadController(
             val fixed = askFixed(kind) ?: return@mapLatest PageState.RulesUnavailable
             val day = reviewDay ?: today() ?: return@mapLatest PageState.RulesUnavailable
             val text = engine.dayKeyTextEach(listOf(day))?.singleOrNull() ?: return@mapLatest PageState.RulesUnavailable
-            PageState.Ready(HsUploadPage(fixed.hint, fixed.trades, day, text))
+            PageState.Ready(HsUploadPage(fixed.hint, fixed.trades, day, text, fixed.categories, fixed.issuableLabel))
         }
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 

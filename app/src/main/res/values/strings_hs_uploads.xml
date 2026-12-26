@@ -52,7 +52,6 @@
     <string name="hsu_trade">Trade</string>
     <string name="hsu_optional">Optional</string>
     <string name="hsu_category">Category</string>
-    <string name="hsu_issuable">Issuable to client</string>
     <string name="hsu_other_save">Save document</string>
 
     <!-- Android: a chosen file with no name of its own; its copy being read; the save on its way; the hint under the button. -->

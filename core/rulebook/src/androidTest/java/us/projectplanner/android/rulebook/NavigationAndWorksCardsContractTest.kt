@@ -69,6 +69,16 @@ class NavigationAndWorksCardsContractTest {
                     ?.takeIf { it == expected.jsonArray.map { e -> e.jsonPrimitive.content } }
                 "worksListSearch" -> engine.worksListSearch(args[0].jsonArray.map { it.jsonObject }, args[1].jsonPrimitive.content)
                     ?.map { it["id"]?.jsonPrimitive?.content }?.takeIf { it == expected.jsonArray.map { e -> e.jsonPrimitive.content } }
+                // A whole list in one call (1.190.0).
+                "worksCards" -> args[0].jsonObject.let { asked ->
+                    engine.worksCards(asked.getValue("jobs").jsonArray.map { it.jsonObject }, iso(asked.getValue("now")), asked.getValue("timeZone").jsonPrimitive.content, asked.getValue("roster").jsonObject)
+                }?.takeIf { cards ->
+                    cards == expected.jsonArray.map { it.jsonObject }.map { row ->
+                        fun word(name: String, part: JsonObject = row) = part.getValue(name).jsonPrimitive.content
+                        val (deadline, type) = row.getValue("deadline").jsonObject to row.getValue("type").jsonObject
+                        WorksCard(word("status"), word("progress").toDouble().toInt(), word("label", deadline), word("tone", deadline), word("label", type), word("swatch", type), word("managerName"))
+                    }
+                }
                 else -> null.also { failures += "$name: no wrapper" }
             }
             if (got == null) failures += "$name: expected $expected"
