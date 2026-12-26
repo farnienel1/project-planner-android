@@ -19,7 +19,7 @@ import us.projectplanner.android.ui.booking.BookingEditRouting.MessageKind
 import us.projectplanner.android.ui.booking.BookingEditRouting.Outcome
 
 /**
- * Edit booking's routing (no rulebook): only the changed fields go to `BookingEditor` as `next`, and each result shows
+ * Edit booking's routing (no rulebook): changed hours go to `BookingEditor` as `next`, all four together, and each result shows
  * the message the owner's suggested Q23 gives it. The slot words and times here stand for the rulebook's answers (`editSlotSave`);
  * nothing is worked out in the test.
  */
@@ -50,41 +50,52 @@ class BookingEditRoutingTest {
         )
     }
 
-    @Test fun onlyTheChangedTimeIsSent() {
-        assertEquals(obj("workEndTime" to "18:00"), BookingEditRouting.next(fields(), changed(fields(end = "18:00"))))
+    private fun four(slot: String?, start: String?, end: String?, breakRemoved: Boolean) =
+        obj("timeSlot" to slot, "workStartTime" to start, "workEndTime" to end, "isBreakRemoved" to breakRemoved)
+
+    /**
+     * RULEBOOK §1: "the slot with its clock times and break … written together". Opened 10:00-14:00, a colleague saves
+     * 12:00-18:00, the finish is moved to 15:00: with the finish alone the booking came to 12:00-15:00, hours nobody chose.
+     */
+    @Test fun aChangedTimeIsSentWithTheSlotTheOtherTimeAndTheBreak() {
+        assertEquals(
+            four("CUSTOM_HOURS", "10:00", "15:00", false),
+            BookingEditRouting.next(fields(start = "10:00", end = "14:00"), changed(fields(start = "10:00", end = "15:00"))),
+        )
     }
 
-    /** The break alone moved: the rulebook gives the stored slot and times back with the new break, so the break alone is sent. */
-    @Test fun onlyTheBreakIsSentWhenOnlyTheBreakMoved() {
-        assertEquals(obj("isBreakRemoved" to true), BookingEditRouting.next(fields(), changed(fields(breakRemoved = true))))
+    /** The break alone moved: the rulebook gives the stored slot and times back with the new break, and they go together. */
+    @Test fun aChangedBreakIsSentWithItsSlotAndTimes() {
+        assertEquals(four("CUSTOM_HOURS", "07:30", "16:00", true), BookingEditRouting.next(fields(), changed(fields(breakRemoved = true))))
         assertEquals(
-            obj("isBreakRemoved" to true),
+            four("FULL DAY", "07:00", "15:00", true),
             BookingEditRouting.next(fields("FULL DAY", "07:00", "15:00"), changed(fields("FULL DAY", "07:00", "15:00", true))),
         )
         // A named half never takes the break (`editSlotSave`): nothing differs, nothing is sent.
         assertEquals(obj(), BookingEditRouting.next(fields("AM", null, null), changed(fields("AM", null, null))))
     }
 
-    @Test fun aNewSlotSendsEveryFieldThatDiffers() {
+    @Test fun aNewSlotSendsAllFour() {
         assertEquals(
-            obj("timeSlot" to "FULL DAY", "workStartTime" to null, "workEndTime" to null),
+            four("FULL DAY", null, null, false),
             BookingEditRouting.next(fields(), changed(fields("FULL DAY", null, null))),
         )
         assertEquals(
-            obj("timeSlot" to "CUSTOM_HOURS", "workStartTime" to "07:30", "workEndTime" to "16:00"),
+            four("CUSTOM_HOURS", "07:30", "16:00", false),
             BookingEditRouting.next(fields("FULL DAY", null, null), changed(fields())),
         )
         // The rulebook's break for the new slot goes with it, the switch untouched or not.
         assertEquals(
-            obj("timeSlot" to "AM", "workStartTime" to null, "workEndTime" to null, "isBreakRemoved" to false),
+            four("AM", null, null, false),
             BookingEditRouting.next(fields(breakRemoved = true), changed(fields("AM", null, null))),
         )
     }
 
     @Test fun aSaveThatMovesTheSlotOrTimesSaysSo() {
-        assertTrue(BookingEditRouting.timesChanged(obj("workEndTime" to "18:00")))
-        assertTrue(BookingEditRouting.timesChanged(obj("timeSlot" to "AM")))
-        assertFalse(BookingEditRouting.timesChanged(obj("isBreakRemoved" to true)))
+        assertTrue(BookingEditRouting.timesChanged(fields(), changed(fields(end = "18:00"))))
+        assertTrue(BookingEditRouting.timesChanged(fields("FULL DAY", null, null), changed(fields("AM", null, null))))
+        assertFalse("the break alone", BookingEditRouting.timesChanged(fields(), changed(fields(breakRemoved = true))))
+        assertFalse("hours nobody changed", BookingEditRouting.timesChanged(fields(), EditSlotSave(fields("FULL DAY", null, null), hoursChanged = false)))
     }
 
     // MARK: - Rate

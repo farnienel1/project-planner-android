@@ -186,6 +186,7 @@ internal fun JobSchedulingContent(
             JobSchedulingUi.NotFound -> item { EmptyCard(stringResource(R.string.jobgrid_not_found), "jobgrid.notFound") }
             else -> stateItems(state, "jobgrid") { r ->
                 if (r.mayBookPeople || r.mayBookSub) item(key = "bookingActions") { BookingActionCards(r.mayBookPeople, onBookPeople, r.mayBookSub, onBookSub) }
+                if (r.notBookable) item(key = "notBookable") { EmptyCard(stringResource(R.string.schedule_job_not_bookable), "jobgrid.notBookable") }
                 if (r.bookingUnanswered) item(key = "bookingUnanswered") { RulesUnavailableRow("jobgrid.booking", wordsTag = "jobgrid.bookingRulesUnavailable") }
                 item { WeekCard(r, onTile) }
                 item { Legend(r.legend) }
@@ -206,8 +207,8 @@ internal fun JobSchedulingContent(
 }
 
 /**
- * iOS `schedulingDualActions`: "Book people" (Schedule booking, S5) where `canWriteBooking` allows a labour booking on
- * this job, and "Book a sub" (Schedule subcontractor, S8) where it allows a subcontractor booking. One that may not be
+ * iOS `schedulingDualActions`: "Book people" (Schedule booking, S5) where a new labour booking is allowed on this job
+ * ([NewBookings.people]), and "Book a sub" (Schedule subcontractor, S8) where it allows a subcontractor booking. One that may not be
  * used is not shown: iOS draws it faded, with no word of why (known issue #797). Without a rulebook answer the page says
  * so in their place.
  */

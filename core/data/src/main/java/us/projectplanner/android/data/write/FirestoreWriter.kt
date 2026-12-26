@@ -672,7 +672,8 @@ class FirestoreWriter(
      * It waits for the server as [update] does: when [wait] runs out, every document of the batch shows Pending sync
      * ([PendingWrites]) until Firestore sends it, and [onSettledAfterTimeout] hears the late outcome. A refusal is read by
      * the rulebook (`editOfMissingDocumentIsRefused`): a batch with an update reads "deleted on another device" as
-     * [update] does; a batch of sets and deletes only is read as a create.
+     * [update] does; a batch of sets and deletes only is read as a create. A batch of new documents only
+     * ([BatchWrite.CreateDocument]) that is refused is looked for on the server first, as [createDocument]'s one is.
      *
      * A delete of a booking ([DELETED_WITH_TOMBSTONE]) is refused ([WriteResult.NotAllowed], nothing written): those go
      * through the booking editor with their tombstone.
@@ -742,7 +743,11 @@ class FirestoreWriter(
         }
         val isCreate = kept.none { it is BatchWrite.UpdateDocument }
         return send(paths = sinkOps.map { it.path }.distinct(), isCreate = isCreate, wait = wait, onSettledAfterTimeout = onSettledAfterTimeout) { done ->
-            sink.commitBatch(sinkOps, done)
+            // New records only: a refusal is looked into, as for one ([savedOrRefused]). They are saved together, so the
+            // first answers for all of them.
+            val first = sinkOps.first()
+            val newRecords = kept.all { it is BatchWrite.CreateDocument } && first is SinkOp.SetDoc
+            sink.commitBatch(sinkOps, if (newRecords) savedOrRefused(first.path, first.fields, done) else done)
         }
     }
 

@@ -17,6 +17,7 @@ import us.projectplanner.android.data.offline.InFlightBookingChange
 import us.projectplanner.android.data.offline.OutboxEntry
 import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.data.offline.OutboxStore
+import us.projectplanner.android.data.offline.ReplayBookingAccess
 import us.projectplanner.android.data.offline.SyncSummaryBooking
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
@@ -29,10 +30,13 @@ import us.projectplanner.android.rulebook.OfflineRefusalDecision
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.Maybe
+import us.projectplanner.android.rulebook.jobCollectionForJobId
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.bookingDeleteFingerprint
 import us.projectplanner.android.rulebook.bookingDeleteOfflineAction
 import us.projectplanner.android.rulebook.bookingDeleteSignedTimesheetWarning
+import us.projectplanner.android.rulebook.bookingJobCollectionFields
 import us.projectplanner.android.rulebook.bookingJobId
 import us.projectplanner.android.rulebook.bookingLeaveGroupWriteFields
 import us.projectplanner.android.rulebook.bookingNotAllowedMessage
@@ -200,6 +204,11 @@ class BookingEditor(
     private val reopened: OvertimeReopenNotices = OvertimeReopenNotices.None,
     /** The account signed in now, as [BookingSaver]'s; null: not checked. */
     private val signedInUid: (() -> String?)? = null,
+    /**
+     * The jobs the open session has loaded, for which collection an old booking's job is in ([jobCollectionNow]); null when it
+     * has not, or another session is open. iOS: `BookingJobCollectionContext`, which `ProjectStore` keeps.
+     */
+    private val loadedJobs: suspend (Session) -> ReplayBookingAccess? = { null },
 ) {
     private val json = Json { encodeDefaults = true }
 
@@ -327,7 +336,8 @@ class BookingEditor(
             BookingCollection.SUBCONTRACTOR -> engine.subcontractorBookingWriteFields(booking.stored, next)
             else -> return BookingEditResult.CallerError("not a booking collection: ${booking.collection}")
         } ?: return BookingEditResult.RulesUnavailable
-        var write = RulebookWrite.fromAnswer(answer) ?: return BookingEditResult.RulesUnavailable
+        var write = wholeSlot(RulebookWrite.fromAnswer(answer) ?: return BookingEditResult.RulesUnavailable, next)
+            ?: return BookingEditResult.RulesUnavailable
         if (rate != null) {
             val invalid = engine.overtimeMultiplierValidationError(rate.multiplier) ?: return BookingEditResult.RulesUnavailable
             invalid.value?.let { return BookingEditResult.Invalid(it) }
@@ -343,6 +353,14 @@ class BookingEditor(
         if (leaveGroup) {
             val leave = RulebookWrite.fromAnswer(engine.bookingLeaveGroupWriteFields(booking.stored)) ?: return BookingEditResult.RulesUnavailable
             write = RulebookWrite(JsonObject(write.set + leave.set), (write.remove + leave.remove).distinct())
+        }
+        // RULEBOOK §17: every booking carries its job's collection, "written on create and edit by both apps". One stored
+        // before that has none, and this edit gives it one, as iOS `saveBooking` and web's `updateBooking` do.
+        if (booking.stored.text(JOB_COLLECTION).isNullOrBlank() && JOB_COLLECTION !in next) {
+            val kind = jobCollectionNow(session, jobAfter.value) ?: return BookingEditResult.RulesUnavailable
+            val fields = engine.bookingJobCollectionFields(booking.collection, kind.value, row.text("locationType"))
+                ?: return BookingEditResult.RulesUnavailable
+            write = RulebookWrite(JsonObject(write.set + fields), write.remove)
         }
 
         val path = bookingPath(session, booking)
@@ -381,6 +399,31 @@ class BookingEditor(
             is WriteResult.Refused -> BookingEditResult.Refused(result.message)
             is WriteResult.Failed -> BookingEditResult.Failed(result.message, result.code)
         }
+    }
+
+    /**
+     * [write] with every hours field [next] takes away, when it writes the hours at all: the rulebook's builder leaves out
+     * a time this phone's copy never had, but a colleague may have stored one since ("the slot with its clock times and
+     * break … written together", RULEBOOK §1). Taking away a field that is not there changes nothing. Null without an answer
+     * (`BOOKING_SLOT_WRITE_GROUP`, asked only when [next] takes something away).
+     */
+    private suspend fun wholeSlot(write: RulebookWrite, next: JsonObject): RulebookWrite? {
+        val gone = next.filterValues { it is JsonNull }.keys
+        if (gone.isEmpty()) return write
+        val slotGroup = engine.constantStrings(SLOT_GROUP) ?: return null
+        return if (slotGroup.none { it in write.set || it in write.remove }) write
+        else RulebookWrite(write.set, (write.remove + gone.filter { it in slotGroup }).distinct())
+    }
+
+    /**
+     * The collection the job with [jobId] is in (`jobCollectionForJobId` over the loaded jobs, as iOS
+     * `BookingJobCollectionContext.jobCollection`). [Maybe.value] null when that is not known: no job, the jobs are not loaded,
+     * or both collections have the id. The booking then stays without one, never with the project's by guess: with that a small
+     * work's manager could no longer change it. Null without an answer.
+     */
+    private suspend fun jobCollectionNow(session: Session, jobId: String?): Maybe<String>? {
+        val jobs = jobId?.let { loadedJobs(session) } ?: return Maybe(null)
+        return engine.jobCollectionForJobId(jobId, jobs.jobIds("projects"), jobs.jobIds("smallWorks"))
     }
 
     private suspend fun queueSave(
@@ -605,6 +648,9 @@ class BookingEditor(
         private const val PLACE_GROUP = "MANAGER_SITE_BOOKING_LOCATION_WRITE_GROUP"
 
         private const val RATE_FIELD = "otMultiplierOverride"
+
+        /** The collection a booking's job is stored in (`bookingJobCollectionFields`). */
+        private const val JOB_COLLECTION = "jobCollection"
 
         /** [BookingEditResult.CallerError]'s reason when the writer's trigger check said no. */
         private const val TRIGGER_REFUSED = "the write trigger is not allowed (syncWriteAllowed)"

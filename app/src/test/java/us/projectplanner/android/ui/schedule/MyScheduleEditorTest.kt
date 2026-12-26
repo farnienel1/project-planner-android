@@ -38,6 +38,7 @@ import us.projectplanner.android.ui.booking.BookingEditTarget
 import us.projectplanner.android.ui.booking.BookingEditorController
 import us.projectplanner.android.ui.booking.EditSlotAnswers
 import us.projectplanner.android.ui.booking.RateOption
+import us.projectplanner.android.ui.booking.hours
 
 /**
  * My Schedule's Edit booking (wave 3 slice 3 part C3): the options iOS `MyScheduleView` passes, and the editor with
@@ -273,13 +274,13 @@ class MyScheduleEditorTest {
         assertEquals(11, trips.size)
     }
 
-    @Test fun onlyTheBreakIsSentWhenOnlyTheBreakMoved() = runTest {
+    @Test fun aMovedBreakGoesWithTheStoredTimes() = runTest {
         val c = editor(target("custom").copy(options = BookingEditOptions(showsSlotChips = false, showsRate = false)))
         advanceUntilIdle()
         c.setBreak(false)
         c.save()
         advanceUntilIdle()
-        assertEquals(JsonObject(mapOf("isBreakRemoved" to JsonPrimitive(true))), (requests.single() as BookingEditRequest.Save).next)
+        assertEquals(hours("CUSTOM_HOURS", "09:10", "17:20", breakRemoved = true), (requests.single() as BookingEditRequest.Save).next)
     }
 
     private companion object {

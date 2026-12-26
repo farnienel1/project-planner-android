@@ -21,6 +21,19 @@ class BookingMoveRulesTest {
         assertEquals(text("jobCollection" to "projects"), engine.bookingJobCollectionFields("managerSiteBookings", "projects", "project"))
         // A manager schedule booking that is not on a job stores none.
         assertEquals(text(), engine.bookingJobCollectionFields("managerSiteBookings", "projects", "office"))
+        // The collection not known: a manager schedule booking has it from its place, any other booking stores none.
+        assertEquals(text("jobCollection" to "smallWorks"), engine.bookingJobCollectionFields("managerSiteBookings", null, "small_work"))
+        assertEquals(text(), engine.bookingJobCollectionFields("bookings", null, null))
+    }
+
+    /** An id in both collections (older iPhone builds stored such pairs) says nothing about which of the two it is. */
+    @Test fun aJobsCollectionIsKnownOnlyWhenItsIdIsInOne() = runTest {
+        suspend fun of(id: String) = engine.jobCollectionForJobId(id, projects = listOf("ABC", "Both"), smallWorks = listOf("SW-1", "both"))
+        assertEquals(Maybe("projects"), of(" abc "))
+        assertEquals(Maybe("smallWorks"), of("sw-1"))
+        assertEquals(Maybe<String>(null), of("BOTH"))
+        assertEquals(Maybe<String>(null), of("gone"))
+        assertEquals(Maybe<String>(null), of(""))
     }
 
     @Test fun onlyBookingsThatOverlapClash() = runTest {

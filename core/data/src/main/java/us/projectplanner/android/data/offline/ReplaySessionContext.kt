@@ -15,6 +15,7 @@ import us.projectplanner.android.data.MyProfile
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.ViewerState
 import us.projectplanner.android.data.everyJobNamed
+import us.projectplanner.android.rulebook.text
 
 /**
  * Who is asking, for a queued booking delete's `canDeleteBooking` at replay (known issue #50): the read plans'
@@ -34,6 +35,9 @@ data class ReplayBookingAccess(
      * before that project. Null or `projects`: the project.
      */
     fun jobsFor(collection: String?): List<JsonObject> = if (collection == "smallWorks") twinSmallWorks + jobs else jobs
+
+    /** The ids of the loaded jobs of one [collection], `projects` or `smallWorks`; an id stored in both is in both lists. */
+    fun jobIds(collection: String): List<String> = (jobs + twinSmallWorks).filter { it.text("collection") == collection }.mapNotNull { it.text("id") }
 }
 
 /**

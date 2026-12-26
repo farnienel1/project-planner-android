@@ -200,8 +200,8 @@ class BookingEditorOptionsTest {
         assertEquals(save.next, c2["subWriteTimes"]!!.jsonObject["set"])
     }
 
-    /** Stored already removed (as iOS saves it): the times alone. */
-    @Test fun aBookingAlreadyWithoutItsBreakSendsTheTimesAlone() = runTest {
+    /** Stored already removed (as iOS saves it): it stays removed, and goes with the times (RULEBOOK §1). */
+    @Test fun aBookingAlreadyWithoutItsBreakKeepsItRemoved() = runTest {
         breakRemovedStored = true
         val c = subcontractor()
         advanceUntilIdle()
@@ -213,6 +213,7 @@ class BookingEditorOptionsTest {
                 "timeSlot" to JsonPrimitive("CUSTOM_HOURS"),
                 "workStartTime" to JsonPrimitive("07:30"),
                 "workEndTime" to JsonPrimitive("17:00"),
+                "isBreakRemoved" to JsonPrimitive(true),
             )),
             (requests.single() as BookingEditRequest.Save).next,
         )
@@ -270,7 +271,7 @@ class BookingEditorOptionsTest {
         c.keepBreak()
         advanceUntilIdle()
         val save = requests.single() as BookingEditRequest.Save
-        assertEquals(JsonObject(mapOf("workStartTime" to JsonPrimitive("07:30"))), save.next)
+        assertEquals(hours("CUSTOM_HOURS", "07:30", "16:30", breakRemoved = false), save.next)
         assertNull(save.rate)
         assertTrue(asked.none { it in setOf("overtimeRateCreateControl", "overtimeMultiplierMoveFields", "overtimeMultiplierValidationError") })
     }

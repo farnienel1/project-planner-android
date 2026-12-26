@@ -94,7 +94,8 @@ sealed interface Live {
         /**
          * For the booking lists only: the download these rows came from (`bookingLoadStart`'s start; `From(null)` is the
          * whole collection). Null for every other list. Lets a screen tell rows that cover the days it asked for from
-         * the earlier download still shown while the new one starts.
+         * the earlier download still shown while the new one starts. [OrganizationData.jobs] carries it too where the
+         * bookings name the jobs (an operative's): a job of an earlier day is not among them. Null when it lists every job.
          */
         val window: DownloadStart.From? = null,
         /**
@@ -753,8 +754,8 @@ class OrganizationData(
     private val wholeHistoryNeeded = MutableStateFlow(false)
 
     /**
-     * A history screen is open (a job's Active users): the booking download becomes the full archive (RULEBOOK §1
-     * "history screens ask for the full archive"), as web's `loadBookings(…, { fullHistory: true })`. It stays whole for
+     * A history screen is open (a job's Active users, or a list of the jobs an operative was ever booked on): the booking
+     * download becomes the full archive (RULEBOOK §1 "history screens ask for the full archive"), as web's `loadBookings(…, { fullHistory: true })`. It stays whole for
      * the session, as a download never moves later. Asked again after an unanswered request (the page opened a second
      * time), the rulebook is asked again too, as [retryDownloadStart].
      */
@@ -896,7 +897,11 @@ class OrganizationData(
     }
 
     /** [reads], and what is still open about the lists that name the jobs: until each has answered, more jobs may come. */
-    private data class JobPlan(val reads: Planned, val fromCache: Boolean = false, val failedSources: Int = 0, val moreToCome: Boolean = false)
+    private data class JobPlan(
+        val reads: Planned, val fromCache: Boolean = false, val failedSources: Int = 0, val moreToCome: Boolean = false,
+        /** Where the bookings that name the jobs start ([Live.Rows.window]); null when they name none. */
+        val window: DownloadStart.From? = null,
+    )
 
     /** The jobs whose deadlines name the operative, as `settings/deadlineAssignments` keys them (their ids in capitals). */
     private val deadlineJobKeys: Flow<Live?> = operativeDeadlineJobIds(engine, listener, session, viewer, jobs = null)
@@ -974,6 +979,7 @@ class OrganizationData(
             fromCache = silent || answered.any { !it.serverAnswered },
             failedSources = answered.sumOf { it.failedSources } + naming.count { it is Live.RulesUnavailable },
             moreToCome = silent || answered.any { !it.everySourceSpoke },
+            window = answered.mapNotNull { it.window }.let { starts -> starts.firstOrNull { it.fromMs != null } ?: starts.firstOrNull() },
         )
     }
 
@@ -1028,6 +1034,7 @@ class OrganizationData(
                         twinSmallWorks = once.twins,
                         // A job's document gives a list as it comes, so the first one is a list without the others.
                         moreToCome = plan == null || plan.moreToCome || !a.everySourceSpoke || !b.everySourceSpoke,
+                        window = plan?.window,
                     )
                 } ?: Live.RulesUnavailable
                 else -> null

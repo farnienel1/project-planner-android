@@ -501,6 +501,21 @@ class ScheduleContentTest {
         rule.onNodeWithTag("jobgrid.bookingRulesUnavailable").assertIsDisplayed()
     }
 
+    /** An inactive job takes no new people (RULEBOOK §21 `bookableJobs`): the page says so where "Book people" would be; "Book a sub" stays. */
+    @Test fun theJobGridSaysWhenTheJobMayNotBeBooked() {
+        rule.showUnderEachCondition(content = {
+            JobSchedulingContent(grid().copy(mayBookSub = true, notBookable = true), onClose = {}, onShift = {})
+        }) { _ ->
+            rule.onNodeWithTag("jobgrid.page").performScrollToNode(hasTestTag("jobgrid.notBookable"))
+            rule.onNodeWithTag("jobgrid.notBookable").assertUsable().assertTextEquals("This job can't be booked: it is inactive, or you don't manage it.")
+            rule.assertTextsNotCut("jobgrid.notBookable")
+            rule.onNodeWithTag("projectDetail.person2Fill").assertDoesNotExist()
+            rule.onNodeWithTag("projectDetail.building2Fill").assertExists()
+        }
+        // What is booked still shows.
+        rule.onNodeWithTag("jobgrid.page").performScrollToNode(hasTestTag("jobgrid.row.ollie"))
+    }
+
     @Test fun theJobGridIsForSchedulers() {
         rule.setContent { JobSchedulingContent(JobSchedulingUi.Locked, onClose = {}, onShift = {}) }
         rule.onNodeWithText("You can't open scheduling").assertIsDisplayed()

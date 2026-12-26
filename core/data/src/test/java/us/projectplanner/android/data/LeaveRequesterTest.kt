@@ -30,6 +30,7 @@ import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.SinkOp
 import us.projectplanner.android.data.write.cannedWriteRules
 import us.projectplanner.android.rulebook.LeavePick
 
@@ -180,10 +181,14 @@ class LeaveRequesterTest {
 
     private val picks = listOf(LeavePick("2026-12-15", "FULL DAY"), LeavePick("2026-12-14", "FULL DAY"), LeavePick("2026-12-17", "AM"))
 
+    /** The documents of the one batch a request goes in, as handed to Firestore. */
+    private fun requested() = sink.batches.single().map { it as SinkOp.SetDoc }
+
     @Test fun aRequestIsOneDocumentPerRangeAndTellsTheApprovers() = runTest {
         assertEquals(LeaveRequestResult.Sent(selfBooked = false, pendingSync = false), requester().submit(basis(), picks))
-        assertEquals(listOf("organizations/o1/holidayBookings/ID-1", "organizations/o1/holidayBookings/ID-2"), sink.sets.map { it.first })
-        val first = sink.sets.first().second
+        assertEquals(listOf("organizations/o1/holidayBookings/ID-1", "organizations/o1/holidayBookings/ID-2"), requested().map { it.path })
+        assertTrue("written whole, never merged", requested().none { it.merge })
+        val first = requested().first().fields
         assertEquals("pending", first["status"])
         assertEquals("TIMESTAMP(1797811200000)", first["startDate"])
         assertEquals("SERVER_TIME", first["createdAt"])
@@ -195,7 +200,7 @@ class LeaveRequesterTest {
     @Test fun selfBookedLeaveIsApprovedAndTellsNobody() = runTest {
         assertEquals(LeaveRequestResult.Sent(selfBooked = true, pendingSync = false), requester().submit(basis(selfBooks = true), picks))
         assertEquals(listOf("approved", "approved"), createdStatus)
-        assertEquals("uid-ann", sink.sets.first().second["approvedByUserId"])
+        assertEquals("uid-ann", requested().first().fields["approvedByUserId"])
         assertTrue(told.isEmpty())
     }
 
@@ -222,7 +227,7 @@ class LeaveRequesterTest {
     @Test fun theAllowanceWarningNeverStopsTheRequest() = runTest {
         warning = "In Jan 2026 – Dec 2026 you have 0 days of annual leave left (after booked and pending), but this selection needs 2 days. You can still send it, and your line manager can allow it."
         assertEquals(LeaveRequestResult.Sent(selfBooked = false, pendingSync = false), requester().submit(basis(), picks))
-        assertEquals(2, sink.sets.size)
+        assertEquals(2, requested().size)
     }
 
     @Test fun withoutRangesNothingIsWritten() = runTest {
@@ -234,18 +239,47 @@ class LeaveRequesterTest {
     @Test fun aServerRefusalIsShownAndTellsNobody() = runTest {
         sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
         assertEquals(LeaveRequestResult.Failed("refused: permission-denied"), requester().submit(basis(), picks))
-        assertEquals(1, sink.sets.size)
+        assertEquals(1, sink.batches.size)
         assertTrue(told.isEmpty())
     }
 
-    @Test fun whenALaterRangeFailsTheEarlierOneIsReportedSaved() = runTest {
+    /**
+     * Audit, 26 Dec: a request over several ranges was written one range at a time, so a connection lost in between left half of
+     * it saved. Web writes one batch: all of it or none. The second range stops it, so the first is not there either.
+     */
+    @Test fun aRequestOverSeveralRangesIsSavedWholeOrNotAtAll() = runTest {
         sink.onUpdate = { path -> if (path.endsWith("/ID-2")) sink.answerAtOnce = Result.failure(Refusal("unavailable")) }
-        val result = requester().submit(basis(), picks)
-        assertTrue(result.toString(), result is LeaveRequestResult.PartlySent)
-        result as LeaveRequestResult.PartlySent
-        assertEquals(setOf("2026-12-14", "2026-12-15"), result.savedDayKeys)
-        assertEquals(LeaveRequestResult.Failed("refused: unavailable"), result.problem)
-        assertEquals(listOf("requested:ID-1:2026-12-14-2026-12-15:false"), told)
+        assertEquals(LeaveRequestResult.Failed("refused: unavailable"), requester().submit(basis(), picks))
+        assertEquals("nothing goes on its own", emptyList<Any>(), sink.sets)
+        assertEquals(2, requested().size)
+        assertTrue(told.toString(), told.isEmpty())
+    }
+
+    /** Known issue #1493 for the whole request: saved, its answer lost, and Firestore's second send refused. */
+    @Test fun aRequestSavedWithItsAnswerLostIsSent() = runTest {
+        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        assertEquals("not there: refused", LeaveRequestResult.Failed("refused: permission-denied"), requester().submit(basis(), picks))
+        for (op in requested()) {
+            sink.onServer[op.path] = JsonObject(op.fields.mapValues { (_, v) -> (v as? String)?.let(::JsonPrimitive) ?: JsonNull })
+        }
+        ids = 0
+        assertEquals(LeaveRequestResult.Sent(selfBooked = false, pendingSync = false), requester().submit(basis(), picks))
+        assertEquals(listOf("requested:ID-1:2026-12-14-2026-12-15:false", "requested:ID-2:2026-12-17-2026-12-17:false"), told)
+    }
+
+    @Test fun aSlowServerSettlesEveryRangesNotice() = runTest {
+        sink.answerAtOnce = null
+        val r = requester()
+        val save = async { r.submit(basis(), picks) }
+        advanceTimeBy(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS + 1)
+        testScheduler.runCurrent()
+        assertEquals(LeaveRequestResult.Sent(selfBooked = false, pendingSync = true), save.await())
+        sink.finish!!(null)
+        testScheduler.runCurrent()
+        assertEquals(
+            listOf("requested:ID-1:2026-12-14-2026-12-15:true", "requested:ID-2:2026-12-17-2026-12-17:true", "settled:ID-1:o1:true", "settled:ID-2:o1:true"),
+            told,
+        )
     }
 
     @Test fun aQueueFileThatCannotBeWrittenIsAFailedSaveAndReleasesTheNotice() = runTest {

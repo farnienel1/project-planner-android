@@ -369,9 +369,9 @@ class BookingEditorControllerTest {
 
     // MARK: - Untouched times are never re-saved
 
-    @Test fun onlyTheBreakIsSentWhenOnlyTheBreakMoved() = runTest {
+    @Test fun aMovedBreakGoesWithTheStoredTimes() = runTest {
         // Stored 09:10–17:20: the wheels open on the nearest quarter hours, 09:15–17:15 (`bookingWheelTimes`, 1.127.0
-        // P212; iOS before 1.127.0 opened on 08:00–16:30). Untouched, they keep the stored times: only the break is sent.
+        // P212; iOS before 1.127.0 opened on 08:00–16:30). Untouched, they keep the stored times, which go with the break.
         val c = editor("custom")
         advanceUntilIdle()
         assertEquals("09:15" to "17:15", c.ui.value.startText to c.ui.value.endText)
@@ -379,7 +379,7 @@ class BookingEditorControllerTest {
         c.save()
         advanceUntilIdle()
         val save = requests.single() as BookingEditRequest.Save
-        assertEquals(JsonObject(mapOf("isBreakRemoved" to JsonPrimitive(true))), save.next)
+        assertEquals(hours("CUSTOM_HOURS", "09:10", "17:20", breakRemoved = true), save.next)
         // The rate was not touched: `overtimeMultiplierMoveFields` answered keep.
         assertEquals(null, save.rate)
     }
@@ -392,7 +392,7 @@ class BookingEditorControllerTest {
         c.keepBreak()
         advanceUntilIdle()
         val save = requests.single() as BookingEditRequest.Save
-        assertEquals(JsonObject(mapOf("workStartTime" to JsonPrimitive("07:30"))), save.next)
+        assertEquals(hours("CUSTOM_HOURS", "07:30", "17:20", breakRemoved = false), save.next)
         assertEquals("17:20", save.summary.endTime)
     }
 

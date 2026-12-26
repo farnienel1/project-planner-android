@@ -114,11 +114,16 @@ private data class JobPick(val jobs: PageState<BookingMoveChoices>? = null, val 
 
 /** What the editor asks its screen to write once it has closed. */
 sealed interface BookingEditRequest {
-    /** [asksLeave]: leave on that day is asked about though the slot and the times stay (iOS `ScheduleBookingEditSave.asksAboutLeave`). */
+    /**
+     * [timesChanged]: the slot or the times are not the stored ones any more ([BookingEditRouting.timesChanged]; [next] has
+     * them with a change of the break too). [asksLeave]: leave on that day is asked about though the slot and the times stay
+     * (iOS `ScheduleBookingEditSave.asksAboutLeave`).
+     */
     data class Save(
         val next: JsonObject,
         val rate: OvertimeRateChoice?,
         val summary: SyncSummaryBooking,
+        val timesChanged: Boolean,
         val asksLeave: Boolean = false,
         /** The job it moves to ([BookingAccess.movedToJob]); null: it stays where it is. */
         val movedTo: JsonObject? = null,
@@ -210,7 +215,7 @@ class BookingEditorController(
         val dayTimes: Pair<Int, Int>?,
         /** Where the wheels open, and the time each keeps when it opened moved and is not touched. */
         val openWheels: Wheels,
-        /** What the editor opened with: `next` holds only what changed since ([BookingEditRouting.next]). */
+        /** What the editor opened with: `next` holds nothing when nothing changed since ([BookingEditRouting.next]). */
         val opened: BookingEditRouting.Opened,
         val weekend: Boolean,
         val breakApplies: Boolean,
@@ -829,7 +834,7 @@ class BookingEditorController(
             val rate = rateToSave(f, i) ?: return null
             val saved = slotFields(f, i, i.typed?.let { clock(it.first) } ?: f.opened.start, i.typed?.let { clock(it.second) } ?: f.opened.end)
                 ?: return fail(EditorMessage.RulesUnavailable)
-            return request(f, i, BookingEditRouting.next(stored, saved), rate)
+            return request(f, i, saved, BookingEditRouting.next(stored, saved), rate)
         }
         // RULEBOOK §37 `customHoursBookingFields` (1.125.0, P196): a time missing or a finish not after the start is refused
         // in the rulebook's words (`CUSTOM_HOURS_MISSING_MESSAGE`, `CUSTOM_HOURS_ORDER_MESSAGE`). The rate is not passed:
@@ -862,7 +867,7 @@ class BookingEditorController(
             }
         }
         val rate = rateToSave(f, i) ?: return null
-        return request(f, i, JsonObject(next + people), rate)
+        return request(f, i, saved, JsonObject(next + people), rate)
     }
 
     /** What this save stores for the slot on screen, and whether that changes the hours: `editSlotSave` (§4.3, P74, 1.160.0). */
@@ -882,7 +887,7 @@ class BookingEditorController(
         )
 
     /** The save handed to the screen, with the booking as it will be for "Not synced". */
-    private fun request(f: Fixed, i: Inputs, next: JsonObject, rate: RateResult): BookingEditRequest.Save {
+    private fun request(f: Fixed, i: Inputs, saved: EditSlotSave, next: JsonObject, rate: RateResult): BookingEditRequest.Save {
         val stored = f.stored
         val move = job.value.picked
         fun after(key: String, before: String?): String? = when (val v = next[key]) {
@@ -899,6 +904,7 @@ class BookingEditorController(
                 endTime = after("workEndTime", stored.workEndTime),
                 timeSlot = after("timeSlot", stored.timeSlot),
             ),
+            timesChanged = BookingEditRouting.timesChanged(stored, saved),
             asksLeave = asksLeave(f, i, next, rate),
             movedTo = move?.job,
         )
