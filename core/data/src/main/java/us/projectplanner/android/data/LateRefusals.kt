@@ -21,8 +21,9 @@ sealed interface LateReason {
     data class NoRules(val about: String? = null) : LateReason
 
     /**
-     * The change did go through, with a warning to read (a signed timesheet's day): its page's own title, the string
-     * [title], in place of "Change not saved" (iOS `OfflineStatusBanner`'s app-wide "Booking deleted").
+     * The change did go through, with a warning to read (a signed timesheet's day), or part of it can have (a catalogue
+     * upload): its page's own title, the string [title], in place of "Change not saved" (iOS `OfflineStatusBanner`'s
+     * app-wide "Booking deleted").
      */
     data class Warning(val title: Int, val text: String) : LateReason
 }

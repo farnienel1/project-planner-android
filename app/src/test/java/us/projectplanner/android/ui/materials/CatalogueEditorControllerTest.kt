@@ -89,7 +89,7 @@ class CatalogueEditorControllerTest {
         }
         override suspend fun delete(session: Session, id: String): CatalogueSave {
             deleted += id
-            return answers.removeFirst()
+            return (hold?.await() ?: answers.removeFirst()).also { finished++ }
         }
     }
 
@@ -256,6 +256,21 @@ class CatalogueEditorControllerTest {
         page.cancel()
         runCurrent()
         assertEquals(1 to 0, editing.created.size to editing.finished)
+        slow.complete(CatalogueSave.Saved)
+        runCurrent()
+        assertEquals(1, editing.finished)
+    }
+
+    /** The same for "Remove from catalogue": a changed access or another company takes the page with it. */
+    @Test fun aRemoveFinishesWhenThePageGoesMeanwhile() = runTest {
+        val slow = CompletableDeferred<CatalogueSave>()
+        val editing = FakeEditing().apply { hold = slow }
+        val page = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+        CatalogueEditorController(engine(), editing, page, session).remove("id1")
+        runCurrent()
+        page.cancel()
+        runCurrent()
+        assertEquals(listOf("id1") to 0, editing.deleted to editing.finished)
         slow.complete(CatalogueSave.Saved)
         runCurrent()
         assertEquals(1, editing.finished)
@@ -491,6 +506,7 @@ class CatalogueEditorControllerTest {
         assertEquals(listOf<LateReason>(LateReason.Words("permission-denied", "Glue")), page.said)
         assertNull("not a second time on the page", c.alert.value)
 
+        editing.hold = null
         editing.answers += CatalogueSave.Failed("permission-denied")
         page.open()
         c.remove(held.first().text("id")!!)
@@ -499,7 +515,6 @@ class CatalogueEditorControllerTest {
         page.leave()
         assertEquals("left before its OK", listOf<LateReason>(LateReason.Words("permission-denied", held.first().text("name"))), page.said)
 
-        editing.hold = null
         editing.answers += CatalogueSave.Invalid("Metres need a length.")
         page.open()
         c.openNew()

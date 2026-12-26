@@ -94,7 +94,7 @@ class WholesalerEditorControllerTest {
         }
         override suspend fun delete(session: Session, id: String): WholesalerSave {
             deleted += id
-            return hold?.await() ?: answers.removeFirst()
+            return (hold?.await() ?: answers.removeFirst()).also { finished++ }
         }
         override suspend fun primaryContactId(contacts: List<WholesalerContactInput>): String? = primary(contacts)
     }
@@ -456,6 +456,21 @@ class WholesalerEditorControllerTest {
         c.cancel()
         page.cancel()
         assertEquals(0, editing.finished)
+        slow.complete(WholesalerSave.Saved)
+        assertEquals(1, editing.finished)
+    }
+
+    /** The same for Delete: a changed access or another company takes the page with it. */
+    @Test fun aDeleteFinishesWhenThePageGoesMeanwhile() = runTest(UnconfinedTestDispatcher()) {
+        val slow = CompletableDeferred<WholesalerSave>()
+        val editing = FakeEditing().apply { hold = slow }
+        val page = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + Job())
+        val c = WholesalerEditorController(editing, page, session)
+        c.openEdit(bolt)
+        c.askDelete()
+        c.delete()
+        page.cancel()
+        assertEquals(listOf(bolt.id) to 0, editing.deleted to editing.finished)
         slow.complete(WholesalerSave.Saved)
         assertEquals(1, editing.finished)
     }

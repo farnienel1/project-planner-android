@@ -348,7 +348,8 @@ class WholesalerEditorController(
         if (ui.busy) return
         _editor.value = ui.copy(busy = true, deleting = true)
         scope.launch {
-            val result = editing.delete(session, id)
+            // Once started, the delete finishes even if the page goes meanwhile.
+            val result = withContext(NonCancellable) { editing.delete(session, id) }
             changing = ui.opened?.input?.name ?: ui.input.name
             _editor.update { it?.copy(busy = false, deleting = false) }
             Feedback.saved(FeedbackOutcomes.wholesaler(result))

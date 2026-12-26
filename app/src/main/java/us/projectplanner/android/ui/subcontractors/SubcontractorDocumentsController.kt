@@ -300,7 +300,8 @@ class SubcontractorDocumentsController(
         val firm = firmId ?: return
         _failed.value = null
         scope.launch {
-            val outcome = editor.remove(session, firm, kind, document)
+            // Once started, the remove finishes even if the page goes meanwhile: the list first, then the file.
+            val outcome = withContext(NonCancellable) { editor.remove(session, firm, kind, document) }
             Feedback.saved(FeedbackOutcomes.document(outcome))
             val message = when (outcome) {
                 // No `FILE_KEPT_ON_REMOVE_COPY` answer: the rulebook's words are missing, never a blank line.

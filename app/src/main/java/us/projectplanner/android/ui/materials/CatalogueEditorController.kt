@@ -339,7 +339,8 @@ class CatalogueEditorController(
         if (_removing.value) return
         _removing.value = true
         scope.launch {
-            val result = editing.delete(session, id)
+            // Once started, the remove finishes even if the page goes meanwhile.
+            val result = withContext(NonCancellable) { editing.delete(session, id) }
             changing = (catalogue as? ReadState.Ready)?.value?.firstOrNull { it.text("id") == id }?.text("name")
             _removing.value = false
             Feedback.saved(FeedbackOutcomes.catalogue(result))

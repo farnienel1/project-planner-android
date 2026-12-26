@@ -169,8 +169,8 @@ fun CatalogueCsvScreen(session: Session, shared: SessionDataViewModel, viewModel
         busy = busy,
         manage = manage,
         limit = limit,
-        // The app's one upload, shown only on its own organisation's page.
-        upload = run?.takeIf { it.organizationId == session.organizationId },
+        // The app's one upload, shown only to who started it, in that company.
+        upload = run?.takeIf { it.isOf(session) },
         alert = alert,
         onBack = onBack,
         onDownload = c::askDownload,
@@ -446,13 +446,16 @@ internal inline fun CatalogueUploadOutcome.Stopped.words(text: (Int, Array<Any>)
     text(R.string.catalogue_csv_stopped_detail, arrayOf(written, total, total - written)),
 ).joinToString("\n\n")
 
-/** What the page says of an upload that did not go through, for the app to say of [page]; null: it did. */
+/**
+ * What the page says of an upload that did not go through, for the app to say; null: it did. Under the page's "Import error",
+ * as part of it can have been saved; without the rules, which have no title there, under the [page]'s name.
+ */
 internal inline fun CatalogueUploadOutcome.lateReason(page: String, text: (Int, Array<Any>) -> String): LateReason? = when (this) {
     is CatalogueUploadOutcome.Done -> null
-    is CatalogueUploadOutcome.Stopped -> LateReason.Words(words(text), page)
-    is CatalogueUploadOutcome.NothingWritten -> LateReason.Words(message, page)
-    is CatalogueUploadOutcome.OnlineOnly -> LateReason.Words(message, page)
-    is CatalogueUploadOutcome.NotAllowed -> LateReason.Words(message, page)
+    is CatalogueUploadOutcome.Stopped -> LateReason.Warning(R.string.catalogue_csv_import_error, words(text))
+    is CatalogueUploadOutcome.NothingWritten -> LateReason.Warning(R.string.catalogue_csv_import_error, message)
+    is CatalogueUploadOutcome.OnlineOnly -> LateReason.Warning(R.string.catalogue_csv_import_error, message)
+    is CatalogueUploadOutcome.NotAllowed -> LateReason.Warning(R.string.catalogue_csv_import_error, message)
     CatalogueUploadOutcome.RulesUnavailable -> LateReason.NoRules(page)
 }
 

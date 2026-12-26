@@ -6,6 +6,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -143,7 +144,7 @@ class CatalogueCsvController(
 
     /**
      * The upload under way or just finished (the progress overlay, the result, or the reason it stopped). The app's
-     * runner: the screen shows it only for its own organisation ([CatalogueUploadRunner.Run.organizationId]).
+     * runner: the screen shows it only to who started it, in that company ([CatalogueUploadRunner.Run.isOf]).
      */
     val upload: StateFlow<CatalogueUploadRunner.Run?> = uploads.run
 
@@ -335,3 +336,7 @@ class CatalogueCsvController(
         const val ERRORS_SHOWN = 8
     }
 }
+
+/** What the last upload came to, for the one who started it in the company open now ([CatalogueUploadRunner.Run.isOf]); null for anybody else. */
+internal fun outcomeFor(session: Flow<Session?>, run: Flow<CatalogueUploadRunner.Run?>): Flow<CatalogueUploadOutcome?> =
+    combine(run, session) { now, s -> (now as? CatalogueUploadRunner.Run.Finished)?.takeIf { it.isOf(s) }?.outcome }
