@@ -31,6 +31,7 @@ import us.projectplanner.android.rulebook.canOpenSiteAudit
 import us.projectplanner.android.rulebook.dayKeyTextEach
 import us.projectplanner.android.rulebook.dayKeysInOrganizationZone
 import us.projectplanner.android.rulebook.flag
+import us.projectplanner.android.rulebook.nameInitials
 import us.projectplanner.android.rulebook.parseCompanyDetails
 import us.projectplanner.android.rulebook.parsePersonalSiteAudits
 import us.projectplanner.android.rulebook.normalizeDocumentIds
@@ -66,7 +67,7 @@ data class SiteAuditItemView(
     val photoUrl: String?,
     val photoRef: String = "",
     val annotations: String = "",
-    /** The organisation's day the photo was taken (`siteAuditItemTakenMs`): "11 Dec 2026"; blank for none. */
+    /** When the photo was taken (`siteAuditItemTakenMs`, [personalAuditTakenTexts]): "11 Dec 2026, 14:05"; blank for none. */
     val takenText: String = "",
 )
 
@@ -111,8 +112,8 @@ data class SiteAuditsPage(
 )
 
 /**
- * An item of a personal site audit. [takenText] is the organisation's day of [takenAtMs] (`dayKeyInOrganizationZone`
- * then `taskDateText`: "11 Dec 2026"), blank for none.
+ * An item of a personal site audit. [takenText] is [takenAtMs] in the organisation's zone ([personalAuditTakenTexts]:
+ * "11 Dec 2026, 14:05"), blank for none.
  *
  * Its photo (the stored `imagePath`, a private Storage file) as [openableStoredFileRefs] answers it, exactly what
  * [StoredFileFetcher.fetch] will open: [photoRef] is the reference to fetch (a link, or a path read through
@@ -452,12 +453,27 @@ internal fun siteAuditReportJob(job: JsonObject?): JsonObject? {
  * engine had no answer.
  */
 suspend fun organizationLogoUrl(engine: RulebookEngine, listener: PlannedListener, organizationId: String, timeoutMs: Long): Answered<String>? {
+    val details = organizationDetails(engine, listener, organizationId, timeoutMs) ?: return null
+    return Answered(details.value?.text("companyLogoURL")?.trim()?.ifEmpty { null })
+}
+
+/**
+ * The company's mark on a site audit's preview (iOS `OrganizationDocumentAbbreviation.display`), as Organisation settings has
+ * it: the saved `documentAbbreviation` as `parseCompanyDetails` reads it; with none, or when the organisation document did
+ * not arrive within [timeoutMs], `nameInitials` of its [name]. Null when the engine had no answer.
+ */
+suspend fun organizationInitials(engine: RulebookEngine, listener: PlannedListener, organizationId: String, name: String, timeoutMs: Long): String? {
+    val details = organizationDetails(engine, listener, organizationId, timeoutMs) ?: return null
+    return details.value?.text("documentAbbreviation")?.trim()?.ifEmpty { null } ?: engine.nameInitials(listOf(name))?.get(name)
+}
+
+/** The organisation document through `parseCompanyDetails`; `.value` null when it did not arrive within [timeoutMs]. */
+private suspend fun organizationDetails(engine: RulebookEngine, listener: PlannedListener, organizationId: String, timeoutMs: Long): Answered<JsonObject>? {
     val rows = withTimeoutOrNull(timeoutMs) {
         listener.listenOrganization(organizationId).first { it.documents.isNotEmpty() || !it.fromCache }
     } ?: return Answered(null)
     val document = rows.documents.firstOrNull()?.data ?: return Answered(null)
-    val details = engine.parseCompanyDetails(document) ?: return null
-    return Answered(details.text("companyLogoURL")?.trim()?.ifEmpty { null })
+    return Answered(engine.parseCompanyDetails(document) ?: return null)
 }
 
 /**

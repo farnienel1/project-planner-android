@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -857,8 +858,8 @@ private fun ShareReportRow(report: SiteAuditReportUi, onShare: () -> Unit, onEdi
 internal class AuditPagePhotos(val held: Map<String, AuditPhoto<ImageBitmap>> = emptyMap(), val shown: (String) -> Unit = {}, val gone: (String) -> Unit = {})
 
 /**
- * iOS's picture on an audit's item: 160 high, filled, corners 14, opened by a tap; tinted until it is there. Android writes
- * "View photo" on the tint, so a picture still on its way, or one that did not load, can be opened too.
+ * iOS's picture on an audit's item: 160 high, filled, corners 14, opened by a tap; plain tint until it is there, which opens it
+ * too. TalkBack says "View photo" of either.
  */
 @Composable
 private fun SavedAuditPhoto(url: String, photos: AuditPagePhotos, tag: String, tap: Modifier) {
@@ -870,12 +871,10 @@ private fun SavedAuditPhoto(url: String, photos: AuditPagePhotos, tag: String, t
     }
     val words = stringResource(R.string.site_audit_view_photo)
     Box(
-        Modifier.fillMaxWidth().heightIn(min = 160.dp).clip(RoundedCornerShape(14.dp)).background(PPInk.BlueTint).then(tap).testTag(tag),
-        contentAlignment = Alignment.Center,
+        Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(14.dp)).background(PPInk.BlueTint).then(tap).semantics { contentDescription = words }.testTag(tag),
     ) {
-        when (val photo = photos.held[url]) {
-            is AuditPhoto.Shown -> Image(photo.image, contentDescription = words, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().height(160.dp).testTag("$tag.image"))
-            else -> Text(words, color = PPInk.BlueText, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+        (photos.held[url] as? AuditPhoto.Shown)?.let {
+            Image(it.image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().testTag("$tag.image"))
         }
     }
 }
@@ -1000,18 +999,14 @@ internal fun PersonalSiteAuditContent(
                 item { EmptyCard(stringResource(R.string.site_audit_not_found), "personalAudit.notFound") }
                 return@stateItems
             }
-            // iOS `PersonalSiteAuditDetailView`: "Share PDF" ("Making PDF…" while it is drawn) above the items.
-            item { SharePersonalPdfRow(share, onShare = { onShare(shown.audit) }, onRetry = onRetryShare) }
-            // iOS `PersonalSiteAuditDetailView` draws its headers in the system font, not rounded.
-            item { SectionTitle(stringResource(R.string.site_audit_summary), rounded = false) }
+            // iOS `PersonalSiteAuditDetailView`: one grey line, then "Share PDF" ("Making PDF…" while it is drawn), then the items.
             item {
-                PPCard(tag = "personalAudit.summary") {
-                    InfoRow(stringResource(R.string.site_audit_author), shown.authorName)
-                    RowDivider(14.dp)
-                    InfoRow(stringResource(R.string.site_audit_date), shown.dayText)
-                }
+                Text(
+                    stringResource(R.string.site_audit_personal_line, shown.jobNumber.ifEmpty { "—" }, shown.jobName, shown.authorName, shown.items.size),
+                    style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("personalAudit.summary"),
+                )
             }
-            item { SectionTitle(stringResource(R.string.site_audit_items), detail = shown.items.size.toString(), rounded = false) }
+            item { SharePersonalPdfRow(share, onShare = { onShare(shown.audit) }, onRetry = onRetryShare) }
             itemsIndexed(shown.items, key = { index, item -> "$index-${item.id}" }) { index, item ->
                 PPCard(tag = "personalAudit.item.${item.id}") {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

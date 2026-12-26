@@ -260,7 +260,7 @@ class PersonalAuditFormControllerTest {
         val photo = ui.draft.photos.single()
         assertEquals("p1", photo.id)
         assertEquals(1_000L, photo.takenAtMs)
-        assertEquals("text 2026-12-11", ui.taken["p1"])
+        assertEquals("the moment, not the day alone (known issue #78)", "stamp 1000 Europe/London", ui.taken["p1"])
         assertEquals("0 / 10", ui.counters[PersonalAuditFormUi.counterKey("title", "p1")]!!.label)
         assertNull(ui.photoError)
     }
