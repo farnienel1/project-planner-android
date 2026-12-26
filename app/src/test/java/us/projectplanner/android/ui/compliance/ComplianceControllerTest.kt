@@ -163,6 +163,9 @@ class ComplianceControllerTest {
         "orgComplianceAddWriteFields" to { a ->
             obj("set" to obj("section" to a[1].jsonObject["section"], "value" to listOf(a[1].jsonObject["file"])), "outcome" to "added", "error" to null)
         },
+        "orgComplianceReplaceWriteFields" to { a ->
+            obj("set" to obj("section" to a[1].jsonObject["section"], "value" to listOf(a[1].jsonObject["file"])), "outcome" to "replaced", "error" to null, "replacedPath" to null)
+        },
         "orgComplianceUpdateWriteFields" to { _ -> obj("set" to null, "outcome" to "unchanged", "error" to null) },
         "orgComplianceRemoveWriteFields" to { _ -> obj("set" to null, "removedPath" to null) },
         "orgComplianceMergePayload" to { a -> obj("documents" to obj(a[0].jsonObject["section"]!!.jsonPrimitive.content to a[0].jsonObject["value"])) },
