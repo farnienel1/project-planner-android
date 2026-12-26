@@ -904,7 +904,7 @@ class OperativeSheetReadsTest {
         for (here in listOf(null, json("""{"dayRate":150}"""))) {
             val data = stored + ("payProfiles" to listOfNotNull(here?.let { StoredDocument("sam", it) }))
             val private = here != null
-            fun rate(inputs: OwnLabourInputs) = rateIn(OwnTimesheetLabour(CannedEngine(rules), "Europe/London", "GBP").linesInput(inputs, json("{}"), "2026-12-07", "2026-12-13"))
+            fun rate(inputs: OwnLabourInputs) = rateIn(OwnTimesheetLabour(CannedEngine(rules), "Europe/London").linesInput(inputs, json("{}"), "2026-12-07", "2026-12-13"))
             val mia = pages("mia", SamVisits(Rules("mia", true, data = data)), true, reviewing + privatePayRules + visiting, privatePay = private)
             val reviewed = rate(samsReviewed(mia) { it.bookingsLoaded && it.payProfileLoaded })
             val exported = rate((mia.exports.read(listOf("sam"), labour = true) as ExportInputs.Ready).people.getValue("sam").also { assertEquals(ExportPayStatus.READY, it.pay) }.inputs)
