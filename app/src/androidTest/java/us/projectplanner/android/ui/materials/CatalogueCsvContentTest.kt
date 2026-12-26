@@ -276,7 +276,7 @@ class CatalogueCsvContentTest {
     @Test fun aBatchTheServerDidNotConfirmSaysTheUploadStoppedThere() {
         show(
             upload = CatalogueUploadRunner.Run.Finished(
-                "org1", CatalogueUploadMode.Replace,
+                "org1", "u1", CatalogueUploadMode.Replace,
                 CatalogueUploadOutcome.Stopped(500, 610, null, CatalogueStopReason.NotConfirmed),
             ),
         )
