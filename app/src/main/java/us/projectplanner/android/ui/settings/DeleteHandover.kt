@@ -97,6 +97,9 @@ class DeleteHandoverController(
         }
     }
 
+    /** Delete is pressed: what the last choice came to has been read, and may not stand beside the answer to this press. */
+    fun pressed() = state.update { it.copy(note = null) }
+
     /** The page is left: what was open closes. One being sent goes on, and what is not known yet stays not known. */
     fun leave() = state.update { PassingOn(busy = it.busy, unsure = it.unsure, note = it.note.takeIf { _ -> it.unsure }) }
 
@@ -141,9 +144,18 @@ class DeleteHandoverController(
     }
 }
 
-/** Under the red sentence: what the last choice came to, and "Change Super Admin" or "Check again". */
+/** Under the red sentence: which other company it is about, what the last choice came to, and "Change Super Admin" or "Check again". */
 internal fun LazyListScope.handoverRows(form: DeleteAccountForm, enabled: Boolean, actions: DeleteAccountActions) {
     val passing = form.passing
+    form.handoverElsewhere?.let { name ->
+        item(key = "handover.elsewhere") {
+            Text(
+                stringResource(R.string.delete_account_handover_elsewhere, name.ifBlank { stringResource(R.string.delete_account_that_organisation) }),
+                style = SettingsText.Subheadline, color = PPInk.Ink,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("deleteMyAccount.handoverElsewhere"),
+            )
+        }
+    }
     passing.note?.let { note ->
         item(key = "handover.note") {
             val done = note is PassingOn.Note.PassedOn || note == PassingOn.Note.MayDelete
