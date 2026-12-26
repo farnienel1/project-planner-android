@@ -69,6 +69,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -409,7 +410,9 @@ internal fun DeadlineDetailContent(
                                 )
                                 // iOS `progressCard`: the picker, and Save progress once another step is picked; neither on a completed one.
                                 if (can != null && !card.done) {
-                                    var percent by rememberSaveable(card.id, card.progressPercent) { mutableIntStateOf(card.progressPercent) }
+                                    // `key`, as `rememberSaveable` never compares its inputs with what it gives back: moved on by somebody
+                                    // else while Android had the app ended, the old step stood picked with Save beside it (known issue #1545).
+                                    var percent by key(card.id, card.progressPercent) { rememberSaveable { mutableIntStateOf(card.progressPercent) } }
                                     // One row of five as the iPhone's; three to a row when the phone's text is large.
                                     FlowRow(
                                         Modifier.padding(top = 12.dp).fillMaxWidth().selectableGroup().testTag("deadline.progress.picker"), horizontalArrangement = Arrangement.spacedBy(8.dp),
