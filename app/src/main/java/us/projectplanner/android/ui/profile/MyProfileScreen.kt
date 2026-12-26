@@ -201,7 +201,8 @@ class MyProfileViewModel internal constructor(
     override val failed: Flow<LateReason?> get() = combine(photoChange.failed, unsaved) { photo, lines -> photo ?: lines.firstOrNull() }
 
     override fun failedTold() {
-        if (!photoChange.failedTold()) unsaved.update { it.drop(1) }
+        // The number and the billing details can have the same words: said once.
+        if (!photoChange.failedTold()) unsaved.update { lines -> lines.filter { it != lines.first() } }
     }
 
     /** The photo's alert, until its OK. */

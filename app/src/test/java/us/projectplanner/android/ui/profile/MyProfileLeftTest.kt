@@ -8,6 +8,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
@@ -72,6 +73,8 @@ class MyProfileLeftTest {
     }
 
     private class Engine : RulebookEngine {
+        /** `editOfMissingDocumentIsRefused`; null: no answer, so a refused write reads as "Couldn't load the rules". */
+        var gone: JsonElement? = JsonPrimitive(false)
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = answer(function, args)
@@ -84,6 +87,7 @@ class MyProfileLeftTest {
                 "userProfileWriteFields" -> JsonObject(mapOf("set" to args[1], "remove" to JsonArray(emptyList())))
                 "sensitiveProfileDocPath" -> JsonPrimitive("users/u1/private/taxIds")
                 "sensitiveProfileWriteFields" -> JsonObject(mapOf("ok" to JsonPrimitive(true), "fields" to args[0]))
+                "editOfMissingDocumentIsRefused" -> gone ?: return RuleAnswer.NoAnswer(function)
                 else -> return RuleAnswer.NoAnswer("not canned")
             }
             return RuleAnswer.Value(value)
@@ -197,5 +201,18 @@ class MyProfileLeftTest {
         runCurrent()
         assertEquals(LateReason.Words("Looked at."), page.said.last())
         assertNull(model.photoChange.ui.value.alert)
+
+        // The same words for both: said once, and nothing of it is left for later.
+        engine.gone = null
+        page.open()
+        model.mobileChanged("07700 900123")
+        model.vatChanged("GB123")
+        model.save()
+        model.discard()
+        page.leave()
+        repeat(2) { sink.written.last().third(IllegalStateException("no")) }
+        runCurrent()
+        assertEquals(listOf<LateReason>(LateReason.NoRules()), page.said)
+        assertNull(model.failed.first())
     }
 }
