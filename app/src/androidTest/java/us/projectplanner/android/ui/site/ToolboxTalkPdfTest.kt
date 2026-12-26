@@ -177,7 +177,6 @@ class ToolboxTalkPdfTest {
         }
         assertEquals(listOf("Ann Early", "Sam Site", "Jo Bloggs"), drawn.texts.map { it.text }.filter { it in setOf("Ann Early", "Sam Site", "Jo Bloggs") })
         assertTrue("both signatures", drawn.dark() > 200)
-        written(custom) { made, _ -> assertEquals("CustomTBT-Signatures-Ladders-1798104600.pdf", made.file.name) }
     }
 
     /** A signature sheet of many long names goes on to more pages, a footer on each, and loses nobody. */
@@ -194,10 +193,13 @@ class ToolboxTalkPdfTest {
     @Test fun aBrokenSignatureNeverStopsThePdf() {
         for (bad in listOf("not base64 !!!", "", Base64.encodeToString(byteArrayOf(1, 2, 3), Base64.NO_WRAP))) assertNull(ToolboxTalkPdf.signature(bad))
         assertTrue("web's own picture address", ToolboxTalkPdf.signature("data:image/png;base64,$ink") != null)
+        assertTrue("Sam Site" in sheet(talk.copy(custom = true, signers = listOf(sam.copy(imageBase64 = "???")))).words())
+    }
+
+    @Test fun aSignatureThatCannotBeReadIsALineOnTheRulebooksPage() {
         for ((image, drawn) in listOf("???" to false, "data:image/png;base64,$ink" to true)) {
             written(talk.copy(pdf = pdf.copy(signatures = listOf(signature("s1", "u1", 1_796_133_900_000, image))))) { _, pages -> assertEquals(image, drawn, darkOf(pages.single()) > 50) }
         }
-        assertTrue("Sam Site" in sheet(talk.copy(custom = true, signers = listOf(sam.copy(imageBase64 = "???")))).words())
     }
 
     @Test fun theFileIsAPdfUnderItsOwnName() {
@@ -205,6 +207,13 @@ class ToolboxTalkPdfTest {
             assertEquals("ToolboxTalk-Ladders-1798104600.pdf", made.file.name)
             assertEquals("%PDF", String(made.file.readBytes().copyOfRange(0, 4), Charsets.US_ASCII))
             assertEquals("the signatures are not left beside it", listOf(made.file.name), made.file.parentFile!!.list()!!.toList())
+        }
+    }
+
+    @Test fun aSignatureSheetsFileHasItsOwnNameToo() {
+        written(talk.copy(custom = true)) { made, pages ->
+            assertEquals("CustomTBT-Signatures-Ladders-1798104600.pdf", made.file.name)
+            assertEquals(made.pages, pages.size)
         }
     }
 
