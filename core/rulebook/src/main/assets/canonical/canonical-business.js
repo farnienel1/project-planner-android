@@ -243,6 +243,7 @@ var ProjectPlannerCanonical = (() => {
     EDIT_BOOKING_SLOT_LABELS: () => EDIT_BOOKING_SLOT_LABELS,
     EDIT_OF_MISSING_DOCUMENT_MESSAGE: () => EDIT_OF_MISSING_DOCUMENT_MESSAGE,
     EDIT_USER_TRADE_REQUIRED_MESSAGE: () => EDIT_USER_TRADE_REQUIRED_MESSAGE,
+    EMAIL_ALREADY_USED_MESSAGE: () => EMAIL_ALREADY_USED_MESSAGE,
     EMPLOYMENT_TYPE_NOT_SET_LABEL: () => EMPLOYMENT_TYPE_NOT_SET_LABEL,
     EMPLOYMENT_TYPE_REQUIRED_MESSAGE: () => EMPLOYMENT_TYPE_REQUIRED_MESSAGE,
     EMPLOYMENT_WRITE_GROUP: () => EMPLOYMENT_WRITE_GROUP,
@@ -651,6 +652,7 @@ var ProjectPlannerCanonical = (() => {
     OVERTIME_QUARTER_HOUR_MESSAGE: () => OVERTIME_QUARTER_HOUR_MESSAGE,
     OVERTIME_RATE_CHANGED_MARK: () => OVERTIME_RATE_CHANGED_MARK,
     OVERTIME_REPORTS_COLLECTION: () => OVERTIME_REPORTS_COLLECTION,
+    OVERTIME_REPORT_BOOKED_PREFIX: () => OVERTIME_REPORT_BOOKED_PREFIX,
     OVERTIME_REPORT_COLUMNS: () => OVERTIME_REPORT_COLUMNS,
     OVERTIME_REPORT_DECLINED_PREFIX: () => OVERTIME_REPORT_DECLINED_PREFIX,
     OVERTIME_REPORT_OUT_OF_DATE_LABEL: () => OVERTIME_REPORT_OUT_OF_DATE_LABEL,
@@ -1422,6 +1424,7 @@ var ProjectPlannerCanonical = (() => {
     bookingDeleteOfflineAction: () => bookingDeleteOfflineAction,
     bookingDeleteSignedTimesheetWarning: () => bookingDeleteSignedTimesheetWarning,
     bookingFingerprintSlot: () => bookingFingerprintSlot,
+    bookingFromFingerprint: () => bookingFromFingerprint,
     bookingGroupIdForSave: () => bookingGroupIdForSave,
     bookingHealthRows: () => bookingHealthRows,
     bookingHoursBreakdownDays: () => bookingHoursBreakdownDays,
@@ -2501,6 +2504,7 @@ var ProjectPlannerCanonical = (() => {
     overtimeMultiplierValidationError: () => overtimeMultiplierValidationError,
     overtimeMultiplierWriteFields: () => overtimeMultiplierWriteFields,
     overtimeNotificationRange: () => overtimeNotificationRange,
+    overtimePartLines: () => overtimePartLines,
     overtimePendingRequests: () => overtimePendingRequests,
     overtimePersonIds: () => overtimePersonIds,
     overtimeRateControl: () => overtimeRateControl,
@@ -2508,6 +2512,8 @@ var ProjectPlannerCanonical = (() => {
     overtimeReopenedMessage: () => overtimeReopenedMessage,
     overtimeReopenedNotifications: () => overtimeReopenedNotifications,
     overtimeReopenedRecipients: () => overtimeReopenedRecipients,
+    overtimeReportCheck: () => overtimeReportCheck,
+    overtimeReportEarlyWarning: () => overtimeReportEarlyWarning,
     overtimeReportIntegrity: () => overtimeReportIntegrity,
     overtimeReportIsOutOfDate: () => overtimeReportIsOutOfDate,
     overtimeReportLineDeclinedBy: () => overtimeReportLineDeclinedBy,
@@ -2517,6 +2523,7 @@ var ProjectPlannerCanonical = (() => {
     overtimeReportsNewestFirst: () => overtimeReportsNewestFirst,
     overtimeRequestLineFields: () => overtimeRequestLineFields,
     overtimeRequestLineText: () => overtimeRequestLineText,
+    overtimeRequestPartLines: () => overtimeRequestPartLines,
     overtimeRequestRecipients: () => overtimeRequestRecipients,
     overtimeRequestSubmittedMessage: () => overtimeRequestSubmittedMessage,
     overtimeRequestTitle: () => overtimeRequestTitle,
@@ -2744,6 +2751,7 @@ var ProjectPlannerCanonical = (() => {
     payrollMultipliedHours: () => payrollMultipliedHours,
     payrollOutsideClockHours: () => payrollOutsideClockHours,
     payrollOutsideMultiplier: () => payrollOutsideMultiplier,
+    payrollOvertimeParts: () => payrollOvertimeParts,
     payrollPolicyHistoryRows: () => payrollPolicyHistoryRows,
     payrollPolicyTimeOnStep: () => payrollPolicyTimeOnStep,
     payrollTimePolicyApplyNowWriteFields: () => payrollTimePolicyApplyNowWriteFields,
@@ -8148,11 +8156,14 @@ var ProjectPlannerCanonical = (() => {
     let brk = 0;
     for (const row4 of result2?.segments ?? []) {
       if (row4.kind === "standardWindow") continue;
-      const b = row4.unpaidBreakHours ?? 0;
-      clock7 += row4.baseHours + (b > 0 && row4.multiplier > 0 ? b / row4.multiplier : 0);
-      brk += b;
+      clock7 += segmentClockHours(row4);
+      brk += row4.unpaidBreakHours ?? 0;
     }
     return { outsideClockHours: clock7, outsideBreakHours: brk };
+  }
+  function segmentClockHours(row4) {
+    const b = row4.unpaidBreakHours ?? 0;
+    return row4.baseHours + (b > 0 && row4.multiplier > 0 ? b / row4.multiplier : 0);
   }
   function roundHundredths(value) {
     return Math.round(value * 100) / 100;
@@ -8165,7 +8176,7 @@ var ProjectPlannerCanonical = (() => {
     const n = Number(input.multiplier) > 0 ? Number(input.multiplier) : 1;
     const brk = Math.max(0, Number(input.breakHours) || 0);
     const multiplied = `${plainHoursText(clock7)} \xD7 ${roundHundredths(n)}`;
-    const total = plainHoursText(Math.max(0, clock7 * n - brk));
+    const total = plainHoursText(input.paidHours ?? Math.max(0, clock7 * n - brk));
     return roundHundredths(brk) > 0 ? `${multiplied} \u2212 ${plainHoursText(brk)} break = ${total}` : `${multiplied} = ${total}`;
   }
   function parseMultipliedHoursText(text106) {
@@ -8200,19 +8211,50 @@ var ProjectPlannerCanonical = (() => {
     const match = /^(\d{1,2}):(\d{2})$/.exec(String(row4.clockStart ?? "").trim());
     return match ? Number(match[1]) * 60 + Number(match[2]) : Number.MAX_SAFE_INTEGER;
   }
+  function clockRangeRows(result2) {
+    return [...result2?.segments ?? []].sort((a, b) => clockStartMinutes(a) - clockStartMinutes(b)).map((row4) => {
+      const start = String(row4.clockStart ?? "").trim();
+      const end = String(row4.clockEnd ?? "").trim();
+      return { row: row4, start, end, range: `${start}\u2013${end}` };
+    }).filter(({ start, end }) => start && end && start !== end);
+  }
   function payrollLineClockRanges(result2) {
     const standard = [];
     const overtime = [];
-    const rows5 = [...result2?.segments ?? []].sort((a, b) => clockStartMinutes(a) - clockStartMinutes(b));
-    for (const row4 of rows5) {
-      const start = String(row4.clockStart ?? "").trim();
-      const end = String(row4.clockEnd ?? "").trim();
-      if (!start || !end || start === end) continue;
-      const range = `${start}\u2013${end}`;
+    for (const { row: row4, range } of clockRangeRows(result2)) {
       const target = row4.kind === "standardWindow" ? standard : overtime;
       if (!target.includes(range)) target.push(range);
     }
     return { standard, overtime, standardText: standard.join(" + "), overtimeText: overtime.join(" + ") };
+  }
+  function payrollOvertimeParts(result2) {
+    const whole = payrollMultipliedHours(result2);
+    if (!whole) return [];
+    const parts3 = [];
+    for (const { row: row4, start, end: rowEnd, range } of clockRangeRows(result2)) {
+      if (row4.kind === "standardWindow") continue;
+      const toMidnight = rowEnd === "23:59" && Math.round(clockStartMinutes(row4) + segmentClockHours(row4) * 60) === 24 * 60;
+      const end = toMidnight ? "00:00" : rowEnd;
+      const same = parts3.find((part) => part.range === range);
+      if (same) {
+        same.clockHours += segmentClockHours(row4);
+        same.breakHours += row4.unpaidBreakHours ?? 0;
+      } else parts3.push({ range, start, end, clockHours: segmentClockHours(row4), breakHours: row4.unpaidBreakHours ?? 0 });
+    }
+    let left = roundHundredths(whole.paidHours);
+    return parts3.map((part, index) => {
+      const own = multipliedHoursParts({ ...part, multiplier: whole.multiplier });
+      const overtimeHours = index === parts3.length - 1 ? left : roundHundredths(own.paidHours);
+      left = roundHundredths(left - overtimeHours);
+      return {
+        start: part.start,
+        end: part.end,
+        clockHours: roundHundredths(own.clockHours),
+        breakHours: roundHundredths(own.breakHours),
+        overtimeHours,
+        text: multipliedHoursText({ ...own, paidHours: overtimeHours })
+      };
+    });
   }
   function timesheetLineClockText(details) {
     const text106 = String(details ?? "").trim();
@@ -21115,6 +21157,22 @@ Replace the booking anyway?`,
       status
     ].join("|");
   }
+  function bookingFromFingerprint(id2, fingerprint) {
+    const parts3 = text27(fingerprint).split("|");
+    if (parts3.length < 7 || !/^\d{4}-\d{2}-\d{2}$/.test(parts3[0])) return null;
+    const rate = parts3[4] === "" ? null : Number(parts3[4]);
+    return {
+      id: id2,
+      personId: "",
+      dayKey: parts3[0],
+      timeSlot: parts3[1] || null,
+      workStartTime: parts3[2] || null,
+      workEndTime: parts3[3] || null,
+      otMultiplierOverride: rate != null && Number.isFinite(rate) && rate > 0 ? rate : null,
+      isBreakRemoved: parts3[5] === "nb",
+      status: parts3[6] || null
+    };
+  }
   function overtimeLineIsStale(storedFingerprint, booking) {
     if (!booking) return true;
     return !overtimeFingerprintsMatch(storedFingerprint, overtimeBookingFingerprint(booking));
@@ -21147,6 +21205,7 @@ Replace the booking anyway?`,
       breakHours: round22(multiplied.breakHours),
       overtimeHours: round22(multiplied.paidHours),
       text: multiplied.text,
+      parts: payrollOvertimeParts(result2),
       dayWindow: window ? `${formatClockMinutes(window.start)}\u2013${formatClockMinutes(window.end)}` : null,
       organizationMultiplier: payrollOutsideMultiplier({}, isoWeekdayOfDayKey(booking.dayKey, zone3), policy),
       customMultiplier: multiplierOf(booking.otMultiplierOverride)
@@ -21272,11 +21331,20 @@ Replace the booking anyway?`,
   function overtimeReviewDocId(userId, bookingId) {
     return `${text27(userId)}_${text27(bookingId)}`;
   }
+  function overtimePartTimes(figures) {
+    return (figures?.parts ?? []).map((part) => `${part.start}\u2013${part.end}`).join(" + ");
+  }
+  function overtimePartLines(figures) {
+    const parts3 = figures?.parts ?? [];
+    return parts3.length > 1 ? parts3.map((part) => `${part.start}\u2013${part.end} \xB7 ${part.text}`) : [];
+  }
   function overtimeLineDetailText(line, slotText) {
     const asked = line.requestLine;
     const askedText = asked?.action === "edit" && asked.proposedStart ? ` (asked ${asked.proposedStart}\u2013${asked.proposedEnd})` : "";
     const dayText5 = line.figures?.dayWindow ? ` \xB7 day ${line.figures.dayWindow}` : "";
-    return `${line.dayLabel} \xB7 ${line.start && line.end ? `${line.start}\u2013${line.end}` : slotText}${askedText}${dayText5}`;
+    const overtime = overtimePartTimes(line.figures);
+    const booked = line.start && line.end ? `${line.start}\u2013${line.end}` : slotText;
+    return `${line.dayLabel} \xB7 ${overtime ? `overtime ${overtime} \xB7 booked ${booked}` : booked}${askedText}${dayText5}`;
   }
   function overtimeRequestLineText(line) {
     if (line.cancel) return "Not worked \u2014 asks to remove the booking";
@@ -21285,6 +21353,14 @@ Replace the booking anyway?`,
     if (line.action === "edit") return `Changed to ${times3}${line.proposedMultiplier ? ` at \xD7${line.proposedMultiplier}` : ""}: ${change}`;
     if (line.action === "strike") return `Not worked \u2014 trim to ${times3}: ${change}`;
     return `Confirmed as booked: ${hoursText(line.overtimeHoursBefore)}`;
+  }
+  function overtimeRequestPartLines(input) {
+    const { line, booking } = input;
+    if (!booking || line.cancel || !overtimeFingerprintsMatch(line.fingerprint, overtimeBookingFingerprint(booking))) return [];
+    const times3 = { start: text27(line.proposedStart), end: text27(line.proposedEnd) };
+    const change = line.action === "edit" ? { kind: "edit", ...times3, multiplier: line.proposedMultiplier } : line.action === "strike" ? { kind: "trim", ...times3 } : null;
+    const figures = overtimeForBooking({ booking: change ? overtimeBookingAfter(booking, change) : booking, organization: input.organization, timeZone: input.timeZone, minMinutes: 0 });
+    return figures && round22(figures.overtimeHours) === round22(line.overtimeHoursAfter) ? overtimePartLines(figures) : [];
   }
   function newestPending(requests, bookingId) {
     let best = null;
@@ -22162,6 +22238,35 @@ Replace the booking anyway?`,
     }
     return false;
   }
+  function overtimeReportCheck(input) {
+    const { report, reads } = input;
+    if (overtimeReportIsOutOfDate(report)) return "outOfDate";
+    const states = [reads?.workingHours, reads?.people, reads?.bookings, reads?.managerSiteBookings, reads?.requests, reads?.reviews];
+    const range = { start: dayKeyOrEmpty(report.rangeStart), end: dayKeyOrEmpty(report.rangeEnd) };
+    if (states.includes("failed") || !range.start || !range.end) return "unread";
+    if (states.some((state) => state !== "read")) return "checking";
+    const lines = payeOvertimeLines({
+      personIds: input.personIds,
+      bookings: input.bookings,
+      organization: input.organization,
+      timeZone: input.timeZone,
+      range,
+      reviews: input.reviews,
+      requests: input.requests
+    });
+    return overtimeReportOutOfDate({ report, lines }) ? "outOfDate" : "upToDate";
+  }
+  function overtimeReportEarlyWarning(input) {
+    const end = text27(input.rangeEnd);
+    const today = text27(input.todayKey);
+    if (!isPlainCalendarDay(end) || !isPlainCalendarDay(today) || today > end) return null;
+    return {
+      title: "This period hasn't ended yet",
+      message: `It runs to ${formatPaymentRunDay(end)}. Overtime worked or changed after now won't be in this report.`,
+      confirm: "Generate anyway",
+      cancel: "Cancel"
+    };
+  }
   function overtimeReportsNewestFirst(reports) {
     return [...reports || []].sort((a, b) => (b.generatedAtMs ?? 0) - (a.generatedAtMs ?? 0));
   }
@@ -22213,19 +22318,22 @@ Replace the booking anyway?`,
     };
   }
   function overtimeReportRows(snapshot, options) {
-    const table = snapshot.lines.map((raw) => {
+    const table = snapshot.lines.flatMap((raw) => {
       const line = raw;
       const declinedBy = overtimeReportLineDeclinedBy(line);
       const declined = declinedBy != null;
-      return {
+      const parts3 = options?.organization != null ? overtimeReportLineParts(line, options.organization, options.timeZone) : null;
+      const booked = line.start && line.end ? `${line.start}\u2013${line.end}` : "";
+      const row4 = {
         bookingId: text27(line.bookingId),
         day: text27(line.dayLabel) || (line.dayKey ? formatPaymentRunDay(line.dayKey) : ""),
         job: [text27(line.jobNumber), text27(line.jobName)].filter(Boolean).join(" "),
-        time: line.start && line.end ? `${line.start}\u2013${line.end}` : "",
+        time: booked && options?.organization != null ? `${OVERTIME_REPORT_BOOKED_PREFIX} ${booked}` : booked,
         overtime: declined ? hoursText(0) : text27(line.text),
         note: declined ? declinedBy ? `${OVERTIME_REPORT_DECLINED_PREFIX} ${declinedBy}` : OVERTIME_REPORT_DECLINED_PREFIX.replace(/ by$/, "") : "",
         declined
       };
+      return parts3 ? parts3.map((part) => ({ ...row4, time: `${part.start}\u2013${part.end}`, overtime: part.text })) : [row4];
     });
     const rows5 = table.map((row4) => [row4.day, row4.job, row4.time, row4.overtime, row4.note].filter(Boolean).join(" \xB7 "));
     const totalValue = hoursText(snapshot.totals.overtimeHours);
@@ -22239,7 +22347,7 @@ Replace the booking anyway?`,
       userName: snapshot.userName,
       generatedByName: options?.generatedByName
     });
-    const outOfDate = overtimeReportIsOutOfDate(snapshot);
+    const outOfDate = options?.outOfDate === true || overtimeReportIsOutOfDate(snapshot);
     return {
       title: `${OVERTIME_REPORT_TITLE} \xB7 ${text27(snapshot.userName)}`,
       subtitle: period,
@@ -22260,9 +22368,26 @@ Replace the booking anyway?`,
       outOfDateNote: outOfDate ? OVERTIME_REPORT_OUT_OF_DATE_NOTE : ""
     };
   }
+  function overtimeReportLineParts(line, organization, timeZone) {
+    const booking = text27(line.fingerprint) ? bookingFromFingerprint(line.bookingId, text27(line.fingerprint)) : line.start && line.end ? {
+      id: line.bookingId,
+      personId: "",
+      dayKey: line.dayKey,
+      timeSlot: "CUSTOM_HOURS",
+      workStartTime: line.start,
+      workEndTime: line.end,
+      otMultiplierOverride: line.multiplier
+    } : null;
+    const figures = booking ? overtimeForBooking({ booking, organization, timeZone }) : null;
+    if (!figures || figures.parts.length === 0) return null;
+    const same = (a, b) => round22(a) === round22(b);
+    const asSaved = same(figures.multiplier, line.multiplier) && same(figures.clockHours, line.clockHours) && same(figures.overtimeHours, line.overtimeHours);
+    return asSaved ? figures.parts : null;
+  }
   var OVERTIME_REPORT_TITLE = "Overtime report";
   var OVERTIME_REPORT_COLUMNS = ["Day", "Job", "Start\u2013Finish", "Overtime"];
   var OVERTIME_REPORT_DECLINED_PREFIX = "Declined by";
+  var OVERTIME_REPORT_BOOKED_PREFIX = "Booked";
   var OVERTIME_REPORT_OUT_OF_DATE_NOTE = "Out of date: a booking changed after this report was generated. Generate a replacement report.";
   function overtimeReportLineDeclinedBy(line) {
     if (!line) return null;
@@ -26664,8 +26789,8 @@ Replace the booking anyway?`,
   // lib/canonical/rulebookStamp.ts
   function rulebookStamp() {
     return {
-      version: true ? "1.194.1" : "",
-      sha256: true ? "62e04102658c1ec0a2ab31eadeb05da5b90510bbf45d6c1479efea91245c5f4a" : ""
+      version: true ? "1.194.2" : "",
+      sha256: true ? "2107d18bfcfae9b00ecf0497c036958accecd6cab9877a9618b08f4fee1fa699" : ""
     };
   }
   function rulebookVersionLabel(version) {
@@ -33357,6 +33482,10 @@ Replace the booking anyway?`,
     savedReportsFailed: "Saved reports could not be loaded.",
     /** A report whose server time is not back yet. */
     savedReportSaving: "saving\u2026",
+    /** 1.194.2: under the saved reports while `overtimeReportCheck` answers `checking`; the download waits for it. */
+    savedReportChecking: "Checking for changes\u2026",
+    /** 1.194.2: above the saved reports when `overtimeReportCheck` answers `unread`; the report still downloads. */
+    savedReportsUnchecked: "We could not check whether bookings have changed since these reports were made. You can still download them.",
     waitingForApproval: "Waiting for approval"
   };
   function payeRangeButtonLabel(page) {
@@ -33646,22 +33775,6 @@ Replace the booking anyway?`,
   }
   var ZERO_STATES = /* @__PURE__ */ new Set(["returnedDeclined", "deleted"]);
   var ZERO_DECISIONS = /* @__PURE__ */ new Set(["declined", "deleted", "cancelled"]);
-  function bookingFromFingerprint(id2, fingerprint) {
-    const parts3 = text53(fingerprint).split("|");
-    if (parts3.length < 7 || !/^\d{4}-\d{2}-\d{2}$/.test(parts3[0])) return null;
-    const rate = parts3[4] === "" ? null : Number(parts3[4]);
-    return {
-      id: id2,
-      personId: "",
-      dayKey: parts3[0],
-      timeSlot: parts3[1] || null,
-      workStartTime: parts3[2] || null,
-      workEndTime: parts3[3] || null,
-      otMultiplierOverride: rate != null && Number.isFinite(rate) && rate > 0 ? rate : null,
-      isBreakRemoved: parts3[5] === "nb",
-      status: parts3[6] || null
-    };
-  }
   function overtimeReportIntegrity(input) {
     const raw = record16(input.report);
     const report = parseOvertimeReportDocument(input.reportId, raw);
@@ -43010,6 +43123,7 @@ Replace the booking anyway?`,
     sameEmailAccounts: "name",
     emailChecks: true
   };
+  var EMAIL_ALREADY_USED_MESSAGE = "This email has already been used within this organisation.";
   var PERSON_IDENTITY_MESSAGES = {
     noCompany: "Open the company first, then change the name there.",
     /** With `emailChecks`. The first and the third are the iPhone's words. */
@@ -43017,7 +43131,7 @@ Replace the booking anyway?`,
     emailInvalid: SELF_EMAIL_INVALID_MESSAGE,
     ghost: "A ghost has no email. Use \u201CGive app access\u201D to invite them.",
     /** As Add user says it. */
-    emailTaken: (email) => `A user with email ${email} already exists in this organisation.`,
+    emailTaken: EMAIL_ALREADY_USED_MESSAGE,
     /** 1.186.0: who has the new address could not be read (`emailUnread`). */
     emailUnread: "Nothing was saved: the new email could not be checked. Check your connection and try again."
   };
@@ -43103,7 +43217,7 @@ Replace the booking anyway?`,
     const taken = input.sameEmailAccounts.some(
       (row4) => normalizeEmailText(row4.email) === email && !sameByOldId(input.person, row4) && !invitationGivesWay(row4)
     );
-    if (taken) return PERSON_IDENTITY_MESSAGES.emailTaken(email);
+    if (taken) return PERSON_IDENTITY_MESSAGES.emailTaken;
     return input.emailUnread === true ? PERSON_IDENTITY_MESSAGES.emailUnread : null;
   }
   function sameByOldId(person, row4) {
