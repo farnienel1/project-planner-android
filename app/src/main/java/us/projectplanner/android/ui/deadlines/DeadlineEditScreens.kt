@@ -90,7 +90,9 @@ import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.namedAlertTitle
 import us.projectplanner.android.ui.components.spokenHint
 import us.projectplanner.android.ui.components.spokenWhenItAppears
+import us.projectplanner.android.ui.dates.OrganizationDayPicker
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
+import us.projectplanner.android.ui.files.StopWaitingButton
 import us.projectplanner.android.ui.materials.SearchField
 import us.projectplanner.android.ui.site.HS
 
@@ -154,6 +156,8 @@ internal fun DeadlineFormContent(
     onFile: (() -> Unit)? = null, onAudit: (() -> Unit)? = null,
     /** The file is on its way: Save waits for it. */
     fileComing: Boolean = false,
+    /** "Stop waiting" for it. */
+    onStopWaiting: () -> Unit = {},
 ) {
     val f = ui.fields
     var picking by rememberSaveable { mutableStateOf<PickingDay?>(null) }
@@ -232,6 +236,7 @@ internal fun DeadlineFormContent(
             item {
                 PPCard {
                     onFile?.let { FieldLine(RowTile(Icons.Rounded.AttachFile, HS.Blue, HS.BlueBg), stringResource(R.string.deadline_file), if (fileComing) stringResource(R.string.site_audit_preparing) else ui.fileName ?: stringResource(R.string.deadline_form_no_file), "deadlineForm.file", enabled = !ui.busy, onClick = it) }
+                    if (onFile != null && fileComing) Box(Modifier.padding(start = 50.dp)) { StopWaitingButton("deadlineForm.file", onStopWaiting) }
                     if (onFile != null && onAudit != null) RowDivider(start = 62.dp)
                     onAudit?.let { FieldLine(RowTile(Icons.AutoMirrored.Rounded.Assignment, PPInk.Blue, PPInk.BlueTint), stringResource(R.string.deadline_site_audit), ui.siteAudit?.let { it.title.ifBlank { stringResource(R.string.deadline_form_kept_audit) } } ?: stringResource(R.string.deadline_form_no_audit), "deadlineForm.audit", enabled = !ui.busy, onClick = it) }
                 }
@@ -408,30 +413,25 @@ internal fun PickChip(text: String, on: Boolean, tag: String, enabled: Boolean =
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DeadlineRescheduleContent(ui: DeadlineRescheduleUi, onClose: () -> Unit, onDay: (String) -> Unit, onReason: (String) -> Unit, onNote: (String) -> Unit, onRefresh: () -> Unit, onConfirm: () -> Unit) {
-    var picking by rememberSaveable { mutableStateOf(false) }
     val moving = if (ui.movedNote.isEmpty()) PPInk.Ink else if (ui.later) PPInk.RedText else PPInk.GreenText
     DeadlinePage(
         title = stringResource(R.string.deadline_reschedule), subtitle = ui.title, tag = "deadlineMove", onClose = onClose,
         bar = { SaveButton(stringResource(R.string.deadline_move_confirm), ui.hold, ui.overtaken, ui.busy, "deadlineMove.confirm", onRefresh, onConfirm) },
     ) {
         item {
-            PPCard(radius = 20.dp, modifier = Modifier.padding(top = 12.dp), onClick = { picking = true }, tag = "deadlineMove.day") {
+            PPCard(radius = 20.dp, modifier = Modifier.padding(top = 12.dp), tag = "deadlineMove.day") {
                 FlowRow(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                     DayBlock(stringResource(R.string.deadline_move_currently), ui.currentText, ui.currentWeek, PPInk.Ink2, "deadlineMove.from")
                     Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(18.dp))
                     DayBlock(stringResource(R.string.deadline_move_to), ui.dayText.ifEmpty { stringResource(R.string.deadline_form_choose_day) }, ui.dayWeek, moving, "deadlineMove.to")
-                }
-                RowDivider(start = 0.dp)
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.CalendarToday, contentDescription = null, tint = PPInk.Blue, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text(stringResource(R.string.deadline_move_pick), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.BlueText)
                 }
             }
         }
         if (ui.movedNote.isNotEmpty()) item {
             Text(ui.movedNote, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = moving, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("deadlineMove.note"))
         }
+        // iOS's `DatePicker(.graphical)`: the calendar is on the page, and a day tapped is the day it moves to.
+        item { PPCard(radius = 20.dp) { OrganizationDayPicker(ui.dayKey, onPick = onDay, modifier = Modifier.padding(8.dp), tag = "deadlineMove.calendar") } }
         if (ui.later && ui.dependants.rows.isNotEmpty()) item { WaitingWarning(ui.dependants) }
         item { GroupTitle(stringResource(R.string.deadline_move_reason)) }
         item {
@@ -445,7 +445,6 @@ internal fun DeadlineRescheduleContent(ui: DeadlineRescheduleUi, onClose: () -> 
             }
         }
     }
-    if (picking) DayPicker(ui.dayKey, "deadlineMove.day", onDismiss = { picking = false }) { picking = false; onDay(it) }
 }
 
 /** iOS `impactWarning` (DLScreens.swift:860): what waits on this deadline, while the new day is later. The rulebook's words. */

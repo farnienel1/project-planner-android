@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -28,9 +30,16 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Numbers
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.onLongClick
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -318,24 +327,30 @@ private fun TrackerRows(rows: List<VariationTrackerRow>, tracker: VariationTrack
     val centres = remember { mutableStateMapOf<String, Float>() }
     var dragging by remember { mutableStateOf<String?>(null) }
     var offset by remember { mutableFloatStateOf(0f) }
+    var held by remember { mutableStateOf<String?>(null) }
     val drop by rememberUpdatedState(calls.onMoveTo)
     PPCard(tag = "variationTracker.rows") {
         rows.forEachIndexed { index, row ->
             val movable = canMove && !row.pinned
             val drag = if (!movable || busy) Modifier else Modifier.pointerInput(row.id, open) {
+                var moved = Offset.Zero
                 detectDragGesturesAfterLongPress(
                     onDragStart = {
                         dragging = row.id
                         offset = 0f
+                        moved = Offset.Zero
                     },
                     onDrag = { change, amount ->
                         change.consume()
                         offset += amount.y
+                        moved += amount
                     },
                     onDragEnd = {
                         val at = centres[row.id]?.plus(offset)
                         dragging = null
-                        if (at != null) drop(row.id, open.count { it != row.id && (centres[it] ?: Float.MAX_VALUE) < at })
+                        // iOS `.contextMenu` beside `.onDrag`: a long press that never moved offers Change number.
+                        if (moved.getDistance() < viewConfiguration.touchSlop) held = row.id
+                        else if (at != null) drop(row.id, open.count { it != row.id && (centres[it] ?: Float.MAX_VALUE) < at })
                     },
                     onDragCancel = { dragging = null },
                 )
@@ -343,12 +358,9 @@ private fun TrackerRows(rows: List<VariationTrackerRow>, tracker: VariationTrack
             Column(Modifier.zIndex(if (dragging == row.id) 1f else 0f)) {
                 TrackerRow(
                     row = row,
-                    onTap = when {
-                        movable && !busy -> { { calls.onNumber(row) } }
-                        tracker.canReorder && row.pinnedText != null -> { { calls.onPinned(row, canMove && !busy) } }
-                        else -> null
-                    },
-                    tapLabel = if (row.pinned) stringResource(R.string.variation_tracker_pinned_hint) else tracker.labels.changeNumber,
+                    onTap = if (tracker.canReorder && row.pinnedText != null) ({ calls.onPinned(row, canMove && !busy) }) else null,
+                    onHold = if (movable && !busy) ({ calls.onNumber(row) }) else null,
+                    holdLabel = tracker.labels.changeNumber,
                     modifier = Modifier
                         // Not `boundsInRoot`: a row off the screen has none, and would count as above every other.
                         .onGloballyPositioned { centres[row.id] = it.positionInRoot().y + it.size.height / 2f }
@@ -366,6 +378,18 @@ private fun TrackerRows(rows: List<VariationTrackerRow>, tracker: VariationTrack
                         MoveButton(Icons.Rounded.KeyboardArrowUp, stringResource(R.string.variation_tracker_move_up, row.number), "variationTracker.up.${row.id}", !busy && place > 0) { calls.onMoveBy(row.id, -1) }
                         MoveButton(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.variation_tracker_move_down, row.number), "variationTracker.down.${row.id}", !busy && place < open.lastIndex) { calls.onMoveBy(row.id, 1) }
                     }
+                }
+                // iOS `.contextMenu` with `variationNumberChangeButtonLabel` and its "number" symbol.
+                DropdownMenu(expanded = held == row.id && movable && !busy, onDismissRequest = { held = null }) {
+                    DropdownMenuItem(
+                        text = { Text(tracker.labels.changeNumber) },
+                        leadingIcon = { Icon(Icons.Rounded.Numbers, contentDescription = null) },
+                        onClick = {
+                            held = null
+                            calls.onNumber(row)
+                        },
+                        modifier = Modifier.testTag("variationTracker.changeNumber.${row.id}"),
+                    )
                 }
                 if (index < rows.lastIndex) RowDivider(start = 14.dp)
             }
@@ -471,69 +495,108 @@ private fun messageText(message: TrackerMessage): String = message.text ?: strin
     },
 )
 
-/** iOS `rowContent`: status dot, number (pin when it keeps its number), status capsule and heading, then ↑ ↓. */
+/**
+ * iOS `rowContent`: the handle, status dot, number (pin when it keeps its number), the heading on one line, the status
+ * capsule, then ↑ ↓. Two lines, with more of the heading, where the text is larger or the phone narrower than leaves a word
+ * of it. [onHold]: what TalkBack's long press does (iOS `.accessibilityAction(named:)`).
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TrackerRow(
     row: VariationTrackerRow,
     onTap: (() -> Unit)?,
-    tapLabel: String,
+    onHold: (() -> Unit)?,
+    holdLabel: String,
     modifier: Modifier = Modifier,
     drag: Modifier = Modifier,
     movable: Boolean = false,
     controls: @Composable RowScope.() -> Unit,
 ) {
     val colour = VariationColors.of(row.status)
-    Row(
-        modifier.fillMaxWidth().heightIn(min = 50.dp)
-            .then(if (onTap != null) Modifier.clickable(onClickLabel = tapLabel, role = Role.Button, onClick = onTap) else Modifier)
-            // After the tap: a long press and drag takes the finger from it.
-            .then(drag)
-            .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
-            .testTag("variationTracker.row.${row.id}"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (movable) {
-            // iOS `line.3.horizontal`, hidden from the screen reader: the two arrows say what moves.
-            Icon(Icons.Rounded.Menu, contentDescription = null, tint = PPInk.Ink2, modifier = Modifier.size(18.dp).testTag("variationTracker.handle.${row.id}"))
-            Spacer(Modifier.width(10.dp))
-        }
-        Box(Modifier.size(10.dp).clip(CircleShape).background(colour))
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                val keeps = stringResource(R.string.variation_tracker_keeps_number)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        row.number,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = PPInk.Ink,
-                        modifier = Modifier.weight(1f, fill = false).testTag("variationTracker.number.${row.id}"),
-                    )
-                    if (row.pinned) {
-                        Spacer(Modifier.width(4.dp))
-                        Icon(
-                            Icons.Rounded.PushPin,
-                            contentDescription = keeps,
-                            tint = PPInk.Ink2,
-                            modifier = Modifier.size(12.dp).testTag("variationTracker.pin.${row.id}"),
-                        )
-                    }
-                }
-                SitePill(statusTitle(row.status), colour, colour.copy(alpha = 0.14f), tag = "variationTracker.status.${row.id}")
+    val pinnedHint = stringResource(R.string.variation_tracker_pinned_hint)
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val oneLine = maxWidth >= ONE_LINE_WIDTH * LocalDensity.current.fontScale
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 50.dp)
+                .then(if (onTap != null) Modifier.clickable(onClickLabel = pinnedHint, role = Role.Button, onClick = onTap) else Modifier)
+                .then(
+                    if (onHold == null) Modifier
+                    else Modifier.semantics(mergeDescendants = true) {
+                        onLongClick(holdLabel) {
+                            onHold()
+                            true
+                        }
+                    },
+                )
+                .then(drag)
+                .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
+                .testTag("variationTracker.row.${row.id}"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (movable) {
+                // iOS `line.3.horizontal`, hidden from the screen reader: the two arrows say what moves.
+                Icon(Icons.Rounded.Menu, contentDescription = null, tint = PPInk.Ink2, modifier = Modifier.size(18.dp).testTag("variationTracker.handle.${row.id}"))
+                Spacer(Modifier.width(10.dp))
             }
-            Text(
-                row.heading.ifEmpty { stringResource(R.string.variation_tracker_untitled) },
-                style = MaterialTheme.typography.bodyMedium,
-                color = PPInk.Ink,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Box(Modifier.size(10.dp).clip(CircleShape).background(colour))
+            Spacer(Modifier.width(10.dp))
+            if (oneLine) {
+                TrackerNumber(row, Modifier.widthIn(min = 56.dp, max = 96.dp))
+                Spacer(Modifier.width(10.dp))
+                TrackerHeading(row, lines = 1, Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                TrackerStatus(row, colour)
+            } else Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    TrackerNumber(row)
+                    TrackerStatus(row, colour)
+                }
+                TrackerHeading(row, lines = 2)
+            }
+            controls()
         }
-        controls()
     }
 }
+
+/** From this width (at the ordinary text size) a row's number, status and arrows leave room for a word or two of its heading. */
+private val ONE_LINE_WIDTH = 345.dp
+
+@Composable
+private fun TrackerNumber(row: VariationTrackerRow, modifier: Modifier = Modifier) {
+    val keeps = stringResource(R.string.variation_tracker_keeps_number)
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            row.number,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = PPInk.Ink,
+            modifier = Modifier.weight(1f, fill = false).testTag("variationTracker.number.${row.id}"),
+        )
+        if (row.pinned) {
+            Spacer(Modifier.width(4.dp))
+            Icon(
+                Icons.Rounded.PushPin,
+                contentDescription = keeps,
+                tint = PPInk.Ink2,
+                modifier = Modifier.size(12.dp).testTag("variationTracker.pin.${row.id}"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TrackerHeading(row: VariationTrackerRow, lines: Int, modifier: Modifier = Modifier) = Text(
+    row.heading.ifEmpty { stringResource(R.string.variation_tracker_untitled) },
+    style = MaterialTheme.typography.bodyMedium,
+    color = PPInk.Ink,
+    maxLines = lines,
+    overflow = TextOverflow.Ellipsis,
+    modifier = modifier.testTag("variationTracker.heading.${row.id}"),
+)
+
+@Composable
+private fun TrackerStatus(row: VariationTrackerRow, colour: Color) =
+    SitePill(statusTitle(row.status), colour, colour.copy(alpha = 0.14f), tag = "variationTracker.status.${row.id}")
 
 // MARK: - Change number
 

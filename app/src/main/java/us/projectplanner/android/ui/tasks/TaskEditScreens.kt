@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.tasks
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,7 +43,6 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import androidx.compose.material.icons.rounded.UnfoldMore
 import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -106,6 +106,7 @@ import us.projectplanner.android.ui.components.spokenFor
 import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.materials.OfflineNote
+import us.projectplanner.android.ui.materials.PageUnderSheet
 import us.projectplanner.android.ui.offline.onlineOnlyReason
 import us.projectplanner.android.ui.theme.PPColor
 
@@ -151,9 +152,7 @@ internal fun TaskFormContent(
 ) {
     val draft = ui.draft
     var picking by rememberSaveable { mutableStateOf(false) }
-    var search by rememberSaveable { mutableStateOf("") }
-    var trade by rememberSaveable { mutableStateOf<String?>(null) }
-    val trades = remember(ui.managers, ui.operatives) { tradeChoices(ui.managers + ui.operatives) }
+    var choosing by rememberSaveable { mutableStateOf(false) }
     val list = rememberLazyListState()
     val creating = ui.editingId == null
     val clear = with(LocalDensity.current) { 48.dp.roundToPx() }
@@ -177,7 +176,11 @@ internal fun TaskFormContent(
     val offline = onlineOnlyReason(TaskEditor.OFFLINE_ACTION)
     val saveOff = ui.busy || uploading || deleting || offline != null
     val saveWord = if (ui.busy) stringResource(R.string.task_edit_saving) else ui.word(if (creating) "create" else "save")
-    PageWithBar(bar = { room ->
+    if (choosing) {
+        BackHandler { choosing = false }
+        TaskPeopleContent(ui, onTogglePerson, onDone = { choosing = false })
+    }
+    PageUnderSheet(covered = choosing) { PageWithBar(bar = { room ->
         val why = offline?.takeUnless { tight(keyboardOpen, room) }
         if (creating || why != null) FixedBar("taskForm.bar") {
             why?.let { OfflineNote(it, "taskForm.offline") }
@@ -224,23 +227,7 @@ internal fun TaskFormContent(
         } }
         item { SectionTitle(ui.word("assigneesLabel")) }
         item { Column {
-            PPCard(radius = 16.dp, tag = "taskForm.assignees") {
-                PeopleFilter(search, { search = it }, trade, { trade = it }, trades)
-                RowDivider(start = 14.dp)
-                if ((ui.managers + ui.operatives).none { it.matches(search, trade) }) {
-                    Text(
-                        stringResource(R.string.task_edit_no_one_matches), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2,
-                        modifier = Modifier.padding(14.dp).testTag("taskForm.people.none"),
-                    )
-                }
-                PeopleGroup(
-                    stringResource(R.string.task_edit_managers), ui.managers.shownFor(search, trade, draft.managerIds), draft.managerIds, "taskForm.manager",
-                ) { onTogglePerson(true, it) }
-                RowDivider(start = 14.dp)
-                PeopleGroup(
-                    stringResource(R.string.task_edit_operatives), ui.operatives.shownFor(search, trade, draft.operativeIds), draft.operativeIds, "taskForm.operative",
-                ) { onTogglePerson(false, it) }
-            }
+            AssigneesCard(ui, onOpen = { choosing = true }, onTogglePerson)
             ErrorText(ui.errors["assignees"], "taskForm.error.assignees")
         } }
         item { SectionTitle(ui.word("dueDateLabel")) }
@@ -314,7 +301,7 @@ internal fun TaskFormContent(
                 }
             }
         }
-    } }
+    } } }
     if (picking) {
         OrganizationDayPickerDialog(
             initialKey = draft.dueDayKey,
@@ -607,88 +594,6 @@ internal fun TaskDeleteDialog(confirm: TaskDeleteConfirm, onDelete: () -> Unit, 
     )
 }
 
-/** "Search name, email, or trade…" and the Trade menu over the people (iOS `TaskPeoplePickerSheet`); no menu when nobody has a trade. */
-@Composable
-private fun PeopleFilter(search: String, onSearch: (String) -> Unit, trade: String?, onTrade: (String?) -> Unit, trades: List<String>) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            FormField(search, stringResource(R.string.task_edit_search_people), null, "taskForm.people.search", singleLine = true, onChange = onSearch)
-        }
-        if (search.isNotEmpty()) {
-            IconButton(onClick = { onSearch("") }, modifier = Modifier.testTag("taskForm.people.search.clear")) {
-                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.task_edit_clear_search), tint = PPInk.Ink2)
-            }
-        }
-    }
-    if (trades.isEmpty()) return
-    RowDivider(start = 14.dp)
-    var open by remember { mutableStateOf(false) }
-    val all = stringResource(R.string.task_edit_all_trades)
-    Box {
-        Row(
-            Modifier.fillMaxWidth().clickable(role = Role.DropdownList) { open = true }.padding(horizontal = 14.dp, vertical = 12.dp).testTag("taskForm.people.trade"),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.task_edit_trade), fontSize = 12.sp, color = PPInk.Ink2)
-                Text(trade ?: all, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-            }
-            Icon(Icons.Rounded.UnfoldMore, contentDescription = null, tint = PPInk.Ink2, modifier = Modifier.size(18.dp))
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            (listOf<String?>(null) + trades).forEachIndexed { index, choice ->
-                DropdownMenuItem(
-                    text = { Text(choice ?: all) },
-                    onClick = { open = false; onTrade(choice) },
-                    modifier = Modifier.testTag("taskForm.people.trade.$index"),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun PeopleGroup(title: String, people: List<PersonChoice>, picked: List<String>, tag: String, onToggle: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(14.dp)) {
-        val count = people.count { p -> picked.any { it.equals(p.id, ignoreCase = true) } }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f))
-            Text(
-                if (count == 0) stringResource(R.string.task_edit_tap_to_select) else stringResource(R.string.task_edit_selected, count),
-                fontSize = 12.sp, color = PPInk.Ink2,
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        people.forEachIndexed { index, person ->
-            PersonRow(person, picked.any { it.equals(person.id, ignoreCase = true) }, "$tag.$index") { onToggle(person.id) }
-        }
-    }
-}
-
-/** iOS `managerRow` / `operativeRow`: the tick box, the name, and "trade · email" under it. */
-@Composable
-private fun PersonRow(person: PersonChoice, on: Boolean, tag: String, onToggle: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = on, role = Role.Checkbox) { onToggle() }.padding(vertical = 8.dp).testTag(tag),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            if (on) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
-            contentDescription = null, tint = if (on) PPInk.Blue else PPInk.Ink3, modifier = Modifier.size(24.dp),
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            // A surname wider than the line at the largest text is drawn smaller, never split.
-            Text(
-                person.name, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink,
-                autoSize = WholeWordsAutoSize(14.sp, minScale = 1f, lines = Int.MAX_VALUE),
-            )
-            val detail = person.detail()
-            if (detail.isNotEmpty()) Text(detail, fontSize = 12.sp, color = PPInk.Ink2)
-        }
-    }
-}
-
 @Composable
 private fun Choice(text: String, selected: Boolean, tag: String, onClick: () -> Unit) {
     // A long name wraps at spaces and hyphens; a single word too wide for a small phone at the largest text steps
@@ -709,7 +614,7 @@ private fun Choice(text: String, selected: Boolean, tag: String, onClick: () -> 
 }
 
 @Composable
-private fun FormField(value: String, placeholder: String, max: Int?, tag: String, singleLine: Boolean, onChange: (String) -> Unit) {
+internal fun FormField(value: String, placeholder: String, max: Int?, tag: String, singleLine: Boolean, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = value,
         onValueChange = { onChange(if (max != null) it.take(max) else it) },

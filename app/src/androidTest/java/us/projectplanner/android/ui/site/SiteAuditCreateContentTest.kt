@@ -1,7 +1,11 @@
 package us.projectplanner.android.ui.site
 
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertTextContains
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertUsable
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
@@ -41,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertFamilyTile
 import us.projectplanner.android.ui.assertLiftedTile
+import us.projectplanner.android.ui.components.PPNavyBackdropKey
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.data.PERSONAL_AUDIT
 import us.projectplanner.android.data.SiteAuditDraft
@@ -317,6 +322,14 @@ class SiteAuditCreateContentTest {
         assertEquals(listOf("remove c1", "open i1"), r.asked)
     }
 
+    /** Known issue #900 (4), iOS `SiteAuditDraftItemCard` (SiteAuditRevampViews.swift:619): a long title is one line in the list of photos. */
+    @Test fun aLongTitleIsOneLineInTheListOfPhotos() {
+        val long = item.copy(title = "The rear stair door on the second floor does not close and its frame is cracked along the hinge side")
+        show(base.copy(step = SiteAuditStep.Items, draft = draft.copy(items = listOf(long))))
+        scroll("siteAuditItems", "siteAuditItems.row.i1")
+        rule.onNodeWithTag("siteAuditItems.row.i1.title", useUnmergedTree = true).assertTextEquals("#1 ${long.title}").assertTextMatchesIosLimit(lines = 1, ellipsis = true)
+    }
+
     /** A photo that never comes, of one item and of a draft left while it was being added: each page has a way on. */
     @Test fun aPhotoThatNeverComesIsNotWaitedForForEver() {
         val r = show(base.copy(step = SiteAuditStep.Items, item = item, itemReady = true, photosComing = listOf(item.id)))
@@ -354,11 +367,18 @@ class SiteAuditCreateContentTest {
     @Test fun thePreviewSubmits() {
         val r = show(base.copy(step = SiteAuditStep.Preview, draft = draft.copy(items = listOf(item), customTitle = "Plant room")))
         rule.onNodeWithText("Audit preview").assertIsDisplayed()
+        // Known issue #900 (4): iOS's navy card with the type, the title, the job and the day, and its two capsules.
+        rule.onNodeWithTag("siteAuditPreview.hero").assert(SemanticsMatcher.keyIsDefined(PPNavyBackdropKey))
+        rule.onNodeWithText("SITE AUDIT REPORT").assertIsDisplayed()
+        rule.onNodeWithTag("siteAuditPreview.type").assertTextEquals(draft.type)
         rule.onNodeWithText("Plant room").assertExists()
-        rule.onNodeWithText("1 photo item").assertExists()
+        scroll("siteAuditPreview", "siteAuditPreview.author")
+        rule.onNodeWithTag("siteAuditPreview.author").assertTextContains("Manager")
+        scroll("siteAuditPreview", "siteAuditPreview.items")
+        rule.onNodeWithTag("siteAuditPreview.items").assertTextContains("1 photo item").assertTextContains("Ready")
         // iOS's Client row, from the job itself.
         rule.onNodeWithTag("siteAuditPreview.client").assertExists()
-        rule.onNodeWithText("RED Construction").assertExists()
+        rule.onNodeWithText("RED Construction", useUnmergedTree = true).assertExists()
         // iOS's preview numbers a photo "1 · Door" and leaves its person out.
         scroll("siteAuditPreview", "siteAuditItems.row.i1")
         rule.onNodeWithText("1 · Door", useUnmergedTree = true).assertExists()
@@ -444,6 +464,11 @@ class SiteAuditCreateContentTest {
         rule.onNodeWithTag("siteAuditSubmitted.pdf.size", useUnmergedTree = true).assertTextEquals("1 item · 240KB")
         rule.onNodeWithTag("siteAuditSubmitted.share").performClick()
         assertEquals(1, shared)
+        // Known issue #696: iOS's second button, which opens the same sheet.
+        rule.onNodeWithText("Download").performClick()
+        assertEquals(2, shared)
+        scroll("siteAuditSubmitted", "siteAuditSubmitted.doneNote")
+        rule.onNodeWithTag("siteAuditSubmitted.doneNote").assertTextEquals("Tap Done to return to audits list")
     }
 
     /** Known issue #1486: the PDF is of the audit that was sent; an item taken off the draft since is still in it. */

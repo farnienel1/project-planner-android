@@ -18,6 +18,9 @@
     <string name="day_picker_today">Today</string>
     <!-- TalkBack's name for the calendar dialog with OK and Cancel (Material's dialogs say "Dialog"). -->
     <string name="day_picker_pane">Calendar</string>
+    <!-- The two wheels of a time (ui/components/TimeWheels.kt), as TalkBack names them. -->
+    <string name="time_wheel_hour">Hour</string>
+    <string name="time_wheel_minute">Minute</string>
     <!-- Daily Overview: "View by date", Date Overview and the job card footer (iOS DailyOverviewView) -->
     <string name="overview_view_by_date">View by date</string>
     <string name="overview_date_overview_title">Date Overview</string>

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -53,6 +54,10 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.unit.sp
 import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -135,8 +140,8 @@ import us.projectplanner.android.data.siteAuditJob
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.IconTile
-import us.projectplanner.android.ui.components.InfoRow
 import us.projectplanner.android.ui.components.MenuRow
+import us.projectplanner.android.ui.components.NavyEyebrow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -148,6 +153,8 @@ import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.clearOfTheSides
 import us.projectplanner.android.ui.components.keepsMoreThanTheBar
+import us.projectplanner.android.ui.components.ppNavyBackdrop
+import us.projectplanner.android.ui.components.spokenAsHeading
 import us.projectplanner.android.ui.components.spokenByItsRow
 import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.stateItems
@@ -158,6 +165,7 @@ import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.materials.PageUnderSheet
 import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.pay.claims.fetchAuditPhoto
+import us.projectplanner.android.ui.people.Pill
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
@@ -839,10 +847,17 @@ private fun ItemCard(number: Int, item: SiteAuditDraftItem, photo: File?, onClic
                 if (loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val words = if (preview) stringResource(R.string.site_audit_preview_item_number, number, item.title.ifBlank { stringResource(R.string.site_audit_untitled) })
+                else stringResource(R.string.site_audit_item_number, number, item.title.ifBlank { stringResource(R.string.site_audit_untitled_item) })
                 Text(
-                    if (preview) stringResource(R.string.site_audit_preview_item_number, number, item.title.ifBlank { stringResource(R.string.site_audit_untitled) })
-                    else stringResource(R.string.site_audit_item_number, number, item.title.ifBlank { stringResource(R.string.site_audit_untitled_item) }),
+                    // iOS `SiteAuditDraftItemCard`: "#1" small and grey before the title, and one line; its preview's wraps.
+                    if (preview) AnnotatedString(words) else buildAnnotatedString {
+                        append(words)
+                        addStyle(SpanStyle(color = PPInk.Ink2, fontSize = 13.sp), 0, words.indexOf(' '))
+                    },
                     style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
+                    maxLines = if (preview) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("siteAuditItems.row.${item.id}.title"),
                 )
                 if (item.comments.isNotBlank()) Text(item.comments, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = if (preview) 3 else 2, overflow = TextOverflow.Ellipsis)
                 if (loading) SitePill(stringResource(R.string.site_audit_loading_photo), PPInk.Ink2, PPInk.Page, tag = "siteAuditItems.row.${item.id}.loading")
@@ -928,26 +943,22 @@ private fun PreviewPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: S
     val footStays = keepsMoreThanTheBar()
     Column(Modifier.fillMaxSize().background(PPInk.Page)) {
         Box(Modifier.weight(1f)) {
-            PPPage(title = stringResource(R.string.site_audit_preview_title), tag = "siteAuditPreview", onBack = { actions.back() }, subtitle = stringResource(R.string.site_audit_report), header = { Eyebrow(draft.type) }) {
+            PPPage(title = stringResource(R.string.site_audit_preview_title), tag = "siteAuditPreview", onBack = { actions.back() }) {
+                item { PreviewHero(draft, ui.dateText) }
                 item { SectionTitle(stringResource(R.string.site_audit_summary)) }
                 item {
                     PPCard(radius = 20.dp, tag = "siteAuditPreview.summary") {
-                        val job = draft.job
-                        InfoRow(stringResource(kindName(job?.kind.orEmpty())), job?.let { jobLine(it.jobNumber, it.siteName) })
-                        RowDivider(14.dp)
-                        if (draft.customTitle.isNotBlank()) {
-                            InfoRow(stringResource(R.string.site_audit_custom_title), draft.customTitle)
-                            RowDivider(14.dp)
-                        }
-                        InfoRow(stringResource(R.string.site_audit_date), ui.dateText)
-                        RowDivider(14.dp)
-                        InfoRow(stringResource(R.string.site_audit_author), draft.authorName)
+                        // iOS's word for whoever writes a job's audit; a personal one is anybody's.
+                        SummaryLine(stringResource(R.string.site_audit_author), draft.authorName, "siteAuditPreview.author", stringResource(R.string.site_audit_author_manager).takeIf { !draft.personal })
                         if (!client.isNullOrBlank()) {
                             RowDivider(14.dp)
-                            InfoRow(stringResource(R.string.site_audit_client), client, "siteAuditPreview.client")
+                            SummaryLine(stringResource(R.string.site_audit_client), client, "siteAuditPreview.client")
                         }
                         RowDivider(14.dp)
-                        InfoRow(stringResource(R.string.site_audit_items), pluralStringResource(R.plurals.site_audit_photo_items, draft.items.size, draft.items.size))
+                        SummaryLine(
+                            stringResource(R.string.site_audit_items), pluralStringResource(R.plurals.site_audit_photo_items, draft.items.size, draft.items.size),
+                            "siteAuditPreview.items", stringResource(R.string.site_audit_items_ready), PPInk.GreenText,
+                        )
                     }
                 }
                 item { SectionTitle(stringResource(R.string.site_audit_items), detail = draft.items.size.toString()) }
@@ -959,6 +970,53 @@ private fun PreviewPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: S
             Box(Modifier.fillMaxWidth().height(1.dp).background(PPInk.Line))
             Column(Modifier.fillMaxWidth().background(PPInk.Card).clearOfTheSides().navigationBarsPadding()) { PreviewFoot(ui, actions) }
         }
+    }
+}
+
+/** iOS `previewHero`: a navy card with the audit's type and title, then its job and day side by side (one under the other in large text). */
+@Composable
+private fun PreviewHero(draft: SiteAuditDraft, day: String) {
+    Column(
+        Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).ppNavyBackdrop().padding(18.dp).testTag("siteAuditPreview.hero"),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            NavyEyebrow(stringResource(R.string.site_audit_report))
+            Text(draft.type, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.spokenAsHeading().testTag("siteAuditPreview.type"))
+            if (draft.customTitle.isNotBlank()) Text(draft.customTitle, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPColor.OnNavySecondary)
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(PPColor.OnNavyStroke))
+        val job = draft.job
+        val facts = listOf(
+            stringResource(kindName(job?.kind.orEmpty())) to job?.let { jobLine(it.jobNumber, it.siteName) }.orEmpty().ifEmpty { "—" },
+            stringResource(R.string.site_audit_date) to day,
+        )
+        if (LocalDensity.current.fontScale <= SIDE_BY_SIDE_MAX_SCALE) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { facts.forEach { (name, value) -> HeroFact(name, value, Modifier.weight(1f)) } }
+        } else facts.forEach { (name, value) -> HeroFact(name, value) }
+    }
+}
+
+@Composable
+private fun HeroFact(name: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(name.uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp, color = PPColor.OnNavyCaption)
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = Color.White)
+    }
+}
+
+/** iOS `summaryRow`: the label over its value, and a small capsule at the right. */
+@Composable
+private fun SummaryLine(label: String, value: String, tag: String, pill: String? = null, pillColour: Color = PPInk.Ink2) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).semantics(mergeDescendants = true) {}.testTag(tag).padding(horizontal = 14.dp, vertical = 11.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+            Text(value.ifBlank { "—" }, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink)
+        }
+        if (pill != null) Pill(pill, pillColour, shape = CircleShape)
     }
 }
 
@@ -1050,6 +1108,8 @@ private fun SubmittedPage(draft: SiteAuditDraft, state: SiteAuditSendState?, sen
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 // Once it is saved and its photos have left the phone, a PDF that was not made here is shared from the audit's page.
                 if (!draft.personal && (changed || !saved || report.made != null || report.preparing)) SharePdfButton(report, if (changed) R.string.hsp_failed else R.string.site_audit_pdf_failed, send.sharePdf)
+                // iOS `ShareLink`: the same sheet as "Share PDF", where the phone offers to keep the file.
+                if (report.made != null) OutlinedButton(onClick = send.sharePdf, enabled = !report.preparing, modifier = Modifier.fillMaxWidth().testTag("siteAuditSubmitted.download")) { Text(stringResource(R.string.site_audit_download)) }
                 // Done goes back to the changed audit's own page.
                 // A personal one is under Site audits > Personal, with its PDF.
                 if (saved && !changed && !draft.personal) Button(onClick = send.open, modifier = Modifier.fillMaxWidth().testTag("siteAuditSubmitted.open")) { Text(stringResource(R.string.site_audit_open)) }
@@ -1060,6 +1120,10 @@ private fun SubmittedPage(draft: SiteAuditDraft, state: SiteAuditSendState?, sen
                 if (!saved && !busy) TextButton(onClick = { asking = true }, modifier = Modifier.fillMaxWidth().testTag("siteAuditSubmitted.discard")) {
                     Text(stringResource(R.string.site_audit_discard), color = PPInk.RedText)
                 }
+                if (!changed && !draft.personal) Text(
+                    stringResource(R.string.site_audit_done_note), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
+                    textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 12.dp).testTag("siteAuditSubmitted.doneNote"),
+                )
             }
         }
     }

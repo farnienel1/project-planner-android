@@ -139,6 +139,8 @@ class PersonalAuditFormController(
 
     /** Bumped by [close]: an [addPhoto] answer for an earlier form is not added to a later one. */
     private var generation = 0
+    /** Counts "Stop waiting", so a photo that was no longer waited for is not added when it comes. */
+    private var stops = 0
 
     /** Picked copies not in the draft yet (being checked, or waiting on Try again): deleted when the form closes. */
     private val unplaced = mutableSetOf<File>()
@@ -319,6 +321,7 @@ class PersonalAuditFormController(
     /** [standsForGone]: known already for a photo tried again; null reads [forGone] once the form is open. */
     private fun add(standsForGone: Boolean?, pick: suspend (refused: (String) -> Unit) -> UploadSource?) {
         val asked = generation
+        val stop = stops
         scope.launch {
             // After Android closed the app behind the camera, the photo is here before the form is open again.
             _ui.first { it != null }
@@ -326,15 +329,21 @@ class PersonalAuditFormController(
             val stands = standsForGone ?: forGone
             _ui.update { it?.copy(photosComing = it.photosComing + 1) }
             try {
-                pick { message -> if (asked == generation) photoRefused(message) }?.let { place(it, asked, stands) }
+                pick { message -> if (asked == generation && stop == stops) photoRefused(message) }?.let { place(it, asked, stop, stands) }
             } finally {
                 // A form opened since counts its own.
-                if (asked == generation) _ui.update { it?.copy(photosComing = it.photosComing - 1) }
+                if (asked == generation && stop == stops) _ui.update { it?.copy(photosComing = it.photosComing - 1) }
             }
         }
     }
 
-    private suspend fun place(source: UploadSource, asked: Int, forGone: Boolean) {
+    /** "Stop waiting": the form goes on without the photos on their way; each is deleted when it comes. */
+    fun stopWaiting() {
+        stops++
+        _ui.update { it?.copy(photosComing = 0) }
+    }
+
+    private suspend fun place(source: UploadSource, asked: Int, stop: Int, forGone: Boolean) {
         if (asked == generation) unplaced += source.file
         val takenAtMs = nowMs()
         val checked = when (val answer = editor.checkPhoto(source)) {
@@ -347,8 +356,8 @@ class PersonalAuditFormController(
             }
             else -> answer
         }
-        // The form closed (or closed and opened again) meanwhile: this copy belongs to no form now.
-        if (asked != generation || _ui.value == null) {
+        // The form closed (or closed and opened again) meanwhile, or no longer waits: this copy belongs to no form now.
+        if (asked != generation || stop != stops || _ui.value == null) {
             unplaced -= source.file
             deleteFile(source.file)
             return

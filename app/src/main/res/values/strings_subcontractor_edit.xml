@@ -28,7 +28,7 @@
     <string name="firm_operative_email">Email</string>
     <string name="firm_operative_phone">Phone</string>
     <string name="firm_operative_trade_section">Trade type</string>
-    <string name="firm_operative_trade_suggestions">Trade type suggestions</string>
+    <string name="firm_operative_trade_suggestions">Search trade type suggestions</string>
     <string name="firm_not_saved_title">Not saved</string>
     <string name="firm_not_saved_person">%1$s was not saved. %2$s Try again.</string>
 </resources>

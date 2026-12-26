@@ -1,6 +1,8 @@
 package us.projectplanner.android.ui.site
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -101,7 +103,8 @@ sealed interface SiteAuditReportAsk {
 /**
  * The site audit report PDF of a saved audit (parity A53), the twin of iOS `SiteAuditDetailView.buildPDFPreview` +
  * `SiteAuditPDFBuilder.makePDF`: the logo and the photos load at the same time, then `siteAuditReportInput` →
- * `siteAuditReportLayout` → the ops are drawn ([LayoutOpRenderer]) → share. Nothing is stored.
+ * `siteAuditReportLayout` → the ops are drawn ([LayoutOpRenderer]) → share. Nothing is stored. It is made as the audit
+ * opens ([prepare]), so a share need not wait for it.
  *
  * Time limits: at most [MAX_PARALLEL_PHOTOS] photos download at once (iOS starts them all); each photo's 20 s
  * ([PHOTO_TIMEOUT_MS], iOS `loadStoredPhoto`) starts when its download starts, not while it waits its turn. The logo
@@ -116,6 +119,7 @@ sealed interface SiteAuditReportAsk {
  * (`siteAuditPdfPhotosNotice`, iOS `shareAuditPDF`), whose words tell photos that are gone (`siteAuditPhotoAnswer`) from
  * photos that may load next time. No photo in it is longer than `SITE_AUDIT_PDF_PHOTO_SPEC` says.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class SiteAuditReportController(
     private val engine: RulebookEngine,
     private val scope: CoroutineScope,
@@ -133,6 +137,40 @@ class SiteAuditReportController(
     private var madeMissing: String? = null
 
     fun share(audit: JsonObject, job: JsonObject?) = start(sharing = true) { SiteAuditReportAsk.Ready(audit, job) }
+
+    /** A PDF made ahead of its share ([prepare]), or being made, and what it is of. */
+    private class Ahead(val audit: JsonObject, val job: JsonObject?, val work: Deferred<Built>)
+
+    private var ahead: Ahead? = null
+
+    /**
+     * iOS `buildPDFPreviewOnce` as the audit opens: its PDF is made in the background, so [share] has it ready or waits for
+     * the one being made. The audit changed since ([audit] or [job] is another): that one is let go and a new one is made.
+     * Nothing is said of one that could not be made: [share] makes it again and says so.
+     */
+    fun prepare(audit: JsonObject, job: JsonObject?) {
+        val before = ahead
+        if (before != null && before.audit == audit && before.job == job) return
+        before?.let(::letGo)
+        ahead = Ahead(audit, job, scope.async { build(audit, job) })
+    }
+
+    /** Stops [before], and deletes its file unless it is the one the share sheet has been given. */
+    private fun letGo(before: Ahead) {
+        if (before.work.isCompleted) {
+            ((if (before.work.isCancelled) null else before.work.getCompleted()) as? Built.Ready)?.file?.takeIf { it != _ui.value.made }?.delete()
+        } else before.work.cancel()
+    }
+
+    /** The PDF made ahead of this very audit, once it is made; null when there is none, or one to be made again: photos are missing, or its file has been swept. */
+    private suspend fun madeAhead(audit: JsonObject, job: JsonObject?): Built.Ready? {
+        val mine = ahead?.takeIf { it.audit == audit && it.job == job } ?: return null
+        mine.work.join()
+        val made = if (mine.work.isCancelled) null else mine.work.getCompleted() as? Built.Ready
+        if (made != null && made.missingPhotos == null && made.file.exists()) return made
+        if (ahead === mine) ahead = null
+        return null
+    }
 
     /** Makes the PDF without sharing it (iOS: the PDF of an audit just submitted): [SiteAuditReportUi.made]. */
     fun make(ask: suspend () -> SiteAuditReportAsk) = start(sharing = false, ask = ask)
@@ -153,7 +191,7 @@ class SiteAuditReportController(
         _ui.update { it.copy(preparing = true, share = null, notice = null, missingPhotos = null) }
         scope.launch {
             val outcome = when (val asked = ask()) {
-                is SiteAuditReportAsk.Ready -> build(asked.audit, asked.job)
+                is SiteAuditReportAsk.Ready -> madeAhead(asked.audit, asked.job) ?: build(asked.audit, asked.job)
                 SiteAuditReportAsk.RulesUnavailable -> Built.RulesUnavailable
                 SiteAuditReportAsk.Failed -> Built.Failed
             }

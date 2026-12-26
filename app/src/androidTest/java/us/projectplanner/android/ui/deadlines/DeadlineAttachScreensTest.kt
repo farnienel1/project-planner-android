@@ -90,15 +90,17 @@ class DeadlineAttachScreensTest {
     /** The file is on its way from the phone: its line says so and Save waits for it. Another can be picked in its place. */
     @Test fun aFileOnItsWayIsSaidAndSaveWaits() {
         var coming by mutableStateOf(true)
-        rule.setContent { DeadlineFormContent(DeadlineSample.form(), {}, {}, {}, {}, { events += "save" }, onFile = { events += "file" }, fileComing = coming) }
+        rule.setContent { DeadlineFormContent(DeadlineSample.form(), {}, {}, {}, {}, { events += "save" }, onFile = { events += "file" }, fileComing = coming, onStopWaiting = { events += "stop"; coming = false }) }
         rule.onNodeWithTag("deadlineForm.save").assertIsNotEnabled()
         rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag("deadlineForm.file"))
         rule.onNodeWithTag("deadlineForm.file.value", useUnmergedTree = true).assertTextEquals("Preparing\u2026")
         rule.onNodeWithTag("deadlineForm.file").performClick()
-        coming = false
+        // Known issue #1131: one out of the cloud may never come, so the form can go on without it.
+        rule.onNodeWithTag("deadlineForm.file.stop").performClick()
+        rule.onNodeWithTag("deadlineForm.file.stop").assertDoesNotExist()
         rule.onNodeWithTag("deadlineForm.file.value", useUnmergedTree = true).assertTextEquals("None \u2014 tap to upload")
         rule.onNodeWithTag("deadlineForm.save").performClick()
-        assertEquals(listOf("file", "save"), events)
+        assertEquals(listOf("file", "stop", "save"), events)
     }
 
     @Test fun oneSiteAuditIsChosen() {

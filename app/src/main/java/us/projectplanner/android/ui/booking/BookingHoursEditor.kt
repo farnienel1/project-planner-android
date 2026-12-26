@@ -1,9 +1,15 @@
 package us.projectplanner.android.ui.booking
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.layout.layout
 import us.projectplanner.android.ui.booklabour.TilesOrStack
+import us.projectplanner.android.ui.components.DarkStatusBarIconsWhile
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.NavyStat
 import us.projectplanner.android.ui.components.NavyStats
@@ -193,12 +199,22 @@ private fun EditorPage(ui: BookingEditorUi, actions: BookingEditorActions, onCha
             .testTag("bookingEditor"),
     ) {
         Column(Modifier.fillMaxSize()) {
-            // iOS `.ppNavyNavigationBar()` (BookingHoursEditSheet.swift:978).
-            BelowStatusBarNavy(Modifier.weight(1f)) {
+            val sheet = @Composable {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                     NavyHeader(ui, actions)
                     SheetContent(ui, actions, onChangeJob)
                 }
+            }
+            val onSite = ui.onSite.takeIf { !ui.rulesUnavailable && !ui.loading }
+            if (onSite != null) {
+                // iOS `SubcontractorBookingEditSheet`: the firm's people above the sheet, in sight while the hours scroll.
+                DarkStatusBarIconsWhile(true)
+                OnSiteSection(onSite, actions)
+                HorizontalDivider(color = PPInk.Line)
+                Box(Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(WindowInsets.statusBars)) { sheet() }
+            } else {
+                // iOS `.ppNavyNavigationBar()` (BookingHoursEditSheet.swift:978).
+                BelowStatusBarNavy(Modifier.weight(1f)) { sheet() }
             }
             if (!ui.rulesUnavailable && !ui.loading) {
                 Box(
@@ -460,7 +476,6 @@ private fun SheetContent(ui: BookingEditorUi, actions: BookingEditorActions, onC
             }
             ui.rulesUnavailable -> RulesUnavailableRow("bookingEditor", modifier = Modifier, color = MaterialTheme.colorScheme.onSurface)
             else -> {
-                ui.onSite?.let { OnSiteSection(it, actions) }
                 ui.weekendNotes.forEach { note ->
                     Row(verticalAlignment = Alignment.Top, modifier = Modifier.testTag("bookingEditor.weekendNote")) {
                         Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
@@ -519,12 +534,25 @@ private fun SheetContent(ui: BookingEditorUi, actions: BookingEditorActions, onC
 }
 
 /**
- * "Operatives on site" (iOS `bookedOperativesSection`): the firm's people, ticked when the booking names them. iOS puts
- * it over the sheet's header; here it is the first part under it, so the header stays at the top of the screen.
+ * "Operatives on site" (iOS `bookedOperativesSection`): the firm's people, ticked when the booking names them, over the
+ * sheet's header. A long list scrolls in itself, in at most two fifths of the page, so there is always room for the hours
+ * (the iPhone's grows until none is left).
  */
 @Composable
 private fun OnSiteSection(onSite: OnSite, actions: BookingEditorActions) {
-    Column(Modifier.fillMaxWidth().testTag("subcontractorBookingEdit.bookedOperativesSection"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .layout { section, page ->
+                val placed = section.measure(page.copy(minHeight = 0, maxHeight = page.maxHeight * 2 / 5))
+                layout(placed.width, placed.height) { placed.place(0, 0) }
+            }
+            .statusBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp)
+            .testTag("subcontractorBookingEdit.bookedOperativesSection"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         Text(stringResource(R.string.booking_edit_on_site), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text(stringResource(R.string.booking_edit_on_site_hint, onSite.firmName), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         onSite.people.forEach { person ->

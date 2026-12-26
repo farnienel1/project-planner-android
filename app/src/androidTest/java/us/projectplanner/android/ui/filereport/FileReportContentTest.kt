@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
@@ -283,6 +284,20 @@ class FileReportContentTest {
         rule.onNodeWithTag("fileReport").assertDoesNotExist()
         assertEquals(1, closed)
         assertEquals(1, reports.sent.size)
+    }
+
+    /** Known issue #66 (7): turning the phone keeps the reason and the details, as on the iPhone. */
+    @Test fun aRotationKeepsTheReasonAndTheDetails() {
+        val reports = FakeReports(label, form)
+        val target = FileReportTarget("task_attachment", "t-late", "https://files.test/spec.pdf", "spec.pdf")
+        val session = Session("u1", null, "org1", "Test Org", "Europe/London", "operative", JsonObject(emptyMap()), JsonObject(emptyMap()))
+        val restore = StateRestorationTester(rule)
+        restore.setContent { FileReportDialog(target, session, reports, onClose = {}) }
+        rule.onNodeWithTag("fileReport.reason.wrong_file").performClick()
+        rule.onNodeWithTag("fileReport.details").performTextInput("Not this job")
+        restore.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("fileReport.reason.wrong_file.tick", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("fileReport.details").assertTextContains("Not this job")
     }
 
     // MARK: where the link shows

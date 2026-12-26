@@ -20,8 +20,11 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import us.projectplanner.android.R
 import us.projectplanner.android.data.AttachmentUploads
 import us.projectplanner.android.data.StoredFileFetcher
@@ -136,7 +139,19 @@ class ComingFiles(private val scope: CoroutineScope, private val changed: (Int) 
         count = 0
         changed(0)
     }
+
+    /** "Stop waiting": the form goes on without what is on its way, which is given up. */
+    fun stopWaiting() = formClosed()
 }
+
+/** [work]'s answer, or null and [work] stopped as soon as its file is no longer [wanted]: it would hold a slow line beside the next one. */
+private suspend fun <T : Any> whileWanted(wanted: () -> Boolean, work: suspend () -> T?): T? = coroutineScope {
+    val made = async { work() }
+    while (made.isActive && wanted()) withTimeoutOrNull(WANTED_LOOK_MS) { made.join() }
+    if (made.isActive) null.also { made.cancel() } else made.await()
+}
+
+private const val WANTED_LOOK_MS = 250L
 
 /** Opens the camera, the photo library or the phone's files. */
 class AttachmentPicker(val camera: () -> Unit, val library: () -> Unit, val files: () -> Unit)
@@ -192,9 +207,9 @@ fun rememberAttachmentPicker(
     }
     suspend fun take(uri: Uri, wanted: () -> Boolean) {
         fun failed() { if (wanted()) fails(unreadable) }
-        val picked = pickedFacts(app, uri) ?: return failed()
+        val picked = whileWanted(wanted) { pickedFacts(app, uri) } ?: return failed()
         if (!wanted() || (picked.size != null && !asks(picked.name, picked.type, picked.size))) return
-        val copy = copyPicked(app, uri, { pickedFolder(app) }, "attachment", picked.name) ?: return failed()
+        val copy = whileWanted(wanted) { copyPicked(app, uri, { pickedFolder(app) }, "attachment", picked.name) } ?: return failed()
         give(UploadSource(copy, picked.name.ifEmpty { copy.name }, picked.type, photo = picked.type?.startsWith("image/") == true), wanted)
     }
     fun adopt(uris: List<Uri>) {
