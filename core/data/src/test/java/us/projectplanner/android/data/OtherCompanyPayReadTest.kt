@@ -101,6 +101,25 @@ class OtherCompanyPayReadTest {
         }
     }
 
+    /** Tried again after a refusal, the phone's old copy is still not their pay, nor is the profile under a former login. */
+    @Test fun afterARefusalOnlyTheServerShowsPayAgain() = runTest {
+        val seen = read(listOf(vi))
+        advanceTimeBy(1_001)
+        val former = StoredDocument("inv-vi", figuresObj("dayRate" to 90))
+        fun answer(own: SourceAnswer, vararg documents: StoredDocument): VisitorsPay {
+            listener.answer.value = PlannedRows(documents.toList(), fromCache = own != SourceAnswer.Server, failedSources = 0, sources = listOf(own, SourceAnswer.Server))
+            runCurrent()
+            return seen.last()
+        }
+        val nothing = VisitorsPay.Known(emptyMap(), read = false)
+        assertEquals("offline, the phone's copy", VisitorsPay.Known(parsed, read = false), answer(SourceAnswer.Waiting, record))
+        assertEquals("offline, no copy of their own", nothing, answer(SourceAnswer.Waiting, former))
+        assertEquals("refused", nothing, answer(SourceAnswer.Refused, record, former))
+        assertEquals("tried again", nothing, answer(SourceAnswer.Waiting, record, former))
+        assertEquals("answered", VisitorsPay.Known(parsed, read = true), answer(SourceAnswer.Server, record))
+        assertEquals("none under their login now", setOf("inv-vi"), (answer(SourceAnswer.Server, former) as VisitorsPay.Known).bySubject.keys)
+    }
+
     /**
      * Edit user and My Profile: the rules refused this company's profile of Vi. Each time the read is tried again the phone first
      * hands over the copy it still holds. Failed before: the old pay showed until the server said no again.

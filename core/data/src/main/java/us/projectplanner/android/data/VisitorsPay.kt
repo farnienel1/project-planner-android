@@ -56,25 +56,33 @@ internal sealed interface VisitorsPay {
 
 /**
  * [VisitorsPay] of the visitors among [people], live; no read at all when there are none. After [waitMs] with no server answer,
- * what the phone holds; of a read that was refused or failed, nothing, though the phone may still hold an old copy.
+ * what the phone holds; of a read that was refused or failed, nothing, though the phone may still hold an old copy. One refused
+ * stays so until the server answers it, and a profile under a former login never stands in for one that was not read.
  */
 internal fun visitorsPay(engine: RulebookEngine, listener: PlannedListener, session: Session, people: List<JsonObject>, waitMs: Long): Flow<VisitorsPay> = flow {
     val visitors = engine.visitorsAmong(session, people)
     val collection = engine.textConstant("PAY_PROFILES_COLLECTION")
     if (visitors == null || collection == null) { emit(VisitorsPay.RulesUnavailable); return@flow }
-    val ids = visitors.flatMap { engine.personPayProfileIds(it) ?: run { emit(VisitorsPay.RulesUnavailable); return@flow } }
-        .filter { it.isNotEmpty() && '/' !in it }.distinct()
+    val logins = visitors.map { person ->
+        (engine.personPayProfileIds(person) ?: run { emit(VisitorsPay.RulesUnavailable); return@flow }).filter { it.isNotEmpty() && '/' !in it }
+    }
+    val ids = logins.flatten().distinct()
     if (ids.isEmpty()) { emit(VisitorsPay.Known(emptyMap(), read = true)); return@flow }
     emit(VisitorsPay.Loading)
     val waited = flow { emit(false); delay(waitMs); emit(true) }
+    val refused = HashSet<String>()
     emitAll(
         combine(listener.listen(session.organizationId, listOf(PlannedQuery.Documents(collection, ids))).distinctUntilChanged(), waited) { rows, over -> rows to over }
             .map { (rows, over) ->
+                val source = ids.withIndex().associate { (i, id) -> id to rows.source(i) }
+                for ((id, answer) in source) if (answer == SourceAnswer.Refused) refused += id else if (answer == SourceAnswer.Server) refused -= id
                 val answered = rows.failedSources == 0 && !rows.fromCache
                 if (!answered && rows.failedSources == 0 && !over) return@map VisitorsPay.Loading
-                val unread = ids.filterIndexedTo(HashSet()) { i, _ -> rows.source(i) == SourceAnswer.Failed || rows.source(i) == SourceAnswer.Refused }
-                val found = engine.parsePayProfiles(rows.documents.filterNot { it.id in unread }) ?: return@map VisitorsPay.RulesUnavailable
-                VisitorsPay.Known(found.associateBy { it.text("subjectId").orEmpty() }, read = answered && ids.indices.all { rows.source(it) == SourceAnswer.Server })
+                val unread = ids.filterTo(HashSet()) { it in refused || source[it] == SourceAnswer.Failed }
+                val held = rows.documents.mapTo(HashSet()) { it.id } - unread
+                val former = logins.filter { it.isNotEmpty() && it.first() !in held && source[it.first()] != SourceAnswer.Server }.flatMap { it.drop(1) }
+                val found = engine.parsePayProfiles(rows.documents.filter { it.id in held && it.id !in former }) ?: return@map VisitorsPay.RulesUnavailable
+                VisitorsPay.Known(found.associateBy { it.text("subjectId").orEmpty() }, read = answered && source.values.all { it == SourceAnswer.Server })
             },
     )
 }.distinctUntilChanged()

@@ -212,11 +212,11 @@ class TeamTimesheetFactsTest {
             override fun listenDocument(path: String): Flow<PlannedRows> = answer.also { paths += path }
         }
         val b = base.copy(users = users + json("""{"id":"vi","email":"vi@example.test"}"""))
-        fun read(kept: Set<String>?) = mutableListOf<TeamBookings>().also { seen ->
-            backgroundScope.launch { facts(rules + listRules, listener).reads(b, MutableStateFlow(RosterPayProfiles.Read(emptyMap(), answered = emptySet(), kept = kept))).collect { seen += it } }
+        fun read(kept: Set<String>?, planned: Set<String> = emptySet()) = mutableListOf<TeamBookings>().also { seen ->
+            backgroundScope.launch { facts(rules + listRules, listener).reads(b, MutableStateFlow(RosterPayProfiles.Read(emptyMap(), answered = emptySet(), kept = kept, planned = planned))).collect { seen += it } }
             runCurrent()
         }
-        val seen = read(kept = setOf("vi"))
+        val seen = read(kept = setOf("vi"), planned = setOf("vi"))
         assertEquals(setOf("vi"), (seen.last() as TeamBookings.Ready).payUnread)
         answer.value = PlannedRows(listOf(StoredDocument("vi", json("""{"dayRate":150}"""))), fromCache = false, failedSources = 0)
         runCurrent()
@@ -227,6 +227,9 @@ class TeamTimesheetFactsTest {
 
         paths.clear()
         assertEquals("private pay on: whom this viewer was not given", setOf("ollie", "bad", "vi"), (read(kept = null).last() as TeamBookings.Ready).payUnread)
+        assertTrue(paths.isEmpty())
+        // Vi is on nobody's plan here (somebody else is their line manager): their pay is not this viewer's to ask for.
+        assertEquals(setOf("vi"), (read(kept = setOf("vi")).last() as TeamBookings.Ready).payUnread)
         assertTrue(paths.isEmpty())
     }
 }

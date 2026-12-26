@@ -49,9 +49,11 @@ sealed interface RosterPayProfiles {
      * [kept] null: this company keeps everybody's pay on its own profiles (`privatePay` is on). Else the switch is off and these
      * are the only people whose pay it keeps there, the ones whose own company is another one (`payKeptInCompanyProfile`):
      * everybody else's is on their users document ([offFor]). [waiting]: the server may still answer for some of them.
+     * [planned]: of those, the ids this viewer's plan names. Nobody else's pay is theirs to ask for (RULEBOOK §8).
      */
     data class Read(
         val bySubject: Map<String, JsonObject>, val answered: Set<String>? = null, val kept: Set<String>? = null, val waiting: Boolean = false,
+        val planned: Set<String> = emptySet(),
     ) : RosterPayProfiles
 }
 
@@ -166,12 +168,12 @@ class RosterPayOverlay(
         val ids = plan.ids?.filter { it in kept } ?: kept.filter { it.isNotEmpty() && '/' !in it }
         if (ids.isEmpty()) return flowOf(RosterPayProfiles.Read(emptyMap(), answered = emptySet(), kept = kept))
         return flow {
-            emit(RosterPayProfiles.Read(emptyMap(), answered = emptySet(), kept = kept, waiting = true))
+            emit(RosterPayProfiles.Read(emptyMap(), answered = emptySet(), kept = kept, waiting = true, planned = ids.toSet()))
             emitAll(combine(listener.listen(orgId, listOf(PlannedQuery.Documents(plan.collection, ids))).distinctUntilChanged(), waited()) { rows, waited ->
                 val answered = ids.filterIndexedTo(LinkedHashSet()) { i, _ -> rows.source(i) == SourceAnswer.Server }
                 val found = engine.parsePayProfiles(rows.documents.filter { it.id in answered }) ?: return@combine RosterPayProfiles.RulesUnavailable
                 val waiting = !waited && ids.indices.any { rows.source(it) == SourceAnswer.Waiting }
-                RosterPayProfiles.Read(found.associateBy { it.text("subjectId").orEmpty() }, answered, kept, waiting)
+                RosterPayProfiles.Read(found.associateBy { it.text("subjectId").orEmpty() }, answered, kept, waiting, planned = ids.toSet())
             })
         }
     }

@@ -107,9 +107,9 @@ internal class TeamTimesheetFacts(
     private suspend fun known(b: PayData.Base, profiles: RosterPayProfiles): Flow<Pay> {
         val read = profiles as? RosterPayProfiles.Read
         val answered = read?.answered ?: return flowOf(Pay(profiles))
-        // With private pay off only the people whose own company is another one have their pay on a profile here.
         val (asked, unread) = b.users.filter { it.text("id") !in read.bySubject && !read.offFor(it.text("id")) }.partition { it.text("id") in answered }
-        val again = if (read.kept == null) emptyList() else unread
+        // Only whom the viewer's plan names: a line manager is never the one to ask for anybody else's pay.
+        val again = unread.filter { it.text("id") in read.planned }
         val refused = (unread - again.toSet()).mapNotNullTo(HashSet()) { it.text("id") }
         val alone = again + asked.filter { !(it["formerUserIds"] as? JsonArray).isNullOrEmpty() }
         if (alone.isEmpty()) return flowOf(Pay(read, refused))
