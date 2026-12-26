@@ -1,5 +1,9 @@
 package us.projectplanner.android.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertTextEquals
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Rect
@@ -114,8 +118,11 @@ class LargeFontDialogsTest {
     @Test fun uploadDocumentsButtonsAndExpirySwitchCanStillBeReachedAndPressed() {
         val files = listOf("Public liability insurance 2026-27.pdf", "Employers liability.pdf").map { PendingFile(UploadSource(File("/nonexistent/$it"), it, "application/pdf", false), it) }
         compose.setContent {
+            var pending by remember { mutableStateOf(PendingUpload("insurance", "Insurance", files)) }
             LargeFontWindows {
-                UploadDocumentsDialog(PendingUpload("insurance", "Insurance", files), false, "Expiry date (optional)", days, onCancel = { calls += "cancel" }, onUpload = { calls += "upload:$it" })
+                UploadDocumentsDialog(
+                    pending, false, "Expiry date (optional)", days, onCancel = { calls += "cancel" }, onDay = { pending = pending.copy(expiresOn = it) }, onUpload = { calls += "upload:$it" },
+                )
             }
         }
         assertDrawnAtTwice("Upload 2 documents")

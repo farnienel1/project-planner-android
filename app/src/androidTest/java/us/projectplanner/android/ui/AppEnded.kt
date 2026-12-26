@@ -28,6 +28,11 @@ class AppEnded<T : Any>(private val rule: ComposeContentTestRule, page: @Composa
         rule.waitForIdle()
     }
 
+    /** The view model's own change to what is open, from inside the page. */
+    fun hold(item: T?) {
+        held.value = item
+    }
+
     fun end() {
         kept.emulateSavedInstanceStateRestore()
         rule.waitForIdle()

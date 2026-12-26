@@ -288,8 +288,8 @@ private fun ExpiryField(label: String, day: String?, enabled: Boolean, viewModel
 }
 
 /**
- * Files picked, an optional expiry for all of them, then Upload (iOS `SubcontractorDocumentUploadSheet`). The day is kept under
- * these files: they come back with it after Android ended the app (known issue #810), and others never get it (#1542).
+ * Files picked, an optional expiry for all of them ([onDay]), then Upload (iOS `SubcontractorDocumentUploadSheet`). The day is kept
+ * with the files ([PendingUpload]): they come back with it after Android ended the app (known issue #810), others never get it (#1542).
  */
 @Composable
 internal fun UploadDocumentsDialog(
@@ -298,9 +298,9 @@ internal fun UploadDocumentsDialog(
     expiryLabel: String,
     viewModel: ExpiryDays,
     onCancel: () -> Unit,
+    onDay: (String?) -> Unit,
     onUpload: (String?) -> Unit,
 ) = key(pending.kind, pending.files.map { it.source.file.path }) {
-    var day by rememberSaveable { mutableStateOf<String?>(null) }
     val count = pending.files.size
     AlertDialog(
         onDismissRequest = { if (!uploading) onCancel() },
@@ -317,13 +317,13 @@ internal fun UploadDocumentsDialog(
                         Text(file.name, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                ExpiryField(expiryLabel, day, !uploading, viewModel, "subdocs.upload.expiry") { day = it }
+                ExpiryField(expiryLabel, pending.expiresOn, !uploading, viewModel, "subdocs.upload.expiry", onDay)
                 if (count > 1) Text(pluralStringResource(R.plurals.subdocs_date_applies_to_all, count, count), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             }
         },
         confirmButton = {
             if (uploading) CircularProgressIndicator(Modifier.size(24.dp).testTag("subdocs.upload.busy"), strokeWidth = 2.dp)
-            else TextButton(onClick = { onUpload(day) }, modifier = Modifier.testTag("subdocs.upload.confirm")) { Text(stringResource(R.string.subdocs_upload)) }
+            else TextButton(onClick = { onUpload(pending.expiresOn) }, modifier = Modifier.testTag("subdocs.upload.confirm")) { Text(stringResource(R.string.subdocs_upload)) }
         },
         dismissButton = {
             TextButton(onClick = onCancel, enabled = !uploading, modifier = Modifier.testTag("subdocs.upload.cancel")) { Text(stringResource(R.string.subdocs_cancel)) }
@@ -333,10 +333,11 @@ internal fun UploadDocumentsDialog(
 
 /**
  * "Edit expiry": set, change or clear one document's expiry (iOS `SubcontractorDocumentExpirySheet`). What is set is kept under
- * its document, so it is never another one's after Android ended the app (known issue #1542).
+ * its document and the date it had, so after Android ended the app it is never another one's, nor over a newer date (known issue #1542).
  */
 @Composable
-internal fun EditExpiryDialog(edit: ExpiryEdit, expiryLabel: String, viewModel: ExpiryDays, onCancel: () -> Unit, onSave: (String?) -> Unit) = key(edit.kind, edit.document.id) {
+internal fun EditExpiryDialog(edit: ExpiryEdit, expiryLabel: String, viewModel: ExpiryDays, onCancel: () -> Unit, onSave: (String?) -> Unit) =
+    key(edit.kind, edit.document.id, edit.document.expiresOn) {
     var day by rememberSaveable { mutableStateOf(edit.document.expiresOn) }
     AlertDialog(
         onDismissRequest = onCancel,

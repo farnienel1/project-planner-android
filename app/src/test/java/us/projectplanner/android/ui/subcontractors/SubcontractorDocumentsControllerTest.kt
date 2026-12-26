@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.subcontractors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -100,7 +101,13 @@ class SubcontractorDocumentsControllerTest {
         val puts = mutableListOf<String>()
         val bytes = mutableListOf<String>()
         val deletes = mutableListOf<String>()
-        override suspend fun put(path: String, file: File, contentType: String) { puts += path; bytes += file.readText() }
+        /** True: a put never finishes (until cancelled). */
+        var hang = false
+        override suspend fun put(path: String, file: File, contentType: String) {
+            puts += path
+            bytes += file.readText()
+            if (hang) awaitCancellation()
+        }
         override suspend fun delete(path: String) { deletes += path }
     }
 
@@ -135,6 +142,8 @@ class SubcontractorDocumentsControllerTest {
 
     private fun answers(): Map<String, (JsonArray) -> JsonElement> = mapOf(
         "syncWriteAllowed" to { _ -> JsonPrimitive(true) },
+        "TASK_COPY" to { _ -> obj("errors" to obj("uploadStalled" to "{name} stopped uploading. Check your connection and retry.")) },
+        "taskCopyText" to { a -> JsonPrimitive(a[0].jsonPrimitive.content.replace("{name}", a[1].jsonObject["name"]!!.jsonPrimitive.content)) },
         "writeMetadataFields" to { a -> obj("updatedBy" to a[0], "updatedFrom" to a[1]) },
         "offlineAvailability" to { _ -> JsonPrimitive("onlineOnly") },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
@@ -491,6 +500,35 @@ class SubcontractorDocumentsControllerTest {
         val none = rig()
         none.controller.reopen(kept)
         assertNull("nothing to offer", none.controller.state.value.pending)
+    }
+
+    /** Known issue #1542: the expiry chosen for the files comes back with them, also with fewer of them. */
+    @Test
+    fun theExpiryChosenComesBackWithTheFilesThatAreStillThere() = runTest {
+        val r = rig()
+        val cover = file("Cover.pdf")
+        val old = file("Old.pdf")
+        r.controller.picked("insurance", "Insurance", listOf(cover, old))
+        r.controller.expiryChosen("2027-01-01")
+        val kept = r.controller.filled()!!
+        old.source.file.delete()
+        val back = rig()
+        back.controller.reopen(kept, "This file could not be read.")
+        assertEquals(PendingUpload("insurance", "Insurance", listOf(cover), "2027-01-01"), back.controller.state.value.pending)
+        // Files picked next have none.
+        back.controller.picked("insurance", "Insurance", listOf(file("New.pdf")))
+        assertNull(back.controller.state.value.pending!!.expiresOn)
+    }
+
+    /** Known issue #1549: the rulebook's sentence says which file it was, so it is not named a second time. */
+    @Test
+    fun aFileThatStoodStillIsNamedOnce() = runTest {
+        val r = rig()
+        r.store.hang = true
+        r.controller.picked("insurance", "Insurance", listOf(file("Cover.pdf")))
+        r.controller.upload(null)
+        advanceUntilIdle()
+        assertEquals("Not uploaded — Cover.pdf stopped uploading. Check your connection and retry.", r.controller.state.value.message)
     }
 
     @Test
