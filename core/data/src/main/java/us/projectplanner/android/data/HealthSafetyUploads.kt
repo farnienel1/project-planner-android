@@ -190,7 +190,7 @@ class HealthSafetyUploads(
     /** iOS `HSUploadTalkSheet`: Save needs the PDF, "the file people will sign against". */
     private suspend fun talkFileRefusal(file: UploadSource?): HsUploadOutcome? {
         if (file == null) return HsUploadOutcome.PdfNeeded
-        return when (val checked = check(file)) {
+        return when (val checked = picks.asUploaded(file)) {
             is UploadCheckResult.Allowed -> when (isPdf(checked.contentType)) {
                 true -> null
                 false -> HsUploadOutcome.PdfNeeded
