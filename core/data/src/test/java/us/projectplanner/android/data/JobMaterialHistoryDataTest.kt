@@ -32,7 +32,11 @@ import us.projectplanner.android.rulebook.StoredDocument
 class JobMaterialHistoryDataTest {
     private class HeldRows : PlannedListener {
         val rows = MutableStateFlow<PlannedRows?>(null)
-        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = rows.filterNotNull()
+        var asked: List<PlannedQuery>? = null
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
+            asked = queries
+            return rows.filterNotNull()
+        }
         override fun listenUsers(organizationId: String): Flow<PlannedRows> = emptyFlow()
         override fun listenOrganization(organizationId: String): Flow<PlannedRows> = emptyFlow()
         override fun listenDocument(path: String): Flow<PlannedRows> = emptyFlow()
@@ -40,7 +44,8 @@ class JobMaterialHistoryDataTest {
 
     private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
         "canViewMaterialOrderHistory" to { JsonPrimitive(true) },
-        "jobIdQueryValues" to { a -> a[0] },
+        // The packed rule's answer for "job_42" (CrossPlatformContract.json).
+        "jobRecordIds" to { a -> JsonArray((if (a[0] == JsonPrimitive("job_42")) RECORD_IDS else listOf("job1", "JOB1")).map(::JsonPrimitive)) },
         "parseMaterialSendRecordDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
         "materialOrderIncludesDeliveryRequired" to { JsonPrimitive(false) },
         "formatMaterialDeliveryRequired" to { JsonPrimitive("") },
@@ -57,8 +62,8 @@ class JobMaterialHistoryDataTest {
     private val listener = HeldRows()
     private val seen = mutableListOf<ReadState<MaterialHistory>>()
 
-    private fun TestScope.open() {
-        JobMaterialHistoryData(CannedEngine(rules), viewer, listener, session, "job1", offlineWaitMs = 5_000).state
+    private fun TestScope.open(jobId: String = "job1") {
+        JobMaterialHistoryData(CannedEngine(rules), viewer, listener, session, jobId, offlineWaitMs = 5_000).state
             .onEach { seen += it }.launchIn(backgroundScope)
         runCurrent()
     }
@@ -68,6 +73,12 @@ class JobMaterialHistoryDataTest {
 
     private val nothingSent = MaterialHistory.Sends(emptyList())
     private fun sent(id: String) = MaterialHistory.Sends(listOf(MaterialSend(JsonObject(mapOf("id" to JsonPrimitive(id))), emptyList())))
+
+    /** RULEBOOK 1.188.0 (point 138): what an older iPhone filed under the id it worked out for the job is asked for too. */
+    @Test fun aJobsOrdersAreAskedForUnderEveryIdTheyMayBeFiledUnder() = runTest {
+        open("job_42")
+        assertEquals(listOf(PlannedQuery.Where("materialSendRecords", "projectId", "in", RECORD_IDS)), listener.asked)
+    }
 
     @Test fun nothingKeptWaitsForTheServersAnswer() = runTest {
         listener.rows.value = rows(fromCache = true)
@@ -101,3 +112,5 @@ class JobMaterialHistoryDataTest {
         assertEquals(listOf<ReadState<MaterialHistory>>(ReadState.Ready(sent("s1"), fromCache = true)), seen)
     }
 }
+
+private val RECORD_IDS = listOf("job_42", "JOB_42", "3F863A53-B439-57D0-8561-3C569837DB78")

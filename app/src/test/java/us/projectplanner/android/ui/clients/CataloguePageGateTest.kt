@@ -87,6 +87,15 @@ class CataloguePageGateTest {
         assertNull(mayOpen(Fake(wholesalers = null), session, null, CataloguePage.Wholesalers))
     }
 
+    /** A firm's documents are read by whoever has the page: the company's creator with no admin mark too (1.188.0, point 73). */
+    @Test fun subContractorsIsTheMenusAnswerForTheSamePerson() = runTest {
+        val engine = Fake(superAdmin = true, wholesalers = true)
+        assertEquals(true, mayOpen(engine, session, "u1", CataloguePage.SubContractors))
+        val (_, args) = engine.asked.last { it.first == "canOpenNavigationPage" }
+        assertEquals(JsonPrimitive(true), args[0].jsonObject["organizationSuperAdmin"])
+        assertEquals(JsonPrimitive("subContractors"), args[1])
+    }
+
     @Test fun noAnswerAtEitherStepIsNoAnswer() = runTest {
         assertNull(mayOpen(Fake(superAdmin = null), session, null, CataloguePage.Clients))
         assertNull(mayOpen(Fake(clients = null), session, null, CataloguePage.Clients))

@@ -365,7 +365,11 @@ class OrganizationData(
     private data class Unlisted(val who: UnlistedPeople?, val people: List<PersonHere>?, val whole: Boolean)
 
     /** The roster as read; [rows] null: the rulebook had no answer. [visitingIds], [whole]: as [StoredRoster] and [wholeRoster] say. */
-    private data class RosterRead(val rows: PlannedRows?, val visitingIds: Set<String>, val whole: Boolean)
+    private data class RosterRead(
+        val rows: PlannedRows?, val visitingIds: Set<String>, val whole: Boolean,
+        /** [PersonHere.accountEmployment] by id. */
+        val accountEmployment: Map<String, JsonObject> = emptyMap(),
+    )
 
     /**
      * [person] as this company has them. The signed-in person is as their session has them here (`organizationSessionUser`:
@@ -433,6 +437,7 @@ class OrganizationData(
                 if (added.isEmpty()) rows else rows.copy(documents = rows.documents + added.map { it.document }),
                 added.filter { it.visiting }.mapTo(LinkedHashSet()) { it.document.id },
                 unlisted.whole && answer != null && document != null && answer.who == unlisted.who && answer.ask == unlistedAsk(rows.documents, document),
+                added.mapNotNull { one -> one.accountEmployment?.let { one.document.id to it } }.toMap(),
             )
         }.distinctUntilChanged().collect { send(it) }
     }.shareIn(scope, sharing, 1)
@@ -449,10 +454,12 @@ class OrganizationData(
         .distinctUntilChanged()
 
     /** One reading of the roster: the documents, whether they are [whole], the leave defaults and the company's own names. */
-    private data class RosterInput(val rows: PlannedRows?, val whole: Boolean, val leaveDefaults: JsonObject?, val names: List<StoredDocument>?)
+    private data class RosterInput(
+        val rows: PlannedRows?, val whole: Boolean, val leaveDefaults: JsonObject?, val names: List<StoredDocument>?, val accountEmployment: Map<String, JsonObject>,
+    )
 
     private fun people(documents: Flow<RosterRead>): Flow<Live> =
-        combine(documents.distinctUntilChanged(), leaveDefaults, memberNames) { read, defaults, names -> RosterInput(read.rows, read.whole, defaults.map, names) }
+        combine(documents.distinctUntilChanged(), leaveDefaults, memberNames) { read, defaults, names -> RosterInput(read.rows, read.whole, defaults.map, names, read.accountEmployment) }
             .readAgain(listener.retryAsks) { snapshots ->
                 // The same documents are not read again only because the last of the visiting members has been asked for.
                 var last: Pair<RosterInput, List<JsonObject>>? = null
@@ -463,7 +470,8 @@ class OrganizationData(
                     parse = { input ->
                         last?.takeIf { (read, _) -> read.copy(whole = input.whole) == input }?.second ?: run {
                             val people = input.rows?.let { withContext(readsOn) { engine.parseUsers(it.documents, input.leaveDefaults, zone, readUsers) } }
-                            if (people == null || input.names == null) people else engine.withMemberNames(people, input.names)
+                            val named = if (people == null || input.names == null) people else engine.withMemberNames(people, input.names)
+                            named?.let { engine.withAccountEmployment(it, input.accountEmployment, zone) }
                         }?.also { last = input to it }
                     },
                 ) { input, items ->

@@ -93,14 +93,33 @@ data class HsIssueView(
     val recipientUserIds: List<String> = emptyList(),
     /** "Overdue" when `toolboxIssueIsOverdue`: its week is over and somebody has still to sign; null otherwise. */
     val overdueText: String? = null,
-    /** What the talk's PDF says beside the above; null for RAMS and for a talk that is no longer found. */
-    val talkFacts: HsTalkFacts? = null,
+    /** The talk as its PDF is laid out from, with its week and signatures; null for RAMS and for a talk that is no longer found. */
+    val talkPdf: HsTalkPdf? = null,
 )
 
-/** A talk's version ("1") and status as its reader gives them, for its PDF. */
-data class HsTalkFacts(val version: String, val status: String) {
+/**
+ * What the rulebook lays a talk's PDF out from (`toolboxTalkPdfLayout`, 1.188.0): the [talk] as its reader gives it and,
+ * once it was sent, its [issue], every one of its [signatures] with the picture stored on it, the organisation's [users]
+ * and the job as the page prints it.
+ */
+data class HsTalkPdf(
+    val talk: JsonObject,
+    val issue: JsonObject? = null,
+    val signatures: List<Signature> = emptyList(),
+    val users: List<JsonObject> = emptyList(),
+    val projectLabel: String? = null,
+) {
+    data class Signature(val row: JsonObject, val imageBase64: String?)
+
     companion object {
-        fun of(talk: JsonObject) = HsTalkFacts(sitePlainNumber(talk.siteNumber("version") ?: 1.0), talk.text("status").orEmpty())
+        /** The talk alone: from the library, or read before signing it. */
+        fun of(talk: JsonObject) = HsTalkPdf(slim(talk, PDF_TALK_FIELDS))
+
+        /** The talk as [issue] sent it, with the [signatures] of that issue. */
+        fun sent(talk: JsonObject, issue: JsonObject, signatures: List<JsonObject>) = of(talk).copy(
+            issue = slim(issue, setOf("weekCommencingMs")),
+            signatures = signatures.map { Signature(slim(it, PDF_SIGNATURE_FIELDS), it.text("signatureImageBase64")) },
+        )
     }
 }
 
@@ -200,7 +219,7 @@ data class HealthSafetyPage(
     val others: List<HsOtherView>,
     /**
      * How many talks this person can sign now: the rulebook's `openCount` (iOS `operativeSegments` / `operativeContent`
-     * `pendingMine`, which also counts a talk still scheduled; here that one is left out, as in [issues]).
+     * `pendingMine`). One still scheduled is left out, as in [issues] (1.188.0, point 135: on every app).
      */
     val pendingMine: Int = 0,
     /** This person's name for "Signed by …": `rosterPersonName` of their profile, else their email (iOS `signerName`). */
@@ -216,6 +235,8 @@ data class HealthSafetyPage(
     val storedTalks: JsonArray = JsonArray(emptyList()),
     /** The operative Toolbox tab's week chips and lists; the talks themselves are in [issues]. */
     val yourTalks: HsYourTalks = HsYourTalks(),
+    /** The organisation's people as a talk's PDF names them ([HsTalkPdf.users]). */
+    val pdfPeople: List<JsonObject> = emptyList(),
 )
 
 /**
@@ -342,6 +363,7 @@ class HealthSafetyData(
         val signerCopy = engine.toolboxSignerCopy() ?: return Built(SiteState.RulesUnavailable)
         val counts = HsSignatureCounts.perIssue(issues.map { it.text("id").orEmpty() }, signatures)
         val signerViews = signers(signatures, users.items) ?: return Built(SiteState.RulesUnavailable)
+        val rowsByIssue = signatures.groupBy { it.text("issueId").orEmpty() }
         val signersByIssue = signatures.indices.groupBy({ signatures[it].text("issueId").orEmpty() }, { signerViews[it] })
         val allIssues = issues.mapIndexed { index, issue ->
             val ramsId = issue.text("ramsDocumentId")
@@ -384,7 +406,7 @@ class HealthSafetyData(
                 signers = signersByIssue[issue.text("id").orEmpty()].orEmpty(),
                 recipientUserIds = (issue["recipientUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty(),
                 overdueText = overdueLabel.takeIf { overdue[index] },
-                talkFacts = talk?.takeIf { ramsId == null }?.let(HsTalkFacts::of),
+                talkPdf = talk?.takeIf { ramsId == null }?.let { HsTalkPdf.sent(it, issue, rowsByIssue[issue.text("id").orEmpty()].orEmpty()) },
             )
         }
         val ramsStatuses = engine.ramsDocumentStatuses(ramsRows.map { it.text("status").orEmpty() }) ?: return Built(SiteState.RulesUnavailable)
@@ -438,6 +460,7 @@ class HealthSafetyData(
                 ),
                 storedTalks = objectsOf(merged["talks"]),
                 yourTalks = yourTalks,
+                pdfPeople = users.items.map { slim(it, PDF_USER_FIELDS) },
             ),
             offline = docs.failed || jobs.failedSources > 0,
             unread = docs.unread,
@@ -542,6 +565,9 @@ private fun slim(row: JsonObject, fields: Set<String>) = JsonObject(row.filterKe
 
 // What `toolboxTalkSigning.ts` reads of each row (`ToolboxTalkRow`, `ToolboxSignatureRow`, `ToolboxIssueRow`, `ToolboxRamsRow`).
 private val TALK_FIELDS = setOf("id", "title", "isGeneral", "trades", "fileURL")
+private val PDF_TALK_FIELDS = setOf("id", "referenceCode", "title", "isGeneral", "trades", "purpose", "keyPoints", "status", "version")
+private val PDF_SIGNATURE_FIELDS = setOf("id", "userId", "status", "signedAtMs")
+private val PDF_USER_FIELDS = setOf("id", "firstName", "surname", "email", "tradeTypePreset", "tradeTypeCustom")
 private val SIGNER_FIELDS = setOf("id", "issueId", "userId", "status")
 private val ISSUE_NAME_FIELDS = setOf("id", "talkId", "ramsDocumentId")
 private val ISSUE_WEEK_FIELDS = setOf("id", "status", "weekCommencingMs", "issuedAtMs", "publishAtMs", "ramsDocumentId")

@@ -157,7 +157,7 @@ class EditUserLeaveTest {
         }
         run.controller.setLeaveDays("")
         runCurrent()
-        assertTrue("an emptied box is a change, which the save refuses", run.ui.canSave)
+        assertTrue("an emptied box is a change: the company's days", run.ui.canSave)
         assertEquals(LeaveEntitlementChange(daysText = ""), saved(run))
     }
 

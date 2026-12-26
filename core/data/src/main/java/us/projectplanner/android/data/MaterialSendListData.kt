@@ -66,7 +66,7 @@ data class MaterialSendList(
 
 /**
  * A job's Send list for one organisation day [dayKey]: the job (from the session's `jobQueryPlan` jobs), the job's
- * `materials` (where `projectId in jobIdQueryValues`, as the Materials page reads them), the organisation's
+ * `materials` (where `projectId in jobRecordIds`, as the Materials page reads them), the organisation's
  * `wholesalers` and its document (for the country). Every document goes through a rulebook reader; the default delivery
  * is the rulebook's, worked out once when the list is first ready (iOS sets it once, on appear); with no answer the
  * page says "Couldn't load the rules — try again" and [retry] asks again. Writes nothing.
@@ -86,7 +86,7 @@ class MaterialSendListData(
 ) {
     private val sharing = SharingStarted.WhileSubscribed(5_000)
 
-    private val lines: Flow<Live> = listener.readRows(session.organizationId, jobQueries(engine, "materials", jobId)) {
+    private val lines: Flow<Live> = listener.readRows(session.organizationId, jobRecordQueries(engine, "materials", jobId)) {
         engine.parseMaterialLines(it, session.timeZone)
     }.shareIn(scope, sharing, 1)
 

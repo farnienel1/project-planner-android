@@ -47,6 +47,7 @@ import us.projectplanner.android.rulebook.signedTimesheetChangeDetails
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.timesheetAdjustmentsSummary
+import us.projectplanner.android.rulebook.timesheetDayAdjustmentRows
 import us.projectplanner.android.rulebook.timesheetBookingDocuments
 import us.projectplanner.android.rulebook.timesheetEarlierVersionsEach
 import us.projectplanner.android.rulebook.timesheetEntryAdjustmentRows
@@ -84,7 +85,7 @@ data class EarlierVersion(val documentId: String, val label: String, val exporte
 /** A day of approved leave in the pay run (`timesheetLeaveLines`): information only, never hours or pay. */
 data class SheetLeaveLine(val id: String, val dayKey: String, val label: String)
 
-/** "Line manager adjustments" (`TIMESHEET_ADJUSTMENTS_HEADING`, `timesheetAdjustmentsSummary`): the price work and expenses they changed. */
+/** "Line manager adjustments" (`TIMESHEET_ADJUSTMENTS_HEADING`, `timesheetAdjustmentsSummary`): the price work, expenses and days they changed. */
 data class OwnSheetAdjustments(val heading: String, val summary: String, val rows: List<TimesheetEntryAdjustment>)
 
 /**
@@ -265,17 +266,18 @@ internal class OwnSheetCardBuilder(
     }
 
     /**
-     * iOS `TimesheetManagerAdjustmentSummaryCard`, once the line manager signed. [sheet]'s entries are `parseTimesheetEntries`' own.
-     * No card when they declined or edited a day: the list would leave it out, and how to say a day is with the owner (#401). Their
-     * lines show the old and the new amount all the same. Only a decision that still counts for its line (`payrollLineReview`, as the
-     * lines ask it): one made before the booking changed hides nothing, as on the iPhone (`currentPayrollAdjustments`).
+     * iOS `TimesheetManagerAdjustmentSummaryCard`, once the line manager signed: the entries they declined or changed ([sheet]'s are
+     * `parseTimesheetEntries`' own), then the days (`timesheetDayAdjustmentRows`, 1.190.0, point 20: only a decision that still counts
+     * for its line).
      */
     private suspend fun adjustments(input: OwnCardsInput, sheet: JsonObject): Answered<OwnSheetAdjustments>? {
-        val rows = engine.timesheetEntryAdjustmentRows(sheet, input.currency) ?: return null
+        val entries = engine.timesheetEntryAdjustmentRows(sheet, input.currency) ?: return null
+        val reviews = input.data["payrollLineReviews"] as? JsonObject
+        val days = if (reviews.isNullOrEmpty()) emptyList() else {
+            engine.timesheetDayAdjustmentRows(JsonObject(mapOf("payrollLineReviews" to reviews)), JsonArray(input.labour.payrollLines), timeZone, input.currency) ?: return null
+        }
+        val rows = entries + days
         if (rows.isEmpty()) return Answered(null)
-        val stored = input.data["payrollLineReviews"] as? JsonObject
-        val days: List<JsonElement> = if (stored.isNullOrEmpty()) emptyList() else engine.payrollLineReviews(stored, input.labour.payrollLines) ?: return null
-        if (days.any { day -> (day as? JsonObject)?.text("decision").let { it == TimesheetEntryDecisions.DECLINED || it == "edited" } }) return Answered(null)
         val fields = engine.parseTimesheetStatusFields(input.data) ?: return null
         if (!(engine.isTimesheetManagerSigned(fields) ?: return null)) return Answered(null)
         return Answered(OwnSheetAdjustments(

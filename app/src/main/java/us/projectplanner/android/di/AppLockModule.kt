@@ -13,9 +13,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.offline.OfflineSyncControl
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.waitingChangesKeptText
 import us.projectplanner.android.ui.applock.AndroidDeviceLock
 import us.projectplanner.android.ui.applock.AppLockService
 import us.projectplanner.android.ui.applock.SharedPreferencesAppLockStore
+import us.projectplanner.android.ui.auth.SignedOutNotice
 import us.projectplanner.android.ui.session.OneSignOut
 
 /** The app lock (parity A6): one per app, as iOS `AppLockService.shared`. */
@@ -37,9 +40,17 @@ object AppLockModule {
      * its way.
      */
     @Provides @Singleton
-    fun provideOneSignOut(offlineSync: OfflineSyncControl, auth: AuthRepository, appLock: AppLockService): OneSignOut =
+    fun provideOneSignOut(
+        offlineSync: OfflineSyncControl,
+        auth: AuthRepository,
+        appLock: AppLockService,
+        engine: RulebookEngine,
+        notice: SignedOutNotice,
+    ): OneSignOut =
         OneSignOut(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), onFailed = { logAfterwards("A sign-out failed", it) }) { chosen ->
-            offlineSync.clearOnSignOut(chosen)
+            // One the app makes by itself keeps what they changed without a signal, and the sign-in page says so.
+            val kept = offlineSync.clearOnSignOut(chosen)
+            if (kept > 0) notice.sayKept(engine.waitingChangesKeptText(kept)?.text)
             auth.signOut()
             appLock.deactivate()
         }

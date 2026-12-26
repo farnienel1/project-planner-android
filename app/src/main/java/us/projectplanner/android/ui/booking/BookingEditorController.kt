@@ -46,6 +46,7 @@ import us.projectplanner.android.rulebook.bookingOnSiteHours
 import us.projectplanner.android.rulebook.bookingWheelTimes
 import us.projectplanner.android.rulebook.customHoursBreakWarning
 import us.projectplanner.android.rulebook.formatOverviewHoursEach
+import us.projectplanner.android.rulebook.editSlotBreakWarningHours
 import us.projectplanner.android.rulebook.editSlotChoices
 import us.projectplanner.android.rulebook.editHoursOnlySave
 import us.projectplanner.android.rulebook.editSlotSave
@@ -843,12 +844,8 @@ class BookingEditorController(
         val untouched = job.value.picked == null && next.isEmpty() && people.isEmpty() && i.rate == f.rate
         // RULEBOOK §8 `customHoursBreakWarning`: confirm before saving custom hours that cover the unpaid break.
         if (f.breakApplies && !breakWarningConfirmed && !untouched) {
-            val asked = JsonObject(mapOf(
-                "timeSlot" to JsonPrimitive(CUSTOM_HOURS),
-                "workStartTime" to JsonPrimitive(start),
-                "workEndTime" to JsonPrimitive(end),
-                "isBreakRemoved" to JsonPrimitive(!i.breakOn),
-            ))
+            // An Evening nobody changed never warns (`editSlotBreakWarningHours`).
+            val asked = engine.editSlotBreakWarningHours(i.slot, saved) ?: return fail(EditorMessage.RulesUnavailable)
             val warning = engine.customHoursBreakWarning(target.policy, target.dayKey, asked, timeZone)
                 ?: return fail(EditorMessage.RulesUnavailable)
             val message = warning.value

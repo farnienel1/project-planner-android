@@ -82,6 +82,12 @@ class PersonQualificationsRowTest {
         assertEquals(MyQualifications.NotLinked("No email."), answer("""{"decision":"none","rowId":null,"viewerMayCreate":true,"message":"No email."}"""))
     }
 
+    /** 1.188.0 (point 139): an operative with no entry reads the rule's own words, whom to ask, in place of the page. */
+    @Test fun anOperativeWithNoEntryIsToldWhomToAsk() = runTest {
+        val words = "Your account is not linked to an operative profile yet. Ask an admin to link it in Manage Users."
+        assertEquals(MyQualifications.NotLinked(words), answer("""{"decision":"create","rowId":"u-cal","viewerMayCreate":false,"message":"$words"}""", duplicate = null))
+    }
+
     /** 1.184.0: the entry on their email is a colleague's. It is not opened, and no second one is made beside it. */
     @Test fun aColleaguesRowIsNotOpened() = runTest {
         val words = "The entry on the Operatives list with this email belongs to somebody else. Give each person their own email, then try again."

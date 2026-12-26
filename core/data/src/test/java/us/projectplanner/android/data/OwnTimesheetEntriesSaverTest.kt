@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -133,7 +134,7 @@ class OwnTimesheetEntriesSaverTest {
         }
     }
 
-    private class Rig(val saver: OwnTimesheetEntriesSaver, val sink: FakeSink, val store: Store) {
+    private class Rig(val saver: OwnTimesheetEntriesSaver, val sink: FakeSink, val store: Store, val notSaved: TimesheetNotSaved, val told: List<ChangedTimesheetEntries>) {
         fun nothingWritten() {
             assertTrue(sink.committed.all { it.isEmpty() })
             assertTrue(sink.committedUpdates.isEmpty())
@@ -149,7 +150,13 @@ class OwnTimesheetEntriesSaverTest {
         val store = Store()
         val writer = FirestoreWriter(engine, through(sink), PendingWrites(), waitMillis = 1_000)
         val uploader = StorageUploader(engine, store, Dispatchers.Unconfined)
-        return Rig(OwnTimesheetEntriesSaver(engine, writer, uploader, OfflineGate(engine), MutableStateFlow(online), CoroutineScope(Dispatchers.Unconfined), nowMs = { now }), sink, store)
+        val notSaved = TimesheetNotSaved(engine)
+        val told = mutableListOf<ChangedTimesheetEntries>()
+        val saver = OwnTimesheetEntriesSaver(
+            engine, writer, uploader, OfflineGate(engine), MutableStateFlow(online), CoroutineScope(Dispatchers.Unconfined), nowMs = { now },
+            notSaved = notSaved, declined = { _, change -> told += change },
+        )
+        return Rig(saver, sink, store, notSaved, told)
     }
 
     private fun photo() = PendingClaimEvidence(
@@ -204,6 +211,36 @@ class OwnTimesheetEntriesSaverTest {
         assertEquals("SERVER_TIME", fields["updatedAt"])
         assertEquals(listOf("u1", "android"), listOf(fields["updatedBy"], fields["updatedFrom"]))
         assertTrue(r.store.deletes.isEmpty())
+    }
+
+    /** Rulebook 1.190.0 (points 14 and 15): after a saved change the notice's rule gets the sheet before and after it; a change that was not saved, and a note, get none. */
+    @Test fun aSavedChangeIsHandedToTheDeclinedEntrysNotice() = runTest {
+        val stored = json("""{"revision":0,"expenseEntries":[{"id":"E1","amount":40,"managerDecision":"declined"}]}""")
+        val r = rig(stored = stored)
+        assertEquals(OwnEntryOutcome.Saved(), r.add(request = r.opened().copy(currency = "GBP")))
+        val change = r.told.single()
+        assertEquals(listOf("u1", "2026-11-16", "GBP"), listOf(change.personId, change.startDayKey, change.currency))
+        assertEquals(loaded(stored), change.before)
+        assertEquals("the entries rule's sheet, as it was saved", next(), change.after)
+        val refused = rig(answers("timesheetSavePlan" to JsonObject(writes("{}") + mapOf("action" to JsonPrimitive("refused"), "refusal" to JsonPrimitive("This timesheet changed.")))), stored)
+        refused.add()
+        assertTrue(refused.told.isEmpty())
+    }
+
+    /** Rulebook 1.190.0 (point 41): what somebody else's change left out is held for the page and given to the next save. */
+    @Test fun whatASaveCouldNotKeepIsGivenToTheNextSaveAndCanBeClosed() = runTest {
+        val left = Json.parseToJsonElement("""[{"kind":"expense","title":"Parking","what":"line"}]""")
+        val r = rig(answers("timesheetSavePlan" to JsonObject(writes("""{"a":1}""") + ("notSaved" to left)), "timesheetNotSavedMessage" to JsonPrimitive("Not saved.")), json("""{"revision":0}"""))
+        r.add()
+        assertEquals(null, planInput()["notSavedShown"])
+        assertEquals(NotSavedNotice("Not saved."), r.notSaved.notice(session, docId).first())
+        assertEquals("another sheet has nothing to say", null, r.notSaved.notice(session, "timesheet_u1_1").first())
+        r.add()
+        assertEquals(left, planInput()["notSavedShown"])
+        r.notSaved.close(session, docId)
+        assertEquals(null, r.notSaved.notice(session, docId).first())
+        r.add()
+        assertEquals("closed, so it is not said again by itself", null, planInput()["notSavedShown"])
     }
 
     /** What the sheet becomes, a declined entry's new state included, is `timesheetOwnerEntriesNext`'s: its answer is what is saved. */

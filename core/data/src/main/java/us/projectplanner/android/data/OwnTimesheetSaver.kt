@@ -294,7 +294,7 @@ class OwnTimesheetSaver(
             payProfileLoaded = inputs.payProfileLoaded,
             rateHistoryLoaded = inputs.rateHistoryLoaded,
         ) ?: return unavailable
-        if (ready.flag("ready") != true) return Inputs.Not(SignOutcome.NotLoaded(ready.text("message") ?: return unavailable))
+        if (ready.flag("ready") != true) return Inputs.Not(SignOutcome.NotLoaded(engine.payWaitMessage(ready.text("message"), inputs.payFailed) ?: return unavailable))
         if (inputs.roster.isEmpty()) {
             return Inputs.Not(SignOutcome.NotLoaded(engine.textConstant("TIMESHEET_PAY_INPUTS_LOADING_MESSAGE") ?: return unavailable))
         }
@@ -404,7 +404,8 @@ class OwnTimesheetSaver(
             is Worked.Failed -> return Step.Refused(own.message)
             is Worked.Out -> own.labour
         }
-        if (!(engine.signedCopyNeedsRebuild(stored, frozen, labour.lines) ?: noAnswer())) return Step.NotNow
+        val asSigned = engine.linesAsSigned(request.inputs, labour.lines, sheet) ?: noAnswer()
+        if (!(engine.signedCopyNeedsRebuild(stored, frozen, asSigned) ?: noAnswer())) return Step.NotNow
         // Nobody signs or decides anything here, so the copy is made on the sheet as it is stored now, not as the page had it: late
         // extras, and an entry declined at signing and approved since, count as they stand now.
         val next = withSignedCopy(session, request, prepared, labour.lines, sheet, TimesheetSnapshotActions.SAVE, reopened = false, exportedAtStored, at)
@@ -466,7 +467,7 @@ class OwnTimesheetSaver(
         val name = JsonPrimitive(prepared.name.ifBlank { session.uid })
         val snapshot = engine.timesheetSignedSnapshot(JsonObject(mapOf(
             "sheet" to signed,
-            "lines" to if (step.collectLines) lines else JsonArray(emptyList()),
+            "lines" to if (step.collectLines) engine.linesAsSigned(request.inputs, lines, signed) ?: noAnswer() else JsonArray(emptyList()),
             "approver" to JsonObject(mapOf("userId" to JsonPrimitive(session.uid), "name" to name)),
             "person" to JsonObject(mapOf("id" to JsonPrimitive(request.personId), "name" to name)),
             "approvedAtMs" to JsonPrimitive(at),

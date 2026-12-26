@@ -12,11 +12,15 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.util.Base64
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import us.projectplanner.android.R
 import us.projectplanner.android.data.HealthSafetyPage
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsSignerView
-import us.projectplanner.android.data.HsTalkFacts
+import us.projectplanner.android.data.HsTalkPdf
 import java.io.ByteArrayOutputStream
 
 /**
@@ -27,11 +31,10 @@ data class ToolboxTalkDocument(
     val title: String,
     val reference: String,
     val trade: String,
-    val facts: HsTalkFacts,
     val purpose: String,
-    val keyPoints: List<String>,
-    /** The job's site name and "21 Dec 2026"; null for a talk that was not issued. */
-    val project: String? = null,
+    /** What the rulebook lays the PDF out from; the rest here is the signature sheet's ([custom]). */
+    val pdf: HsTalkPdf,
+    /** "21 Dec 2026"; null for a talk that was not issued. */
     val weekText: String? = null,
     val signers: List<HsSignerView> = emptyList(),
     val custom: Boolean = false,
@@ -39,24 +42,37 @@ data class ToolboxTalkDocument(
     companion object {
         /** What "View signed toolbox talk" opens: none for a talk still [scheduled][HealthSafetyPage.scheduled], as on the iPhone. */
         fun toView(page: HealthSafetyPage, issue: HsIssueView): ToolboxTalkDocument? =
-            if (page.scheduled.talks.any { it.issue.id == issue.id }) null else signed(issue, page.job.siteName)
+            if (page.scheduled.talks.any { it.issue.id == issue.id }) null else signed(page, issue)
 
         /** The issued talk with everybody it was sent to; null for RAMS and for a talk that is no longer found. */
-        fun signed(issue: HsIssueView, siteName: String): ToolboxTalkDocument? = of(issue)?.copy(project = siteName, weekText = issue.weekText, signers = issue.signers)
-
-        /** The talk alone, to read before signing it; null as [signed]. */
-        fun of(issue: HsIssueView): ToolboxTalkDocument? = issue.talkFacts?.let {
-            ToolboxTalkDocument(issue.title, issue.reference.orEmpty(), issue.trade.orEmpty(), it, issue.purpose, issue.keyPoints, custom = issue.customTalk)
+        fun signed(page: HealthSafetyPage, issue: HsIssueView): ToolboxTalkDocument? = issue.talkPdf?.let { talk ->
+            // The job's number on the page, as web's; the site's name for a job without one.
+            val job = page.job.jobNumber.ifEmpty { page.job.siteName }
+            of(issue)?.copy(pdf = talk.copy(users = page.pdfPeople, projectLabel = job), weekText = issue.weekText, signers = issue.signers)
         }
 
-        fun of(page: ToolboxTalkPage) = ToolboxTalkDocument(page.talk.title, page.talk.id, page.tradeText, page.facts, page.purpose, page.keyPoints)
+        /** The talk alone, to read before signing it; null as [signed]. */
+        fun of(issue: HsIssueView): ToolboxTalkDocument? = issue.talkPdf?.let {
+            ToolboxTalkDocument(issue.title, issue.reference.orEmpty(), issue.trade.orEmpty(), issue.purpose, HsTalkPdf(it.talk), custom = issue.customTalk)
+        }
+
+        fun of(page: ToolboxTalkPage) = ToolboxTalkDocument(page.talk.title, page.talk.id, page.tradeText, page.purpose, page.pdf)
 
         /** iOS `downloadBlankTalkTemplate`. */
-        fun blank(words: Resources) = ToolboxTalkDocument(
-            words.getString(R.string.hsp_blank_title), BLANK_REFERENCE, words.getString(R.string.hs_general),
-            HsTalkFacts("1", words.getString(R.string.hsp_blank_status)), words.getString(R.string.hsp_blank_purpose),
-            (1..3).map { words.getString(R.string.hsp_blank_point, it) },
-        )
+        fun blank(words: Resources): ToolboxTalkDocument {
+            val title = words.getString(R.string.hsp_blank_title)
+            val purpose = words.getString(R.string.hsp_blank_purpose)
+            val talk = buildJsonObject {
+                put("id", BLANK_REFERENCE)
+                put("title", title)
+                put("isGeneral", true)
+                put("purpose", purpose)
+                putJsonArray("keyPoints") { for (n in 1..3) add(words.getString(R.string.hsp_blank_point, n)) }
+                put("status", words.getString(R.string.hsp_blank_status))
+                put("version", 1)
+            }
+            return ToolboxTalkDocument(title, BLANK_REFERENCE, words.getString(R.string.hs_general), purpose, HsTalkPdf.of(talk))
+        }
 
         private const val BLANK_REFERENCE = "TBT-BLANK"
     }
@@ -66,10 +82,11 @@ data class ToolboxTalkDocument(
 data class ToolboxTalkPdfText(val page: Int, val text: String, val x: Float, val baseline: Float, val width: Float)
 
 /**
- * Draws a toolbox talk with Android's [PdfDocument] on A4, as the iPhone draws it (`HSTalkPDFBuilder.makeStyledPDF`, and
- * `HSCustomSignedTalkPDFBuilder` for a talk the organisation uploaded): the navy heading with the reference, the title, the
- * chips, the job, week and presenter, the purpose, the key control points, the references and the sign-off table with each
- * signature. Every fact on it is the page's own ([ToolboxTalkDocument]), so the rulebook's; nothing is worked out here.
+ * Draws the signature sheet of a talk the organisation uploaded with Android's [PdfDocument] on A4, as the iPhone draws it
+ * (`HSCustomSignedTalkPDFBuilder`): the navy heading with the reference, the title, the trade and week, the purpose and a card
+ * a person with their signature. Every fact on it is the page's own ([ToolboxTalkDocument]), so the rulebook's; nothing is
+ * worked out here. Any other talk is the rulebook's own page (`toolboxTalkPdfLayout`, drawn by [ToolboxTalkPdfFiles]): it has
+ * no layout for this sheet yet.
  *
  * Unlike the iPhone, nothing is cut: a long line wraps, its row or card grows, and the rest goes on to the next page.
  */
@@ -86,21 +103,13 @@ object ToolboxTalkPdf {
     private const val CYAN = 0xFF2BBBEF.toInt()
     private const val AMBER = 0xFFE69F29.toInt()
     private const val INK = 0xFF16202E.toInt()
-    private const val BODY = 0xFF2F3E50.toInt()
     private const val SLATE = 0xFF5B6B80.toInt()
     private const val LABEL = 0xFF9AA6B4.toInt()
     private const val LINE = 0xFFE6EEF5.toInt()
     private const val CARD = 0xFFF6F9FC.toInt()
-    private const val STRIPE = 0xFFFAFCFE.toInt()
     private const val WHITE = 0xFFFFFFFF.toInt()
     private const val HEADING = 0xFF9EB3CF.toInt()
     private const val REF = 0xFF8099B8.toInt()
-    private const val BLUE = 0xFF2563EB.toInt()
-    private const val BLUE_BACK = 0xFFE8F0FF.toInt()
-    private const val GREY_BACK = 0xFFEEF3F9.toInt()
-    private const val GREEN = 0xFF1AA564.toInt()
-    private const val GREEN_BACK = 0xFFE4F7EE.toInt()
-    private const val AWAITING = 0xFFC9A24A.toInt()
     private const val RULE = 0xFFC9D6E3.toInt()
 
     class Drawn(val bytes: ByteArray, val pages: Int)
@@ -126,11 +135,13 @@ object ToolboxTalkPdf {
 
     /** Draws [document] on the canvases [page] gives for page 1, 2, … and returns every text drawn. */
     internal fun drawPages(document: ToolboxTalkDocument, words: Resources, page: (number: Int) -> Canvas): List<ToolboxTalkPdfText> =
-        Drawer(document, words, page).apply { if (document.custom) signatureSheet() else talk() }.texts
+        Drawer(document, words, page).apply { signatureSheet() }.texts
 
     /** A stored signature (iOS PNG, or web's `data:` address of one); null when it is no picture. */
-    internal fun signature(base64: String?): Bitmap? = try {
-        base64?.substringAfter("base64,")?.trim()?.ifEmpty { null }?.let { Base64.decode(it, Base64.DEFAULT) }?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+    internal fun signature(base64: String?): Bitmap? = signatureBytes(base64)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+
+    internal fun signatureBytes(base64: String?): ByteArray? = try {
+        base64?.substringAfter("base64,")?.trim()?.ifEmpty { null }?.let { Base64.decode(it, Base64.DEFAULT) }
     } catch (_: IllegalArgumentException) {
         null
     }
@@ -187,15 +198,12 @@ object ToolboxTalkPdf {
             canvas = page(number)
             y = TOP
             rect(MARGIN, PAGE_H - 34f, WIDTH, 1f, LINE)
-            val footer = if (document.custom) word(R.string.hsp_footer_custom, document.reference) else word(R.string.hsp_footer, document.reference, document.facts.version)
-            lines(laid(footer, 9.5f, false, LABEL, WIDTH), MARGIN, PAGE_H - 28f)
+            lines(laid(word(R.string.hsp_footer_custom, document.reference), 9.5f, false, LABEL, WIDTH), MARGIN, PAGE_H - 28f)
         }
 
-        /** Room for [height] more on this page; a new page, and true, when there is none. */
-        private fun room(height: Float): Boolean {
-            if (y + height <= BOTTOM) return false
-            newPage()
-            return true
+        /** Room for [height] more on this page, or a new page. */
+        private fun room(height: Float) {
+            if (y + height > BOTTOM) newPage()
         }
 
         private fun heading() {
@@ -205,9 +213,9 @@ object ToolboxTalkPdf {
             val brand = paint(13f, true, WHITE)
             text(word(R.string.hsp_brand_first), MARGIN, 28f, brand)
             text(word(R.string.hsp_brand_second), MARGIN + brand.measureText(word(R.string.hsp_brand_first) + " "), 28f, paint(13f, true, CYAN))
-            text(word(if (document.custom) R.string.hsp_heading_custom else R.string.hsp_heading), MARGIN, 48f, paint(11f, false, HEADING))
+            text(word(R.string.hsp_heading_custom), MARGIN, 48f, paint(11f, false, HEADING))
             // An uploaded talk's reference is a long code: it starts further left, where the iPhone's runs off the page.
-            val reference = laid(document.reference, if (document.custom) 11f else 18f, true, WHITE, 270f)
+            val reference = laid(document.reference, 11f, true, WHITE, 270f)
             val x = minOf(PAGE_W - 126f, RIGHT - (reference.lines.maxOfOrNull { reference.paint.measureText(it) } ?: 0f))
             text(word(R.string.hsp_ref), x, 24f, paint(10f, true, REF))
             lines(reference, x, 40f)
@@ -215,11 +223,11 @@ object ToolboxTalkPdf {
         }
 
         /** [text] line by line, going on to the next page where this one ends. */
-        private fun paragraph(text: String, size: Float, bold: Boolean = false, colour: Int = BODY, x: Float = MARGIN) {
-            val laid = laid(text, size, bold, colour, RIGHT - x)
+        private fun paragraph(text: String, size: Float, bold: Boolean = false, colour: Int) {
+            val laid = laid(text, size, bold, colour, WIDTH)
             for (line in laid.lines) {
                 room(laid.step)
-                text(line, x, y, laid.paint)
+                text(line, MARGIN, y, laid.paint)
                 y += laid.step
             }
         }
@@ -230,114 +238,6 @@ object ToolboxTalkPdf {
             text(title.uppercase(), MARGIN, y, paint(11f, true, CYAN))
             rect(MARGIN, y + 16, WIDTH, 2f, LINE)
             y += 26
-        }
-
-        /** iOS `makeStyledPDF`. */
-        fun talk() {
-            heading()
-            paragraph(document.title, 26f, bold = true, colour = INK)
-            y += 8
-            pills()
-            cards()
-            sectionTitle(word(R.string.hs_purpose))
-            paragraph(document.purpose, 13.5f)
-            y += 12
-            sectionTitle(word(R.string.hs_key_points))
-            for (point in document.keyPoints) {
-                room(20f)
-                canvas.drawCircle(MARGIN + 8, y + 8.5f, 4f, fill(CYAN))
-                paragraph(point, 12.5f, x = MARGIN + 18)
-                y += 5
-            }
-            y += 8
-            sectionTitle(word(R.string.hsp_references))
-            rect(MARGIN, y, WIDTH, 34f, CARD, 8f)
-            rect(MARGIN, y, 3f, 34f, AMBER)
-            lines(laid(word(R.string.hsp_references_line), 11.5f, false, SLATE, WIDTH - 20), MARGIN + 10, y + 9)
-            y += 46
-            signOffTable()
-            signedLine()
-        }
-
-        private fun pills() {
-            val pills = listOf(
-                Triple(document.reference, BLUE_BACK, BLUE), Triple(document.trade, GREY_BACK, SLATE),
-                Triple(word(R.string.hsp_version, document.facts.version), GREY_BACK, SLATE),
-                Triple(document.facts.status.replaceFirstChar { it.uppercase() }, GREEN_BACK, GREEN),
-            ).filter { it.first.isNotEmpty() }
-            var x = MARGIN
-            for ((label, back, ink) in pills) {
-                val laid = laid(label, 10.5f, true, ink, WIDTH - 20)
-                val width = laid.lines.maxOf { laid.paint.measureText(it) } + 20
-                if (x > MARGIN && x + width > RIGHT) {
-                    x = MARGIN
-                    y += 24
-                }
-                val height = 6 + laid.height
-                rect(x, y, width, height, back, 7f)
-                lines(laid, x + 10, y + 3)
-                x += width + 8
-                if (laid.lines.size > 1) y += height - 18
-            }
-            y += 34
-        }
-
-        private fun cards() {
-            val width = (WIDTH - 24) / 3
-            val cards = listOf(
-                word(R.string.hsp_project) to (document.project ?: word(R.string.hsp_library_talk)),
-                word(R.string.hsp_week) to (document.weekText?.let { word(R.string.hs_week, it) } ?: word(R.string.hsp_no_week)),
-                word(R.string.hsp_presented_by) to word(R.string.hsp_presenter),
-            ).map { (label, value) -> label to laid(value, 12.5f, true, INK, width - 20) }
-            val height = 42 + cards.maxOf { it.second.height }
-            room(height)
-            cards.forEachIndexed { i, (label, value) ->
-                val x = MARGIN + i * (width + 12)
-                rect(x, y, width, height, CARD, 10f)
-                edge(x, y, width, height, 10f)
-                text(label, x + 10, y + 8, paint(9.5f, true, LABEL))
-                lines(value, x + 10, y + 25)
-            }
-            y += height + 16
-        }
-
-        private fun signOffTable() {
-            // The heading, the table's own and its first row stay together.
-            room(18f + 32 + ROW)
-            text(word(R.string.hsp_sign_off), MARGIN, y, paint(11f, true, INK))
-            y += 18
-            val widths = listOf(.24f, .16f, .32f, .28f).map { WIDTH * it }
-            val xs = widths.runningFold(MARGIN) { x, w -> x + w }
-            fun tableHead() {
-                rect(MARGIN, y, WIDTH, 32f, NAVY)
-                listOf(R.string.hsp_name, R.string.hsp_trade, R.string.hsp_signature, R.string.hsp_date_time).forEachIndexed { i, id ->
-                    lines(laid(word(id), 9.5f, true, WHITE, widths[i] - 14), xs[i] + 12, y + 10)
-                }
-                y += 32
-            }
-            tableHead()
-            // The newest signature first and whoever has not signed last; two empty rows to sign on paper when nobody was
-            // sent it. As the iPhone and web print.
-            val people = document.signers.sortedByDescending { it.signedAtMs ?: Long.MIN_VALUE }
-            val rows: List<HsSignerView?> = people + List((2 - people.size).coerceAtLeast(0)) { null }
-            rows.forEachIndexed { index, signer ->
-                val name = laid(signer?.name.orEmpty(), 11.5f, true, INK, widths[0] - 20)
-                val trade = laid(signer?.let(::tradeOf).orEmpty(), 11f, false, SLATE, widths[1] - 20)
-                val time = laid(
-                    signer?.let { if (it.signed) it.signedText.orEmpty() else word(R.string.hs_status_awaiting) }.orEmpty(),
-                    10.5f, false, if (signer?.signed == true) SLATE else AWAITING, widths[3] - 20,
-                )
-                val height = maxOf(ROW, maxOf(name.height, trade.height, time.height) + 16)
-                if (room(height)) tableHead()
-                if (index % 2 == 1) rect(MARGIN, y, WIDTH, height, STRIPE)
-                edge(MARGIN, y, WIDTH, height)
-                for (x in xs.subList(1, 4)) rect(x, y, 1f, height, LINE)
-                lines(name, xs[0] + 12, y + 8)
-                lines(trade, xs[1] + 12, y + 8)
-                lines(time, xs[3] + 10, y + 8)
-                if (signer != null) signature(signer, xs[2] + 12, y + 4, widths[2] - 24, height - 8)
-                y += height
-            }
         }
 
         /** iOS leaves a missing trade blank rather than printing "—". */
@@ -397,8 +297,6 @@ object ToolboxTalkPdf {
             y += height + 10
         }
     }
-
-    private const val ROW = 44f
 
     /** `staffTradeLabel`'s answer for a person with no trade. */
     private const val NO_TRADE = "—"

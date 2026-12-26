@@ -81,6 +81,19 @@ class SignOutBlockedTest {
         assertEquals("no draft is deleted: nobody chose this", listOf("signed out"), done)
     }
 
+    /** RULEBOOK §2 "Signed out by the app": under the reason, what stays on this phone; said once for each sign-out. */
+    @Test fun theSignInPageAlsoSaysWhatIsKept() {
+        val notice = SignedOutNotice()
+        notice.say("One free trial")
+        notice.sayKept(null)
+        assertEquals("One free trial", notice.message.value)
+        notice.sayKept("3 KEPT")
+        notice.sayKept("2 KEPT")
+        assertEquals("One free trial\n\n3 KEPT", notice.message.value)
+        notice.clear()
+        assertEquals(null, notice.message.value)
+    }
+
     /** "Sign Out", and Delete my account after the server deleted the login. */
     @Test fun oneThatSomebodyAskedForDeletesTheirDrafts() = runTest {
         oneSignOut().finish()

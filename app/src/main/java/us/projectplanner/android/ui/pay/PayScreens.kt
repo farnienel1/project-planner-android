@@ -102,6 +102,7 @@ import androidx.lifecycle.viewModelScope
 import us.projectplanner.android.R
 import us.projectplanner.android.data.ManagerAction
 import us.projectplanner.android.data.MyTimesheets
+import us.projectplanner.android.data.NotSavedNotice
 import us.projectplanner.android.data.OvertimeHub
 import us.projectplanner.android.data.OvertimeLines
 import us.projectplanner.android.data.OwnPayWait
@@ -245,8 +246,11 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             // The document is the person's own: a reviewer's page has no use for it.
             val document = if (person == session.uid) rememberOwnDocument(session, doc, shared.openPages) else OwnDocumentActions()
             OwnEntryFormRoute(vm, doc, read)
+            val notSaved by remember(vm, doc) { vm.notSaved(doc) }.collectAsStateWithLifecycle(null)
             SheetContent(
                 state,
+                notSaved = notSaved,
+                onCloseNotSaved = { vm.closeNotSaved(doc) },
                 onBack = nav::back,
                 someoneElses = person != session.uid,
                 refresh = PageRefresh(asking) { refresher.refresh() },
@@ -940,7 +944,7 @@ internal fun SheetContent(
     manager: ManagerReviewActions = ManagerReviewActions(),
     entries: OwnEntriesActions = OwnEntriesActions(), correct: SheetCorrectionActions = SheetCorrectionActions(),
     document: OwnDocumentActions = OwnDocumentActions(), note: OwnNoteActions = OwnNoteActions(),
-    someoneElses: Boolean = false,
+    someoneElses: Boolean = false, notSaved: NotSavedNotice? = null, onCloseNotSaved: () -> Unit = {},
 ) {
     var ask by rememberSaveable(stateSaver = EntryAsk.Saver) { mutableStateOf(null) }
     var viewing by rememberFileViewerRequest()
@@ -986,6 +990,7 @@ internal fun SheetContent(
                 item { SheetUnread(refresh) }
                 return@stateItems
             }
+            if (notSaved != null) item(key = "notSaved") { NotSavedCard(notSaved, onCloseNotSaved) }
             sheet.manager?.let { managed ->
                 managerReviewItems(sheet, managed, reviewing, manager, refresh)
                 return@stateItems
@@ -1068,6 +1073,23 @@ internal fun SheetContent(
                     }
                 }
             }
+        }
+    }
+}
+
+/** Something a save could not keep because somebody else changed it at the same time (rulebook 1.190.0, point 41): amber, until "Close". */
+@Composable
+internal fun NotSavedCard(notice: NotSavedNotice, onClose: () -> Unit) {
+    SheetPartCard(radius = 12.dp, tag = "pay.sheet.notSaved") {
+        Column(Modifier.fillMaxWidth().padding(start = 12.dp, top = 10.dp, end = 12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.padding(top = 5.dp).size(8.dp).clip(CircleShape).background(PPSystem.Orange))
+                Text(
+                    notice.message ?: stringResource(R.string.engine_failed), color = PPInk.Ink, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f).testTag("pay.sheet.notSaved.message"),
+                )
+            }
+            TextButton(onClick = onClose, modifier = Modifier.align(Alignment.End).testTag("pay.sheet.notSaved.close")) { Text(stringResource(R.string.close)) }
         }
     }
 }
@@ -1414,7 +1436,7 @@ internal fun OvertimePeopleContent(state: PageState<List<PersonRow>>, title: Str
                 val person = people[i]
                 OvertimeTile(
                     person.name, "pay.overtimePeople.row.${person.id}", { onOpen(person.id) },
-                    subtitle = person.paye?.let { stringResource(if (it) R.string.ot_filter_paye else R.string.ot_filter_self_employed) },
+                    subtitle = person.typeNotSet ?: person.paye?.let { stringResource(if (it) R.string.ot_filter_paye else R.string.ot_filter_self_employed) },
                 )
             }
         }
@@ -1471,11 +1493,11 @@ private fun LazyListScope.rangesShown(ranges: PayRanges, kind: String, tag: Stri
         return false
     }
     if (!ranges.paye) {
-        if (kind == "overtime" || claimsNote) item {
-            Note(
-                stringResource(if (kind == "overtime") R.string.pay_self_employed_overtime else R.string.pay_self_employed_claims, ranges.personName),
-                "$tag.selfEmployed",
-            )
+        val overtime = kind == "overtime"
+        if (overtime || claimsNote) item {
+            // Nobody chose their type here: never called self-employed.
+            if (ranges.typeNotSet) Note(stringResource(if (overtime) R.string.pay_type_not_set_overtime else R.string.pay_type_not_set_claims, ranges.personName), "$tag.typeNotSet")
+            else Note(stringResource(if (overtime) R.string.pay_self_employed_overtime else R.string.pay_self_employed_claims, ranges.personName), "$tag.selfEmployed")
         }
         return kind != "overtime"
     }
@@ -1643,11 +1665,16 @@ private fun PayCustomRangePage(vm: PayViewModel, person: String, kind: String, o
     val endKey = end ?: today
     val startText by produceState<String?>(null, startKey) { value = startKey?.let { vm.dayText(it) } }
     val endText by produceState<String?>(null, endKey) { value = endKey?.let { vm.dayText(it) } }
+    var labelAsked by remember { mutableStateOf(0) }
+    val viewLabel by produceState<PageState<String>>(PageState.Loading, kind, labelAsked) {
+        value = PageState.Loading
+        value = vm.rangeButtonLabel(kind)?.let { PageState.Ready(it) } ?: PageState.RulesUnavailable
+    }
     var rulesMissing by rememberSaveable { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     PayCustomRangeContent(
-        state, kind, startKey, endKey, startText, endText, rulesMissing,
+        state, kind, startKey, endKey, startText, endText, viewLabel, rulesMissing,
         onStart = { start = it; rulesMissing = false },
         onEnd = { end = it; rulesMissing = false },
         onView = {
@@ -1664,10 +1691,14 @@ private fun PayCustomRangePage(vm: PayViewModel, person: String, kind: String, o
             }
         },
         onBack = onBack,
+        onRetryLabel = { labelAsked++ },
     )
 }
 
-/** What [PayCustomRangePage] shows; the days are `YYYY-MM-DD` and their words the rulebook's ([PayViewModel.dayText]). */
+/**
+ * What [PayCustomRangePage] shows; the days are `YYYY-MM-DD` and their words the rulebook's ([PayViewModel.dayText]).
+ * [viewLabel]: the button's words, the rulebook's too ([PayViewModel.rangeButtonLabel]); [onRetryLabel] asks for them again.
+ */
 @Composable
 internal fun PayCustomRangeContent(
     state: PageState<PayRanges>,
@@ -1676,11 +1707,13 @@ internal fun PayCustomRangeContent(
     endKey: String?,
     startText: String?,
     endText: String?,
+    viewLabel: PageState<String>,
     rulesMissing: Boolean,
     onStart: (String) -> Unit,
     onEnd: (String) -> Unit,
     onView: () -> Unit,
     onBack: () -> Unit,
+    onRetryLabel: () -> Unit = {},
 ) {
     var picking by rememberSaveable { mutableStateOf<String?>(null) }
     PPPage(
@@ -1699,7 +1732,8 @@ internal fun PayCustomRangeContent(
                     CustomDayRow(ranges.words.rangeEnd, endText ?: endKey.orEmpty(), "pay.custom.end") { picking = "end" }
                 }
             }
-            item {
+            if (viewLabel == PageState.RulesUnavailable) item { RulesUnavailableRow("pay.custom.view", onRetry = onRetryLabel) }
+            if (viewLabel is PageState.Ready) item {
                 // iOS: a green button, `.headline`, the width of the page, 12 above and below, corner 12.
                 Button(
                     onClick = onView,
@@ -1708,14 +1742,7 @@ internal fun PayCustomRangeContent(
                     colors = ButtonDefaults.buttonColors(containerColor = PPInk.GreenFill, contentColor = Color.White),
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth().heightIn(min = 48.dp).testTag("pay.custom.view"),
                 ) {
-                    Text(
-                        stringResource(when (kind) {
-                            "expense" -> R.string.pay_custom_view_expenses
-                            "priceWork" -> R.string.pay_custom_view_price_work
-                            else -> R.string.pay_custom_view_overtime
-                        }),
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                    Text(viewLabel.value, fontWeight = FontWeight.SemiBold)
                 }
             }
             // The button above asked for these days: Try again asks the same.

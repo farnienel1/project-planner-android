@@ -21,7 +21,6 @@ import us.projectplanner.android.rulebook.JobManagerRemoval
 import us.projectplanner.android.rulebook.AccountTypeChange
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.rulebook.SensitiveProfileWrite
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.AccountsOnEmail
 import us.projectplanner.android.rulebook.SyncWriteTrigger
@@ -41,7 +40,6 @@ import us.projectplanner.android.rulebook.orgLineManagerEditTarget
 import us.projectplanner.android.rulebook.permissionsWriteMap
 import us.projectplanner.android.rulebook.personAccessChange
 import us.projectplanner.android.rulebook.sensitiveProfileDocPath
-import us.projectplanner.android.rulebook.sensitiveProfileWriteFields
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.userActiveWrites
@@ -103,8 +101,8 @@ data class UserEdit(
     val toggles: Map<String, Boolean>? = null,
     val annualLeaveEnabled: Boolean? = null,
     val active: Boolean? = null,
-    /** VAT, then UTR, as typed, when either changed. */
-    val sensitive: Pair<String, String>? = null,
+    /** VAT, then UTR, as typed, when either changed; null for the one that was not touched. */
+    val sensitive: Pair<String?, String?>? = null,
     /** The trade, when it was changed (only where `editUserAccess(...).sections.trade`, 1.146.0 P303). */
     val trade: TradePick? = null,
     /** The person's own leave figures that changed (parity A64; only where `editUserAccess(...).sections.allowance`). */
@@ -167,7 +165,7 @@ interface UserEditing {
  *    A changed name, email or mobile asks `personIdentityWrites` ([identitySave]; 1.182.0, P776), which reads the other
  *    accounts and rows on their address first: one that cannot be read saves nothing.
  *    Last, `homeCompanyEditRefusal` on the fields step 3 would write on `users/{uid}`: a toggle, the trade, a leave
- *    setting, the mobile number or, while `privatePay` is off here, the pay of a person whose own company is another one
+ *    setting or the mobile number of a person whose own company is another one
  *    refuses the whole save, before step 2 (RULEBOOK §11).
  * 2. A partly saved user type is finished (`accountTypeSyncState` repair → `accountTypeChangeWrites`), one batch.
  * 3. The profile, one batch: `userProfileWriteFields(stored, next)` on `users/{uid}` with the write metadata, where
@@ -180,8 +178,9 @@ interface UserEditing {
  *    A changed employment type or rate goes in the same batch ([payFields], [payWrites]: the users document, the pay
  *    profile, the new history rows and, for a rate, the pay copy `operativeProfiles/{uid}`), and so do a changed
  *    name, email and mobile: `account` on `users/{uid}` and every other document `personIdentityWrites` names (4b copies them
- *    onto their own roster row). While `privatePay` is on the pay leaves nothing for `users/{uid}`, which is then not written at all,
- *    not even with the write metadata: the account of somebody of another company is not this company's to write.
+ *    onto their own roster row). While `privatePay` is on, and always for somebody whose own company is another one (1.189.0,
+ *    `payKeptInCompanyProfile`), the pay leaves nothing for `users/{uid}`, which is then not written at all, not even with the
+ *    write metadata: the account of somebody of another company is not this company's to write.
  * 4. Active: `lineManagerChangeBlock` first (deactivate), then `userActiveWrites` (users documents; the membership
  *    update by admins only, as web); the jobs the person stops managing (`jobManagerRemovalWrites`) come after 4b.
  * 4b. After every save that wrote the profile or Active (and on [UserEdit.retryRow]), the person's own roster row
@@ -190,7 +189,7 @@ interface UserEditing {
  *    stops what follows; the save ends [UserEditSave.SavedRowNotUpdated], or a later failure says the row was left.
  * 4c. A deactivated person comes off their jobs (`jobManagerRemovalWrites`), after the row copy, and the admins are told
  *    ([ManagerRemovedNotices]).
- * 5. VAT and UTR: `sensitiveProfileWriteFields` written whole to `sensitiveProfileDocPath`, then the old copies on the
+ * 5. VAT and UTR: only the typed number, `sensitiveProfileChangeFields` over the stored `sensitiveProfileDocPath`, then the old copies on the
  *    person's `users/{uid}` removed ([TaxIdsSave]).
  *
  * Each later step runs only once the one before it is confirmed, as web `sequenceProfileSave`.
@@ -226,6 +225,8 @@ class UserEditor(
         if (!edit.hasChanges) return UserEditSave.NothingToSave
         if (!connection.value) return UserEditSave.Offline
         val loaded = edit.loaded
+        // What this company pays them is not known: nothing of the page is worked out on it, or saved (1.189.0).
+        loaded.payNotRead?.let { return UserEditSave.Refused(it) }
         // The line manager fields as the rulebook writes them (`memberLineManagerWriteFields`), for the checks and the save.
         val lineManagerRecord = edit.lineManagers?.let { pick ->
             engine.memberLineManagerWriteFields(pick.ids, pick.none, session.uid) ?: return UserEditSave.RulesUnavailable
@@ -269,7 +270,7 @@ class UserEditor(
         }
         val leaveFields = edit.leave?.let { change ->
             val current = loaded.entitlement ?: return UserEditSave.RulesUnavailable
-            when (val fields = leaveEntitlementFields(engine, current, change)) {
+            when (val fields = leaveEntitlementFields(engine, current, change, loaded.leaveDefaults)) {
                 null -> return UserEditSave.RulesUnavailable
                 is LeaveEntitlementFields.Refused -> return UserEditSave.Refused(fields.message)
                 is LeaveEntitlementFields.Fields -> fields.next
@@ -384,18 +385,16 @@ class UserEditor(
         }
     }
 
-    /** VAT and UTR (`sensitiveProfileWriteFields` to `sensitiveProfileDocPath`), then the old copies off. Null: saved. */
-    private suspend fun sensitiveStep(session: Session, loaded: EditUserState.Ready, vat: String, utr: String, partly: Boolean): UserEditSave? {
+    /** The VAT or UTR number that was typed ([TaxIdsSave.change], `sensitiveProfileChangeFields`), then the old copies off. Null: saved. */
+    private suspend fun sensitiveStep(session: Session, loaded: EditUserState.Ready, vat: String?, utr: String?, partly: Boolean): UserEditSave? {
         val personId = loaded.stored.text("id").orEmpty()
         val path = engine.sensitiveProfileDocPath(personId) ?: return failedRules(partly)
-        val fields = when (val built = engine.sensitiveProfileWriteFields(utr, vat, session.uid)) {
-            null -> return failedRules(partly)
-            is SensitiveProfileWrite.Refused -> return UserEditSave.Failed(built.error, partly)
-            is SensitiveProfileWrite.Fields -> built.fields
-        }
-        return when (val out = outcome(taxIds.save(personId, path, fields, session.uid), partly)) {
-            is UserEditSave.Saved, UserEditSave.PendingSync -> null
-            else -> out
+        return when (val change = taxIds.change(personId, path, vat, utr, session.uid, SyncWriteTrigger.USER_ACTION)) {
+            TaxIdsChange.Saved -> null
+            is TaxIdsChange.Refused -> UserEditSave.Failed(change.error, partly)
+            TaxIdsChange.RulesUnavailable -> failedRules(partly)
+            is TaxIdsChange.Failed -> UserEditSave.Failed(change.message, partly)
+            TaxIdsChange.NotAllowed, is TaxIdsChange.Overtaken -> UserEditSave.Failed(NOT_CONFIRMED, partly)
         }
     }
 
@@ -525,8 +524,8 @@ class UserEditor(
         pay?.let { next.putAll(it.next) }
         val own = identity?.account ?: NO_WRITE
         if (next.isNotEmpty() || !own.isEmpty) {
-            // A pay change is compared with the record the page started from (the pay profile laid over while `privatePay`
-            // is on, §8 `payEditorStartingValues`); it differs from the stored document in the pay fields and in naming their own company.
+            // A pay change is compared with the record the page started from (this company's pay profile laid over where the pay
+            // is kept on it, §8 `payEditorStartingValues`); it differs from the stored document in the pay fields and in naming their own company.
             val before = if (pay != null) loaded.pay?.record ?: return null else loaded.stored
             val change = if (next.isEmpty()) NO_WRITE else RulebookWrite.fromAnswer(engine.userProfileWriteFields(before, JsonObject(next)) ?: return null) ?: return null
             // With what `personIdentityWrites` changes on it: one update of the document.

@@ -598,6 +598,8 @@ class MaterialRequestSenderTest {
             MaterialEmailAnswer.Refused(409, "The job number does not match this job. Reopen the job and send again."),
             MaterialRequestEmailPayload.answer(409, """{"error":"The job number does not match this job. Reopen the job and send again."}"""),
         )
+        // The Retry-After header is kept as it came, for `timesheetExportEmailRetry`.
+        assertEquals("7", (MaterialRequestEmailPayload.answer(429, """{"error":"Too many"}""", "7") as MaterialEmailAnswer.Refused).retryAfter)
         assertEquals(MaterialEmailAnswer.Refused(500, "the email service answered 500"), MaterialRequestEmailPayload.answer(500, "oops"))
         assertEquals(MaterialEmailAnswer.Refused(200, "the email service did not confirm delivery"), MaterialRequestEmailPayload.answer(200, """{"sentCount":0}"""))
     }

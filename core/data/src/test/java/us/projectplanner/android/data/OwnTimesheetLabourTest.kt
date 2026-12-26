@@ -69,12 +69,16 @@ private const val EXTRAS = "Extras (price work & expenses)"
 private const val NOTE = "Includes line manager adjustments"
 
 /** `timesheetTotalsShown`'s answer around [totals], for a sheet whose entries the line manager changed or did not. */
-private fun totalsShown(totals: JsonObject, managerSigned: Boolean): JsonElement {
+private fun totalsShown(
+    totals: JsonObject, managerSigned: Boolean,
+    listed: Boolean = totals["extras"] != JsonPrimitive(0.0) || totals["submittedExtras"] != JsonPrimitive(0.0),
+): JsonElement {
     val changed = managerSigned && totals["extras"] != totals["submittedExtras"]
     return JsonObject(mapOf(
         "totals" to totals,
         "extrasLabel" to JsonPrimitive(if (managerSigned) "Approved extras" else EXTRAS),
         "extras" to totals.getValue("extras"),
+        "extrasShown" to JsonPrimitive(listed),
         "extrasWas" to if (changed) totals.getValue("submittedExtras") else JsonNull,
         "note" to if (changed) JsonPrimitive(NOTE) else JsonNull,
     ))
@@ -180,6 +184,15 @@ class OwnTimesheetLabourTest {
         val engine = LabourCanned(answers(ready = """{"ready":false,"failed":false,"message":"Loading pay settings and rate history…"}"""))
         assertEquals(SheetLabour.Waiting("Loading pay settings and rate history…", failed = false), build(engine))
         assertTrue(engine.argsOf("timesheetPayrollLines").isEmpty())
+    }
+
+    /** RULEBOOK §8 (1.189.0): what this company pays somebody of another company could not be read, which is not "loading". */
+    @Test fun payThatCouldNotBeReadIsSaidInTheRulebooksWords() = runTest {
+        val loading = answers(ready = """{"ready":false,"failed":false,"message":"Loading pay settings and rate history…"}""")
+        val words = "This person's pay here could not be read. Check your connection and try again."
+        val unread = inputs.copy(payProfileLoaded = false, payFailed = PayInputFailed.NOT_READ, otherCompanyPerson = true)
+        assertEquals(SheetLabour.Waiting(words, failed = false, payFailed = PayInputFailed.NOT_READ), build(LabourCanned(loading + ("PAY_NOT_READ_MESSAGE" to { _ -> JsonPrimitive(words) })), inputs = unread))
+        assertNull("no words without the rulebook", build(LabourCanned(loading), inputs = unread))
     }
 
     @Test fun aFailedReadSaysItFailed() = runTest {
@@ -397,6 +410,16 @@ class OwnTimesheetLabourTest {
             json("""{"amount":255.0,"paidAmount":0.0,"decision":"declined","decisionsApply":true}"""),
             engine.argsOf("timesheetLineAmountShown").first()[0],
         )
+    }
+
+    /** RULEBOOK 1.188.0 (point 146): whether the extras are listed is the rulebook's `extrasShown`, never the two figures. */
+    @Test fun theRulebookSaysWhetherTheExtrasAreListed() = runTest {
+        suspend fun extras(extras: Double, submitted: Double, listed: Boolean) = (build(LabourCanned(
+            answers() + ("timesheetTotalsShown" to { _ -> totalsShown(totals(997.5, extras, submitted, 997.5).jsonObject, managerSigned = true, listed = listed) }),
+        )) as SheetLabour.Ready).totals.extras
+        assertEquals("every one declined", "£0.00", extras(0.0, 20.0, listed = true))
+        assertEquals("the figures decide nothing", null, extras(12.0, 20.0, listed = false))
+        assertNull("no answer: no card", build(LabourCanned(answers() + ("timesheetTotalsShown" to { _ -> JsonObject(totalsShown(totals(997.5, 0.0, 0.0, 997.5).jsonObject, false).jsonObject - "extrasShown") }))))
     }
 
     /** No answer for one line's amount: the whole card says the rules did not load, never the unreviewed figure. */

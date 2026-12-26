@@ -85,7 +85,7 @@ object FeedbackOutcomes {
     fun personalAudit(result: PersonalAuditOutcome): SaveFeedback = when (result) {
         is PersonalAuditOutcome.Saved -> saved
         // Saved on this phone, waiting for the server (known issue #128); the late answer plays its own.
-        is PersonalAuditOutcome.WaitingForServer -> offline
+        is PersonalAuditOutcome.WaitingForServer, PersonalAuditOutcome.Kept -> offline
         else -> refused
     }
 

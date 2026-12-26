@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
@@ -24,6 +25,9 @@ import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.text
+
+/** `DEADLINE_KEPT_PERSON_SUBTITLE`. */
+internal const val ALREADY_ON_IT = "Already on this deadline"
 
 /** `deadlines-page-canned.json`: one job's deadlines with the packed script's own answers for them, asked with node. */
 internal class DeadlinesPageCanned {
@@ -83,6 +87,21 @@ internal class DeadlinesPageCanned {
 
     fun answer(function: String): JsonElement = calls.first { it.text("function") == function }.getValue("answer")
 
+    /** Stands in for `deadlineFormKept` (the real one: `KeepingWorkRulesTest`): who and which audit is on the deadline and not offered. */
+    private fun formKept(input: JsonObject): JsonElement {
+        val item = input["item"] as? JsonObject
+        fun texts(name: String) = (item?.get(name) as? JsonArray).orEmpty().map { it.jsonPrimitive.content }
+        fun offered(list: String, id: String) = input.getValue(list).jsonArray.any { it.jsonObject.text("id").equals(id, ignoreCase = true) }
+        val kept = texts("assigneeUserIds").zip(texts("assignees")).filterNot { (id, _) -> offered("people", id) }
+        val audit = item?.text("siteAuditId")?.takeUnless { offered("audits", it) }
+        return JsonObject(mapOf(
+            "people" to JsonArray(kept.map { (id, name) ->
+                JsonObject(mapOf("id" to JsonPrimitive(id), "name" to JsonPrimitive(name), "subtitle" to JsonPrimitive(ALREADY_ON_IT), "isLive" to JsonPrimitive(false)))
+            }),
+            "audit" to (audit?.let { JsonObject(mapOf("id" to JsonPrimitive(it), "title" to JsonPrimitive(item.text("siteAuditTitle").orEmpty()))) } ?: JsonNull),
+        ))
+    }
+
     /** Answers only what was recorded, with exactly those arguments; [without] have no answer. */
     inner class Engine(val without: MutableSet<String> = mutableSetOf()) : RulebookEngine {
         val missed = mutableListOf<String>()
@@ -92,6 +111,7 @@ internal class DeadlinesPageCanned {
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { answered(it.function, it.args) }
         private fun answered(function: String, args: JsonArray): RuleAnswer {
             if (function in without) return RuleAnswer.NoAnswer("$function has no answer")
+            if (function == "deadlineFormKept") return RuleAnswer.Value(formKept(args.single().jsonObject))
             val hit = calls.firstOrNull { it.getValue("function").jsonPrimitive.contentOrNull == function && same(it["args"], args) }
             if (hit == null) {
                 missed += "$function $args"

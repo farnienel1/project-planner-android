@@ -19,6 +19,7 @@ import us.projectplanner.android.data.ManagerBookingEditor
 import us.projectplanner.android.data.ManagerTimesheetSaver
 import us.projectplanner.android.data.ReviewerChangesUndo
 import us.projectplanner.android.data.SessionNoticeRosters
+import us.projectplanner.android.data.TimesheetNotSaved
 import us.projectplanner.android.data.TimesheetRevisionNotifier
 import us.projectplanner.android.data.TimesheetRevisions
 import us.projectplanner.android.data.TimesheetSignedNotifier
@@ -35,6 +36,10 @@ import us.projectplanner.android.rulebook.RulebookEngine
 @Module
 @InstallIn(SingletonComponent::class)
 object TimesheetSignOffModule {
+    /** What saves of a timesheet could not keep: one for every saver, so each page shows it and a later save settles it. */
+    @Provides @Singleton
+    fun provideTimesheetNotSaved(engine: RulebookEngine): TimesheetNotSaved = TimesheetNotSaved(engine)
+
     @Provides @Singleton
     fun provideManagerTimesheetSaver(
         engine: RulebookEngine,
@@ -45,10 +50,11 @@ object TimesheetSignOffModule {
         replayContext: ReplaySessionContext,
         auth: AuthRepository,
         notices: BookingLeaveNotices,
+        notSaved: TimesheetNotSaved,
     ): ManagerTimesheetSaver {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore))
-        return ManagerTimesheetSaver(engine, writer, gate, connectivity.isOnline, scope, TimesheetSignedNotifier(engine, rosters, notices, scope))
+        return ManagerTimesheetSaver(engine, writer, gate, connectivity.isOnline, scope, TimesheetSignedNotifier(engine, rosters, notices, scope), notSaved = notSaved)
     }
 
     /** ✕ on a labour line under review: the booking and the sheet's record of it in one transaction, then "Booking cancelled". */

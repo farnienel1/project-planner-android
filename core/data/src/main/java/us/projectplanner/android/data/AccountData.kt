@@ -25,6 +25,8 @@ import us.projectplanner.android.rulebook.dataCheckPanelVisible
 import us.projectplanner.android.rulebook.displayOrganizationName
 import us.projectplanner.android.rulebook.effectivePermissions
 import us.projectplanner.android.rulebook.employmentLabels
+import us.projectplanner.android.rulebook.employmentTypeNotChosen
+import us.projectplanner.android.rulebook.employmentTypeNotSetLabel
 import us.projectplanner.android.rulebook.employmentTypeOnDay
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.formatMoney
@@ -34,15 +36,21 @@ import us.projectplanner.android.rulebook.notificationDestination
 import us.projectplanner.android.rulebook.notificationInboxQueryPlan
 import us.projectplanner.android.rulebook.notificationPreferenceCopy
 import us.projectplanner.android.rulebook.overlayPayProfile
+import us.projectplanner.android.rulebook.ownCompanyIsAnother
 import us.projectplanner.android.rulebook.parseNotifications
 import us.projectplanner.android.rulebook.visibleSortedInboxNotifications
 import us.projectplanner.android.rulebook.parseOrganizationName
 import us.projectplanner.android.rulebook.parseUserDocument
 import us.projectplanner.android.rulebook.parsePayProfileDocument
 import us.projectplanner.android.rulebook.parseUserNotificationPreferences
+import us.projectplanner.android.rulebook.payEditorStartingValues
+import us.projectplanner.android.rulebook.payKeptInCompanyProfile
+import us.projectplanner.android.rulebook.payNotReadMessage
 import us.projectplanner.android.rulebook.payProfilePath
 import us.projectplanner.android.rulebook.payePaydayBanner
+import us.projectplanner.android.rulebook.personPayProfileIds
 import us.projectplanner.android.rulebook.personQualifications
+import us.projectplanner.android.rulebook.rateNotSetText
 import us.projectplanner.android.rulebook.readStoredRates
 import us.projectplanner.android.rulebook.resolveOrganizationCurrency
 import us.projectplanner.android.rulebook.resolveSensitiveProfile
@@ -96,7 +104,11 @@ data class MyProfile(
     val rateBasis: String?,
     /** `formatMoney(rate, resolveOrganizationCurrency(organisation))`. */
     val rate: String?,
-    /** `employmentTypeOnDay` today, labelled with `PAYRUN_SNAPSHOT_EMPLOYMENT_LABELS`. Null while the pay record is not known. */
+    /**
+     * `employmentTypeOnDay` today, labelled with `PAYRUN_SNAPSHOT_EMPLOYMENT_LABELS`; `EMPLOYMENT_TYPE_NOT_SET_LABEL` for
+     * somebody whose own company is another one while nobody has chosen their type here (`employmentTypeNotChosen`, 1.189.0).
+     * Null while the pay record is not known.
+     */
     val employment: String?,
     /** `personQualifications` names over the person's own `operatives` rows. */
     val qualifications: List<String>,
@@ -125,11 +137,15 @@ data class MyProfile(
      * is made, and the page says the rules could not be read.
      */
     val linkedRow: LinkedRowInputs? = null,
+    /** `TIMESHEET_RATE_NOT_SET_TEXT`: the open company, which is not the person's own, has no rate for them. Null: nothing to say. */
+    val rateNotSet: String? = null,
+    /** `PAY_NOT_READ_MESSAGE`: what that company pays them was refused or could not be read, so neither rate nor type is shown. */
+    val payNotRead: String? = null,
 ) {
     /** The unmasked billing values never reach a log: [vatSaved] and [utrSaved] print as `***`. */
     override fun toString(): String =
         "MyProfile(displayName=$displayName, email=$email, mobile=$mobile, photoUrl=$photoUrl, " +
-            "organizationName=$organizationName, rateBasis=$rateBasis, rate=$rate, employment=$employment, " +
+            "organizationName=$organizationName, rateBasis=$rateBasis, rate=$rate, employment=$employment, rateNotSet=$rateNotSet, payNotRead=$payNotRead, " +
             "qualifications=$qualifications, billingVisible=$billingVisible, vat=$vat, utr=$utr, " +
             "exportOptionLabel=$exportOptionLabel, mobileSaved=$mobileSaved, vatSaved=$MASKED, utrSaved=$MASKED, billingLoaded=$billingLoaded, " +
             "storedUser=$storedUser)"
@@ -172,6 +188,8 @@ class AccountData(
     private val platformConfig: Flow<JsonObject?>,
     scope: CoroutineScope,
     private val nowMs: () -> Long = System::currentTimeMillis,
+    /** How long the pay of somebody whose own company is another one waits for the server, as [PeopleData]'s person page. */
+    private val waitMs: Long = 5_000,
 ) {
     private val sharing = SharingStarted.WhileSubscribed(5_000)
     private val isAdmin = session.permissionLevel == "admin"
@@ -243,32 +261,47 @@ class AccountData(
 
     // MARK: My Profile
 
-    /** `securitySwitchOn(config, org, "privatePay")`: the pay profile is read only while it is on (iOS `payShown`). */
+    /** The company the person's account names. */
+    private val ownCompany = homeOrganizationOf(session.userDocument)
+
+    /** What the read of the person's own pay profile depends on. */
+    private data class PayAsk(val kept: Boolean, val visitor: Boolean)
+
+    /**
+     * Read only while this company keeps the person's pay on its own profile of them (`payKeptInCompanyProfile`): while
+     * `securitySwitchOn(config, org, "privatePay")` (iOS `payShown`), and for somebody whose own company is another one with
+     * the switch off too (1.189.0). Of anybody else a refused or failed read shows what the users document holds, as iOS.
+     */
     private val payProfile: Flow<PayProfileRead> = config
-        .mapLatest { cfg -> engine.securitySwitchOn(cfg, session.organizationId, "privatePay") }
+        .mapLatest { cfg ->
+            val privatePay = engine.securitySwitchOn(cfg, session.organizationId, "privatePay") ?: return@mapLatest null
+            PayAsk(
+                engine.payKeptInCompanyProfile(session.organizationId, ownCompany, privatePay) ?: return@mapLatest null,
+                engine.ownCompanyIsAnother(session.organizationId, ownCompany) ?: return@mapLatest null,
+            )
+        }
         .distinctUntilChanged()
-        .flatMapLatest { privatePay ->
-            when (privatePay) {
-                null -> flowOf(PayProfileRead.RulesUnavailable)
-                false -> flowOf(PayProfileRead.Off)
-                true -> {
+        .flatMapLatest { ask ->
+            when {
+                ask == null -> flowOf(PayProfileRead.RulesUnavailable)
+                !ask.kept -> flowOf(PayProfileRead.NotRead)
+                ask.visitor -> {
+                    val former = session.user["formerUserIds"] ?: JsonArray(emptyList())
+                    val ids = engine.personPayProfileIds(JsonObject(mapOf("id" to JsonPrimitive(session.uid), "formerUserIds" to former)))
+                    if (ids == null) flowOf(PayProfileRead.RulesUnavailable)
+                    else payProfileRead(engine, listener, session.organizationId, ids, visitor = true, waitMs)
+                }
+                else -> {
                     val path = engine.payProfilePath(session.organizationId, session.uid)
                     if (path == null) flowOf(PayProfileRead.RulesUnavailable)
                     else listener.listenDocument(path).map { rows ->
                         val stored = rows.documents.firstOrNull()
-                        if (stored == null) PayProfileRead.On(null, rows.fromCache)
-                        else engine.parsePayProfileDocument(stored.id, stored.data)?.let { PayProfileRead.On(it, rows.fromCache) } ?: PayProfileRead.RulesUnavailable
+                        if (stored == null) PayProfileRead.Read(null)
+                        else engine.parsePayProfileDocument(stored.id, stored.data)?.let { PayProfileRead.Read(it) } ?: PayProfileRead.RulesUnavailable
                     }
                 }
             }
         }
-
-    private sealed interface PayProfileRead {
-        data object RulesUnavailable : PayProfileRead
-        data object Off : PayProfileRead
-        /** [profile] null: no pay profile document (the users document's own rate is shown, as iOS `currentUserWithPay`). */
-        data class On(val profile: JsonObject?, val fromCache: Boolean) : PayProfileRead
-    }
 
     private val billingDocument: Flow<TaxIdsRead> = taxIdsRead(engine, listener, session.uid)
 
@@ -297,39 +330,12 @@ class AccountData(
         val leaveDefaults = organizationAnnualLeaveDefaultsMap(orgDoc)
         val user = engine.parseUserDocument(session.uid, live, leaveDefaults, session.timeZone) ?: return unavailable
 
-        // The pay profile goes over the stored users document (iOS `currentUserWithPay`), then the merged document is
-        // read by `parseUserDocument`, so the rates and the employment transition come from the profile when it holds
-        // them (overlaying onto the already-parsed person would miss `employmentTypeEffectiveAt`, which the reader turns
-        // into `employmentTypeEffectiveAtMs`).
-        val stored = when (pay) {
-            PayProfileRead.Off -> live
-            is PayProfileRead.On -> engine.overlayPayProfile(live, pay.profile) ?: return unavailable
-            PayProfileRead.RulesUnavailable -> return unavailable
-        }
-        val shown = engine.parseUserDocument(session.uid, stored, leaveDefaults, session.timeZone) ?: return unavailable
-        val rates = engine.readStoredRates(shown) ?: return unavailable
-        val basis = rates.text("payBasis")
-        val amount = when (basis) {
-            "hourly" -> (rates["hourlyRate"] as? JsonPrimitive)?.content?.toDoubleOrNull()
-            else -> (rates["dayRate"] as? JsonPrimitive)?.content?.toDoubleOrNull()
-        }
-        val currency = engine.resolveOrganizationCurrency(orgDoc) ?: return unavailable
-        val rate = amount?.let { engine.formatMoney(it, currency) ?: return unavailable }
-
-        val employmentUser = JsonObject(mapOf(
-            "employmentType" to (shown["employmentType"] ?: JsonNull),
-            "employmentTypeTransitionFrom" to (shown["employmentTypeTransitionFrom"] ?: JsonNull),
-            "employmentTypeEffectiveAt" to ((shown["employmentTypeEffectiveAtMs"] as? JsonPrimitive)?.content?.toDoubleOrNull()
-                ?.let { JsonPrimitive(DailyOverviewInput.iso(it.toLong())) } ?: JsonNull),
-        ))
-        val type = engine.employmentTypeOnDay(employmentUser, DailyOverviewInput.iso(nowMs()), session.timeZone) ?: return unavailable
-        val labels = engine.employmentLabels() ?: return unavailable
-        val employment = labels.text(if (type == "paye") "paye" else "selfEmployed") ?: return unavailable
+        val rows = payRows(live, pay, orgDoc, leaveDefaults) ?: return unavailable
 
         // The person's own catalogue rows: the `operatives` rows whose id is one of their booking ids (`bookingIdsForAccount`).
         val own = viewer.viewer.allOwnBookingIds.toSet()
-        val rows = operatives.items.filter { it.text("id") in own }
-        val qualifications = engine.personQualifications(rows, session.uid)?.mapNotNull { it.text("name")?.takeIf(String::isNotBlank) } ?: return unavailable
+        val ownRows = operatives.items.filter { it.text("id") in own }
+        val qualifications = engine.personQualifications(ownRows, session.uid)?.mapNotNull { it.text("name")?.takeIf(String::isNotBlank) } ?: return unavailable
 
         val role = engine.taskViewerRole(session.userDocument) ?: return unavailable
         val billingVisible = engine.canViewSensitiveProfile(session.uid, session.uid, role) ?: return unavailable
@@ -356,9 +362,9 @@ class AccountData(
                 mobile = user.text("mobileNumber")?.trim()?.ifEmpty { null },
                 photoUrl = engine.safeExternalUrl(user.text("profilePhotoURL"))?.value,
                 organizationName = engine.displayOrganizationName(orgName) ?: return unavailable,
-                rateBasis = if (amount != null) (if (basis == "hourly") "hourly" else "day") else null,
-                rate = rate,
-                employment = employment,
+                rateBasis = rows.rateBasis,
+                rate = rows.rate,
+                employment = rows.employment,
                 qualifications = qualifications,
                 billingVisible = billingVisible,
                 vat = vat,
@@ -370,8 +376,64 @@ class AccountData(
                 billingLoaded = billing is TaxIdsRead.Read,
                 storedUser = live,
                 linkedRow = linkedRow,
+                rateNotSet = rows.rateNotSet,
+                payNotRead = rows.notRead,
             ),
-            offline = doc.failedSources > 0 || (billing as? TaxIdsRead.NotRead)?.failed == true,
+            offline = doc.failedSources > 0 || (billing as? TaxIdsRead.NotRead)?.failed == true || (pay as? PayProfileRead.NotLoaded)?.offline == true,
+        )
+    }
+
+    /** What the page says of the person's pay in the open company: [MyProfile]'s fields of the same names. */
+    private data class PayRows(val rateBasis: String? = null, val rate: String? = null, val employment: String? = null, val rateNotSet: String? = null, val notRead: String? = null)
+
+    /** Null: no answer from the rulebook. */
+    private suspend fun payRows(live: JsonObject, pay: PayProfileRead, orgDoc: JsonObject?, leaveDefaults: JsonObject?): PayRows? {
+        val visitor = engine.ownCompanyIsAnother(session.organizationId, ownCompany) ?: return null
+        val profile = (pay as? PayProfileRead.Read)?.profile
+        // Somebody whose own company is another one has this company's pay or none (1.189.0): never what their account holds,
+        // and nothing is said of it until their profile here was read.
+        val here = if (!visitor) null else when (pay) {
+            is PayProfileRead.NotLoaded -> return PayRows(notRead = engine.payNotReadMessage() ?: return null)
+            is PayProfileRead.Read ->
+                engine.payEditorStartingValues(namingOwnCompany(live, ownCompany), profile, privatePay = true, session.organizationId) ?: return null
+            else -> return PayRows()
+        }
+        // The pay profile goes over the stored users document (iOS `currentUserWithPay`), then the merged document is
+        // read by `parseUserDocument`, so the rates and the employment transition come from the profile when it holds
+        // them (overlaying onto the already-parsed person would miss `employmentTypeEffectiveAt`, which the reader turns
+        // into `employmentTypeEffectiveAtMs`).
+        val stored = when {
+            here != null -> here["record"] as? JsonObject ?: return null
+            pay is PayProfileRead.Read -> engine.overlayPayProfile(live, profile) ?: return null
+            else -> live
+        }
+        val shown = engine.parseUserDocument(session.uid, stored, leaveDefaults, session.timeZone) ?: return null
+        val rates = engine.readStoredRates(shown) ?: return null
+        val basis = rates.text("payBasis")
+        val amount = when (basis) {
+            "hourly" -> (rates["hourlyRate"] as? JsonPrimitive)?.content?.toDoubleOrNull()
+            else -> (rates["dayRate"] as? JsonPrimitive)?.content?.toDoubleOrNull()
+        }
+        val currency = engine.resolveOrganizationCurrency(orgDoc) ?: return null
+        val rate = amount?.let { engine.formatMoney(it, currency) ?: return null }
+
+        val notChosen = here != null && (engine.employmentTypeNotChosen(session.organizationId, ownCompany, here.text("employmentType")) ?: return null)
+        val employment = if (notChosen) engine.employmentTypeNotSetLabel() ?: return null else {
+            val employmentUser = JsonObject(mapOf(
+                "employmentType" to (shown["employmentType"] ?: JsonNull),
+                "employmentTypeTransitionFrom" to (shown["employmentTypeTransitionFrom"] ?: JsonNull),
+                "employmentTypeEffectiveAt" to ((shown["employmentTypeEffectiveAtMs"] as? JsonPrimitive)?.content?.toDoubleOrNull()
+                    ?.let { JsonPrimitive(DailyOverviewInput.iso(it.toLong())) } ?: JsonNull),
+            ))
+            val type = engine.employmentTypeOnDay(employmentUser, DailyOverviewInput.iso(nowMs()), session.timeZone) ?: return null
+            val labels = engine.employmentLabels() ?: return null
+            labels.text(if (type == "paye") "paye" else "selfEmployed") ?: return null
+        }
+        return PayRows(
+            rateBasis = if (amount != null) (if (basis == "hourly") "hourly" else "day") else null,
+            rate = rate,
+            employment = employment,
+            rateNotSet = if (here != null && amount == null) engine.rateNotSetText() ?: return null else null,
         )
     }
 

@@ -18,7 +18,7 @@ import us.projectplanner.android.data.WarningsDraft
  * while `draft == baseline`.
  */
 internal class DraftFollower<T : Any>(
-    private val page: OrgSettingsSave,
+    val page: OrgSettingsSave,
     private val draftOf: (OrgEditState) -> T?,
     private val withDraft: OrgEditState.(T?) -> OrgEditState,
     private val savedIn: (OrgSettingsEditBase) -> T?,
@@ -84,9 +84,6 @@ internal fun followPayRuns(draft: PayRunsDraft, from: PayRunsDraft, onto: PayRun
         reminderDays = if (draft.reminderDays == from.reminderDays) onto.reminderDays else draft.reminderDays,
         payePayday = if (draft.payePayday == from.payePayday) onto.payePayday else draft.payePayday,
     )
-
-private val CompanyDraft.address get() = listOf(hasOfficeAddress, line1, line2, city, county, postcode)
-private val CompanyDraft.place get() = countryCode to regionId
 
 private fun followCompany(draft: CompanyDraft, from: CompanyDraft, onto: CompanyDraft): CompanyDraft {
     val address = if (draft.address == from.address) onto else draft

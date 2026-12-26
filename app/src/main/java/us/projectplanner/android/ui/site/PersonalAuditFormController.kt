@@ -61,6 +61,9 @@ sealed interface PersonalAuditNotice {
     /** `personalSiteAuditWriteFields` gave no document: Android's "This audit cannot be saved." (P130 (e)). */
     data object NotSaveable : PersonalAuditNotice
 
+    /** No signal, and the phone could not keep it: Android's line. */
+    data object NotKept : PersonalAuditNotice
+
     /** A save failed with no words: Android's generic line. */
     data object Failed : PersonalAuditNotice
 }
@@ -83,15 +86,17 @@ data class PersonalAuditFormUi(
     val photosGone: Int = 0,
     val progress: PersonalAuditProgress? = null,
     val notice: PersonalAuditNotice? = null,
-    /** `OFFLINE_ONLINE_ONLY_MESSAGE` while `offlineAvailability("personal_site_audits.save")` blocks Save. */
+    /** `OFFLINE_ONLINE_ONLY_MESSAGE` while `offlineAvailability("site_audit.submit")` blocks Save. */
     val offlineMessage: String? = null,
     /** The saved audit's id, once saved: the form closes. */
     val savedId: String? = null,
+    /** Kept on this phone until there is a signal (1.190.0, point 64): the form is locked and says so. */
+    val kept: Boolean = false,
     /** Saved on this phone, waiting for the server (known issue #128): the form is locked and says so. */
     val serverWait: ServerWaitState? = null,
 ) {
-    val canSave: Boolean get() = words != null && progress == null && offlineMessage == null && savedId == null && serverWait == null && photosComing == 0
-    val canEdit: Boolean get() = progress == null && savedId == null && serverWait == null
+    val canSave: Boolean get() = words != null && progress == null && offlineMessage == null && savedId == null && !kept && serverWait == null && photosComing == 0
+    val canEdit: Boolean get() = progress == null && savedId == null && !kept && serverWait == null
 
     companion object {
         /** The counter key of a top-level field, or of a photo's field ([photoId] given). */
@@ -228,7 +233,7 @@ class PersonalAuditFormController(
         if (synchronously) files.forEach { it.delete() } else deleteFiles(files)
     }
 
-    /** Asks `offlineAvailability("personal_site_audits.save")` again (call when the connection changes). */
+    /** Asks `offlineAvailability("site_audit.submit")` again (call when the connection changes). */
     fun refreshGate() {
         scope.launch {
             val gate = editor.gate()
@@ -420,8 +425,10 @@ class PersonalAuditFormController(
             it?.copy(
                 progress = null,
                 savedId = (outcome as? PersonalAuditOutcome.Saved)?.id,
+                kept = outcome == PersonalAuditOutcome.Kept,
                 notice = when (outcome) {
-                    is PersonalAuditOutcome.Saved -> null
+                    is PersonalAuditOutcome.Saved, PersonalAuditOutcome.Kept -> null
+                    PersonalAuditOutcome.NotKept -> PersonalAuditNotice.NotKept
                     is PersonalAuditOutcome.Offline -> PersonalAuditNotice.Text(outcome.message)
                     is PersonalAuditOutcome.Refused -> PersonalAuditNotice.Text(outcome.message)
                     PersonalAuditOutcome.RulesUnavailable -> PersonalAuditNotice.RulesUnavailable { save() }

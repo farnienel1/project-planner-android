@@ -55,6 +55,7 @@ class OrganizationVisitorsTest {
             obj("source" to if (home == null || home == "org-1") "users" else "none")
         },
         "effectivePermissions" to { _ -> obj("canBook" to "no") },
+        cannedOrganizationPayPerson,
         "organizationSessionUser" to { a ->
             val input = a[0].jsonObject
             val role = input.getValue("membership").jsonObject.getValue("role")
@@ -130,6 +131,61 @@ class OrganizationVisitorsTest {
         listener.users.value = rows(ann, StoredDocument("sam", obj("organizationId" to "org-1", "role" to "operative")))
         runCurrent()
         assertEquals(listOf("ann admin null", "sam operative null"), seen.last())
+    }
+
+    /**
+     * 1.189.0 step 7: Sam's account is saved while the list is open (his mobile, or his level in his own company). The document
+     * that comes back has the other company's level again; the list keeps the one he has here.
+     */
+    @Test fun aSaveOnTheirAccountNeverBringsTheOtherCompanysLevelBack() = runTest {
+        val seen = seen()
+        listener.users.value = rows(ann)
+        listener.organization.value = company("ann" to "admin", "sam" to "operative")
+        listener.person("sam").value = rows(sam)
+        runCurrent()
+        val changed = mutableListOf<JsonObject>()
+        backgroundScope.launch { organization().users.collect { live -> (live as? Live.Rows)?.items?.firstOrNull { it.text("id") == "sam" }?.let(changed::add) } }
+        listener.person("sam").value = rows(StoredDocument("sam", obj("organizationId" to "org-2", "role" to "manager", "mobileNumber" to "07700 900123")))
+        runCurrent()
+        assertEquals(listOf("ann admin null", "sam operative none"), seen.last())
+        assertEquals("the change itself is there", "operative" to "07700 900123", changed.last().let { it.text("role") to it.text("mobileNumber") })
+        // A new level here is this company's list's.
+        listener.organization.value = company("ann" to "admin", "sam" to "manager")
+        runCurrent()
+        assertEquals(listOf("ann admin null", "sam manager none"), seen.last())
+    }
+
+    /**
+     * Sam is PAYE in his own company, from 1 December. That is nobody's pay here (1.189.0), but his annual leave still goes by it
+     * (web `accountEmployment`): kept beside him, for the leave pages alone. Failed before: his leave read him as nothing at all.
+     */
+    @Test fun theirLeaveStillGoesByTheTypeOnTheirAccount() = runTest {
+        val employment = obj("employmentType" to "paye", "employmentTypeTransitionFrom" to "self_employed", "employmentTypeEffectiveAt" to "1 December")
+        val reads = "parseUserDocument" to { a: JsonArray ->
+            val stored = a[1].jsonObject
+            JsonObject(stored + ("id" to a[0]) + ("employmentTypeEffectiveAtMs" to if ("employmentTypeEffectiveAt" in stored) JsonPrimitive(1_796_083_200_000) else JsonNull))
+        }
+        val people = mutableListOf<List<JsonObject>?>()
+        val org = organization(CannedEngine(answers + reads))
+        val documents = mutableListOf<StoredDocument>()
+        backgroundScope.launch { org.users.collect { people += (it as? Live.Rows)?.items } }
+        backgroundScope.launch { org.storedRoster.collect { documents.clear(); documents += it.rows.documents } }
+        val paid = JsonObject(ann.data + employment)
+        listener.users.value = rows(StoredDocument("ann", paid))
+        listener.organization.value = company("ann" to "admin", "sam" to "operative")
+        listener.person("sam").value = rows(StoredDocument("sam", JsonObject(sam.data + employment)))
+        runCurrent()
+        val (annHere, samHere) = people.last()!!
+        assertEquals("not his type here", null, samHere["employmentType"])
+        val leave = JsonObject(obj("employmentType" to "paye", "employmentTypeTransitionFrom" to "self_employed") + ("employmentTypeEffectiveAt" to JsonPrimitive(1_796_083_200_000)))
+        assertEquals("his leave", leave, LeaveBalanceInputs.storedEmployment(samHere))
+        assertEquals("somebody at home here: their own", leave, LeaveBalanceInputs.storedEmployment(annHere))
+        assertEquals("the stored documents have nothing more in them", listOf("ann" to false, "sam" to false), documents.map { it.id to ("accountEmployment" in it.data) })
+        assertEquals(listOf(false, true), listOf(annHere, samHere).map { "accountEmployment" in it })
+        // A new type on his account: his leave follows it.
+        listener.person("sam").value = rows(StoredDocument("sam", JsonObject(sam.data + ("employmentType" to JsonPrimitive("self_employed")))))
+        runCurrent()
+        assertEquals(obj("employmentType" to "self_employed"), LeaveBalanceInputs.storedEmployment(people.last()!![1]))
     }
 
     /** The server refuses one, another's account is gone: both left out, the others stay (as web). */
@@ -234,6 +290,34 @@ class OrganizationVisitorsTest {
         assertEquals(Live.RulesUnavailable, seen.last())
     }
 
+    /**
+     * Owner, 26 Dec 2026: what another company pays somebody is never used here. The one list every page reads has none of
+     * it for a visitor, and the pay of somebody at home here, or whose document names no company, is as stored.
+     */
+    @Test fun aVisitorsPayInTheirOtherCompanyIsNotOnTheRoster() = runTest {
+        val pay = mapOf("employmentType" to JsonPrimitive("paye"), "payBasis" to JsonPrimitive("day"), "dayRate" to JsonPrimitive(999))
+        fun StoredDocument.paid() = StoredDocument(id, JsonObject(data + pay))
+        fun paidOf(rows: List<JsonObject>) = rows.associate { it.text("id") to it.filterKeys(pay::containsKey) }
+        val people = mutableListOf<Live>()
+        val stored = mutableListOf<StoredRoster>()
+        val org = organization()
+        backgroundScope.launch { org.users.collect { people += it } }
+        backgroundScope.launch { org.storedRoster.collect { stored += it } }
+        listener.users.value = rows(ann.paid())
+        listener.lineManagers.value = rows()
+        listener.organization.value = company("ann" to "admin", "sam" to "operative", "noco" to "operative")
+        listener.person("sam").value = rows(sam.paid())
+        listener.person("noco").value = rows(StoredDocument("noco", obj("role" to "operative")).paid())
+        runCurrent()
+        val expected = mapOf<String?, Map<String, JsonElement>>("ann" to pay, "sam" to emptyMap(), "noco" to pay)
+        assertEquals(expected, paidOf((people.last() as Live.Rows).items))
+        assertEquals(expected, stored.last().rows.documents.associate { it.id to it.data.filterKeys(pay::containsKey) })
+
+        val without = seen(organization(CannedEngine(answers - "organizationPayPerson")).users)
+        runCurrent()
+        assertEquals("never the other company's pay instead", Live.RulesUnavailable, without.last())
+    }
+
     /** Who a notice goes to is worked out from one list: it waits for the visitor and their line manager. */
     @Test fun theWholeRosterWaitsForEveryone() = runTest {
         val seen = seen(organization().wholeRoster)
@@ -270,7 +354,7 @@ class OrganizationVisitorsTest {
         listener.person("sam").value = rows(sam)
         listener.person("noco").value = rows(StoredDocument("noco", obj("role" to "manager")))
         runCurrent()
-        assertEquals(listOf("ann admin null", "sam manager none", "noco manager none"), seen.last())
+        assertEquals("with no company on the account the level is the one on this company's list (1.189.0)", listOf("ann admin null", "sam manager none", "noco operative none"), seen.last())
         assertEquals("a document that names no company is at home here", setOf("sam"), stored.last().visitingIds)
     }
 }

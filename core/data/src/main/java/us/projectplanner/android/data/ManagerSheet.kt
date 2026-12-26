@@ -43,6 +43,7 @@ import us.projectplanner.android.rulebook.timesheetEntryEffectiveAmount
 import us.projectplanner.android.rulebook.timesheetEntryFingerprintMap
 import us.projectplanner.android.rulebook.timesheetLabourLineReviewActions
 import us.projectplanner.android.rulebook.timesheetLateExtraReviewable
+import us.projectplanner.android.rulebook.timesheetLateExtrasDecidable
 import us.projectplanner.android.rulebook.timesheetLateExtrasPending
 import us.projectplanner.android.rulebook.timesheetLineAmountsShown
 import us.projectplanner.android.rulebook.timesheetLineReviewActionsAllowed
@@ -105,7 +106,7 @@ data class ReviewStanding(
     val bookingsReopened: Boolean,
     /** `signedTimesheetActions(…).lineManagerMayCounterSign`, on a sheet open for review. */
     val mayCounterSign: Boolean,
-    /** Late extras may be decided (each still asks `timesheetLateExtraReviewable`). */
+    /** Late extras may be decided (`timesheetLateExtrasDecidable`; each still asks `timesheetLateExtraReviewable`). */
     val lateExtrasOpen: Boolean,
     val signedEntriesChanged: Boolean,
     /** The sheet waits for the line manager because its pay changed. */
@@ -163,7 +164,7 @@ suspend fun RulebookEngine.reviewStanding(stored: JsonObject, change: JsonElemen
         reopened = reopened,
         bookingsReopened = actions.rebuildSnapshot && bookingsChanged != false,
         mayCounterSign = canReview && actions.lineManagerMayCounterSign,
-        lateExtrasOpen = open && managerSigned,
+        lateExtrasOpen = timesheetLateExtrasDecidable(stored, who.reviewer, row.text("waitingFor")) ?: return null,
         signedEntriesChanged = entriesChanged,
         payChanged = forLineManager && (row["payChangedBookingIds"] as? JsonArray)?.isNotEmpty() == true,
         message = row.text("reviewerMessage")?.takeIf(String::isNotBlank),
@@ -350,6 +351,8 @@ data class ManagerSheet(
      * again from the live bookings, the signatures as they are ([ManagerAction.RebuildSignedCopy]).
      */
     val rebuildsSignedCopy: Boolean = false,
+    /** [SheetLabour.Ready.rateNote]: read before signing off; it stops nothing. */
+    val rateNote: String? = null,
 )
 
 /** This page while the reviewer makes changes on the sign-off of [signedOff]; unchanged once the sheet has another one. */
@@ -367,7 +370,7 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
 
     /**
      * [stored] is the document as stored, [sheet] it with its entries as `parseTimesheetEntries` reads them, [loaded]
-     * `timesheetLoadedSheet` of it, [viewer] the reviewer's users row, [decisions] `timesheetDecisionsApply` of [stored].
+     * `timesheetLoadedSheet` of it, [viewer] the reviewer's users row, [decisions] `timesheetDecisionsApply` of [stored], asked for a reviewer.
      */
     suspend fun build(
         request: ManagerSheetRequest, stored: JsonObject, sheet: JsonObject, loaded: JsonObject, viewer: JsonObject, decisions: TimesheetDecisionsApply,
@@ -397,7 +400,7 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
             payProfileLoaded = inputs.payProfileLoaded,
             rateHistoryLoaded = inputs.rateHistoryLoaded,
         ) ?: return null
-        if (ready.flag("ready") != true) return notYet(ManagerWait(ready.text("message") ?: return null, failed = ready.flag("failed") == true))
+        if (ready.flag("ready") != true) return notYet(ManagerWait(engine.payWaitMessage(ready.text("message"), inputs.payFailed) ?: return null, failed = ready.flag("failed") == true))
         val policyState = engine.parsePayrollTimePolicyState(inputs.organization, timeZone) ?: return null
         val labourRules = OwnTimesheetLabour(engine, timeZone)
         val linesInput = labourRules.linesInput(inputs, policyState, request.startDayKey, request.endDayKey)
@@ -405,13 +408,14 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
         if (worked.flag("calculationFailed") != false) {
             return notYet(ManagerWait(engine.textConstant("TIMESHEET_LINES_FAILED_MESSAGE") ?: return null, failed = true))
         }
-        val payroll = (worked["lines"] as? JsonArray)?.map { it as? JsonObject ?: return null } ?: return null
+        // Today's lines: what the comparison with what was signed is asked of.
+        val today = (worked["lines"] as? JsonArray)?.map { it as? JsonObject ?: return null } ?: return null
         val change = engine.signedTimesheetChangeForPeriod(changeInput(linesInput, loaded, request.who.subjectSelfSigned)) ?: return null
         val standing = engine.reviewStanding(stored, change, request.who) ?: return null
 
-        // The line manager's decisions count here while they review (iOS `applyLiveReview`), else as on the person's own sheet
-        // (iOS `reviewTotals`).
-        val applied = TimesheetDecisionsApply(decisions.onLines || standing.canReview, decisions.inTotals || standing.canReview)
+        // The line manager's decisions count on the lines while they review (iOS `applyLiveReview`), else as on the person's own
+        // sheet; in a reviewer's totals always (1.190.0, point 8).
+        val applied = TimesheetDecisionsApply(decisions.onLines || standing.canReview, decisions.inTotals)
         val labour = labourRules.build(
             inputs, sheet, request.startDayKey, request.endDayKey, currency,
             managerSigned = managerSigned || standing.canReview, operativeSigned = true, selfSigned = request.who.subjectSelfSigned, decisions = applied,
@@ -419,6 +423,8 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
         ) ?: return null
         // The same inputs were ready and worked out just above.
         if (labour !is SheetLabour.Ready) return null
+        // The lines as they were signed ([linesAsSigned]): the page, its totals and the sign-off are of these.
+        val payroll = labour.payrollLines
         val figures = engine.sheetForFigures(stored, sheet, request.documentId, exportedAtStored, standing.bookingsReopened, liveLines = JsonArray(payroll)) ?: return null
         val late = lateExtras(loaded, standing.lateExtrasOpen, exportedAtStored) ?: return null
         val personName = engine.personSignatureName(inputs.person) ?: return null
@@ -463,9 +469,10 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
             request = request,
             draft = if (versions == null || context == null) null else (draft(request, stored, linesInput, versions, context, personName) ?: return null).value,
             cards = if (versions == null || context == null) null
-            else ManagerSheetCards(engine, timeZone, currency).build(request, stored, loaded, payroll, change, versions, context, personName) ?: return null,
+            else ManagerSheetCards(engine, timeZone, currency).build(request, stored, loaded, today, change, versions, context, personName) ?: return null,
             waitingForPerson = standing.waitingForPerson,
             rebuildsSignedCopy = figures.beingRebuilt && request.who.reviewer,
+            rateNote = labour.rateNote,
         )
     }
 
@@ -581,7 +588,12 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
                 dayKey = line.dayKey,
                 title = line.title,
                 times = line.times,
-                calculation = if (rows[i].flag("isOvertimeLine") == true && multiplied[i] != null) line.hours else "",
+                calculation = when {
+                    // "1.00 day · Rate not set": why the day is at nothing.
+                    rows[i].flag("rateMissing") == true -> line.overtimeText.orEmpty()
+                    rows[i].flag("isOvertimeLine") == true && multiplied[i] != null -> line.hours
+                    else -> ""
+                },
                 overlapping = line.overlapping,
                 removed = line.removed || amounts[i].decision == TimesheetEntryDecisions.DECLINED,
                 decision = amounts[i].decision.orEmpty(),

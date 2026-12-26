@@ -59,11 +59,17 @@ class UserEditorLeaveTest {
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
     private val notAYear = "The leave year must be 12 months: it ends the month before it starts."
 
+    private val tooMany = "Enter a valid annual leave allowance (a positive number of days, up to 365)."
+
     private val answers: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf(
         "lineManagerRequiredError" to { _ -> JsonNull },
-        "addUserLeaveDays" to { a ->
-            when (a[0].jsonPrimitive.content) { "22,5" -> JsonPrimitive(22.5); "28" -> JsonPrimitive(28); else -> a[1].jsonObject.getValue("daysPerYear") }
+        // As the rulebook (1.188.0): 0 to 365 as typed, blank or words the company's days, anything else refused.
+        "addUserLeaveDaysCheck" to { a ->
+            val typed = a[0].jsonPrimitive.content.replace(',', '.').toDoubleOrNull()
+            val days = if (typed == null) a[1].jsonObject.getValue("daysPerYear") else JsonPrimitive(typed).takeIf { typed in 0.0..365.0 }
+            JsonObject(mapOf("days" to (days ?: JsonNull), "message" to if (days == null) JsonPrimitive(tooMany) else JsonNull))
         },
+        "parseAnnualLeaveDefaults" to { a -> JsonObject(mapOf("daysPerYear" to ((a[0] as? JsonObject)?.get("daysPerYear") ?: JsonPrimitive(25)))) },
         "validateLeaveYearMonths" to { a -> if (a == JsonArray(listOf(JsonPrimitive(4), JsonPrimitive(3)))) JsonNull else JsonPrimitive(notAYear) },
         // The builder: what is given and differs is set, null takes the field off.
         "userProfileWriteFields" to { a ->
@@ -128,10 +134,23 @@ class UserEditorLeaveTest {
     }
 
     @Test fun aDaysFigureThatIsNotOneIsRefusedBeforeAnyWrite() = runTest {
-        for (typed in listOf("", "abc", "0", "-3")) {
-            assertEquals(typed, UserEditSave.Refused("Enter a valid annual leave allowance (a positive number of days)."), save(LeaveEntitlementChange(daysText = typed)))
-        }
+        for (typed in listOf("-3", "366", "400")) assertEquals(typed, UserEditSave.Refused(tooMany), save(LeaveEntitlementChange(daysText = typed)))
         assertTrue(sink.written.isEmpty())
+    }
+
+    /** 1.188.0 (point 136): a person may have 0 days, which this page refused before. */
+    @Test fun noDaysAtAllIsAllowedForAPerson() = runTest {
+        assertEquals(UserEditSave.Saved(), save(LeaveEntitlementChange(daysText = "0")))
+        assertEquals(mapOf("annualLeaveDaysPerYear" to 0.0), written().mapValues { (it.value as Number).toDouble() })
+    }
+
+    /** An emptied box is the company's days, as they are stored now and not as the person was given them. */
+    @Test fun nothingTypedIsTheCompanysDays() = runTest {
+        for (typed in listOf("", "abc")) {
+            val company = loaded().copy(leaveDefaults = json("""{"daysPerYear":31}"""))
+            assertEquals(UserEditSave.Saved(), save(LeaveEntitlementChange(daysText = typed), loaded = company))
+            assertEquals(JsonPrimitive(31), engine.calls.last { it.function == "userProfileWriteFields" }.args[1].jsonObject["annualLeaveDaysPerYear"]?.let { JsonPrimitive(it.jsonPrimitive.content.toDouble().toInt()) })
+        }
     }
 
     @Test fun monthsThatAreNotAYearAreRefusedWithTheRulebooksWords() = runTest {
@@ -141,7 +160,7 @@ class UserEditorLeaveTest {
     }
 
     @Test fun noAnswerFromTheRulesWritesNothing() = runTest {
-        for (missing in listOf("addUserLeaveDays", "validateLeaveYearMonths")) {
+        for (missing in listOf("addUserLeaveDaysCheck", "parseAnnualLeaveDefaults", "validateLeaveYearMonths")) {
             val out = save(LeaveEntitlementChange(daysText = "28", startMonth = 4, endMonth = 3), RecordingEngine(answers - missing))
             assertEquals(missing, UserEditSave.RulesUnavailable, out)
         }

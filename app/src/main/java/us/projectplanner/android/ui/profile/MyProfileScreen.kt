@@ -315,21 +315,17 @@ class MyProfileViewModel internal constructor(
                     }
                 }
                 if (start.billingDirty(p)) {
-                    val vatValue = start.vat.valueToSave(start.vatSaved(p))
-                    val utrValue = start.utr.valueToSave(start.utrSaved(p))
-                    val result = writer.saveBillingDetails(s, vatNumber = vatValue, utrNumber = utrValue)
+                    val vatValue = start.vat.change(start.vatSaved(p))
+                    val utrValue = start.utr.change(start.utrSaved(p))
+                    val result = writer.saveBillingDetails(s, vatNumber = vatValue, utrNumber = utrValue, shownVat = start.vatSaved(p), shownUtr = start.utrSaved(p))
                     results += result
                     billingNote = note(e, result)
                     if (result.kept()) {
                         vat = SensitiveDraft()
                         utr = SensitiveDraft()
                         if (result == OwnSave.Queued) {
-                            queued = queued.copy(
-                                vat = vatValue,
-                                vatMasked = if (vatValue.isEmpty()) "" else e.maskSensitiveValue(vatValue).orEmpty(),
-                                utr = utrValue,
-                                utrMasked = if (utrValue.isEmpty()) "" else e.maskSensitiveValue(utrValue).orEmpty(),
-                            )
+                            if (vatValue != null) queued = queued.copy(vat = vatValue, vatMasked = if (vatValue.isEmpty()) "" else e.maskSensitiveValue(vatValue).orEmpty())
+                            if (utrValue != null) queued = queued.copy(utr = utrValue, utrMasked = if (utrValue.isEmpty()) "" else e.maskSensitiveValue(utrValue).orEmpty())
                         }
                     }
                 }
@@ -393,6 +389,8 @@ data class ProfileActions(
     val onFigure: (FigureDestination) -> Unit = {},
     /** "Couldn't load the rules — try again" on the figures card was tapped. */
     val onRetryFigures: () -> Unit = {},
+    /** Retry beside the pay that could not be read ([MyProfile.payNotRead]). */
+    val onRetryPay: () -> Unit = {},
     /** The photo's Change was tapped. */
     val onChangePhoto: () -> Unit = {},
     /** "Take Photo" in the source dialog (offered only when the phone has a camera). */
@@ -445,6 +443,7 @@ fun MyProfileScreen(
                 }
             },
             onRetryFigures = { refresher.refresh(viewModel::retryFigures) },
+            onRetryPay = { refresher.refresh() },
             onChangePhoto = viewModel.photoChange::start,
             onTakePhoto = photoSource.takePhoto,
             onPhotoLibrary = photoSource.library,
@@ -574,9 +573,18 @@ private fun ProfilePage(
                         val label = if (p.rateBasis == "hourly") R.string.profile_hourly_rate else R.string.profile_day_rate
                         ValueRow(stringResource(label), p.rate, "settingsProfileDetail.rate")
                     }
+                    // 1.189.0, in a company that is not their own: its rate and type, else "Rate not set" and "Not set".
+                    p.rateNotSet?.let {
+                        CardDivider()
+                        ValueRow(stringResource(R.string.person_pay_rate), it, "settingsProfileDetail.rate")
+                    }
                     p.employment?.let {
                         CardDivider()
                         ValueRow(stringResource(R.string.profile_employment_type), it, "settingsProfileDetail.employmentType")
+                    }
+                    p.payNotRead?.let {
+                        CardDivider()
+                        PayNotRead(it, actions.onRetryPay)
                     }
                     CardDivider()
                     ValueRow(
@@ -633,6 +641,18 @@ private fun ProfilePage(
                 }
                 item { SettingsFooter(stringResource(R.string.profile_billing_footer, p.exportOptionLabel)) }
             }
+        }
+    }
+}
+
+/** In place of the rate and the employment type, in the words Edit user has for it: neither is known. */
+@Composable
+private fun PayNotRead(message: String, onRetry: () -> Unit) {
+    // Retry goes under the words, as on Edit user: beside them, the largest text on a small phone would split a word.
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
+        Text(message, style = SettingsText.Caption, color = PPInk.Ink2, modifier = Modifier.testTag("settingsProfileDetail.payNotRead"))
+        TextButton(onClick = onRetry, modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp).testTag("settingsProfileDetail.payNotRead.retry")) {
+            Text(stringResource(R.string.pay_retry))
         }
     }
 }

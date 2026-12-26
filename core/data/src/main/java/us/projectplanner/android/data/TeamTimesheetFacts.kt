@@ -4,6 +4,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
 import kotlinx.serialization.json.JsonArray
@@ -45,7 +47,10 @@ internal sealed interface TeamBookings {
         val from: String,
         /** The server gave them; only then can they say that a signed sheet's bookings changed. */
         val answered: Boolean,
-        /** Whose change of employment type has no day any calendar has ([payTypeUnread]): their pay was not read. */
+        /**
+         * Whose pay is not known here, so nothing is worked out for them: this viewer has not been given it
+         * ([RosterPayProfiles.Read.answered]), or their change of employment type has no day any calendar has ([payTypeUnread]).
+         */
         val payUnread: Set<String> = emptySet(),
     ) : TeamBookings {
         /**
@@ -75,24 +80,53 @@ internal data class TeamSheet(val documentId: String, val data: JsonObject, val 
  *
  * With a stored date no calendar has (1.190.0) neither is worked out: in the bookings for nobody, in a person's change of
  * employment type for them, on a sheet (`datesUnread`) for that sheet's figures.
+ * Somebody whose pay this viewer has not been given has neither: their pay type decides which days are on the sheet, so their
+ * rows stay as they were before the pay was read.
  *
  * Reads and shapes only; null means the engine had no answer.
  */
-internal class TeamTimesheetFacts(private val engine: RulebookEngine, private val org: OrganizationData, private val session: Session) {
+internal class TeamTimesheetFacts(
+    private val engine: RulebookEngine, private val org: OrganizationData, private val session: Session, listener: PlannedListener,
+) {
     private val zone = session.timeZone
     private val builder = PayrunSnapshotBuilder(engine, zone)
     private val figureReads = FigureReads(engine)
+    private val ownPay = OwnPayProfile(engine, listener, session.organizationId)
 
-    /** Everyone on the roster ([TeamBookings.Ready.people]) and whose pay was not read ([TeamBookings.Ready.payUnread]). */
-    private data class People(val rows: List<JsonObject>, val payUnread: Set<String>)
+    private data class Pay(val profiles: RosterPayProfiles, val unread: Set<String> = emptySet())
+
+    /** Everyone on the roster ([TeamBookings.Ready.people]) and whose change of employment type has no readable day. */
+    private data class People(val rows: List<JsonObject>, val noPayType: Set<String>)
 
     /** The company's live bookings and jobs ([OrganizationData]) with everyone's pay, from [profiles]. Waits first. */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun reads(b: PayData.Base, profiles: Flow<RosterPayProfiles>): Flow<TeamBookings> {
-        val roster = profiles.distinctUntilChanged().mapLatest { it to people(b, it) }
+        val roster = profiles.distinctUntilChanged().flatMapLatest { known(b, it) }.distinctUntilChanged().mapLatest { it to people(b, it.profiles) }
         return combine(org.bookings, org.managerBookings, org.jobs, roster) { labour, site, jobs, (pay, people) -> ready(listOf(labour, site, jobs), pay, people) }
             .onStart { emit(TeamBookings.Waiting(failed = false)) }
             .distinctUntilChanged()
+    }
+
+    /**
+     * [profiles] with the people whose pay it does not hold for this viewer. The plan asks for everybody under the id they have
+     * now, so somebody with no profile there and a login id from before has theirs looked for under that one ([OwnPayProfile]).
+     * With private pay off (`kept`) the only people asked for are those whose own company is another one: a read of theirs that
+     * failed among the others is not tried again there, so each is asked for alone and has their figures once it answers.
+     */
+    private suspend fun known(b: PayData.Base, profiles: RosterPayProfiles): Flow<Pay> {
+        val read = profiles as? RosterPayProfiles.Read
+        val answered = read?.answered ?: return flowOf(Pay(profiles))
+        val (asked, unread) = b.users.filter { it.text("id") !in read.bySubject && !read.offFor(it.text("id")) }.partition { it.text("id") in answered }
+        // Only whom the viewer's plan names: a line manager is never the one to ask for anybody else's pay.
+        val again = unread.filter { it.text("id") in read.planned }
+        val refused = (unread - again.toSet()).mapNotNullTo(HashSet()) { it.text("id") }
+        val alone = again + asked.filter { !(it["formerUserIds"] as? JsonArray).isNullOrEmpty() }
+        if (alone.isEmpty()) return flowOf(Pay(read, refused))
+        return combine(alone.map { ownPay.read(it, read) }) { pays ->
+            if (pays.any { it == null }) return@combine Pay(RosterPayProfiles.RulesUnavailable)
+            val found = pays.mapNotNull { it?.profile }.associateBy { it.text("subjectId").orEmpty() }
+            Pay(read.copy(bySubject = read.bySubject + found), refused + alone.filterIndexed { i, _ -> pays[i]?.loaded != true }.mapNotNull { it.text("id") })
+        }
     }
 
     private suspend fun people(b: PayData.Base, pay: RosterPayProfiles): People? {
@@ -106,7 +140,8 @@ internal class TeamTimesheetFacts(private val engine: RulebookEngine, private va
         return People(rows, b.users.filterIndexed { i, _ -> unread[i] }.mapNotNull { it.text("id") }.toSet())
     }
 
-    private suspend fun ready(lists: List<Live?>, pay: RosterPayProfiles, people: People?): TeamBookings {
+    private suspend fun ready(lists: List<Live?>, known: Pay, people: People?): TeamBookings {
+        val pay = known.profiles
         if (pay == RosterPayProfiles.RulesUnavailable || lists.any { it is Live.RulesUnavailable }) return TeamBookings.RulesUnavailable
         val rows = lists.filterIsInstance<Live.Rows>()
         // Unread pay is never read as "no pay": a PAYE person's day would be on the sheet.
@@ -119,7 +154,7 @@ internal class TeamTimesheetFacts(private val engine: RulebookEngine, private va
             labour.items, site.items, jobs.items, (people ?: return TeamBookings.RulesUnavailable).rows, (pay as? RosterPayProfiles.Read)?.bySubject,
             from = from.value ?: return TeamBookings.Waiting(failed = false),
             answered = rows.all { it.serverAnswered },
-            payUnread = people.payUnread,
+            payUnread = known.unread + people.noPayType,
         )
     }
 
@@ -149,7 +184,8 @@ internal class TeamTimesheetFacts(private val engine: RulebookEngine, private va
     suspend fun figures(b: PayData.Base, live: TeamBookings.Ready, sheets: List<TeamSheet>, currency: String): Map<String, String>? {
         if (!live.answered) return emptyMap()
         val roster = (builder.withPay(live.people, live.profiles) ?: return null).associateBy { it.text("id") }
-        val held = sheets.mapNotNull { sheet -> roster[sheet.personId]?.takeIf { live.from <= sheet.start && sheet.personId !in live.payUnread }?.let { sheet to OwnTimesheetLabour.timesheetPerson(it) } }
+        val held = sheets.filter { it.personId !in live.payUnread }
+            .mapNotNull { sheet -> roster[sheet.personId]?.takeIf { live.from <= sheet.start }?.let { sheet to OwnTimesheetLabour.timesheetPerson(it) } }
         if (held.isEmpty()) return emptyMap()
         val policyState = engine.parsePayrollTimePolicyState(b.organization, zone) ?: return null
         val labour = live.labour.groupBy { filed(it.text("operativeId")) }

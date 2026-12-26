@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -81,6 +82,7 @@ class ManagerTimesheetSaverTest {
 
     private fun answers(vararg changes: Pair<String, JsonElement>): Map<String, (JsonArray) -> JsonElement> {
         val stand = mapOf<String, (JsonArray) -> JsonElement>(
+            *otherCompanyAnswers,
             "offlineAvailability" to { _ -> JsonPrimitive("onlineOnly") },
             "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
             "TIMESHEET_PAY_INPUTS_LOADING_MESSAGE" to { _ -> JsonPrimitive("Loading pay settings…") },
@@ -105,8 +107,13 @@ class ManagerTimesheetSaverTest {
             "timesheetSignOffWriteFields" to { _ -> JsonObject(mapOf("set" to signature)) },
             "timesheetLineManagerSigned" to { a -> has(a[0], "managerSignedAt") },
             "timesheetLabourLineReviewActions" to { _ -> json("""{"approve":true,"removeBooking":true,"editBooking":true}""") },
+            // As the rule: from the line manager's signature until the export, unless the person must sign again first.
+            "timesheetLateExtrasDecidable" to { a ->
+                val o = a[1].jsonObject
+                JsonPrimitive(o["viewerIsReviewer"] == JsonPrimitive(true) && "managerSignedAt" in a[0].jsonObject && "exportedAt" !in a[0].jsonObject && o["waitingFor"] != JsonPrimitive("person"))
+            },
             "timesheetLateExtraReviewable" to { a -> JsonPrimitive(a[0].jsonObject["state"] != JsonPrimitive("ignored")) },
-            cannedTypedMoney,
+            cannedReviewAmountTyped,
             "timesheetReviewAmountEdit" to { a -> json("""{"sheet":{"marked":"${a[0].jsonObject.keys.size}"},"refusal":null,"message":null}""") },
             "timesheetSnapshotStep" to { a ->
                 val sign = a[0].jsonObject["action"] == JsonPrimitive("counterSign")
@@ -142,7 +149,7 @@ class ManagerTimesheetSaverTest {
         override fun signed(session: Session, sheet: SignedTimesheet) { sheets += sheet }
     }
 
-    private class Rig(val saver: ManagerTimesheetSaver, val sink: FakeSink, val told: Told) {
+    private class Rig(val saver: ManagerTimesheetSaver, val sink: FakeSink, val told: Told, val notSaved: TimesheetNotSaved) {
         /** Nothing reached the database and nobody was told. */
         fun nothingHappened() {
             assertTrue(sink.committed.all { it.isEmpty() })
@@ -160,7 +167,11 @@ class ManagerTimesheetSaverTest {
         stored?.let { sink.docs[path] = it }
         val told = Told()
         val writer = FirestoreWriter(engine, through(sink), PendingWrites(), waitMillis = 1_000)
-        return Rig(ManagerTimesheetSaver(engine, writer, OfflineGate(engine), MutableStateFlow(online), CoroutineScope(Dispatchers.Unconfined), told, nowMs = { now }), sink, told)
+        val notSaved = TimesheetNotSaved(engine)
+        return Rig(
+            ManagerTimesheetSaver(engine, writer, OfflineGate(engine), MutableStateFlow(online), CoroutineScope(Dispatchers.Unconfined), told, nowMs = { now }, notSaved = notSaved),
+            sink, told, notSaved,
+        )
     }
 
     private fun request(
@@ -212,6 +223,29 @@ class ManagerTimesheetSaverTest {
         assertEquals(listOf("TIMESTAMP($now)", "TIMESTAMP($now)", "bmV3", "m1", "SERVER_TIME", "m1", "android"),
             listOf("managerSignedAt", "approvedAt", "managerSignatureImageBase64", "managerSignedByUserId", "updatedAt", "updatedBy", "updatedFrom").map(fields::get))
         assertEquals(listOf(told), r.told.sheets)
+    }
+
+    /**
+     * RULEBOOK §8 (1.189.0): Sam's own company is another one and he signed at £250, before this company had a rate for him. The
+     * copy stored with the counter-signature has his signed amount, `timesheetLinesAsSigned` of the sheet as it is now, while
+     * what changed is asked of today's lines. Failed before: the copy held today's.
+     */
+    @Test fun theStoredCopyOfSomebodyOfAnotherCompanyHasWhatTheySigned() = runTest {
+        val signedAt = list("""[{"id":"op-b9-normal","amount":250}]""")
+        val rules = answers("timesheetLinesAsSigned" to signedAt)
+        assertEquals(ManagerSaveOutcome.Saved, rig(rules).save(sign, request(inputs = inputs.copy(otherCompanyPerson = true))))
+        assertEquals(JsonPrimitive(true), input("timesheetPayrollLines")["otherCompanyPerson"])
+        assertEquals(JsonPrimitive(true), input("signedTimesheetChangeForPeriod")["otherCompanyPerson"])
+        for (call in asked.getValue("timesheetLinesAsSigned")) assertEquals("today's lines", lines, call[0].jsonObject["lines"])
+        assertEquals(signedAt, input("timesheetSignedSnapshot")["lines"])
+
+        assertEquals("somebody of this company: never asked", ManagerSaveOutcome.Saved, rig(rules).save(sign))
+        assertFalse("timesheetLinesAsSigned" in asked)
+        assertEquals(lines, input("timesheetSignedSnapshot")["lines"])
+
+        val silent = rig(answers() - "timesheetLinesAsSigned")
+        assertEquals("no rule, no signature", ManagerSaveOutcome.RulesUnavailable, silent.save(sign, request(inputs = inputs.copy(otherCompanyPerson = true))))
+        silent.nothingHappened()
     }
 
     private val everyAction = listOf(
@@ -443,21 +477,39 @@ class ManagerTimesheetSaverTest {
         assertEquals(JsonPrimitive(10.0), edit["newAmount"])
         assertEquals("what the rule gives back is saved", setOf("marked"), input("timesheetSavePlan")["next"]!!.jsonObject.keys)
         val refused = rig(answers("timesheetReviewAmountEdit" to json("""{"sheet":null,"refusal":"invalidAmount","message":"Enter an amount."}""")))
-        assertEquals(ManagerSaveOutcome.Refused("Enter an amount."), refused.save(ManagerAction.Amount(expenses, "e1", "")))
-        assertEquals("an empty box is that rule's to answer", JsonPrimitive(""), input("timesheetReviewAmountEdit")["newAmount"])
+        assertEquals(ManagerSaveOutcome.Refused("Enter an amount."), refused.save(ManagerAction.Amount(expenses, "e1", "5")))
         refused.nothingHappened()
     }
 
-    /** Rulebook 1.181.0 (P778, P497): the box is read before the sheet is, "£1,250" is 1,250, and an unclear text is refused in its words. */
+    /** The box is read before the sheet is (1.190.0, point 6): "£1,250" is 1,250, an empty box or an unclear text is refused in the rule's words. */
     @Test fun aTypedAmountIsReadByTheRulebookBeforeTheSheetIs() = runTest {
         assertEquals(ManagerSaveOutcome.Saved, rig().save(ManagerAction.Amount(expenses, "e1", "£1,250")))
         assertEquals(JsonPrimitive(1250.0), input("timesheetReviewAmountEdit")["newAmount"])
-        for ((rules, outcome) in listOf(answers() to ManagerSaveOutcome.Refused(TYPED_MONEY_UNCLEAR), answers() - "typedMoney" to ManagerSaveOutcome.RulesUnavailable)) {
+        for ((rules, typed, outcome) in listOf(
+            Triple(answers(), "1,25", ManagerSaveOutcome.Refused(TYPED_MONEY_UNCLEAR)),
+            Triple(answers(), "", ManagerSaveOutcome.Refused(AMOUNT_NEEDED)),
+            Triple(answers() - "timesheetReviewAmountTyped", "10", ManagerSaveOutcome.RulesUnavailable),
+        )) {
             val r = rig(rules)
-            assertEquals(outcome, r.save(ManagerAction.Amount(expenses, "e1", "1,25")))
+            assertEquals(outcome, r.save(ManagerAction.Amount(expenses, "e1", typed)))
             assertEquals(0, r.sink.transactionRuns)
             r.nothingHappened()
         }
+    }
+
+    /** Rulebook 1.190.0 (point 41): what the plan could not keep is held for the page, given to the next save, and gone with that one's answer. */
+    @Test fun whatASaveCouldNotKeepIsGivenToTheNextSave() = runTest {
+        val left = list("""[{"kind":"expense","title":"Parking","what":"decision"}]""")
+        val plans = ArrayDeque(listOf(JsonObject(reviewPlan + ("notSaved" to left)), plan("{}", action = "none")))
+        val r = rig(answers("timesheetNotSavedMessage" to JsonPrimitive("Not saved: your decision on “Parking”.")) + mapOf<String, (JsonArray) -> JsonElement>(
+            "timesheetSavePlan" to { a -> asked.getOrPut("timesheetSavePlan") { mutableListOf() } += a; plans.removeFirst() },
+        ))
+        assertEquals(ManagerSaveOutcome.Saved, r.save(approve))
+        assertEquals("nothing was shown", null, input("timesheetSavePlan")["notSavedShown"])
+        assertEquals(NotSavedNotice("Not saved: your decision on “Parking”."), r.notSaved.notice(session, docId).first())
+        assertEquals(ManagerSaveOutcome.AlreadySaved, r.save(approve))
+        assertEquals(left, input("timesheetSavePlan")["notSavedShown"])
+        assertEquals(null, r.notSaved.notice(session, docId).first())
     }
 
     /** RULEBOOK §8 1.76.0, 1.90.0: ✕ and ⚙ on a signed-off entry once the reviewer pressed Make changes; ✓ and signing stay shut. */

@@ -9,7 +9,7 @@ import us.projectplanner.android.data.MyProfile
 /*
  * My Profile's editors as plain state (wave 3 slice 1, A18), so the glue is tested on the JVM. Text-field state only,
  * after iOS `SettingsProfileDetailView` (`mobileDraft`, `savedMobile`) and `SensitiveFieldDraft`: which fields a save
- * writes and what a value may hold are the rulebook's (`userProfileWriteFields`, `sensitiveProfileWriteFields`).
+ * writes and what a value may hold are the rulebook's (`userProfileWriteFields`, `sensitiveProfileChangeFields`).
  */
 
 /** iOS `SensitiveFieldDraft` over a saved value: what was typed over it, and Remove. */
@@ -22,6 +22,9 @@ data class SensitiveDraft(val typed: String = "", val removed: Boolean = false) 
     }
 
     fun isDirty(saved: String): Boolean = valueToSave(saved) != saved
+
+    /** What a save changes: [valueToSave], or null when it is not touched and stays as it is stored (`sensitiveProfileChangeFields`). */
+    fun change(saved: String): String? = valueToSave(saved).takeIf { it != saved }
 }
 
 /**

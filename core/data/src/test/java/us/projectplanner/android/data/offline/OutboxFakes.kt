@@ -47,6 +47,53 @@ internal val cannedOfflineRules: Map<String, (JsonArray) -> JsonElement> = canne
     },
 )
 
+/**
+ * What the contract's `waitingChangesPlan` and `keptChangeDecision` cases answer (1.190.0, point 46), for the ids used here.
+ * The real rulebook is asked in core/rulebook KeepingWorkRulesTest.
+ */
+internal val cannedWaitingRules: Map<String, (JsonArray) -> JsonElement> = cannedOfflineRules + mapOf(
+    "waitingChangesPlan" to { a ->
+        val o = a[0].jsonObject
+        fun JsonElement?.word() = (this as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
+        val items = (o.getValue("items") as JsonArray).map { it.jsonObject }
+        val moment = o["moment"].word()
+        val send = mutableListOf<JsonElement>()
+        val keep = mutableListOf<JsonElement>()
+        val remove = mutableListOf<JsonElement>()
+        val notSent = mutableListOf<JsonElement>()
+        for (item in items) {
+            val id = item.getValue("id")
+            val mine = item["userId"].word() == o["userId"].word()
+            val members = (o["memberOrganizationIds"] as? JsonArray)?.map { it.word() }
+            val since = (item["keptSinceMs"] as? JsonPrimitive)?.content?.toLongOrNull()
+            fun stopped(reason: String) { notSent += JsonObject(mapOf("id" to id, "reason" to JsonPrimitive(reason))) }
+            when {
+                moment == "signedOutByPerson" && mine -> remove += id
+                moment != "signedIn" || !mine -> keep += id
+                members != null && item["organizationId"].word() !in members -> stopped("leftCompany")
+                since != null && o.getValue("nowMs").jsonPrimitive.content.toLong() - since > KEPT_DAYS_MS -> stopped("waitedTooLong")
+                item["organizationId"].word() == o["organizationId"].word() -> send += id
+                else -> keep += id
+            }
+        }
+        JsonObject(mapOf("send" to JsonArray(send), "keep" to JsonArray(keep), "remove" to JsonArray(remove), "notSent" to JsonArray(notSent)))
+    },
+    "keptChangeDecision" to { a ->
+        val o = a[0].jsonObject
+        val live = o["live"] ?: JsonNull
+        JsonPrimitive(when {
+            o["tombstoned"] == JsonPrimitive(true) -> "gone"
+            o["before"] == JsonNull -> if (live == JsonNull) "send" else "alreadySaved"
+            live == JsonNull -> "gone"
+            live == o["after"] -> "alreadySaved"
+            o["before"] == null || o["before"] != live -> "refuseChanged"
+            else -> "send"
+        })
+    },
+)
+
+internal const val KEPT_DAYS_MS = 30L * 24 * 60 * 60 * 1000
+
 private var nextId = 0
 
 internal fun partialEntry(
@@ -58,15 +105,17 @@ internal fun partialEntry(
     withMetadata: Boolean = true,
     attempts: Int = 0,
     id: String = "e${nextId++}",
+    organizationId: String = "o1",
+    before: Map<String, String>? = null,
 ) = OutboxEntry(
     id = id,
     actionId = actionId,
     operation = OutboxOperation.PARTIAL_UPDATE,
-    organizationId = "o1",
+    organizationId = organizationId,
     userId = userId,
     entityId = path,
     payload = Json.encodeToJsonElement(
-        PartialUpdatePayload(path, JsonObject(set.mapValues { JsonPrimitive(it.value) }), remove, withMetadata),
+        PartialUpdatePayload(path, JsonObject(set.mapValues { JsonPrimitive(it.value) }), remove, withMetadata, before = before?.let { b -> JsonObject(b.mapValues { JsonPrimitive(it.value) }) }),
     ) as JsonObject,
     createdAtMs = 1L,
     attemptCount = attempts,

@@ -12,19 +12,24 @@ import us.projectplanner.android.data.write.TransactionWriter
 import us.projectplanner.android.rulebook.PathWrite
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.SuperAdminQuestion
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.canChangeSuperAdmin
 import us.projectplanner.android.rulebook.parseUsers
 import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.superAdminChangeSubtitle
+import us.projectplanner.android.rulebook.superAdminChangeQuestions
 import us.projectplanner.android.rulebook.superAdminSuccessorEmptyMessage
 import us.projectplanner.android.rulebook.superAdminSuccessors
 import us.projectplanner.android.rulebook.superAdminTransferWrites
 import us.projectplanner.android.rulebook.text
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Somebody who may take over as Super Admin. [name] is empty for a person with no name stored: their [email] stands in. */
-data class SuperAdminSuccessor(val id: String, val name: String, val email: String) {
+/**
+ * Somebody who may take over as Super Admin. [name] is empty for a person with no name stored: their [email] stands in.
+ * [question]: what is asked before it passes to them ([superAdminOffer] always gives it).
+ */
+data class SuperAdminSuccessor(val id: String, val name: String, val email: String, val question: SuperAdminQuestion? = null) {
     /** iOS `rosterDisplayName`. */
     val shownName: String get() = name.ifEmpty { email }
 }
@@ -67,9 +72,12 @@ internal fun companyPeople(listed: List<StoredDocument>, storedRoster: List<Json
         .mapNotNull { row -> row.text("id")?.let { StoredDocument(it, row) } }
 }
 
-/** The rule's people as the page lists them; null when one has no id. */
-internal fun successorsOf(rows: List<JsonObject>): List<SuperAdminSuccessor>? = rows.map { row ->
-    SuperAdminSuccessor(row.text("id") ?: return null, row.text("displayName")?.trim().orEmpty(), row.text("email").orEmpty())
+/** The rule's people as the page lists them, each with its question (`superAdminChangeQuestion`); null when one has no id or no question. */
+internal suspend fun successorsOf(engine: RulebookEngine, rows: List<JsonObject>): List<SuperAdminSuccessor>? {
+    val questions = engine.superAdminChangeQuestions(rows) ?: return null
+    return rows.mapIndexed { i, row ->
+        SuperAdminSuccessor(row.text("id") ?: return null, row.text("displayName")?.trim().orEmpty(), row.text("email").orEmpty(), questions[i])
+    }
 }
 
 /** The outcome of asking whether "Change Super Admin" shows: [change] null when it does not. */
@@ -86,7 +94,7 @@ internal suspend fun superAdminOffer(
     if (!(engine.canChangeSuperAdmin(viewer, target, creatorUserId) ?: return null)) return SuperAdminOffer(null)
     val people = engine.rosterPeople(roster)?.people ?: return null
     val rows = engine.superAdminSuccessors(people, viewer.text("id").orEmpty(), organizationId) ?: return null
-    return SuperAdminOffer(SuperAdminChange(successorsOf(rows) ?: return null, engine.superAdminSuccessorEmptyMessage() ?: return null, engine.superAdminChangeSubtitle() ?: return null))
+    return SuperAdminOffer(SuperAdminChange(successorsOf(engine, rows) ?: return null, engine.superAdminSuccessorEmptyMessage() ?: return null, engine.superAdminChangeSubtitle() ?: return null))
 }
 
 /**

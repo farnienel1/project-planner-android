@@ -113,13 +113,14 @@ class PeopleRulesTest {
     private fun contract(function: String) = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
         .filter { it.getValue("function").jsonPrimitive.content == function }.also { assertTrue(function, it.isNotEmpty()) }
 
-    /** 1.184.0 (P811): a rate at another company is none here, and is not asked for where it can't be given. */
+    /** 1.184.0, 1.189.0 (P811): a rate at another company is none here, asked for with private pay off only once their pay here was read. */
     @Test fun whoHasNoRateHereIsTheContracts() = runTest {
         for (sample in contract("organizationUsersMissingPayRate")) {
             val input = sample.getValue("input").jsonObject
             fun rows(name: String) = (input[name] as? JsonArray).orEmpty().map { it.jsonObject }
             val answer = engine.organizationUsersMissingPayRate(
                 input.getValue("organizationId").jsonPrimitive.content, input["privatePay"] == JsonPrimitive(true), rows("roster"), rows("payProfiles"),
+                otherCompanyPayRead = input["otherCompanyPayRead"] == JsonPrimitive(true),
             )
             assertEquals(sample.getValue("name").jsonPrimitive.content, sample.getValue("expected").jsonArray.map { it.jsonPrimitive.content }, answer)
         }
@@ -196,15 +197,15 @@ class PeopleRulesTest {
         assertEquals(null, nothing.number("rate"))
     }
 
-    /** 1.181.0 (P811), web's own cases: Sam's account is company A's, on 180 a day there; company B is open. */
+    /** 1.181.0 (P811), web's own cases: Sam's account is company A's, PAYE on 180 a day there; company B is open. Since 1.189.0 the type is A's too. */
     @Test fun anotherCompanysRateIsNeverAStartingValue() = runTest {
         val sam = objOf("""{"id":"sam","organizationId":"company-a","firstName":"Sam","payBasis":"day","dayRate":180,"employmentType":"paye"}""")
         suspend fun inB(profile: String?) = answered(engine.payEditorStartingValues(sam, profile?.let { answered(engine.parsePayProfileDocument("sam", objOf(it))) }, privatePay = true, organizationId = "company-b"))
         val none = inB(null)
-        assertEquals("the source is the account, its rate is not", JsonPrimitive("users"), none["source"])
-        assertEquals(objOf("""{"id":"sam","organizationId":"company-a","firstName":"Sam","employmentType":"paye"}"""), none["record"])
+        assertEquals("the source is the account, its rate and type are not", JsonPrimitive("users"), none["source"])
+        assertEquals(objOf("""{"id":"sam","organizationId":"company-a","firstName":"Sam"}"""), none["record"])
         assertEquals(objOf("""{"payBasis":null,"dayRate":null,"hourlyRate":null}"""), none["pay"])
-        assertEquals(null to "paye", none.number("rate") to none.text("employmentType"))
+        assertEquals(null to JsonNull, none.number("rate") to none["employmentType"])
         assertEquals(21.0, inB("""{"userId":"sam","payBasis":"hourly","hourlyRate":21}""").number("rate"))
         assertEquals("a record here without a rate does not bring the other one back", null, inB("""{"userId":"sam","employmentType":"self_employed"}""").number("rate"))
         // 1.184.0: nor with private pay off here.
@@ -319,7 +320,12 @@ class PeopleRulesTest {
         assertEquals(listOf("ann", "zoe"), found("mobileNumber", "7700"))
         assertEquals(listOf("ann"), found("startDate", "jan 2026"))
         assertEquals(listOf("ann"), found("qualifications", "gold"))
-        assertEquals(listOf("ann", "dan"), found("dayRate", "150"))
+        // 1.188.0 (point 116): exactly the rate typed, never one that only holds its figures.
+        assertEquals(emptyList<String>(), found("dayRate", "150"))
+        assertEquals(listOf("ann"), found("dayRate", "150.25"))
+        assertEquals(listOf("dan"), found("dayRate", "1500"))
+        assertEquals(listOf("dan"), found("dayRate", "£1,500"))
+        assertEquals("the hourly rate of somebody without a day rate", listOf("joann"), found("dayRate", "22.5"))
         assertEquals("nothing typed keeps everybody", searched.size, found("surname", "").size)
         // On Pending the last three leave everybody in; the others still count.
         listOf("startDate" to "jan 2026", "qualifications" to "gold", "dayRate" to "150").forEach { (field, text) ->
@@ -328,14 +334,17 @@ class PeopleRulesTest {
         assertEquals(listOf("dan"), found("email", "annex", pending = true))
         // Somebody whose pay the viewer may not see is sent with no rate, so no rate finds them.
         val hidden = searched.map { JsonObject(it - "dayRate" - "hourlyRate" + ("dayRate" to JsonNull) + ("hourlyRate" to JsonNull)) }
-        assertEquals(emptyList<String>(), ids(engine.peopleFilter(hidden, "dayRate", "150", false)))
+        assertEquals(emptyList<String>(), ids(engine.peopleFilter(hidden, "dayRate", "1500", false)))
     }
 
     @Test fun theFilterSheetsAndTheLineAreTheRulebooks() = runTest {
         val operatives = answered(engine.peopleFilterSheet("operatives"))
         assertEquals(listOf("Filter", null, "Search text"), listOf(operatives.title, operatives.fieldHeading, operatives.textHeading))
         assertEquals(listOf("firstName", "surname", "email", "startDate", "qualifications", "dayRate"), operatives.fields.map { it.field })
+        // 1.188.0 (point 116): Pending offers nothing an invitation does not hold.
+        assertEquals(operatives.fields.take(3), operatives.pendingFields)
         val managers = answered(engine.peopleFilterSheet("managers"))
+        assertEquals(managers.fields, managers.pendingFields)
         assertEquals(listOf("Filter Managers", "Filter By", "Search"), listOf(managers.title, managers.fieldHeading, managers.textHeading))
         assertEquals(listOf("firstName", "surname", "email", "mobileNumber"), managers.fields.map { it.field })
         assertEquals(setOf("Enter search term"), managers.fields.map { it.placeholder }.toSet())

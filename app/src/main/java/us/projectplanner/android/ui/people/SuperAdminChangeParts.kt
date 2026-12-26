@@ -30,30 +30,25 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.RowDivider
 
 /**
- * The list of who may take over while [picking], then "Change Super Admin?" about [next] (iOS `changeSuperAdminPicker` and its
- * alert), on Edit user and on Delete my account.
+ * The list of who may take over while [picking], then the rulebook's question about [next] (`superAdminChangeQuestion`,
+ * 1.188.0; iOS `changeSuperAdminPicker` and its alert), on Edit user and on Delete my account.
  */
 @Composable
 internal fun SuperAdminDialogs(change: SuperAdminChange?, picking: Boolean, next: SuperAdminSuccessor?, enabled: Boolean, actions: SuperAdminChoosing, tag: String) {
     if (change == null) return
     if (picking) SuperAdminPicker(change, actions, "$tag.superAdminPicker")
-    if (next != null) {
+    next?.question?.let { question ->
         AlertDialog(
             onDismissRequest = actions::cancelSuperAdminChange,
-            title = { Text(stringResource(R.string.super_admin_question)) },
-            text = {
-                Text(
-                    stringResource(R.string.super_admin_question_message, next.shownName),
-                    modifier = Modifier.testTag("$tag.changeSuperAdmin.message"),
-                )
-            },
+            title = { Text(question.title) },
+            text = { Text(question.message, modifier = Modifier.testTag("$tag.changeSuperAdmin.message")) },
             confirmButton = {
                 TextButton(onClick = actions::changeSuperAdmin, enabled = enabled, modifier = Modifier.testTag("$tag.changeSuperAdmin")) {
-                    Text(stringResource(R.string.super_admin_change))
+                    Text(question.confirm)
                 }
             },
             dismissButton = {
-                TextButton(onClick = actions::cancelSuperAdminChange, modifier = Modifier.testTag("$tag.changeSuperAdmin.cancel")) { Text(stringResource(R.string.account_actions_cancel)) }
+                TextButton(onClick = actions::cancelSuperAdminChange, modifier = Modifier.testTag("$tag.changeSuperAdmin.cancel")) { Text(question.cancel) }
             },
         )
     }

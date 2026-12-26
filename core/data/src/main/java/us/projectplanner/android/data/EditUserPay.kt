@@ -31,14 +31,16 @@ import us.projectplanner.android.rulebook.canManageOperatives
 import us.projectplanner.android.rulebook.canViewPersonPay
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.employmentEffectiveLabel
+import us.projectplanner.android.rulebook.employmentTypeNotChosen
+import us.projectplanner.android.rulebook.employmentTypeNotSetLabel
 import us.projectplanner.android.rulebook.englishDayKeyText
 import us.projectplanner.android.rulebook.exclusiveRates
 import us.projectplanner.android.rulebook.formatMoney
-import us.projectplanner.android.rulebook.homeCompanyEditRefusal
 import us.projectplanner.android.rulebook.normalizeEmploymentType
 import us.projectplanner.android.rulebook.number
 import us.projectplanner.android.rulebook.operativeProfileWriteFields
 import us.projectplanner.android.rulebook.organizationDayStartMs
+import us.projectplanner.android.rulebook.ownCompanyIsAnother
 import us.projectplanner.android.rulebook.parsePayRateHistoryDocuments
 import us.projectplanner.android.rulebook.parseUserDocument
 import us.projectplanner.android.rulebook.payEditorStartingValues
@@ -62,7 +64,10 @@ import us.projectplanner.android.rulebook.textConstant
  * decision is the rulebook's; this file reads its answers and routes its writes.
  */
 
-/** The pay profile laid over a person ([profile], null for none) and the `privatePay` switch it was laid over under. */
+/**
+ * The pay profile laid over a person ([profile], null for none). [privatePay]: whether this company keeps their pay on it
+ * (`payKeptInCompanyProfile`), the answer every rule about one person's pay takes as `privatePay`.
+ */
 data class PaySource(val profile: JsonObject?, val privatePay: Boolean)
 
 /** One row of "Previous day rates": the day it starts and its amount, null for "Not set" (a cleared rate). */
@@ -76,14 +81,14 @@ data class EditPay(
     val employmentDate: String,
     /**
      * The basis and amount the page starts from (`payEditorStartingValues`), none while there is no rate. Somebody whose own
-     * company is another one has only what this company's pay record gives them while private pay is on, and none while it is
-     * off (1.184.0, P811): then [elsewhereMessage] stands in its place.
+     * company is another one has only what this company's pay record gives them, with private pay on and off (1.189.0).
      */
     val amount: PayAmount,
     /** The amount the rate box opens with: the stored one in the rulebook's whole pence (`roundPennies`); null for none. */
     val rateShown: Double?,
-    /** `canChangePersonPay` for this viewer and person, where they may edit the page, and no [elsewhereMessage]. */
+    /** `canChangePersonPay` for this viewer and person, where they may edit the page. */
     val canChange: Boolean,
+    /** [PaySource.privatePay]: their pay is on this company's pay profile, and none of it goes onto their account. */
     val privatePay: Boolean,
     /** `payEditorStartingValues(stored, …).record`: the record the page starts from and a save is compared against. */
     val record: JsonObject,
@@ -99,10 +104,10 @@ data class EditPay(
      */
     val history: List<JsonObject>? = null,
     /**
-     * [payChangedElsewhere]: while `privatePay` is off here, the pay of somebody whose own company is another one is changed
-     * there, and this says so in the place of the rate, to whoever may see it. Null: nothing to say.
+     * `EMPLOYMENT_TYPE_NOT_SET_LABEL` while nobody has chosen this person's employment type in this company
+     * (`employmentTypeNotChosen`): [terms] then says self-employed only because every calculation reads a missing type so.
      */
-    val elsewhereMessage: String? = null,
+    val typeNotSet: String? = null,
     /** Whose person this is and what the page opened with, for the rate check ([payRateRequired]). */
     val rateVisitor: RateVisitor? = null,
 )
@@ -185,9 +190,10 @@ private suspend fun personHistory(engine: RulebookEngine, session: Session, plan
 
 /**
  * `canChangePersonPay` for the viewer of [session] and the person [personId], whose `permissionLevelOf` is [level]: its
- * writer and subject are the rulebook's answers for both (iOS `UserStore.canChangePay`). Null: no answer.
+ * writer and subject are the rulebook's answers for both (iOS `UserStore.canChangePay`). [own]: the company their account names;
+ * of somebody of another company only an administrator here changes the pay (1.189.0, `otherCompanyPerson`). Null: no answer.
  */
-internal suspend fun RulebookEngine.mayChangePay(session: Session, personId: String, level: String): Boolean? {
+internal suspend fun RulebookEngine.mayChangePay(session: Session, personId: String, level: String, own: JsonElement?): Boolean? {
     val writer = JsonObject(mapOf(
         "userId" to JsonPrimitive(session.uid),
         "isAdmin" to JsonPrimitive(session.permissionLevel == "admin"),
@@ -195,24 +201,19 @@ internal suspend fun RulebookEngine.mayChangePay(session: Session, personId: Str
         "hasOperativesAccess" to JsonPrimitive(canManageOperatives(session.userDocument) ?: return null),
         "isOperativeMode" to JsonPrimitive(session.permissionLevel == OPERATIVE),
     ))
-    val subject = JsonObject(mapOf("userId" to JsonPrimitive(personId), "isOperative" to JsonPrimitive(level == OPERATIVE)))
+    val subject = JsonObject(mapOf(
+        "userId" to JsonPrimitive(personId),
+        "isOperative" to JsonPrimitive(level == OPERATIVE),
+        "otherCompanyPerson" to JsonPrimitive(ownCompanyIsAnother(session.organizationId, own) ?: return null),
+    ))
     return canChangePersonPay(writer, subject)
 }
-
-/**
- * `homeCompanyEditRefusal` on the pay of [personId], whose account names [own]: "Change this in Sam's own company." while
- * their pay is another company's to change, answered null while it is this one's. A page with the sentence shows no rate
- * (1.184.0, P811; web `payChangedElsewhereText`). Null: no rulebook answer.
- */
-internal suspend fun RulebookEngine.payChangedElsewhere(session: Session, personId: String, own: JsonElement?, firstName: String?, privatePay: Boolean): Answered<String>? =
-    homeCompanyEditRefusal(session.organizationId, own, RATE_KEYS + EMPLOYMENT_TYPE, firstName, privatePay, isSelf = personId == session.uid)
 
 /** [EditPay] for a person whose pay shows ([source]); null: no rulebook answer. */
 internal suspend fun editPay(
     engine: RulebookEngine,
     session: Session,
     stored: JsonObject,
-    person: JsonObject,
     level: String,
     mayEdit: Boolean,
     source: PaySource,
@@ -235,17 +236,18 @@ internal suspend fun editPay(
     )
     val today = engine.dayKeyInOrganizationZone(nowIso, zone) ?: return null
     val currency = engine.resolveOrganizationCurrency(organization) ?: return null
-    val mayChange = mayEdit && (engine.mayChangePay(session, id, level) ?: return null)
-    // Whose pay it is to change (§11): the account's own company while the pay is on the account, this one once it is not.
-    val elsewhere = engine.payChangedElsewhere(session, id, own, person.text("firstName"), source.privatePay) ?: return null
+    val mayChange = mayEdit && (engine.mayChangePay(session, id, level, own) ?: return null)
+    val typeNotSet = if (engine.employmentTypeNotChosen(session.organizationId, own, start.text("employmentType")) ?: return null) {
+        engine.employmentTypeNotSetLabel() ?: return null
+    } else null
     val rate = start.number("rate")
     val basis = if (pay.text("payBasis") == HOURLY) HOURLY else DAY
     return EditPay(
         terms = terms,
-        employmentDate = engine.employmentEffectiveLabel(terms, today, zone) ?: return null,
+        employmentDate = typeNotSet ?: engine.employmentEffectiveLabel(terms, today, zone) ?: return null,
         amount = PayAmount(rate, basis),
         rateShown = rate?.let { engine.roundPennies(it) ?: return null },
-        canChange = mayChange && elsewhere.value == null,
+        canChange = mayChange,
         privatePay = source.privatePay,
         record = record,
         currencySymbol = engine.organizationCurrencySymbolOrBlank(organization),
@@ -257,21 +259,22 @@ internal suspend fun editPay(
             )
         },
         history = history.rows,
-        elsewhereMessage = elsewhere.value,
-        rateVisitor = RateVisitor(session.organizationId, own, terms.type, basis, rate),
+        typeNotSet = typeNotSet,
+        rateVisitor = RateVisitor(session.organizationId, own, if (typeNotSet == null) terms.type else "", basis, rate),
     )
 }
 
 /**
  * `payRateRequiredError` for the person as [change] would leave them (iOS `payRateRequiredMessageForSave`): the type
- * chosen, else the stored one, and the amount typed, else the stored one, by the stored basis. The rule is told whose
+ * chosen, else the stored one (blank while nobody has chosen one here: a first rate then asks for it, 1.189.0), and the amount
+ * typed, else the stored one, by the stored basis. The rule is told whose
  * person it is and what the page opened with ([EditPay.rateVisitor]). [Answered] null when it may be saved, or when the
  * viewer may not set this person's pay.
  */
 suspend fun payRateRequired(engine: RulebookEngine, pay: EditPay?, change: EditPayChange?): Answered<String>? {
     if (pay == null || !pay.canChange) return Answered(null)
     val amount = if (change?.rate != null) change.rate.value else pay.amount.amount
-    return engine.payRateRequiredError(change?.employmentType ?: pay.terms.type, pay.amount.basis ?: DAY, amount, pay.rateVisitor)
+    return engine.payRateRequiredError(change?.employmentType ?: if (pay.typeNotSet == null) pay.terms.type else "", pay.amount.basis ?: DAY, amount, pay.rateVisitor)
 }
 
 /** A pay change ready to write, or the sentence that refuses it. */
@@ -344,7 +347,8 @@ internal fun payCopyPath(session: Session, personId: String): String = "organiza
 
 /**
  * [write], the whole `userProfileWriteFields` answer of a save that changes pay, as iOS `commitProfileWithPayHistory`
- * and web write it: the users document with no pay key while `privatePay` is on (`sharedDocumentPayWrite`), the person's
+ * and web write it: the users document with no pay key where the pay is kept on this company's profile ([privatePay],
+ * `payKeptInCompanyProfile`'s answer; `sharedDocumentPayWrite`), the person's
  * `payProfiles/{uid}` (`payProfileWriteFieldsFromProfileWrite`, merged), each new history row and, for a changed rate,
  * the person's pay copy (`operativeProfileWriteFields` against [copy]; RULEBOOK "Atomic saves"). Null: no rulebook answer.
  */

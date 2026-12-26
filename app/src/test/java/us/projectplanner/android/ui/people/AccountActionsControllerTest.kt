@@ -191,7 +191,7 @@ class AccountActionsControllerTest {
             SignUpEmailResult.Offline to "ONLINE ONLY",
         )) {
             val asked = mutableListOf<String>()
-            val run = start(ready(passwordSet = false), signUp = SignUpEmailResending { _, email, _ -> asked += email; result })
+            val run = start(ready(passwordSet = false), signUp = SignUpEmailResending { _, person, _ -> asked += person.email; result })
             run.controller.resendSignUpEmail()
             runCurrent()
             assertEquals(said, run.ui.note)

@@ -5,8 +5,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -52,6 +55,12 @@ private val samProfile = obj("subjectId" to s("inv-sam"), "fields" to obj("payBa
 private fun rules(missing: List<String>): Map<String, (JsonArray) -> JsonElement> = mapOf(
     "organizationUsersMissingPayRate" to { _ -> JsonArray(missing.map(::s)) },
     "PAY_RATE_REQUIRED_MESSAGE" to { _ -> s(MESSAGE) },
+    "ownCompanyIsAnother" to { a -> a[0].jsonObject.let { JsonPrimitive((it["homeOrganizationId"] ?: JsonNull) !in listOf(JsonNull, it["organizationId"])) } },
+    "personPayProfileIds" to { a -> JsonArray(listOf(a[0].jsonObject.getValue("id"))) },
+    "personPayProfile" to { a -> a[1].jsonArray.firstOrNull { it.jsonObject["subjectId"] == a[0].jsonObject["id"] } ?: JsonNull },
+    // In the real shape for somebody of another company: only what this company's profile says.
+    "payEditorStartingValues" to { a -> obj("employmentType" to ((a[1] as? JsonObject)?.getValue("fields")?.jsonObject?.get("employmentType") ?: JsonNull)) },
+    "employmentTypeNotChosen" to { a -> JsonPrimitive((a[0].jsonObject["employmentType"] ?: JsonNull) == JsonNull) },
 )
 
 class PayRateNoticeBuilderTest {
@@ -62,8 +71,9 @@ class PayRateNoticeBuilderTest {
     private suspend fun notice(engine: PayRateCanned, profiles: RosterPayProfiles, active: List<JsonObject> = listOf(sam, pia), session: Session = ada()) =
         PayRateNoticeBuilder(engine, session).notice(active, profiles)
 
-    private fun asked(privatePay: Boolean, roster: List<JsonObject>, profiles: List<JsonObject> = emptyList()) = JsonArray(listOf(obj(
+    private fun asked(privatePay: Boolean, roster: List<JsonObject>, profiles: List<JsonObject> = emptyList(), otherCompanyPayRead: Boolean = privatePay) = JsonArray(listOf(obj(
         "organizationId" to s("org1"), "privatePay" to JsonPrimitive(privatePay), "roster" to JsonArray(roster), "payProfiles" to JsonArray(profiles),
+        "otherCompanyPayRead" to JsonPrimitive(otherCompanyPayRead),
     )))
 
     @Test fun withPrivatePayOffTheListedRowsGoInAsRead() = runTest {
@@ -87,8 +97,37 @@ class PayRateNoticeBuilderTest {
         val row = obj("id" to s("ada"), "organizationId" to s("org1"))
         val engine = PayRateCanned(rules(listOf("ada")))
         val session = ada(obj("organizationId" to s("org1"), "homeOrganizationId" to s("org2")))
-        assertEquals("the row on the notice stays the list's", PayRateNotice.Shown(listOf(row), MESSAGE), notice(engine, RosterPayProfiles.Off, listOf(row, sam), session))
+        assertEquals("the row on the notice stays the list's", PayRateNotice.Shown(listOf(row), MESSAGE, typeNotSet = true), notice(engine, RosterPayProfiles.Off, listOf(row, sam), session))
         assertEquals(asked(privatePay = false, roster = listOf(JsonObject(row + ("organizationId" to s("org2"))), sam)), engine.argsOf("organizationUsersMissingPayRate"))
+    }
+
+    /** Vi's own company is org2; this one pays her from its own profile, private pay on or off (1.189.0). */
+    private val vi = obj("id" to s("vi"), "organizationId" to s("org2"), "employmentType" to s("self_employed"), "dayRate" to JsonPrimitive(200))
+    private fun viHere(vararg fields: Pair<String, JsonElement>) = obj("subjectId" to s("vi"), "fields" to obj(*fields))
+
+    @Test fun anotherCompanysPeopleAreListedOnlyOnceTheirPayHereIsReallyRead() = runTest {
+        val engine = PayRateCanned(rules(listOf("vi")))
+        val record = viHere("employmentType" to s("self_employed"))
+        suspend fun visitors(pay: VisitorsPay) = PayRateNoticeBuilder(engine, ada()).notice(listOf(sam, vi), RosterPayProfiles.Off, pay)
+        visitors(VisitorsPay.Known(mapOf("vi" to record), read = true))
+        assertEquals(asked(privatePay = false, listOf(sam, vi), listOf(record), otherCompanyPayRead = true), engine.argsOf("organizationUsersMissingPayRate"))
+        // Offline, refused or failed: what the phone holds is not said to be all there is.
+        visitors(VisitorsPay.Known(mapOf("vi" to record), read = false))
+        assertEquals(asked(privatePay = false, listOf(sam, vi), otherCompanyPayRead = false), engine.argsOf("organizationUsersMissingPayRate"))
+        assertEquals(PayRateNotice.Loading, visitors(VisitorsPay.Loading))
+        assertEquals(PayRateNotice.RulesUnavailable, visitors(VisitorsPay.RulesUnavailable))
+    }
+
+    /** "1 person needs a pay rate", not "1 self-employed person", while nobody has chosen the type of one of them here. */
+    @Test fun somebodyWhoseTypeNobodyHasChosenHereIsNotCalledSelfEmployed() = runTest {
+        suspend fun typeNotSet(listed: String, vararg fields: Pair<String, JsonElement>) = (PayRateNoticeBuilder(PayRateCanned(rules(listOf(listed))), ada())
+            .notice(listOf(sam, vi), RosterPayProfiles.Off, VisitorsPay.Known(mapOf("vi" to viHere(*fields)), read = true)) as PayRateNotice.Shown).typeNotSet
+        assertEquals(true, typeNotSet("vi"))
+        assertEquals(false, typeNotSet("vi", "employmentType" to s("self_employed")))
+        assertEquals("only of those listed", false, typeNotSet("sam"))
+        for (gone in listOf("ownCompanyIsAnother", "personPayProfileIds", "personPayProfile", "payEditorStartingValues", "employmentTypeNotChosen")) {
+            assertEquals(gone, PayRateNotice.RulesUnavailable, PayRateNoticeBuilder(PayRateCanned(rules(listOf("vi")) - gone), ada()).notice(listOf(vi), RosterPayProfiles.Off, VisitorsPay.Known(emptyMap(), read = true)))
+        }
     }
 
     @Test fun theNamesFollowTheListOrderAndOnlyListedPeopleShow() = runTest {

@@ -65,7 +65,6 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.ui.booking.EditorMessage
 import us.projectplanner.android.ui.dates.OrganizationCalendar
-import us.projectplanner.android.R
 
 /**
  * The Schedule booking wizard without Android (S5; iOS `ScheduleOperativeView` / `SelectOperativesView`): picking days
@@ -449,13 +448,13 @@ open class ScheduleBookingModelTest {
         }
     }
 
-    /** A Replace that worked on a day of a signed timesheet: its warning was the page's only, so it was lost with the page. */
+    /** "Cancel" on the question before a Replace on a signed timesheet: that nothing was saved is said wherever the person is. */
     @Test
-    fun aReplacesSignedTimesheetWarningIsSaidOverTheAppOnceThePageHasClosed() = runTest(UnconfinedTestDispatcher()) {
+    fun aReplaceStoppedAtItsQuestionIsSaidOverTheAppOnceThePageHasClosed() = runTest(UnconfinedTestDispatcher()) {
         for (closes in listOf(true, false)) {
             val told = mutableListOf<LateReason>()
             var open = true
-            val saver = Saver(plan = { plan(it) }, report = { BookingSaveReport(CONFIRMED, replaceWarning = "This day is on a signed timesheet.") }).apply { hold = CompletableDeferred() }
+            val saver = Saver(plan = { plan(it) }, report = { BookingSaveReport(notReplaced) }).apply { hold = CompletableDeferred() }
             val h = backgroundScope.harness(Source(), saver, pageOpen = { open }, refusedAfterLeaving = { told += it })
             choose(h, listOf(MONDAY), listOf(ann))
             h.model.ready()
@@ -464,7 +463,7 @@ open class ScheduleBookingModelTest {
             open = !closes
             saver.hold!!.complete(Unit)
             advanceUntilIdle()
-            assertEquals("closed $closes", if (closes) listOf<LateReason>(LateReason.Warning(R.string.booking_deleted, "This day is on a signed timesheet.")) else emptyList(), told)
+            assertEquals("closed $closes", if (closes) listOf<LateReason>(LateReason.Words("Not replaced — nothing was saved.")) else emptyList(), told)
             assertEquals("closed $closes: the page says it itself while it is open", !closes, h.model.alert.value != null)
         }
     }
@@ -1104,18 +1103,18 @@ open class ScheduleBookingModelTest {
     }
 
     @Test
-    fun aReplaceWarningFollowsTheOutcome() = runTest(UnconfinedTestDispatcher()) {
-        val report = BookingSaveReport(CONFIRMED, replaceWarning = "This day is on a signed timesheet.")
+    fun aReplaceStoppedAtItsQuestionKeepsThePageAsItWas() = runTest(UnconfinedTestDispatcher()) {
+        val report = BookingSaveReport(notReplaced)
         val h = backgroundScope.harness(Source(), Saver(plan = { plan(it) }, report = { report }))
         choose(h, listOf(MONDAY), listOf(ann))
         h.model.confirm()
         advanceUntilIdle()
         assertEquals(ScheduleAlert.Outcome(report), h.model.alert.value)
-        h.model.alertDone(closes = true)
-        assertEquals(ScheduleAlert.ReplaceWarning("This day is on a signed timesheet."), h.model.alert.value)
-        assertTrue(h.closed.isEmpty())
         h.model.alertDone()
-        assertEquals(listOf(listOf(MONDAY)), h.closed)
+        assertNull(h.model.alert.value)
+        assertTrue(h.closed.isEmpty())
+        assertEquals(listOf(MONDAY), h.model.ready().selectedDays)
+        assertEquals(listOf("Ann Ay"), h.model.ready().people.map { it.name })
     }
 
     @Test
@@ -1408,6 +1407,11 @@ open class ScheduleBookingModelTest {
         /** What the rulebook's `bookingSaveOutcome` words a booking with every request saved. */
         val CONFIRMED = BookingSaveOutcome.Finished(
             BookingSaveOutcomeText(BookingSaveOutcomeText.CONFIRMED, "Booking Confirmed", "Operatives have been successfully booked.", clearsSelection = true, closesScreen = true),
+        )
+
+        /** `bookingSaveOutcome` of a Replace stopped at its question (`bookingReplaceSignedTimesheetQuestion`'s `nothingSavedMessage`). */
+        val notReplaced = BookingSaveOutcome.Finished(
+            BookingSaveOutcomeText(BookingSaveOutcomeText.NOT_SAVED, "Booking not saved", "Not replaced — nothing was saved.", clearsSelection = false, closesScreen = false),
         )
 
         const val ZONE = "Europe/London"

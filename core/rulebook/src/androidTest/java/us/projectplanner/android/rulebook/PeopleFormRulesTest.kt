@@ -171,11 +171,12 @@ class PeopleFormRulesTest {
     }
 
     @Test fun leaveDaysAndTheStartingLineManager() = runTest {
-        assertEquals(25.0, answered(engine.addUserLeaveDays("", 25.0)), 0.0)
-        assertEquals(25.0, answered(engine.addUserLeaveDays("0", 25.0)), 0.0)
-        assertEquals(40.0, answered(engine.addUserLeaveDays("40", 25.0)), 0.0)
-        assertEquals(366.0, answered(engine.addUserLeaveDays("400", 25.0)), 0.0)
-        assertEquals(2.5, answered(engine.addUserLeaveDays("2,5", 25.0)), 0.0)
+        // 1.188.0 (point 136): 0 is allowed and more than 365 is refused; before, 0 gave the company's days and 400 was cut to 366.
+        assertEquals(LeaveDaysCheck.Days(25.0), engine.addUserLeaveDaysCheck("", 25.0))
+        assertEquals(LeaveDaysCheck.Days(0.0), engine.addUserLeaveDaysCheck("0", 25.0))
+        assertEquals(LeaveDaysCheck.Days(40.0), engine.addUserLeaveDaysCheck("40", 25.0))
+        assertEquals(LeaveDaysCheck.Refused("Enter a valid annual leave allowance (a positive number of days, up to 365)."), engine.addUserLeaveDaysCheck("400", 25.0))
+        assertEquals(LeaveDaysCheck.Days(2.5), engine.addUserLeaveDaysCheck("2,5", 25.0))
         assertEquals(listOf("m1"), engine.addUserDefaultLineManagers(operativesManager, "operative", ghost = false))
         assertEquals(listOf("m1"), engine.addUserDefaultLineManagers(operativesManager, "manager", ghost = true))
         // 1.132.0 (owner decisions 20 Dec, web / iPhone alignment row 1): an admin adding an operative starts as its line manager too.

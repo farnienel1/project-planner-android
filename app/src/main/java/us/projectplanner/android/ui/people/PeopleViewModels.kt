@@ -126,8 +126,11 @@ sealed interface PayRateUi {
 
     data object Hidden : PayRateUi
 
-    /** [message] `PAY_RATE_REQUIRED_MESSAGE`; [people] each person, named or else by email (iOS). */
-    data class Shown(val message: String, val people: List<NoticePerson>) : PayRateUi
+    /**
+     * [message] `PAY_RATE_REQUIRED_MESSAGE`; [people] each person, named or else by email (iOS). [typeNotSet]: nobody has chosen
+     * the type of one of them here, so the title does not call them self-employed.
+     */
+    data class Shown(val message: String, val people: List<NoticePerson>, val typeNotSet: Boolean = false) : PayRateUi
 }
 
 /**
@@ -385,7 +388,7 @@ class ManageUsersViewModel @Inject constructor(
         val stillOpen = pageOpen.stateIn(viewModelScope, SharingStarted.Eagerly, true)
         rowReset.value = ManageUsersResetController(
             viewModelScope, people.passwordResettable, { passwordResets.send(session.organizationId, it) }, people.signUpResendable,
-            { email, passedOn -> signUpEmails.resendSignUpEmail(session, email, passedOn) }, online, rowEmailWords(shared.engine),
+            { person, passedOn -> signUpEmails.resendSignUpEmail(session, person, passedOn) }, online, rowEmailWords(shared.engine),
             pageOpen = { stillOpen.value },
             late = { person, why, passwordReset -> lateInvitations.failed(session, person, why, unsent = null, passwordReset = passwordReset) },
         )
@@ -447,7 +450,7 @@ internal fun payRateUi(notice: PayRateNotice): PayRateUi = when (notice) {
     PayRateNotice.Loading -> PayRateUi.Loading
     PayRateNotice.RulesUnavailable -> PayRateUi.RulesUnavailable
     PayRateNotice.Hidden -> PayRateUi.Hidden
-    is PayRateNotice.Shown -> PayRateUi.Shown(notice.message, notice.people.map(::noticePersonOf))
+    is PayRateNotice.Shown -> PayRateUi.Shown(notice.message, notice.people.map(::noticePersonOf), notice.typeNotSet)
 }
 
 /** One person's profile summary, read only. */

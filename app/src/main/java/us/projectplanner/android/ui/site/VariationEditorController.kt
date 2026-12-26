@@ -18,8 +18,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
-import us.projectplanner.android.data.MaterialSuggestionPool
-import us.projectplanner.android.data.MaterialSuggestions
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.data.VariationEvidenceFile
@@ -37,8 +35,6 @@ import us.projectplanner.android.rulebook.VariationHourShortcut
 import us.projectplanner.android.rulebook.VariationTwinWarning
 import us.projectplanner.android.rulebook.currencySymbol
 import us.projectplanner.android.rulebook.formatMoneyEach
-import us.projectplanner.android.rulebook.formatOverviewHours
-import us.projectplanner.android.rulebook.formatOverviewHoursEach
 import us.projectplanner.android.rulebook.nextVariationNumber
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
@@ -46,6 +42,8 @@ import us.projectplanner.android.rulebook.variationCostLineError
 import us.projectplanner.android.rulebook.variationCostLineFields
 import us.projectplanner.android.rulebook.variationCostValue
 import us.projectplanner.android.rulebook.variationEvidenceMaxFiles
+import us.projectplanner.android.rulebook.variationHoursText
+import us.projectplanner.android.rulebook.variationHoursTextEach
 import us.projectplanner.android.rulebook.variationLabourLineFields
 import us.projectplanner.android.rulebook.variationLabourMergedLine
 import us.projectplanner.android.rulebook.variationLabourTextEach
@@ -56,7 +54,7 @@ import us.projectplanner.android.rulebook.variationMaterialLineFields
 import us.projectplanner.android.rulebook.variationMaterialQuantity
 import us.projectplanner.android.rulebook.variationMaterialQuantityError
 import us.projectplanner.android.rulebook.variationMaterialQuantityTyped
-import us.projectplanner.android.rulebook.variationMaterialUnitForEach
+import us.projectplanner.android.rulebook.variationMaterialSuggestions
 import us.projectplanner.android.rulebook.variationMaterialUnits
 import us.projectplanner.android.rulebook.variationTotalsEach
 import us.projectplanner.android.rulebook.variationTradeOptions
@@ -94,10 +92,14 @@ data class LabourComposer(
 
 /** iOS `MaterialComposerState`. */
 @Serializable
-data class MaterialComposer(val name: String = "", val quantity: String = "", val unit: String = "", val editId: String? = null)
+data class MaterialComposer(
+    val name: String = "", val quantity: String = "", val unit: String = "", val editId: String? = null,
+    /** The quantity of the line being edited when it is a text and no number ("1-"): a blank box is then refused, never 1. */
+    val storedText: String? = null,
+)
 
 /** A catalogue name to pick, with the unit it starts with (`variationMaterialUnitFor`); null without a rulebook answer. */
-data class VariationMaterialHit(val name: String, val unit: String?)
+data class VariationMaterialHit(val name: String, val unit: String)
 
 /** One line as the editor's cards show it. */
 data class VariationEditLine(val id: String, val title: String, val detail: String, val figure: String)
@@ -110,7 +112,7 @@ data class VariationFigures(
     val crewTexts: Map<String, String> = emptyMap(),
     /** `variationLabourLineFields.hours` of the labour item being typed. */
     val composerHours: Double? = null,
-    /** These hours and those of every labour line, as the rulebook writes them (`formatOverviewHours`): "8", "7.25". */
+    /** These hours and those of every labour line, as the rulebook writes them (`variationHoursText`): "8", "7.25". */
     val hoursTexts: Map<Double, String> = emptyMap(),
     /** What the box over "Add separate" and "Merge" says of [VariationEditorUi.sameTradeLine] (`variationLabourTwinWarning`). */
     val twinWarning: VariationTwinWarning? = null,
@@ -164,7 +166,7 @@ sealed interface VariationToast {
     data class Removed(val name: String) : VariationToast
     data class Updated(val name: String) : VariationToast
 
-    /** "Merge": the line that was there, with both lines' [hours] (`formatOverviewHours`). */
+    /** "Merge": the line that was there, with both lines' [hours] (`variationHoursText`). */
     data class Merged(val trade: String, val hours: String?) : VariationToast
 
     /** No room for another file. */
@@ -273,7 +275,6 @@ internal fun costText(value: Double): String =
 class VariationEditorController(
     private val engine: RulebookEngine,
     private val saving: VariationSaving,
-    private val suggestions: MaterialSuggestions,
     private val scope: CoroutineScope,
     private val session: Session,
     private val evidence: VariationEvidenceTools,
@@ -305,7 +306,7 @@ class VariationEditorController(
 
     /** The id a new variation is saved with, one for the form's life (iOS): a second Save after a lost reply is the same variation. */
     private var addingId: String? = null
-    private var pool: MaterialSuggestionPool? = null
+    private var catalogue: List<JsonObject> = emptyList()
     private var extraTrades: List<String> = emptyList()
     private var savedTrades: List<String> = emptyList()
     private var undo: (() -> Unit)? = null
@@ -597,7 +598,7 @@ class VariationEditorController(
             labourHours = labourHours,
             crewTexts = crewTexts?.let { texts -> crews.mapIndexed { i, line -> line.id to texts[i] }.toMap() }.orEmpty(),
             composerHours = composerHours,
-            hoursTexts = engine.formatOverviewHoursEach(hours)?.let { hours.zip(it).toMap() }.orEmpty(),
+            hoursTexts = engine.variationHoursTextEach(hours)?.let { hours.zip(it).toMap() }.orEmpty(),
             // Without an answer the box keeps what it said: it opened with one ([commitLabour]).
             twinWarning = ui.sameTradeLine?.let { twinWarning(it, composer.trade) ?: ui.figures.twinWarning },
         )
@@ -644,7 +645,7 @@ class VariationEditorController(
 
     // MARK: - Labour
 
-    private fun freshLabour(fullDay: Double?, open: Boolean) = LabourComposer(open = open, hours = fullDay?.let(::numberInput).orEmpty())
+    private fun freshLabour(fullDay: Double?, open: Boolean) = LabourComposer(open = open, hours = fullDay?.takeIf { it > 0 }?.let(::numberInput).orEmpty())
 
     private fun freshLabour(open: Boolean) = freshLabour(_editor.value?.fullDayHours, open)
 
@@ -759,7 +760,7 @@ class VariationEditorController(
             // Removed while the rulebook answered: nothing to merge into, and what was typed stays.
             if (_editor.value?.labour.orEmpty().none { it.id == existing.id }) return@onSheet
             change { now -> now.copy(labour = now.labour.map { if (it.id == existing.id) merged else it }, labourComposer = freshLabour(open = false), error = null) }
-            toast(VariationToast.Merged(merged.text("trade").orEmpty(), merged.number("hours")?.let { engine.formatOverviewHours(it) }))
+            toast(VariationToast.Merged(merged.text("trade").orEmpty(), merged.number("hours")?.let { engine.variationHoursText(it) }))
         }
     }
 
@@ -793,9 +794,9 @@ class VariationEditorController(
 
     // MARK: - Materials
 
-    /** The catalogue to suggest from; null without a rulebook answer (no suggestions: the name is typed). */
-    fun setPool(value: MaterialSuggestionPool?) {
-        pool = value
+    /** The catalogue to suggest from, as `parseMaterialCatalogueDocument` read it. */
+    fun setCatalogue(value: List<JsonObject>) {
+        catalogue = value
         search()
     }
 
@@ -810,20 +811,18 @@ class VariationEditorController(
         val query = _editor.value?.materialComposer?.name ?: return
         searching?.cancel()
         searching = scope.launch {
-            val found = pool?.let { suggestions.rank(query, it) }.orEmpty().distinctBy { it.name }
-            val units = engine.variationMaterialUnitForEach(found.map { it.defaultUnit })
-            val hits = found.mapIndexed { index, hit -> VariationMaterialHit(hit.name, units?.get(index)) }
+            // Without an answer nothing is offered: the name is typed.
+            val hits = engine.variationMaterialSuggestions(query, catalogue).orEmpty().map { VariationMaterialHit(it.name, it.unit) }
             if (sheet == mine) _editor.update { if (it?.materialComposer?.name == query) it.copy(suggestions = hits) else it }
         }
     }
 
-    /** A catalogue name picked, with its own unit. Without a rulebook answer the unit stays as chosen, and the form says so. */
+    /** A catalogue name picked, with its own unit. */
     override fun pickMaterial(hit: VariationMaterialHit) {
         searching?.cancel()
         _editor.update {
             it?.copy(
-                materialComposer = it.materialComposer.copy(name = hit.name, unit = hit.unit ?: it.materialComposer.unit), suggestions = emptyList(),
-                error = if (hit.unit == null) VariationEditorError.Rules else it.error, focus = VariationEditorField.MATERIAL_QUANTITY,
+                materialComposer = it.materialComposer.copy(name = hit.name, unit = hit.unit), suggestions = emptyList(), focus = VariationEditorField.MATERIAL_QUANTITY,
             )
         }
     }
@@ -833,8 +832,8 @@ class VariationEditorController(
         val name = composer.name.trim()
         if (name.isEmpty()) return
         onSheet {
-            // A blank one is 1.
-            val amount = engine.variationMaterialQuantityTyped(composer.quantity) ?: return@onSheet fail(VariationEditorError.Rules)
+            // A blank one is 1, unless the line had a text that is no number.
+            val amount = engine.variationMaterialQuantityTyped(composer.quantity, composer.storedText) ?: return@onSheet fail(VariationEditorError.Rules)
             val refusal = engine.variationMaterialQuantityError(amount) ?: return@onSheet fail(VariationEditorError.Rules)
             refusal.value?.let { words ->
                 _editor.update { it?.copy(error = VariationEditorError.Words(words), focus = VariationEditorField.MATERIAL_QUANTITY) }
@@ -861,12 +860,15 @@ class VariationEditorController(
         onSheet {
             val read = engine.variationMaterialQuantity(line) ?: return@onSheet fail(VariationEditorError.Rules)
             searching?.cancel()
+            val amount = read.number("quantityValue")
+            // A stored text that is not a number is kept as it is (iOS `MaterialDraft`).
+            val stored = if (amount == null) read.text("quantity").orEmpty() else null
             _editor.update { ui ->
                 ui?.copy(
                     materialComposer = MaterialComposer(
                         name = line.text("name").orEmpty(),
-                        // A stored text that is not a number is kept as it is (iOS `MaterialDraft`).
-                        quantity = read.number("quantityValue")?.let(::numberInput) ?: read.text("quantity").orEmpty(),
+                        quantity = amount?.let(::numberInput) ?: stored.orEmpty(),
+                        storedText = stored,
                         unit = read.text("unit").orEmpty().ifEmpty { ui.units.firstOrNull().orEmpty() },
                         editId = id,
                     ),

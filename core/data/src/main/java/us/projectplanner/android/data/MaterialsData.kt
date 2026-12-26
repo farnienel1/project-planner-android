@@ -39,6 +39,7 @@ import us.projectplanner.android.rulebook.dayKeysInOrganizationZone
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.formatMaterialCutOffClock
 import us.projectplanner.android.rulebook.jobIdQueryValues
+import us.projectplanner.android.rulebook.jobRecordIds
 import us.projectplanner.android.rulebook.materialCatalogueCounts
 import us.projectplanner.android.rulebook.materialOrderUnitDetails
 import us.projectplanner.android.rulebook.materialSendDeliveries
@@ -98,6 +99,11 @@ private fun <T> Live.Rows.ready(value: T) = ReadState.Ready(value, fromCache, fa
 /** `[collection] where projectId in jobIdQueryValues([jobId])` (iOS `JobKeys.queryValues(for:)`), as [untilAnswered]. */
 internal fun jobQueries(engine: RulebookEngine, collection: String, jobId: String): Flow<List<PlannedQuery>?> = untilAnswered {
     engine.jobIdQueryValues(listOf(jobId))?.let { listOf(PlannedQuery.Where(collection, "projectId", "in", it)) }
+}
+
+/** [jobQueries] for a job's material lines and orders: `projectId in jobRecordIds(jobId)`, so what an older iPhone filed is listed too. */
+internal fun jobRecordQueries(engine: RulebookEngine, collection: String, jobId: String): Flow<List<PlannedQuery>?> = untilAnswered {
+    engine.jobRecordIds(jobId)?.let { listOf(PlannedQuery.Where(collection, "projectId", "in", it)) }
 }
 
 /**
@@ -176,7 +182,7 @@ data class JobMaterials(
 )
 
 /**
- * A job's materials, read only: `materials` where `projectId in jobIdQueryValues([jobId])` (iOS `observeMaterialItems`),
+ * A job's materials, read only: `materials` where `projectId in jobRecordIds(jobId)` (iOS `observeMaterialItems`),
  * each line through `parseMaterialLineDocument`. The week is the organisation's (`organizationWeekDayKeys`), today is
  * `dayKeyInOrganizationZone`, never the phone's.
  */
@@ -197,7 +203,7 @@ class JobMaterialsData(
 
     private val lines: Flow<Live> = listener.readRows(
         session.organizationId,
-        jobQueries(engine, "materials", jobId),
+        jobRecordQueries(engine, "materials", jobId),
         retries,
     ) { engine.parseMaterialLines(it, session.timeZone) }.shareIn(scope, sharing, 1)
 
@@ -359,7 +365,7 @@ sealed interface MaterialHistory {
 }
 
 /**
- * Every quote and order sent for a job, newest first: `materialSendRecords` where `projectId in jobIdQueryValues`
+ * Every quote and order sent for a job, newest first: `materialSendRecords` where `projectId in jobRecordIds`
  * (iOS `listenMaterialSendRecords`), each through `parseMaterialSendRecordDocument`. Only listened to when the viewer's
  * role may see it (`canViewMaterialOrderHistory`, as iOS hides the history button); no answer is RulesUnavailable.
  *
@@ -379,7 +385,7 @@ class JobMaterialHistoryData(
 ) {
     private val sends: Flow<ReadState<MaterialHistory>> = listener.readRows(
         session.organizationId,
-        jobQueries(engine, "materialSendRecords", jobId),
+        jobRecordQueries(engine, "materialSendRecords", jobId),
     ) { engine.parseMaterialSendRecords(it, session.timeZone) }
         .transformLatest<Live, Live?> { live ->
             // Offline with nothing kept, the listener only ever gives this. The server's answer cancels the wait.

@@ -99,7 +99,6 @@ import us.projectplanner.android.data.AttachmentUploader
 import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.MaterialCatalogueData
-import us.projectplanner.android.data.MaterialSuggestions
 import us.projectplanner.android.data.ReadState
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteState
@@ -110,7 +109,6 @@ import us.projectplanner.android.data.VariationView
 import us.projectplanner.android.data.VariationsData
 import us.projectplanner.android.data.VariationsPage
 import us.projectplanner.android.data.organizationLogoUrl
-import us.projectplanner.android.rulebook.materialOrderUnitDetails
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.EmptyCard
@@ -207,7 +205,7 @@ class VariationsViewModel @Inject constructor(
         if (data.value != null) return
         data.value = VariationsData(shared.engine, shared.organization(session), shared.listener, session, jobId, kind, viewModelScope)
         val evidence = VariationEvidenceTools(saving, uploads, uploads, AttachmentIntake.forApp(context, uploads, AttachmentPlace.Variation(jobId).kind))
-        val controller = VariationEditorController(shared.engine, saving, MaterialSuggestions(shared.engine), viewModelScope, session, evidence)
+        val controller = VariationEditorController(shared.engine, saving, viewModelScope, session, evidence)
         _editor.value = controller
         feed(controller, session, shared)
         _export.value = VariationsExportController(
@@ -231,12 +229,11 @@ class VariationsViewModel @Inject constructor(
      */
     private fun feed(controller: VariationEditorController, session: Session, shared: SessionDataViewModel) {
         val isOpen = controller.editor.map { it != null }.distinctUntilChanged()
-        val suggestions = MaterialSuggestions(shared.engine)
         val catalogue = MaterialCatalogueData(shared.engine, shared.listener, session, viewModelScope)
         viewModelScope.launch {
             isOpen.flatMapLatest { if (it) catalogue.state("") else emptyFlow() }.collectLatest { read ->
                 val items = (read as? ReadState.Ready)?.value?.items ?: return@collectLatest
-                controller.setPool(shared.engine.materialOrderUnitDetails()?.let { suggestions.pool(items, emptyList(), it) })
+                controller.setCatalogue(items.map { it.row })
             }
         }
         viewModelScope.launch {

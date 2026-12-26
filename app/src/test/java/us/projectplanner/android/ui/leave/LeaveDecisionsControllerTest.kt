@@ -33,6 +33,7 @@ class LeaveDecisionsControllerTest {
         var blockedAnswer: LeaveDecisionResult? = null
         var answer: LeaveDecisionResult = LeaveDecisionResult.Saved
         val decided = mutableListOf<Pair<String, LeaveDecision>>()
+        val shown = mutableListOf<JsonObject?>()
         var slow: CompletableDeferred<Unit>? = null
         var offer: (JsonObject) -> Answered<LeaveDecisionKind>? = { Answered(LeaveDecisionKind.REQUEST) }
         var asked = 0
@@ -42,8 +43,9 @@ class LeaveDecisionsControllerTest {
             asked++
             return offer(record)
         }
-        override suspend fun decide(session: Session, basis: LeaveDecisionBasis, recordId: String, decision: LeaveDecision): LeaveDecisionResult {
+        override suspend fun decide(session: Session, basis: LeaveDecisionBasis, recordId: String, decision: LeaveDecision, seen: JsonObject?): LeaveDecisionResult {
             decided += recordId to decision
+            shown += seen
             slow?.await()
             return answer
         }
@@ -53,6 +55,8 @@ class LeaveDecisionsControllerTest {
         uid = "boss", email = null, organizationId = "org1", organizationName = "Test organisation",
         timeZone = "Europe/London", permissionLevel = "manager", user = JsonObject(emptyMap()), userDocument = JsonObject(emptyMap()),
     )
+    /** Somebody else answered first: the rulebook's words. */
+    private val closed = LeaveDecisionResult.Closed("Already decided by somebody else.")
     private val basis = LeaveDecisionBasis(JsonObject(mapOf("id" to JsonPrimitive("boss"))), emptyList())
 
     private fun TestScope.controller(deciding: FakeDeciding, withBasis: Boolean = true) =
@@ -85,6 +89,19 @@ class LeaveDecisionsControllerTest {
         c.confirmDecline()
         assertNull(c.decline.value)
         assertEquals(listOf("h1" to LeaveDecision.Decline("Busy week")), deciding.decided)
+    }
+
+    /** Point 34: what is decided on is the request as the person saw it; for Decline, as it was when the sheet opened. */
+    @Test fun theRequestAsItWasShownGoesWithTheDecision() = runTest(UnconfinedTestDispatcher()) {
+        val deciding = FakeDeciding()
+        val c = controller(deciding)
+        fun days(end: String) = mapOf("h1" to JsonObject(mapOf("endDayKey" to JsonPrimitive(end))))
+        c.check(days("2026-12-08"))
+        c.openDecline("h1", "Ollie Op", "8 Dec 2026")
+        c.check(days("2026-12-11"))
+        c.confirmDecline()
+        c.approve("h1")
+        assertEquals(listOf(days("2026-12-08")["h1"], days("2026-12-11")["h1"]), deciding.shown)
     }
 
     /** The box shows the page's own copy: each letter is in it at once, before anything else runs, so none typed fast is lost. */
@@ -131,10 +148,10 @@ class LeaveDecisionsControllerTest {
         c.startAgain()
         assertNull(c.alert.value)
         assertNull(c.decline.value)
-        deciding.answer = LeaveDecisionResult.NoLongerWaiting
+        deciding.answer = closed
         c.approve("h1")
         c.startAgain()
-        assertEquals(LeaveDecisionAlert.NoLongerWaiting, c.alert.value)
+        assertEquals(LeaveDecisionAlert.Failed(closed.message), c.alert.value)
     }
 
     /** Back before the answer has come: "Request approved." is not kept for the next visit; why a decision was not saved is. */
@@ -152,15 +169,15 @@ class LeaveDecisionsControllerTest {
             return c.alert.value
         }
         assertNull(closedBeforeTheAnswer(LeaveDecisionResult.Saved))
-        assertEquals(LeaveDecisionAlert.NoLongerWaiting, closedBeforeTheAnswer(LeaveDecisionResult.NoLongerWaiting))
+        assertEquals(LeaveDecisionAlert.Failed(closed.message), closedBeforeTheAnswer(closed))
         assertEquals(2, deciding.decided.size)
     }
 
     @Test fun whatADecisionSaysWhenItDoesNotGoThrough() = runTest(UnconfinedTestDispatcher()) {
-        val deciding = FakeDeciding().apply { answer = LeaveDecisionResult.NoLongerWaiting }
+        val deciding = FakeDeciding().apply { answer = closed }
         val c = controller(deciding)
         c.approve("h1")
-        assertEquals(LeaveDecisionAlert.NoLongerWaiting, c.alert.value)
+        assertEquals(LeaveDecisionAlert.Failed(closed.message), c.alert.value)
         c.alertShown()
         deciding.answer = LeaveDecisionResult.Failed("Missing or insufficient permissions.")
         c.approve("h1")
@@ -216,6 +233,6 @@ class LeaveDecisionsControllerTest {
         assertEquals(us.projectplanner.android.ui.feedback.FeedbackEvent.LEAVE_REMOVED, LeaveDecisionsController.feedback(LeaveDecisionResult.Saved, LeaveDecision.ApproveCancellation))
         // iOS `refuseCancellation` plays `.leaveDeclined`.
         assertEquals(us.projectplanner.android.ui.feedback.FeedbackEvent.LEAVE_DECLINED, LeaveDecisionsController.feedback(LeaveDecisionResult.Saved, LeaveDecision.KeepBooking))
-        assertEquals(us.projectplanner.android.ui.feedback.FeedbackEvent.ACTION_REFUSED, LeaveDecisionsController.feedback(LeaveDecisionResult.NoLongerWaiting, LeaveDecision.Approve))
+        assertEquals(us.projectplanner.android.ui.feedback.FeedbackEvent.ACTION_REFUSED, LeaveDecisionsController.feedback(closed, LeaveDecision.Approve))
     }
 }

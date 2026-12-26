@@ -90,11 +90,13 @@ suspend fun RulebookEngine.usersMissingLineManager(roster: List<JsonObject>): Li
     call("usersMissingLineManager", args(JsonArray(roster))).valueOrNull().texts()
 
 /**
- * `organizationUsersMissingPayRate({ organizationId, privatePay, roster, payProfiles })` (1.184.0, P811; RULEBOOK §8, §11):
+ * `organizationUsersMissingPayRate({ organizationId, privatePay, roster, payProfiles, otherCompanyPayRead })` (1.184.0, 1.189.0,
+ * P811; RULEBOOK §8, §11):
  * ids of active self-employed people with no rate above 0 in the open company (a missing employment type reads as
- * self-employed; one person's same-id rows count together). A rate somebody has at another company is none here, and while
- * [privatePay] is off they are not listed: it is changed there. [roster]: the users rows, each with the company its account
- * names in `organizationId`; [payProfiles]: this company's `parsePayProfileDocument` answers, none while [privatePay] is off.
+ * self-employed; one person's same-id rows count together). A rate somebody has at another company is none here. [roster]:
+ * the users rows, each with the company its account names in `organizationId`; [payProfiles]: this company's
+ * `parsePayProfileDocument` answers, while [privatePay] is off only those of the people whose own company is another one,
+ * who are listed then only with [otherCompanyPayRead]: this company's profiles of them were really read.
  * iOS: `CanonicalBusinessEngine.usersMissingPayRate(roster:)` (`PayRateRequiredRulebook`), until its hand-off v1.184.0.
  */
 suspend fun RulebookEngine.organizationUsersMissingPayRate(
@@ -102,11 +104,12 @@ suspend fun RulebookEngine.organizationUsersMissingPayRate(
     privatePay: Boolean,
     roster: List<JsonObject>,
     payProfiles: List<JsonObject>,
+    otherCompanyPayRead: Boolean = false,
 ): List<String>? = call(
     "organizationUsersMissingPayRate",
     args(JsonObject(mapOf(
         "organizationId" to JsonPrimitive(organizationId), "privatePay" to JsonPrimitive(privatePay),
-        "roster" to JsonArray(roster), "payProfiles" to JsonArray(payProfiles),
+        "roster" to JsonArray(roster), "payProfiles" to JsonArray(payProfiles), "otherCompanyPayRead" to JsonPrimitive(otherCompanyPayRead),
     ))),
 ).valueOrNull().texts()
 
@@ -149,8 +152,7 @@ suspend fun RulebookEngine.canViewPeoplePay(viewer: JsonObject, subjects: List<J
  *
  * [organizationId] is the open company, and [person] names their own in its `organizationId` (1.181.0, P811): the rate on the
  * account of somebody whose own company is another one is left out, with private pay on and off (1.184.0). Read `record`, never
- * [person], whichever the `source` is. For a pay page only: the app's lists of people keep the pay as it is stored, which
- * timesheets are worked out with.
+ * [person], whichever the `source` is.
  */
 suspend fun RulebookEngine.payEditorStartingValues(person: JsonObject, profile: JsonObject?, privatePay: Boolean, organizationId: String): JsonObject? =
     call(
@@ -204,8 +206,9 @@ suspend fun RulebookEngine.peopleSearch(people: List<JsonObject>, query: String)
 /**
  * `peopleFilter({ people, field, text, pending })`: the people whose [field] (a [PeopleFilterField.field]) holds [text], in the
  * order given. For the last three fields of Operatives each person also has `startDateText`, `qualificationNames`, and
- * `dayRate` / `hourlyRate` (`readStoredRates`, null unless `canViewPersonPay` lets this viewer see them); [pending] (the
- * Pending tab) leaves everybody in for those. iOS has no wrapper yet (`operativeUserPassesTextFilter`,
+ * `dayRate` / `hourlyRate` (`readStoredRates`, null unless `canViewPersonPay` lets this viewer see them). A rate is found by
+ * its whole figure since 1.188.0 (point 116): "150" finds 150.00, not 1500 or 150.25. [pending]
+ * (the Pending tab) leaves everybody in for those three, which it does not offer ([PeopleFilterSheet.pendingFields]). iOS has no wrapper yet (`operativeUserPassesTextFilter`,
  * `ManagersView.filteredManagers`; its hand-off v1.178.0). Null: no answer, never the whole list.
  */
 suspend fun RulebookEngine.peopleFilter(people: List<JsonObject>, field: String, text: String, pending: Boolean): List<JsonObject>? =
@@ -219,8 +222,18 @@ suspend fun RulebookEngine.peopleFilter(people: List<JsonObject>, field: String,
 /** One field of a filter sheet: its key for [peopleFilter], its name, and the words in the empty text box while it is chosen. */
 data class PeopleFilterField(val field: String, val label: String, val placeholder: String)
 
-/** A page's filter sheet: its title, the heading over the fields (null: none), the one over the text, and its fields in order. */
-data class PeopleFilterSheet(val title: String, val fieldHeading: String?, val textHeading: String, val fields: List<PeopleFilterField>)
+/**
+ * A page's filter sheet: its title, the heading over the fields (null: none), the one over the text, and its fields in order.
+ * [pendingFields] (1.188.0, point 116) are the ones the Pending tab offers: an invitation holds no rate, start date or
+ * qualification.
+ */
+data class PeopleFilterSheet(
+    val title: String, val fieldHeading: String?, val textHeading: String,
+    val fields: List<PeopleFilterField>, val pendingFields: List<PeopleFilterField> = fields,
+) {
+    /** The fields to offer, on the Pending tab ([pending]) or another one. */
+    fun offered(pending: Boolean): List<PeopleFilterField> = if (pending) pendingFields else fields
+}
 
 /**
  * `PEOPLE_FILTER_SHEETS[page]`, [page] "operatives" or "managers". iOS has no wrapper yet (`OperativeFilterOptionsView`,
@@ -228,13 +241,15 @@ data class PeopleFilterSheet(val title: String, val fieldHeading: String?, val t
  */
 suspend fun RulebookEngine.peopleFilterSheet(page: String): PeopleFilterSheet? {
     val sheet = (constant("PEOPLE_FILTER_SHEETS").valueOrNull() as? JsonObject)?.get(page) as? JsonObject ?: return null
+    fun fields(name: String): List<PeopleFilterField>? = sheet[name].objects()?.map {
+        PeopleFilterField(it["field"].text() ?: return null, it["label"].text() ?: return null, it["placeholder"].text() ?: return null)
+    }?.takeIf { it.isNotEmpty() }
     return PeopleFilterSheet(
         title = sheet["title"].text() ?: return null,
         fieldHeading = sheet["fieldHeading"].text(),
         textHeading = sheet["textHeading"].text() ?: return null,
-        fields = sheet["fields"].objects()?.map {
-            PeopleFilterField(it["field"].text() ?: return null, it["label"].text() ?: return null, it["placeholder"].text() ?: return null)
-        }?.takeIf { it.isNotEmpty() } ?: return null,
+        fields = fields("fields") ?: return null,
+        pendingFields = fields("pendingFields") ?: return null,
     )
 }
 

@@ -18,6 +18,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -64,7 +65,7 @@ class TimesheetExporterTest {
     // MARK: - Stand-ins
 
     private val words = TimesheetExportWords(
-        rules = "RULES", readFailed = "READ", notSignedOff = "NOT SIGNED", payUnknown = "PAY UNKNOWN", payUnread = { "no pay read for $it" },
+        rules = "RULES", readFailed = "READ", payUnknown = "PAY UNKNOWN", payUnread = { "no pay read for $it" },
         stampFailed = { n, why -> "$n not stamped: $why" }, unconfirmed = "IN DOUBT", exportedAlready = "EXPORTED",
         pdfFailed = "NO PDF", downloadFailed = { "$it not built" }, emailUnconfirmed = "UNCONFIRMED", emailStillSending = "STILL", emailNoConnection = "OFFLINE",
         emailNotSignedIn = "SIGN IN", emailNotConfigured = "NOT SET UP", personGone = "GONE",
@@ -90,6 +91,7 @@ class TimesheetExporterTest {
     private fun signedCopyOf(sheet: JsonObject) = json("""{"lines":[{"id":"l1","from":"${sheet["mark"].str()}"}],"approvedAt":"iso"}""")
 
     private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
+        *otherCompanyAnswers,
         "offlineAvailability" to { _ -> JsonPrimitive("onlineOnly") },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
         "timesheetExportRecipientCheck" to { a -> JsonObject(mapOf("allowed" to JsonPrimitive(true), "recipient" to a[0].jsonObject.getValue("callerEmail"))) },
@@ -166,6 +168,14 @@ class TimesheetExporterTest {
         "timesheetExportIsRebuilt" to { a -> JsonPrimitive("weeklyReportOverride" !in a[0].jsonObject) },
         "timesheetExportPayRefusal" to { a -> if (a[0].str() == "ready") JsonNull else JsonPrimitive("no pay for ${a[1].str()}") },
         "timesheetExportEmailData" to { a -> emailData(a[0].jsonObject, "attach") },
+        // As the rule: a server fault or no answer at once, "too many requests" after the time it gives, a refusal never; twice at most.
+        "timesheetExportEmailRetry" to { a ->
+            val i = a[0].jsonObject
+            val status = (i["status"] as? JsonPrimitive)?.intOrNull
+            val again = i["sends"] == JsonPrimitive(1) && (status == null || status == 429 || status >= 500)
+            json("""{"askAgain":$again,"waitMs":${if (again && status == 429) i["retryAfter"].str()?.toLong()?.times(1000) ?: 5000 else 0}}""")
+        },
+        "timesheetExportTaxNumbersUnreadText" to { a -> JsonPrimitive("no tax numbers: ${a[0].jsonArray.joinToString { it.str()!! }}") },
         "timesheetExportSummaryMessage" to { a -> JsonPrimitive("exported ${a[0].jsonObject["stamped"]!!.jsonArray.size}") },
         "UPLOAD_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
         "detectUploadContentType" to { _ -> JsonPrimitive("application/pdf") },
@@ -302,6 +312,25 @@ class TimesheetExporterTest {
         "exportedAt" to "TIMESTAMP($now)", "updatedAt" to "SERVER_TIME", "updatedBy" to "boss", "updatedFrom" to "android",
         "weeklyReportOverride" to mapOf("lines" to listOf(mapOf("id" to "l1", "from" to mark)), "approvedAt" to "TIMESTAMP(1795996800000)"),
     )
+
+    // MARK: - Somebody whose own company is another one
+
+    /**
+     * RULEBOOK §8 (1.189.0): Luke is of another company, Ann of this one. His signed copy and the PDF from it are made of the
+     * lines as he signed them (`timesheetLinesAsSigned` of today's lines and the sheet), hers of today's; what changed is asked of
+     * today's for both. Failed before: his were made of today's too.
+     */
+    @Test fun aPersonOfAnotherCompanyIsExportedAtWhatTheySigned() = runTest {
+        val r = Rig(with("timesheetLinesAsSigned" to { _ -> list("""[{"id":"as signed"}]""") }), scope = this)
+        val people = ready(person("luke", "Luke", change = { it.copy(otherCompanyPerson = true) }), person("ann", "Ann"))
+        r.export(people)
+        fun ids(rows: JsonElement?) = (rows as JsonArray).map { it.jsonObject["id"].str() }
+        val given = asked.getValue("timesheetSignedSnapshot").map { ids(it[0].jsonObject["lines"]) }
+        assertEquals(setOf(listOf("as signed"), listOf("live-ann")), given.toSet())
+        assertEquals(setOf(listOf("live-luke")), asked.getValue("timesheetLinesAsSigned").map { ids(it[0].jsonObject["lines"]) }.toSet())
+        assertEquals(listOf(listOf("as signed"), listOf("live-ann")), r.drawn.map { ids(it["lines"]!!.jsonArray[0].jsonObject["live"]) })
+        assertEquals(listOf(JsonPrimitive(true), null), asked.getValue("signedTimesheetChangeForPeriod").map { it[0].jsonObject["otherCompanyPerson"] }.distinct())
+    }
 
     // MARK: - The whole way
 
@@ -486,7 +515,7 @@ class TimesheetExporterTest {
 
         val gone = Rig(scope = this)
         gone.sink.beforeTransaction = { n -> if (n == 1) gone.sink.docs.remove("organizations/org1/settings/timesheet_luke_1") }
-        assertEquals(listOf("NOT SIGNED (Luke)"), (gone.export(sheets = listOf(luke)) as ExportOutcome.Done).left)
+        assertEquals("in the rulebook's words for a sheet that is not there", listOf("missing: Luke"), (gone.export(sheets = listOf(luke)) as ExportOutcome.Done).left)
         gone.nothingHappened()
     }
 
@@ -684,11 +713,31 @@ class TimesheetExporterTest {
         assertEquals(null to 2, reason(MaterialEmailAnswer.Unconfirmed, sent))
         assertEquals("UNCONFIRMED" to 2, reason(MaterialEmailAnswer.Unconfirmed, MaterialEmailAnswer.NoConnection))
         assertEquals("OFFLINE" to 2, reason(MaterialEmailAnswer.NoConnection, MaterialEmailAnswer.NoConnection))
-        assertEquals("STILL" to 2, reason(MaterialEmailAnswer.StillSending, MaterialEmailAnswer.StillSending))
+        // An answer the rule stops at (1.190.0, point 13): it is on its way already.
+        assertEquals("STILL" to 1, reason(MaterialEmailAnswer.StillSending))
         assertEquals("Broken" to 2, reason(MaterialEmailAnswer.Refused(500, "x"), MaterialEmailAnswer.Refused(502, "Broken")))
-        assertEquals("Too many" to 1, reason(MaterialEmailAnswer.Refused(429, "Too many")))
+        assertEquals("Not allowed" to 1, reason(MaterialEmailAnswer.Refused(403, "Not allowed")))
+        assertEquals("Too many" to 2, reason(MaterialEmailAnswer.Refused(429, "Too many"), MaterialEmailAnswer.Refused(429, "Too many")))
         // Accepted, but not for the one address it was meant for.
         assertEquals("UNCONFIRMED" to 1, reason(MaterialEmailAnswer.Sent(0, listOf("boss@example.test"), deduped = false)))
+    }
+
+    /** Rulebook 1.190.0 (point 13): "too many requests" is asked again once the time it named has passed, with the same request id. */
+    @Test fun anEmailRefusedForTooManyRequestsGoesAfterTheWaitItNames() = runTest {
+        val r = Rig(scope = this)
+        r.answers += MaterialEmailAnswer.Refused(429, "Too many", retryAfter = "7")
+        val export = async { r.export() }
+        advanceTimeBy(6_999)
+        assertEquals(1, r.sent.size)
+        assertEquals(json("""{"status":429,"retryAfter":"7","sends":1,"nowMs":$now}"""), input("timesheetExportEmailRetry"))
+        assertTrue((export.await() as ExportOutcome.Done).allSent)
+        assertEquals(2, r.sent.size)
+        assertSame(r.sent[0], r.sent[1])
+        // No answer from the rule: nothing is tried again.
+        val none = Rig(rules - "timesheetExportEmailRetry", this)
+        none.answers += MaterialEmailAnswer.Unconfirmed
+        assertFalse((none.export() as ExportOutcome.Done).allSent)
+        assertEquals(1, none.sent.size)
     }
 
     @Test fun aPdfThatCannotBeDrawnIsNamedAndABackupThatFailsStopsNothing() = runTest {
@@ -779,13 +828,14 @@ class TimesheetExporterTest {
         assertEquals(listOf("", ""), notAllowed.drawn.map { it["utrNumber"].str() })
     }
 
-    /** As web and the iPhone: the PDF goes without them. */
+    /** As web: the PDF goes without them, and the summary is told whose (rulebook 1.190.0, point 11). */
     @Test fun taxIdsThatCannotBeReadAreLeftOffThePdf() = runTest {
         val r = Rig(scope = this)
         r.reader.docs["users/luke/private/tax"] = DocumentRead.Failed(IllegalStateException("x"))
         r.reader.docs["users/ann/private/tax"] = DocumentRead.Found(mapOf("utr" to "1"), fromCache = false)
         assertEquals(ExportOutcome.Done("exported 2", emptyList(), 2, allSent = true), r.export(taxIds = true))
         assertEquals(listOf("", "1"), r.drawn.map { it["utrNumber"].str() })
+        assertEquals(list("""["Luke"]"""), summary()["taxNumbersUnread"])
     }
 
     // MARK: - One at a time
@@ -820,6 +870,18 @@ class TimesheetExporterTest {
         // Never priced, stamped or sent again.
         assertFalse("timesheetPayrollLines" in r.engine.calls)
         r.nothingHappened()
+    }
+
+    /** A Download without the tax numbers that were asked for says so (point 11). */
+    @Test fun aDownloadWithoutItsTaxNumbersSaysSo() = runTest {
+        val r = Rig(scope = this)
+        r.store(luke.documentId, "signed", "exportedAt" to "iso", "weeklyReportOverride" to mapOf("kept" to true))
+        suspend fun note(taxIds: Boolean) = (r.exporter.download(session, luke, taxIds, false, { _, _ -> both }, words) as ExportDownload.Ready).note
+        r.reader.docs["users/luke/private/tax"] = DocumentRead.Failed(IllegalStateException("x"))
+        assertEquals("no tax numbers: Luke", note(taxIds = true))
+        assertNull("not asked for", note(taxIds = false))
+        r.reader.docs["users/luke/private/tax"] = DocumentRead.Found(mapOf("utr" to "1"), fromCache = false)
+        assertNull("read", note(taxIds = true))
     }
 
     @Test fun anOldExportAsksFirstThenSaysItWasRebuilt() = runTest {

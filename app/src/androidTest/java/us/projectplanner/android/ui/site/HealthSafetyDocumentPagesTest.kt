@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -32,7 +33,7 @@ import us.projectplanner.android.data.FileReports
 import us.projectplanner.android.data.HealthSafetyPage
 import us.projectplanner.android.data.HsOtherView
 import us.projectplanner.android.data.HsRamsView
-import us.projectplanner.android.data.HsTalkFacts
+import us.projectplanner.android.data.HsTalkPdf
 import us.projectplanner.android.data.SiteJob
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.rulebook.ToolboxPickerTalk
@@ -130,7 +131,7 @@ class HealthSafetyDocumentPagesTest {
 
     /** iOS `HSToolboxTalkDetailView`: the same "…" on the page of a talk the company uploaded; a library talk has no file to report. */
     @Test fun anUploadedTalksFileIsReportedFromTheMenu() {
-        val talk = ToolboxTalkPage(ToolboxPickerTalk("up-1", "", "Hot works", "uploaded · General"), "Roofing", "Our own rules.", emptyList(), uploaded = true, fileUrl = "https://files.test/hot.pdf", facts = HsTalkFacts("1", "approved"))
+        val talk = ToolboxTalkPage(ToolboxPickerTalk("up-1", "", "Hot works", "uploaded · General"), "Roofing", "Our own rules.", emptyList(), uploaded = true, fileUrl = "https://files.test/hot.pdf", pdf = HsTalkPdf(JsonObject(emptyMap())))
         var shown by mutableStateOf(talk)
         rule.setContent { Reporting { LibraryTalkContent(PageState.Ready(shown), onClose = {}, onIssue = {}, onOpenFile = {}, onReportFile = actions.onReport) } }
         rule.waitForIdle()

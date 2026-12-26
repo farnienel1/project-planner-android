@@ -292,18 +292,22 @@ class UserEditorRulesEmulatorTest {
         val page = opened(visitor)
         assertTrue("a rate before it would be dated from here", (page.person["createdAtMs"] ?: JsonNull) != JsonNull)
         val pay = editPay(
-            engine, session, visitor, page.person, "operative", mayEdit = true, PaySource(null, privatePay = true), RateHistory(emptyList(), emptyList()),
+            engine, session, visitor, "operative", mayEdit = true, PaySource(null, privatePay = true), RateHistory(emptyList(), emptyList()),
             rigObj("country" to "GB"), "2026-12-25T10:00:00Z",
         )!!
-        assertEquals(listOf(null, null, "self_employed", true, null), listOf(pay.amount.amount, pay.rateShown, pay.terms.type, pay.canChange, pay.elsewhereMessage))
+        assertEquals(listOf(null, null, "self_employed", true, "Not set"), listOf(pay.amount.amount, pay.rateShown, pay.terms.type, pay.canChange, pay.typeNotSet))
         assertEquals("nothing touched: not refused", Answered<String>(null), payRateRequired(engine, pay, null))
         assertTrue("touched: a rate is asked for", payRateRequired(engine, pay.copy(rateVisitor = pay.rateVisitor!!.copy(openedEmploymentType = "paye")), null)!!.value != null)
 
-        val edit = UserEdit(page.copy(pay = pay), pay = EditPayChange(rate = Answered(180.0)), checksRate = true)
+        // 1.189.0: nobody has chosen their type here, so the first rate goes together with one.
+        val untyped = UserEdit(page.copy(pay = pay), pay = EditPayChange(rate = Answered(180.0)), checksRate = true)
+        assertEquals(UserEditSave.Refused("Choose PAYE or self-employed. The rate is saved together with it.", rateField = true), editor(admin).save(session, untyped))
+        val edit = untyped.copy(pay = EditPayChange(employmentType = "self_employed", rate = Answered(180.0)))
         assertEquals(UserEditSave.Saved(), editor(admin).save(session, edit))
         val rows = admin.db.collection("organizations/${r.org}/operativeDayRateHistory").whereEqualTo("userId", id).get().await().documents
         assertEquals("the same amount as there, and still this company's own", listOf(180.0), rows.map { it.getDouble("dayRate") })
-        assertEquals("180", r.stored(admin.db, engine.payProfilePath(r.org, id)!!)!!["dayRate"].toString().removeSuffix(".0"))
+        val profile = r.stored(admin.db, engine.payProfilePath(r.org, id)!!)!!
+        assertEquals("180" to "self_employed", profile["dayRate"].toString().removeSuffix(".0") to profile.text("employmentType"))
     }
 
     /** RULEBOOK §11: a mobile alone, by an admin and by a manager who looks after operatives; cleared, the field goes. */

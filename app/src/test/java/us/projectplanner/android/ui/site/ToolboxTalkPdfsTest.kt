@@ -10,6 +10,12 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -20,8 +26,13 @@ import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsScheduledTalk
 import us.projectplanner.android.data.HsScheduledTalks
 import us.projectplanner.android.data.HsSignerView
-import us.projectplanner.android.data.HsTalkFacts
+import us.projectplanner.android.data.HsTalkPdf
 import us.projectplanner.android.data.SiteJob
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.LayoutOp
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
 import java.io.File
 import java.io.IOException
 
@@ -30,23 +41,75 @@ import java.io.IOException
 class ToolboxTalkPdfsTest {
     @get:Rule val temp = TemporaryFolder()
 
+    private fun json(text: String) = Json.parseToJsonElement(text).jsonObject
+
+    private val sent = HsTalkPdf.sent(
+        json("""{"id":"TBT-GEN-001","title":"Ladders","isGeneral":true,"trades":[],"purpose":"Why","keyPoints":["One"],"status":"approved","version":2,"source":"library","fileURL":"private"}"""),
+        json("""{"id":"I1","talkId":"TBT-GEN-001","weekCommencingMs":1797811200000}"""),
+        listOf(
+            json("""{"id":"s1","issueId":"I1","userId":"u1","status":"signed","signedAtMs":1796133900000,"signatureImageBase64":"ink"}"""),
+            json("""{"id":"s2","issueId":"I1","userId":"u2","status":"pending","signedAtMs":null}"""),
+        ),
+    )
+    private val people = listOf(json("""{"id":"U1","firstName":"Sam","surname":"Site"}"""))
     private val issue = HsIssueView(
         "I1", "Ladders", "TBT-GEN-001", "General", false, null, null, "21 Dec 2026", null, "awaiting", 1, purpose = "Why", keyPoints = listOf("One"),
-        signers = listOf(HsSignerView("u1", "Sam Site", "Electrician", true, "1 Dec 2026, 14:05")), talkFacts = HsTalkFacts("2", "approved"),
+        signers = listOf(HsSignerView("u1", "Sam Site", "Electrician", true, "1 Dec 2026, 14:05")), talkPdf = sent,
     )
-    private val talk = ToolboxTalkDocument.signed(issue, "High Street")!!
+    private val page = HealthSafetyPage(SiteJob("j1", "project", "P1", "High Street"), operativeMode = false, issues = listOf(issue), rams = emptyList(), others = emptyList(), pdfPeople = people)
+    private val talk = ToolboxTalkDocument.signed(page, issue)!!
     private val file = TalkPdfFile(File("talk.pdf"), 2)
 
     @Test fun aSignedTalkCarriesTheIssuesOwnFacts() {
-        assertEquals(ToolboxTalkDocument("Ladders", "TBT-GEN-001", "General", HsTalkFacts("2", "approved"), "Why", listOf("One"), "High Street", "21 Dec 2026", issue.signers), talk)
-        assertEquals("before signing it: the talk alone", talk.copy(project = null, weekText = null, signers = emptyList()), ToolboxTalkDocument.of(issue))
-        assertEquals(true, ToolboxTalkDocument.signed(issue.copy(customTalk = true), "High Street")!!.custom)
-        assertNull("RAMS, or a talk no longer found", ToolboxTalkDocument.signed(issue.copy(talkFacts = null), "High Street"))
+        assertEquals(ToolboxTalkDocument("Ladders", "TBT-GEN-001", "General", "Why", sent.copy(users = people, projectLabel = "P1"), "21 Dec 2026", issue.signers), talk)
+        assertEquals("before signing it: the talk alone", talk.copy(pdf = HsTalkPdf(sent.talk), weekText = null, signers = emptyList()), ToolboxTalkDocument.of(issue))
+        assertEquals("a job without a number", "High Street", ToolboxTalkDocument.signed(page.copy(job = page.job.copy(jobNumber = "")), issue)!!.pdf.projectLabel)
+        assertEquals(true, ToolboxTalkDocument.signed(page, issue.copy(customTalk = true))!!.custom)
+        assertNull("RAMS, or a talk no longer found", ToolboxTalkDocument.signed(page, issue.copy(talkPdf = null)))
+    }
+
+    /** Point 151 (1.188.0): the page is the rulebook's `toolboxTalkPdfLayout`, given the talk, its week, signatures and people. */
+    @Test fun theRulebookLaysTheTalkOut() = runTest {
+        val asked = mutableListOf<Pair<String, JsonArray>>()
+        var silent: String? = null
+        val engine = object : RulebookEngine {
+            override val state = MutableStateFlow<EngineState>(EngineState.Starting)
+            override suspend fun start() = Unit
+            override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+                asked += function to args
+                val answer: JsonElement? = when (function) {
+                    silent -> null
+                    "toolboxTalkPdfLayout" -> json("""{"page":{"width":595,"height":842},"info":{},"pages":[{"number":1,"ops":[{"kind":"text","x":26,"baseline":44,"size":13,"bold":true,"color":"#FFFFFF","text":"PROJECT"},{"kind":"image","ref":"signature:s1","x":1,"y":2,"w":40,"h":10}]}]}""")
+                    "siteAuditReportTextWidth" -> JsonPrimitive(61.5)
+                    "SITE_AUDIT_REPORT_COLORS" -> json("""{"border":"#EEF0F3"}""")
+                    "toolboxTalkPdfSignatureRef" -> JsonPrimitive("signature:" + args[0].jsonPrimitive.content)
+                    else -> null
+                }
+                return answer?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer(function)
+            }
+            override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args) }
+        }
+        val plan = engine.toolboxTalkPlan(talk.pdf, listOf(40 to 10, null), "Europe/London")!!
+        assertEquals(
+            json(
+                """{"talk":{"id":"TBT-GEN-001","title":"Ladders","isGeneral":true,"trades":[],"purpose":"Why","keyPoints":["One"],"status":"approved","version":2},
+                "issue":{"weekCommencingMs":1797811200000},
+                "signatures":[{"id":"s1","userId":"u1","status":"signed","signedAtMs":1796133900000,"image":{"width":40,"height":10}},{"id":"s2","userId":"u2","status":"pending","signedAtMs":null,"image":null}],
+                "users":[{"id":"U1","firstName":"Sam","surname":"Site"}],"projectLabel":"P1","timeZone":"Europe/London"}""",
+            ),
+            asked.single { it.first == "toolboxTalkPdfLayout" }.second.single(),
+        )
+        assertEquals(LayoutOp.Image("signature:s1", 1.0, 2.0, 40.0, 10.0), plan.layout.pages.single().ops.last())
+        assertEquals(listOf("signature:s1", "signature:s2"), plan.signatureRefs)
+        assertEquals(listOf(61.5) to "#EEF0F3", plan.textWidths to plan.missingPictureFill)
+        for (function in listOf("toolboxTalkPdfLayout", "siteAuditReportTextWidth", "SITE_AUDIT_REPORT_COLORS", "toolboxTalkPdfSignatureRef")) {
+            silent = function
+            assertNull("$function without an answer: no page", engine.toolboxTalkPlan(talk.pdf, listOf(40 to 10, null), "Europe/London"))
+        }
     }
 
     /** The iPhone's page of a talk still scheduled has no "View signed toolbox talk". */
     @Test fun aTalkStillScheduledHasNoSignedTalkToView() {
-        val page = HealthSafetyPage(SiteJob("j1", "project", "P1", "High Street"), operativeMode = false, issues = listOf(issue), rams = emptyList(), others = emptyList())
         assertEquals(talk, ToolboxTalkDocument.toView(page, issue))
         val waiting = page.copy(issues = emptyList(), scheduled = HsScheduledTalks(talks = listOf(HsScheduledTalk(issue, "Ladders", "Scheduled for 17 Dec 2026, 08:00", "1 recipient"))))
         assertNull(ToolboxTalkDocument.toView(waiting, issue))
@@ -78,6 +141,9 @@ class ToolboxTalkPdfsTest {
         name = null
         pdfs.make(talk)
         assertEquals("no file without the rulebook's name", TalkPdf.RulesUnavailable, pdfs.state.value)
+        val noPage = ToolboxTalkPdfs(backgroundScope, { it }) { _, _ -> null }
+        noPage.make(talk)
+        assertEquals("nor without its page", TalkPdf.RulesUnavailable, noPage.state.value)
     }
 
     @Test fun theFileHasTheIPhonesName() {

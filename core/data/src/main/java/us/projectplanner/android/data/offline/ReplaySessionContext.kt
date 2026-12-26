@@ -2,6 +2,9 @@ package us.projectplanner.android.data.offline
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
@@ -67,14 +70,24 @@ interface OpenSessionReads {
  */
 class ReplaySessionContext {
     @Volatile private var open: OpenSessionReads? = null
+    private val organization = MutableStateFlow<String?>(null)
+
+    /** [openOrganizationId], each time it changes: a company that opens is a reason to send what waits for it. */
+    val openOrganization: StateFlow<String?> = organization.asStateFlow()
+
+    /** The session open now, or null. */
+    val session: Session? get() = open?.session
 
     fun opened(reads: OpenSessionReads) {
         open = reads
+        organization.value = reads.session.organizationId
     }
 
     /** Only the session that registered [reads] is removed (a newer one stays). */
     fun closed(reads: OpenSessionReads) {
-        if (open === reads) open = null
+        if (open !== reads) return
+        open = null
+        organization.value = null
     }
 
     /**

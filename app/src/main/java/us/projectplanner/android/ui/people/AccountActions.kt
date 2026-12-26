@@ -13,6 +13,7 @@ import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.MarkEmailUnread
 import androidx.compose.material.icons.rounded.WorkspacePremium
+import us.projectplanner.android.data.SignUpPerson
 import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -252,6 +253,7 @@ class AccountActionsController(
 
     override fun resendSignUpEmail() {
         val page = loaded.value ?: return
+        val id = page.person.text("id") ?: return
         val email = page.person.text("email")?.trim()?.ifEmpty { null } ?: return
         val resending = signUp ?: return
         val row = ui.value.signUpEmail ?: return
@@ -260,7 +262,7 @@ class AccountActionsController(
             var passedOn = false
             // Once started it finishes, as the iPhone's; the page left meanwhile, a failure is told over the page the person is on.
             val problem = withContext(NonCancellable) {
-                signUpProblem(resending.resendSignUpEmail(session, email) { passedOn = true }).also { why -> if (!passedOn) tellIfLeft(page, why, null) }
+                signUpProblem(resending.resendSignUpEmail(session, SignUpPerson(id, email)) { passedOn = true }).also { why -> if (!passedOn) tellIfLeft(page, why, null) }
             }
             Feedback.saved(problem == null)
             it.copy(note = problem ?: words.signUpSent(email, row), unsent = null)

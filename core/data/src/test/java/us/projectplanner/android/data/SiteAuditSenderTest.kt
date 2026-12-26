@@ -93,7 +93,8 @@ class SiteAuditSenderTest {
         "detectUploadContentType" to { _ -> text("image/jpeg") },
         "uploadAllowed" to { a ->
             val kind = a[0].jsonObject["kind"]!!.jsonPrimitive.content
-            if (kind == "site_audit_photo" && a[0].jsonObject["sizeBytes"]!!.jsonPrimitive.long > cap) obj("allowed" to JsonPrimitive(false), "reason" to text("size"), "message" to text("This file is too large."))
+            if (kind == "personal_site_audit") obj("allowed" to JsonPrimitive(true), "contentType" to text("image/jpeg"))
+            else if (kind == "site_audit_photo" && a[0].jsonObject["sizeBytes"]!!.jsonPrimitive.long > cap) obj("allowed" to JsonPrimitive(false), "reason" to text("size"), "message" to text("This file is too large."))
             else if (kind == "site_audit_photo") obj("allowed" to JsonPrimitive(true), "contentType" to text("image/jpeg"))
             else obj("allowed" to JsonPrimitive(false), "reason" to text("kind"), "message" to text("wrong kind $kind"))
         },
@@ -114,6 +115,11 @@ class SiteAuditSenderTest {
                 draft["date"]!!.jsonPrimitive.content.length != 10 -> text("Enter a valid audit date.")
                 else -> JsonNull
             }
+        },
+        "PERSONAL_SITE_AUDITS_COLLECTION" to { _ -> text("personalSiteAudits") },
+        "personalSiteAuditWriteFields" to { a ->
+            val i = a[0].jsonObject
+            if (builds) obj("ownerUserId" to i["ownerUserId"]!!, "jobName" to i["draft"]!!.jsonObject["jobName"]!!, "items" to i["draft"]!!.jsonObject["items"]!!) else JsonNull
         },
         "siteAuditFieldLimitError" to { a ->
             a[0].jsonObject.entries.firstOrNull { (_, v) -> v.jsonPrimitive.content.length > 20 }?.let { text("${it.key} is too long.") } ?: JsonNull
@@ -301,6 +307,57 @@ class SiteAuditSenderTest {
         r.online.value = true
         assertEquals(SiteAuditSendState.Saved, r.state())
         assertEquals(1, r.sink.committed.size)
+    }
+
+    private fun photoFile() = File.createTempFile("photo", ".jpg").apply { deleteOnExit(); writeBytes(byteArrayOf(-1, -40, -1, -32)) }
+
+    /** A personal audit as [PersonalSiteAuditEditor] hands it over. */
+    private val personal = SiteAuditDraft(
+        "A1", "General", "2026-12-24", "Pat Paye", SiteAuditDraftJob("", PERSONAL_AUDIT, "J-1", "Shop"), "",
+        listOf(SiteAuditDraftItem("I1", "", "camera.jpg", takenAtMs = 7_000, place = 0, title = "Door"), SiteAuditDraftItem("I2", "", "camera.jpg", takenAtMs = 8_000, place = 1, title = "Window")),
+        nextPlace = 2, updatedAtMs = 4_000, createdAtMs = 4_000, submittedAtMs = 4_000,
+    )
+
+    /** 1.190.0, point 64 (`site_audit.submit`): a personal audit waits with its photos and goes to its owner's own place. */
+    @Test fun aPersonalAuditWaitsForASignalAndIsWrittenOnceAsItsOwn() = runTest {
+        // Whoever may not add job audits may still keep their own.
+        mayAdd = JsonPrimitive(false)
+        val r = Rig(this, online = false)
+        val picked = personal.items.associate { it.id to photoFile() }
+        assertTrue(r.sender.keepPersonal(session, personal, picked))
+        assertEquals(SiteAuditSendState.Waiting, r.state())
+        assertEquals("counted at sign-out", 1, r.sender.waiting.value)
+        assertTrue("the form's own photos stay with the form", picked.values.all { it.exists() })
+        assertEquals(SiteAuditForReport.Gone, r.sender.forReport(session, "A1", ::photoFile))
+        r.online.value = true
+        assertEquals(SiteAuditSendState.Saved, r.state())
+        val names = listOf("organizations/org1/siteAudits/personal/A1/u1_4000.jpg", "organizations/org1/siteAudits/personal/A1/u1_4001.jpg")
+        assertEquals(names, r.objects.puts)
+        val (path, fields) = r.sink.committed.single().single()
+        assertEquals("organizations/org1/personalSiteAudits/A1", path)
+        assertEquals("the moment it was made", "TIMESTAMP(4000)", fields!!["createdAt"])
+        assertEquals(listOf("u1", "Shop", "u1", "android"), listOf("ownerUserId", "jobName", "updatedBy", "updatedFrom").map { fields[it] })
+        assertEquals(names, (fields["items"] as List<*>).map { (it as Map<*, *>)["imagePath"] })
+        assertEquals(emptyList<SiteAuditDraft>(), r.kept())
+    }
+
+    /** Its answer was lost, or it is discarded: never written twice, and its photos go only if it was never saved. */
+    @Test fun aPersonalAuditIsNeverWrittenTwiceAndDiscardTakesItsPhotos() = runTest {
+        val r = Rig(this)
+        r.sink.docs["organizations/org1/personalSiteAudits/A1"] = obj("ownerUserId" to text("u1"))
+        r.sender.keepPersonal(session, personal, personal.items.associate { it.id to photoFile() })
+        assertEquals(SiteAuditSendState.Saved, r.state())
+        assertTrue(r.sink.committed.flatten().isEmpty())
+        builds = false
+        r.sink.docs.clear()
+        r.sender.keepPersonal(session, personal.copy(id = "A2"), personal.items.associate { it.id to photoFile() })
+        assertEquals(SiteAuditSendState.NotSent(), r.state("A2"))
+        assertEquals(listOf("A2"), r.kept().map { it.id })
+        r.sender.discard(session, "A2")
+        assertEquals(listOf("organizations/org1/siteAudits/personal/A2/u1_4000.jpg", "organizations/org1/siteAudits/personal/A2/u1_4001.jpg"), r.objects.deletes)
+        // A photo that could not be copied: none of it is kept, and the form still has it all.
+        assertEquals(false, r.sender.keepPersonal(session, personal.copy(id = "A3"), mapOf("I1" to photoFile(), "I2" to File("/nowhere/at/all.jpg"))))
+        assertEquals(emptyList<SiteAuditDraft>(), r.kept())
     }
 
     /** The app was closed meanwhile: opening it again as that person sends what waits, and leaves a draft being written alone. */

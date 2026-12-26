@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -39,6 +40,7 @@ import us.projectplanner.android.data.OwnNote
 import us.projectplanner.android.data.OwnTimesheetNotes
 import us.projectplanner.android.data.OwnTimesheetRevisions
 import us.projectplanner.android.data.OwnTimesheetSaver
+import us.projectplanner.android.data.NotSavedNotice
 import us.projectplanner.android.data.NoticePages
 import us.projectplanner.android.data.PayData
 import us.projectplanner.android.data.PayLoad
@@ -67,6 +69,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.TimesheetAmountEditLists
 import us.projectplanner.android.rulebook.englishDayKeyText
 import us.projectplanner.android.rulebook.payeCustomRange
+import us.projectplanner.android.rulebook.payeRangeButtonLabel
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.nav.OpenPages
 import us.projectplanner.android.ui.nav.StartsAgain
@@ -95,6 +98,7 @@ import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 import us.projectplanner.android.data.RevisionOutcome
+import us.projectplanner.android.data.TimesheetNotSaved
 import us.projectplanner.android.data.TimesheetRevisions
 import us.projectplanner.android.data.startedAgain
 
@@ -115,6 +119,7 @@ class PayViewModel @Inject constructor(
     private val entriesSaver: OwnTimesheetEntriesSaver,
     private val ownRevisions: OwnTimesheetRevisions,
     private val ownNotes: OwnTimesheetNotes,
+    private val notSaved: TimesheetNotSaved,
     private val fetcher: StoredFileFetcher,
     @ApplicationContext private val context: Context,
 ) : ViewModel(), StartsAgain {
@@ -324,6 +329,9 @@ class PayViewModel @Inject constructor(
 
     /** A day of Custom date range in the rulebook's words, "17 Dec 2026" (`englishDayKeyText` `dayShortMonthYear`); null with no answer. */
     suspend fun dayText(dayKey: String): String? = engine?.englishDayKeyText(dayKey, "dayShortMonthYear")?.takeIf(String::isNotBlank)
+
+    /** The words on Custom date range's button, "View Price work" (`payeRangeButtonLabel`); null with no answer. */
+    suspend fun rangeButtonLabel(kind: String): String? = engine?.payeRangeButtonLabel(kind)?.takeIf(String::isNotBlank)
 
     /** The rulebook's claim words for [kind]; null when the engine had no answer. */
     suspend fun claimWords(kind: String): ClaimWords? = engine?.let { ClaimWords.load(it, kind) }
@@ -717,6 +725,13 @@ class PayViewModel @Inject constructor(
     /** The timesheet page: the sheet [documentId] of [personId] ([PayData.sheet]). */
     fun sheet(documentId: String, personId: String, start: String?, end: String?): StateFlow<PageState<SheetDetail>> =
         state("sheet|$documentId|$personId|$start|$end") { it.sheet(documentId, personId, start, end) }.also { reviewSaves.page(documentId, it) }
+
+    /** What saves of the sheet [documentId] could not keep, until it is closed ([closeNotSaved]) or saved (rulebook 1.190.0, point 41). */
+    fun notSaved(documentId: String): Flow<NotSavedNotice?> = session?.let { notSaved.notice(it, documentId) } ?: flowOf(null)
+
+    fun closeNotSaved(documentId: String) {
+        session?.let { notSaved.close(it, documentId) }
+    }
 
     /** The live state of one page, made once per [key] (a page and its arguments). */
     @Suppress("UNCHECKED_CAST")

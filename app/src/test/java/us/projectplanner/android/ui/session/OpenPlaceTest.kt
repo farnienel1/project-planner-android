@@ -32,6 +32,7 @@ class OpenPlaceTest {
             !go.await() -> RuleAnswer.NoAnswer("no rules")
             function == "taskViewerRole" -> RuleAnswer.Value(JsonObject(mapOf("role" to JsonPrimitive("manager"))))
             function == "effectivePermissions" -> RuleAnswer.Value(args[0])
+            function == "isOrganizationSuperAdmin" -> RuleAnswer.Value(JsonPrimitive(false))
             function == "navigationPages" -> RuleAnswer.Value(JsonArray(emptyList()))
             else -> RuleAnswer.NoAnswer("not here: $function")
         }

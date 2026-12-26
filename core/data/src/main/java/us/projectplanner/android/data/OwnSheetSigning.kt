@@ -52,6 +52,8 @@ data class SignPage(
     val request: OwnSignRequest,
     /** The sheet and bookings those figures are of: kept as they were when the page opened, for the save to compare. */
     val shown: SignShown,
+    /** [SheetLabour.Ready.rateNote]: read before signing; it stops nothing. */
+    val rateNote: String? = null,
 )
 
 /** What stands at the bottom of the person's own sheet (iOS `MyTimesheetView`). */
@@ -128,6 +130,7 @@ class OwnSheetSigning(private val engine: RulebookEngine, private val timeZone: 
             changes = changes.takeIf { it.rows.isNotEmpty() },
             request = request,
             shown = SignShown(sheet, engine.signedTimesheetBookingRecord(liveLines, bookings) ?: return null),
+            rateNote = labour.rateNote,
         )
     }
 

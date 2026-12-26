@@ -16,11 +16,31 @@ class SignedOutNotice @Inject constructor() {
     private val text = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = text.asStateFlow()
 
-    fun say(message: String) {
-        text.value = message
+    private var reason: String? = null
+    private var kept: String? = null
+
+    @Synchronized fun say(message: String) {
+        reason = message
+        show()
     }
 
-    fun clear() {
-        text.value = null
+    /**
+     * Under the reason: that changes of theirs stay on this phone, and until when (`waitingChangesKeptText`, RULEBOOK §2
+     * "Signed out by the app"). The first one said for a sign-out stands. Null (none, or no answer): nothing is added.
+     */
+    @Synchronized fun sayKept(text: String?) {
+        if (kept != null) return
+        kept = text
+        show()
+    }
+
+    @Synchronized fun clear() {
+        reason = null
+        kept = null
+        show()
+    }
+
+    private fun show() {
+        text.value = listOfNotNull(reason, kept).joinToString("\n\n").ifEmpty { null }
     }
 }

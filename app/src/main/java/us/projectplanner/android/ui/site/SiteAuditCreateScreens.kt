@@ -411,7 +411,7 @@ fun SiteAuditCreateScreen(
     val report by remember(maker) { maker?.ui ?: MutableStateFlow(SiteAuditReportUi()) }.collectAsStateWithLifecycle()
     // iOS "Submit & generate PDF": made at once, from the photos on the phone, while they upload; not once they have gone.
     // A changed audit is saved by then: from what the server has.
-    val submitted = draft?.id?.takeIf { ui.step == SiteAuditStep.Submitted && (!ui.sent || ui.opened != null) }
+    val submitted = draft?.takeIf { !it.personal }?.id?.takeIf { ui.step == SiteAuditStep.Submitted && (!ui.sent || ui.opened != null) }
     LaunchedEffect(submitted, maker) {
         if (submitted != null && report == SiteAuditReportUi()) maker?.make { viewModel.forReport(session, shared, submitted, ui.opened) }
     }
@@ -1041,7 +1041,7 @@ private fun SubmittedPage(draft: SiteAuditDraft, state: SiteAuditSendState?, sen
                         if (why != null) Text(why, style = MaterialTheme.typography.bodyMedium, color = PPInk.RedText, modifier = Modifier.spokenWhenItAppears().testTag("siteAuditSubmitted.error"))
                     }
                     if (dropped != null) Text(dropped, style = MaterialTheme.typography.bodyMedium, color = PPInk.RedText, modifier = Modifier.testTag("siteAuditSubmitted.dropped"))
-                    if (!changed && (!saved || report.made == null)) Text(stringResource(if (saved) R.string.site_audit_open_note else R.string.site_audit_kept_note), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
+                    if (!changed && (!saved || report.made == null) && !(saved && draft.personal)) Text(stringResource(if (saved) R.string.site_audit_open_note else R.string.site_audit_kept_note), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
                 }
             }
         }
@@ -1049,9 +1049,10 @@ private fun SubmittedPage(draft: SiteAuditDraft, state: SiteAuditSendState?, sen
         item {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 // Once it is saved and its photos have left the phone, a PDF that was not made here is shared from the audit's page.
-                if (changed || !saved || report.made != null || report.preparing) SharePdfButton(report, if (changed) R.string.hsp_failed else R.string.site_audit_pdf_failed, send.sharePdf)
+                if (!draft.personal && (changed || !saved || report.made != null || report.preparing)) SharePdfButton(report, if (changed) R.string.hsp_failed else R.string.site_audit_pdf_failed, send.sharePdf)
                 // Done goes back to the changed audit's own page.
-                if (saved && !changed) Button(onClick = send.open, modifier = Modifier.fillMaxWidth().testTag("siteAuditSubmitted.open")) { Text(stringResource(R.string.site_audit_open)) }
+                // A personal one is under Site audits > Personal, with its PDF.
+                if (saved && !changed && !draft.personal) Button(onClick = send.open, modifier = Modifier.fillMaxWidth().testTag("siteAuditSubmitted.open")) { Text(stringResource(R.string.site_audit_open)) }
                 if (state is SiteAuditSendState.NotSent) {
                     Button(onClick = send.retry, modifier = Modifier.fillMaxWidth().testTag("siteAuditSubmitted.retry")) { Text(stringResource(R.string.site_audit_retry_upload)) }
                 }

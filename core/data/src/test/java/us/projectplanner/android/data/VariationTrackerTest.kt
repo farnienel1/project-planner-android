@@ -76,6 +76,7 @@ class VariationTrackerTest {
             }
             JsonPrimitive("${row["voNumber"]!!.jsonPrimitive.content} is $label and locked. Submitted and closed variations keep their numbers. They cannot be moved.$help")
         },
+        "variationHoursText" to { a -> JsonPrimitive((a[0] as JsonPrimitive).content + " written") },
         "variationDateText" to { a -> if (a[0] is JsonNull) JsonPrimitive("") else JsonPrimitive("15 Nov 2026") },
         "VARIATION_ORDER_LOCKED_MESSAGE" to { _ -> JsonPrimitive(lockedMessage) },
         "VARIATION_UNLOCK_ORDER_BUTTON_LABEL" to { _ -> JsonPrimitive("Unlock order") },
@@ -148,7 +149,7 @@ class VariationTrackerTest {
     @Test fun theHeaderIsTheRulebooksTotals() = runTest {
         val t = build()!!
         assertEquals(3, t.count)
-        assertEquals(7.5, t.hours, 0.0)
+        assertEquals("7.5 written", t.hours)
         assertEquals(2, t.materials)
         assertEquals(1, t.evidence)
     }
@@ -238,7 +239,7 @@ class VariationTrackerTest {
     }
 
     @Test fun noRulebookAnswerIsNoPage() = runTest {
-        for (name in listOf("isJobManager", "canRenumberVariations", "variationRenumberPlan", "variationPinnedMoveText", "variationDateText", "VARIATION_TRACKER_NUMBER_NOTE")) {
+        for (name in listOf("isJobManager", "canRenumberVariations", "variationRenumberPlan", "variationPinnedMoveText", "variationDateText", "variationHoursText", "VARIATION_TRACKER_NUMBER_NOTE")) {
             assertNull(name, build(e = engine(silent = setOf(name))))
         }
     }

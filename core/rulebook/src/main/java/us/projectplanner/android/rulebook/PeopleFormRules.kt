@@ -6,11 +6,10 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.doubleOrNull
 
 // Edit user's access and the Add user form (1.128.0, web P226, P227, P229–P231; RULEBOOK §11). Web
 // lib/canonical/userForms.ts (`editUserAccess`, `INVITE_EMAIL_PATTERN`, `inviteEmailValid`, `inviteDetailsError`,
-// `addUserLeaveDays`, `addUserDefaultLineManagers`, `invitePlaceholderUserCreateFields`, `operativeCreatedNotices`) and
+// `addUserLeaveDaysCheck`, `addUserDefaultLineManagers`, `invitePlaceholderUserCreateFields`, `operativeCreatedNotices`) and
 // staffTrade.ts (`STAFF_TRADE_TYPES`, `staffTradeComplete`).
 //
 // iOS twins: none yet (iOS hand-off 1.128.0). Until iOS syncs, iOS decides these in Swift: `UserStore.canOpenEditProfile`
@@ -26,8 +25,6 @@ private fun args(vararg values: JsonElement) = JsonArray(values.toList())
 private fun JsonElement?.asText(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
 
 private fun JsonElement?.asBool(): Boolean? = (this as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
-
-private fun JsonElement?.asNumber(): Double? = (this as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
 
 private fun JsonElement?.asTexts(): List<String>? =
     (this as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return null }
@@ -226,16 +223,14 @@ suspend fun RulebookEngine.inviteNeedsTrade(level: String): Boolean? = answer("i
 // MARK: Around the save (P231)
 
 /**
- * `addUserLeaveDays(typed, { daysPerYear })`: the leave days a new person (an invite or a ghost) is stored with — the
- * figure typed, at most 366; blank, 0 or words are the organisation's default [orgDaysPerYear]. iOS:
- * `AddUserView.parseAnnualLeaveDaysForInvite`.
+ * `addUserLeaveDaysCheck(typed, { daysPerYear })` (1.188.0, point 136): a person's own days of leave a year, asked before an
+ * invite, a ghost or Edit user is saved. Less than 0 and more than 365 are refused in the words of the company's own
+ * setting ([annualLeaveDaysPerYearCheck]); 0 is allowed for a person; blank or words are the company's days
+ * [orgDaysPerYear]. Null: no answer. iOS has no wrapper yet (`AddUserView.parseAnnualLeaveDaysForInvite`).
  */
-suspend fun RulebookEngine.addUserLeaveDays(typed: String, orgDaysPerYear: Double?): Double? =
-    answer(
-        "addUserLeaveDays",
-        JsonPrimitive(typed),
-        JsonObject(mapOf("daysPerYear" to (orgDaysPerYear?.let(::JsonPrimitive) ?: JsonNull))),
-    ).asNumber()
+suspend fun RulebookEngine.addUserLeaveDaysCheck(typed: String, orgDaysPerYear: Double?): LeaveDaysCheck? = readLeaveDaysCheck(
+    answer("addUserLeaveDaysCheck", JsonPrimitive(typed), JsonObject(mapOf("daysPerYear" to (orgDaysPerYear?.let(::JsonPrimitive) ?: JsonNull)))),
+)
 
 /**
  * `addUserDefaultLineManagers(viewer, { level, ghost })`: the line managers Add user starts with (a manager adding an

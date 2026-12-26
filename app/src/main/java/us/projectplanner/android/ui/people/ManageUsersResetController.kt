@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.data.AuthResult
 import us.projectplanner.android.data.SignUpEmailResult
+import us.projectplanner.android.data.SignUpPerson
 import us.projectplanner.android.ui.feedback.Feedback
 
 /** The two emails a row of Manage users can send: the purple key and the blue envelope (iOS `ManageUserRowView`). Display only. */
@@ -49,7 +50,7 @@ class ManageUsersResetController(
     offered: Flow<Set<String>>,
     private val reset: suspend (userId: String) -> AuthResult,
     signUpOffered: Flow<Set<String>>,
-    private val signUp: suspend (email: String, passedOn: () -> Unit) -> SignUpEmailResult,
+    private val signUp: suspend (person: SignUpPerson, passedOn: () -> Unit) -> SignUpEmailResult,
     private val online: StateFlow<Boolean>,
     private val words: RowResetWords,
     sharing: SharingStarted = SharingStarted.WhileSubscribed(5_000),
@@ -73,7 +74,7 @@ class ManageUsersResetController(
     fun resendSignUp(id: String, email: String, name: String) = once(id, email, name, passwordReset = false, { it.signUpOffered }) { address ->
         // Asked again meanwhile, from Edit user: the answer is told there.
         var passedOn = false
-        when (val result = signUp(address) { passedOn = true }) {
+        when (val result = signUp(SignUpPerson(id, address)) { passedOn = true }) {
             SignUpEmailResult.Sent -> Answer(true, words.signUpSent(address), passedOn)
             SignUpEmailResult.Offline -> Answer(false, words.offline(), passedOn)
             SignUpEmailResult.RulesUnavailable -> Answer(false, words.rules, passedOn)

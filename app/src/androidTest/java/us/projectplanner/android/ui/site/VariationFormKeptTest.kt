@@ -28,7 +28,6 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.AttachmentOutcome
 import us.projectplanner.android.data.AttachmentPlace
 import us.projectplanner.android.data.AttachmentUploads
-import us.projectplanner.android.data.MaterialSuggestions
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteJob
 import us.projectplanner.android.data.SiteState
@@ -101,7 +100,7 @@ class VariationFormKeptTest {
         openCount = 0, hours = "0", cost = null, jobStoredName = "Station Road",
     )
     private fun controller() = VariationEditorController(
-        Silent, Unused, MaterialSuggestions(Silent), MainScope(), session,
+        Silent, Unused, MainScope(), session,
         VariationEvidenceTools(Unused, Unused, Unused, AttachmentIntake(Unused, "variation_evidence", { _, _ -> LocationStrip.Clean }, "location", Dispatchers.IO)),
     )
 

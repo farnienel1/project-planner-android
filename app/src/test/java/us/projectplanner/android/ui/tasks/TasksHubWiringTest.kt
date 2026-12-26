@@ -2,7 +2,6 @@ package us.projectplanner.android.ui.tasks
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -29,6 +28,7 @@ import us.projectplanner.android.data.LeaveDecisionKind
 import us.projectplanner.android.data.LeaveDecisionResult
 import us.projectplanner.android.data.LeaveDeciding
 import us.projectplanner.android.data.LeaveRecordWords
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.OrganizationData
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.TaskBoardState
@@ -37,12 +37,14 @@ import us.projectplanner.android.data.TaskSave
 import us.projectplanner.android.data.TaskSlice
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.LeaveRowStatusAnswer
+import us.projectplanner.android.rulebook.NewTaskJob
+import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.leave.LeaveApprovalsUi
 import us.projectplanner.android.ui.leave.LeaveDecisionsController
 import javax.inject.Provider
 
 /**
- * The Tasks hub from its lists to what a tap does, through [TasksHubViewModel]: a card's button, the complete step kept and
+ * The Tasks hub from its lists to what a tap does, through [TasksHubViewModel]: New task, a card's button, the complete step kept and
  * closed, and "Annual leave approvals" with its buttons. The rulebook's answers are `tasks-controller-canned.json`'s; the
  * tasks, the leave waiting, the writes and the decisions are fakes.
  */
@@ -61,7 +63,7 @@ class TasksHubWiringTest {
             offered += record
             return Answered(LeaveDecisionKind.REQUEST)
         }
-        override suspend fun decide(session: Session, basis: LeaveDecisionBasis, recordId: String, decision: LeaveDecision): LeaveDecisionResult {
+        override suspend fun decide(session: Session, basis: LeaveDecisionBasis, recordId: String, decision: LeaveDecision, seen: JsonObject?): LeaveDecisionResult {
             decided += recordId to decision
             return LeaveDecisionResult.Saved
         }
@@ -99,16 +101,16 @@ class TasksHubWiringTest {
     )
     private val request = obj("id" to "h1", "userId" to "ollie")
 
-    private inner class Rig(test: TestScope) {
+    private inner class Rig(test: TestScope, board: TaskBoardState.Ready = this@TasksHubWiringTest.board, extra: List<JsonObject> = emptyList()) {
         val editing = TaskEditControllerTest.FakeEditing()
         val deciding = Deciding()
         val leave = MutableStateFlow<LeaveApprovalsState>(LeaveApprovalsState.Loading)
-        private val hub: Flow<TaskHubState> = MutableStateFlow(TaskHubState.Ready(board, "everyone", TaskSlice(emptyMap(), emptyMap()), tasks))
+        val hub = MutableStateFlow<TaskHubState>(hubOf(board))
         private fun <T> never() = Provider<T> { error("only the app's own open makes these") }
         val model = TasksHubViewModel(NoFilters, never(), never(), never())
 
         init {
-            val engine = TaskEditControllerTest.Canned(canned["calls"]!!.jsonArray.map { it.jsonObject })
+            val engine = TaskEditControllerTest.Canned(canned["calls"]!!.jsonArray.map { it.jsonObject } + extra)
             val scope = test.backgroundScope
             model.open(
                 session, engine, { hub }, leave,
@@ -118,10 +120,92 @@ class TasksHubWiringTest {
             // The page is on screen.
             scope.launch(UnconfinedTestDispatcher(test.testScheduler)) { model.cardActions.collect {} }
             scope.launch(UnconfinedTestDispatcher(test.testScheduler)) { model.approvals.collect {} }
+            scope.launch(UnconfinedTestDispatcher(test.testScheduler)) { model.newTaskJobs.collect {} }
         }
 
         val decisions get() = model.decisions.value!!
         val completing get() = model.controller.value!!.complete.value
+    }
+
+    private fun hubOf(board: TaskBoardState.Ready) = TaskHubState.Ready(board, "everyone", TaskSlice(emptyMap(), emptyMap()), tasks)
+
+    private fun rows(name: String) = canned["refs"]!!.jsonObject[name]!!.jsonArray.map { it.jsonObject }
+    private fun job(collection: String, id: String, number: String, site: String) =
+        JsonObject(obj("id" to id, "collection" to collection, "jobNumber" to number, "siteName" to site) + ("isLive" to JsonPrimitive(true)))
+
+    /** `newTaskJobs` as the packed rulebook answers it for these two jobs (`NewTaskRulesTest` asks the real one). */
+    private val offered = Json.parseToJsonElement(
+        """{"function":"newTaskJobs","args":[{"projects":[{"id":"J1","jobNumber":"P-104","siteName":"High Street","isLive":true}],
+           "smallWorks":[{"id":"J1","jobNumber":"S-9","siteName":"Mill Lane","isLive":true}]}],
+           "answer":[{"id":"J1","kind":"project","code":"P-104","name":"High Street","label":"Project · P-104 High Street"},
+           {"id":"J1","kind":"smallWorks","code":"S-9","name":"Mill Lane","label":"Small works · S-9 Mill Lane"}]}""",
+    ).jsonObject
+    private val withJobs = board.copy(
+        everyJob = listOf(job("smallWorks", "J1", "S-9", "Mill Lane"), job("projects", "J1", "P-104", "High Street")),
+        managerRows = rows("managers"), operativeRows = rows("operatives"), roster = rows("roster"),
+    )
+
+    /** RULEBOOK 1.188.0 (point 169): New task on the Tasks page asks which job first, then is the same form as on that job's page. */
+    @Test fun newTaskIsForTheJobPickedOfThoseTheRulebookOffers() = runTest(UnconfinedTestDispatcher()) {
+        val rig = Rig(this, withJobs, listOf(offered))
+        assertNull(rig.model.newTaskJobs.value)
+        rig.model.newTask()
+        val jobs = (rig.model.newTaskJobs.value as PageState.Ready).value
+        assertEquals(listOf("Project · P-104 High Street", "Small works · S-9 Mill Lane"), jobs.map { it.label })
+        rig.model.closeJobs()
+        assertNull("Back: no task", rig.model.newTaskJobs.value)
+        assertNull(rig.model.controller.value!!.form.value)
+        rig.model.newTask()
+        rig.model.pickJob(jobs[1])
+        assertNull(rig.model.newTaskJobs.value)
+        val form = rig.model.controller.value!!.form.value!!
+        assertEquals("J1", form.draft.locationId)
+        assertEquals("the small work, whose id a project has too", "S-9 Mill Lane", form.jobLine)
+
+        // Android closes the app with the form open: it comes back; the page closing takes it away.
+        val kept = rig.model.filled()!!
+        rig.model.startAgain()
+        assertNull(rig.model.controller.value!!.form.value)
+        rig.model.reopen(kept)
+        val back = rig.model.controller.value!!.form.value!!
+        assertEquals("still the small work", "J1" to "S-9 Mill Lane", back.draft.locationId to back.jobLine)
+        assertEquals("and again", kept, rig.model.filled())
+    }
+
+    /** Nothing offered is "no jobs" only once every job was read. */
+    @Test fun jobsStillComingOrNotReadAreNotNoJobs() = runTest(UnconfinedTestDispatcher()) {
+        val none = Json.parseToJsonElement("""{"function":"newTaskJobs","args":[{"projects":[],"smallWorks":[]}],"answer":[]}""").jsonObject
+        val rig = Rig(this, withJobs.copy(everyJob = emptyList(), moreJobsToCome = true, jobsUnread = NotRead.WAITING), listOf(none, offered))
+        rig.model.newTask()
+        assertEquals("more may come", PageState.Loading, rig.model.newTaskJobs.value)
+        rig.hub.value = hubOf(withJobs.copy(moreJobsToCome = true))
+        assertEquals("what has come is offered", 2, (rig.model.newTaskJobs.value as PageState.Ready).value.size)
+        for (why in listOf(NotRead.FAILED, NotRead.WAITING, null)) {
+            rig.hub.value = hubOf(withJobs.copy(everyJob = emptyList(), jobsUnread = why))
+            assertEquals(PageState.Ready(emptyList<NewTaskJob>(), unread = why), rig.model.newTaskJobs.value)
+        }
+    }
+
+    /** No answer: "Couldn't load the rules", and Try again asks again. */
+    @Test fun withoutTheRulesNoJobIsOffered() = runTest(UnconfinedTestDispatcher()) {
+        val rig = Rig(this, withJobs)
+        rig.model.newTask()
+        assertEquals(PageState.RulesUnavailable, rig.model.newTaskJobs.value)
+    }
+
+    /** As on a job's page (known issue #1400): the form opened before the people lists came gets them. */
+    @Test fun theOpenNewTaskGetsThePeopleListsFromTheHub() = runTest(UnconfinedTestDispatcher()) {
+        val nobody = listOf(
+            """{"function":"newTaskAssignees","args":[{"email":null,"managers":[],"operatives":[]}],"answer":{"managerIds":[],"operativeIds":[]}}""",
+            """{"function":"taskAssigneeCandidates","args":[{"managers":[],"operatives":[],"roster":${canned["refs"]!!.jsonObject["roster"]}}],"answer":{"managerIds":[],"operativeIds":[],"goneIds":[],"leftovers":[]}}""",
+        ).map { Json.parseToJsonElement(it).jsonObject }
+        val rig = Rig(this, withJobs.copy(managerRows = emptyList(), operativeRows = emptyList()), nobody + offered)
+        rig.model.newTask()
+        rig.model.pickJob((rig.model.newTaskJobs.value as PageState.Ready).value.first())
+        fun form() = rig.model.controller.value!!.form.value!!
+        assertTrue(form().waitsForPeople)
+        rig.hub.value = hubOf(withJobs.copy(listsLoaded = true))
+        assertEquals(listOf("m1") to listOf("op1"), form().managers.map { it.id } to form().operatives.map { it.id })
     }
 
     /** Without the ask a card has no buttons at all. */
