@@ -28,6 +28,7 @@ import us.projectplanner.android.data.LeaveDecisionKind
 import us.projectplanner.android.data.LeaveDecisionResult
 import us.projectplanner.android.data.LeaveDeciding
 import us.projectplanner.android.data.LeaveRecordWords
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.OrganizationData
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.TaskBoardState
@@ -36,6 +37,7 @@ import us.projectplanner.android.data.TaskSave
 import us.projectplanner.android.data.TaskSlice
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.LeaveRowStatusAnswer
+import us.projectplanner.android.rulebook.NewTaskJob
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.leave.LeaveApprovalsUi
 import us.projectplanner.android.ui.leave.LeaveDecisionsController
@@ -165,7 +167,23 @@ class TasksHubWiringTest {
         rig.model.startAgain()
         assertNull(rig.model.controller.value!!.form.value)
         rig.model.reopen(kept)
-        assertEquals("J1", rig.model.controller.value!!.form.value?.draft?.locationId)
+        val back = rig.model.controller.value!!.form.value!!
+        assertEquals("still the small work", "J1" to "S-9 Mill Lane", back.draft.locationId to back.jobLine)
+        assertEquals("and again", kept, rig.model.filled())
+    }
+
+    /** Nothing offered is "no jobs" only once every job was read. */
+    @Test fun jobsStillComingOrNotReadAreNotNoJobs() = runTest(UnconfinedTestDispatcher()) {
+        val none = Json.parseToJsonElement("""{"function":"newTaskJobs","args":[{"projects":[],"smallWorks":[]}],"answer":[]}""").jsonObject
+        val rig = Rig(this, withJobs.copy(everyJob = emptyList(), moreJobsToCome = true, jobsUnread = NotRead.WAITING), listOf(none, offered))
+        rig.model.newTask()
+        assertEquals("more may come", PageState.Loading, rig.model.newTaskJobs.value)
+        rig.hub.value = hubOf(withJobs.copy(moreJobsToCome = true))
+        assertEquals("what has come is offered", 2, (rig.model.newTaskJobs.value as PageState.Ready).value.size)
+        for (why in listOf(NotRead.FAILED, NotRead.WAITING, null)) {
+            rig.hub.value = hubOf(withJobs.copy(everyJob = emptyList(), jobsUnread = why))
+            assertEquals(PageState.Ready(emptyList<NewTaskJob>(), unread = why), rig.model.newTaskJobs.value)
+        }
     }
 
     /** No answer: "Couldn't load the rules", and Try again asks again. */

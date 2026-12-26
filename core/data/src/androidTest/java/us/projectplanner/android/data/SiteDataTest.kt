@@ -173,6 +173,9 @@ class SiteDataTest {
         unreadIsNotEmpty("Projects", jobs) { w ->
             (WorksListData(engine, w.org, w.listener, w.session, "projects", w.scope, nowMs = now).list.first { it !is WorksListState.Loading } as WorksListState.Ready).unread
         }
+        unreadIsNotEmpty("New task's jobs", jobs) { w ->
+            (TasksData(engine, w.org, w.session, w.scope, nowMs = now).board.first { it !is TaskBoardState.Loading } as TaskBoardState.Ready).jobsUnread
+        }
         unreadIsNotEmpty("Site audits' jobs", jobs) { unread(hub(it).browse) }
         unreadIsNotEmpty("Notifications", { it == "notifications" }) { w ->
             (AccountData(engine, w.org, w.listener, w.session, MutableStateFlow(null), w.scope, nowMs = now).inbox.first { it !is AccountLoad.Loading } as AccountLoad.Ready).unread

@@ -116,6 +116,11 @@ class TasksContentTest {
         rule.onNodeWithText("Small works · S9 Mill Lane").performClick()
         jobs.value = PageState.Ready(emptyList())
         rule.onNodeWithText("No projects or small works").assertIsDisplayed()
+        for (state in listOf<PageState<List<NewTaskJob>>>(PageState.Loading, PageState.Ready(emptyList(), unread = NotRead.FAILED))) {
+            jobs.value = state
+            rule.onNodeWithText("No projects or small works").assertDoesNotExist()
+        }
+        rule.onNodeWithText("Could not load this list").assertIsDisplayed()
         jobs.value = PageState.RulesUnavailable
         rule.onNodeWithTag("newTaskJobs.retry").performClick()
         assertEquals(listOf("smallWorks/J1", "retry"), picked)
