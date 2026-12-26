@@ -765,6 +765,8 @@ private fun ItemsPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: Sit
     val rows = ui.rows
     PPPage(
         title = stringResource(R.string.site_audits_chip, stringResource(R.string.site_audit_items), rows.size), tag = "siteAuditItems", onBack = { actions.back() }, barStays = true,
+        // iOS: "General ›" in small letters over "Items · 3".
+        inlineOver = "${draft.type} ›",
         actions = {
             // iOS: a saved audit has no preview step, so Save is here.
             if (ui.opened != null) BarPill(stringResource(if (ui.submitting) R.string.own_saving else R.string.site_audit_save_item), "siteAuditItems.save", ui.canSubmit, onClick = actions::submit)
@@ -1116,7 +1118,7 @@ private fun SubmittedPage(draft: SiteAuditDraft, state: SiteAuditSendState?, sen
     val busy = state is SiteAuditSendState.Uploading || state == SiteAuditSendState.Saving
     val sent = if (changed) stringResource(R.string.site_audit_changes_saved) else siteAuditSendText(state)
     // iOS "Saved · PDF ready", "Changes saved · PDF ready".
-    val words = if ((saved || changed) && report.made != null) stringResource(R.string.site_audit_pdf_ready, sent) else sent
+    val words = if ((saved || changed) && report.made != null && report.notice == null) stringResource(R.string.site_audit_pdf_ready, sent) else sent
     PPPage(
         title = stringResource(if (changed) R.string.site_audit_changed else R.string.site_audit_submitted), tag = "siteAuditSubmitted", onBack = onDone,
         subtitle = draft.job?.let { jobLine(it.jobNumber, it.siteName) },

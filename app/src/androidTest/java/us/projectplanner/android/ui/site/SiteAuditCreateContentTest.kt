@@ -721,6 +721,19 @@ class SiteAuditCreateContentTest {
         rule.onNodeWithTag("siteAuditSubmitted.text").assertTextEquals("Changes saved · PDF ready")
     }
 
+    /** The PDF made before is gone and could not be made again: the page says so, and not that it is ready. */
+    @Test fun aPdfThatCouldNotBeMadeAgainIsNotCalledReady() {
+        val gone = SiteAuditReportUi(made = File("gone.pdf"), notice = SiteAuditReportNotice.Failed)
+        show(base.copy(step = SiteAuditStep.Submitted), SiteAuditSendState.Saved, report = gone)
+        rule.onNodeWithTag("siteAuditSubmitted.text").assertTextEquals("Saved")
+    }
+
+    /** iOS `SiteAuditCreateFlowView`: the audit's type in small letters over "Items · 1" in the bar. */
+    @Test fun theItemsBarSaysWhichTypeTheAuditIs() {
+        show(base.copy(step = SiteAuditStep.Items))
+        rule.onNodeWithText("${draft.type} ›").assertIsDisplayed()
+    }
+
     @Test fun aChangedAuditSaysSoAndSharesItsPdf() {
         var shared = 0
         val r = show(changing.copy(step = SiteAuditStep.Submitted, sent = true), SiteAuditSendState.Saved, SiteAuditSendActions(sharePdf = { shared++ }))
