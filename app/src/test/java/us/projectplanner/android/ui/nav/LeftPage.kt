@@ -7,7 +7,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import us.projectplanner.android.data.LateReason
 
-/** A page of [model]'s, open until [leave]; [said]: what the app says over itself because the page cannot ([OpenPages.sayWhatFailed]). */
+/** The page of [model], open until [leave] and again after [open]; [said]: what the app has said over itself in this visit's place ([OpenPages.sayWhatFailed]). */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class LeftPage(private val scope: TestScope, model: SaysWhatFailed) {
     constructor(scope: TestScope, failed: Flow<LateReason?>, unread: Flow<LateReason?> = flowOf(null), told: () -> Unit) : this(
@@ -20,16 +20,22 @@ internal class LeftPage(private val scope: TestScope, model: SaysWhatFailed) {
     )
 
     private val page = Page("page")
-    private val pages = OpenPages().apply { now(listOf(page)) }
+    private val pages = OpenPages()
     val said = mutableListOf<LateReason>()
 
     init {
+        open()
         pages.sayWhatFailed(model, scope.backgroundScope, page) { said += it }
         scope.runCurrent()
     }
 
-    fun leave() {
+    fun open() {
+        pages.now(listOf(page))
         scope.runCurrent()
+        said.clear()
+    }
+
+    fun leave() {
         pages.now(emptyList())
         scope.runCurrent()
     }

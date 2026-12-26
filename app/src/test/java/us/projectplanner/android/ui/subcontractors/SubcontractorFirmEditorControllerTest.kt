@@ -300,19 +300,20 @@ class SubcontractorFirmEditorControllerTest {
     @Test fun aFirmNotSavedAfterThePageWasLeftIsSaidOverTheApp() = runTest {
         val editing = FakeEditing()
         val c = controller(editing)
-        fun page() = LeftPage(this, c.failed, c.failed, c::dismissNotSaved)
+        val page = LeftPage(this, c.failed, c.failed, c::dismissNotSaved)
         for ((late, said) in listOf(
             SubcontractorFirmSave.Failed("permission-denied") to LateReason.Words("permission-denied", "Acme Ltd"),
             SubcontractorFirmSave.RulesUnavailable to LateReason.NoRules("Acme Ltd"),
         )) {
             val slow = CompletableDeferred<SubcontractorFirmSave>()
             editing.hold = slow
-            val page = page()
+            page.open()
             c.openNew()
             runCurrent()
             c.change(SubcontractorFirmInput(name = "Acme Ltd", trade = "Roofing"))
             runCurrent()
             c.saveFirm()
+            runCurrent()
             page.leave()
             c.cancel()
             slow.complete(late)
@@ -322,7 +323,7 @@ class SubcontractorFirmEditorControllerTest {
         }
         val slow = CompletableDeferred<SubcontractorFirmSave>()
         editing.hold = slow
-        val unread = page()
+        page.open()
         c.openNew()
         runCurrent()
         c.change(SubcontractorFirmInput(name = "Acme Ltd", trade = "Roofing"))
@@ -330,8 +331,8 @@ class SubcontractorFirmEditorControllerTest {
         c.saveFirm()
         slow.complete(SubcontractorFirmSave.Failed("permission-denied"))
         runCurrent()
-        assertEquals("the page's own while it is open", emptyList<LateReason>(), unread.said)
-        unread.leave()
-        assertEquals(listOf<LateReason>(LateReason.Words("permission-denied", "Acme Ltd")), unread.said)
+        assertEquals("the page's own while it is open", emptyList<LateReason>(), page.said)
+        page.leave()
+        assertEquals(listOf<LateReason>(LateReason.Words("permission-denied", "Acme Ltd")), page.said)
     }
 }

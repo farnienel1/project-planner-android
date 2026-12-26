@@ -490,23 +490,22 @@ class SubcontractorDocumentsControllerTest {
     @Test
     fun aDocumentNotUploadedAfterThePageWasLeftIsSaidOverTheApp() = runTest {
         val r = rig()
-        fun page() = LeftPage(this, r.controller.failed) { r.controller.failedTold() }
-        val left = page()
+        val page = LeftPage(this, r.controller.failed) { r.controller.failedTold() }
         r.controller.picked("insurance", "Insurance", listOf(file("Empty.pdf", ByteArray(0)), file("full.pdf")))
         r.controller.upload("2027-01-01")
-        left.leave()
+        page.leave()
         r.controller.pageClosed()
         advanceUntilIdle()
         runCurrent()
-        assertEquals("only what was being saved", listOf<LateReason>(LateReason.Words("Not uploaded — full.pdf: Full.")), left.said)
+        assertEquals("only what was being saved", listOf<LateReason>(LateReason.Words("Not uploaded — full.pdf: Full.")), page.said)
         assertNull("not a second time on the page", r.controller.state.value.message)
 
-        val open = page()
+        page.open()
         r.controller.picked("insurance", "Insurance", listOf(file("full.pdf")))
         r.controller.upload("2027-01-01")
         advanceUntilIdle()
         runCurrent()
-        open.leave()
-        assertEquals("the page has said it", emptyList<LateReason>(), open.said)
+        page.leave()
+        assertEquals("the page has said it", emptyList<LateReason>(), page.said)
     }
 }

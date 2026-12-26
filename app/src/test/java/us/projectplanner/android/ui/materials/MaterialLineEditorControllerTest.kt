@@ -550,7 +550,7 @@ class MaterialLineEditorControllerTest {
     @Test fun aLineNotSavedOrDeletedAfterThePageWasLeftIsSaidOverTheApp() = runTest(UnconfinedTestDispatcher()) {
         val editing = FakeEditing()
         val c = controller(editing)
-        fun page() = LeftPage(this, c.failed, c.unread, c::dismissAlert)
+        val page = LeftPage(this, c.failed, c.unread, c::dismissAlert)
         suspend fun saveGlue() {
             c.openNew("2026-12-21")
             advanceUntilIdle()
@@ -563,7 +563,7 @@ class MaterialLineEditorControllerTest {
         )) {
             val slow = CompletableDeferred<MaterialLineSave>()
             editing.hold = slow
-            val page = page()
+            page.open()
             saveGlue()
             page.leave()
             c.cancel()
@@ -574,21 +574,21 @@ class MaterialLineEditorControllerTest {
         }
         val slow = CompletableDeferred<MaterialLineSave>()
         editing.hold = slow
-        val left = page()
+        page.open()
         c.delete("line1", "Cable")
-        left.leave()
+        page.leave()
         slow.complete(MaterialLineSave.Failed("permission-denied"))
         runCurrent()
-        assertEquals(listOf<LateReason>(LateReason.Words("permission-denied", "Cable")), left.said)
+        assertEquals(listOf<LateReason>(LateReason.Words("permission-denied", "Cable")), page.said)
 
         editing.hold = null
         editing.answers += MaterialLineSave.Invalid("Enter a quantity above 0.")
-        val unread = page()
+        page.open()
         saveGlue()
         runCurrent()
-        assertEquals("the page's own while it is open", emptyList<LateReason>(), unread.said)
-        unread.leave()
-        assertEquals(listOf<LateReason>(LateReason.Words("Enter a quantity above 0.", "Glue")), unread.said)
+        assertEquals("the page's own while it is open", emptyList<LateReason>(), page.said)
+        page.leave()
+        assertEquals(listOf<LateReason>(LateReason.Words("Enter a quantity above 0.", "Glue")), page.said)
     }
 
     /** "Duplicate material" was asked and not answered: it goes with its sheet, and is not said over the app. */

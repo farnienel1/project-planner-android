@@ -381,14 +381,14 @@ class WholesalerEditorControllerTest {
     @Test fun aFirmNotSavedOrDeletedAfterThePageWasLeftIsSaidOverTheApp() = runTest(UnconfinedTestDispatcher()) {
         val editing = FakeEditing()
         val c = controller(editing)
-        fun page() = LeftPage(this, c.failed, c.failed, c::dismissAlert)
+        val page = LeftPage(this, c.failed, c.failed, c::dismissAlert)
         for ((late, said) in listOf(
             WholesalerSave.Failed("permission-denied") to LateReason.Words("permission-denied", "Bolt Trade"),
             WholesalerSave.RulesUnavailable to LateReason.NoRules("Bolt Trade"),
         )) {
             val slow = CompletableDeferred<WholesalerSave>()
             editing.hold = slow
-            val page = page()
+            page.open()
             c.openEdit(bolt)
             c.change(c.ui().input.copy(trade = "Electrical"))
             c.save()
@@ -401,14 +401,14 @@ class WholesalerEditorControllerTest {
         }
         editing.hold = null
         editing.answers += WholesalerSave.Failed("permission-denied")
-        val unread = page()
+        page.open()
         c.openEdit(bolt)
         c.askDelete()
         c.delete()
         runCurrent()
-        assertEquals("the page's own while it is open", emptyList<LateReason>(), unread.said)
-        unread.leave()
-        assertEquals(listOf<LateReason>(LateReason.Words("permission-denied", "Bolt Trade")), unread.said)
+        assertEquals("the page's own while it is open", emptyList<LateReason>(), page.said)
+        page.leave()
+        assertEquals(listOf<LateReason>(LateReason.Words("permission-denied", "Bolt Trade")), page.said)
     }
 
     @Test fun aLateNoRulesAnswerAfterCancelDuringASaveOffersNoRetry() = runTest(UnconfinedTestDispatcher()) {

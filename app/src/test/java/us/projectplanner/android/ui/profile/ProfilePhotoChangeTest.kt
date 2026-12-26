@@ -343,6 +343,7 @@ class ProfilePhotoChangeTest {
             val change = change()
             val page = LeftPage(this, change.failed, change.failed) { change.failedTold() }
             change.send(photo())
+            runCurrent()
             page.leave()
             change.leave()
             assertTrue(page.said.isEmpty())

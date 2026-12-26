@@ -189,10 +189,9 @@ class MyProfileLeftTest {
         sink.written.single().third(IllegalStateException("no"))
         sink.written.last().third(IllegalStateException("no"))
         runCurrent()
-        assertEquals(2, page.said.size)
         assertEquals(
             listOf(R.string.profile_mobile_not_saved, R.string.profile_billing_not_saved),
-            page.said.map { (it as LateReason.Own).id },
+            page.said.map { (it as? LateReason.Own)?.id ?: it },
         )
         photos.looked.complete(Unit)
         runCurrent()
