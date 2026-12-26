@@ -26664,8 +26664,8 @@ Replace the booking anyway?`,
   // lib/canonical/rulebookStamp.ts
   function rulebookStamp() {
     return {
-      version: true ? "1.194.0" : "",
-      sha256: true ? "5fa843b14921ada902e97374856b0bcf3e6673ad15eb70498372e990fbca27a1" : ""
+      version: true ? "1.194.1" : "",
+      sha256: true ? "62e04102658c1ec0a2ab31eadeb05da5b90510bbf45d6c1479efea91245c5f4a" : ""
     };
   }
   function rulebookVersionLabel(version) {
