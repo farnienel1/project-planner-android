@@ -80,7 +80,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
 import us.projectplanner.android.rulebook.VariationCostInput
 import us.projectplanner.android.rulebook.text
@@ -363,7 +362,8 @@ private fun LineButton(icon: ImageVector, label: String, tag: String, tint: Colo
     }
 }
 
-private fun hoursText(hours: Double?): String = hours?.let(SiteText::hours) ?: VariationEditorUi.DASH
+/** [hours] as the rulebook wrote them ([VariationFigures.hoursTexts]); "—" until it has. */
+private fun VariationFigures.hoursText(hours: Double?): String = hoursTexts[hours] ?: VariationEditorUi.DASH
 
 // MARK: - Details
 
@@ -454,13 +454,13 @@ private fun NumberDialog(number: String, own: Boolean, onSave: (String) -> Unit,
 private fun LabourCard(ui: VariationEditorUi, actions: VariationEditorActions, onPick: () -> Unit) {
     val hours = ui.figures.labourHours
     FormCard("variationEditor.labour") {
-        CardHeader(stringResource(R.string.variation_editor_labour), stringResource(R.string.variations_hrs_chip, hoursText(hours)), (hours ?: 0.0) > 0, "variationEditor.labour.total")
+        CardHeader(stringResource(R.string.variation_editor_labour), stringResource(R.string.variations_hrs_chip, ui.figures.hoursText(hours)), (hours ?: 0.0) > 0, "variationEditor.labour.total")
         CardBody {
             if (ui.labour.isEmpty()) Quiet(stringResource(R.string.variation_editor_no_labour))
             ui.labour.forEachIndexed { index, line ->
                 LineRowEdit(
                     "variationEditor.labour.$index", line.text("trade").orEmpty(), listOfNotNull(ui.figures.crewTexts[line.id]),
-                    stringResource(R.string.variations_hrs_chip, hoursText(line.number("hours"))),
+                    stringResource(R.string.variations_hrs_chip, ui.figures.hoursText(line.number("hours"))),
                     editing = ui.labourComposer.editId == line.id, last = index == ui.labour.lastIndex,
                     onEdit = { actions.editLabour(line.id) }, onRemove = { actions.removeLabour(line.id) },
                 )
@@ -524,13 +524,13 @@ private fun LabourComposerBox(ui: VariationEditorUi, actions: VariationEditorAct
             }
         }
         val twin = ui.sameTradeLine
-        if (twin != null) SameTradeBox(composer, twin, actions)
+        if (twin != null) SameTradeBox(composer, ui.figures.hoursText(twin.number("hoursEach") ?: twin.number("hours")), actions)
         else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (editing || composer.trade.isNotEmpty()) ComposerButton(stringResource(R.string.variation_editor_cancel), false, "variationEditor.labour.cancel", onClick = actions::cancelLabour)
             val total = ui.figures.composerHours
             val title = when {
                 editing -> stringResource(R.string.variation_editor_update_line)
-                total != null && total > 0 -> stringResource(R.string.variation_editor_add_hours, SiteText.hours(total))
+                total != null && total > 0 -> stringResource(R.string.variation_editor_add_hours, ui.figures.hoursText(total))
                 else -> stringResource(R.string.variation_editor_add)
             }
             ComposerButton(title, true, "variationEditor.labour.commit", enabled = composer.canCommit, onClick = actions::commitLabour)
@@ -540,9 +540,9 @@ private fun LabourComposerBox(ui: VariationEditorUi, actions: VariationEditorAct
 
 /** iOS's amber box over "Add separate" and "Merge", in place of Cancel and Add, while the trade is on the variation already. */
 @Composable
-private fun SameTradeBox(composer: LabourComposer, twin: JsonObject, actions: VariationEditorActions) {
+private fun SameTradeBox(composer: LabourComposer, hours: String, actions: VariationEditorActions) {
     val there = stringResource(R.string.variation_editor_same_trade, composer.trade)
-    val choice = stringResource(R.string.variation_editor_same_trade_choice, hoursText(twin.number("hoursEach") ?: twin.number("hours")))
+    val choice = stringResource(R.string.variation_editor_same_trade_choice, hours)
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(PPInk.AmberTint).padding(horizontal = 12.dp, vertical = 10.dp)
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }.testTag("variationEditor.labour.sameTrade"),
@@ -913,7 +913,7 @@ private fun Footer(ui: VariationEditorUi, onSave: () -> Unit, modifier: Modifier
     Column(modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).testTag("variationEditor.footer"), verticalArrangement = Arrangement.spacedBy(9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val hours = ui.figures.labourHours
-            FootPill(stringResource(R.string.variations_hrs_chip, hoursText(hours)), (hours ?: 0.0) > 0)
+            FootPill(stringResource(R.string.variations_hrs_chip, ui.figures.hoursText(hours)), (hours ?: 0.0) > 0)
             FootPill(pluralStringResource(R.plurals.variation_editor_materials, ui.materials.size, ui.materials.size), ui.materials.isNotEmpty())
             FootPill(pluralStringResource(R.plurals.variation_editor_evidence_files, ui.evidence.size, ui.evidence.size), ui.evidence.isNotEmpty())
         }
@@ -939,7 +939,7 @@ private fun Toast(toast: VariationToast, onUndo: () -> Unit) {
     val text = when (toast) {
         is VariationToast.Removed -> stringResource(R.string.variation_editor_removed, toast.name)
         is VariationToast.Updated -> stringResource(R.string.variation_editor_updated, toast.name)
-        is VariationToast.Merged -> stringResource(R.string.variation_editor_merged, toast.trade, hoursText(toast.hours))
+        is VariationToast.Merged -> stringResource(R.string.variation_editor_merged, toast.trade, toast.hours ?: VariationEditorUi.DASH)
         is VariationToast.EvidenceFull -> stringResource(R.string.variation_evidence_full, toast.limit)
         is VariationToast.EvidenceRoom -> pluralStringResource(R.plurals.variation_evidence_room, toast.room, toast.room)
     }
