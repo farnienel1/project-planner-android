@@ -46,6 +46,7 @@ import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.tapOnceStillAfter
 import us.projectplanner.android.ui.textOf
 import kotlin.math.roundToInt
 
@@ -470,9 +471,9 @@ class DeadlineChangeScreensTest {
         rule.onNodeWithTag("deadlineForm.save.hold").assertDoesNotExist()
         rule.onNodeWithTag("deadlineForm.save.refresh").assertDoesNotExist()
         rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag("deadlineForm.name"))
-        rule.onNodeWithTag("deadlineForm.name").assertTextContains("1st fix").performTextReplacement("1st fix, block B")
-        rule.onNodeWithTag("deadlineForm.save").assertIsEnabled().performClick()
-        rule.waitForIdle()
+        rule.tapOnceStillAfter("deadlineForm.save") {
+            rule.onNodeWithTag("deadlineForm.name").assertTextContains("1st fix").performTextReplacement("1st fix, block B")
+        }
         assertEquals("1st fix, block B" to listOf("save"), ui.fields.title to events.toList())
         // Deleted: said at the button, which stays off, with nothing to ask again; what was typed can still be read and copied.
         val gone = "This deadline was deleted on another device, so your changes cannot be saved. Copy anything you need, then close this."

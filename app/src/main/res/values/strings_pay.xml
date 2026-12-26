@@ -273,6 +273,7 @@
     <string name="pay_entry_continue">Continue</string>
     <string name="pay_entry_resign_title">Re-sign required</string>
     <string name="pay_entry_resign_add">Accept — add anyway</string>
+    <string name="pay_entry_resign_accept">Accept</string>
     <string name="pay_entry_resign_decline">Decline</string>
     <string name="pay_entry_job_number_required">Job number (required)</string>
     <string name="pay_entry_agreed_manager">Manager who agreed this</string>

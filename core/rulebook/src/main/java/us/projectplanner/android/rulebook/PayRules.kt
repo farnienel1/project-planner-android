@@ -161,6 +161,20 @@ suspend fun RulebookEngine.timesheetStoredDayKeys(values: List<JsonElement?>, ti
 suspend fun RulebookEngine.ownTimesheetPerPeriod(sheets: List<JsonObject>, currentUserId: String): List<JsonObject>? =
     call("ownTimesheetPerPeriod", args(JsonArray(sheets), JsonPrimitive(currentUserId))).valueOrNull().objects()
 
+/** `timesheetSheetHasActivity(data)` of each stored sheet: whether anything is on it (a signature, an entry, a note). iOS: `TimesheetSheetTarget.olderSheets`. */
+suspend fun RulebookEngine.timesheetSheetsHaveActivity(sheets: List<JsonObject>): List<Boolean>? =
+    each("timesheetSheetHasActivity", sheets.map { args(it) })?.map { it.boolValue() ?: return null }
+
+/** One of a person's stored sheets as [pickTimesheetRowForPeriod] weighs it. [endDayKey] null: its first day alone says which pay run it is. */
+data class TimesheetPeriodRow(val startDayKey: String, val endDayKey: String?, val hasActivity: Boolean)
+
+/** `pickTimesheetRowForPeriod(rows, { startDayKey, endDayKey })`: which of [rows] is that pay run's sheet, -1 when none is. iOS: the wrapper of the same name. */
+suspend fun RulebookEngine.pickTimesheetRowForPeriod(rows: List<TimesheetPeriodRow>, startDayKey: String, endDayKey: String): Int? =
+    call("pickTimesheetRowForPeriod", args(
+        JsonArray(rows.map { options("startDayKey" to JsonPrimitive(it.startDayKey), "endDayKey" to str(it.endDayKey), "hasActivity" to JsonPrimitive(it.hasActivity)) }),
+        options("startDayKey" to JsonPrimitive(startDayKey), "endDayKey" to JsonPrimitive(endDayKey)),
+    )).valueOrNull().numberValue()?.toInt()
+
 /** `resolveTimesheetPeriod({ storedStartDayKey, storedEndDayKey, currentPeriod })`: `{ startDayKey, endDayKey }`. */
 suspend fun RulebookEngine.resolveTimesheetPeriod(start: String, end: String?, currentStart: String, currentEnd: String): JsonObject? =
     call(

@@ -133,6 +133,22 @@ class TimesheetPdfTest {
         assertTrue(drawn.texts.none { "…" in it.text })
     }
 
+    /** "Rate change notes" is never the last line of a page with its first note overleaf (iOS `drawRateNotes`), wherever the table ends. */
+    @Test fun theNotesHeadingStaysWithTheFirstNote() {
+        val first = "Rate updated from CA\$250.00/day to CA\$260.00/day from Mon 21 Sept, agreed with Pat Lee and written down on the same day by the office."
+        val whole = page(emptyList())
+        var carried = 0
+        for (rows in 8..13) for (labels in 1..5) {
+            val texts = texts(whole.copy(rows = List(rows) { row }, metaRows = List(labels) { TimesheetPdfMeta("Name", "Ada") to null }, notes = listOf(first, "Second")))
+            val heading = texts.indexOfFirst { it.text == "Rate change notes" }
+            val lines = texts.subList(heading + 1, texts.indexOfFirst { it.text == "• Second" })
+            assertEquals("• $first", lines.joinToString(" ") { it.text })
+            assertEquals("$rows rows, $labels labels", listOf(texts[heading].page), lines.map { it.page }.distinct())
+            if (texts[heading].page > texts.first { it.text == whole.totalLabel }.page) carried++
+        }
+        assertTrue("it never came near the foot of a page", carried > 0)
+    }
+
     private fun texts(page: TimesheetPdfPage) = TimesheetPdf.drawPages(page) { Canvas(Bitmap.createBitmap(595, 842, Bitmap.Config.ARGB_8888)) }
 
     /** A long job number wraps under its date, whole, and the row grows so the next row starts below it. */

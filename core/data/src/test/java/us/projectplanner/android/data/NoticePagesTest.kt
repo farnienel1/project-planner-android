@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -38,12 +39,23 @@ class NoticePagesTest {
             if (asked!!["rangeStart"] == JsonNull && asked!!["dayKey"] == JsonNull) JsonNull
             else json("""{"range":"past","start":"2026-10-29","end":"2026-11-28"}""")
         },
+        "timesheetSheetHasActivity" to { a -> JsonPrimitive("operativeSignedAt" in a[0].jsonObject) },
+        // As the rule for rows without a last day: the first day must be the same, and one with something on it goes first.
+        "pickTimesheetRowForPeriod" to { a ->
+            val rows = a[0].jsonArray.map { it.jsonObject }
+            assertEquals("known by the first day alone", setOf<JsonElement>(JsonNull), rows.map { it.getValue("endDayKey") }.toSet())
+            val sameDay = rows.indices.filter { rows[it]["startDayKey"] == a[1].jsonObject["startDayKey"] }
+            JsonPrimitive(sameDay.firstOrNull { rows[it]["hasActivity"] == JsonPrimitive(true) } ?: sameDay.firstOrNull() ?: -1)
+        },
     )
     private var known: NoticePages.Known? = NoticePages.Known("2026-12-16", PayRun("2026-12-14", "2026-12-20", "14 – 20 Dec"), JsonObject(emptyMap()), true, json("""{"viewer":{"id":"boss"},"members":[]}"""))
     /** `userTimesheetSubjects`: whose sheets this viewer may open now. */
     private var subjects = listOf("sam", "pat")
     private var requests = listOf(StoredDocument("R1", json("""{"rangeStart":"2026-11-01","rangeEnd":"2026-11-10"}""")))
-    private fun pages(answers: Map<String, (JsonArray) -> JsonElement> = rules) = NoticePages(CannedEngine(answers), "Europe/London", { known }, { requests })
+    /** The sheets filed under the person's id; null: they could not be read. */
+    private var filed: List<PayData.Sheet>? = emptyList()
+    private fun stored(id: String, start: String, end: String, version: String = id, data: String = "{}") = PayData.Sheet(version, id, "sam", start, end, 0, false, json(data))
+    private fun pages(answers: Map<String, (JsonArray) -> JsonElement> = rules) = NoticePages(CannedEngine(answers), "Europe/London", { known }, { requests }, { filed })
 
     private fun row(person: String, start: String, doc: String, bucket: String) = SheetRow(doc, doc, person, person, start, start, bucket, "")
     private val lists = UserTimesheets(
@@ -60,6 +72,22 @@ class NoticePagesTest {
 
     @Test fun noWeekAndNoDayIsTheCurrentPayRunOfTheirOwnSheet() = runTest {
         assertEquals(NoticeSheet("timesheet_sam_2026-12-14", "sam", "2026-12-14", "2026-12-20"), pages().sheet(lists, "sam", null, null))
+    }
+
+    /** iOS `loadTimesheetVersionChain` (fault 83): an older build filed it under another id. Fails without the fix: a blank second sheet opened. */
+    @Test fun aSheetAnOlderBuildFiledUnderAnotherIdOpens() = runTest {
+        filed = listOf(
+            stored("timesheet_sam_older-blank", "2026-12-14", "2026-12-20"),
+            stored("timesheet_sam_1", "2026-12-14", "2026-12-27", data = """{"operativeSignedAt":1}"""),
+            stored("timesheet_sam_2", "2026-12-07", "2026-12-13", data = """{"operativeSignedAt":1}"""),
+        )
+        val pages = pages()
+        assertEquals("the one that was filled in", NoticeSheet("timesheet_sam_1", "sam", "2026-12-14", "2026-12-20"), pages.sheet(lists, "sam", null, null))
+        for (missing in listOf("pickTimesheetRowForPeriod", "timesheetSheetHasActivity")) assertNull(missing, pages(rules - missing).sheet(lists, "sam", null, null))
+        filed = filed!! + stored("timesheet_sam_2026-12-14", "2026-12-14", "2026-12-20", version = "timesheet_sam_2026-12-14_rev1")
+        assertEquals("today's id goes first, in its latest version", "timesheet_sam_2026-12-14_rev1", pages.sheet(lists, "sam", null, null)?.documentId)
+        filed = null
+        assertNull("not read is never no sheet", pages.sheet(lists, "sam", null, null))
     }
 
     /** The notice was sent while they were this person's line manager; somebody else is now. */

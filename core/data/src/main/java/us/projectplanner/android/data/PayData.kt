@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -34,6 +36,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.PackVerifier
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -96,6 +99,7 @@ import us.projectplanner.android.rulebook.parsePayeClaimReviews
 import us.projectplanner.android.rulebook.parsePayeClaims
 import us.projectplanner.android.rulebook.parseTimesheetEntries
 import us.projectplanner.android.rulebook.personIdSet
+import us.projectplanner.android.rulebook.pickTimesheetRowForPeriod
 import us.projectplanner.android.rulebook.lineManagerIds
 import us.projectplanner.android.rulebook.parseFormerPeople
 import us.projectplanner.android.rulebook.parseJobs
@@ -108,6 +112,7 @@ import us.projectplanner.android.rulebook.timesheetVersionsForPeriod
 import us.projectplanner.android.rulebook.timesheetWriterIsReviewer
 import us.projectplanner.android.rulebook.TimesheetEntryListTitles
 import us.projectplanner.android.rulebook.TimesheetLineAmount
+import us.projectplanner.android.rulebook.TimesheetPeriodRow
 import us.projectplanner.android.rulebook.timesheetEntriesDeclinedWaiting
 import us.projectplanner.android.rulebook.timesheetEntryEffectiveAmount
 import us.projectplanner.android.rulebook.timesheetEntryListTitles
@@ -150,6 +155,7 @@ import us.projectplanner.android.rulebook.timesheetRevisionDocId
 import us.projectplanner.android.rulebook.timesheetRevisionLabel
 import us.projectplanner.android.rulebook.timesheetRevisionsDue
 import us.projectplanner.android.rulebook.timesheetSelfSignedAll
+import us.projectplanner.android.rulebook.timesheetSheetsHaveActivity
 import us.projectplanner.android.rulebook.timesheetSnapshotReady
 import us.projectplanner.android.rulebook.timesheetSnapshotTotals
 import us.projectplanner.android.rulebook.timesheetStoredDayKeys
@@ -1060,6 +1066,20 @@ class PayData(
     /** Whose [sheet] is: the id it is stored under, or with none the one its document id names. */
     private suspend fun storedUnder(sheet: Sheet) = sheet.userId.trim().ifEmpty { engine.timesheetDocumentSubjectId(sheet.documentId).orEmpty() }
 
+    /**
+     * The sheets filed under [personId]'s own id, for a notice that names one of their pay runs (iOS
+     * `FirebaseBackend.olderTimesheetSheets`). A read the security rules refuse finds none. Null: they could not be read, which is
+     * never "none", or the rulebook gave no answer.
+     */
+    internal suspend fun sheetsFiledUnder(personId: String): List<Sheet>? {
+        val b = (base.first { it !is PayLoad.Loading } as? PayLoad.Ready)?.value ?: return null
+        val query = PlannedQuery.Where("settings", "userId", "==", listOf(personId), skipRefused = true)
+        // The phone's own copy may hold only some of them: it counts once the server has not answered in time.
+        var held: PlannedRows? = null
+        val rows = withTimeoutOrNull(offlineWaitMs) { listener.listen(orgId, listOf(query)).onEach { held = it }.first { !it.fromCache || it.failedSources > 0 } } ?: held
+        return rows?.takeUnless { it.failedSources > 0 || cacheOnlyEmpty(it) }?.let { sheets(it.documents, b) }
+    }
+
     private fun sheetJson(sheet: Sheet, change: JsonObject?) = JsonObject(buildMap {
         put("userId", JsonPrimitive(sheet.userId))
         put("startDayKey", JsonPrimitive(sheet.start))
@@ -1475,13 +1495,13 @@ class PayData(
 
     /**
      * The person's stored sheets, one for each run, as rows in their stored state; [documents] are all of them. [signed]: the
-     * ones somebody signed. [all]: also the sheets [onePerRun] leaves out. [opens]: for a run (its first and last day), the sheet
-     * under the login they use now, which is the one that opens, whichever is listed. [scanFrom]: the first day of the last six
+     * ones somebody signed. [all]: also the sheets [onePerRun] leaves out. [opens]: for a run (its first and last day) with a
+     * sheet under the login they use now, the one of theirs that opens ([ownSheet]), whichever is listed. [own]: every sheet under that login. [scanFrom]: the first day of the last six
      * pay runs, whose bookings are checked for changes, and [span] the days from the first signed one among them to the end of
      * this pay run, so signing that one asks for nothing new; null when there is none.
      */
     private data class OwnSheets(
-        val documents: List<StoredDocument>, val all: List<Sheet>, val opens: Map<Pair<String, String>, String>,
+        val documents: List<StoredDocument>, val all: List<Sheet>, val own: List<Sheet>, val opens: Map<Pair<String, String>, String>,
         val sheets: List<Sheet>, val rows: List<SheetRow>, val signed: List<Sheet>, val scanFrom: String?, val span: Pair<String, String>?,
     ) {
         fun opening(row: SheetRow) = opens[row.startDayKey to row.endDayKey]?.let { row.copy(documentId = it) } ?: row
@@ -1496,15 +1516,26 @@ class PayData(
     private suspend fun ownSheets(documents: List<StoredDocument>, b: Base, selfSigned: Boolean): OwnSheets? {
         val all = sheets(documents, b) ?: return null
         val sheets = onePerRun(all) ?: return null
-        // The last one of a run counts: the listed one, when that is theirs.
-        val opens = all.filter { storedUnder(it).equals(session.uid, ignoreCase = true) }.sortedBy { it in sheets }.associate { (it.start to it.end) to it.documentId }
+        val own = all.filter { storedUnder(it).equals(session.uid, ignoreCase = true) }
+        // A run with a sheet under an older login only keeps that one (iOS `aliasSheetIds`, by the run's first and last day).
+        val runs = own.map { it.start to it.end }.distinct()
+        val opens = runs.zip(engine.timesheetDocumentIds(session.uid, runs.map { it.first }, zone) ?: return null)
+            .mapNotNull { (run, id) -> (ownSheet(run.first, id, all, own) ?: return null).value?.let { run to it.documentId } }.toMap()
         val rows = sheets.map { storedRow(it, selfSigned) ?: return null }
         // iOS `SignedTimesheetChanges.isSigned`: a signature or the signed copy.
         val signed = sheets.filterIndexed { i, sheet -> rows[i].bucket != "unsigned" || sheet.data["weeklyReportOverride"] is JsonObject }
         val scanFrom = if (signed.isEmpty()) null else teamFacts.scanFrom(b) ?: return null
         val recent = signed.filter { scanFrom != null && it.start >= scanFrom }
-        return OwnSheets(documents, all, opens, sheets, rows, signed, scanFrom, if (recent.isEmpty()) null else recent.minOf { it.start } to maxOf(b.run.endDayKey, recent.maxOf { it.end }))
+        return OwnSheets(documents, all, own, opens, sheets, rows, signed, scanFrom, if (recent.isEmpty()) null else recent.minOf { it.start } to maxOf(b.run.endDayKey, recent.maxOf { it.end }))
     }
+
+    /**
+     * The person's sheet of the pay run that starts on [start], as the iPhone opens it (`loadTimesheetVersionChain`): the one under
+     * [todays] id (its latest version), else the one an older build filed under another ([olderSheet]). Looked for among [all] of them
+     * by id, and among their [own] by the day. Its value is null when there is none; null: no rulebook answer.
+     */
+    private suspend fun ownSheet(start: String, todays: String, all: List<Sheet>, own: List<Sheet>): Answered<Sheet>? =
+        all.firstOrNull { it.baseDocumentId == todays }?.let { Answered(it) } ?: engine.olderSheet(start, own)
 
     private fun ownRow(documentId: String, start: String, end: String, bucket: String, revisionLabel: String) =
         SheetRow("$start|$end|$documentId", documentId, session.uid, name(session.user), start, end, bucket, revisionLabel)
@@ -1557,17 +1588,18 @@ class PayData(
         val original = if (others.isEmpty()) "" else engine.timesheetRevisionLabel(0) ?: return unavailable
         val untouched = others.map { (start, end) ->
             // A sheet is filed under the day its run starts: after a change of schedule, a run with the same first day
-            // as a stored one opens that sheet (iOS `TimesheetDraftStore.load(userId:weekStart:)`).
-            // Looked for among all of them: the list may have another of that run in its place.
-            val same = held.all.firstOrNull { it.baseDocumentId == ids[start] }
+            // as a stored one opens that sheet (iOS `TimesheetDraftStore.load(userId:weekStart:)`), also one an older build
+            // filed under another id ([ownSheet]). Looked for among all of them: the list may have another of that run in its place.
+            val same = (ownSheet(start, ids.getValue(start), held.all, held.own) ?: return unavailable).value
                 ?.let { sheet -> stored.firstOrNull { it.documentId == sheet.documentId } ?: storedRow(sheet, selfSigned) ?: return unavailable }
             ownRow(same?.documentId ?: ids.getValue(start), start, end, same?.bucket ?: empty, same?.revisionLabel ?: original).copy(change = same?.change)
         }
         // This pay run's sheet as web and iOS open it: the one under the login they use now (its latest version, a revision once the
-        // original was exported), the one kept under an older login when that is the only one, or the original's id while nothing
-        // is stored. The rulebook says which one is listed, and so whose state is shown; never which one opens (#819).
+        // original was exported), the one kept under an older login when that is the only one of this run, theirs that starts on its first
+        // day ([ownSheet]), or the original's id while nothing is stored. The rulebook says which one is listed, and so whose state is shown; never which one opens (#819).
         val thisRun = stored.filter { (it.startDayKey to it.endDayKey) == now }
-        val opened = held.all.firstOrNull { it.baseDocumentId == current }?.documentId ?: held.opens[now] ?: thisRun.singleOrNull()?.documentId ?: current
+        val opened = held.opens[now] ?: thisRun.singleOrNull()?.documentId
+            ?: (ownSheet(now.first, current, held.all, held.own) ?: return unavailable).value?.documentId ?: current
         val top = stored.firstOrNull { it.documentId == opened } ?: thisRun.singleOrNull()
             ?: held.all.firstOrNull { it.documentId == opened }?.let { storedRow(it, selfSigned) ?: return unavailable }
         // Display order only: newest first, as iOS. The run now is the card above.
@@ -2597,4 +2629,18 @@ internal suspend fun RulebookEngine.payMembers(users: List<JsonObject>, organiza
             "sameEmailUserIds" to (sameEmail[row.text("id")] ?: JsonArray(emptyList())),
         ))
     }
+}
+
+/**
+ * The one of a person's own [sheets] kept for the pay run that starts on [startDayKey], when none is stored under today's id: an
+ * older build filed it under another one, and opening today's would start a second sheet. The rulebook chooses
+ * (`pickTimesheetRowForPeriod`, `timesheetSheetHasActivity`), asked as iOS `TimesheetSheetTarget.olderDocumentId` asks it: by the
+ * first day alone, as today's id is made. Its value is null when there is none; null: no rulebook answer.
+ */
+internal suspend fun RulebookEngine.olderSheet(startDayKey: String, sheets: List<PayData.Sheet>): Answered<PayData.Sheet>? {
+    val sameDay = sheets.filter { it.start == startDayKey }
+    if (sameDay.isEmpty()) return Answered(null)
+    val active = timesheetSheetsHaveActivity(sameDay.map { it.data }) ?: return null
+    val rows = sameDay.zip(active) { sheet, filledIn -> TimesheetPeriodRow(sheet.start, endDayKey = null, hasActivity = filledIn) }
+    return Answered(sameDay.getOrNull(pickTimesheetRowForPeriod(rows, startDayKey, startDayKey) ?: return null))
 }

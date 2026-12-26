@@ -62,6 +62,21 @@ class PayTimesheetWrappersTest {
         assertEquals(emptyList<Answered<Long>>(), engine.documentInstantsMs(emptyList()))
     }
 
+    /** A sheet an older build filed under another id, found by its first day alone (iOS `TimesheetSheetTargetTests`): the filled in one first. */
+    @Test fun anOlderSheetIsPickedByItsFirstDay() = runTest {
+        assertEquals(
+            listOf(false, true, true),
+            engine.timesheetSheetsHaveActivity(listOf(objOf("""{"priceWorkEntries":[]}"""), objOf("""{"operativeSignedAt":{"seconds":1796083200,"nanoseconds":0}}"""), objOf("""{"managerNote":"Late start"}"""))),
+        )
+        fun row(start: String, active: Boolean, end: String? = null) = TimesheetPeriodRow(start, end, active)
+        val rows = listOf(row("2026-07-01", false), row("2026-07-01", true), row("2026-07-16", false))
+        assertEquals(1, engine.pickTimesheetRowForPeriod(rows, "2026-07-01", "2026-07-01"))
+        assertEquals(2, engine.pickTimesheetRowForPeriod(rows, "2026-07-16", "2026-07-16"))
+        assertEquals("none starts then", -1, engine.pickTimesheetRowForPeriod(rows, "2026-08-01", "2026-08-01"))
+        assertEquals("a known last day must be the same", -1, engine.pickTimesheetRowForPeriod(listOf(row("2026-07-01", true, "2026-07-07")), "2026-07-01", "2026-07-15"))
+        assertEquals(-1, engine.pickTimesheetRowForPeriod(emptyList(), "2026-07-01", "2026-07-15"))
+    }
+
     @Test fun eachUsersRoleIsTheRulebooks() = runTest {
         assertEquals(
             objsOf(

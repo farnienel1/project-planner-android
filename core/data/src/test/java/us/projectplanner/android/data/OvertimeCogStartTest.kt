@@ -73,7 +73,7 @@ class OvertimeCogStartTest {
             sent.args,
         )
         assertEquals(JsonArray(listOf(input(null))), engine.asked.single { it.function == "overtimeCogStart" }.args)
-        assertEquals(OvertimeCogStart("07:00", "18:00", 2.0, "Organisation (×1.5)", steps, steps.associateWith { "$it".removeSuffix(".0") }), start)
+        assertEquals(OvertimeCogStart("07:00", "18:00", 2.0, "Organisation (×1.5)", steps, steps.associateWith { "$it".removeSuffix(".0") }, bookingMultiplier = 2.0), start)
     }
 
     /** The rates read as the rulebook writes them (`formatOverviewHours`; its own answers, node), a stored one that is no step too: 1.005 is "1", not "1.01". */
@@ -121,6 +121,16 @@ class OvertimeCogStartTest {
         assertEquals(Triple("07:10", "18:50", 1.5), Triple(start.start, start.end, start.multiplier))
         assertEquals(JsonArray(listOf(input(requestLine))), engine.asked.single { it.function == "overtimeCogStart" }.args)
         assertEquals(JsonArray(listOf("07:10", "18:50").map(::JsonPrimitive)), engine.asked.single { it.function == "bookingWheelTimes" }.args)
+    }
+
+    /** The booking's own custom rate stays on offer beside the one the request asks for, both written by the rulebook. */
+    @Test fun decidingARequestKeepsTheBookingsOwnRateOnOffer() = runTest {
+        val custom = JsonObject(booking + ("otMultiplierOverride" to JsonPrimitive(1.65)))
+        val start = OvertimeChoices(Recording(control, wheels("07:15", "18:45"), opens("07:10", "18:50", 1.3))).cogStart(page, custom, requestLine)!!
+        assertEquals(1.3 to 1.65, start.multiplier to start.bookingMultiplier)
+        assertEquals(listOf("1.65", "1.3"), listOf(start.rateTexts[1.65], start.rateTexts[1.3]))
+        val none = OvertimeChoices(Recording(control, wheels("07:15", "18:45"), opens("07:10", "18:50", 1.3))).cogStart(page, JsonObject(booking - "otMultiplierOverride"), requestLine)!!
+        assertNull(none.bookingMultiplier)
     }
 
     /** The preview, the check before saving and the saved choice all get the times the change starts from. */

@@ -1058,6 +1058,14 @@ class OperativeSheetReadsTest {
             val sorted = listedFrom.sortedWith(compareByDescending<JsonObject> { it.getValue("weekStart").jsonPrimitive.long }.thenBy { it.text("userId").equals(a[1].jsonPrimitive.content, ignoreCase = true) })
             JsonArray(sorted.associateBy { it.text("startDayKey") to it.text("endDayKey") }.values.toList())
         },
+        "timesheetSheetHasActivity" to { a -> JsonPrimitive(a[0].jsonObject["state"] != JsonPrimitive("unsigned")) },
+        // As the packed rule for rows without a last day: the first day must be the same, and one with something on it goes first.
+        "pickTimesheetRowForPeriod" to { a ->
+            val rows = a[0].jsonArray.map { it.jsonObject }
+            assertTrue("known by the first day alone", rows.all { it["endDayKey"] == JsonNull })
+            val sameDay = rows.indices.filter { rows[it]["startDayKey"] == a[1].jsonObject["startDayKey"] }
+            JsonPrimitive(sameDay.firstOrNull { rows[it]["hasActivity"] == JsonPrimitive(true) } ?: sameDay.firstOrNull() ?: -1)
+        },
         "documentInstantMs" to { a -> (a[0] as? JsonObject)?.let { JsonPrimitive(it.getValue("seconds").jsonPrimitive.long * 1000) } ?: JsonNull },
         "organizationDayStartMs" to { a -> JsonPrimitive(dayStart(a[0].jsonPrimitive.content)) },
         "parseTimesheetStatusFields" to { a -> a[0] },
@@ -1171,6 +1179,90 @@ class OperativeSheetReadsTest {
         assertEquals(listOf("2026-11-30", "2026-12-06", false), listOf(opened.startDayKey, opened.endDayKey, opened.operativeSigned))
         assertEquals("extras go on that run's sheet", untouched.documentId, opened.ownEntries?.request?.documentId)
     }
+
+    /**
+     * iOS fault 83 (`TimesheetSheetTarget`): a sheet an older build filed under another id is found by its first day, also from a
+     * run that ends on another day: a past one and the one now. Fails without the fix: both opened empty, and signing there made
+     * a second sheet.
+     */
+    @Test fun aSheetFiledUnderAnOlderIdOpensFromEveryRunThatStartsOnItsFirstDay() = switchOffAndOn { on ->
+        fun older(id: String, start: String, end: String, state: String) = StoredDocument(id, sheet("sam", start, end, state).data)
+        val sheets = listOf(
+            older("timesheet_sam_older-blank", "2026-11-23", "2026-11-28", "unsigned"), older("timesheet_sam_1", "2026-11-23", "2026-11-29", "exported"),
+            older("timesheet_sam_2", "2026-12-07", "2026-12-12", "awaiting"),
+            // Another login's is not theirs to be found by the day alone.
+            sheet("sam-old", "2026-11-16", "2026-11-21", "exported"),
+        )
+        val answers = listed + ("selectableTimesheetPaymentRunPeriods" to runs("2026-12-07" to "2026-12-13", "2026-11-23" to "2026-12-06", "2026-11-16" to "2026-11-22"))
+        fun sam(rules: Map<String, (JsonArray) -> JsonElement> = answers) = pages("sam", Rules("sam", on, data = stored + ("settings" to sheets)), on, rules)
+        val mine = mine(sam()).value
+        assertEquals("the card", "timesheet_sam_2", mine.currentDocumentId)
+        assertEquals("2026-12-07–2026-12-12 timesheet_sam_2 awaiting", mine.current?.line())
+        assertEquals("the filled in one", "2026-11-23–2026-12-06 timesheet_sam_1 exported", mine.past.single { it.endDayKey == "2026-12-06" }.line())
+        assertEquals("2026-11-16–2026-11-22 timesheet_sam_2026-11-16 unsigned", mine.past.single { it.endDayKey == "2026-11-22" }.line())
+        for (missing in listOf("pickTimesheetRowForPeriod", "timesheetSheetHasActivity"))
+            assertEquals(missing, PayLoad.RulesUnavailable, sam(answers - missing).pay.myTimesheets.first { it == PayLoad.RulesUnavailable || (it as? PayLoad.Ready)?.value?.ownPay == null && it is PayLoad.Ready })
+    }
+
+    /**
+     * Two sheets of one's own for one pay run, which the empty second one left behind: today's id opens, else the one with something on
+     * it, from the card, from Pending and from a past run, whichever was read last (iOS `loadTimesheetVersionChain`). Fails without
+     * the fix: the last one read opened, a blank one too, and was signed.
+     */
+    @Test fun ofTwoOfTheirOwnSheetsForOnePayRunTodaysIdOpensElseTheFilledInOne() = switchOffAndOn { on ->
+        fun older(id: String, start: String, end: String, state: String) = StoredDocument(id, sheet("sam", start, end, state).data)
+        val sheets = listOf(
+            older("timesheet_sam_blank", "2026-12-07", "2026-12-13", "unsigned"), older("timesheet_sam_1", "2026-12-07", "2026-12-13", "awaiting"),
+            older("timesheet_sam_2", "2026-11-30", "2026-12-06", "awaiting"), sheet("sam", "2026-11-30", "2026-12-06", "awaiting"),
+        )
+        for (order in listOf(sheets, sheets.reversed())) {
+            val mine = mine(pages("sam", Rules("sam", on, data = stored + ("settings" to order)), on, listed)).value
+            assertEquals("the card", "timesheet_sam_1", mine.currentDocumentId)
+            assertEquals("a past run", listOf("timesheet_sam_2026-11-30"), mine.past.filter { it.startDayKey == "2026-11-30" }.map { it.documentId })
+            // The rulebook says which of two is listed, and so whether this pay run waits for somebody (#819).
+            assertEquals("Pending", listOf("timesheet_sam_2026-11-30"), mine.pending.map { it.documentId } - "timesheet_sam_1")
+        }
+        // The blank one ends on this pay run's last day, the filled in one a day earlier.
+        val shorter = listOf(older("timesheet_sam_1", "2026-12-07", "2026-12-12", "awaiting"), sheets[0])
+        assertEquals("timesheet_sam_1", mine(pages("sam", Rules("sam", on, data = stored + ("settings" to shorter)), on, listed)).value.currentDocumentId)
+    }
+
+    /**
+     * A pay run whose only sheet is under an older login keeps that one, though a sheet of the login they have now starts on the same
+     * day and ends on another (iOS `aliasSheetIds`, by the run's first and last day). Fails when the first day alone decides: the
+     * older login's could not be reached.
+     */
+    @Test fun anOlderLoginsSheetStillOpensBesideTheirOwnOfALongerRun() = runTest(UnconfinedTestDispatcher()) {
+        val sheets = listOf(
+            sheet("mia-old", "2026-12-07", "2026-12-13", "awaiting"), sheet("mia", "2026-12-07", "2026-12-20", "exported"),
+            sheet("mia-old", "2026-11-23", "2026-11-29", "exported"), sheet("mia", "2026-11-23", "2026-12-06", "awaiting"),
+        )
+        for (order in listOf(sheets, sheets.reversed())) {
+            val mine = mine(pages("mia", Rules("mia", true, data = stored + ("settings" to order)), true, listed, level = "manager")).value
+            assertEquals("the card", sheets[0].id, mine.currentDocumentId)
+            assertEquals(sheets[2].id, mine.past.single { it.endDayKey == "2026-11-29" }.documentId)
+            assertEquals(sheets[3].id, mine.past.single { it.endDayKey == "2026-12-06" }.documentId)
+        }
+    }
+
+    /** For a notice: only what is filed under that id; refused is none; a read that failed, or a phone with nothing, is not known. */
+    @Test fun theSheetsFiledUnderAnIdAreReadForANotice() = runTest(UnconfinedTestDispatcher()) {
+        val sheets = listOf(sheet("sam", "2026-11-23", "2026-11-29"), sheet("sam-old", "2026-11-16", "2026-11-22"))
+        val data = stored + ("settings" to sheets)
+        suspend fun ids(reads: PlannedListener) = pages("mia", reads, true, listed, level = "manager").pay.sheetsFiledUnder("sam")?.map { it.documentId }
+        assertEquals(listOf(sheets[0].id), ids(Rules("mia", true, data = data)))
+        fun answering(rows: PlannedRows) = object : PlannedListener by Rules("mia", true, data = data) {
+            override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
+                if ((queries.singleOrNull() as? PlannedQuery.Where)?.let { it.collection == "settings" && it.values == listOf("sam") } != true) Rules("mia", true, data = data).listen(organizationId, queries, dateFromMs)
+                else { asked += queries.single() as PlannedQuery.Where; flow { emit(rows); kotlinx.coroutines.awaitCancellation() } }
+        }
+        assertEquals("refused", emptyList<String>(), ids(answering(PlannedRows(emptyList(), fromCache = false, failedSources = 0, skipped = listOf("sam")))))
+        assertTrue("a refusal is asked to be none", asked.last().skipRefused)
+        assertNull("failed", ids(answering(PlannedRows(listOf(sheets[0]), fromCache = true, failedSources = 1))))
+        assertNull("nothing on the phone", ids(answering(PlannedRows(emptyList(), fromCache = true, failedSources = 0))))
+        assertEquals("the phone's own copy, once the server did not answer", listOf(sheets[0].id), ids(answering(PlannedRows(listOf(sheets[0]), fromCache = true, failedSources = 0))))
+    }
+    private val asked = mutableListOf<PlannedQuery.Where>()
 
     /** Never a list with the runs left out, and never the phone's guess of them. */
     @Test fun withoutTheRulebooksPayRunsTheListSaysTheRulesCouldNotBeLoaded() = runTest(UnconfinedTestDispatcher()) {

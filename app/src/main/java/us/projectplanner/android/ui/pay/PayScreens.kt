@@ -992,7 +992,7 @@ internal fun SheetContent(
             val labour = sheet.labour
             if (labour != null) {
                 // The person's own sheet (iOS `MyTimesheetView`): the notes card, then "This period" with its lines and totals.
-                ownSheetTopCards(sheet, correct, document) { kind -> ask = EntryAsk.Add(kind, late = true) }
+                ownSheetTopCards(sheet, correct, document, entries.ui.signatureRemoved) { kind -> ask = EntryAsk.Add(kind, late = true) }
                 item { GroupTitle(stringResource(R.string.pay_this_period)) }
                 item {
                     SheetLabourCard(

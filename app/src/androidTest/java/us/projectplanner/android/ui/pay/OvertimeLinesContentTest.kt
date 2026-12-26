@@ -565,6 +565,31 @@ class OvertimeLinesContentTest {
         rule.onNodeWithTag("overtime.cog.start.option.$quarters").assertDoesNotExist()
     }
 
+    /** iOS `clockChoices(including: opened.end)`: a finish off the quarter hour is offered again after another is picked. */
+    @Test fun theTimeTheSheetOpenedAtStaysInTheListAfterAnotherIsPicked() {
+        val old = cogTarget.copy(start = OvertimeCogStart("07:40", "16:20", null, "Organisation rate", listOf(1.5, 2.0), mapOf(1.5 to "1.5", 2.0 to "2")))
+        val calls = show(mine().copy(cog = old), Recorder(json("beforeText" to "2h at ×1.5", "changed" to true)))
+        for ((field, opened) in listOf("start" to "07:40", "finish" to "16:20")) {
+            rule.onNodeWithTag("overtime.cog.$field").performScrollTo().performClick()
+            rule.onNodeWithTag("overtime.cog.$field.option.1").performScrollTo().assertTextEquals("00:00").performClick()
+            rule.onNodeWithTag("overtime.cog.$field.value", useUnmergedTree = true).assertTextEquals("00:00")
+            rule.onNodeWithTag("overtime.cog.$field").performClick()
+            rule.onNodeWithTag("overtime.cog.$field.option.0").performScrollTo().assertTextEquals(opened).performClick()
+        }
+        rule.onNodeWithTag("overtime.cog.save").performClick()
+        assertEquals("saveCog:07:40-16:20-null", calls.calls.last())
+    }
+
+    /** Deciding a request for another rate: the booking's own custom rate is offered beside the one asked for (iOS `rateChoices`). */
+    @Test fun theBookingsOwnRateIsOfferedWhenTheRequestAsksForAnother() {
+        val asked = cogTarget.copy(start = OvertimeCogStart("17:00", "19:00", 1.3, "Organisation rate", listOf(1.5, 2.0), mapOf(1.5 to "1.5", 2.0 to "2", 1.65 to "1.65", 1.3 to "1.3"), bookingMultiplier = 1.65))
+        show(mine().copy(cog = asked), Recorder(json("beforeText" to "2h at ×1.65", "changed" to true)))
+        rule.onNodeWithTag("overtime.cog.rate").performScrollTo().assertTextEquals("Overtime rate", "Custom ×1.3").performClick()
+        rule.onNodeWithTag("overtime.cog.rate.option.3").assertTextEquals("Custom ×1.65").assertIsNotSelected()
+        rule.onNodeWithTag("overtime.cog.rate.option.4").assertTextEquals("Custom ×1.3").assertIsSelected()
+        rule.onNodeWithTag("overtime.cog.rate.option.5").assertDoesNotExist()
+    }
+
     /** A stored rate that is not one of the steps is still offered, and shown as the current one (iOS `rateChoices`). */
     @Test fun aStoredRateThatIsNotAStepIsOfferedAndTicked() {
         val stored = cogTarget.copy(start = OvertimeCogStart("17:00", "19:00", 1.75, "Organisation rate", listOf(1.5, 2.0), mapOf(1.5 to "1.5", 1.75 to "1.75", 2.0 to "2")))

@@ -51,11 +51,14 @@ import us.projectplanner.android.ui.theme.PPSystem
  * The cards above "This period" on the person's own sheet, in iOS `MyTimesheetView`'s order: whose turn it is, what
  * changed since they signed, the notices, the earlier versions, then what their line manager changed: the bookings, and
  * the price work and expenses. Every word but the small headings is the rulebook's ([us.projectplanner.android.data.OwnSheetCards]).
+ * [signatureRemoved]: [OwnEntriesUi.signatureRemoved].
  */
-internal fun LazyListScope.ownSheetTopCards(sheet: SheetDetail, correct: SheetCorrectionActions = SheetCorrectionActions(), document: OwnDocumentActions = OwnDocumentActions(), onAddLate: (kind: String) -> Unit = {}) {
+internal fun LazyListScope.ownSheetTopCards(sheet: SheetDetail, correct: SheetCorrectionActions = SheetCorrectionActions(), document: OwnDocumentActions = OwnDocumentActions(), signatureRemoved: String? = null, onAddLate: (kind: String) -> Unit = {}) {
     val cards = sheet.cards
     val status = cards?.status
-    timesheetTopCard(status, cards?.changes, (sheet.labour as? SheetLabour.Ready)?.notices.orEmpty()) {
+    // iOS `personNotices`: the last of them, until the person has signed again.
+    val removed = signatureRemoved?.takeUnless { sheet.operativeSigned }?.let { SheetNotice("signatureRemoved", it) }
+    timesheetTopCard(status, cards?.changes, (sheet.labour as? SheetLabour.Ready)?.notices.orEmpty() + listOfNotNull(removed)) {
         if (status?.generatePrompt != null) StatusGenerateButton(sheet.ownDocument, document)
         cards?.correction?.let { OwnCorrectionEntry(it, correct, onAddLate) }
     }
