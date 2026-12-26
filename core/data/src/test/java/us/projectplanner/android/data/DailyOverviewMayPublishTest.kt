@@ -69,7 +69,7 @@ class DailyOverviewMayPublishTest {
             "securitySwitchOn", "operativeOwnLeaveEnabled", "isLegacyPlaceholderDocumentId" -> JsonPrimitive(false)
             "bookingQueryPlan" -> plan("bookings", "managerSiteBookings")
             "jobQueryPlan" -> plan("projects", "smallWorks")
-            "leaveQueryPlan" -> plan("holidayBookings")
+            "leaveQueryPlan" -> JsonObject(plan("holidayBookings") + ("readsEveryLeave" to JsonPrimitive(true)))
             "parseBookingDocument" -> {
                 val data = a[1].jsonObject
                 obj("ok" to true, "booking" to obj("id" to a[0], "operativeId" to data["operativeId"], "projectId" to data["projectId"], "dateMs" to startMs(data.text("date")!!)))
