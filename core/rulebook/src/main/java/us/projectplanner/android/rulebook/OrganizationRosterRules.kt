@@ -93,6 +93,20 @@ suspend fun RulebookEngine.membershipRoleSaysLevel(organizationId: String, userI
     return onMembership.level == onList.level
 }
 
+/**
+ * [membership] as `organizationLevelFor` and `organizationSessionUser` are to be given it (RULEBOOK §11 "Level and toggles",
+ * 1.195.0): one whose role names no level ([membershipRoleSaysLevel]), with no toggle that says one (`userMissingLevel`), gets
+ * the level of the company's own list as its role, which is what `organizationLevelFor` answers without a membership: the lowest
+ * where that names none either. Any other one is itself. Without this the rulebook reads such a membership as a manager's.
+ * Null: no answer.
+ */
+suspend fun RulebookEngine.membershipWithLevel(organizationId: String, userId: String, membership: JsonObject, membersRole: String?): JsonObject? {
+    if (membershipRoleSaysLevel(organizationId, userId, membership) ?: return null) return membership
+    if (!(userMissingLevel(JsonObject(membership + ("id" to JsonPrimitive(userId)))) ?: return null)) return membership
+    val listed = organizationLevelFor(organizationId, userId, JsonObject(emptyMap()), membersRole, null) ?: return null
+    return JsonObject(membership + ("role" to JsonPrimitive(listed.level)))
+}
+
 /** `ORG_MEMBERSHIP_PERMISSION_KEYS`: the toggles a membership can hold. Null: no answer. */
 suspend fun RulebookEngine.orgMembershipPermissionKeys(): List<String>? =
     (constant("ORG_MEMBERSHIP_PERMISSION_KEYS").valueOrNull() as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content ?: return null }

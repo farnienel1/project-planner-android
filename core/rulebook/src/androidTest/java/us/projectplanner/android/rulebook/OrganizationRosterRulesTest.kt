@@ -145,6 +145,19 @@ class OrganizationRosterRulesTest {
         for (none in listOf(obj("role" to "member"), obj("role" to ""), obj("accountActive" to true))) assertEquals("$none", false, engine.membershipRoleSaysLevel("ORG", "X", none))
     }
 
+    /** A membership that says no level, by its role or a toggle, gets the level of the company's list; the lowest where that has none. */
+    @Test fun aMembershipThatSaysNoLevelGetsTheListsLevel() = runTest {
+        for (none in listOf(obj("role" to "member"), obj("role" to ""), obj("accountActive" to true), obj("role" to "member", "permissions" to obj("manager" to false, "materials" to true)))) {
+            for ((listed, level) in listOf("admin" to "admin", "manager" to "manager", "operative" to "operative", "member" to "operative", null to "operative")) {
+                assertEquals("$none $listed", JsonObject(none + ("role" to JsonPrimitive(level))), engine.membershipWithLevel("ORG", "X", none, listed))
+            }
+        }
+        for (says in listOf(
+            obj("role" to "operative"), obj("role" to "admin"), obj("role" to "member", "isSuperAdmin" to true),
+            obj("role" to "member", "manager" to true), obj("permissions" to obj("operativeMode" to true)), obj("role" to "member", "permissions" to obj("adminAccess" to true)),
+        )) assertEquals("$says", says, engine.membershipWithLevel("ORG", "X", says, "manager"))
+    }
+
     /** The toggles a membership holds, in its `permissions` or beside it; one it does not hold goes by the level. */
     @Test fun theTogglesOnTheirMembershipHere() = runTest {
         val keys = engine.orgMembershipPermissionKeys()!!

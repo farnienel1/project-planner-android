@@ -118,6 +118,11 @@ class SessionOpeningReadsTest {
         },
         "memberLineManagerPath" to { a -> JsonPrimitive("organizations/${text(a[0])}/memberLineManagers/${text(a[1])}") },
         "memberNamePath" to { a -> JsonPrimitive("organizations/${text(a[0])}/memberNames/${text(a[1])}") },
+        // For the memberships here, which all name a level.
+        "organizationLevelFor" to { a ->
+            val ask = a[0].jsonObject
+            json("level" to text((ask["membership"] as? JsonObject)?.get("role") ?: ask["membersRole"]), "isSuperAdmin" to false, "source" to "membership")
+        },
         "organizationSessionUser" to { a ->
             val ask = a[0].jsonObject
             val member = ask["membership"] as? JsonObject
@@ -166,6 +171,54 @@ class SessionOpeningReadsTest {
     private fun assertOpens(company: String, level: String, gate: SessionGate) {
         val session = (gate as SessionGate.Open).session
         assertEquals(company to level, session.organizationId to session.permissionLevel)
+    }
+
+    // MARK: - The company this phone opened last, for somebody no longer in it
+
+    /** The rules refuse its document to somebody who is not in it, so only their membership can say so. */
+    private suspend fun offOrgB(copy: DocumentRead.Found? = null) {
+        pat("orgB")
+        server[company("orgB")] = Answer(DocumentRead.Failed(IllegalStateException("not allowed"), refused = true), cached = copy)
+        server.remove(membership("orgB"))
+    }
+
+    /** Failed before: "Unreadable" at every Try again and every new sign-in, so their own company could not be opened here. */
+    @Test fun somebodyNoLongerInItIsToldSoAndThenOpensTheirOwn() = runTest {
+        offOrgB()
+        assertEquals(SessionGate.OrganizationRefused("Refused: loaded.", "orgB"), repository().open(user))
+        assertEquals(null, store.rememberedOrganizationId())
+        assertOpens("orgA", "manager", repository().open(user))
+    }
+
+    /** Failed before: this phone's copy still lists them, so the company opened from it. */
+    @Test fun thisPhonesCopyOfItDoesNotOpenIt() = runTest {
+        offOrgB(DocumentRead.Found(mapOf("name" to "Bob's Co", "members" to mapOf("u1" to "manager")), fromCache = true))
+        assertEquals(SessionGate.OrganizationRefused("Refused: loaded.", "orgB"), repository().open(user))
+        assertEquals(null, store.rememberedOrganizationId())
+    }
+
+    @Test fun onlyTheServersOwnWordForBothSaysSo() = runTest {
+        for ((why, change) in listOf<Pair<String, () -> Unit>>(
+            "their membership did not answer" to { server[membership("orgB")] = Answer(offline()) },
+            "only this phone has a copy of it" to { server[membership("orgB")] = Answer(offline(), cached = DocumentRead.Found(mapOf("role" to "operative"), fromCache = true)) },
+            "they are still in it" to { server[membership("orgB")] = Answer(found("role" to "operative")) },
+            "invited" to { server[membership("orgB")] = Answer(found("role" to "operative", "status" to "pending")) },
+            "the company did not answer" to { server[company("orgB")] = Answer(offline()) },
+        )) {
+            offOrgB()
+            change()
+            assertEquals(why, SessionGate.Unreadable("orgB"), repository().open(user))
+            assertEquals(why, "orgB", store.rememberedOrganizationId())
+        }
+    }
+
+    /** Asked while the app is open: closed to them, and what this phone remembers is not touched. */
+    @Test fun askedAboutWhileTheAppIsOpenNothingIsForgotten() = runTest {
+        offOrgB()
+        val sessions = repository()
+        assertEquals(SessionGate.OrganizationRefused("Refused: loaded.", "orgB"), sessions.reopen(user, "orgB", Reader(this)))
+        assertEquals(CompanyAccess.Closed, CompanyAccessReader(Reader(this), sessions::reopen).read(user, "orgB"))
+        assertEquals("orgB", store.rememberedOrganizationId())
     }
 
     // MARK: - How many trips

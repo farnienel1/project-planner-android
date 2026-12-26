@@ -69,6 +69,17 @@ class OrganizationSessionUserTest {
             userInputs += a[0].jsonObject
             JsonObject(mapOf("profile" to profile, "user" to sessionDocument))
         },
+        // Web `organizationLevelFor` for somebody of another company who did not make this one, and `userMissingLevel`.
+        "organizationLevelFor" to { a ->
+            val input = a[0].jsonObject
+            fun named(role: JsonElement?) = (role as? JsonPrimitive)?.takeIf { it.isString && it.content in setOf("admin", "manager", "operative") }?.content
+            val (source, level) = (input["membership"] as? JsonObject)?.let { "membership" to (named(it["role"]) ?: "manager") } ?: ("members" to (named(input["membersRole"]) ?: "operative"))
+            JsonObject(mapOf("level" to JsonPrimitive(level), "isSuperAdmin" to JsonPrimitive(false), "source" to JsonPrimitive(source)))
+        },
+        "userMissingLevel" to { a ->
+            val toggles = a[0].jsonObject["permissions"] as? JsonObject
+            JsonPrimitive(listOf("adminAccess", "manager", "operativeMode").none { toggles?.get(it) == JsonPrimitive(true) })
+        },
         // Web `permissionLevelOf` for the `role` field only.
         "permissionLevelOf" to { a -> JsonPrimitive((a[0].jsonObject["role"] as? JsonPrimitive)?.content ?: "operative") },
     ) + cannedMemberDetails
@@ -127,6 +138,29 @@ class OrganizationSessionUserTest {
         user().load("u1", "orgB", home, orgB)
         assertEquals(listOf(JsonPrimitive("cached"), JsonPrimitive("loaded")), openInputs.map { it["membershipRead"] })
         assertEquals(JsonNull, openInputs[1]["membership"])
+    }
+
+    /**
+     * RULEBOOK §11 "Level and toggles": a membership that says no level leaves it to this company's own list, and the lowest one is
+     * theirs where that says none either. Failed before: a manager here in every one of these.
+     */
+    @Test fun aMembershipThatSaysNoLevelHasTheOneOfTheCompanysList() = runTest {
+        fun here(listed: String?) = orgB + ("members" to mapOf("u1" to listed))
+        suspend fun role(membership: Map<String, Any?>, listed: String?): JsonElement? {
+            docs["users/u1/orgMemberships/orgB"] = DocumentRead.Found(membership, fromCache = false)
+            val ready = user().load("u1", "orgB", home, here(listed)) as OrganizationSessionUser.Result.Ready
+            // Kept with the session, so a later copy of their document gives the same.
+            assertEquals(userInputs.last()["membership"], ready.inputs.membership)
+            return ready.inputs.membership!!["role"]
+        }
+        val stub = mapOf("role" to "member", "accountActive" to true)
+        for (level in listOf("admin", "manager", "operative")) assertEquals(JsonPrimitive(level), role(stub, listed = level))
+        assertEquals("no role at all", JsonPrimitive("admin"), role(mapOf("accountActive" to true), listed = "admin"))
+        assertEquals("the list says none either", JsonPrimitive("operative"), role(stub, listed = "member"))
+        assertEquals("not on the list", JsonPrimitive("operative"), role(stub, listed = null))
+        // One that says it, by its role or by a toggle, is theirs as stored.
+        assertEquals(JsonPrimitive("operative"), role(mapOf("role" to "operative"), listed = "admin"))
+        assertEquals(JsonPrimitive("member"), role(stub + ("permissions" to mapOf("manager" to true)), listed = "admin"))
     }
 
     @Test fun noMembershipAndNoRecordAreSentAsNone() = runTest {
@@ -221,7 +255,8 @@ class OrganizationSessionUserTest {
     }
 
     @Test fun withoutARulebookAnswerNothingOpens() = runTest {
-        for (missing in listOf("organizationOpenDecision", "organizationSessionUser", "memberLineManagerPath", "memberNamePath", "permissionLevelOf", "detailsKeptHere", "memberDetailsPath", "organizationDetailsPerson")) {
+        docs["users/u1/orgMemberships/orgB"] = DocumentRead.Found(mapOf("role" to "member"), fromCache = false)
+        for (missing in listOf("organizationLevelFor", "userMissingLevel", "organizationOpenDecision", "organizationSessionUser", "memberLineManagerPath", "memberNamePath", "permissionLevelOf", "detailsKeptHere", "memberDetailsPath", "organizationDetailsPerson")) {
             assertEquals(missing, OrganizationSessionUser.Result.RulesUnavailable, user(CannedEngine(rules - missing)).load("u1", "orgB", home, orgB))
         }
         // "wait" is never asked for; with no words it is no answer.

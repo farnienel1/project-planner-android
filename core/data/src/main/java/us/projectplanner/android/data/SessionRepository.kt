@@ -35,6 +35,7 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.TrialMembership
 import us.projectplanner.android.rulebook.hasAccess
 import us.projectplanner.android.rulebook.organizationIsTrial
+import us.projectplanner.android.rulebook.organizationOpenDecision
 import us.projectplanner.android.rulebook.trialLoginBlockMessage
 import java.util.concurrent.TimeoutException
 
@@ -154,6 +155,8 @@ sealed interface SessionGate {
  *  2. read `users/{uid}` (server, then cache) and its organisation id (`organizationIdFromValue`);
  *  3. probe the remembered and document organisations (`orgAccessProbeFromReads`), then `chooseSessionOrganization`,
  *     and remember its `persistOrganizationId`;
+ *  3b. somebody the server says is not in that company ([ProbeReads.saysNotIn]) is told so (`organizationOpenDecision`), and
+ *     the phone forgets it, so the next Try again or sign-in opens their own;
  *  4. read the organisation; its name, country and zone (`parseOrganizationName`, `parseCompanyDetails`,
  *     `organizationTimeZone`);
  *  4b. a company that is locked, or the person's second trial (`trialLoginBlockMessage`), closes: [SessionGate.TrialBlocked];
@@ -341,7 +344,13 @@ class SessionRepository(
     }
 
     /** What a company's probe is made from, as the server gave it: its document and the person's membership of it. */
-    private class ProbeReads(val organization: DocumentRead, val membership: DocumentRead)
+    private class ProbeReads(val organization: DocumentRead, val membership: DocumentRead) {
+        /**
+         * The server refused the person the company's document and answered that they have no membership there. A read that failed
+         * never says that, and this phone's own copies are not asked.
+         */
+        val saysNotIn get() = organization is DocumentRead.Failed && organization.refused && membership == DocumentRead.Missing
+    }
 
     /** iOS `probeSessionOrganizationAccess`: 2.5-second server reads, side by side. */
     private suspend fun probeReads(uid: String, organizationId: String, reader: DocumentReader, ahead: ReadAhead?): ProbeReads = coroutineScope {
@@ -409,6 +418,19 @@ class SessionRepository(
         ).orNoAnswer()
         if (openCompany == null) choice.persistOrganizationId?.let { store.rememberOrganization(it) }
         val organizationId = choice.organizationId.trim()
+        val home = organizationId.isEmpty() || engine.isHomeOrganization(userData, organizationId).orNoAnswer()
+
+        // 3b. The rules refuse its document to somebody who is not in the company, so for `chooseSessionOrganization` its probe
+        // is only "unknown" and it stays the chosen one, also after signing out and in. The membership says it for certain.
+        if (!home && probed[organizationId]?.saysNotIn == true) {
+            val decision = engine.organizationOpenDecision(
+                organizationId, uid, userData, membershipRead = "loaded", membership = null, membersRole = null, creatorUserId = null,
+            ).orNoAnswer()
+            if (decision.decision == "refuse") {
+                if (openCompany == null) store.forgetOrganization()
+                return SessionGate.OrganizationRefused(decision.message.orNoAnswer(), organizationId)
+            }
+        }
 
         // 4. The organisation. The server answered the probe a moment ago: the same document is not read twice. Without its
         // answer, the longer read, then this phone's copy.
@@ -438,7 +460,6 @@ class SessionRepository(
         // `organizationSessionUser`; both need the company's document (its `members` entry and creator). An account
         // whose users document has no organisation id has no home company: every company is opened this way (known
         // issue #40).
-        val home = organizationId.isEmpty() || engine.isHomeOrganization(userData, organizationId).orNoAnswer()
         var profileLevel: String? = null
         var otherCompanyInputs: OrganizationSessionInputs? = null
         val sessionUserData: JsonObject = if (home) {
