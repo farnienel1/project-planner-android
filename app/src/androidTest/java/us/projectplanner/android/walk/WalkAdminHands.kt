@@ -28,6 +28,9 @@ import com.google.firebase.auth.FirebaseAuth
 import java.io.File
 import java.util.zip.ZipFile
 
+/** How the phones end a text that has no more room on its last line. */
+internal const val ENDS_IN_DOTS = "ends in …"
+
 /**
  * What the admin's steps need besides the app's own pages: the phone's camera, its files and its share list (they are other
  * apps, so they are used as a person does, by what is on the screen), aeroplane mode, and the files the app made.
@@ -323,15 +326,27 @@ abstract class WalkHands : WalkRig() {
         layouts
     }.filter { it.layoutInput.text.isNotBlank() }
 
-    /** The words on the screen that are cut, and how. */
-    internal fun cutWords(): List<String> = texts().mapNotNull { text -> howCut(text)?.let { "\"${text.layoutInput.text.text.take(60)}\" ($it)" } }.distinct()
+    /** A text that is cut: all its [words], and [how]. */
+    internal data class Cut(val words: String, val how: String) {
+        override fun toString() = "\"${words.take(60)}\" ($how)"
+    }
+
+    /** The texts on the screen that are cut. */
+    internal fun cutWords(): List<Cut> = texts().mapNotNull { text -> howCut(text)?.let { Cut(text.layoutInput.text.text, it) } }.distinct()
+
+    /** The words on the screen that go on in the next line half way, as "Timesh/eets": all of it is there to read. */
+    internal fun brokenWords(): List<String> = texts().flatMap { text ->
+        val words = text.layoutInput.text.text
+        (0 until text.lineCount - 1).map { text.getLineEnd(it) }.filter { it in 1 until words.length && words[it - 1].isLetterOrDigit() && words[it].isLetterOrDigit() }
+            .map { end -> words.take(end).takeLastWhile { it.isLetterOrDigit() } + "/" + words.drop(end).takeWhile { it.isLetterOrDigit() } }
+    }.distinct()
 
     /** As `assertTextNotCut` measures it (PhoneConditions.kt; why not `hasVisualOverflow` is written there), a pixel of slack. */
     private fun howCut(text: TextLayoutResult): String? {
         val last = text.lineCount - 1
         val widest = (0..last).maxOf { text.getLineRight(it) - text.getLineLeft(it) }
         return when {
-            text.isLineEllipsized(last) -> "ends in …"
+            text.isLineEllipsized(last) -> ENDS_IN_DOTS
             text.multiParagraph.didExceedMaxLines || text.getLineEnd(last, visibleEnd = true) < text.layoutInput.text.trimEnd().length -> "its end is missing"
             widest > text.size.width + 1f -> "wider than its place"
             text.multiParagraph.height > text.size.height + 1f -> "taller than its place"

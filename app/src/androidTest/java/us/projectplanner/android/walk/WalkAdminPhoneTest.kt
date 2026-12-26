@@ -130,7 +130,7 @@ class WalkAdminPhoneTest : WalkHands() {
             // Drawn so, not only told so: the same words on Home, each a good deal taller than a moment ago.
             val taller = lineHeights().filter { (words, height) -> before[words]?.let { height > it * 1.2f } == true }.keys
             if (taller.size < 5) fault("Home is not drawn larger: only $taller are taller, of ${before.size} texts")
-            fourPages("largest text") { page ->
+            fourPages(LARGEST_TEXT) { page ->
                 if (texts().none { it.layoutInput.density.fontScale == LARGEST }) fault("$page is not drawn in the largest text")
             }
             shell("settings put system font_scale 1.0")
@@ -138,7 +138,7 @@ class WalkAdminPhoneTest : WalkHands() {
             pass(4_000)
             home()
             if (configuration().fontScale != 1f) fault("The text did not go back to its normal size")
-            "Text size ${now.fontScale}, bold ${now.fontWeightAdjustment}; ${taller.size} texts of Home drawn taller. The four pages looked at from top to end for cut words"
+            "Text size ${now.fontScale}, bold ${now.fontWeightAdjustment}; ${taller.size} texts of Home drawn taller. The four pages looked at from top to end for cut words. ${remarks.joinToString("; ")}"
         }
         step("54", "Appearance, Dark mode: the same four pages, once on its side; then System, with the phone dark") {
             home()
@@ -174,7 +174,7 @@ class WalkAdminPhoneTest : WalkHands() {
             if (phoneIsDark()) fault("The app does not see that the phone is light again")
             shot("system, the phone light, home")
             drawn(dark = false, "Home, on System with the phone light")
-            "Light, then dark by the colours of the four pages, looked at from top to end for cut words, and of Home on its side (${sideways.texts.size} words, $scrolls screens); on System as the phone, dark and light"
+            "Light, then dark by the colours of the four pages, looked at from top to end for cut words, and of Home on its side (${sideways.texts.size} words, $scrolls screens); on System as the phone, dark and light. ${remarks.joinToString("; ")}"
         }
         step("55", "The phone's time zone to New York, and to Auckland: Daily overview and My Schedule as before") {
             zoneBefore = shell("getprop persist.sys.timezone")
@@ -264,8 +264,12 @@ class WalkAdminPhoneTest : WalkHands() {
         }
     }
 
+    /** What is worth a line in the table and is no fault: a cut the iPhone makes too, a word broken over two lines. */
+    private val remarks = linkedSetOf<String>()
+
     /** Home, My Schedule, Warnings and Timesheets, from top to bottom, with no word cut on them; [proof] says that a page is drawn as [how]. */
     private fun fourPages(how: String, proof: (String) -> Unit) {
+        remarks.clear()
         fun page(name: String) {
             notCut(how, name)
             proof(name)
@@ -284,11 +288,19 @@ class WalkAdminPhoneTest : WalkHands() {
         home()
     }
 
-    /** The page [name], from top to bottom: a word that is cut anywhere on it is a fault. */
+    /** The page [name], from top to bottom: a word that is cut anywhere on it is a fault, but for [CUT_ON_THE_IPHONE]. */
     private fun notCut(how: String, name: String): Seen {
-        val cut = linkedSetOf<String>()
-        val page = whole("$how, $name") { cut += cutWords() }
-        if (cut.isNotEmpty()) fault("$how, words cut on $name: ${cut.joinToString()}")
+        val cut = linkedSetOf<Cut>()
+        val broken = linkedSetOf<String>()
+        val page = whole("$how, $name") {
+            cut += cutWords()
+            broken += brokenWords()
+        }
+        // In the largest text only, and only as the iPhone does it, with "…": at any other size there is room for these.
+        val (theirs, ours) = cut.partition { how == LARGEST_TEXT && it.how == ENDS_IN_DOTS && name to it.words in CUT_ON_THE_IPHONE }
+        theirs.forEach { remarks += "$name: \"${it.words}\" cut, as on the iPhone (${CUT_ON_THE_IPHONE.getValue(name to it.words)})" }
+        broken.forEach { remarks += "$name: \"$it\" broken over two lines" }
+        if (ours.isNotEmpty()) fault("$how, words cut on $name: ${ours.joinToString()}")
         return page
     }
 
@@ -379,6 +391,19 @@ class WalkAdminPhoneTest : WalkHands() {
 
         /** The phone's largest text size, as step 53 sets it. */
         const val LARGEST = 2f
+        const val LARGEST_TEXT = "largest text"
+
+        /**
+         * The page and the words that the iPhone cuts too: its view has the same line limit, and no `minimumScaleFactor` (iOS
+         * 970d14b8, Project Planner/PPDesign/PPHomeComponents.swift). Android follows the iPhone at every text size (owner's
+         * rule, known issue 136). Any other cut is a fault; one is added here only with its line in the Swift view.
+         */
+        val CUT_ON_THE_IPHONE = mapOf(
+            // PPOverviewTitle: the count and its label.
+            ("home" to "active projects") to "PPHomeComponents.swift:169, lineLimit(1)",
+            // PPStat: the label under the figure.
+            ("home" to "Tasks Due Today") to "PPHomeComponents.swift:208, lineLimit(2)",
+        )
 
         val QUEUED = Regex("offlineSyncQueue\\.row\\.[^.]+")
         val OFFLINE = listOf("pending sync", "offline", "last updated", "will ")
