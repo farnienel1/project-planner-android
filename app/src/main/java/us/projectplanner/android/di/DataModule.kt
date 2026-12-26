@@ -959,7 +959,7 @@ object DataModule {
     fun provideSuperAdminTransfer(engine: RulebookEngine, writer: FirestoreWriter, reads: UserDeleteReads, connectivity: Connectivity): SuperAdminTransfer =
         SuperAdminTransfer(engine, writer, reads, connectivity.isOnline)
 
-    /** One-off reads from the server, never the phone's copy: a person's delete, the Weekly report and the Payrun Snapshot. */
+    /** One-off reads from the server, never the phone's copy: a person's delete, a link of old records, the Weekly report and the Payrun Snapshot. */
     @Provides @Singleton
     fun provideServerReads(engine: RulebookEngine): UserDeleteReads = FirestoreUserDeleteReads(engine, Firebase.firestore)
 
@@ -977,6 +977,7 @@ object DataModule {
         listener: PlannedListener,
         connectivity: Connectivity,
         notices: BookingLeaveNotices,
+        reads: UserDeleteReads,
     ): UserAdder = UserAdder(
         engine, writer, listener, connectivity.isOnline,
         FirebaseInviteEmailSender(
@@ -985,6 +986,7 @@ object DataModule {
             // iOS `AppEmailClient`: the App Check token when one comes, else no header.
             appCheck = phoneAppCheck(engine) { Firebase.appCheck.getAppCheckToken(false).continueWith { it.result.token } }::header,
         ),
+        reads = reads,
         newId = { java.util.UUID.randomUUID().toString() },
         notices = notices,
     )

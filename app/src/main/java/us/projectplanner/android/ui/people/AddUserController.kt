@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -18,13 +19,18 @@ import us.projectplanner.android.data.AddUserContext
 import us.projectplanner.android.data.AddUserContextState
 import us.projectplanner.android.data.AddUserData
 import us.projectplanner.android.data.AddUserResult
+import us.projectplanner.android.data.FormerLink
+import us.projectplanner.android.data.LateReason
+import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.NewGhost
 import us.projectplanner.android.data.NewInvite
 import us.projectplanner.android.data.NewLeave
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.UnlinkedRecords
 import us.projectplanner.android.data.UserAdder
 import us.projectplanner.android.data.UserAdding
 import us.projectplanner.android.rulebook.DuplicateNameWords
+import us.projectplanner.android.rulebook.FormerPersonOffer
 import us.projectplanner.android.rulebook.GhostWords
 import us.projectplanner.android.rulebook.LineManagerCandidate
 import us.projectplanner.android.rulebook.LineManagerOptions
@@ -111,10 +117,14 @@ data class AddUserForm(
     val rateFieldError: String? = null,
     /** The duplicate-name warning's people (`usersWithSameName`). */
     val sameName: List<SameNamePerson>? = null,
+    /** A deleted person had this email: whether their old records go to the new person is being asked. */
+    val former: FormerPersonOffer? = null,
     /** Saved: the success page. */
     val created: AddUserResult.Created? = null,
     /** The success page is sending the set-up email again. */
     val resending: Boolean = false,
+    /** The success page is linking the old records again. */
+    val linking: Boolean = false,
 ) {
     companion object {
         const val SELF_EMPLOYED = "self_employed"
@@ -214,6 +224,12 @@ interface AddUserActions {
     fun dismissSameName()
     /** The success page's "Send the email again", after a set-up email that did not go. */
     fun sendEmailAgain() = Unit
+    /** The answer about a deleted person who had this email: [link] their old records, or keep them separate; both save. */
+    fun answerFormer(link: Boolean) = Unit
+    /** Back to the form, nothing saved. */
+    fun dismissFormer() = Unit
+    /** The success page's button, after a link that did not finish. */
+    fun linkAgain() = Unit
 }
 
 object NoAddUserActions : AddUserActions {
@@ -255,6 +271,9 @@ class AddUserController(
     private val invitesOn: Boolean = UserAdder.INVITES_ON,
     /** For how long the page listens and asks: the app's until it closes (`whileOpen`). Adding runs in [scope], whatever this says. */
     sharing: SharingStarted = SharingStarted.Eagerly,
+    /** Whether the page is still open; once it has closed, old records that were not linked are [late]'s to tell ([LateRefusals]). */
+    private val pageOpen: () -> Boolean = { true },
+    private val late: (LateReason) -> Unit = {},
 ) : AddUserActions {
     private val startGhost = startAsGhost || !invitesOn
     private val form = MutableStateFlow(
@@ -537,6 +556,36 @@ class AddUserController(
         form.update { it.copy(sameName = null) }
     }
 
+    override fun answerFormer(link: Boolean) {
+        val offer = form.value.former ?: return
+        // The question comes after the name was checked, as web's.
+        save(nameConfirmed = true, former = if (link) FormerLink.Link(offer) else FormerLink.KeepSeparate)
+    }
+
+    override fun dismissFormer() {
+        form.update { it.copy(former = null) }
+    }
+
+    override fun linkAgain() {
+        val f = form.value
+        val unlinked = f.created?.notLinked ?: return
+        if (f.linking) return
+        form.value = f.copy(linking = true)
+        scope.launch {
+            val still = adding.linkOldRecords(session, unlinked)
+            Feedback.saved(still == null)
+            tellIfLeft(still, f)
+            form.update { now -> now.copy(linking = false, created = now.created?.copy(notLinked = still)) }
+        }
+    }
+
+    /** The last page says it itself while it is there. [f]: who was added. */
+    private fun tellIfLeft(notLinked: UnlinkedRecords?, f: AddUserForm) {
+        if (notLinked == null || scope.isActive && pageOpen()) return
+        val name = "${f.firstName} ${f.surname}".trim()
+        late(if (notLinked.why == RULES) LateReason.NoRules(name) else LateReason.Words(notLinked.why, name))
+    }
+
     override fun sendEmailAgain() {
         val f = form.value
         val unsent = f.created?.unsent ?: return
@@ -551,27 +600,31 @@ class AddUserController(
         }
     }
 
-    override fun create(nameConfirmed: Boolean) {
+    override fun create(nameConfirmed: Boolean) = save(nameConfirmed, former = null)
+
+    private fun save(nameConfirmed: Boolean, former: FormerLink?) {
         val c = context ?: return
         val f = form.value
         // [AddUserForm.created]: the person is made; a tap before the page has changed would make them again.
         if (f.saving || f.created != null) return
         val ui = (ui.value as? PageState.Ready)?.value ?: return
-        form.value = f.copy(saving = true, errorMessage = null, rateFieldError = null, sameName = null)
+        form.value = f.copy(saving = true, errorMessage = null, rateFieldError = null, sameName = null, former = null)
         scope.launch {
             val rate = typedRate(f, c, ui.ghostMode)
             val result = when {
                 rate == null -> AddUserResult.RulesUnavailable
                 rate is TypedAmount.Refused -> AddUserResult.Refused(rate.message, rateField = true)
                 ui.ghostMode -> ghostOf(f, rate)?.let { adding.createGhost(session, c, it, nameConfirmed) } ?: AddUserResult.RulesUnavailable
-                else -> inviteOf(f, c, ui.tradeShown, rate)?.let { adding.invite(session, c, it, nameConfirmed) } ?: AddUserResult.RulesUnavailable
+                else -> inviteOf(f, c, ui.tradeShown, rate)?.let { adding.invite(session, c, it, nameConfirmed, former) } ?: AddUserResult.RulesUnavailable
             }
             Feedback.saved(FeedbackOutcomes.addUser(result))
+            tellIfLeft((result as? AddUserResult.Created)?.notLinked, f)
             form.update { now ->
                 val done = now.copy(saving = false)
                 when (result) {
                     is AddUserResult.Created -> done.copy(created = result)
                     is AddUserResult.SameName -> done.copy(sameName = result.people)
+                    is AddUserResult.FormerPerson -> done.copy(former = result.offer)
                     is AddUserResult.Refused -> done.copy(errorMessage = result.message, rateFieldError = if (result.rateField) result.message else null)
                     is AddUserResult.Failed -> done.copy(errorMessage = result.message)
                     AddUserResult.Offline -> done.copy(errorMessage = ui.onlineOnlyMessage)
