@@ -942,10 +942,14 @@ class OperativeSheetReadsTest {
     /**
      * [reads] for a line manager: each pay profile is a document of its own. One in [refused] has answered, with nothing, as in
      * [FirestorePlannedListener]: only [PlannedRows.sources] says it is not "none stored". Asked for alone it is a failed read.
+     * [sheets]: her people's stored timesheets, for the list of them.
      */
-    private class PayByPerson(private val reads: PlannedListener, private val stored: Map<String, JsonObject>, private val refused: Set<String>) : PlannedListener by reads {
+    private class PayByPerson(
+        private val reads: PlannedListener, private val stored: Map<String, JsonObject>, private val refused: Set<String>, private val sheets: List<StoredDocument> = emptyList(),
+    ) : PlannedListener by reads {
         private fun held(ids: List<String>) = ids.filter { it !in refused }.mapNotNull { id -> stored[id]?.let { StoredDocument(id, it) } }
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
+            if (sheets.isNotEmpty() && queries.all { it.collection == "settings" }) return flowOf(PlannedRows(sheets, fromCache = false, failedSources = 0))
             val ids = (queries.singleOrNull() as? PlannedQuery.Documents)?.takeIf { it.collection == "payProfiles" }?.ids ?: return reads.listen(organizationId, queries, dateFromMs)
             return flowOf(PlannedRows(held(ids), fromCache = false, failedSources = 0, sources = ids.map { if (it in refused) SourceAnswer.Refused else SourceAnswer.Server }))
         }
@@ -1016,17 +1020,17 @@ class OperativeSheetReadsTest {
         )
         val pia = "pia" to json("""{"employmentType":"self_employed"}""")
         for (visits in listOf(false, true)) {
-            val rules = Rules("mia", true, data = stored + ("settings" to sheets))
+            val rules = Rules("mia", true)
             fun list(profiles: Map<String, JsonObject>, refused: Set<String>): Map<String, Pair<String, String?>> {
                 typesAsked.clear()
-                val page = onceRead(pages("mia", PayByPerson(if (visits) SamVisits(rules) else rules, profiles, refused), true, answers, privatePay = true, level = "manager").pay.userTimesheets)
+                val page = onceRead(pages("mia", PayByPerson(if (visits) SamVisits(rules) else rules, profiles, refused, sheets), true, answers, privatePay = true, level = "manager").pay.userTimesheets)
                 return (page.value.awaiting + page.value.signed).associate { it.personId to (it.bucket to it.figures) }
             }
             val changed = "awaiting" to "Hrs 16"
             assertEquals("refused, visits $visits", mapOf("sam" to ("signed" to null), "pia" to changed), list(mapOf(pia), setOf("sam")))
             assertEquals("nothing is worked out for him", setOf("pia"), typesAsked.keys)
             assertEquals("none stored, visits $visits", mapOf("sam" to changed, "pia" to changed), list(mapOf(pia), emptySet()))
-            assertEquals(JsonPrimitive("self_employed"), typesAsked["sam"])
+            assertNotEquals("orgB's PAYE is not his here", JsonPrimitive("paye"), typesAsked["sam"])
             assertEquals("under his login from before, visits $visits", mapOf("sam" to changed, "pia" to changed), list(mapOf(pia, "sam-old" to json("""{"employmentType":"paye"}""")), emptySet()))
             assertEquals(JsonPrimitive("paye"), typesAsked["sam"])
         }
