@@ -53,10 +53,10 @@ import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.VariationHourShortcut
 import us.projectplanner.android.rulebook.VariationCostInput
+import us.projectplanner.android.rulebook.VariationTwinWarning
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.files.AttachmentIntake
 import us.projectplanner.android.ui.pay.claims.LocationStrip
-import us.projectplanner.android.rulebook.VariationTwinWarning
 
 /**
  * The variation form and the status control (parity A52, iOS `VariationEditorSheet`). [Rules] stands in for the rulebook

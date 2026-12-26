@@ -1,6 +1,5 @@
 package us.projectplanner.android.ui.site
 
-import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -30,6 +29,7 @@ import us.projectplanner.android.rulebook.siteAuditReportLayout
 import us.projectplanner.android.rulebook.siteAuditReportTextWidths
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.pdf.LayoutOpRenderer
+import java.io.File
 
 /** A picture loaded for the report: the file on the phone and its size as shown (EXIF turn applied). */
 data class ReportPicture(val file: File, val width: Int, val height: Int, val drawable: Boolean)

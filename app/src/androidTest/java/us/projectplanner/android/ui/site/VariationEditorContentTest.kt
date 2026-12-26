@@ -42,13 +42,13 @@ import us.projectplanner.android.data.VariationView
 import us.projectplanner.android.data.VariationsPage
 import us.projectplanner.android.rulebook.VariationCostInput
 import us.projectplanner.android.rulebook.VariationHourShortcut
+import us.projectplanner.android.rulebook.VariationTwinWarning
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.files.AttachmentPicker
 import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.showUnderEachCondition
-import us.projectplanner.android.rulebook.VariationTwinWarning
 
 /** Add variation, Edit and the status control (parity A52; iOS `VariationEditorSheet`, `VariationDetailView.statusControl`). */
 @RunWith(AndroidJUnit4::class)

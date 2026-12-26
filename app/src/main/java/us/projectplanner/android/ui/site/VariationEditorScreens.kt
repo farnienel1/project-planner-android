@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Settings
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -84,7 +85,6 @@ import us.projectplanner.android.rulebook.VariationCostInput
 import us.projectplanner.android.rulebook.VariationTwinWarning
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
-import us.projectplanner.android.ui.components.AlertDialog
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.dashedEdge

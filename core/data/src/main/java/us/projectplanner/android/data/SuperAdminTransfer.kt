@@ -1,6 +1,5 @@
 package us.projectplanner.android.data
 
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
@@ -22,6 +21,7 @@ import us.projectplanner.android.rulebook.superAdminSuccessorEmptyMessage
 import us.projectplanner.android.rulebook.superAdminSuccessors
 import us.projectplanner.android.rulebook.superAdminTransferWrites
 import us.projectplanner.android.rulebook.text
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Somebody who may take over as Super Admin. [name] is empty for a person with no name stored: their [email] stands in. */
 data class SuperAdminSuccessor(val id: String, val name: String, val email: String) {

@@ -1,6 +1,5 @@
 package us.projectplanner.android.data
 
-import java.util.UUID
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -12,13 +11,13 @@ import kotlinx.serialization.json.encodeToJsonElement
 import us.projectplanner.android.data.offline.BookingDeletePayload
 import us.projectplanner.android.data.offline.BookingEnqueueResult
 import us.projectplanner.android.data.offline.BookingReplay
+import us.projectplanner.android.data.offline.storedAfter
 import us.projectplanner.android.data.offline.BookingSavePayload
 import us.projectplanner.android.data.offline.InFlightBookingChange
 import us.projectplanner.android.data.offline.OutboxEntry
 import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.data.offline.SyncSummaryBooking
-import us.projectplanner.android.data.offline.storedAfter
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.TransactionResult
@@ -30,6 +29,7 @@ import us.projectplanner.android.rulebook.OfflineRefusalDecision
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.bookingDeleteFingerprint
 import us.projectplanner.android.rulebook.bookingDeleteOfflineAction
 import us.projectplanner.android.rulebook.bookingDeleteSignedTimesheetWarning
@@ -54,7 +54,7 @@ import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parseManagerSiteBookings
 import us.projectplanner.android.rulebook.parseSubcontractorBookings
 import us.projectplanner.android.rulebook.subcontractorBookingWriteFields
-import us.projectplanner.android.rulebook.text
+import java.util.UUID
 
 /**
  * A booking the editor changes: its collection ([BookingCollection]) and the document as stored, as rulebook JSON

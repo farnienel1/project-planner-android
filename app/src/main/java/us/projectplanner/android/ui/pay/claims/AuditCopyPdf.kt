@@ -12,9 +12,9 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.personalSiteAuditPdfRows
 import us.projectplanner.android.rulebook.siteAuditPdfPhotoSpec
 import us.projectplanner.android.rulebook.text
-import us.projectplanner.android.ui.site.SiteAuditPdfFiles
 import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
+import us.projectplanner.android.ui.site.SiteAuditPdfFiles
 
 /**
  * The frozen PDF copy of a personal site audit attached as claim evidence (iOS `PersonalSiteAuditPDF`): every word is

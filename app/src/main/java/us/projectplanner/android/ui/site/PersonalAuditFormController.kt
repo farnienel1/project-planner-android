@@ -1,8 +1,9 @@
 package us.projectplanner.android.ui.site
 
-import java.io.File
-import java.time.Instant
-import java.util.UUID
+import us.projectplanner.android.ui.components.ServerWaitState
+import us.projectplanner.android.ui.components.followServerAnswer
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -36,14 +37,13 @@ import us.projectplanner.android.rulebook.siteAuditPhotoSpec
 import us.projectplanner.android.rulebook.siteAuditPhotoStampText
 import us.projectplanner.android.rulebook.siteAuditTypeChips
 import us.projectplanner.android.rulebook.siteAuditTypes
-import us.projectplanner.android.ui.components.ServerWaitState
-import us.projectplanner.android.ui.components.followServerAnswer
-import us.projectplanner.android.ui.feedback.Feedback
-import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.files.FilledFile
 import us.projectplanner.android.ui.files.PickedFacts
 import us.projectplanner.android.ui.files.asFilled
 import us.projectplanner.android.ui.files.readFilled
+import java.io.File
+import java.time.Instant
+import java.util.UUID
 
 /** The rulebook's words of the form: its title, privacy note, field labels (`SITE_AUDIT_FIELD_LABELS`) and `SITE_AUDIT_TYPES`. */
 data class PersonalAuditWords(val title: String, val note: String, val labels: Map<String, String>, val types: List<String> = emptyList()) {

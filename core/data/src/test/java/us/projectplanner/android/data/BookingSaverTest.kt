@@ -23,12 +23,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import us.projectplanner.android.data.offline.ReplayBookingAccess
 import us.projectplanner.android.data.offline.BookingReplacePayload
 import us.projectplanner.android.data.offline.BookingSavePayload
 import us.projectplanner.android.data.offline.MemoryOutboxFile
 import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.data.offline.OutboxStore
+import us.projectplanner.android.data.offline.ReplayBookingAccess
 import us.projectplanner.android.data.offline.cannedBookingRules
 import us.projectplanner.android.data.offline.replaceEntry
 import us.projectplanner.android.data.offline.saveEntry

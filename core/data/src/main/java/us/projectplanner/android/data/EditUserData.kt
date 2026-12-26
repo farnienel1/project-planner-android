@@ -1,6 +1,5 @@
 package us.projectplanner.android.data
 
-import java.time.Instant
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -25,8 +24,8 @@ import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.PermissionToggleRow
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SentInvitation
-import us.projectplanner.android.rulebook.StaffTradeType
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.StaffTradeType
 import us.projectplanner.android.rulebook.accountTypeOutOfSyncMessage
 import us.projectplanner.android.rulebook.accountTypeSyncState
 import us.projectplanner.android.rulebook.annualLeaveAllowanceCopy
@@ -40,8 +39,8 @@ import us.projectplanner.android.rulebook.lineManagerSelectedIds
 import us.projectplanner.android.rulebook.maskSensitiveValue
 import us.projectplanner.android.rulebook.memberNameWriterManagesOperative
 import us.projectplanner.android.rulebook.operativesManagerWritesAccepted
-import us.projectplanner.android.rulebook.organizationMemberActive
 import us.projectplanner.android.rulebook.ownCompanyIsAnother
+import us.projectplanner.android.rulebook.organizationMemberActive
 import us.projectplanner.android.rulebook.permissionLevelOf
 import us.projectplanner.android.rulebook.permissionToggleRows
 import us.projectplanner.android.rulebook.resolveSensitiveProfile
@@ -53,6 +52,7 @@ import us.projectplanner.android.rulebook.staffTradeTypes
 import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
+import java.time.Instant
 
 /** The VAT and UTR rows of Edit user (iOS `SensitiveFieldRow` / `HeldByAdmin`). */
 sealed interface SensitiveFields {

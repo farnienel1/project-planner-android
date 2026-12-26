@@ -29,8 +29,8 @@ import us.projectplanner.android.data.VariationOpened
 import us.projectplanner.android.data.VariationSave
 import us.projectplanner.android.data.VariationSaving
 import us.projectplanner.android.data.VariationsPage
-import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.variationActorName
+import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.VariationCostInput
 import us.projectplanner.android.rulebook.VariationHourShortcut

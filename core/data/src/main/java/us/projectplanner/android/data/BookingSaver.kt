@@ -1,10 +1,9 @@
 package us.projectplanner.android.data
 
-import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -19,25 +18,25 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.encodeToJsonElement
 import us.projectplanner.android.data.offline.BookingEnqueueResult
 import us.projectplanner.android.data.offline.BookingReplacePayload
-import us.projectplanner.android.data.offline.BookingReplay
 import us.projectplanner.android.data.offline.BookingSavePayload
 import us.projectplanner.android.data.offline.OutboxEntry
 import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.data.offline.ReplacedBookingPayload
-import us.projectplanner.android.data.offline.ReplayBookingAccess
 import us.projectplanner.android.data.offline.SyncSummaryBooking
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.data.offline.BookingReplay
+import us.projectplanner.android.data.offline.ReplayBookingAccess
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.BookingRef
 import us.projectplanner.android.rulebook.BookingRefusalWords
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
-import us.projectplanner.android.rulebook.BookingSavePlan
 import us.projectplanner.android.rulebook.BookingSaveResultInput
 import us.projectplanner.android.rulebook.BookingSaveResultStatus
+import us.projectplanner.android.rulebook.BookingSavePlan
 import us.projectplanner.android.rulebook.CreateDocument
 import us.projectplanner.android.rulebook.CreateDocumentAnswer
 import us.projectplanner.android.rulebook.OfflineAvailability
@@ -74,6 +73,7 @@ import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parseManagerSiteBookings
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.writeTimedOutMessage
+import java.util.UUID
 
 /**
  * One person on one organisation day of a booking save (`BookingSaveRequest` of `bookingSavePlan`).

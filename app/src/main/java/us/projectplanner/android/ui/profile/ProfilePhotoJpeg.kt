@@ -10,13 +10,13 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import androidx.exifinterface.media.ExifInterface
+import us.projectplanner.android.rulebook.PhotoRedraw
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
-import us.projectplanner.android.rulebook.PhotoRedraw
 
 /**
  * The phone's redraw of a picked or taken profile photo (iOS `StorageUploadPolicy.prepareImage(family: .profilePhoto)`):

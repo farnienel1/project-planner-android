@@ -1,19 +1,21 @@
 package us.projectplanner.android.ui.compliance
 
-import java.io.File
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.mapLatest
+import us.projectplanner.android.R
+import us.projectplanner.android.data.startedAgain
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
-import us.projectplanner.android.R
 import us.projectplanner.android.data.ComplianceActions
 import us.projectplanner.android.data.ComplianceEditor
 import us.projectplanner.android.data.ComplianceEntryView
@@ -31,19 +33,17 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UploadCheckResult
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.data.offline.ActionGate
-import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.ComplianceShareLink
 import us.projectplanner.android.rulebook.OrgComplianceDetails
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.orgComplianceDocTypeLabel
 import us.projectplanner.android.rulebook.orgComplianceExpiryDayText
 import us.projectplanner.android.rulebook.orgComplianceShareLinksHeading
-import us.projectplanner.android.ui.feedback.Feedback
-import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.files.FilledFile
 import us.projectplanner.android.ui.files.asFilled
 import us.projectplanner.android.ui.files.readFilled
 import us.projectplanner.android.ui.pay.claims.LocationStrip
+import java.io.File
 
 /** What the form is doing (iOS `OrgComplianceFormMode`). */
 @Serializable

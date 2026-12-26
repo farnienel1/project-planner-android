@@ -13,6 +13,7 @@ import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.MarkEmailUnread
 import androidx.compose.material.icons.rounded.WorkspacePremium
+import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -62,7 +63,6 @@ import us.projectplanner.android.rulebook.canUpgradeGhost
 import us.projectplanner.android.rulebook.ghostUpgradeWords
 import us.projectplanner.android.rulebook.superAdminChangedText
 import us.projectplanner.android.rulebook.text
-import us.projectplanner.android.ui.components.AlertDialog
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.rememberTypedText
 import us.projectplanner.android.ui.components.spokenWhenItAppears
