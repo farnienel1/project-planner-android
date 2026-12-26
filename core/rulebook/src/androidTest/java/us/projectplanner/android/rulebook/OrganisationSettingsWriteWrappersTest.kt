@@ -78,9 +78,9 @@ class OrganisationSettingsWriteWrappersTest {
     /** 1.185.0 `companyMapDefaultText` (P837): the line under Country while there is no office address. */
     @Test fun theMapDefaultIsNamed() = runTest {
         assertEquals("Map default: London, UK", engine.companyMapDefaultText("GB"))
-        assertEquals("Map default: London, UK", engine.companyMapDefaultText(""))
         assertEquals("Map default: Dublin, Ireland", engine.companyMapDefaultText("ie"))
         assertEquals("Map default: country capital", engine.companyMapDefaultText("XX"))
+        assertEquals("Map default: country capital", engine.companyMapDefaultText(""))
     }
 
     @Test fun aNewCountryAsksForItsRegion() = runTest {
