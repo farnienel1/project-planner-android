@@ -107,7 +107,11 @@ class ManagerTimesheetSaverTest {
             "timesheetSignOffWriteFields" to { _ -> JsonObject(mapOf("set" to signature)) },
             "timesheetLineManagerSigned" to { a -> has(a[0], "managerSignedAt") },
             "timesheetLabourLineReviewActions" to { _ -> json("""{"approve":true,"removeBooking":true,"editBooking":true}""") },
-            "timesheetLateExtrasDecidable" to { a -> JsonPrimitive(a[1].jsonObject["viewerIsReviewer"] == JsonPrimitive(true)) },
+            // As the rule: from the line manager's signature until the export, unless the person must sign again first.
+            "timesheetLateExtrasDecidable" to { a ->
+                val o = a[1].jsonObject
+                JsonPrimitive(o["viewerIsReviewer"] == JsonPrimitive(true) && "managerSignedAt" in a[0].jsonObject && "exportedAt" !in a[0].jsonObject && o["waitingFor"] != JsonPrimitive("person"))
+            },
             "timesheetLateExtraReviewable" to { a -> JsonPrimitive(a[0].jsonObject["state"] != JsonPrimitive("ignored")) },
             cannedReviewAmountTyped,
             "timesheetReviewAmountEdit" to { a -> json("""{"sheet":{"marked":"${a[0].jsonObject.keys.size}"},"refusal":null,"message":null}""") },

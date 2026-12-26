@@ -191,11 +191,13 @@ class TimesheetEntryAmountEditorTest {
         assertEquals(NotSavedNotice("Not saved: 1"), r.notSaved.notice(session, docId).first())
         // A refused save leaves it as it is; one with nothing left out ends it.
         plan = JsonObject(planAnswer + mapOf("action" to JsonPrimitive("refused"), "refusal" to JsonPrimitive("This timesheet changed after you opened it.")))
-        r.save()
+        // The stand-in keeps no lists of what it was given: the sheet is there again as it was.
+        r.sink.docs[path] = sheet
+        assertEquals(AmountEditOutcome.Changed("This timesheet changed after you opened it."), r.save())
         assertEquals(list, planInput!!["notSavedShown"])
         assertEquals(NotSavedNotice("Not saved: 1"), r.notSaved.notice(session, docId).first())
         plan = planAnswer
-        r.save()
+        assertEquals(AmountEditOutcome.Saved, r.save())
         assertEquals(null, r.notSaved.notice(session, docId).first())
     }
 
