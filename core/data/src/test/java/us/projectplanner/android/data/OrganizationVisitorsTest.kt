@@ -443,6 +443,77 @@ class OrganizationVisitorsTest {
         assertEquals("a document that names no company is at home here", setOf("sam"), stored.last().visitingIds)
     }
 
+    // MARK: - 1.197.0 (§11, P950): whose account names no company
+
+    /**
+     * On the row of every page and on the stored one, worked out again on each read of the account as it is stored: never of
+     * somebody whose account names a company, whose read the server refused or that failed, or who is gone.
+     */
+    @Test fun somebodyWhoseAccountNamesNoCompanyHasItOnTheirRow() = runTest {
+        val people = mutableListOf<Live>()
+        val stored = mutableListOf<StoredRoster>()
+        val org = organization()
+        backgroundScope.launch { org.users.collect { people += it } }
+        backgroundScope.launch { org.storedRoster.collect { stored += it } }
+        fun saying(): Pair<Map<String?, JsonElement?>, Map<String?, JsonElement?>> {
+            fun of(rows: List<JsonObject>) = rows.filter { "accountNamesNoCompany" in it }.associate { it.text("id") to it["accountNamesNoCompany"] }
+            return of((people.last() as Live.Rows).items) to of(stored.last().people())
+        }
+        fun these(vararg ids: String) = ids.associate<String, String?, JsonElement?> { it to JsonPrimitive(true) }.let { it to it }
+        fun admin(id: String, company: JsonElement? = null) = StoredDocument(id, JsonObject(obj("role" to "admin") + listOfNotNull(company?.let { "organizationId" to it })))
+
+        // Whatever somebody stored under that name says nothing.
+        listener.users.value = rows(StoredDocument("ann", JsonObject(ann.data + ("accountNamesNoCompany" to JsonPrimitive(true)))))
+        listener.lineManagers.value = rows()
+        listener.organization.value = company(*listOf("ann", "none", "null", "blank", "path", "sam", "refused", "failed", "gone").map { it to "admin" }.toTypedArray())
+        listener.person("none").value = rows(admin("none"))
+        listener.person("null").value = rows(admin("null", JsonNull))
+        listener.person("blank").value = rows(admin("blank", JsonPrimitive("  ")))
+        listener.person("path").value = rows(admin("path", JsonPrimitive("organizations/org-2")))
+        listener.person("sam").value = rows(sam)
+        // Refused now, or not read: what is still held is an older copy.
+        listener.person("refused").value = rows(admin("refused"), failed = 1).copy(refused = true)
+        listener.person("failed").value = rows(admin("failed"), failed = 1)
+        listener.person("gone").value = rows()
+        runCurrent()
+        assertEquals(listOf("ann", "none", "null", "blank", "path", "sam", "refused", "failed"), (people.last() as Live.Rows).items.map { it.text("id") })
+        assertEquals(these("none", "null", "blank"), saying())
+        assertEquals("everybody once, as stored", stored.last().rows.documents.map { it.id }, stored.last().people().map { it.text("id") })
+
+        // The refused one is read after all, and another's account names a company from now on: this one, or the other.
+        listener.person("refused").value = rows(admin("refused"))
+        listener.person("none").value = rows(admin("none", JsonPrimitive("org-2")))
+        listener.users.value = rows(ann, StoredDocument("blank", obj("organizationId" to "org-1", "role" to "admin")))
+        runCurrent()
+        assertEquals(these("null", "refused"), saying())
+
+        // The next read of one is refused: it is not known any more.
+        listener.person("null").value = rows(admin("null", JsonNull), failed = 1).copy(refused = true)
+        runCurrent()
+        assertEquals(these("refused"), saying())
+
+        val without = seen(organization(CannedEngine(answers - "documentOrganizationId")).users)
+        runCurrent()
+        assertEquals("never left out for want of an answer", Live.RulesUnavailable, without.last())
+    }
+
+    /** The signed-in person in a company their account does not name: read as stored, before the open company is filled in for them. */
+    @Test fun theSignedInPersonsOwnAccountIsReadAsStored() = runTest {
+        for ((account, expected) in listOf(StoredDocument("sam", obj("role" to "admin")) to setOf("sam"), sam to emptySet())) {
+            val visiting = session.copy(uid = "sam", otherCompany = OrganizationSessionInputs(obj("role" to "manager"), "operative", "ann", null))
+            val stored = mutableListOf<StoredRoster>()
+            val org = organization(session = visiting)
+            val collecting = backgroundScope.launch { org.storedRoster.collect { stored += it } }
+            listener.users.value = rows(ann)
+            listener.organization.value = company("ann" to "admin", "sam" to "operative")
+            listener.person("sam").value = rows(account)
+            runCurrent()
+            assertEquals("the row names the open company", JsonPrimitive("org-1"), stored.last().people().first { it.text("id") == "sam" }["organizationId"])
+            assertEquals(expected, stored.last().namingNoCompany)
+            collecting.cancel()
+        }
+    }
+
     // MARK: - 1.191.0 (§11): whether they are active here
 
     private fun flagged(id: String, home: String?, isActive: Boolean, vararg more: Pair<String, String>) =

@@ -171,6 +171,44 @@ class UserEditRulesTest {
         assertEquals(one.getValue("expected").jsonArray.map { it.jsonObject }.map { it.textOrNull("path") to it["fields"] }, writes.map { it.path to it.fields })
     }
 
+    /** The 1.197.0 samples of [function], the last ones it has: each is one input object. */
+    private fun namingNoCompany(function: String): List<JsonObject> = samples(function).filter { it.textOrNull("name")!!.startsWith("1.197.0") }
+
+    /** 1.197.0 (P950): never to an account that names no company, and of the others that name none only the one who passes it on is written. */
+    @Test fun theTransferLeavesAnAccountThatNamesNoCompanyAlone() = runTest {
+        val all = namingNoCompany("superAdminTransferWrites")
+        assertEquals(4, all.size)
+        for (one in all) {
+            val input = one.getValue("args").jsonArray[0].jsonObject
+            val writes = answered(engine.superAdminTransferWrites(
+                input.textOrNull("organizationId")!!, input.textOrNull("fromUserId")!!, input.textOrNull("toUserId")!!, input.textOrNull("previousCreatorUserId"),
+                input.getValue("roster").jsonArray.map { it.jsonObject },
+            )).value
+            assertEquals(one.textOrNull("name"), (one["expected"] as? JsonArray)?.map { it.jsonObject }?.map { it.textOrNull("path") to it["fields"] }, writes?.map { it.path to it.fields })
+        }
+        assertEquals("one of them is refused", 1, all.count { it["expected"] !is JsonArray })
+    }
+
+    /** 1.197.0 (P950): of a second account that names no company only its entry on this company's list follows the level. */
+    @Test fun theLevelOfASecondAccountThatNamesNoCompanyIsOnTheListAlone() = runTest {
+        val all = namingNoCompany("accountTypeChangeWrites")
+        assertEquals(listOf("admin", "operative"), all.map { it.getValue("args").jsonArray[0].jsonObject.textOrNull("kind") })
+        for (one in all) {
+            val input = one.getValue("args").jsonArray[0].jsonObject
+            val answer = engine.accountTypeChangeWrites(
+                input.getValue("person").jsonObject, input.textOrNull("kind")!!, input.textOrNull("organizationId")!!, input.getValue("roster").jsonArray.map { it.jsonObject },
+                input["permissions"] as? JsonObject, input["members"] as? JsonObject, input.textOrNull("creatorUserId"),
+            ) as AccountTypeChange.Plan
+            assertEquals(
+                one.textOrNull("name"),
+                one.getValue("expected").jsonObject.getValue("writes").jsonArray.map { it.jsonObject }.map { it.textOrNull("path") to (it["fields"] ?: JsonObject(emptyMap())) },
+                answer.writes.map { it.path to it.fields },
+            )
+            assertFalse("users/ann-2" in answer.writes.map { it.path })
+            assertTrue("members.ann-2" in answer.writes.single { it.path == "organizations/ORG" }.fields)
+        }
+    }
+
     /** iOS `UserStore.transferSuperAdmin`: the organisation, the new Super Admin and the outgoing one, for one batch. */
     @Test fun theTransferIsOneBatch() = runTest {
         val founder = JsonObject(admin + ("isSuperAdmin" to JsonPrimitive(true)))

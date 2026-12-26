@@ -1,0 +1,5 @@
+# Rows from branch super-admin-1197
+
+## docs/ANDROID_KNOWN_ISSUES.md
+
+| 1560 | **Super Admin was offered to somebody whose account names no company** (P950, rulebook 1.197.0; A56 Edit user and Change user type, A22 Delete my account, 26 Dec 2026). [Certain] They were among the people to choose, though it cannot be passed to them. With two accounts on one email, the order they were read in decided which one was offered. | **Fixed** 26 Dec 2026: the rulebook gets the people list first and then every other account once, and is told whose account was read and names no company (`accountNamesNoCompany`, worked out on every read from the account as stored). Such a person is not offered; asked for all the same, "Could not change super admin" is said and nothing is written. An account that could not be read is still offered, as the rulebook says. Tests `SuperAdminTransferTest`, `OrganizationVisitorsTest`, `UserEditorHomeCompanyTest`, `AccountDeletionHandoverTest`; against the real rulebook `UserEditRulesTest`, `SuperAdminTransferRulesEmulatorTest` | - |

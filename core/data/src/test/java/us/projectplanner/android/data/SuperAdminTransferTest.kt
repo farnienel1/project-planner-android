@@ -71,6 +71,7 @@ class SuperAdminTransferTest {
         "SUPER_ADMIN_SUCCESSOR_EMPTY" to { _ -> JsonPrimitive("NOBODY") },
         "SUPER_ADMIN_CHANGE_SUBTITLE" to { _ -> JsonPrimitive("SUBTITLE") },
         "superAdminTransferWrites" to { _ -> writes },
+        cannedDocumentOrganizationId,
         "ownCompanyIsAnother" to cannedWriteRules.getValue("ownCompanyIsAnother"),
         "memberLineManagerPath" to { a -> JsonPrimitive("organizations/${a[0].jsonPrimitive.content}/memberLineManagers/${a[1].jsonPrimitive.content}") },
         "parseMemberLineManagerDocuments" to { a -> JsonObject(a[0].jsonArray.associate { it.jsonObject.text("id")!!.lowercase() to it.jsonObject.getValue("data") }) },
@@ -293,6 +294,119 @@ class SuperAdminTransferTest {
         for (rows in listedOf + listOf(s.inputs.last()["roster"]!!.jsonArray)) {
             assertEquals(JsonPrimitive(true), rows.map { it.jsonObject }.first { it.text("id") == "g1" }["ghost"])
         }
+    }
+
+    // MARK: - 1.197.0: who the rules are told of, and whose account names no company (P950)
+
+    /** An administrator on this company's own list whose account names no company, as the page has them ([StoredRoster.people]). */
+    private val nia = json("""{"id":"n1","email":"n@x.test","displayName":"Nia None","accountNamesNoCompany":true}""")
+
+    /** As the rulebook: nobody whose account names no company, and with somebody on the list twice the first one decides. */
+    private val leavesThemOut: Map<String, (JsonArray) -> JsonElement> = rules + mapOf(
+        "superAdminSuccessors" to { a ->
+            JsonArray(a[0].jsonArray.distinctBy { it.jsonObject["email"] }.filter { it.jsonObject["id"] != a[1] && it.jsonObject["accountNamesNoCompany"] != JsonPrimitive(true) })
+        },
+        "superAdminTransferWrites" to { a ->
+            val input = a[0].jsonObject
+            val to = input.getValue("roster").jsonArray.map { it.jsonObject }.first { it["id"] == input["toUserId"] }
+            if (to["accountNamesNoCompany"] == JsonPrimitive(true)) JsonNull else writes
+        },
+    )
+
+    private fun saying(rows: JsonElement?) = rows!!.jsonArray.map { it.jsonObject }.filter { "accountNamesNoCompany" in it }.associate { it.text("id") to it["accountNamesNoCompany"] }
+
+    /** The people list, then every other account once; of those left on one email the rule's own rank decides, never the database's order. */
+    @Test fun thePeopleListComesFirstAndEveryOtherAccountOnceAfterIt() = runTest {
+        fun account(id: String, email: String, rank: Int) = JsonObject(mapOf(
+            "id" to JsonPrimitive(id), "email" to JsonPrimitive(email), "organizationId" to JsonPrimitive("org1"), "displayName" to JsonPrimitive(id), "rank" to JsonPrimitive(rank),
+        ))
+        val me = account("a1", "a@x.test", 1)
+        val everybody = listOf(account("b3", "b@x.test", 3), me, account("b1", "b@x.test", 1), account("c1", "c@x.test", 1), account("b2", "b@x.test", 2), account("a2", "a@x.test", 2))
+        val given = mutableListOf<List<String?>>()
+        fun listing(answer: (JsonArray) -> JsonElement) = { a: JsonArray -> given += a[0].jsonArray.map { it.jsonObject.text("id") }; answer(a) }
+        val engine = CannedEngine(rules + mapOf(
+            // One an email, the lowest rank, in the order they are given.
+            "rosterPeople" to { a: JsonArray ->
+                JsonObject(mapOf("people" to JsonArray(a[0].jsonArray.groupBy { it.jsonObject["email"] }.values.map { group -> group.minBy { it.jsonObject.text("rank")?.toInt() ?: (it.jsonObject["rank"] as JsonPrimitive).content.toInt() } })))
+            },
+            "superAdminSuccessors" to listing(rules.getValue("superAdminSuccessors")),
+            "superAdminPromotable" to listing { _ -> JsonArray(emptyList()) },
+        ))
+        for (roster in listOf(everybody, everybody.reversed())) {
+            given.clear()
+            superAdminOffer(engine, me, me, "a1", roster, "org1", withMembers = true)!!
+            val (successors, promotable) = given
+            assertEquals(successors, promotable)
+            assertEquals("everybody once", everybody.map { it.text("id") }.sortedBy { it }, successors.sortedBy { it })
+            assertEquals("the people list", setOf("a1", "b1", "c1"), successors.take(3).toSet())
+            assertEquals("then the others, one of an email before the next", listOf(setOf("a2", "b2"), setOf("b3")), listOf(successors.subList(3, 5).toSet(), successors.drop(5).toSet()))
+        }
+        assertEquals("no answer about those left", null, superAdminOffer(CannedEngine(engine.answers + ("rosterPeople" to oneAnswer(engine))), me, me, "a1", everybody, "org1"))
+    }
+
+    /** [engine]'s `rosterPeople` the first time, and nothing readable after it. */
+    private fun oneAnswer(engine: CannedEngine): (JsonArray) -> JsonElement {
+        var asked = 0
+        return { a -> if (asked++ == 0) engine.answers.getValue("rosterPeople")(a) else JsonNull }
+    }
+
+    /** On the row only of whoever's account was read and names no company: the page's copy for those the server does not list, and the account itself for those read again. */
+    @Test fun bothRulesAreToldWhoseAccountNamesNoCompany() = runTest {
+        val given = mutableListOf<JsonArray>()
+        val asking = leavesThemOut + ("superAdminSuccessors" to { a: JsonArray -> given += a[0].jsonArray; leavesThemOut.getValue("superAdminSuccessors")(a) })
+        // One the page could not read, and one listed whose account has something stored under that name.
+        val unread = json("""{"id":"r1","email":"r@x.test","displayName":"Ray Refused"}""")
+        val stray = json("""{"id":"s1","email":"s@x.test","organizationId":"org1","displayName":"Stu Stray","accountNamesNoCompany":true}""")
+        val s = Setup(asking, Reads(organization, ServerRead.Found(listOf(stored(ada), stored(bea), stored(stray)))))
+        val page = listOf(ada, bea, visitor, nia, unread, stray)
+        assertEquals(SuperAdminTransferResult.Changed, s.transfer.transfer(session, page, "b1"))
+        val written = s.inputs.last().getValue("roster").jsonArray
+        assertEquals("each once", listOf("a1", "b1", "s1", "v1", "n1", "r1"), written.map { it.jsonObject.text("id") })
+        for (rows in listOf(given.last(), written)) assertEquals(mapOf<String?, JsonElement?>("n1" to JsonPrimitive(true)), saying(rows))
+
+        // Nia's account names this company by now: the server lists her, and what the page held of her is not used.
+        val now = Setup(asking, Reads(organization, ServerRead.Found(listOf(stored(ada), stored(bea), StoredDocument("n1", JsonObject(nia - "id" - "accountNamesNoCompany" + ("organizationId" to JsonPrimitive("org1"))))))))
+        assertEquals(SuperAdminTransferResult.Changed, now.transfer.transfer(session, page, "n1"))
+        assertEquals(emptyMap<String?, JsonElement?>(), saying(now.inputs.last()["roster"]))
+    }
+
+    /** Whoever is written is read again, and that read says it: here an older Super Admin the page could not read. */
+    @Test fun anAccountReadAgainSaysItItself() = runTest {
+        val old = json("""{"id":"o1","email":"o@x.test","displayName":"Otto Old"}""")
+        val withOtto = JsonArray(writes.jsonArray + json("""{"path":"users/o1","kind":"userProfile","fields":{"isSuperAdmin":false}}"""))
+        val asking = leavesThemOut + ("superAdminTransferWrites" to { a: JsonArray -> if (saying(a[0].jsonObject["roster"]).isEmpty()) withOtto else writes })
+        val s = Setup(asking).apply { sink.docs["users/o1"] = JsonObject(old - "id") }
+        assertEquals(SuperAdminTransferResult.Changed, s.transfer.transfer(session, listOf(ada, bea, old), "b1"))
+        assertEquals(listOf(emptyMap<String?, JsonElement?>(), mapOf<String?, JsonElement?>("o1" to JsonPrimitive(true))), s.inputs.map { saying(it["roster"]) })
+        assertEquals("his account is left alone", listOf("organizations/org1", "users/b1"), s.sink.committedUpdates.map { it.first })
+        // The one who passes it on, whose own account names no company: theirs says so as well.
+        val own = Setup(leavesThemOut, Reads(organization, ServerRead.Found(listOf(stored(bea))))).apply { sink.docs["users/a1"] = JsonObject(ada - "id" - "organizationId") }
+        assertEquals(SuperAdminTransferResult.Changed, own.transfer.transfer(session, listOf(JsonObject(ada + ("homeOrganizationId" to JsonNull)), bea), "b1"))
+        assertEquals(mapOf<String?, JsonElement?>("a1" to JsonPrimitive(true)), saying(own.inputs.last()["roster"]))
+    }
+
+    /** Never among those the page offers; asked for all the same, nothing is written, whichever of the two rules says no. */
+    @Test fun somebodyWhoseAccountNamesNoCompanyIsNotOfferedAndNothingIsWritten() = runTest {
+        val engine = CannedEngine(leavesThemOut)
+        assertEquals(listOf("b1"), superAdminOffer(engine, ada, ada, "a1", listOf(ada, nia, bea), "org1")!!.change!!.successors.map { it.id })
+        assertEquals("offered while it is not known", listOf("n1", "b1"), superAdminOffer(engine, ada, ada, "a1", listOf(ada, JsonObject(nia - "accountNamesNoCompany"), bea), "org1")!!.change!!.successors.map { it.id })
+
+        val page = listOf(ada, bea, nia)
+        // As she is stored; and as the page has her, before it could read her account.
+        for (held in listOf(nia, JsonObject(nia - "accountNamesNoCompany"))) {
+            fun setup(rules: Map<String, (JsonArray) -> JsonElement>) = Setup(rules).apply { sink.docs["users/n1"] = JsonObject(nia - "id" - "accountNamesNoCompany") }
+            val notOffered = setup(leavesThemOut)
+            assertEquals(SuperAdminTransferResult.NoLongerASuccessor, notOffered.transfer.transfer(session, page - nia + held, "n1"))
+            val refused = setup(leavesThemOut + ("superAdminSuccessors" to { a: JsonArray -> JsonArray(a[0].jsonArray.filter { it.jsonObject["id"] != a[1] }) }))
+            assertEquals(SuperAdminTransferResult.Refused, refused.transfer.transfer(session, page - nia + held, "n1"))
+            for (s in listOf(notOffered, refused)) {
+                assertTrue(s.nothingWritten)
+                assertEquals("a1", s.sink.docs["organizations/org1"]!!.text("creatorUserId"))
+            }
+        }
+        val noAnswer = Setup(leavesThemOut - "documentOrganizationId")
+        assertEquals(SuperAdminTransferResult.RulesUnavailable, noAnswer.to("b1"))
+        assertTrue(noAnswer.nothingWritten)
     }
 
     @Test fun theServersRefusalIsSaid() = runTest {

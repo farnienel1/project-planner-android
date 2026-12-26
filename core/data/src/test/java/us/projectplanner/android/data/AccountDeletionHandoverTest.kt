@@ -106,6 +106,23 @@ class AccountDeletionHandoverTest {
         assertEquals(json("""{"id":"org1","creatorUserId":"b1"}"""), company)
     }
 
+    /** 1.197.0 (P950): neither list has somebody whose account names no company, and both rules are given the people list first. */
+    @Test fun somebodyWhoseAccountNamesNoCompanyIsInNeitherList() = runTest {
+        val nia = json("""{"id":"n1","email":"n@x.test","displayName":"Nia None","accountNamesNoCompany":true}""")
+        val second = json("""{"id":"b0","email":"b@x.test","organizationId":"org1","displayName":"Bea Before"}""")
+        val given = mutableListOf<List<Pair<String?, JsonElement?>>>()
+        fun JsonArray.saying() = this[0].jsonArray.map { it.jsonObject.text("id") to it.jsonObject["accountNamesNoCompany"] }
+        val asking = rules + mapOf(
+            "rosterPeople" to { a: JsonArray -> JsonObject(mapOf("people" to JsonArray(a[0].jsonArray.groupBy { it.jsonObject["email"] }.values.map { it.last() }))) },
+            "superAdminSuccessors" to { a: JsonArray -> given += a.saying(); rules.getValue("superAdminSuccessors")(a) },
+            "superAdminPromotable" to { a: JsonArray -> given += a.saying(); JsonArray(emptyList()) },
+        )
+        val server = Server().apply { users = ServerRead.Found(listOf(second, ada, bea).map { StoredDocument(it.text("id")!!, JsonObject(it - "id")) }) }
+        handover(Transfers(SuperAdminTransferResult.Changed), server, asking).check(session, listOf(ada, bea, second, nia)) as DeletionStart.Handover
+        val expected = listOf("b1" to null, "a1" to null, "n1" to JsonPrimitive(true), "b0" to null)
+        assertEquals(listOf(expected, expected), given)
+    }
+
     /** It was refused, or somebody may no longer take over: the choices as they are now, and no Delete. */
     @Test fun aHandoverThatDidNotHappenLeavesTheChoice() = runTest {
         for (result in listOf(SuperAdminTransferResult.Failed("refused"), SuperAdminTransferResult.NoLongerASuccessor, SuperAdminTransferResult.Refused, SuperAdminTransferResult.Unconfirmed)) {

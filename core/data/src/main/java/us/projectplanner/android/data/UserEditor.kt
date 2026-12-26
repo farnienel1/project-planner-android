@@ -602,7 +602,8 @@ class UserEditor(
             if (alias.equals(planId, ignoreCase = true) || roster.any { it.text("id").equals(alias, ignoreCase = true) }) continue
             val doc = readUser(alias) ?: continue
             if (engine.isSuperAdminAccount(doc) != false) continue
-            roster += rosterRow(doc)
+            val none = engine.accountsNamingNoCompany(listOf(StoredDocument(alias, doc))) ?: return stopped(UserEditSave.RulesUnavailable)
+            roster += rosterRow(namingNoCompany(doc, none = none.isNotEmpty()))
         }
         val plan = when (val p = engine.accountTypeChangeWrites(person, kind, org, roster, screen, members, company.creatorUserId)) {
             null -> return stopped(UserEditSave.RulesUnavailable)
@@ -943,9 +944,14 @@ class UserEditor(
         internal fun sameEmailIds(person: JsonObject): List<String> =
             (person["sameEmailUserIds"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.trim()?.ifEmpty { null } }
 
-        /** A person as `userActiveWrites` and `accountTypeChangeWrites` take them: `organizationId` is their account's own company. */
-        private fun rosterRow(row: JsonObject) =
-            JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull), "organizationId" to (homeOrganizationOf(row) ?: JsonNull)))
+        /**
+         * A person as `userActiveWrites` and `accountTypeChangeWrites` take them: `organizationId` is their account's own company,
+         * and a row that says it names none (`accountNamesNoCompany`, 1.197.0) says so here too.
+         */
+        private fun rosterRow(row: JsonObject) = namingNoCompany(
+            JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull), "organizationId" to (homeOrganizationOf(row) ?: JsonNull))),
+            none = namesNoCompany(row),
+        )
 
         /**
          * The trade as `userProfileWriteFields` takes it: what was typed without the spaces around it, null when cleared
