@@ -7,7 +7,7 @@ import org.junit.runner.RunWith
 /** Part 3 of docs/release/PHONE_WALKTHROUGH.md: the admin, core flows (steps 29 to 35). */
 @RunWith(AndroidJUnit4::class)
 class WalkAdminCoreTest : WalkRig() {
-    @Test fun steps() = part("part-3-admin-core") {
+    @Test fun steps() = part("part-3-admin-core", WalkSeed.ADMIN) {
         step("29", "Sign in as the admin, look at Home, tap the bell") {
             signIn(WalkSeed.ADMIN)
             expect(WalkSeed.ADMIN.first)

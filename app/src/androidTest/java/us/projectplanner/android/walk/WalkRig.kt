@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -78,7 +79,8 @@ abstract class WalkRig {
         WalkSeed(app.engine, LegalPack.load(app).version).run()
     }
 
-    internal fun part(name: String, body: () -> Unit) {
+    internal fun part(name: String, who: WalkSeed.Who, body: () -> Unit) {
+        person = who.key
         book = WalkBook(app, name)
         launch()
         body()
@@ -277,9 +279,9 @@ abstract class WalkRig {
         press(one(tag))
     }
 
-    /** Taps the last thing with exactly these words (a button in a dialog is above the page it covers). */
-    internal fun tapWords(words: String, seconds: Int = 20) {
-        val matcher = hasText(words, ignoreCase = true)
+    /** Taps the last thing with exactly these words (a button in a dialog is above the page it covers), on the card tagged [inside] if one is named. */
+    internal fun tapWords(words: String, inside: String? = null, seconds: Int = 20) {
+        val matcher = hasText(words, ignoreCase = true).let { if (inside == null) it else it and hasAnyAncestor(hasTestTag(inside)) }
         find(matcher, "\"$words\"", seconds)
         val all = rule.onAllNodes(matcher)
         val merged = all.fetchSemanticsNodes(atLeastOneRootRequired = false)

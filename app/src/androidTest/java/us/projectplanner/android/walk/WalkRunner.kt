@@ -1,6 +1,8 @@
 package us.projectplanner.android.walk
 
 import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.ComponentCallbacks
 import android.content.Context
 import android.util.Log
 import androidx.test.runner.AndroidJUnitRunner
@@ -56,6 +58,16 @@ class WalkRunner : AndroidJUnitRunner() {
         override fun getApplicationContext(): Context = app.applicationContext ?: this
         override fun registerActivityLifecycleCallbacks(callback: ActivityLifecycleCallbacks) = app.registerActivityLifecycleCallbacks(callback)
         override fun unregisterActivityLifecycleCallbacks(callback: ActivityLifecycleCallbacks) = app.unregisterActivityLifecycleCallbacks(callback)
+        override fun registerComponentCallbacks(callback: ComponentCallbacks?) = app.registerComponentCallbacks(callback)
+        override fun unregisterComponentCallbacks(callback: ComponentCallbacks?) = app.unregisterComponentCallbacks(callback)
+
+        /**
+         * Android files a receiver under the context's owner, which is set just after `newApplication`: Firebase's messaging
+         * registers one before that and takes it off after it, so Android does not find it. It is spent by then either way.
+         */
+        override fun unregisterReceiver(receiver: BroadcastReceiver?) {
+            runCatching { super.unregisterReceiver(receiver) }.onFailure { Log.i(TAG, "receiver from before the app: ${it.message}") }
+        }
     }
 
     private object OnlyTheEmulators : ProxySelector() {

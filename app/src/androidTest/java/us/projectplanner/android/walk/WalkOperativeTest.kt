@@ -11,7 +11,7 @@ import java.time.temporal.TemporalAdjusters
 /** Part 1 of docs/release/PHONE_WALKTHROUGH.md: the operative (steps 1 to 14). */
 @RunWith(AndroidJUnit4::class)
 class WalkOperativeTest : WalkRig() {
-    @Test fun steps() = part("part-1-operative") {
+    @Test fun steps() = part("part-1-operative", WalkSeed.OPERATIVE) {
         step("1", "Sign in as the operative") {
             signIn(WalkSeed.OPERATIVE)
             expect("Hi,")

@@ -16,7 +16,7 @@ class WholeAppWalkTest : WalkRig() {
     @Test fun manager() = pages(WalkSeed.MANAGER)
     @Test fun operative() = pages(WalkSeed.OPERATIVE)
 
-    private fun pages(who: WalkSeed.Who) = part("pages-${who.key}") {
+    private fun pages(who: WalkSeed.Who) = part("pages-${who.key}", who) {
         step("sign in", "Types the email and password, taps Sign In") {
             signIn(who)
             whole("home first")
