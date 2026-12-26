@@ -46,6 +46,13 @@
     <string name="hs_operatives_signed">%1$d of %2$d operatives signed</string>
     <!-- Sign-off tracking (iOS HSTrackIssueView, HSOperativeRow, HSTalkCard "Open"). -->
     <string name="hs_track_title">Sign-off tracking</string>
+    <!-- iOS HSScheduledTalkDetailView. -->
+    <string name="hs_scheduled_talk">Scheduled Talk</string>
+    <string name="hs_summary">Summary</string>
+    <string name="hs_no_summary">No summary available.</string>
+    <string name="hs_scheduled_recipients">Recipients</string>
+    <string name="hs_add_recipients">Add Recipients</string>
+    <string name="hs_cancel_talk">Cancel Toolbox Talk</string>
     <string name="hs_no_signatures">No signatures yet.</string>
     <string name="hs_pending">Pending</string>
     <string name="hs_signed_on">Signed %1$s</string>

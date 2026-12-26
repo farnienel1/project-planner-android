@@ -119,7 +119,6 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPInkLight
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
-import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.StartTitleStyle
 import us.projectplanner.android.ui.components.StatusPill
 import us.projectplanner.android.ui.components.TitleTileIcon
@@ -483,22 +482,27 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
             ScheduledTalksDialog(page.scheduled, onClose = { scheduledOpen = false }, onOpen = { trackingId = it.id }, unread = (state as? SiteState.Ready)?.unread)
         }
         page?.let { it.issues + it.scheduled.talks.map { talk -> talk.issue } }?.firstOrNull { it.id == trackingId }?.let { issue ->
-            TrackIssueDialog(
+            val close: () -> Unit = { trackingId = null }
+            val remove: () -> Unit = {
+                trackingId = null
+                viewModel.removeIssue(session, jobId, kind, issue)
+            }
+            val sendFurther: () -> Unit = {
+                trackingId = null
+                issuing?.openAdd(issue)
+            }
+            val scheduled = page.scheduled.talks.firstOrNull { it.issue.id == issue.id }
+            if (scheduled != null) ScheduledTalkDialog(
+                scheduled, onClose = close, onCancelTalk = remove, onAddRecipients = sendFurther,
+                onTakeOff = { signer -> viewModel.takeOff(session, jobId, kind, issue, signer.userId) },
+                takingOff = takingOff.filter { it.first == issue.id }.map { it.second }.toSet(),
+            ) else TrackIssueDialog(
                 issue,
-                onClose = { trackingId = null },
-                onRemove = {
-                    trackingId = null
-                    viewModel.removeIssue(session, jobId, kind, issue)
-                },
-                onSendFurther = {
-                    trackingId = null
-                    issuing?.openAdd(issue)
-                },
+                onClose = close,
+                onRemove = remove,
+                onSendFurther = sendFurther,
                 reminding = reminding,
                 onRemind = { viewModel.remind(session, shared, jobId, kind, issue) },
-                // iOS offers it on a talk that is still scheduled only.
-                onTakeOff = if (page.scheduled.talks.any { it.issue.id == issue.id }) { signer -> viewModel.takeOff(session, jobId, kind, issue, signer.userId) } else null,
-                takingOff = takingOff.filter { it.first == issue.id }.map { it.second }.toSet(),
                 // iOS closes the page first, then opens the PDF or, for an uploaded talk, its signatures.
                 onViewSigned = ToolboxTalkDocument.toView(page, issue)?.let { document ->
                     {
@@ -676,9 +680,10 @@ internal fun HealthSafetyContent(
                         }
                         val selected = key == shown
                         val ink = if (selected) PPInkLight.Ink else Color.White
+                        val choose = hsSelect { onTab(key) }
                         Row(
                             Modifier.clip(CircleShape).background(if (selected) Color.White else PPColor.OnNavyFill)
-                                .selectable(selected, role = Role.Tab) { onTab(key) }.padding(horizontal = 15.dp, vertical = 9.dp).testTag("healthSafety.tab.$key"),
+                                .selectable(selected, role = Role.Tab, onClick = choose).padding(horizontal = 15.dp, vertical = 9.dp).testTag("healthSafety.tab.$key"),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(tabIcon(key), contentDescription = null, tint = ink, modifier = Modifier.size(15.dp))
@@ -781,7 +786,7 @@ internal fun HealthSafetyContent(
                     if (talks.weeks.isNotEmpty()) item { WeekChips(talks.weeks, talks.shownWeek(week), onWeek = { week = it }) }
                     val issueById = ready.issues.associateBy { it.id }
                     val mine = talks.issueIds(week).mapNotNull { issueById[it] }
-                    item { SectionTitle(talks.title, rounded = false) }
+                    item { HsSectionHeader(talks.title, "healthSafety.toolbox.title") }
                     if (unread != null) item { NotReadCard(unread, "healthSafety.toolbox") }
                     else if (mine.isEmpty()) item { Empty(talks.emptyTitle, talks.emptyMessage, "healthSafety.toolbox.empty", Icons.Rounded.Verified) }
                     else itemsIndexed(mine, key = { index, issue -> "mine-$index-${issue.id}" }) { _, issue ->
@@ -816,7 +821,7 @@ internal fun HealthSafetyContent(
                             )
                         }
                     }
-                    item { SectionTitle(stringResource(R.string.hs_issued_talks), rounded = false) }
+                    item { HsSectionHeader(stringResource(R.string.hs_issued_talks), "healthSafety.tracking.title") }
                     if (unread != null) item { NotReadCard(unread, "healthSafety.tracking") }
                     else if (ready.issues.isEmpty()) item { Empty(stringResource(R.string.hs_nothing_sent), stringResource(R.string.hs_nothing_sent_message), "healthSafety.tracking.empty", Icons.AutoMirrored.Rounded.Send, stringResource(R.string.tbi_issue_a_talk), onIssueTalk) }
                     else itemsIndexed(ready.issues, key = { index, issue -> "$index-${issue.id}" }) { _, issue -> IssueCard(issue, onOpen = { onTrack(issue) }) }
@@ -824,7 +829,7 @@ internal fun HealthSafetyContent(
                 "rams" -> {
                     // iOS `managerRams` / `managerOtherDocs`: the box over the title, for operatives too.
                     documentSearchBox(ramsSearch, "healthSafety.rams")
-                    item { SectionTitle(stringResource(R.string.hs_rams), rounded = false) }
+                    item { HsSectionHeader(stringResource(R.string.hs_rams), "healthSafety.rams.title") }
                     // iOS: a manager's button and empty-state action; an operative reads only (`isOperative`).
                     val upload = { onUpload(HsUploadKind.Rams) }
                     if (!ready.operativeMode) item { UploadButton(R.string.hsu_quick_rams, "healthSafety.rams.upload", upload) }
@@ -858,7 +863,7 @@ internal fun HealthSafetyContent(
                 }
                 else -> {
                     documentSearchBox(otherSearch, "healthSafety.other")
-                    item { SectionTitle(stringResource(R.string.hs_other_title), rounded = false) }
+                    item { HsSectionHeader(stringResource(R.string.hs_other_title), "healthSafety.other.title") }
                     val upload = { onUpload(HsUploadKind.Other) }
                     if (!ready.operativeMode) item { UploadButton(R.string.hsu_add_trade_doc, "healthSafety.other.upload", upload) }
                     if (unread != null) item { NotReadCard(unread, "healthSafety.other") }
@@ -923,7 +928,7 @@ internal fun Empty(title: String, message: String, tag: String, icon: ImageVecto
             action?.let {
                 Text(
                     it, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color.White,
-                    modifier = Modifier.padding(top = 12.dp).clip(CircleShape).background(HS.TealButton).clickable(role = Role.Button, onClick = onAction)
+                    modifier = Modifier.padding(top = 12.dp).clip(CircleShape).background(HS.TealButton).clickable(role = Role.Button, onClick = hsTap(onAction))
                         .padding(horizontal = 18.dp, vertical = 12.dp).testTag("$tag.action"),
                 )
             }
@@ -950,7 +955,7 @@ private fun IssueCard(issue: HsIssueView, onOpen: () -> Unit) {
         else -> Icons.Rounded.Description
     }
     val tag = "healthSafety.issue.${issue.id}"
-    PPCard(radius = HS.CardRadius, tag = tag, onClick = onOpen) {
+    PPCard(radius = HS.CardRadius, tag = tag, onClick = hsTap(onOpen)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 IconTile(icon, colour, tint, size = 40.dp)
@@ -1000,7 +1005,7 @@ private fun DocumentRow(
     onReportFile: (FileReportTarget) -> Unit,
 ) {
     val menu = rememberFileReportMenu(report)
-    PPCard(radius = HS.CardRadius, tag = tag, onClick = onDetails) {
+    PPCard(radius = HS.CardRadius, tag = tag, onClick = hsTap(onDetails)) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             IconTile(icon, tint, tile, size = 42.dp)
             Spacer(Modifier.width(12.dp))

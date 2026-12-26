@@ -147,7 +147,7 @@ internal fun MyTalkCard(
         overdue != null -> Triple(Icons.Rounded.Warning, PPInk.Red, PPInk.RedTint)
         else -> Triple(Icons.Rounded.Description, HS.Amber, HS.AmberBg)
     }
-    PPCard(radius = HS.CardRadius, tag = tag, onClick = open) {
+    PPCard(radius = HS.CardRadius, tag = tag, onClick = hsTap(open)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 IconTile(icon, tone, tile, size = 40.dp)
@@ -191,7 +191,7 @@ internal fun WeekChips(weeks: List<HsTalkWeek>, shown: String?, onWeek: (String)
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("healthSafety.weeks"),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        weeks.forEach { week -> PickChip(week.label, week.dayKey == shown, "healthSafety.week.${week.dayKey}") { onWeek(week.dayKey) } }
+        weeks.forEach { week -> PickChip(week.label, week.dayKey == shown, "healthSafety.week.${week.dayKey}", onClick = hsSelect { onWeek(week.dayKey) }) }
     }
 }
 
@@ -204,7 +204,7 @@ internal fun TalkCardButton(label: String, tone: Color, toneBg: Color, tag: Stri
         fontWeight = FontWeight.Bold,
         color = PPInk.textFor(tone),
         modifier = Modifier.clip(RoundedCornerShape(50)).background(toneBg)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(role = Role.Button, onClick = hsTap(onClick))
             .heightIn(min = 40.dp).padding(horizontal = 16.dp, vertical = 10.dp)
             .testTag(tag),
     )
@@ -276,10 +276,11 @@ internal fun SignTalkDialog(
             }
             if (hasTalkPage(issue)) item { PreviewTalkButton(issue) }
             item {
+                val tick = hsSelect { readConfirmed = !readConfirmed }
                 PPCard(radius = HS.CardRadius, tag = "hsSignTalk.declaration") {
                     Row(
                         Modifier.fillMaxWidth()
-                            .toggleable(value = readConfirmed, role = Role.Checkbox, onValueChange = { readConfirmed = it })
+                            .toggleable(value = readConfirmed, role = Role.Checkbox, onValueChange = { tick() })
                             .border(
                                 BorderStroke(if (readConfirmed) 2.dp else 1.dp, if (readConfirmed) HS.Teal else PPInk.Ink2.copy(alpha = 0.35f)),
                                 RoundedCornerShape(16.dp),
@@ -360,10 +361,11 @@ internal fun PreviewButton(
 ) {
     val ink = if (filled) Color.White else HS.Blue
     val menu = rememberFileReportMenu(report)
+    val open = hsTap { onOpenFile(file) }
     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (filled) HS.BlueButton else HS.BlueBg)
-                .reportableClickable(menu) { onOpenFile(file) }
+                .reportableClickable(menu, onClick = open)
                 .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,

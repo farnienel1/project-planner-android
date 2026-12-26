@@ -117,7 +117,7 @@ private fun UploadAction(kind: HsUploadKind, icon: ImageVector, tint: Color, til
 @Composable
 internal fun UploadButton(label: Int, tag: String, onClick: () -> Unit) {
     Button(
-        onClick = onClick,
+        onClick = hsTap(onClick),
         colors = ButtonDefaults.buttonColors(containerColor = HS.BlueButton, contentColor = Color.White),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).heightIn(min = 48.dp).testTag(tag),
     ) {
@@ -132,7 +132,7 @@ internal fun UploadButton(label: Int, tag: String, onClick: () -> Unit) {
 internal fun UploadYourOwn(modifier: Modifier, onClick: () -> Unit) {
     Row(
         modifier.clip(RoundedCornerShape(14.dp)).background(HS.VioletBg)
-            .clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp).testTag("healthSafety.library.upload"),
+            .clickable(role = Role.Button, onClick = hsTap(onClick)).heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp).testTag("healthSafety.library.upload"),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
