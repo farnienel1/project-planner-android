@@ -96,10 +96,13 @@ class PeopleFormRulesTest {
 
     private fun JsonObject.textOrNull(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
 
-    /** 1.146.0 (P303): every contract case of `editUserAccess` gives its `sections.trade` through the wrapper. */
-    @Test fun theTradeSectionIsTheContracts() = runTest {
+    /**
+     * Every contract case of `editUserAccess`, its whole answer through the wrapper: `sections.trade` (1.146.0, P303), and with
+     * `organizationId` no VAT and UTR of somebody whose own company is another one (`sections.sensitive`, 1.187.0).
+     */
+    @Test fun whoMayEditWhomAndEverySectionIsTheContracts() = runTest {
         val cases = ruleCalls("editUserAccess")
-        assertTrue(cases.size >= 7)
+        assertTrue("with a company open", cases.count { it.getValue("args").jsonArray[2].jsonObject.textOrNull("organizationId") != null } >= 3)
         var checked = 0
         for (case in cases) {
             val args = case.getValue("args").jsonArray
@@ -108,10 +111,20 @@ class PeopleFormRulesTest {
             val (viewer, target, options) = args.map { it.jsonObject }
             checked++
             val access = answered(engine.editUserAccess(viewer, target, options.textOrNull("creatorUserId"), options.textOrNull("organizationId")))
-            val sections = case.getValue("expected").jsonObject.getValue("sections").jsonObject
-            assertEquals(case.getValue("name").jsonPrimitive.content, sections.getValue("trade").jsonPrimitive.boolean, access.sections.trade)
+            val expected = case.getValue("expected").jsonObject
+            val sections = expected.getValue("sections").jsonObject
+            fun section(key: String) = sections.getValue(key).jsonPrimitive.boolean
+            val want = EditUserAccess(
+                canEdit = expected.getValue("canEdit").jsonPrimitive.boolean,
+                sections = EditUserSections(
+                    lineManagers = section("lineManagers"), allowance = section("allowance"), sensitive = section("sensitive"), permissions = section("permissions"),
+                    changeUserType = section("changeUserType"), activeAction = section("activeAction"), adminMembershipWrite = section("adminMembershipWrite"), trade = section("trade"),
+                ),
+                targetIsSuperAdmin = expected.getValue("targetIsSuperAdmin").jsonPrimitive.boolean,
+            )
+            assertEquals(case.getValue("name").jsonPrimitive.content, want, access)
         }
-        assertTrue("checked $checked", checked >= 7)
+        assertTrue("checked $checked", checked >= 12)
     }
 
     /** 1.146.0 (P303): `editUserTradeError` through the wrapper, for every contract case. */
