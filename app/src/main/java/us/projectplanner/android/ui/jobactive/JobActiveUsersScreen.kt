@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -243,7 +244,8 @@ internal fun JobActiveUserContent(state: PageState<JobActiveUsersPage>, personId
                 }
             }
             item { SectionTitle(stringResource(R.string.job_active_day_by_day), rounded = false) }
-            items(person.dayRows, key = { it.bookingId }) { DayCard(it) }
+            // The two booking collections may hold one id each: the id alone would be two rows with one key, which closes the app.
+            itemsIndexed(person.dayRows, key = { index, day -> "$index-${day.bookingId}" }) { _, day -> DayCard(day) }
         }
     }
 }

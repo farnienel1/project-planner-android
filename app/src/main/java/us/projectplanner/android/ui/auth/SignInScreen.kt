@@ -105,10 +105,6 @@ private object LoginBrand {
     val tileBorder = Color(0xFF00D4FF)
 }
 
-/** iOS `AppBranding`. */
-private const val PRIVACY_POLICY_URL = "https://www.projectplanner.us/privacy"
-private const val TERMS_OF_SERVICE_URL = "https://www.projectplanner.us/terms"
-
 /** iOS `AuthenticationView`, laid out with the same colours, sizes and spacing. */
 @Composable
 fun SignInScreen(viewModel: SignInViewModel, onForgotPassword: () -> Unit) {
@@ -249,12 +245,14 @@ fun SignInContent(
             // iOS: links 16 below the note, version 28 below the links (less the links' 4-point touch padding).
             Spacer(Modifier.height(12.dp))
             val context = LocalContext.current
+            val privacyPage = stringResource(R.string.privacy_url_privacy)
+            val termsPage = stringResource(R.string.privacy_url_terms)
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 LinkText(stringResource(R.string.privacy_policy), Modifier.testTag("signIn.privacyPolicy")) {
-                    openLink(context, PRIVACY_POLICY_URL)
+                    openLink(context, privacyPage)
                 }
                 LinkText(stringResource(R.string.terms_of_service), Modifier.testTag("signIn.termsOfService")) {
-                    openLink(context, TERMS_OF_SERVICE_URL)
+                    openLink(context, termsPage)
                 }
             }
             Spacer(Modifier.height(24.dp))

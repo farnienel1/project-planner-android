@@ -129,7 +129,7 @@ Checked on 25 Dec 2026 against Google's help pages. "Ready" means there is nothi
 **Sign-in details, any other instructions:**
 
 ```text
-Project Planner is used inside companies. A company makes its people's accounts on our website, so the app has no sign-up. Tap Sign In and use the email and password given here. No code or second step is needed. If the app offers to lock itself with a fingerprint, tap Not now. The account is a manager in a test company with made-up people and jobs. Nothing is sold in the app.
+Project Planner is used inside companies. A company makes its people's accounts on our website, so the app has no sign-up. Tap Sign In and use the email and password given here. No code or second step is needed. If customer terms appear, tick the boxes and continue. If the app offers to lock itself with a fingerprint, tap Not now. The account is a manager in a test company with made-up people and jobs. Nothing is sold in the app.
 ```
 
 Google checks through this account, so until the app is public: keep the password the same, keep the account, and **keep the test
@@ -183,7 +183,7 @@ exactly 9:16 (1080 x 1920 or larger). Ours are 1:2. That matters only after the 
 **Can you use the six pictures now? Yes.** They were drawn from the app's own pages on 24 December. Some sizes and corners have changed a
 little since [Likely], and you can change a picture at any time, so don't wait for new ones.
 
-**The shape:** Google's page asks for 9:16 or 16:9, and ours are a little taller (1:2). It names no limit, so they should be taken [Likely].
+**The shape:** Google's page asks for 9:16 or 16:9, and ours are a little taller (1:2). Its limit is 2.3 times as tall as wide, so ours (2 times) fit [Certain].
 If Play Console refuses them, stop and tell me: I draw them again at 1080 x 1920.
 
 ## Questions for the owner
@@ -197,7 +197,7 @@ If Play Console refuses them, stop and tell me: I draw them again at 1080 x 1920
 | Not named | Why |
 |---|---|
 | A map of all jobs | Built since this page was written (A44), not tried on a real phone yet. Add it to the text after that trial |
-| Share links for insurance documents | Waits for the website (A47, P110) |
+| Share links for insurance documents | Built since this page was written, not tried on a real phone yet. Add them to the text after that trial |
 | Making an account in the app | Accounts start from the company's invitation, on the website |
 | A number on the app's icon for new notices | Needs a Cloud Function change (A14, P5) |
 

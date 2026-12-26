@@ -102,9 +102,9 @@ First, on the website, invite one account for Google's reviewers to the **test o
 | 47 | Collects data: **Yes**. Encrypted in transit: **Yes** | More questions |
 | 48 | Making an account: people **can't** do it in the app. Signing in with one made elsewhere: **Yes** | The next question |
 | 49 | Link to delete an account: `https://projectplanner.us/account/delete` | No error |
-| 50 | Deleting only some data: **No**. Then **Next** | The list of data types |
+| 50 | Deleting only some data, **keeping the account**: **No**. If the question doesn't mention keeping the account: **Yes**, with the same link. Then **Next** | The list of data types |
 | 51 | Tick the 15 types below, and nothing else. Then **Next** | 15 types, each with **Start** |
-| 52 | In each: **Collected**, not shared; not ephemeral; Required or Optional as below; **App functionality** (also **Account management** for the first three) | Each marked as done |
+| 52 | In each: **Collected**, not shared; not ephemeral; Required or Optional as below; **App functionality** (also **Account management** for the first three). Four are different: **Crash logs** and **Diagnostics**: **Analytics** only. **App interactions** and **Device or other IDs**: **App functionality** and **Analytics** | Each marked as done |
 | 53 | **Next**, read the preview, then **Save as draft**. Press **Submit** only once testers have the first test build | A draft, then Data safety is done |
 
 - **Required (9):** Name, Email address, User IDs, Other info, App interactions, Other user-generated content, Crash logs, Diagnostics, Device or other IDs.

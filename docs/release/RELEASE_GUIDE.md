@@ -168,11 +168,11 @@ Have `docs/release/PLAY_DATA_SAFETY.md` open beside it.
 4. "Is all of the user data encrypted in transit?": choose **Yes**.
 5. Account creation: choose the answer that says people **can't create an account in the app**. If it then asks whether people can sign in with accounts made outside the app, choose **Yes**.
 6. If you see a box for a delete account link, paste `https://projectplanner.us/account/delete`. You should see no error under it.
-7. "Can people ask for some of their data to be deleted without deleting their account?": choose **No**.
+7. "Can people ask for some of their data to be deleted without deleting their account?": choose **No**. If the question doesn't mention keeping the account, choose **Yes** and paste the same link.
 8. Click **Next**. You should see the list of data types.
 9. Tick every type marked **Collected** in `PLAY_DATA_SAFETY.md` section 2. It is in the same order as the form. Tick nothing else. You should see these 15 ticked: Name, Email address, User IDs, Address, Phone number, Other info, Other financial info, Emails, Photos, Files and docs, App interactions, Other user-generated content, Crash logs, Diagnostics, Device or other IDs.
 10. Click **Next**. You should see each type with a **Start** link.
-11. Click **Start** beside the first type and answer: **Collected** (not Shared); **No**, not processed ephemerally; required or optional as listed below; **App functionality** (and **Account management** for Name, Email address and User IDs, if it is offered). Click **Save**. You should see that type marked as done.
+11. Click **Start** beside the first type and answer: **Collected** (not Shared); **No**, not processed ephemerally; required or optional as listed below; **App functionality** (and **Account management** for Name, Email address and User IDs, if it is offered). Four are different: for **Crash logs** and **Diagnostics** tick **Analytics** only; for **App interactions** and **Device or other IDs** tick **App functionality** and **Analytics**. Click **Save**. You should see that type marked as done.
     - **Required:** Name, Email address, User IDs, Other info, App interactions, Other user-generated content, Crash logs, Diagnostics, Device or other IDs.
     - **Optional** ("users can choose"): Address, Phone number, Other financial info, Emails, Photos, Files and docs.
 12. Do step 11 for each of the others. You should see all of them marked as done.
@@ -265,7 +265,7 @@ The app is built to send crash reports from the signed release build only. This 
 3. Choose the Android app, `us.projectplanner.android`. If you see **Enable Crashlytics**, click it. You should see that it is waiting for the app's first crash report. That is right: nothing arrives before the first signed build.
 4. If it offers **Google Analytics**, don't turn it on. Our Data safety answers say the app has no analytics.
 5. **After the first test build:** open the same page a day after testers start. You should see the Android app with a version to choose and a share of users without crashes, or still the waiting page if nothing has crashed.
-6. In a website chat, ask for Crashlytics to be added to the list at `https://projectplanner.us/processors`. Today that page says it is not used. Do this before testers outside the company get the app.
+6. Nothing more to do on the website: its list of suppliers (`https://projectplanner.us/processors`) names Crashlytics since 26 Dec.
 
 ## What is settled (moved here from `docs/ANDROID_RELEASE_GUIDE.md`)
 
